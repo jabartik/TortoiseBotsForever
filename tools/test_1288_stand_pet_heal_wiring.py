@@ -43,6 +43,14 @@ class StandPoints(unittest.TestCase):
         self.assertIn("kBossStandRangedMinYd = 8.0f", STAND)
         self.assertIn("kBossStandRangedMaxYd = 35.0f", STAND)
 
+    def test_an_armed_stand_leash_gives_no_seat(self):
+        # #1265: 'boss tactics stand' walked ranged members to seats 30-42 yd from the fight point of a stand pull's fight.
+        find = body(SLICE, "BossStandTarget FindBossStand(")
+        read = find.index("TortoiseBots::run::StandLeashOfMember(bot,leash,tankFighting,tankTarget)")
+        rule = find.index("if (StandLeashTakesSeat(armed,bot->GetMap()->IsRaid())) { ForgetStandMemory(self);return {}; }")
+        self.assertLess(read, rule)
+        self.assertLess(rule, find.index("ScanBossTactics(ai,bot)"))  # before any seat is looked for
+
     def test_arrival_uses_the_two_dimensional_seat_tolerance_so_the_hold_stops_walking(self):
         self.assertIn("!StandArrived(bot->GetPositionX(),bot->GetPositionY(),seat.x,seat.y)", SLICE)
         action = body(SLICE, "bool BossTacticsStandAction::Execute(")
