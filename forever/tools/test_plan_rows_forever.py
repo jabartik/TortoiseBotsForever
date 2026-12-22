@@ -2497,6 +2497,9 @@ def _parse_sql_literal(expr):
 STEP_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'kind': None, 'entry': 0, 'x': 0, 'y': 0, 'z': 0, 'radius': 0, 'item': 0,
                 'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '', 'comment': '',
                 'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
+# Added by 2026_12_18_00_tortoisebots_step_ledge.sql, nullable: older rows carry no key (read as None) and an INSERT may omit it.
+OPTIONAL_STEP_COLUMNS = {'ledge'}
+_NULL_GUARD = object()
 UNIT_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'idx': None, 'entry': None, 'x': None, 'y': None, 'z': None,
                 'role': 'pack', 'comment': ''}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
@@ -2510,7 +2513,7 @@ UNSIGNED_COLUMNS = {
 def _canonical_col(col, columns, source, stmt):
     """The schema's spelling of a column (MySQL resolves a column name case-insensitively), or raise for a column it has not."""
     name = col.lower()
-    if name not in columns:
+    if name not in columns and not (columns is STEP_COLUMNS and name in OPTIONAL_STEP_COLUMNS):
         raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
     return name
 
@@ -2610,6 +2613,9 @@ def _parse_guard_clause(clause, tbl, source, stmt):
     text = clause.strip()
     if (mc := re.fullmatch(r"@(\w+)\s*=\s*(\d+)", text, re.I)):
         return ('var', mc.group(1), int(mc.group(2)))
+    if (mc := re.fullmatch(r"`?(\w+)`?\s+IS\s+NULL", text, re.I)):
+        cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
+        return ('isnull', _canonical_col(mc.group(1), cols, source, stmt))
     if (mc := re.fullmatch(
             r"ABS\(\s*(?:CAST\(\s*`?(\w+)`?\s+AS\s+SIGNED\s*\)|`?(\w+)`?)\s*-\s*\(?\s*([-\d.]+)\s*\)?\s*\)\s*<\s*([-\d.]+)",
             text, re.I)):
@@ -2627,6 +2633,9 @@ def _guards_match(tbl, row, guards, vars_map, source):
     for guard in guards:
         if guard[0] == 'var':
             if vars_map.get(guard[1], None) != guard[2]:
+                return False
+        elif guard[0] == 'isnull':
+            if row.get(guard[1]) is not None:
                 return False
         elif guard[0] == 'abs':
             _, col, av, atol, cast = guard
@@ -2867,6 +2876,9 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     # the last field is True when the guard casts the column to signed: MySQL then subtracts signed, so a
                     # value below the subtrahend is -n (no error) instead of aborting the unsigned subtraction
                     abs_guards.append((mc.group(1) or mc.group(2), float(mc.group(3)), float(mc.group(4)), bool(mc.group(1))))
+                elif (mc := re.fullmatch(r"`?(\w+)`?\s+IS\s+NULL", clause, re.I)):
+                    col_guards.append((_canonical_col(mc.group(1), STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS,
+                                                      source, stmt), _NULL_GUARD))
                 elif (mc := re.fullmatch(r"`?(\w+)`?\s*=\s*('[^']*'|[-\d.]+)", clause, re.I)) and mc.group(1).lower() not in (
                         'plan', 'leg', 'seq', 'kind'):
                     col_guards.append((_canonical_col(mc.group(1), STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS,
@@ -2909,7 +2921,10 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     if abs(diff) >= atol:
                         return False
                 for gc, gv in col_guards:
-                    if isinstance(gv, (int, float)):
+                    if gv is _NULL_GUARD:
+                        if row.get(gc) is not None:
+                            return False
+                    elif isinstance(gv, (int, float)):
                         try:
                             if float(row[gc]) != gv:
                                 return False
@@ -34541,7 +34556,10 @@ def main():
                       ('lbrs scout 383 group 16 split 1265', test_lbrs_scout_383_group16_split_1265),
                       ('lbrs scout 389 Halycon rest and adds 1265', test_lbrs_scout_389_halycon_rest_adds_1265),
                       ('lbrs lbrsseg85 step 100 point design 1222', test_lbrs_lbrsseg85_s100_point_design_1222),
-                      ('lbrs lbrsseg85 step 409 groups 19-21 1222', test_lbrs_lbrsseg85_s409_groups19_21_1222)):
+                      ('lbrs lbrsseg85 step 409 groups 19-21 1222', test_lbrs_lbrsseg85_s409_groups19_21_1222),
+                      ('lbrs lbrsscout0 step 2 plain pull 1222', test_lbrs_lbrsscout0_s2_plain_pull_1222),
+                      ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
+                      ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -35745,6 +35763,155 @@ def test_lbrs_lbrsseg85_s409_groups19_21_1222():
     again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
     if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
         problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+LBRS_LBRSCOUT0_MIG = os.path.join(ROOT, 'sql', 'world',
+                                  '2026_12_22_04_tortoisebots_plan_lower_blackrock_spire_lbrsscout0_live_fixes.sql')
+LBRS_LBRSCOUT0_FIXED = ((0, 2), (0, 55), (0, 58))
+
+
+def _lbrs_lbrsscout0_plan():
+    """(error list, plan before the file, (steps, units, text, name) after it)."""
+    name = os.path.basename(LBRS_LBRSCOUT0_MIG)
+    if not os.path.exists(LBRS_LBRSCOUT0_MIG):
+        return [f'{name} is missing'], None, None
+    text = open(LBRS_LBRSCOUT0_MIG, encoding='utf-8').read()
+    before = final_plan('lower_blackrock_spire', upto=LBRS_LBRS85_MIG)
+    got = final_plan('lower_blackrock_spire', upto=LBRS_LBRSCOUT0_MIG)
+    return [], before, (got[0], got[1], text, name)
+
+
+def _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units):
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (8, 428, 119, 364):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 364)')
+    if header_counts(LBRS_LBRSCOUT0_MIG, 'lower_blackrock_spire') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    for key in sorted(set(base) | set(rows)):
+        if key in LBRS_LBRSCOUT0_FIXED:
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 0 seq 2, 55 and 58 change')
+            break
+    want_units = [dict(u) for u in base_units
+                  if not (int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['idx']) in (0, 1))]
+    for u in want_units:
+        if int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['idx']) == 2:
+            u['idx'] = 0
+    if sorted(map(repr, want_units)) != sorted(map(repr, units)):
+        problems.append('the migration does not only drop seq 58 units 9257/9097 and reindex 9098 to idx 0')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    if 'proved live in lbrsscout0-1222-1019' not in text.lower():
+        problems.append('the migration does not mark fix 1/fix 3 proved live in lbrsscout0-1222-1019')
+    if 'design, not live-proved' not in text.lower():
+        problems.append("the migration does not mark the ledge fix 'design, not live-proved'")
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'SET `seq`', code):
+        problems.append('the migration UPDATEs a seq')
+    got, got_units = apply_migration(base, base_units, text, 'lower_blackrock_spire', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+
+
+def test_lbrs_lbrsscout0_s2_plain_pull_1222():
+    """Lower Blackrock Spire leg 0 seq 2 (step 2, run lbrsscout0-1222-1019 fix 1, proved live): the groups 0+1 stand
+    pull becomes a plain pull (flags 8192 -> 0), comment updated; the point, entries and every other row stay, so a
+    fresh run waits for patrol 9098 at most 60 s instead of pausing on the stand pull. Red first: before the migration
+    seq 2 is flags 8192; after it flags 0, the counts are 428 steps, 119 pull groups, 364 unit rows, the migration is
+    one guarded transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsscout0_plan()
+    if problems:
+        return problems
+    base, base_units = before
+    rows, units, text, name = after
+    b = base.get((0, 2))
+    old_comment = 'pull groups 0 + 1: stand pull from the ramp; group 1 stands 14.7 yd from group 0 and would join, so one pull'
+    if b is None or b['kind'] != 'pull' or int(b['flags']) != 8192 or str(b['comment']) != old_comment \
+            or any(abs(float(b[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (55.419, -257.361, 63.875))):
+        problems.append(f'red-first: before the migration leg 0 seq 2 is {b!r}, not the flags 8192 stand pull')
+    r = rows.get((0, 2))
+    if r is None or r['kind'] != 'pull' or int(r['flags']) != 0 \
+            or str(r['comment']) != 'pull groups 0 + 1: plain pull (patrol at 79 -287 never leaves the stand pull clear; group 1 would join)':
+        problems.append(f'leg 0 seq 2 is {r!r}, not the plain pull')
+    if r is not None and b is not None:
+        for col in ('x', 'y', 'z', 'radius', 'entries', 'param', 'entry', 'timeout_s', 'item', 'door', 'object_state'):
+            if str(r.get(col)) != str(b.get(col)):
+                problems.append(f'leg 0 seq 2 changed {col} ({b.get(col)} -> {r.get(col)}), only flags and comment change')
+                break
+    _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+def test_lbrs_lbrsscout0_s55_58_ledge_design_1222():
+    """Lower Blackrock Spire leg 0 seq 55 and 58 (steps 55 and 58, run lbrsscout0-1222-1019 fix 2, design not
+    live-proved): the ledge line '16 -576 29 -589' is set on both pull rows (TortoiseBots.Run.LedgeHold = 1), no
+    other column, step or unit row changes. Red first: before the migration both rows have no ledge; after it both
+    hold the line, the counts are 428 steps, 119 pull groups, 364 unit rows, the migration is one guarded
+    transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsscout0_plan()
+    if problems:
+        return problems
+    base, base_units = before
+    rows, units, text, name = after
+    for seq, entries in ((55, '9097'), (58, '9257,9097,9098')):
+        b = base.get((0, seq))
+        if b is None or b['kind'] != 'pull' or str(b['entries']) != entries or int(b['flags']) != 83894272 \
+                or b.get('ledge') is not None:
+            problems.append(f'red-first: before the migration leg 0 seq {seq} is {b!r}, not the pull with no ledge')
+        r = rows.get((0, seq))
+        ledge = r.get('ledge') if r is not None else None
+        if r is None or str(ledge) != '16 -576 29 -589':
+            problems.append(f'leg 0 seq {seq} ledge is {ledge!r}, not 16 -576 29 -589')
+        else:
+            changed_cols = ('x', 'y', 'z', 'radius', 'flags', 'comment', 'param')
+            if seq != 58 and b is not None and str(r.get('entries')) != str(b.get('entries')):
+                problems.append(f'leg 0 seq {seq} changed entries ({b.get("entries")} -> {r.get("entries")}), only seq 58 does')
+            if b is not None and any(str(r.get(col)) != str(b.get(col)) for col in changed_cols):
+                problems.append(f'leg 0 seq {seq} changed a column other than ledge')
+    _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+def test_lbrs_lbrsscout0_s58_9098_entries_1222():
+    """Lower Blackrock Spire leg 0 seq 58 (step 58, run lbrsscout0-1222-1019 fix 3, proved live): the stand pull of
+    group 19 part 2 lists only 9098 (9257 is out of sight from stand 57), and its unit row keeps 9098 (idx 2 -> 0)
+    while 9257 and 9097 leave the row and stay in kill_first. Red first: before the migration seq 58 has
+    entries 9257,9097,9098 and three units; after it entries 9098 and one unit 9098, the counts are 428 steps,
+    119 pull groups, 364 unit rows, the migration is one guarded transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsscout0_plan()
+    if problems:
+        return problems
+    base, base_units = before
+    rows, units, text, name = after
+    b = base.get((0, 58))
+    if b is None or b['kind'] != 'pull' or str(b['entries']) != '9257,9097,9098' or int(b['flags']) != 83894272:
+        problems.append(f'red-first: before the migration leg 0 seq 58 is {b!r}, not the three-unit stand pull')
+    old_u = sorted((int(u['idx']), int(u['entry'])) for u in base_units if int(u['leg']) == 0 and int(u['seq']) == 58)
+    if old_u != [(0, 9257), (1, 9097), (2, 9098)]:
+        problems.append(f'red-first: before the migration leg 0 seq 58 units are {old_u}, not 9257/9097/9098')
+    r = rows.get((0, 58))
+    entries = r['entries'] if r is not None else None
+    if r is None or str(entries) != '9098':
+        problems.append(f'leg 0 seq 58 entries are {entries!r}, not 9098')
+    new_u = sorted((int(u['idx']), int(u['entry'])) for u in units if int(u['leg']) == 0 and int(u['seq']) == 58)
+    if new_u != [(0, 9098)]:
+        problems.append(f'leg 0 seq 58 units are {new_u}, not one 9098 row at idx 0')
+    old9098 = [u for u in base_units if int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['idx']) == 2]
+    new9098 = [u for u in units if int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['entry']) == 9098]
+    if old9098 and new9098 and any(str(new9098[0].get(c)) != str(old9098[0].get(c)) for c in ('x', 'y', 'z', 'role', 'comment')):
+        problems.append('leg 0 seq 58 unit 9098 changed a column other than idx')
+    _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
     return problems
 
 
