@@ -122,7 +122,7 @@ class CcWiring(unittest.TestCase):
         self.assertIn("Version()", PURE_TEST)
 
     def test_mutation_fails(self):
-        mutated_spells = SPELLS.replace("if (GetCcDeniedMask() != 0 && spellid)", "if (false)")
+        mutated_spells = SPELLS.replace("if (CcPermissionsApply(this) && spellid)", "if (false)")
         with self.assertRaises(AssertionError):
             check_brain_gate(AI_H, mutated_spells)
         mutated_header = POLICY.replace('{"death coil", kFear},', "")
@@ -133,6 +133,6 @@ class CcWiring(unittest.TestCase):
 if __name__ == "__main__":
     if "--mutate" in sys.argv:
         # Run the brain-gate check against a mutated source so --mutate exits non-zero as a smoke pin.
-        check_brain_gate(AI_H, SPELLS.replace("if (GetCcDeniedMask() != 0 && spellid)", "if (false)"))
+        check_brain_gate(AI_H, SPELLS.replace("if (CcPermissionsApply(this) && spellid)", "if (false)"))
         sys.exit(0)
     unittest.main()

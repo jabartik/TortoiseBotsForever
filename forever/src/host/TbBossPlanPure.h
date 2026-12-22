@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-#include "playerbot/policy/combat/CcPermissionPolicy.h"
+#include "ai/playerbot/policy/combat/CcPermissionPolicy.h"
 
 namespace TortoiseBots
 {

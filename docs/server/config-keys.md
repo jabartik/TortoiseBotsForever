@@ -40,7 +40,7 @@ relates_to:
 | `AiPlayerbot.FankrissSwapStacks` | `5` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.PatchwerkOpeningDelay` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunLinkedDeath` | `0` | bool | yes | `ai/playerbot/strategy/values/AoeValues.cpp`, `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/host/run/TbRunFacts.cpp` +1 more |
-| `AiPlayerbot.DungeonRunAuraTactics` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunAuraTactics` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAuraGatedTargets` | `0` | bool | yes | `ai/playerbot/strategy/actions/AttackAction.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRespawnNest` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunKillFirstGrid` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
@@ -48,7 +48,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunUseObject` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTankSwap` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
-| `AiPlayerbot.DungeonRunTankPost` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunTankPost` | `0` | bool | yes | `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAddCrew` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunGuardLeavesAssignedTank` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunGuardClockHittable` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
@@ -61,8 +61,8 @@ relates_to:
 | `AiPlayerbot.DungeonRunTankPostMain` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunTankPostKeepsUnit` | `0` | bool | yes | `ai/playerbot/strategy/values/TankTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTankPostWaits` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.DungeonRunTankPostHealers` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
-| `AiPlayerbot.DungeonRunSeekAura` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunTankPostHealers` | `0` | bool | yes | `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunSeekAura` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunSeekPullCycle` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSeekSonMeet` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSeekTakeEdge` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
@@ -86,7 +86,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunSeekCycleRoll` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunThreatResetWindow` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/generic/ThreatStrategy.cpp`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp` |
 | `AiPlayerbot.DungeonRunPullGate` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.DungeonRunBossSpread` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunBossSpread` | `0` | bool | yes | `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunBossSpreadSlots` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.ReactionHealCastGuardPct` | `0` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunBossProtectionPotion` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |

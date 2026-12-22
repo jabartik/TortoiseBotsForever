@@ -551,8 +551,8 @@ public:
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
                 TortoiseBots::gear::InitGearIndex();
                 TortoiseBots::gear::LoadGearModes();
-                TortoiseBots::bossplan::LoadPlans();   // the players' boss plans, kept in memory for the fights
                 TortoiseBots::gear::InitGearSourceIndex();
+                TortoiseBots::bossplan::LoadPlans();   // the players' boss plans, kept in memory for the fights
                 TortoiseBots::poolbags::BuildCatalog();   // pool/hire bag ladder, one pass over the item store
                 TortoiseBots::enchant::LoadSpecEnchants();   // the level-60 enchant choice, one world table read
                 TortoiseBots::hire::LoadAtStartup();   // P4: the contract gear sets (a missing table leaves tier sets off)
