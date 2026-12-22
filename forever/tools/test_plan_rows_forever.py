@@ -33873,6 +33873,7 @@ def main():
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),
+                      ('scholomance 420-445 packs 1265', test_scholomance_420_445_packs_1265),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),
@@ -34628,6 +34629,134 @@ def test_scholomance_step_278_patrol_10499_first_1265():
         if new is None or norm(new) != norm(old):
             problems.append(f'row {(leg, seq)} is not kept at {nk}')
             break
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_420_445_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_10_tortoisebots_plan_scholomance_420_445_packs.sql')
+SCHOLO_PINS = os.path.join(ROOT, 'data', 'plans', 'scholomance-clearance-pins.tsv')
+SCHOLO_420_F = (251.733, 41.333, 117.273)
+SCHOLO_420_PACKS = (
+    (40, '10470,10499,10489', 5.0, (234.667, 22.667, 115.939)),
+    (43, '10470,10471', 4.0, (234.9, 7.3, 115.700)),
+    (46, '10470,10471', 4.0, (230.0, 0.0, 115.791)),
+    (49, '10470,10471', 6.8, (218.0, -5.0, 115.791)),
+    (52, '10499,10471', 5.0, (216.0, 10.0, 115.791)),
+)
+
+
+def test_scholomance_420_445_packs_1265():
+    """Scout scholoscout360-1221-0748 steps 420-445: the west-hall Neophyte/Acolyte/Spectral Researcher packs (leg 3 groups 3,
+    4a, 4b, 1, 2) killed four members at step 445 and eight in five minutes on the plain walk-in. They are now five separate
+    NoWalk fight-back stand pulls like the Polkelt-room design: a full rest at F 251.733 41.333 117.273, a move to the firing
+    stand with sight, then the pull (flags 83894272, param 30). The plan kill_first also names the Spectral Researcher 10499
+    after the Acolyte 10471. Leg 3 seq >= 38 is replaced (old seq >= 50 shift +3), header 818/169/416, replay is a no-op;
+    plan_clearance on leg 3 is clean with the recorded pins."""
+    name = os.path.basename(SCHOLO_420_445_MIG)
+    if not os.path.exists(SCHOLO_420_445_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_420_445_MIG, encoding='utf-8').read()
+    before_rows, before_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(before_rows, before_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (818, 169, 416):
+        problems.append(f'the plan counts are {counts}, not (818, 169, 416)')
+    if counts != (len(before_rows) + 3, sum(1 for s in before_rows.values() if s['kind'] == 'pull'), len(before_units)):
+        problems.append(f'the plan grows by {counts}, not 3 steps, 0 pulls and 0 unit rows')
+    if "UPDATE `ai_dungeon_plan` SET `kill_first` = '10471,10499,11582,10477,10469' WHERE `plan` = 'scholomance';" not in text:
+        problems.append('the file does not put the Spectral Researcher 10499 after the Acolyte 10471 in kill_first')
+    if re.search(r'UPDATE\s+`?ai_dungeon_step', text, re.I):
+        problems.append('the file UPDATEs a step table: leg 3 is replaced by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+
+    def at(plan, leg, seq):
+        return plan.get((leg, seq))
+
+    def units_at(units, leg, seq):
+        return sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3),
+                       round(float(u['z']), 3)) for u in units if int(u['leg']) == leg and int(u['seq']) == seq)
+
+    # Red on the old plan: the pulls that opened the hall were a plain pull (flags 0) and several had no own stand.
+    for seq, entries, radius, stand in SCHOLO_420_PACKS:
+        rest = at(got, 3, seq - 2)
+        move = at(got, 3, seq - 1)
+        pull = at(got, 3, seq)
+        if rest is None or (rest['kind'], int(rest['flags'])) != ('rest', 1048576) or \
+                (round(float(rest['x']), 3), round(float(rest['y']), 3), round(float(rest['z']), 3)) != SCHOLO_420_F:
+            problems.append(f'leg 3 seq {seq - 2} is not the full rest at F {SCHOLO_420_F}')
+        if move is None or move['kind'] != 'move' or \
+                (round(float(move['x']), 3), round(float(move['y']), 3), round(float(move['z']), 3)) != stand:
+            problems.append(f'leg 3 seq {seq - 1} is not the firing-stand move {stand} right before the pull')
+        if pull is None or (pull['kind'], str(pull['entries']), int(pull['param']), int(pull['flags']),
+                            round(float(pull['radius']), 3)) != ('pull', entries, 30, 83894272, radius):
+            problems.append(f'leg 3 seq {seq} is not the NoWalk fight-back stand pull of {entries}')
+            continue
+        us = units_at(got_units, 3, seq)
+        if not us:
+            problems.append(f'leg 3 seq {seq} has no unit rows')
+        elif max(math.dist(stand, (u[2], u[3], u[4])) for u in us) > 28.5:
+            problems.append(f'leg 3 seq {seq} stand is farther than the 28.5 yd shot from its unit rows')
+        # the unit rows stay the old pulls' rows (the old pull seqs are 38, 42, 45, 48, 49)
+        oldseq = {40: 38, 43: 42, 46: 45, 49: 48, 52: 49}[seq]
+        want_units = units_at(before_units, 3, oldseq)
+        if us != want_units:
+            problems.append(f'leg 3 seq {seq} unit rows are {us}, not the old group rows {want_units}')
+
+    # Nothing before leg 3 seq 38 and nothing in other legs changes; old leg 3 seq >= 50 shifts +3 unchanged.
+    def norm(step):
+        return (step['kind'], int(step['entry']), round(float(step['x']), 3), round(float(step['y']), 3),
+                round(float(step['z']), 3), round(float(step['radius']), 3), int(step['item']), int(step['param']),
+                int(step['flags']), int(step['timeout_s']), str(step['entries']), str(step['comment']))
+
+    for (leg, seq), old in before_rows.items():
+        if leg == 3 and seq >= 38:
+            continue
+        if got.get((leg, seq)) != old:
+            problems.append(f'row {(leg, seq)} outside leg 3 seq >= 38 changed')
+            break
+    for (leg, seq), old in before_rows.items():
+        if leg == 3 and seq >= 50:
+            new = got.get((3, seq + 3))
+            if new is None or norm(new) != norm(old):
+                problems.append(f'old leg 3 seq {seq} is not kept at seq {seq + 3}')
+                break
+    for u in before_units:
+        if int(u['leg']) == 3 and int(u['seq']) >= 50:
+            new_units = [x for x in got_units if int(x['leg']) == 3 and int(x['seq']) == int(u['seq']) + 3
+                         and int(x['idx']) == int(u['idx'])]
+            if len(new_units) != 1 or new_units[0]['entry'] != u['entry'] or \
+                    round(float(new_units[0]['x']), 3) != round(float(u['x']), 3) or \
+                    round(float(new_units[0]['y']), 3) != round(float(u['y']), 3):
+                problems.append(f'unit row {(u["leg"], u["seq"], u["idx"])} is not kept at seq {u["seq"] + 3}')
+                break
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss')
+           for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+
+    # plan_clearance on the changed leg 3 with the recorded unavoidable pins and the rat 4075 neutral.
+    if '4075' not in [str(x) for x in PC.MAP_OPTIONS.get(289, {}).get('neutral', ())]:
+        problems.append('map 289 does not list the rat 4075 as neutral in plan_clearance MAP_OPTIONS')
+    if not os.path.exists(SCHOLO_PINS):
+        problems.append(f'{os.path.basename(SCHOLO_PINS)} is missing')
+    else:
+        pins = PC.load_pins(SCHOLO_PINS)
+        used = set()
+        errs, _warns = PC.clearance(got, got_units, 289, waive=pins, used_pins=used,
+                                    scope=PC.scope_rows(3), **PC.MAP_OPTIONS.get(289, {}))
+        problems.extend('plan_clearance leg 3: ' + e for e in errs)
+        stale = sorted(set(pins) - used)
+        if stale:
+            problems.append(f'stale scholomance clearance pins: {stale[:4]}')
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
     if again != got or again_units != got_units:
         problems.append('a replay of the file changes the plan')

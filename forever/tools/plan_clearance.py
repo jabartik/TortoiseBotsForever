@@ -103,6 +103,9 @@ BOSS_DEFAULT_RADIUS_YD = 30.0
 # (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
 # ambient creatures and DNT triggers that are not hostile packs (`neutral`).
 MAP_OPTIONS = {
+    289: {
+        'neutral': (4075,),   # adult rat critter (type 8, not trash; data/sql/world/20261023150200_world.sql)
+    },
     2970: {
         'neutral': (263055, 263061, 263064),
         'pool_twins_only': True,
