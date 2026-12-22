@@ -214,13 +214,17 @@ void HireLifecycle::Forget(ObjectGuid botGuid)
     g_tracked.erase(low);
 }
 
-void HireLifecycle::DismissNow(ObjectGuid botGuid, char const* reason)
+bool HireLifecycle::DismissNow(ObjectGuid botGuid, char const* reason)
 {
     auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
     if (it == m_hired.end())
-        return;
+        return false;
+    // The ledger row first: with it unreadable nothing can be queued, so the hire stays and the caller may try again.
+    uint32_t characterAccountId = 0;
+    if (!LedgerRow(botGuid, characterAccountId))
+        return false;
     HiredRecord const record = it->second;
-    Dismiss(record, reason ? reason : "released", false);
+    return Dismiss(record, reason ? reason : "released", false);
 }
 
 bool HireLifecycle::DismissForRefund(ObjectGuid botGuid, char const* reason)

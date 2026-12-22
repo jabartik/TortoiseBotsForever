@@ -9,6 +9,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerCommanderPure.h"
+#include "host/player/TbLogoutHireReplyPure.h"
 #include "host/player/TbPlayerGotoPure.h"
 #include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerDungeonTele.h"
@@ -625,8 +626,17 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
     // and no fee is returned (the fee is for the hire that ran).
     if (HireLifecycle::Instance().IsHired(bot->GetGUID()))
     {
-        HireLifecycle::Instance().DismissNow(bot->GetGUID(), "dismissed by its owner");
-        Say(player, "TortoiseBots: logout " + bot->GetName() + ": ok dismissed the hire (its character is deleted, no fee is returned)");
+        ObjectGuid const hireGuid = bot->GetGUID();
+        std::string const hireName = bot->GetName();
+        if (!HireLifecycle::Instance().DismissNow(hireGuid, "dismissed by its owner"))
+        {
+            // Nothing was queued. A hire that is still on the books may be dismissed again; one that ended anyway is
+            // finished by the next server start (the ledger row outlives it).
+            Say(player, playercmd::HireLogoutReply(hireName, HireLifecycle::Instance().IsHired(hireGuid)
+                ? playercmd::HireLogoutOutcome::NotQueuedStays : playercmd::HireLogoutOutcome::NotQueuedEnded));
+            return true;
+        }
+        Say(player, playercmd::HireLogoutReply(hireName, playercmd::HireLogoutOutcome::Queued));
         return true;
     }
     if (!BotMgr::Instance().Logout(bot->GetGUID(), "logged out by its owner"))
