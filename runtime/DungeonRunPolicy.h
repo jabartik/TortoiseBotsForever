@@ -11332,6 +11332,10 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     // had reached while waiting for the later keeper loot (never skipping the open: this is that open being done).
     Run::DeferredOpen endedDeferral;
     bool restoreDeferral = false;
+    // TortoiseBots.Run.DeferredOpenAnyStep: an open row done here (the run met it again, or a replay did it) is that object
+    // opened: no other deferral of the same open waits for it any more.
+    if (Tuning().deferredOpenAnyStep && r.plan && r.step < r.plan->steps.size() && r.plan->steps[r.step].kind == PlanStepKind::Open)
+        ForgetDeferredOpens(r, r.plan->steps[r.step].entry, r.step);
     if (r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.openStep == r.step &&
         r.deferredOpen.resumeStep != static_cast<std::size_t>(-1))
     {
@@ -11341,14 +11345,7 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
         r.step = resume;
     }
     else
-    {
-        // TortoiseBots.Run.DeferredOpenAnyStep: an open row done here (the run met it again, or a replay did it) is that object
-        // opened: no deferral of the same open waits for it any more.
-        if (Tuning().deferredOpenAnyStep && r.plan && r.step < r.plan->steps.size() &&
-            r.plan->steps[r.step].kind == PlanStepKind::Open)
-            ForgetDeferredOpens(r, r.plan->steps[r.step].entry, r.step);
         r.step = StepAfter(r, full);
-    }
     if (r.wipedPullStep != static_cast<std::size_t>(-1) && r.step > r.wipedPullStep)
         r.wipedPullStep = static_cast<std::size_t>(-1);
     // #1104 follow-up (1212 review): the stand guard is for the route back to the stand: once the run is past that row
