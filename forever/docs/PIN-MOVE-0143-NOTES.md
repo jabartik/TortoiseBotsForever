@@ -6,6 +6,10 @@ Branch `live/alcaz-core0143`, off `tbf/live/rolling-plans`. Old pin
 "core fixes since 0.1.42.1"). The range is 38 commits. The module builds against ForeverCore
 only; no core file is changed.
 
+The pin later moved to `f065b0df797349ac82314c88b3902a3be3a6dd1e` (0.1.43, client 1.60.1.71542;
+2026-12-22): `src/server/` is unchanged between the two pins, so the core lines cited below
+still hold.
+
 ## 1. Call sites
 
 | Module call site | Core at old pin | Core at new pin | Verdict |
@@ -13,7 +17,7 @@ only; no core file is changed.
 | `ai/playerbot/strategy/actions/ImbueAction.cpp:30,163`; `ai/playerbot/strategy/rogue/RogueActions.cpp:34`; `ai/playerbot/strategy/rogue/RogueActions.h:291,307,363,599`; `ai/playerbot/strategy/values/NearestUnitsValue.h:66`; `forever/src/host/run/TbRunFacts.cpp:186` | stealth tested with `HasAuraType(SPELL_AURA_MOD_STEALTH)` (or the wrong `HasAura(SPELL_AURA_MOD_STEALTH)` spell-id overload in ImbueAction/RogueActions.h:599); `Unit::HasStealthAura()` was an alias for the aura-type check | `Unit::HasStealthAura()` reads the stealth flags (`Unit.h:1120`), set only by a **positive** `SPELL_AURA_MOD_STEALTH`; `AuraEffect::HandleModStealth` flags a positive amount only (`SpellAuraEffects.cpp:1812-1845`) | **adapt**: those "is stealthed" tests now call `HasStealthAura()`; a stealth penalty (Touch of Zanzil, Spotted) no longer counts as stealthed. `UseTrinketAction.h:19`, `GenericTriggers.h:1655`, `TbHostThievery.cpp:905,928,1308`, `TbCmdFeeds.cpp:1202` already called it |
 | `runtime/policy/class/RogueSapApproachPolicy.h:73` (`SapStealthDetectRange`, used by `RogueActions.cpp:57`) | `WorldObject::CanDetectStealthOf` 30-point formula | creature branch: 1.5 yd always, else `5/6 + 5/6 yd per level`, doubled past 3 levels, clamped 0-30 (`Object.cpp:1029-1067`); player branch keeps the old formula | **same**: the policy mirror already computes the new creature formula (`5/6 + (detectSkill - stealthSkill) * yardsPerLevel / 5`, 0-30); `HasStealthAura` now makes its `ApproachAroundPack` gate accurate |
 | `forever/src/host/TbArmory.cpp:65` `WeaponSkill` | `Unit::GetClassicWeaponSkill` only read the worn weapon/unarmed skill | feral forms use `SKILL_FERAL_COMBAT_CLASSIC` when known, else the level maximum (`Unit.cpp:14294-14314`) | **adapt**: feral form returns the Feral Combat skill (or level maximum) for `BASE_ATTACK`, level maximum for ranged; browse hit cap now matches the core miss roll |
-| `ai/playerbot/strategy/actions/AcceptQuestAction.cpp:126`; `ai/playerbot/strategy/values/QuestValues.cpp:636` | module mirrored the old trivial test `level > questLevel + Quests.LowLevelHideDiff` (+1 at accept) | new `Player::IsQuestTrivial` (`Player.cpp:16169`): classic quests are trivial at or below `XP::GetGrayLevel(level)` (47 at 60); other quests keep `level > GetQuestLevel + LowLevelHideDiff`; `GetQuestDialogStatus` uses it (`Player.cpp:18111,18134`) | **adapt**: both call `Player::IsQuestTrivial`; the old `QuestLevelForPlayer` helper is removed; `tools/test_alt_grey_quest_wiring.py:21` asserts the new call |
+| `ai/playerbot/strategy/actions/AcceptQuestAction.cpp:126`; `ai/playerbot/strategy/values/QuestValues.cpp:636` | module mirrored the old trivial test `level > questLevel + Quests.LowLevelHideDiff` (+1 at accept) | new `Player::IsQuestTrivial` (`Player.cpp:16169`): classic quests are trivial at or below `XP::GetGrayLevel(level)` (47 at 60); other quests keep `level > GetQuestLevel + LowLevelHideDiff`; `GetQuestDialogStatus` uses it (`Player.cpp:18111,18134`) | **adapt**: both call `Player::IsQuestTrivial`; the old `QuestLevelForPlayer` helper stays as the `LegacyQuestTrivialForDialog` fallback (`QuestValues.cpp:125,135`) for the old pin; `tools/test_alt_grey_quest_wiring.py:21` asserts the new call |
 | `forever/src/host/TbHybrid.cpp:75` `ImbueParts` | `Item::GetEnchantmentDuration` (saved field, stale until the player saves) | `Player::GetEnchantmentTimeLeft` (`Player.cpp:15008`) reads the live pending enchant duration | **adapt**: uses the new accessor |
 | `forever/src/host/TbLootValueHelpers.h:142`; `forever/src/host/TbLootHelpers.h:584`; `ai/playerbot/LootObjectStack.cpp:292` (skinning gates) | `Spell::CheckCast` skinning required `loot->isLooted()` | non-bot player skinning uses `Loot::IsLootedExceptBotShares` (`Spell.cpp:6760`, new `Loot.cpp:965`); **bot** skinning still uses `loot->isLooted()` | **same**: module mirrors the bot branch, unchanged |
 | `forever/src/TbBotMgr.cpp:291`; `forever/src/host/TbUnported.h:493`; `ai/playerbot/PlayerbotAI.cpp:1674` (admission mirror) | already adapted to `GetPlayerCapacity` / `IsEncounterInProgress` | unchanged (new `Instance.KeepDungeonProgress` defaults off, `World.cpp:679`, `Map.cpp:3295`, and only adds a kept-instance lookup in `MapManager.cpp:317-319`) | **same**: no module edit; cites refreshed by hand |
@@ -51,7 +55,9 @@ the core now reads `Unit* victim = me->GetVictim();` and guards `victim &&` in b
 `classic_npc_gordok_brute` (`classic_instance_dire_maul.cpp:1268`) and
 `classic_boss_guards` (`:1434`). `git apply --check` on a scratch v0.1.43 worktree fails
 (the file has changed), so the patch was dropped from both live-build patch directories.
-No other core patch exists.
+No other ForeverCore patch exists. The three inputs under
+`tools/tb-build-vm/inputs/local-core-patches/` target vmangos paths (`src/game/`, `src/realmd/`) and
+do not apply to this core.
 
 ## 5. Ca'zass and the Alcaz Prison plan
 

@@ -135,6 +135,16 @@ namespace
 		return lowLevelDiff >= 0 && bot->GetLevel() > QuestLevelForPlayer(bot, quest) + uint32(lowLevelDiff);
 	}
 
+	// The core's triviality test plus the config's -1 ("show all available marks") meaning for non-classic quests;
+	// see ApplyLowLevelHideDiff for why the core member alone gets -1 wrong.
+	bool QuestTrivialForDialog(Player const* bot, Quest const* pQuest)
+	{
+		bool const trivial = ::tbhost::core0143::IsQuestTrivial(bot, pQuest, LegacyQuestTrivialForDialog);
+		return ::tbhost::core0143::ApplyLowLevelHideDiff(trivial,
+			pQuest && pQuest->GetClassicQuestLevel() > 0,
+			int32(sWorld->getIntConfig(CONFIG_QUEST_LOW_LEVEL_HIDE_DIFF)));
+	}
+
 	// Calls fn(questId) for every quest the entry starts (starter) or ends. The results skip the quests the pool leaves out of rotation.
 	template <class Fn>
 	void ForEachQuestRelation(int32 entry, bool starter, Fn const& fn)
@@ -647,7 +657,7 @@ uint32 DialogStatusValue::getDialogStatus(Player* bot, int32 questgiver, uint32 
 					{
 						dialogStatusNew = DIALOG_STATUS_REWARD_REP;
 					}
-                    else if (!::tbhost::core0143::IsQuestTrivial(bot, pQuest, LegacyQuestTrivialForDialog) || pQuest->GetAllowableClasses())
+                    else if (!QuestTrivialForDialog(bot, pQuest) || pQuest->GetAllowableClasses())
 					{
 						dialogStatusNew = DIALOG_STATUS_AVAILABLE;
 					}
