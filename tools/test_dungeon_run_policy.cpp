@@ -113820,6 +113820,57 @@ static void TestBrdR2AllFourKeysTogether()
     CHECK(r.state != State::Paused || r.note.find("pull-step") == std::string::npos);
 }
 
+// ---------------------------------------------------------------------------
+// BRD Lyceum round 3: one decision for every return (from any step and from a loot row), the loot row is credited before the
+// return starts, and the returns belong to the brazier (a spent one is closed and the next may start).
+// ---------------------------------------------------------------------------
+static Facts BrdR3LootFacts(DeferredOpenRead const& d)
+{
+    Facts f = Party(1331.28f);
+    f.leadY = -462.23f; f.leadZ = -91.935f;
+    f.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+    f.partyHasItem = true;
+    f.itemHolder = "Healy";
+    f.deferredOpenReads = {d};
+    return f;
+}
+
+// Open A deferred, the run on the torch's loot row (index 6).
+static Run BrdR3AtLootRow(DungeonPlan const& plan)
+{
+    Run r = Start(&plan);
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A");
+    r.step = 6;
+    ResetStep(r);
+    r.restDue = false;
+    return r;
+}
+
+// 1. The loot row asks the same question as every other step: a torch that cannot make the walk, no complete path or no return
+// left is no way back; the row is credited and the run goes on.
+static void TestBrdR3LootRowAsksTheSameGate()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    struct Case { std::int32_t remain; float len; bool pathOk; std::uint32_t returns; };
+    Case const cases[] = {{3, 0.0f, true, 0}, {300, 0.0f, false, 0}, {100, 700.0f, true, 0}, {300, 0.0f, true, 2}};
+    for (Case const& c : cases)
+    {
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        r.deferredOpen.returns = c.returns;
+        DeferredOpenRead d = BrdRead(1, c.remain, true, true, c.pathOk);
+        d.pathLengthYd = c.len;
+        Facts f = BrdR3LootFacts(d);
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning);
+        CHECK(r.step == 7);
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning && r.step >= 7);
+    }
+}
+
 // The four keys are one table: defaults, and every default is the old behaviour.
 static void TestBrdLyceumKeysDefaultOff()
 {
@@ -116237,6 +116288,7 @@ int main()
     TestBrdR2WipeAndPauseOnTheWayBack();
     TestBrdR2SkipDuringReturnIsNotDone();
     TestBrdR2AllFourKeysTogether();
+    TestBrdR3LootRowAsksTheSameGate();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

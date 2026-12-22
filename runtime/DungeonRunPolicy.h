@@ -42502,7 +42502,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     if (s.kind == PlanStepKind::Loot && s.item && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
         r.heldItems.insert(s.item);
     // The later keeper loot secured the deferred open's item: return to the deferred stand + open via cleared ground.
-    if (r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
+    // TortoiseBots.Run.DeferredOpenAnyStep on: no way back from here, the row is credited and DeferredOpenReturnTick decides.
+    if (!Tuning().deferredOpenAnyStep && r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
         s.item == r.deferredOpen.item && r.step > r.deferredOpen.openStep &&
         (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
     {
