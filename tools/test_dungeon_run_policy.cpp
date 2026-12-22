@@ -13340,6 +13340,29 @@ static void TestLiquidDeathRoundsPauseAtTheSecond()
         CHECK(r.liquidDeath.count(2) == 0); // step 3 is the current one: the step before it is finished
     }
     {
+        // A death whose last blow came from a unit (the host's death-cause table) is no death by the liquid it lay in: no round, twice over.
+        Run r = Start(&plan, 3);
+        Facts f = Party(0);
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        r.killedByUnit = {"Tanky"};
+        LiquidDeathRound(r, f, {"Tanky"});
+        r.runMs += 120000;
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        r.killedByUnit = {"Tanky"};
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.liquidDeath.empty());
+        CHECK(r.state != State::Paused);
+        // The same member killed by the liquid the next time counts again.
+        r.killedByUnit.clear();
+        r.runMs += 120000;
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.liquidDeath.count(3) && r.liquidDeath[3].rounds == 1);
+    }
+    {
         // Ordinary water (swim water): no round at all.
         Run r = Start(&plan, 3);
         Facts f = Party(0);

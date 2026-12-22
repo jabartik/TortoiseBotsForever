@@ -347,6 +347,8 @@ def check_boundaries():
                # #1265: the leave-the-magma rule (every bot, in or out of a run): its exit-point search policy and the reaction
                # pass that must reach its trigger for a bot at full health; neither holds a run path.
                "ai/playerbot/policy/combat/RunnerLiquidPolicy.h", "ai/playerbot/strategy/ReactionEngine.cpp",
+               # (round 2) the failed exit is never stood down by the cast retry rule.
+               "ai/playerbot/ReactionCastRetryPolicy.h",
                "ai/playerbot/TravelNode.cpp", "ai/playerbot/policy/travel/MountShopPolicy.h",
                "ai/playerbot/strategy/StrategyContext.h",
                "ai/playerbot/strategy/triggers/EmeraldSanctumDungeonTriggers.h",

@@ -5089,6 +5089,7 @@ struct Run
     struct SpotXYZ { float x = 0.0f, y = 0.0f, z = 0.0f; };
     std::map<std::size_t, LiquidDeath> liquidDeath;
     std::unordered_map<std::string, SpotXYZ> lastSpot;
+    std::unordered_set<std::string> killedByUnit; // the dead whose last blow came from a unit, not the liquid (the host reads the death-cause table): no liquid round
     bool liquidDeathSeen = false;
     std::uint64_t liquidDeathMs = 0;
     std::size_t liquidDeathPauseStep = static_cast<std::size_t>(-1); // the step whose second round waits for the lead bot to stand up
@@ -8682,7 +8683,7 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
             continue;
         newRealDead = true;
         // #1265: a corpse that lay in damaging liquid (where it was last seen alive) is a round of that step, one per kLiquidDeathRoundGapMs.
-        if (auto const spot = r.lastSpot.find(name); spot != r.lastSpot.end() &&
+        if (auto const spot = r.lastSpot.find(name); spot != r.lastSpot.end() && !r.killedByUnit.count(name) &&
             PointDamagingLiquid(&f, spot->second.x, spot->second.y, spot->second.z))
         {
             Run::LiquidDeath& ld = r.liquidDeath[r.step];

@@ -80,5 +80,81 @@ class DispatcherKeepsTheWayOut(unittest.TestCase):
         self.assertIn("inline bool WalkingOutOfMagma(bool botInMagma, bool dryWaypointSeen, bool lastWaypoint)", policy)
 
 
+
+class RoundTwoPins(unittest.TestCase):
+    """Round 2: the exit is not silenced, not replaced and not walked back into; the pieces that connect it."""
+
+    def setUp(self):
+        self.movement = MOVEMENT.read_text()
+        self.engine = (ROOT / "ai/playerbot/strategy/ReactionEngine.cpp").read_text()
+        self.header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+
+    def body(self, signature, text=None):
+        text = text or self.movement
+        start = text.index(signature)
+        return text[start:text.index("\n}\n", start)]
+
+    def test_the_row_is_exempt_from_the_cast_stand_down(self):
+        self.assertIn("ReactionExemptFromStandDown() const override { return true; }", self.header)
+        self.assertIn("ReactionCastRetryReadyFor(true, action->ReactionExemptFromStandDown()", self.engine)
+        self.assertIn("ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast()", self.engine)
+        self.assertIn("DryExitCacheNoneHeld(dryExit, nowMs, ai::kLeaveMagmaRetryMs)", self.body("bool LeaveMagmaAction::Execute"))
+
+    def test_the_exit_latch_guards_every_other_move(self):
+        for signature in ("bool MovementAction::DispatchMovement(", "bool MovementAction::ChaseTo(", "bool MovementAction::Follow(Unit* target, float distance, float angle)"):
+            self.assertIn("ai::ExitLatchBlocks(ai, bot)", self.body(signature), signature)
+        move_to2 = self.body("bool MovementAction::MoveTo2(")
+        self.assertIn("ai::ExitLatchBlocks(ai, bot)", move_to2)
+        self.assertIn("MOVE_FAIL_EXIT_LATCH", move_to2)
+        # the exit's own move is the one that starts and passes the latch
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertLess(execute.index("latch.Start(nowMs)"), execute.index("latch.own = true"))
+        self.assertLess(execute.index("latch.own = true"), execute.index("MoveTo(bot->GetMapId(), exitX"))
+        self.assertIn("latch.Abandon()", execute)
+
+    def test_the_latch_is_released_by_a_player_order_and_a_boss_move_and_costs_a_load_when_idle(self):
+        block = self.body("bool ai::ExitLatchBlocks(")
+        self.assertLess(block.index("if (!latch.started)"), block.index("GetLiquidStatus()"))
+        self.assertIn("lastMove.playerOrderMs", block)
+        self.assertIn("LeaveBossMoves(ai, bot)", block)
+        boss = self.body("static bool LeaveBossMoves")
+        self.assertIn("#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1", boss)   # the owner is defined in the slice build only
+
+    def test_the_chase_wait_after_leaving_applies_without_the_key(self):
+        route = self.body("bool MovementAction::HoldMeleeChaseRoute")
+        self.assertIn("sPlayerbotAIConfig.magmaChaseRouteGuard", route)
+        self.assertIn("personalLatch.ChaseGuardOn(", route)
+        self.assertIn("personalLatch.sticky = true", route)
+
+    def test_a_revive_held_bot_may_leave(self):
+        self.assertIn("virtual bool isPossible() override { return ai->CanMove(true); }", self.header)
+        self.assertIn("ai->CanMove(lastMove.exitLatch.own)", self.body("bool MovementAction::MoveTo2("))
+
+    def test_an_unknown_map_is_noted_before_the_move(self):
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertLess(execute.index("NoteMagmaSeenOnMap(bot->GetMapId())"), execute.index("MoveTo(bot->GetMapId(), exitX"))
+
+    def test_the_exit_route_uses_the_slack_and_the_quiet_exit_comes_first(self):
+        route = self.body("static bool LeaveExitRouteOk")
+        self.assertIn("CutPathBeforeMagma(start, route", route)
+        self.assertIn("LeaveLiquidNearAt(terrain, m.x, m.y, m.z)", route)
+        self.assertNotIn("RouteEntersMagma(", route)
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertLess(execute.index("acceptQuiet, prefer"), execute.index("accept, prefer"))
+        self.assertIn("idleMobs.Wakes(x, y)", execute)
+
+    def test_fire_immune_bots_and_riders_are_exempt(self):
+        want = self.body("bool ai::LeaveMagmaWantedNow(")
+        self.assertIn("bot->GetVehicle()", want)
+        self.assertIn("IsImmunedToDamage(SPELL_SCHOOL_MASK_FIRE)", want)
+
+    def test_a_death_by_a_unit_is_no_liquid_round(self):
+        policy = POLICY.read_text()
+        self.assertIn("!r.killedByUnit.count(name)", policy)
+        run = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+        self.assertIn("run.killedByUnit = std::unordered_set<std::string>(rec.killedByUnit.begin()", run)
+        self.assertIn("if (cause.killerKnown && !cause.environment)\n        rec.killedByUnit.insert(member);", run)
+
+
 if __name__ == "__main__":
     unittest.main()

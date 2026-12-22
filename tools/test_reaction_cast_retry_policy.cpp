@@ -93,6 +93,19 @@ int main()
         CHECK(ReactionCastRetryReady(kBreaksCast, state, failedAt + REACTION_CAST_RETRY_MS));
     }
 
+    // 8. #1265: a reaction that is exempt from the stand-down (leaving magma) is picked again at once after a failed execution, whatever the
+    //    window; the same failure stands down a row that is not exempt for the full window. A failed exit is tried again within 600 ms.
+    {
+        ReactionCastRetryState state;
+        ReactionCastNoteExecution(state, false, 10000);
+        CHECK(!ai::ReactionCastRetryReadyFor(kBreaksCast, false, state, 10600));
+        CHECK(ai::ReactionCastRetryReadyFor(kBreaksCast, true, state, 10000));
+        CHECK(ai::ReactionCastRetryReadyFor(kBreaksCast, true, state, 10600));
+        CHECK(ai::ReactionCastStandDownNoted(kBreaksCast, false));
+        CHECK(!ai::ReactionCastStandDownNoted(kBreaksCast, true));
+        CHECK(!ai::ReactionCastStandDownNoted(kNoCastBreak, false));
+    }
+
     std::printf("OK: %d reaction cast retry checks passed\n", checks);
     return 0;
 }

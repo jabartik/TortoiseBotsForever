@@ -152,6 +152,9 @@ namespace ai
     // damage spell) and nothing in the rule's yield list holds it (a way out under way, a player's order, a boss tactic's move). A bot that
     // stands dry pays one cached status read. The trigger and the action's isUseful ask this.
     bool LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot);
+    // #1265: the exit latch holds: another movement of the module (dispatch, chase, follow) must not replace, stop or turn the way out of a damaging
+    // liquid that is under way (RunnerLiquidPolicy.h ExitLatch). Cheap when no exit is under way.
+    bool ExitLatchBlocks(PlayerbotAI* ai, Player* bot);
     // The same liquid at a point (contact only, no slack above the surface): the stay walk is not due toward a stay point in it.
     bool DamagingLiquidAtPoint(Player* bot, float x, float y, float z);
 
@@ -608,8 +611,11 @@ namespace ai
         LeaveMagmaAction(PlayerbotAI* ai) : MovementAction(ai, "leave magma") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
-        virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(true); }
+        // The run's return hold (a revive or a summon) does not keep a bot in the fire: MovementAction::isPossible asks CanMove() without that override.
+        virtual bool isPossible() override { return ai->CanMove(true); }
         virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
+        // A failed exit never silences the row for the cast stand-down's seconds: it retries from a new search after ai::kLeaveMagmaRetryMs.
+        virtual bool ReactionExemptFromStandDown() const override { return true; }
 
     private:
         bool StepTowardsParty();

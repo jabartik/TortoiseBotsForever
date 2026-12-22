@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "../ai/playerbot/MagmaHazardPolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -282,6 +283,98 @@ int main()
             ~0u, x, y, z, next));
         CHECK(next == 0);
         std::cout << "  [PASS] the exit search: skip, nearest the follow target, route acceptance, three queries\n";
+    }
+
+    // #1265 round 2. A failed exit tries again in half a second, from a new search (the cached "none" holds kLeaveMagmaRetryMs, not a second).
+    {
+        ai::DryExitCache cache;
+        ai::DryExitCacheHoldNone(cache, 1000);
+        CHECK(ai::DryExitCacheNoneHeld(cache, 1499, ai::kLeaveMagmaRetryMs));
+        CHECK(!ai::DryExitCacheNoneHeld(cache, 1500, ai::kLeaveMagmaRetryMs));      // within 600 ms the next try is due
+        CHECK(ai::DryExitCacheNoneHeld(cache, 1500));                               // the runner chase's own hold is still a second
+        std::cout << "  [PASS] a failed exit is tried again after 500 ms\n";
+    }
+
+    // The exit latch, as sequences. Exit running + a chase or follow order: the exit goes on; the exit's own move passes.
+    {
+        ai::ExitLatch latch;
+        latch.Start(1000);
+        CHECK(latch.Blocks(1200, true, false));                                     // a chase order 200 ms in
+        CHECK(latch.Blocks(3000, true, false));                                     // a follow order at 2 s
+        CHECK(latch.Blocks(6999, true, false));                                     // and at 5.999 s
+        latch.own = true;
+        CHECK(!latch.Blocks(3000, true, false));                                    // the exit's own re-dispatch is not blocked by its latch
+        latch.own = false;
+        CHECK(!latch.Blocks(7000, true, false));                                    // 6 s at most: a bot that is still wet is not held for ever
+        CHECK(!latch.Blocks(7001, true, false));
+        // A second exit starts a new latch; Start does not move the start of one that runs.
+        latch.Start(8000);
+        latch.Start(8500);
+        CHECK(latch.Blocks(13999, true, false) && !latch.Blocks(14000, true, false));
+        // A player's order or a boss tactic's own move releases it at once.
+        latch.Start(20000);
+        CHECK(!latch.Blocks(20100, true, true));
+        CHECK(!latch.Blocks(20200, true, false));                                   // and it stays released
+        std::cout << "  [PASS] the exit latch holds the way out against chase and follow for 6 s at most\n";
+    }
+
+    // Dry again and the target stands across the pool: no walk back in. The bot has the melee chase route check without the key for 10 s
+    // after leaving, and as long as the route keeps crossing.
+    {
+        ai::ExitLatch latch;
+        latch.Start(0);
+        CHECK(!latch.ChaseGuardOn(100));                                            // still in the liquid: nothing to wait for yet
+        CHECK(!latch.Blocks(2000, false, false));                                   // the bot stands dry: the latch ends and notes when
+        CHECK(latch.ChaseGuardOn(2000));
+        CHECK(latch.ChaseGuardOn(11999));
+        CHECK(!latch.ChaseGuardOn(12000));                                          // ten seconds after leaving
+        auto const wide = [](ai::MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 28.0f; };   // the pool between the bot and its target
+        ai::MagmaPoint start;
+        start.x = 0.0f;
+        ai::MagmaPoint t1, t2, t3;
+        t1.x = 8.0f; t2.x = 20.0f; t3.x = 34.0f;
+        ai::MagmaStretch const across = ai::FirstMagmaStretch(start, { t1, t2, t3 }, wide);
+        CHECK(ai::MagmaChaseRouteHeld(latch.ChaseGuardOn(3000), true, across));    // waits dry instead of walking back in
+        latch.sticky = true;                                                        // the check found the crossing: it stays on past 10 s
+        CHECK(latch.ChaseGuardOn(60000));
+        latch.sticky = false;                                                       // a check finds none: the wait ends with its ten seconds
+        CHECK(!latch.ChaseGuardOn(60000));
+        // The key off and nobody left a liquid: the check does not apply to this bot (every other bot decides as before).
+        ai::ExitLatch other;
+        CHECK(!other.ChaseGuardOn(3000));
+        CHECK(!ai::MagmaChaseRouteHeld(other.ChaseGuardOn(3000), true, across));
+        std::cout << "  [PASS] after leaving, the chase waits dry while the target is across the pool\n";
+    }
+
+    // The gate: a fire-immune bot and a vehicle rider are not led out; everything else as before.
+    {
+        ai::LeaveMagmaGate g;
+        g.alive = g.canMove = g.damagingContact = true;
+        CHECK(ai::LeaveMagmaWanted(g));
+        ai::LeaveMagmaGate immune = g;
+        immune.fireImmune = true;
+        CHECK(!ai::LeaveMagmaWanted(immune));
+        ai::LeaveMagmaGate rider = g;
+        rider.onVehicle = true;
+        CHECK(!ai::LeaveMagmaWanted(rider));
+        std::cout << "  [PASS] fire-immune bots and vehicle riders are exempt\n";
+    }
+
+    // A shallow pool: the surface lies at -7.0 and the floor between -7.0 and -7.4. A floor point at the surface reads dry without the slack and the
+    // route then looks dry-then-wet (a second entry); with the exit search's slack the whole pool is the leading wet run and the shore is dry.
+    {
+        constexpr float level = -7.0f;
+        auto const slack = [level](ai::MagmaPoint const& p) { return ai::LiquidPresentAt(0x01, level, p.z); };
+        auto const noSlack = [level](ai::MagmaPoint const& p) { return level > p.z + 0.01f; };
+        auto const pt = [](float x, float z) { ai::MagmaPoint p; p.x = x; p.z = z; return p; };
+        std::vector<ai::MagmaPoint> const route = { pt(2, -7.4f), pt(4, -7.0f), pt(6, -7.4f), pt(8, -7.2f), pt(10, -6.2f), pt(12, -6.0f) };
+        ai::MagmaPoint const start = pt(0, -7.4f);
+        CHECK(ai::CutPathBeforeMagma(start, route, noSlack).cut);                  // the old reading: refused as dry-then-wet
+        CHECK(!ai::CutPathBeforeMagma(start, route, slack).cut);                   // with the slack: the way out of the pool
+        // A real second pool after dry floor is still refused.
+        std::vector<ai::MagmaPoint> const second = { pt(2, -7.4f), pt(4, -6.0f), pt(6, -6.0f), pt(8, -7.4f), pt(10, -7.4f) };
+        CHECK(ai::CutPathBeforeMagma(start, second, slack).cut);
+        std::cout << "  [PASS] a shallow pool's exit route is the leading wet run\n";
     }
 
     std::cout << "All TortoiseBots runner-liquid tests passed.\n";

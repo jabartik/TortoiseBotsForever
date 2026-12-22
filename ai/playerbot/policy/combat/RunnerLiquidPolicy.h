@@ -227,9 +227,9 @@ namespace ai
         cache.none = true;
         cache.noneMs = nowMs;
     }
-    inline bool DryExitCacheNoneHeld(DryExitCache const& cache, std::uint32_t nowMs)
+    inline bool DryExitCacheNoneHeld(DryExitCache const& cache, std::uint32_t nowMs, std::uint32_t holdMs = kDryExitNoneMs)
     {
-        return cache.none && nowMs - cache.noneMs < kDryExitNoneMs;
+        return cache.none && nowMs - cache.noneMs < holdMs;
     }
     inline void DryExitCacheSet(DryExitCache& cache, float x, float y, float z, std::uint32_t nowMs)
     {
@@ -259,6 +259,69 @@ namespace ai
     constexpr std::uint32_t kLeaveMagmaPlayerOrderMs = 3000; // a player's explicit movement order is not turned back for this long
     constexpr float kLeaveExitEndYd = 1.5f;                 // the mesh route to an exit must end this close to it, in 3D (a rock in the pool is no exit)
     constexpr std::uint32_t kLeaveExitMaxQueries = 3;       // mesh route queries of one search
+    constexpr float kLeaveIdlePackYd = 8.0f;                // an exit this close to an idle hostile (one back-off step) is taken only when there is no other
+    constexpr std::uint32_t kLeaveMagmaRetryMs = 500;       // a failed exit (none found, move refused) is tried again from a new search after this
+
+    // The exit latch (#1265 round 2): from the start of an exit until the bot stands dry (at most kExitLatchMaxMs) no other movement of the
+    // module (dispatch, chase, follow) may replace, stop or turn it; a player's order and a boss tactic's own move release it. After it, for
+    // kExitChaseWaitMs, or while the route to its target crosses more than the chase guard's stretch of magma, the melee chase route check applies
+    // to this bot without its key: it waits dry instead of walking back in. State only; the caller passes its own clock and reads.
+    constexpr std::uint32_t kExitLatchMaxMs = 6000;
+    constexpr std::uint32_t kExitChaseWaitMs = 10000;
+    struct ExitLatch
+    {
+        bool started = false;
+        std::uint32_t startMs = 0;
+        bool left = false;                 // the bot was seen out of the liquid after an exit
+        std::uint32_t leftMs = 0;
+        bool sticky = false;               // the last route check of the personal guard found the crossing: stays on until it does not
+        bool own = false;                  // the exit's own move is being issued: it is not blocked by its own latch
+
+        void Start(std::uint32_t nowMs)
+        {
+            if (started)
+                return;                    // the exit already running keeps its start
+            started = true;
+            startMs = nowMs;
+            left = false;
+            sticky = false;
+        }
+        // True while the latch holds. `released`: a player's order since the start, or a boss tactic's own movement.
+        bool Held(std::uint32_t nowMs, bool inContact, bool released)
+        {
+            if (!started)
+                return false;
+            if (released)
+            {
+                started = false;
+                return false;
+            }
+            if (!inContact)
+            {
+                started = false;
+                left = true;
+                leftMs = nowMs;
+                return false;
+            }
+            if (nowMs - startMs >= kExitLatchMaxMs)
+            {
+                started = false;
+                return false;
+            }
+            return true;
+        }
+        bool Blocks(std::uint32_t nowMs, bool inContact, bool released)
+        {
+            bool const held = Held(nowMs, inContact, released);
+            return held && !own;
+        }
+        // The melee chase route check applies to this bot without AiPlayerbot.MagmaChaseRouteGuard.
+        bool ChaseGuardOn(std::uint32_t nowMs) const
+        {
+            return sticky || (left && nowMs - leftMs < kExitChaseWaitMs);
+        }
+        void Abandon() { started = false; }
+    };
 
     // The status is a contact (kLiquidInBits: WATER_WALK, IN_WATER, UNDER_WATER; the core's own lava damage reads any contact) and the
     // liquid is magma or names a damage spell.
@@ -281,6 +344,8 @@ namespace ai
         bool onTransport = false;
         bool flying = false;
         bool teleporting = false;
+        bool fireImmune = false;            // immune to the liquid's damage (fire immunity): it burns nothing
+        bool onVehicle = false;             // a vehicle rider is carried, not walked
         bool damagingContact = false;       // LeaveLiquidDamaging
         bool wayOutUnderway = false;        // LeaveWayOutUnderway
         bool playerOrderRecent = false;     // a player's explicit order within kLeaveMagmaPlayerOrderMs
@@ -288,7 +353,7 @@ namespace ai
     };
     inline bool LeaveMagmaWanted(LeaveMagmaGate const& g)
     {
-        return g.alive && g.canMove && !g.onTransport && !g.flying && !g.teleporting && g.damagingContact && !g.wayOutUnderway &&
-            !g.playerOrderRecent && !g.bossMoves;
+        return g.alive && g.canMove && !g.onTransport && !g.flying && !g.teleporting && !g.fireImmune && !g.onVehicle && g.damagingContact &&
+            !g.wayOutUnderway && !g.playerOrderRecent && !g.bossMoves;
     }
 }

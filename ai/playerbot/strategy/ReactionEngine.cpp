@@ -45,7 +45,7 @@ bool ReactionEngine::CastBreakAllowed(Action* action) const
     auto const it = castBreakRetries.find(action->getName());
     if (it == castBreakRetries.end())
         return true;
-    return ReactionCastRetryReady(true, it->second, WorldTimer::getMSTime());
+    return ReactionCastRetryReadyFor(true, action->ReactionExemptFromStandDown(), it->second, WorldTimer::getMSTime());
 }
 
 bool ReactionEngine::FindReaction(bool isStunned)
@@ -177,7 +177,8 @@ bool ReactionEngine::StartReaction()
         // off, since arguments evaluate before CountAction's off-check.
         Action* const reactionAction = incomingReaction.GetAction();
         std::string const reactionName = reactionAction ? reactionAction->getName() : std::string();
-        bool const breaksCast = reactionAction && reactionAction->ShouldReactionInterruptCast();
+        bool const breaksCast = reactionAction && ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast(),
+            reactionAction->ReactionExemptFromStandDown());
         // Execute the incoming reaction
         reactionExecuted = ListenAndExecute(reactionAction, incomingReaction.GetEvent());
         if (!reactionName.empty())
