@@ -169,6 +169,14 @@ inline std::uint32_t LiftedHoldReplayToken(bool bodyRow, std::uint32_t token)
     return bodyRow ? token : 0;
 }
 
+// Review r6 (point 2): a lifted hold's replay is a plain stay where the follower stands. A direct step's landing check
+// (Order::directHold) belongs to the first order only: after a fight the follower may stand off the landing, and the replay
+// would answer fail:not-landed and leave it idle.
+inline bool LiftedHoldReplayDirectHold(bool)
+{
+    return false;
+}
+
 inline char const* HoldFateNote(HoldFate fate)
 {
     switch (fate)

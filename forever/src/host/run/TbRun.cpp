@@ -53,6 +53,7 @@
 #include "slice/SliceHybridPolicy.h"
 
 #include "Bag.h"
+#include "Corpse.h"
 #include "Creature.h"
 #include "CreatureGroups.h"
 #include "DB2Stores.h"
@@ -77,6 +78,7 @@
 #include "playerbot/strategy/actions/LootRollAction.h"
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BotManager.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -699,14 +701,16 @@ bool GhostOwnedByRun(RunRec const& rec, Player* lead, ObjectGuid guid)
 // reported only when the bot is alive.
 void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
 {
-    if (rec.ghostRescuePending.empty())
-        return;
     // Review r4 H2: the recovery is over (the return landed or was given up): no pending entrance record outlives it.
+    // Review r8: nor does the wipe's one chosen entrance.
     if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)
     {
         rec.ghostRescuePending.clear();
+        rec.ghostRescueDoor = 0;
         return;
     }
+    if (rec.ghostRescuePending.empty())
+        return;
     Player* const lead = InWorld(rec.leader);
     std::size_t const at = rec.run.step;
     for (auto it = rec.ghostRescuePending.begin(); it != rec.ghostRescuePending.end();)
@@ -805,19 +809,57 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                     (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
             continue;
         }
-        // #1265: a full wipe's ghost is teleported as a ghost to the script's own instance entrance, in the run's map and
-        // copy only and only after a successful clear live read of the entrance point (never the core's revive-at-teleport
-        // flag: the core raises it before the landing is confirmed, which can leave it alive beside the pack). The
-        // arrival is tracked and followed by ApplyGhostRescueArrivals, which resurrects it only at the clear entrance.
+        // #1265: a full wipe's ghost is teleported as a ghost to the run's own instance door, in the run's map and
+        // copy only and only after a successful clear live read of the door point (never the core's revive-at-teleport
+        // flag: the core raises it before the landing is confirmed, which can leave it alive beside the pack). Review
+        // r5 M1: the door is the validated corpse-door selection (Scarlet Monastery wings, Uldaman halves) with the
+        // map's entrance fallback, as a release uses, checked to lie in the run's wing; never the script's shared
+        // entrance alone. The arrival is tracked and followed by ApplyGhostRescueArrivals, which resurrects it only at
+        // the clear door (both hostile checks read that same destination).
         bool const runCopy = rec.run.plan && rec.instanceId && t.inRunInstance;
         WorldSafeLocsEntry const* entrance = nullptr;
         if (runCopy)
         {
-            InstanceScript const* const script = bot->GetInstanceScript();
-            if (script)
-                entrance = sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation());
-            if (entrance && entrance->Loc.GetMapId() != rec.run.plan->map)
+            InstanceScript* const script = bot->GetInstanceScript();
+            Map* const map = bot->FindMap();
+            float bodyX = bot->GetPositionX();
+            float bodyY = bot->GetPositionY();
+            float bodyZ = bot->GetPositionZ();
+            Corpse* const corpse = bot->GetCorpse();
+            if (corpse && corpse->GetMapId() == rec.run.plan->map)
+            {
+                bodyX = corpse->GetPositionX();
+                bodyY = corpse->GetPositionY();
+                bodyZ = corpse->GetPositionZ();
+            }
+            // Review r8: one entrance for the whole party per wipe: the one already chosen, else the pick from the lead bot's
+            // corpse (when it has one on this map), else from this ghost's own.
+            uint32 door = rec.ghostRescueDoor;
+            if (!door && lead && lead != bot)
+                if (Corpse* const leadCorpse = lead->GetCorpse())
+                    if (leadCorpse->GetMapId() == rec.run.plan->map)
+                    {
+                        bodyX = leadCorpse->GetPositionX();
+                        bodyY = leadCorpse->GetPositionY();
+                        bodyZ = leadCorpse->GetPositionZ();
+                    }
+            if (!door && map && script)
+            {
+                door = ai::PickRepopEntrance(bot, rec.run.plan->map, bodyX, bodyY, bodyZ);
+                if (!door)
+                    door = ai::MapEntranceFallbackDoor(bot);
+                if (!door)
+                    door = script->GetEntranceLocation();
+            }
+            if (door)
+                entrance = sObjectMgr->GetWorldSafeLoc(door);
+            if (entrance &&
+                (entrance->Loc.GetMapId() != rec.run.plan->map ||
+                    !ghostrescue::DoorOnRunWing(DungeonRun::PlanNearestYd(rec.run, entrance->Loc.GetPositionX(),
+                        entrance->Loc.GetPositionY(), entrance->Loc.GetPositionZ()), DungeonRun::kOtherPartYd)))
                 entrance = nullptr;
+            else if (entrance)
+                rec.ghostRescueDoor = ghostrescue::WipeEntranceDoor(rec.ghostRescueDoor, door);
         }
         if (!entrance)
         {
@@ -1746,6 +1788,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
     rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
+    rec.ghostRescueDoor = 0;
     if (!rec.corrupt)
         Observe(rec, nowMs, nullptr);
     tasks::RestoreLootMethod(rec, nowMs);          // a stop, a natural end or a wipe stop puts the group's loot method and threshold back
