@@ -247,6 +247,73 @@ void AddBagOptions(std::vector<Candidate const*>& options, Candidate const* pref
     options.insert(options.end(), smaller.begin(), smaller.end());
 }
 
+// The starter ammo bag of a freshly created hunter (#1314), initial provisioning only: see DecideStarterAmmo. Its
+// ammunition is moved into the other bags first; the bag is destroyed only when empty, after a bag that can be worn in
+// its place was found. Ammunition of the right kind is never destroyed; the final weapon's unusable ammunition may go.
+bool ReplaceStarterAmmoBag(Player* bot, std::vector<Candidate const*> const& ammoOptions, AmmoBagKind kind)
+{
+    if (ammoOptions.empty())
+        return false;
+    Candidate const& best = *ammoOptions.front();
+    for (std::uint8_t i = 0; i < kBagSlotCount; ++i)
+    {
+        std::uint8_t const slot = std::uint8_t(INVENTORY_SLOT_BAG_START + i);
+        Item* worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        ItemTemplate const* proto = worn ? worn->GetTemplate() : nullptr;
+        if (!proto || proto->GetClass() != ITEM_CLASS_QUIVER)
+            continue;
+        bool const wrongOrSmaller = AmmoBagIsUpgrade(proto->GetSubClass(), proto->GetContainerSlots(),
+            proto->GetBaseItemLevel(), proto->GetQuality(), best);
+        bool const rightKind = proto->GetSubClass() == AmmoBagSubclass(kind);
+        if (hirebags::DecideStarterAmmo(true, true, wrongOrSmaller, true, rightKind) == hirebags::StarterAmmo::Keep)
+            return false;
+
+        Candidate const* take = nullptr;
+        for (Candidate const* option : ammoOptions)
+        {
+            std::uint16_t dest = 0;
+            if (bot->CanEquipNewItem(slot, dest, option->itemId, true) == EQUIP_ERR_OK && (dest & 0xFF) == slot)
+            {
+                take = option;
+                break;
+            }
+        }
+        if (!take)
+            return false;
+
+        std::set<std::uint8_t> const self{ slot };
+        if (!EvacuateBag(bot, slot, self))
+        {
+            if (hirebags::DecideStarterAmmo(true, true, wrongOrSmaller, false, rightKind) == hirebags::StarterAmmo::Keep)
+                return false;
+            // The bag is the wrong kind: its ammunition the final weapon cannot use may go.
+            std::uint32_t const usable = kind == AmmoBagKind::Quiver ? kProjectileSubclassArrow : kProjectileSubclassBullet;
+            if (Bag* bag = bot->GetBagByPos(slot))
+                for (std::uint32_t k = 0; k < bag->GetBagSize(); ++k)
+                {
+                    Item* stack = bag->GetItemByPos(k);
+                    ItemTemplate const* stackProto = stack ? stack->GetTemplate() : nullptr;
+                    if (stackProto && stackProto->GetClass() == ITEM_CLASS_PROJECTILE &&
+                        hirebags::MayDropStarterAmmo(stackProto->GetSubClass() == usable))
+                        bot->DestroyItem(slot, std::uint8_t(k), true);
+                }
+            if (!EvacuateBag(bot, slot, self))
+                return false;
+        }
+        Bag* bag = bot->GetBagByPos(slot);
+        if (bag && !bag->IsEmpty())
+            return false;
+        bot->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true);
+        if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            return false;
+        for (Candidate const* option : ammoOptions)
+            if (EquipBag(bot, slot, option->itemId, true))
+                return true;
+        return false;
+    }
+    return false;
+}
+
 // A hired companion with AiPlayerbot.HireBagsByLevel on (#1314): bags are given ONCE, when it is hired, into its EMPTY
 // bag slots, at most one per slot over its whole life (the count is kept in the hire's record). No bag is ever
 // replaced, emptied, swapped out or destroyed, whoever gave it; a level-up, a login or the audit gives nothing.
@@ -267,6 +334,7 @@ std::uint32_t SyncHire(Player* bot, char const* why)
     if (!catalog.built)
         BuildCatalog();
     std::uint8_t const level = bot->GetLevel();
+    std::uint32_t replacedStarter = 0;
     std::vector<Candidate const*> options;   // in order of preference; the next one is tried when an equip fails
     if (second)
     {
@@ -281,7 +349,12 @@ std::uint32_t SyncHire(Player* bot, char const* why)
         AmmoBagKind const wanted = WantedAmmoBagKind(hasRangedWeapon,
             hasRangedWeapon ? rangedProto->GetSubClass() : 0, hasAmmo, hasAmmo ? ammoProto->GetSubClass() : 0);
         if (wanted != AmmoBagKind::None)
+        {
             AddBagOptions(options, PickAmmoBag(level, wanted, catalog.ammo), catalog.ammo, level, AmmoBagSubclass(wanted));
+            // A starter quiver or pouch that is the wrong kind for the final weapon, or smaller than the pick.
+            if (ReplaceStarterAmmoBag(bot, options, wanted))
+                ++replacedStarter;
+        }
     }
     // A normal bag: the level's size, else the next smaller one (also the fallback when no ammo bag fits).
     AddBagOptions(options, PickPlainBag(level, catalog.plain), catalog.plain, level, 0);
@@ -318,7 +391,7 @@ std::uint32_t SyncHire(Player* bot, char const* why)
         TC_LOG_INFO("tortoisebots", "TortoiseBots: hire bags: {} given={} (item {})",
             bot->GetName(), changed, lastItem);
     }
-    return changed;
+    return changed + replacedStarter;
 }
 
 std::uint32_t Sync(Player* bot, char const* why)

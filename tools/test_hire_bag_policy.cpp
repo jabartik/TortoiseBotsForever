@@ -56,6 +56,28 @@ int main()
     CHECK(pb::WantedAmmoBagKind(true, pb::kWeaponSubclassGun, false, 0) == pb::AmmoBagKind::Pouch);
     CHECK(pb::WantedAmmoBagKind(false, 0, false, 0) == pb::AmmoBagKind::None);
 
+    // Starter ammo bag (initial provisioning). Dwarf: starter pouch, bow kit -> a quiver is wanted, the pouch is the wrong kind.
+    pb::Candidate quiver16{ 1, 16, 0, 1, 1, std::uint8_t(pb::kQuiverSubclass) };
+    CHECK(pb::AmmoBagIsUpgrade(pb::kAmmoPouchSubclass, 6, 1, 1, quiver16));        // wrong kind
+    CHECK(DecideStarterAmmo(true, true, true, true, false) == StarterAmmo::Replace);
+    // A matching starter quiver at level 60: six slots against the pick -> replaced when larger; the same size stays.
+    CHECK(pb::AmmoBagIsUpgrade(pb::kQuiverSubclass, 6, 1, 1, quiver16));
+    CHECK(!pb::AmmoBagIsUpgrade(pb::kQuiverSubclass, 16, 1, 1, quiver16));
+    CHECK(DecideStarterAmmo(true, true, false, true, true) == StarterAmmo::Keep);
+    // Ammunition that does not fit: the right kind stays with its bag; ammunition the weapon cannot use may go.
+    CHECK(DecideStarterAmmo(true, true, true, false, true) == StarterAmmo::Keep);
+    CHECK(DecideStarterAmmo(true, true, true, false, false) == StarterAmmo::Replace);
+    CHECK(!MayDropStarterAmmo(true));
+    CHECK(MayDropStarterAmmo(false));
+    // No weapon, or no suitable bag for the level: the starter bag stays.
+    CHECK(DecideStarterAmmo(false, true, true, true, false) == StarterAmmo::Keep);
+    CHECK(DecideStarterAmmo(true, false, true, true, false) == StarterAmmo::Keep);
+
+    // The gear audit swaps no bag of a hire with the key on; every other bot and the key off are as before.
+    CHECK(!AuditMaySwapBag(true, true));
+    CHECK(AuditMaySwapBag(false, true));
+    CHECK(AuditMaySwapBag(true, false));
+
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));
     CHECK(!HireUpkeepRuns(false, true, true, 0));    // key off: today's upkeep

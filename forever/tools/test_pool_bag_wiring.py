@@ -100,7 +100,7 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("AddBagOptions(options, PickPlainBag(level, catalog.plain)", sync)
         self.assertIn("HireBagsThisPass(hunter, second)", sync)
         # No replace, evacuate, destroy or swap path for a hire.
-        for word in ("DestroyItem", "EvacuateBag", "SwapItem", "RemoveItem", "replace"):
+        for word in ("DestroyItem", "EvacuateBag", "SwapItem", "RemoveItem"):
             self.assertNotIn(word, sync.replace("replaced, emptied", ""))
         self.assertIn("if (sPlayerbotAIConfig.hireBagsByLevel && HireLifecycle::Instance().IsHired(bot->GetGUID()))\n        return SyncHire(bot, why);", HOST)
 
@@ -109,11 +109,31 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("BagsGiven(bot->GetGUID()) >= TortoiseBots::hirebags::kMaxHireBags", ammo)
         self.assertIn("bagSlot < 0 && freeSlot >= 0 && !hireBagsGiven", ammo)
 
+    def test_starter_ammo_bag_is_replaced_safely_in_the_hire_pass(self):
+        fn = body(HOST, "bool ReplaceStarterAmmoBag(", "// A hired companion with AiPlayerbot.HireBagsByLevel on")
+        self.assertIn("DecideStarterAmmo(", fn)
+        self.assertIn("MayDropStarterAmmo(", fn)
+        # The bag goes only after a bag that can be worn was found and its contents were moved out.
+        self.assertLess(fn.index("CanEquipNewItem(slot, dest, option->itemId, true)"), fn.index("EvacuateBag("))
+        self.assertLess(fn.index("EvacuateBag("), fn.index("bot->DestroyItem(INVENTORY_SLOT_BAG_0, slot, true)"))
+        self.assertIn("bag && !bag->IsEmpty()", fn)
+        sync = body(HOST, "std::uint32_t SyncHire(", "std::uint32_t Sync(Player* bot")
+        self.assertIn("ReplaceStarterAmmoBag(bot, options, wanted)", sync)
+        self.assertLess(sync.index("ReplaceStarterAmmoBag("), sync.index("AddBagOptions(options, PickPlainBag"))
+
+    def test_gear_audit_swaps_no_hire_bag(self):
+        equip = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
+        audit = body(equip, "bool EquipUpgradesAction::Execute(", "equippedBags = true;")
+        self.assertIn("AuditMaySwapBag(sPlayerbotAIConfig.hireBagsByLevel", audit)
+        self.assertLess(audit.index("AuditMaySwapBag("), audit.index("EquipItem(ai, GetMaster(), item);"))
+        # The explicit order (packet path) is not guarded.
+        explicit = body(equip, "bool EquipAction::Execute(", "bool EquipUpgradesAction::Execute(")
+        self.assertNotIn("AuditMaySwapBag", explicit)
+
     def test_sale_is_not_guarded_and_pool_path_is_unchanged(self):
         self.assertNotIn("IsGivenHireBag", SELL)
         self.assertNotIn("TbPoolBags", SELL)
         self.assertIn("kMaxHireBags", HIRE_POLICY)
-        self.assertNotIn("Replace", HIRE_POLICY)
 
 
 if __name__ == "__main__":

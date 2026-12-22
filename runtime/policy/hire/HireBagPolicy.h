@@ -28,6 +28,34 @@ inline std::uint32_t HireBagsThisPass(bool hunter, bool afterGear)
     return (hunter && !afterGear) ? kMaxHireBags - 1 : kMaxHireBags;
 }
 
+// The gear audit (EquipUpgradesAction) swaps no bag or quiver of a hire on its own while the key is on; an explicit
+// order of the player to equip a bag, pool bots and alts are not asked.
+inline bool AuditMaySwapBag(bool keyOn, bool hired)
+{
+    return !(keyOn && hired);
+}
+
+// A freshly created hunter wears a starter quiver or pouch (#1314). In the initial provisioning only, after the gear
+// gave him his final ranged weapon: replace it when it is the wrong kind for the weapon or smaller than the pick,
+// but only when a suitable bag exists and the ammunition fits in the other bags; ammunition of the right kind is never
+// destroyed. Ammunition the final weapon cannot use may go when it does not fit.
+enum class StarterAmmo { Keep, Replace };
+
+inline StarterAmmo DecideStarterAmmo(bool weaponKnown, bool suitableBagExists, bool wrongKindOrSmaller,
+    bool ammoFits, bool bagIsRightKind)
+{
+    if (!weaponKnown || !suitableBagExists || !wrongKindOrSmaller)
+        return StarterAmmo::Keep;
+    if (!ammoFits && bagIsRightKind)
+        return StarterAmmo::Keep;       // the ammunition of the right kind stays with its bag
+    return StarterAmmo::Replace;
+}
+
+inline bool MayDropStarterAmmo(bool usableByFinalWeapon)
+{
+    return !usableByFinalWeapon;
+}
+
 // The upkeep runs for a hire only while the hire is being provisioned (`why` is "hire") and only with the key on.
 inline bool HireUpkeepRuns(bool keyOn, bool hired, bool provisioning, std::uint32_t given)
 {
