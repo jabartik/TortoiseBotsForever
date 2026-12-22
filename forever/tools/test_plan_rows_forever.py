@@ -2497,6 +2497,9 @@ def _parse_sql_literal(expr):
 STEP_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'kind': None, 'entry': 0, 'x': 0, 'y': 0, 'z': 0, 'radius': 0, 'item': 0,
                 'param': 0, 'door': 0, 'flags': 0, 'timeout_s': 0, 'entries': '', 'comment': '',
                 'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
+# Added by 2026_12_18_00_tortoisebots_step_ledge.sql, nullable: older rows carry no key (read as None) and an INSERT may omit it.
+OPTIONAL_STEP_COLUMNS = {'ledge'}
+_NULL_GUARD = object()
 UNIT_COLUMNS = {'plan': None, 'leg': None, 'seq': None, 'idx': None, 'entry': None, 'x': None, 'y': None, 'z': None,
                 'role': 'pack', 'comment': ''}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
@@ -2510,7 +2513,7 @@ UNSIGNED_COLUMNS = {
 def _canonical_col(col, columns, source, stmt):
     """The schema's spelling of a column (MySQL resolves a column name case-insensitively), or raise for a column it has not."""
     name = col.lower()
-    if name not in columns:
+    if name not in columns and not (columns is STEP_COLUMNS and name in OPTIONAL_STEP_COLUMNS):
         raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
     return name
 
@@ -2610,6 +2613,9 @@ def _parse_guard_clause(clause, tbl, source, stmt):
     text = clause.strip()
     if (mc := re.fullmatch(r"@(\w+)\s*=\s*(\d+)", text, re.I)):
         return ('var', mc.group(1), int(mc.group(2)))
+    if (mc := re.fullmatch(r"`?(\w+)`?\s+IS\s+NULL", text, re.I)):
+        cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
+        return ('isnull', _canonical_col(mc.group(1), cols, source, stmt))
     if (mc := re.fullmatch(
             r"ABS\(\s*(?:CAST\(\s*`?(\w+)`?\s+AS\s+SIGNED\s*\)|`?(\w+)`?)\s*-\s*\(?\s*([-\d.]+)\s*\)?\s*\)\s*<\s*([-\d.]+)",
             text, re.I)):
@@ -2627,6 +2633,9 @@ def _guards_match(tbl, row, guards, vars_map, source):
     for guard in guards:
         if guard[0] == 'var':
             if vars_map.get(guard[1], None) != guard[2]:
+                return False
+        elif guard[0] == 'isnull':
+            if row.get(guard[1]) is not None:
                 return False
         elif guard[0] == 'abs':
             _, col, av, atol, cast = guard
@@ -2867,6 +2876,9 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     # the last field is True when the guard casts the column to signed: MySQL then subtracts signed, so a
                     # value below the subtrahend is -n (no error) instead of aborting the unsigned subtraction
                     abs_guards.append((mc.group(1) or mc.group(2), float(mc.group(3)), float(mc.group(4)), bool(mc.group(1))))
+                elif (mc := re.fullmatch(r"`?(\w+)`?\s+IS\s+NULL", clause, re.I)):
+                    col_guards.append((_canonical_col(mc.group(1), STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS,
+                                                      source, stmt), _NULL_GUARD))
                 elif (mc := re.fullmatch(r"`?(\w+)`?\s*=\s*('[^']*'|[-\d.]+)", clause, re.I)) and mc.group(1).lower() not in (
                         'plan', 'leg', 'seq', 'kind'):
                     col_guards.append((_canonical_col(mc.group(1), STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS,
@@ -2909,7 +2921,10 @@ def apply_migration(rows, units, text, name, source='<migration>'):
                     if abs(diff) >= atol:
                         return False
                 for gc, gv in col_guards:
-                    if isinstance(gv, (int, float)):
+                    if gv is _NULL_GUARD:
+                        if row.get(gc) is not None:
+                            return False
+                    elif isinstance(gv, (int, float)):
                         try:
                             if float(row[gc]) != gv:
                                 return False
@@ -10903,6 +10918,8 @@ SL_185_NAME = 'stratholme_live_185_patroller_wait'
 SL_185 = '2026_12_21_06_tortoisebots_plan_stratholme_live_185_patroller_wait.sql'
 SL_FULL6B_NAME = 'stratholme_live_full6b_fixes'
 SL_FULL6B = '2026_12_21_08_tortoisebots_plan_stratholme_live_full6b_fixes.sql'
+SL_DUP_NAME = 'stratholme_live_dup_pulls'
+SL_DUP = '2026_12_22_02_tortoisebots_plan_stratholme_live_dup_pulls.sql'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -18251,7 +18268,7 @@ SL_PAIR24 = '2026_12_10_42_tortoisebots_plan_stratholme_live_pair_24.sql'
 SL_LATER_SKIP = ('stratholme_live_patrol_first', 'stratholme_live_north_stand', 'stratholme_live_trio_stand_c3',
                  'stratholme_live_pause_stands_r14', 'stratholme_live_seam_r15', 'stratholme_live_east_skel_r16',
                  'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18', SL_236_NAME, SL_WIPE_NAME,
-                 SL_180_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_239_NAME)
+                 SL_180_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME, SL_239_NAME)
 
 
 def test_stratholme_live_malor():
@@ -19327,8 +19344,8 @@ def test_stratholme_live_step180_rows():
     if not os.path.exists(mig):
         return [f'{SL_180} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_180)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19432,8 +19449,8 @@ def test_stratholme_live_strat180_circle():
         if re.search(r'`seq`\s*=', set_part):
             problems.append('the UPDATE assigns seq')
 
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
 
     def xyz(r):
         return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
@@ -19457,7 +19474,7 @@ def test_stratholme_live_strat180_circle():
     if sorted(map(str, units)) != sorted(map(str, before_units)):
         problems.append('a unit row changed (the migration binds none)')
     # the migration on the plan before it gives the plan with it, and a second run changes nothing
-    mb_rows, mb_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    mb_rows, mb_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
     applied_rows, applied_units = apply_migration(mb_rows, mb_units, text, 'stratholme_live', source=SL_CIRCLE)
     if applied_rows != rows or sorted(map(str, applied_units)) != sorted(map(str, units)):
         problems.append('applying the migration to the plan before it does not give the plan with it')
@@ -19476,8 +19493,8 @@ def test_stratholme_live_strat_236_pair():
     if not os.path.exists(mig):
         return [f'{SL_236} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_236)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19528,8 +19545,8 @@ def test_stratholme_live_full3_fixes():
     if not os.path.exists(mig):
         return [f'{SL_FULL3} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL3)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19576,8 +19593,8 @@ def test_stratholme_live_full4b_fix1():
     if not os.path.exists(mig):
         return [f'{SL_FULL4B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL4B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19665,8 +19682,8 @@ def test_stratholme_live_185_patroller_wait():
     for m in re.finditer(r"\b(DELETE FROM|INSERT INTO|UPDATE)\s+`(\w+)`", text):
         if m.group(2) != 'ai_dungeon_step':
             problems.append(f'the migration writes {m.group(1)} {m.group(2)}')
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_DUP_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_185)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19744,8 +19761,8 @@ def test_stratholme_live_full6b_fix1_patroller():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_DUP_NAME,))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19796,8 +19813,8 @@ def test_stratholme_live_full6b_fix2_rest():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_DUP_NAME,))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19850,8 +19867,8 @@ def test_stratholme_live_full6b_fix3_group26_first():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
-    rows, units = final_plan('stratholme_live')
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_DUP_NAME,))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19919,8 +19936,8 @@ def test_stratholme_live_wipe_spots_166_207():
     if not os.path.exists(mig):
         return [f'{SL_WIPE} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_DUP_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_WIPE)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -19988,6 +20005,144 @@ def test_stratholme_live_wipe_spots_166_207():
         return sorted(map(str, (u for u in us if not (int(u['leg']) == 0 and int(u['seq']) in (167, 171)))))
     if other(units) != other(before_units):
         problems.append('a unit row outside seq 167 and 171 changed')
+    return problems
+
+
+def _sl_pull_match_problems(rows, units, by_entry):
+    """The pull steps with no member the one-to-one spawn match finds (TbPlanMatch.h MatchPlanUnits: 5 yd matched,
+    15 yd near, non-patrol rows before patrol rows; a patrol row may share its own step's spawn)."""
+    ordered = sorted(units, key=lambda u: (int(u['leg']), int(u['seq']), int(u['idx'])))
+    found = []
+    for u in ordered:
+        found.append(dict(leg=int(u['leg']), seq=int(u['seq']), idx=int(u['idx']), entry=int(u['entry']),
+                          role=str(u.get('role', 'pack')), x=float(u['x']), y=float(u['y']), z=float(u['z']),
+                          result='missing', spawn_id=None))
+
+    def xyz(r):
+        return (float(r['x']), float(r['y']), float(r['z']))
+
+    def spawns_for(entry):
+        return by_entry.get(entry) or None
+
+    used_rows = [False] * len(ordered)
+    used_spawns = set()
+
+    def run_pass(patrol):
+        pairs = []
+        for i, r in enumerate(ordered):
+            if (r['role'] == 'patrol') != patrol or used_rows[i]:
+                continue
+            lst = spawns_for(int(r['entry']))
+            if not lst:
+                continue
+            for sp in lst:
+                d = math.dist(xyz(r), (float(sp['x']), float(sp['y']), float(sp['z'])))
+                if d <= P.NEAR_YD:
+                    pairs.append((d, i, int(sp['guid'])))
+        pairs.sort()
+        for d, i, sid in pairs:
+            if used_rows[i] or sid in used_spawns:
+                continue
+            used_rows[i] = True
+            used_spawns.add(sid)
+            found[i]['result'] = 'matched' if d <= P.MATCH_YD else 'near'
+            found[i]['spawn_id'] = sid
+
+    run_pass(False)
+    run_pass(True)
+    for i, r in enumerate(ordered):
+        if used_rows[i] or r['role'] != 'patrol':
+            continue
+        lst = spawns_for(int(r['entry']))
+        if not lst:
+            continue
+        link, link_d = None, 0.0
+        for j, r2 in enumerate(ordered):
+            if j == i or r2['role'] == 'patrol':
+                continue
+            if (r2['leg'], r2['seq'], r2['entry']) != (r['leg'], r['seq'], r['entry']):
+                continue
+            d = math.dist(xyz(r), xyz(r2))
+            if link is None or d < link_d:
+                link, link_d = j, d
+        if link is None or found[link]['result'] == 'missing':
+            continue
+        sid = found[link]['spawn_id']
+        for sp in lst:
+            if int(sp['guid']) != sid:
+                continue
+            d = math.dist(xyz(r), (float(sp['x']), float(sp['y']), float(sp['z'])))
+            if d <= P.NEAR_YD:
+                found[i]['result'] = 'matched' if d <= P.MATCH_YD else 'near'
+                found[i]['spawn_id'] = sid
+            break
+    per_step = collections.defaultdict(list)
+    for u in found:
+        per_step[(u['leg'], u['seq'])].append(u)
+    bad = []
+    for key, step in sorted(rows.items()):
+        if step['kind'] != 'pull':
+            continue
+        if not any(u['result'] != 'missing' for u in per_step.get(key, [])):
+            bad.append(key)
+    return bad
+
+
+def test_stratholme_live_dup_pulls():
+    """TBF #1265: the DONE run skipped leg 0 seq 59 (pull 10405, spawn 20053674) and seq 204 (pull 10418,10419,10420,
+    group 26) because each duplicated an earlier pull's spawn and the runtime one-to-one match (TbPlanMatch.h
+    MatchPlanUnits) gave their unit rows no free spawn. 2026_12_22_02 deletes both pull rows and their unit rows
+    (idempotent, keyed by plan, leg and seq); every pull in the final plan still has at least one member the match
+    finds."""
+    problems = []
+    mig = os.path.join(ROOT, 'sql', 'world', SL_DUP)
+    if not os.path.exists(mig):
+        return [f'{SL_DUP} is missing']
+    text = open(mig, encoding='utf-8').read()
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_DUP_NAME,))
+    rows, units = final_plan('stratholme_live')
+    again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_DUP)
+    if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
+        problems.append('the migration is not idempotent: a second run writes other rows')
+    legs = len({k[0] for k in rows})
+    counts = (len(rows), sum(1 for v in rows.values() if v['kind'] == 'pull'), len(units))
+    if (legs,) + counts != (3, 267, 59, 222):
+        problems.append(f'the plan counts are {(legs,) + counts}, not (3, 267, 59, 222)')
+    _sl_migration_hygiene(text, problems, counts)
+    for m in re.finditer(r"\b(DELETE FROM|UPDATE|INSERT INTO)\s+`(\w+)`", text):
+        if m.group(1) != 'DELETE FROM' or m.group(2) not in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            problems.append(f'the migration writes {m.group(1)} {m.group(2)}, not only deletes of step and unit rows')
+    for key, entries in (((0, 59), '10405'), ((0, 204), '10418,10419,10420')):
+        r = before_rows.get(key)
+        if not r or r['kind'] != 'pull' or str(r['entries']) != entries:
+            problems.append(f'the plan before the migration has no leg 0 seq {key[1]} pull of {entries}: {r}')
+        if key in rows or any((int(u['leg']), int(u['seq'])) == key for u in units):
+            problems.append(f'leg 0 seq {key[1]} or its unit rows are still in the plan')
+    gone = {(0, 59), (0, 204)}
+    kept = {k: v for k, v in before_rows.items() if k not in gone}
+    if kept != rows:
+        diff = sorted(set(kept) ^ set(rows) | {k for k in kept if k in rows and kept[k] != rows[k]})[:6]
+        problems.append(f'the migration changes step rows other than leg 0 seq 59 and 204: {diff}')
+    if [u for u in before_units if (int(u['leg']), int(u['seq'])) not in gone] != units:
+        problems.append('the migration changes unit rows other than those of leg 0 seq 59 and 204')
+    spawns, _paths = P.read_spawns(329)
+    by_entry = collections.defaultdict(list)
+    for sp in spawns:
+        by_entry[int(sp['entry'])].append(sp)
+    before_bad = _sl_pull_match_problems(before_rows, before_units, by_entry)
+    if before_bad != [(0, 59), (0, 204)]:
+        problems.append(f'the one-to-one match finds the duplicate pulls at {before_bad}, not leg 0 seq 59 and 204')
+    after_bad = _sl_pull_match_problems(rows, units, by_entry)
+    if after_bad:
+        problems.append(f'pulls with zero matched units under the one-to-one match: {after_bad}')
+    import plan_clearance as PC
+    before_errors = {(f.leg, f.seq, f.what, f.kind, str(f.ident), f.text)
+                     for f in PC.clearance_findings(before_rows, before_units, 329) if f.level == 'error'}
+    after_errors = {(f.leg, f.seq, f.what, f.kind, str(f.ident), f.text)
+                    for f in PC.clearance_findings(rows, units, 329) if f.level == 'error'}
+    new_errors = sorted(after_errors - before_errors)
+    if new_errors:
+        problems.append(f'plan_clearance reports new errors after the migration: {new_errors[:3]}')
     return problems
 
 
@@ -34465,6 +34620,11 @@ def main():
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
+    problems = test_stratholme_live_dup_pulls()
+    print('stratholme_live duplicate pulls:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
     problems = test_scholomance_run3_file_1265()
     print('scholomance full run 3 file 1265:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
@@ -34543,7 +34703,10 @@ def main():
                       ('lbrs lbrsseg85 step 100 point design 1222', test_lbrs_lbrsseg85_s100_point_design_1222),
                       ('lbrs lbrsseg85 step 409 groups 19-21 1222', test_lbrs_lbrsseg85_s409_groups19_21_1222),
                       ('lbrs lbrsseghop seq 75 exact launch 1222', test_lbrs_lbrsseghop_s76_exact_launch_1222),
-                      ('every plan move_hop_exact follows an exact move', test_every_hop_exact_has_exact_launch)):
+                      ('every plan move_hop_exact follows an exact move', test_every_hop_exact_has_exact_launch),
+                      ('lbrs lbrsscout0 step 2 plain pull 1222', test_lbrs_lbrsscout0_s2_plain_pull_1222),
+                      ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
+                      ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
         for problem in problems:
@@ -35431,7 +35594,7 @@ LBRS_SCOUT_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_21_02_tortoisebots_
 LBRS_LBRS85_MIG = os.path.join(ROOT, 'sql', 'world',
                                '2026_12_22_01_tortoisebots_plan_lower_blackrock_spire_lbrsseg85_live_fixes.sql')
 LBRS_HOP_MIG = os.path.join(ROOT, 'sql', 'world',
-                            '2026_12_22_04_tortoisebots_plan_lower_blackrock_spire_lbrsseghop_exact_launch.sql')
+                            '2026_12_22_05_tortoisebots_plan_lower_blackrock_spire_lbrsseghop_exact_launch.sql')
 _LBRS_SCOUT_START = {0: 75, 1: 0, 2: 32, 5: 34}
 
 
@@ -35452,7 +35615,7 @@ def _lbrs_hop_plan():
     if not os.path.exists(LBRS_HOP_MIG):
         return [f'{name} is missing'], None, None
     text = open(LBRS_HOP_MIG, encoding='utf-8').read()
-    before = final_plan('lower_blackrock_spire', upto=LBRS_LBRS85_MIG)
+    before = final_plan('lower_blackrock_spire', upto=LBRS_LBRSCOUT0_MIG)
     got = final_plan('lower_blackrock_spire', upto=LBRS_HOP_MIG)
     return [], before, (got[0], got[1], text, name)
 
@@ -35767,7 +35930,7 @@ def test_lbrs_lbrsseghop_s76_exact_launch_1222():
     lbrsseghop-1222-1143): the row moves from -38.77 -486.71 30.17 with flags 0 to the seq 74 point
     -37.276 -487.625 29.403 with flags 64 (exact move). Red first: before the migration the row is the old
     plain move; after it the row is the exact move, every other row and unit is kept, the counts are 428 steps,
-    119 pull groups, 366 unit rows, the migration is one guarded transaction and idempotent."""
+    119 pull groups, 364 unit rows, the migration is one guarded transaction and idempotent."""
     problems, before, after = _lbrs_hop_plan()
     if problems:
         return problems
@@ -35798,8 +35961,8 @@ def test_lbrs_lbrsseghop_s76_exact_launch_1222():
         problems.append('unit rows changed')
     pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
     counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
-    if counts != (8, 428, 119, 366):
-        problems.append(f'plan counts are {counts}, not (8, 428, 119, 366)')
+    if counts != (8, 428, 119, 364):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 364)')
     if header_counts(LBRS_HOP_MIG, 'lower_blackrock_spire') != counts:
         problems.append('the migration header counts are not the final plan counts')
     if 'design, live check pending' not in text.lower():
@@ -35844,6 +36007,155 @@ def test_every_hop_exact_has_exact_launch():
                                 f'(prev {None if prev is None else (prev["kind"], prev["flags"])})')
     if checked == 0:
         problems.append('no move_hop_exact row found in any plan: the check would pass vacuously')
+    return problems
+
+
+LBRS_LBRSCOUT0_MIG = os.path.join(ROOT, 'sql', 'world',
+                                  '2026_12_22_04_tortoisebots_plan_lower_blackrock_spire_lbrsscout0_live_fixes.sql')
+LBRS_LBRSCOUT0_FIXED = ((0, 2), (0, 55), (0, 58))
+
+
+def _lbrs_lbrsscout0_plan():
+    """(error list, plan before the file, (steps, units, text, name) after it)."""
+    name = os.path.basename(LBRS_LBRSCOUT0_MIG)
+    if not os.path.exists(LBRS_LBRSCOUT0_MIG):
+        return [f'{name} is missing'], None, None
+    text = open(LBRS_LBRSCOUT0_MIG, encoding='utf-8').read()
+    before = final_plan('lower_blackrock_spire', upto=LBRS_LBRS85_MIG)
+    got = final_plan('lower_blackrock_spire', upto=LBRS_LBRSCOUT0_MIG)
+    return [], before, (got[0], got[1], text, name)
+
+
+def _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units):
+    pulls = sum(1 for r in rows.values() if r['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (8, 428, 119, 364):
+        problems.append(f'plan counts are {counts}, not (8, 428, 119, 364)')
+    if header_counts(LBRS_LBRSCOUT0_MIG, 'lower_blackrock_spire') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    for key in sorted(set(base) | set(rows)):
+        if key in LBRS_LBRSCOUT0_FIXED:
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only leg 0 seq 2, 55 and 58 change')
+            break
+    want_units = [dict(u) for u in base_units
+                  if not (int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['idx']) in (0, 1))]
+    for u in want_units:
+        if int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['idx']) == 2:
+            u['idx'] = 0
+    if sorted(map(repr, want_units)) != sorted(map(repr, units)):
+        problems.append('the migration does not only drop seq 58 units 9257/9097 and reindex 9098 to idx 0')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    if 'proved live in lbrsscout0-1222-1019' not in text.lower():
+        problems.append('the migration does not mark fix 1/fix 3 proved live in lbrsscout0-1222-1019')
+    if 'design, not live-proved' not in text.lower():
+        problems.append("the migration does not mark the ledge fix 'design, not live-proved'")
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    if re.search(r'SET `seq`', code):
+        problems.append('the migration UPDATEs a seq')
+    got, got_units = apply_migration(base, base_units, text, 'lower_blackrock_spire', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+
+
+def test_lbrs_lbrsscout0_s2_plain_pull_1222():
+    """Lower Blackrock Spire leg 0 seq 2 (step 2, run lbrsscout0-1222-1019 fix 1, proved live): the groups 0+1 stand
+    pull becomes a plain pull (flags 8192 -> 0), comment updated; the point, entries and every other row stay, so a
+    fresh run waits for patrol 9098 at most 60 s instead of pausing on the stand pull. Red first: before the migration
+    seq 2 is flags 8192; after it flags 0, the counts are 428 steps, 119 pull groups, 364 unit rows, the migration is
+    one guarded transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsscout0_plan()
+    if problems:
+        return problems
+    base, base_units = before
+    rows, units, text, name = after
+    b = base.get((0, 2))
+    old_comment = 'pull groups 0 + 1: stand pull from the ramp; group 1 stands 14.7 yd from group 0 and would join, so one pull'
+    if b is None or b['kind'] != 'pull' or int(b['flags']) != 8192 or str(b['comment']) != old_comment \
+            or any(abs(float(b[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (55.419, -257.361, 63.875))):
+        problems.append(f'red-first: before the migration leg 0 seq 2 is {b!r}, not the flags 8192 stand pull')
+    r = rows.get((0, 2))
+    if r is None or r['kind'] != 'pull' or int(r['flags']) != 0 \
+            or str(r['comment']) != 'pull groups 0 + 1: plain pull (patrol at 79 -287 never leaves the stand pull clear; group 1 would join)':
+        problems.append(f'leg 0 seq 2 is {r!r}, not the plain pull')
+    if r is not None and b is not None:
+        for col in ('x', 'y', 'z', 'radius', 'entries', 'param', 'entry', 'timeout_s', 'item', 'door', 'object_state'):
+            if str(r.get(col)) != str(b.get(col)):
+                problems.append(f'leg 0 seq 2 changed {col} ({b.get(col)} -> {r.get(col)}), only flags and comment change')
+                break
+    _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+def test_lbrs_lbrsscout0_s55_58_ledge_design_1222():
+    """Lower Blackrock Spire leg 0 seq 55 and 58 (steps 55 and 58, run lbrsscout0-1222-1019 fix 2, design not
+    live-proved): the ledge line '16 -576 29 -589' is set on both pull rows (TortoiseBots.Run.LedgeHold = 1), no
+    other column, step or unit row changes. Red first: before the migration both rows have no ledge; after it both
+    hold the line, the counts are 428 steps, 119 pull groups, 364 unit rows, the migration is one guarded
+    transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsscout0_plan()
+    if problems:
+        return problems
+    base, base_units = before
+    rows, units, text, name = after
+    for seq, entries in ((55, '9097'), (58, '9257,9097,9098')):
+        b = base.get((0, seq))
+        if b is None or b['kind'] != 'pull' or str(b['entries']) != entries or int(b['flags']) != 83894272 \
+                or b.get('ledge') is not None:
+            problems.append(f'red-first: before the migration leg 0 seq {seq} is {b!r}, not the pull with no ledge')
+        r = rows.get((0, seq))
+        ledge = r.get('ledge') if r is not None else None
+        if r is None or str(ledge) != '16 -576 29 -589':
+            problems.append(f'leg 0 seq {seq} ledge is {ledge!r}, not 16 -576 29 -589')
+        else:
+            changed_cols = ('x', 'y', 'z', 'radius', 'flags', 'comment', 'param')
+            if seq != 58 and b is not None and str(r.get('entries')) != str(b.get('entries')):
+                problems.append(f'leg 0 seq {seq} changed entries ({b.get("entries")} -> {r.get("entries")}), only seq 58 does')
+            if b is not None and any(str(r.get(col)) != str(b.get(col)) for col in changed_cols):
+                problems.append(f'leg 0 seq {seq} changed a column other than ledge')
+    _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
+    return problems
+
+
+def test_lbrs_lbrsscout0_s58_9098_entries_1222():
+    """Lower Blackrock Spire leg 0 seq 58 (step 58, run lbrsscout0-1222-1019 fix 3, proved live): the stand pull of
+    group 19 part 2 lists only 9098 (9257 is out of sight from stand 57), and its unit row keeps 9098 (idx 2 -> 0)
+    while 9257 and 9097 leave the row and stay in kill_first. Red first: before the migration seq 58 has
+    entries 9257,9097,9098 and three units; after it entries 9098 and one unit 9098, the counts are 428 steps,
+    119 pull groups, 364 unit rows, the migration is one guarded transaction and idempotent."""
+    problems, before, after = _lbrs_lbrsscout0_plan()
+    if problems:
+        return problems
+    base, base_units = before
+    rows, units, text, name = after
+    b = base.get((0, 58))
+    if b is None or b['kind'] != 'pull' or str(b['entries']) != '9257,9097,9098' or int(b['flags']) != 83894272:
+        problems.append(f'red-first: before the migration leg 0 seq 58 is {b!r}, not the three-unit stand pull')
+    old_u = sorted((int(u['idx']), int(u['entry'])) for u in base_units if int(u['leg']) == 0 and int(u['seq']) == 58)
+    if old_u != [(0, 9257), (1, 9097), (2, 9098)]:
+        problems.append(f'red-first: before the migration leg 0 seq 58 units are {old_u}, not 9257/9097/9098')
+    r = rows.get((0, 58))
+    entries = r['entries'] if r is not None else None
+    if r is None or str(entries) != '9098':
+        problems.append(f'leg 0 seq 58 entries are {entries!r}, not 9098')
+    new_u = sorted((int(u['idx']), int(u['entry'])) for u in units if int(u['leg']) == 0 and int(u['seq']) == 58)
+    if new_u != [(0, 9098)]:
+        problems.append(f'leg 0 seq 58 units are {new_u}, not one 9098 row at idx 0')
+    old9098 = [u for u in base_units if int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['idx']) == 2]
+    new9098 = [u for u in units if int(u['leg']) == 0 and int(u['seq']) == 58 and int(u['entry']) == 9098]
+    if old9098 and new9098 and any(str(new9098[0].get(c)) != str(old9098[0].get(c)) for c in ('x', 'y', 'z', 'role', 'comment')):
+        problems.append('leg 0 seq 58 unit 9098 changed a column other than idx')
+    _lbrs_lbrsscout0_structure(problems, name, text, base, base_units, rows, units)
     return problems
 
 

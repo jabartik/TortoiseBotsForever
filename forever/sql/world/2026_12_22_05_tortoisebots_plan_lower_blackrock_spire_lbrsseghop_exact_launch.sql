@@ -1,4 +1,4 @@
--- lower_blackrock_spire: map 229, 8 legs, 428 steps, 119 pull groups, 366 unit rows
+-- lower_blackrock_spire: map 229, 8 legs, 428 steps, 119 pull groups, 364 unit rows
 -- Lower Blackrock Spire: the second exact hop launch point (TBF #1265, run lbrsseghop-1222-1143, 2026-12-22).
 -- DESIGN, LIVE CHECK PENDING: checked offline on the box's map 229 tiles (mmap_probe / VMAP), not live-proved.
 --  Leg 0 seq 75 (step 76, the exact launch of the seq 76 move_hop_exact): the point -38.77 -486.71 30.17 with
@@ -8,7 +8,7 @@
 --  free floor radius 4.66 yd (old point 3.90 yd), and the straight hop line to -37.99 -466.73 30.72 has VMAP floor
 --  under it all the way (every 2 yd: 29.40 29.49 29.58 29.67 29.76 29.86 29.95 30.05 30.16 30.28 30.40; end 30.45;
 --  the old line's floor was 29.44 .. 30.33, end 30.45). No seq shift; seq 76 and its unit rows are unchanged.
--- Counts unchanged: 428 steps, 119 pull groups, 366 unit rows.
+-- Counts unchanged: 428 steps, 119 pull groups, 364 unit rows.
 START TRANSACTION;
 SET @tb_lbrs76_s75 := (SELECT COUNT(*) FROM `ai_dungeon_step`
   WHERE `plan` = 'lower_blackrock_spire' AND `leg` = 0 AND `seq` = 75 AND `kind` = 'move'
