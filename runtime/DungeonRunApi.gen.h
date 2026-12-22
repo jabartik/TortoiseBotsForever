@@ -363,6 +363,10 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> LootAheadDeathWants(const R
 
 bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt = kTickMs);
 
+bool LootAheadInCombatAllows(const Run& r, const std::string& order);
+
+bool LootAheadInCombatWalkLive(const Run& r, std::uint64_t guid);
+
 std::size_t EventStartStep(const Run& r);
 
 std::size_t EventGossipStartStep(const Run& r);

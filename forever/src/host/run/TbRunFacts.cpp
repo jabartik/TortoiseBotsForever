@@ -5,6 +5,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunFacts.h"
+#include "Log.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -466,6 +467,7 @@ struct RunnerPackObs
 {
     ObjectGuid guid;
     uint32 entry = 0;
+    uint32 spawnId = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float reachYd = 0.0f;
     bool inert = false;
@@ -498,6 +500,7 @@ bool ReadRunnerPacksImpl(Player* lead, ObjectGuid skip, float x, float y, float 
         RunnerPackObs pack;
         pack.guid = creature->GetGUID();
         pack.entry = creature->GetEntry();
+        pack.spawnId = creature->GetSpawnId();
         pack.x = creature->GetPositionX();
         pack.y = creature->GetPositionY();
         pack.z = creature->GetPositionZ();
@@ -641,6 +644,7 @@ fx::Config ReadConfig()
     c.questSteps = sConfigMgr->GetBoolDefault("TortoiseBots.Run.QuestSteps", true);
     c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadOnDeath", false);
     c.wipeReturnOwnStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.WipeReturnOwnStand", false);
+    c.lootAheadInCombat = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadInCombat", false);
     c.routeReturnFightCeilingSec = sPlayerbotAIConfig.dungeonRunRouteReturnFightCeilingSec;
     c.walkBackAfterWonFight = sPlayerbotAIConfig.dungeonRunWalkBackAfterWonFight;
     c.retreatAt2Dead = sPlayerbotAIConfig.dungeonRunRetreatAt2Dead;
@@ -1142,6 +1146,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     for (size_t i = 0; i < order.size(); ++i)
     {
         Player* bot = i == 0 ? lead : ObjectAccessor::FindPlayer(order[i]);
+        // A manual crossing can briefly remove a connected guest from the map.
+        // Keep their identity but never use coordinates before the teleport ACK.
+        if (crossing && i && !bot)
+        {
+            Player* connected = ObjectAccessor::FindConnectedPlayer(order[i]);
+            if (connected && !h3::IsHostBot(connected) && connected->IsBeingTeleported())
+                bot = connected;
+        }
         // The player whose binding the run started on, out of the world (a loading screen or a logout): a player off the plan's map, never an absent
         // bot. The policy holds a pull or a boss for him (PlayerHoldNote: "not in the instance", "offline") and counts nothing as dead.
         if (!bot && i != 0 && order[i] == c.rec->bindingPlayer)
@@ -1183,9 +1195,14 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
-            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !bot->IsBeingTeleported())
+            if (crossing)
             {
-                p.portalGuid = GuidKeyCompat(bot->GetGUID());
+                p.portalGuid = GuidKeyCompat(order[i]);
+                p.portalPending = bot->IsBeingTeleported();
+                p.online = p.online || p.portalPending;
+            }
+            if (crossing && p.onMap && bot->FindMap() == lead->FindMap() && !p.portalPending)
+            {
                 p.portalAtSource = stand && DistanceTo(bot, stand->x, stand->y, stand->z) <= 8.0f;
                 p.portalLanded = DistanceTo(bot, crossing->x, crossing->y, crossing->z) <= crossing->radius;
             }
@@ -4024,6 +4041,11 @@ public:
         }
         if ((run.lootAhead.pending || run.lootAhead.active) && run.lootAhead.item)
             readCorpse(run.lootAhead.guid, run.lootAhead.item, out.lootAheadCorpse, true);
+        if (run.lootAheadInCombat.probeGuid && run.plan &&
+            run.lootAheadInCombat.probeStep < run.plan->steps.size() &&
+            run.plan->steps[run.lootAheadInCombat.probeStep].item)
+            readCorpse(run.lootAheadInCombat.probeGuid, run.plan->steps[run.lootAheadInCombat.probeStep].item,
+                out.lootAheadInCombatCorpse, true);
         return true;
     }
 
@@ -4380,6 +4402,20 @@ bool IsTankMember(Player* bot)
     return bot && TortoiseBots::slice::hybrid::CountsAsTank(unsigned(bot->GetClass()), PlayerbotAI::IsTank(bot));
 }
 
+// One trace line set per unit every 4 s (the facts read runs every tick): the step-off search's rejections are for the run log, not the tick.
+bool StepOffTraceDue(std::uint64_t guid)
+{
+    static std::unordered_map<std::uint64_t, std::chrono::steady_clock::time_point> last;
+    auto const now = std::chrono::steady_clock::now();
+    auto it = last.find(guid);
+    if (it != last.end() && now - it->second < std::chrono::seconds(4))
+        return false;
+    if (last.size() > 256)
+        last.clear();
+    last[guid] = now;
+    return true;
+}
+
 // Where the tank steps off a stand it cannot see its pull from (DungeonRun::UnitFact::stepOff*): the first point on the straight way from the
 // stand's point to the unit that has its line of sight, asked every 2 yd out to DungeonRun::kStandPullStepOffSearchYd, on the ground, dry,
 // within 10 yd of the stand's own height. The tank walks at the unit to open, so that line is where a step off the stand gains it; a step to
@@ -4391,7 +4427,7 @@ bool IsTankMember(Player* bot)
 // read exactly as before. For a walker the stand sees now but not at its blocked ahead sample (aheadProbe: the body row's body-pull-after-lap
 // step-off, both keys on), a candidate must see both the walker now and that blocked sample (o.aheadBlock*).
 bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float uy, float uz, bool bodyRow, bool aheadProbe,
-    fx::StandPullUnitObs& o, uint32& losQueries, uint32& pathQueries)
+    fx::StandPullUnitObs& o, uint32& losQueries, uint32& pathQueries, std::uint64_t unitGuid, uint32 rowFlags)
 {
     Map* const map = lead ? lead->GetMap() : nullptr;
     if (!map)
@@ -4401,7 +4437,6 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
     if (flat < 1.0f)
         return false;
     o.stepOffRead = true;
-    float const nx = dx / flat, ny = dy / flat;
     float const limitYd = bodyRow ? DungeonRun::kBodyPullStepOffYd : DungeonRun::kStandPullStepOffSearchYd;
     auto const seesUnit = [&](float cx, float cy, float cz)
     {
@@ -4413,18 +4448,47 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
         ++losQueries;
         return IsInLineOfSightCompat(map, cx, cy, cz + 2.0f, o.aheadBlockX, o.aheadBlockY, o.aheadBlockZ + 2.0f);
     };
-    for (float yd = 2.0f; yd <= limitYd + 0.01f; yd += 2.0f)
+    // The run-log trace (rate limited per unit): the read's flags and block side, every rejected probe, the verdict.
+    bool const trace = StepOffTraceDue(unitGuid);
+    std::string rejects;
+    uint32 rejected = 0;
+    auto const reject = [&](fx::StepOffProbe const& p, char const* why, float atYd)
     {
-        float const px = stand.x + nx * yd, py = stand.y + ny * yd;
+        if (trace && rejected++ < 24)
+        {
+            char buf[96];
+            std::snprintf(buf, sizeof buf, " [%+.0f deg %.1f yd: %s]", p.angleDeg, atYd, why);
+            rejects += buf;
+        }
+        return false;
+    };
+    auto const finish = [&](bool found, fx::StepOffProbe const& p)
+    {
+        if (!trace)
+            return;
+        sLog.outString("TortoiseBots run: step-off read unit=%llx flags=0x%x body=%d aheadProbe=%d losStand=%d losStandAhead=%d "
+            "blockSide=%s blockMs=%u walkerYd=%.1f: %s%s",
+            static_cast<unsigned long long>(unitGuid), rowFlags, bodyRow ? 1 : 0, aheadProbe ? 1 : 0, o.losStand ? 1 : 0, o.losStandAhead ? 1 : 0,
+            o.aheadBlockMs == 0 ? "none" : (o.aheadBlockLead ? "lead" : "stand"), o.aheadBlockMs, flat,
+            found ? "point found" : "no point", rejects.c_str());
+        if (found)
+            sLog.outString("TortoiseBots run: step-off point unit=%llx at %.2f %.2f %.2f (%+.0f deg, %.1f yd off the stand)",
+                static_cast<unsigned long long>(unitGuid), o.stepOffX, o.stepOffY, o.stepOffZ, p.angleDeg, p.yd);
+    };
+    fx::StepOffProbe taken;
+    bool const found = fx::ScanStepOffProbes(stand.x, stand.y, dx, dy, limitYd, bodyRow, [&](fx::StepOffProbe const& p)
+    {
+        float const yd = p.yd;
+        float const px = p.x, py = p.y;
         float const ground = GetHeightCompat(map, px, py, stand.z + 5.0f);
         if (ground <= INVALID_HEIGHT || std::fabs(ground - stand.z) > 10.0f)
-            continue;
+            return reject(p, "no ground", yd);
         if (bodyRow && ai::PlanDistance(px, py, ground, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
-            continue;
+            return reject(p, "past the body bound", yd);
         if (liquid::PointRefusedOnMap(map, px, py, ground))
-            continue; // never a step into lava or water
+            return reject(p, "liquid", yd); // never a step into lava or water
         if (!seesUnit(px, py, ground))
-            continue;
+            return reject(p, "no sight", yd);
         float x = px, y = py, z = ground;
         if (bodyRow)
         {
@@ -4447,21 +4511,21 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                 DungeonRun::kStandPullStepOffArriveYd))
             {
             case orders::StepOffMeshPick::Skip:
-                continue;
+                return reject(p, "path", yd);
             case orders::StepOffMeshPick::Snap:
                 // The tank walks to the path's end, so that is where the point must see the unit (one more sight query), and the end must
                 // still lie inside the body bound (kBodyPullStepOffYd, 3D from the stand): the policy refuses a farther step off anyway.
                 if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
-                    continue;
+                    return reject(p, "snap past the body bound", yd);
                 // A snapped end inside the tank's own arrival tolerance is no step it can take: StandPullNoLosCheck pauses
                 // there while it still lacks the sight, so keep searching for a point farther out.
                 if (ai::PlanDistance(end.x, end.y, end.z, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) <=
                     DungeonRun::kStandPullStepOffArriveYd)
-                    continue;
+                    return reject(p, "snap inside the arrival step", yd);
                 if (!seesUnit(end.x, end.y, end.z))
-                    continue;
+                    return reject(p, "snap no sight", yd);
                 if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
-                    continue;
+                    return reject(p, "snap liquid", yd);
                 x = end.x;
                 y = end.y;
                 z = end.z;
@@ -4475,11 +4539,11 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
                 if (edx * edx + edy * edy + edz * edz > 0.0001f)
                 {
                     if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)
-                        continue;
+                        return reject(p, "end past the body bound", yd);
                     if (liquid::PointRefusedOnMap(map, end.x, end.y, end.z))
-                        continue;
+                        return reject(p, "end liquid", yd);
                     if (!seesUnit(end.x, end.y, end.z))
-                        continue;
+                        return reject(p, "end no sight", yd);
                 }
                 break;
             }
@@ -4489,9 +4553,11 @@ bool ReadStepOffPoint(Player* lead, ai::PlanStep const& stand, float ux, float u
         o.stepOffX = x;
         o.stepOffY = y;
         o.stepOffZ = z;
+        taken = p;
         return true;
-    }
-    return false;
+    });
+    finish(found, taken);
+    return found;
 }
 
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* report)
@@ -4671,6 +4737,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         ReadRescueFacts(c, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f, rec.run.rescueScanGate);
     else if (rec.run.lootAhead.scanWanted && c.lead->IsAlive() && c.lead->IsInWorld())
         ReadRescueFacts(c, rec.run.lootAhead.x, rec.run.lootAhead.y, rec.run.lootAhead.z, f, false);
+    else if (rec.run.lootAheadInCombat.scanWanted && f.lootAheadInCombat && c.lead->IsAlive() && c.lead->IsInWorld())
+        ReadRescueFacts(c, rec.run.lootAheadInCombat.scanX, rec.run.lootAheadInCombat.scanY,
+            rec.run.lootAheadInCombat.scanZ, f, false);
     else if (rec.run.lootStepScanWanted && restStep && restStep->kind == ai::PlanStepKind::Loot &&
         c.lead->IsAlive() && c.lead->IsInWorld())
         ReadRescueFacts(c, rec.run.rescueScanX, rec.run.rescueScanY, rec.run.rescueScanZ, f, false);
@@ -4802,7 +4871,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                         !o.aheadBlockLead;
                     if (!o.losStand || aheadProbe)
                         ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),
-                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries);
+                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries,
+                            handle, c.rec->run.plan && DungeonRun::Current(c.rec->run) ? DungeonRun::Current(c.rec->run)->flags : 0u);
                 }
             }
         }, shotStand);
@@ -4892,6 +4962,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 DungeonRun::StandPackReach reach;
                 reach.guid = c.H(p.guid);
                 reach.entry = p.entry;
+                reach.spawnId = p.spawnId;
                 reach.x = p.x;
                 reach.y = p.y;
                 reach.z = p.z;

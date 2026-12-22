@@ -89,6 +89,7 @@ namespace ai
             plannedRouteSplineId = other.plannedRouteSplineId;
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
+            directFollowerSplineId = other.directFollowerSplineId;
             routeCache = other.routeCache;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
@@ -144,6 +145,7 @@ namespace ai
             plannedRouteSplineId = 0;
             plannedRouteSplineEnd = WorldPosition();
             plannedRouteSplineEndSet = false;
+            directFollowerSplineId = 0;
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
@@ -238,6 +240,9 @@ namespace ai
         uint32 plannedRouteSplineId = 0;
         WorldPosition plannedRouteSplineEnd;
         bool plannedRouteSplineEndSet = false;
+        // Spline id a direct step's follower launched across the hole: a woken follow must not clear it before the follower lands
+        // (RemoteCommander::DirectFollowerSplineRunning, checked in FollowAction::Execute).
+        uint32 directFollowerSplineId = 0;
         // What the last long-route rebuild was asked and produced (TravelRouteCachePolicy.h):
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.

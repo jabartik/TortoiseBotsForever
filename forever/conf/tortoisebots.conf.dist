@@ -1515,7 +1515,9 @@ TortoiseBots.Run.AmmoFreeSlotReserve = 0
 #                     still within the tank's shot), how long (0-60 seconds) the party waits at the firing stand for them to
 #                     wander back into shot. A unit that comes into shot is shot; at the ceiling the row pauses with its usual
 #                     line plus the wait, never a pull of its own. 0 keeps the first-tick pause and reads no spawn or
-#                     random-movement fact. Re-read by .reload config; a running run uses the new value on its next tick.
+#                     random-movement fact. A wanderer the sight or the StandPullShotLosAhead look-ahead vetoes counts as a
+#                     wanderer too: it is deferred while a clear neighbour is shot, or waited on until it is in sight.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 
@@ -1618,10 +1620,10 @@ TortoiseBots.Run.QuestSteps = 1
 #                     entries within 80 yd of the lead; a mark is acted on only within 60 yd of the lead, and the unpulled-pack
 #                     and live-hostile vetoes still hold. If the fight outlasts the body, nothing changes: the loot rows hand over
 #                     or pause as they do without this key.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.Run.LootAheadOnDeath = 0
+TortoiseBots.Run.LootAheadOnDeath = 1
 
 #
 #    TortoiseBots.Run.HunterLoneWolf
@@ -1659,6 +1661,17 @@ TortoiseBots.Run.CorpseLootPathCache = 0
 #
 
 TortoiseBots.Run.WipeReturnOwnStand = 0
+
+#
+#    TortoiseBots.Run.LootAheadInCombat
+#        Description: With TortoiseBots.Run.LootAheadOnDeath on, during a fight a remembered dead body that has at most
+#                     25 s left before it decays (or is unread and at least 35 s old), lies within 30 yd of the lead and has
+#                     no live hostile within 8 yd of it is looted by one DPS bot with no attacker on it (never the tank or
+#                     a healer). One order per fight per body; the order is capped at 15 s, then the fight goes on.
+#        Default:     1
+#
+
+TortoiseBots.Run.LootAheadInCombat = 1
 
 #
 #    TortoiseBots.Run.TetherIdleGuard
@@ -1843,6 +1856,19 @@ TortoiseBots.Run.BodyPullFloorFilter = 0
 #
 
 TortoiseBots.Run.StandPullBodyAfterLap = 0
+
+#
+#    TortoiseBots.Run.PackMopUp
+#        Description: A pull step whose fight is over, whose only living pack unit spawned in the step's radius but now
+#                     stands out of combat past it (within 45 yd of the pull point) and did not come within the patrol
+#                     wait, is pulled once by the tank (note "mop-up <entry> <guid> <yards>") before the run pauses
+#                     with "pack not cleared". At most one mop-up pull per unit per step; a boss, a flier and a unit
+#                     farther out keep the pause. Re-read by .reload config; a running run uses the new value on its
+#                     next tick.
+#        Default:     1
+#
+
+TortoiseBots.Run.PackMopUp = 1
 
 #
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
