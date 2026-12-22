@@ -181,8 +181,7 @@ bool MoveMayWade(bool runIssued, bool liveStep);
 bool MoveMaySwim(bool runIssued, bool liveStep, bool swimOn);
 
 bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
-    std::string& order, float arriveYd = kArriveYd, bool tankOnly = false,
-    std::size_t planIdx = static_cast<std::size_t>(-1));
+    std::string& order, float arriveYd = kArriveYd, bool tankOnly = false);
 
 std::uint32_t LiveHealthPct(float pct);
 

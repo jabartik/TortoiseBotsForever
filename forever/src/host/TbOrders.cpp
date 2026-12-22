@@ -2230,10 +2230,22 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             // order is done and it is never sent back across the gap.
             bool const landed = run::orders::DirectFollowerOnLanding(bot->GetPositionX(), bot->GetPositionY(),
                 bot->GetPositionZ(), o.x, o.y, o.z, DungeonRun::kArriveYd);
-            if (run::orders::DirectFollowerExecution(false, landed) == run::orders::DirectFollowerExec::AlreadyLanded)
+            if (run::orders::DirectFollowerPlacesHold(run::orders::DirectFollowerExecution(false, landed)))
             {
-                ai->SetRunHoldActive(false);
-                return "ok";
+                // Review r7: held on the landing as a follower that had landed at dispatch is: queued movement dropped, a stay,
+                // and the stay recorded as the run's hold (a replay of it is a plain stay).
+                Order hold = o;
+                hold.verb = "stay";
+                hold.directJoin = DirectJoinNone;
+                hold.directHold = false;
+                ai->DropQueuedMovementOrders();
+                if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
+                    if (standPull->IsCommandStationary())
+                        standPull->CancelStationaryPull();
+                bool const stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+                if (stayed)
+                    NoteRunHold(bot, ai, hold);
+                return stayed ? "ok" : "fail:stay";
             }
             // A direct step's follower (CommanderMoveDirect's own route, TortoiseBots commit 562459f15): to the lead bot's spot on the navmesh first, then its
             // straight line across the hole, in one spline because a follower runs one queued movement a tick. The join the judge admitted is read again

@@ -635,6 +635,11 @@ static void TestDirectFollowerLandingRecheck()
     // (b) still moving off the landing when a stay runs: not frozen short of the landing.
     CHECK(od::DirectFollowerExecution(true, true) == od::DirectFollowerExec::Hold);
     CHECK(od::DirectFollowerExecution(true, false) == od::DirectFollowerExec::RefusedHoldNotLanded);
+    // Review r7: a follower that landed while its crossing was queued is held like one that had landed at dispatch.
+    CHECK(od::DirectFollowerPlacesHold(od::DirectFollowerExecution(false, true)));
+    CHECK(od::DirectFollowerPlacesHold(od::DirectFollowerExecution(true, true)));
+    CHECK(!od::DirectFollowerPlacesHold(od::DirectFollowerExecution(false, false)));
+    CHECK(!od::DirectFollowerPlacesHold(od::DirectFollowerExecution(true, false)));
     std::string const fail = od::FailureOf("fail:not-landed");
     CHECK(fail.compare(0, 11, "not-landed:") == 0);
     CHECK(fail.find("fail:not-landed") != std::string::npos);

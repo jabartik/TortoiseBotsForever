@@ -190,7 +190,7 @@ class ReviveReturnWiring(unittest.TestCase):
         self.assertEqual(walk.count("StandReplayReadGate(r, f, dt)"), 2)
         point_gate = walk.index("if (StandReplayReadGate(r, f, dt))\n        return true;")
         self.assertLess(walk.index("if (!f.seen && !(r.phase == Phase::Walk"), point_gate)
-        self.assertLess(point_gate, walk.index("bool const reachedPoint = WalkTo(r, f, p.x, p.y, p.z, direct, dt, order, walkArriveYd, false, r.walkBackIdx);"))
+        self.assertLess(point_gate, walk.index("bool const reachedPoint = WalkTo(r, f, p.x, p.y, p.z, direct, dt, order, walkArriveYd);"))
         hop_gate = walk.index("if (Tuning().reviveStandRead && StandReplayReadGate(r, f, dt))")
         self.assertLess(walk.index("if (!f.seen && !(r.phase == Phase::Walk"), hop_gate)
         self.assertLess(hop_gate, walk.index("++r.approachHops;"))

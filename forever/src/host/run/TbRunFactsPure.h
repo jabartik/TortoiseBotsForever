@@ -1594,6 +1594,26 @@ struct StandAssistObs
     std::vector<AheadSightSample> samples; // current + ahead points (empty: stationary)
 };
 
+// Review r7: a helper whose read moves between two sample offsets faster than kStandPullAssistHelperYdS is outside the
+// travel bound the scan size and the coverage rest on: the target's assist read is then unread, never cleared.
+inline bool StandAssistHelperTooFast(StandAssistObs const& o)
+{
+    float px = o.x, py = o.y, pz = o.z;
+    std::uint32_t prevMs = 0;
+    for (std::size_t i = 1; i < kStandAssistSampleCount && i < o.samples.size(); ++i)
+    {
+        std::uint32_t const dtMs = kStandAssistOffsetsMs[i] - prevMs;
+        float const dx = o.samples[i].x - px, dy = o.samples[i].y - py, dz = o.samples[i].z - pz;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) > DungeonRun::kStandPullAssistHelperYdS * (static_cast<float>(dtMs) / 1000.0f) + 0.01f)
+            return true;
+        px = o.samples[i].x;
+        py = o.samples[i].y;
+        pz = o.samples[i].z;
+        prevMs = kStandAssistOffsetsMs[i];
+    }
+    return false;
+}
+
 inline std::vector<AheadSightSample> StandAssistSamplesOf(float x, float y, float z,
     std::vector<AheadSightSample> const& ahead)
 {
@@ -1706,6 +1726,12 @@ inline void FillStandAssistTarget(UnitFact& t, std::vector<AheadSightSample> con
             }
         if (member || !canAssist(o))
             continue;
+        if (StandAssistHelperTooFast(o))
+        {
+            t.assistCount = 0;
+            t.assistBlockers.clear(); // Review r7: a helper read faster than the travel bound leaves the target unread
+            return;
+        }
         bool blocked = false;
         float bestDist = 0.0f;
         std::uint32_t bestOffset = 0;

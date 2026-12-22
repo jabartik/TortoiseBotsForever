@@ -130,8 +130,15 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
                       move.index("if (run::liquid::SegmentPrefixRefusedOnMap(map")]
         self.assertIn("DirectFollowerOnLanding(", branch)
         self.assertIn("DirectFollowerExecution(false, landed)", branch)
-        self.assertIn("DirectFollowerExec::AlreadyLanded", branch)
-        self.assertIn('return "ok";', branch)
+        # Review r7: the landed-while-queued follower is held like one landed at dispatch (queued movement dropped, a stay
+        # recorded as the run's hold), never left under its old follow or movement order.
+        self.assertIn("DirectFollowerPlacesHold(", branch)
+        held = branch[branch.index("DirectFollowerPlacesHold("):branch.index("G3D::Vector3 const from(")]
+        self.assertIn("ai->DropQueuedMovementOrders();", held)
+        self.assertIn('act("stay chat shortcut"', held)
+        self.assertIn("NoteRunHold(bot, ai, hold);", held)
+        self.assertIn('hold.verb = "stay";', held)
+        self.assertIn('return stayed ? "ok" : "fail:stay";', held)
         self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("PathGenerator path"))
         self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("SegmentPrefixRefusedOnMap(map"))
         self.assertIn("order.directHold = spec.directHold;", ORDERS)

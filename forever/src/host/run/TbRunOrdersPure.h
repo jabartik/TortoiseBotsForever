@@ -556,6 +556,14 @@ inline DirectFollowerExec DirectFollowerExecution(bool hold, bool onLanding)
     return onLanding ? DirectFollowerExec::AlreadyLanded : DirectFollowerExec::Cross;
 }
 
+// Review r7: a follower that landed while its crossing was queued (AlreadyLanded) is held on the landing exactly as one that had
+// landed at dispatch (Hold): movement stopped, a stay placed and recorded as the run's hold. It is never left under its old
+// follow or movement order, which could walk it off the landing while the lead bot still crosses.
+inline bool DirectFollowerPlacesHold(DirectFollowerExec exec)
+{
+    return exec == DirectFollowerExec::Hold || exec == DirectFollowerExec::AlreadyLanded;
+}
+
 // What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.
 struct DirectFollowerPlan
 {

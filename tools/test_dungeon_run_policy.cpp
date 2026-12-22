@@ -37780,6 +37780,182 @@ static void TestDirectNotLandedKeepsTheWalkOverTheGap()
     }
 }
 
+// Review r7 helpers: a walk back over the hop of HopPlan (row 1) from a run that stands on step 2, the lead bot on the launch
+// with the party beside it; stops at the first direct order (phase Walk).
+static Run WalkBackAtHop(const DungeonPlan& plan, Facts& f)
+{
+    f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    Run r = Start(&plan, 2);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 0;
+    std::string order;
+    for (int i = 0; i < 10 && !IsDirectOrder(order) && r.state == State::Running; ++i)
+        order = Tick(r, f);
+    CHECK(order == "move 14.0 1.0 5.0 direct" && r.walkBackIdx == 1 && r.phase == Phase::Walk);
+    return r;
+}
+
+// Review r7 point 1: a stalled hop of a walk back with nobody landed and a follower 7 yd behind is gathered (the bounded
+// 6 yd gather the forward step does), never sent again as a fresh crossing because the follower is within the 20 yd of
+// DirectGathered; and an exact hop the retry bound reaches uncrossed pauses, it is never passed.
+static void TestWalkBackRejectedResendGathersAndNeverSkips()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    {
+        Facts f;
+        Run r = WalkBackAtHop(plan, f);
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", -7, 1, 5, 7)};
+        f.maxMemberYd = 7;
+        int directOrders = 0;
+        bool gathered = false;
+        for (std::uint32_t ms = 0; ms <= kWalkRetryMs + 4 * kTickMs && r.state == State::Running; ms += kTickMs)
+        {
+            std::string const order = Tick(r, f);
+            if (IsDirectOrder(order))
+                ++directOrders;
+            gathered = gathered || r.phase == Phase::Gather;
+        }
+        CHECK(directOrders == 0);
+        CHECK(gathered && r.state == State::Running && r.walkBack && r.walkBackIdx == 1);
+    }
+    {
+        Facts f;
+        Run r = WalkBackAtHop(plan, f);
+        EnterPhase(r, Phase::Begin); // the crossing is sent again from this spot, over and over
+        r.resendIdx = 1;
+        r.resendX = f.leadX;
+        r.resendY = f.leadY;
+        r.resendZ = f.leadZ;
+        r.resends = kWalkBackResends;
+        for (int i = 0; i < 3 && r.state == State::Running; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Paused && r.walkBackIdx == 1);
+        CHECK(r.note.find("not crossed") != std::string::npos);
+    }
+}
+
+// Review r7 point 3: a late not-landed failure in a walk back belongs to the replayed row, whatever the current row is: the
+// lead bot over the gap goes on (phase Walk, no order back to the launch) with the current row a rest, and with a pull.
+static void TestWalkBackNotLandedUsesTheReplayRow()
+{
+    std::string const answer =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    for (int pullRow = 0; pullRow < 2; ++pullRow)
+    {
+        DungeonPlan plan = HopPlan(14, 1, 5);
+        if (pullRow)
+            plan.steps[2] = PullStep(40, {4852});
+        Facts f;
+        Run r = WalkBackAtHop(plan, f);
+        f.leadX = 4.0f;
+        f.leadMoving = true;
+        f.members = {MemberAt("Tanky", 4, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
+        CHECK(r.state == State::Running && r.phase == Phase::Walk && r.walkBack);
+        std::string const order = Tick(r, f);
+        CHECK(order.empty() && r.phase == Phase::Walk && r.exactProved == 0);
+    }
+}
+
+// Review r7 point 4: a plain move_direct (no exact launch) under way that has left its start keeps its walk on a not-landed answer.
+static void TestPlainDirectNotLandedKeepsTheWalk()
+{
+    DungeonPlan plan;
+    plan.name = "plain";
+    plan.steps = {Step(PlanStepKind::MoveDirect, 14, 1, 5), Step(PlanStepKind::Rest)};
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    Run r = Start(&plan, 0);
+    std::string order;
+    for (int i = 0; i < 8 && !IsDirectOrder(order); ++i)
+        order = Tick(r, f);
+    CHECK(IsDirectOrder(order) && r.phase == Phase::Walk);
+    f.leadX = 5.0f;
+    f.leadMoving = true;
+    OrderRefused(r, order, "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)", &f);
+    CHECK(r.state == State::Running && r.phase == Phase::Walk);
+    // The lead bot has not left its start: the party is re-read as before.
+    Run n = Start(&plan, 0);
+    Facts g = f;
+    g.leadX = 0.0f;
+    order.clear();
+    for (int i = 0; i < 8 && !IsDirectOrder(order); ++i)
+        order = Tick(n, g);
+    OrderRefused(n, order, "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)", &g);
+    CHECK(n.state == State::Running && n.phase != Phase::Walk);
+}
+
+// Review r7 point 2: a follower whose hold failed with the lead bot over the gap is checked again when the lead bot lands: the
+// step does not end with it left behind (a summon, or a pause naming it when none is allowed).
+static void TestNotLandedFollowerIsRecheckedAtArrival()
+{
+    std::string const answer =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    for (int summonLeft = 1; summonLeft >= 0; --summonLeft)
+    {
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        f.leadX = 4.0f;
+        f.leadMoving = true;
+        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
+        CHECK(r.phase == Phase::Walk && r.notLandedRow == 1);
+        if (!summonLeft)
+            r.stepSummons["Roguey"].count = kDirectSummonCap;
+        // The lead bot lands; the follower is still off the landing.
+        f.leadX = 14.0f;
+        f.leadMoving = false;
+        f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 12)};
+        f.maxMemberYd = 12;
+        std::string order;
+        for (int i = 0; i < 4 && r.step == 1 && r.state == State::Running && order.compare(0, 6, "summon") != 0; ++i)
+            order = Tick(r, f);
+        CHECK(r.step == 1);
+        if (summonLeft)
+            CHECK(order == "summon Roguey" || r.summonDue == "Roguey");
+        else
+            CHECK(r.state == State::Paused && r.note.find("Roguey") != std::string::npos);
+    }
+    {
+        // Every member on the landing: the arrival goes on as it did.
+        Facts f;
+        Run r = ProvedAtHop(plan, f);
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+        f.maxMemberYd = 2;
+        CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+        f.leadX = 4.0f;
+        f.leadMoving = true;
+        OrderRefused(r, "move 14.0 1.0 5.0 direct", answer, &f);
+        f.leadX = 14.0f;
+        f.leadMoving = false;
+        f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 1)};
+        f.maxMemberYd = 1;
+        for (int i = 0; i < 4 && r.step == 1; ++i)
+            Tick(r, f);
+        CHECK(r.step == 2 && r.state == State::Running);
+    }
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -65684,9 +65860,9 @@ static void TestStandPullAssistClearFacts()
     raw.push_back(obs(86, 10485, 20048799, 6.0f, 0.0f, 0.0f));  // foreign same entry: blocks
     raw.push_back(obs(87, 10495, 20048800, 7.0f, 0.0f, 0.0f));  // linked/foreign entry: blocks
     raw.push_back(obs(88, 10485, 20048801, 3.0f, 0.0f, 0.0f));  // canAssist false: ignored
-    // Future-only: current 20 yd away, 500 ms sample 5 yd away.
-    fx::StandAssistObs future = obs(89, 10485, 20048802, 20.0f, 0.0f, 0.0f);
-    future.samples.assign(fx::kStandAssistSampleCount, fx::AheadSightSample{20.0f, 0.0f, 0.0f});
+    // Future-only: current 12 yd away, 500 ms sample 5 yd away (14 yd/s, the helper travel bound).
+    fx::StandAssistObs future = obs(89, 10485, 20048802, 12.0f, 0.0f, 0.0f);
+    future.samples.assign(fx::kStandAssistSampleCount, fx::AheadSightSample{12.0f, 0.0f, 0.0f});
     future.samples[1] = fx::AheadSightSample{5.0f, 0.0f, 0.0f};
     raw.push_back(future);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> const rowMembers = {{10485, 20048766}};
@@ -66301,6 +66477,51 @@ static void TestStandPullAssistClearGridCoveragePerTarget()
     std::size_t const again =
         fx::StandAssistLoadTargetArea(22.0f, 0.0f, limit, cellOf, seen, budget, notLoaded, loadAt);
     CHECK(again == 0 && budget == before && loads == static_cast<int>(first));
+}
+
+// Review r7 (key StandPullAssistClear only): the helper's travel over the 2.25 s read is bounded by 14 yd/s (31.5 yd), for the scan
+// size and the coverage; a helper whose read moves faster is outside that bound and leaves the target unread. A target 22 yd out
+// moving outward at 7 yd/s with a helper 98 yd out closing at 10 yd/s: the helper ends 37.75 yd from the target, inside the
+// 40.5 yd limit, so the scan must reach it and it must block.
+static void TestStandPullAssistClearFastHelperBound()
+{
+    namespace fx = TortoiseBots::run::facts;
+    float const limit = 40.5f;
+    CHECK(kStandPullAssistTravelYd >= 31.5f - 0.01f);
+    CHECK(22.0f + fx::StandAssistScanReachYd(40.0f, 0.5f) >= 98.0f);
+    auto aheadOf = [](float x, float vx)
+    {
+        std::vector<fx::AheadSightSample> pts;
+        for (std::uint32_t ms : fx::kStandAssistOffsetsMs)
+            if (ms != 0)
+                pts.push_back(fx::AheadSightSample{x + vx * (static_cast<float>(ms) / 1000.0f), 0.0f, 0.0f});
+        return pts;
+    };
+    std::vector<fx::AheadSightSample> const targetSamples = fx::StandAssistSamplesOf(22.0f, 0.0f, 0.0f, aheadOf(22.0f, 7.0f));
+    float maxLeadDist = 0.0f;
+    for (fx::AheadSightSample const& p : targetSamples)
+        maxLeadDist = std::max(maxLeadDist, fx::Dist3(0.0f, 0.0f, 0.0f, p.x, p.y, p.z));
+    CHECK(fx::StandAssistCovered(maxLeadDist, limit, 22.0f + fx::StandAssistScanReachYd(40.0f, 0.5f)));
+    auto can = [](fx::StandAssistObs const&) { return true; };
+    auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+    for (float const speed : {10.0f, 20.0f})
+    {
+        fx::StandAssistObs h;
+        h.handle = 5;
+        h.spawnId = 77;
+        h.entry = 10485;
+        h.x = 98.0f;
+        h.alive = h.unfriendly = h.idle = true;
+        h.samples = fx::StandAssistSamplesOf(98.0f, 0.0f, 0.0f, aheadOf(98.0f, -speed));
+        UnitFact t;
+        t.guid = 9;
+        t.x = 22.0f;
+        fx::FillStandAssistTarget(t, targetSamples, {h}, {}, limit, true, can, los);
+        if (speed < 14.0f)
+            CHECK(t.assistRead && t.assistCount == 1);
+        else
+            CHECK(!t.assistRead && t.assistCount == 0);
+    }
 }
 
 // TortoiseBots.Run.StandPullShotLosAhead: a walker the stand sees now but loses within the cast is not in shot yet.
@@ -109792,6 +110013,10 @@ int main()
     TestWalkBackStalledHopResendRechecksSplit();
     TestDirectLandingLostFailureRecovers();
     TestDirectNotLandedKeepsTheWalkOverTheGap();
+    TestWalkBackRejectedResendGathersAndNeverSkips();
+    TestWalkBackNotLandedUsesTheReplayRow();
+    TestPlainDirectNotLandedKeepsTheWalk();
+    TestNotLandedFollowerIsRecheckedAtArrival();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();
@@ -111065,6 +111290,7 @@ int main()
     TestStandPullAssistClearScanSizesPackNearestLeft();
     TestStandPullAssistClearBudgetsBothMoves();
     TestStandPullAssistClearGridCoveragePerTarget();
+    TestStandPullAssistClearFastHelperBound();
     TestStandPullAssistClearSurvivorRetryWalksFollowerBack();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
