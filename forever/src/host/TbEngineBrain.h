@@ -174,6 +174,11 @@ bool ReadTelemetry(Player* bot, Telemetry& out, bool withStrategies = false);
 // getters, so a build or a failed config load reports no engine settings.
 bool ConfigReady();
 
+// Re-reads aiplayerbot.conf and the engine's reloadable run keys (AiPlayerbot.DungeonRun*, including
+// AiPlayerbot.DungeonRunMaxMinutes) after `.reload config`. Called only once ConfigReady(). False when the engine
+// is off or the file could not be read again; the reloaded keys then keep their values.
+bool ReloadRunKeys();
+
 // The engine settings for the Server panel, as JSON object members without braces. Empty when the engine config is
 // not loaded. `ServerBotsJson` feeds SERVER_INFO's `bots` object, `ServerDiagnosticsJson` its `diagnostics` object.
 std::string ServerBotsJson();
