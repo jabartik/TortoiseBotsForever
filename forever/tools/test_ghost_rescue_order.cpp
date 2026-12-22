@@ -154,6 +154,16 @@ int main()
         CHECK(!gr::DoorOnRunWing(nearestPlanYd(1687.27f, 1050.09f, 18.6773f), 300.0f));
     }
 
+    // Review r8: one entrance for the whole party per wipe. Two corpses on both sides of the Uldaman boundary pick doors 902
+    // and 286; the first pick is kept and the second ghost goes to the same door.
+    {
+        std::uint32_t kept = 0;
+        kept = gr::WipeEntranceDoor(kept, 902); // the lead bot's corpse (or the first valid one)
+        CHECK(kept == 902);
+        CHECK(gr::WipeEntranceDoor(kept, 286) == 902);
+        CHECK(gr::WipeEntranceDoor(0, 286) == 286);
+    }
+
     if (g_fail)
     {
         std::printf("test_ghost_rescue_order: RESULT: FAIL (%d of %d checks)\n", g_fail, g_checks);

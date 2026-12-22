@@ -91,6 +91,10 @@ class FarGhostWiring(unittest.TestCase):
         self.assertIn("ai::PickRepopEntrance(bot, rec.run.plan->map,", wipe)
         self.assertIn("ai::MapEntranceFallbackDoor(bot)", wipe)
         self.assertIn("ghostrescue::DoorOnRunWing(", wipe)
+        # Review r8: one entrance for the whole party per wipe, from the lead bot's corpse, kept until the regroup ends
+        self.assertIn("uint32 door = rec.ghostRescueDoor;", wipe)
+        self.assertIn("lead->GetCorpse()", wipe)
+        self.assertIn("rec.ghostRescueDoor = ghostrescue::WipeEntranceDoor(rec.ghostRescueDoor, door);", wipe)
         self.assertIn("DungeonRun::PlanNearestYd(rec.run, entrance->Loc.GetPositionX(),", wipe)
         self.assertIn("entrance->Loc.GetMapId() != rec.run.plan->map", wipe)
         self.assertIn("entrance->Loc.GetPositionX(), entrance->Loc.GetPositionY(),", wipe)
