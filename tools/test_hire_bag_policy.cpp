@@ -90,6 +90,13 @@ int main()
     CHECK(HireItemMayLeave(false,  false,  false, false));   // pool bot, alt: never asked
     CHECK(HireItemMayLeave(false,  true,   true,  false));
 
+    // Mail: only an item a PLAYER mailed counts as received; system, auction and own mail do not.
+    CHECK(MailItemReceived(true, false, false, false));
+    CHECK(!MailItemReceived(true, true, false, false));      // system / GM stationery
+    CHECK(!MailItemReceived(true, false, true, false));      // auction
+    CHECK(!MailItemReceived(true, false, false, true));      // the hire's own mailbox (replaced gear)
+    CHECK(!MailItemReceived(false, false, false, false));    // not a normal mail
+
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));
     CHECK(!HireUpkeepRuns(false, true, true, 0));    // key off: today's upkeep

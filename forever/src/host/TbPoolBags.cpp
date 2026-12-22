@@ -8,6 +8,8 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBagPolicy.h"
 #include "runtime/policy/hire/HireBagPolicy.h"
+#include "runtime/policy/class/ShamanStarterTotemPolicy.h"
+#include "playerbot/MagePortalPolicy.h"
 
 #include "Bag.h"
 #include "Item.h"
@@ -419,16 +421,39 @@ void BindHireInventory(Player* bot)
     }
 }
 
+void NoteHireReceivedEntry(Player* bot, std::uint32_t entry)
+{
+    if (!bot || !entry || !HireLifecycle::Instance().IsHired(bot->GetGUID()))
+        return;
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (item && item->GetEntry() == entry)
+            NoteHireReceived(bot, item);
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                if (Item* inside = bag->GetItemByPos(i); inside && inside->GetEntry() == entry)
+                    NoteHireReceived(bot, inside);
+    }
+}
+
 bool HireItemMayLeave(Player* bot, Item* item)
 {
     HireLifecycle& life = HireLifecycle::Instance();
     if (!bot || !item || !life.IsHired(bot->GetGUID()))
         return true;
     ItemTemplate const* proto = item->GetTemplate();
-    bool const stock = proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
-        proto->GetClass() == ITEM_CLASS_PROJECTILE);
-    return hirebags::HireItemMayLeave(true, life.IsReceived(bot->GetGUID(), item->GetGUID().GetCounter()), stock,
-        item->IsConjuredConsumable());
+    // What we stock: consumables, reagents, ammunition, thrown weapons, the mage runes and the shaman totems.
+    std::uint32_t const entry = item->GetEntry();
+    bool stock = proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
+        proto->GetClass() == ITEM_CLASS_PROJECTILE ||
+        (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN));
+    stock = stock || entry == ai::PortalRuneItemId() || entry == ai::TeleportRuneItemId();
+    for (auto const& totem : kShamanStarterTotems)
+        stock = stock || entry == totem.itemId;
+    bool const crafted = item->GetCreator() == bot->GetGUID();   // what the hire made itself is its own
+    return hirebags::HireItemMayLeave(true, crafted || life.IsReceived(bot->GetGUID(), item->GetGUID().GetCounter()),
+        stock, item->IsConjuredConsumable());
 }
 
 void NoteHireReceived(Player* bot, Item* item)
@@ -627,6 +652,7 @@ std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
 void BindHireInventory(Player* /*bot*/) {}
 bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
+void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}
 } // namespace poolbags
 } // namespace TortoiseBots
 

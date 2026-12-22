@@ -139,7 +139,10 @@ class PoolBagWiring(unittest.TestCase):
                              ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostAuction.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostBank.cpp", "HireItemMayLeave(bot, item)"),
-                             ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(bot, item)")):
+                             ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(sender, sender->GetItemByGuid(attachment))"),
+                             ("forever/src/host/TbAddonInv.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbAddonTrade.cpp", "HireItemMayLeave(bot, item)")):
             self.assertIn(needle, (ROOT / path).read_text(), path)
         self.assertIn("received && !stockEntry", HIRE_POLICY)
         sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor", "if (!vendor)")
@@ -149,6 +152,22 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("NoteHireReceived(player, item)", (ROOT / "forever/src/TbScripts.cpp").read_text())
         trade = (ROOT / "forever/src/host/TbAddonTrade.cpp").read_text()
         self.assertIn("NoteHireReceived(bot, hisTrade->GetItem(TradeSlots(offered)))", trade)
+
+    def test_received_includes_player_mail_crafts_and_quest_rewards(self):
+        town = (ROOT / "forever/src/host/TbHostTown.cpp").read_text()
+        take = body(town, "bool TakeMailItem(", "bool DeleteMail(")
+        self.assertIn("MailItemReceived(", take)
+        self.assertLess(take.index("MailItemReceived("), take.index("HandleMailTakeItem(packet)"))
+        self.assertIn("NoteHireReceived(bot, bot->GetItemByGuid(itemGuid))", take)
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        self.assertIn("QUEST_STATUS_REWARDED", scripts)
+        self.assertIn("NoteHireReceivedEntry(player, reward)", scripts)
+        self.assertIn("item->GetCreator() == bot->GetGUID()", HOST)
+
+    def test_stocked_classes_cover_thrown_runes_and_totems(self):
+        leave = body(HOST, "bool HireItemMayLeave(", "void NoteHireReceived(Player* bot, Item* item)") if False else HOST[HOST.index("bool HireItemMayLeave("):]
+        for needle in ("ITEM_SUBCLASS_WEAPON_THROWN", "PortalRuneItemId()", "TeleportRuneItemId()", "kShamanStarterTotems"):
+            self.assertIn(needle, leave)
 
     def test_nothing_is_bound_per_creation_site(self):
         for path in ("forever/src/host/TbFieldKit.cpp", "forever/src/host/TbAutoFood.cpp", "forever/src/host/run/TbRunAmmo.cpp"):

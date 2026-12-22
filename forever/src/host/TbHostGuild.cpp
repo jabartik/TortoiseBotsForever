@@ -767,6 +767,9 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
         return SetFail(failReason, "not-in-world");
     if (targetName.empty())
         return SetFail(failReason, "empty-target");
+    for (ObjectGuid const& attachment : attachmentGuids)
+        if (!TortoiseBots::poolbags::HireItemMayLeave(sender, sender->GetItemByGuid(attachment)))
+            return SetFail(failReason, "kit-item");
     if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)
         return SetFail(failReason, "too-many-attachments");
 
@@ -825,6 +828,9 @@ bool SendMailNow(Player* sender, std::string const& targetName, std::string cons
         return SetFail(failReason, "not-in-world");
     if (targetName.empty())
         return SetFail(failReason, "empty-target");
+    for (ObjectGuid const& attachment : attachmentGuids)
+        if (!TortoiseBots::poolbags::HireItemMayLeave(sender, sender->GetItemByGuid(attachment)))
+            return SetFail(failReason, "kit-item");
     if (attachmentGuids.empty())
         return SetFail(failReason, "no-items");
     if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)

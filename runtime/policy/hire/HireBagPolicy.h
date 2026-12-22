@@ -65,6 +65,13 @@ inline bool HireItemMayLeave(bool hired, bool received, bool stockEntry, bool co
     return !hired || conjured || (received && !stockEntry);
 }
 
+// An item a hire takes out of its mail counts as received only when a PLAYER sent it: not the system, not an
+// auction, not the hire's own mailbox. What a hire crafts itself counts as its own (creator is the hire).
+inline bool MailItemReceived(bool normalMail, bool gmStationery, bool auctionStationery, bool fromSelf)
+{
+    return normalMail && !gmStationery && !auctionStationery && !fromSelf;
+}
+
 // The upkeep runs for a hire only while the hire is being provisioned (`why` is "hire") and only with the key on.
 inline bool HireUpkeepRuns(bool keyOn, bool hired, bool provisioning, std::uint32_t given)
 {

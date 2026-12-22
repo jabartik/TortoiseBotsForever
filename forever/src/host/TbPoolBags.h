@@ -35,6 +35,7 @@ void BindHireInventory(Player* bot);
 // never what we stock for it. See HireBagPolicy.h.
 bool HireItemMayLeave(Player* bot, Item* item);
 void NoteHireReceived(Player* bot, Item* item);
+void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack of an entry (a quest reward)
 
 } // namespace poolbags
 } // namespace TortoiseBots
