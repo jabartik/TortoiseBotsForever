@@ -74572,7 +74572,8 @@ static void TestReleasedForeignGaps()
         f.standAssistRadiusYd = 0.0f;
         CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0])); // the key off: nothing is released
     }
-    // 2. A script moved the enemy: judged by where it stood when first read.
+    // 2. A script moved the enemy, or it was first read after it ran in: released only when both its home and the first read place
+    // are another pack's.
     {
         Run r = startRun();
         Facts f = facts(true);
@@ -74581,10 +74582,28 @@ static void TestReleasedForeignGaps()
         r.stepFightFirstSeen[0x71] = Run::FledRelease{3.0f, 0.0f, 0.0f};
         CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
         CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
-        f.stepFightUnits = {stranger(3.0f, 3.0f)}; // home at the row, first read far off: another pack's
+        f.stepFightUnits = {stranger(3.0f, 3.0f)}; // home at the row, first read far off: the row's home keeps it
         CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
         r.stepFightFirstSeen[0x71] = Run::FledRelease{60.0f, 0.0f, 0.0f};
-        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        // The same for a later row's pack: home at this row, first read in the later row's area.
+        DungeonPlan two = plan;
+        PlanStep later = PullStep(60.0f, {8929}, 0);
+        later.leg = 0;
+        later.radius = 12.0f;
+        two.steps.push_back(later);
+        Run l = startRun();
+        l.plan = &two;
+        l.stepFightFirstSeen[0x71] = Run::FledRelease{60.0f, 0.0f, 0.0f};
+        CHECK(!StepFightReleasedForeign(l, f, f.stepFightUnits[0]));
+        // With no matched enemy of its own the row never releases a unit of an entry it lists.
+        Run n = startRun();
+        OwnUnitFact own = stranger(60.0f, 60.0f);
+        own.entry = 11368;
+        Facts none = facts(false);
+        none.stepFightUnits = {own};
+        CHECK(!StepFightReleasedForeign(n, none, none.stepFightUnits[0]));
+        CHECK(StepFightReleasedForeign(n, none, stranger(60.0f, 60.0f)));
         // The first read is written by the fight's own engaged read, once.
         Run e = startRun();
         UnitFact seen = Unit(0x72, 11368, 3.0f);

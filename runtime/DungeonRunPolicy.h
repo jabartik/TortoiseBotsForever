@@ -36880,26 +36880,29 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     // no home read, the body's place.
     if (u.spawnOfLaterRow)
         return true;
+    // Both places must be a later row's: the one it is judged by (its DB home, else its body) and, when the fight has read it, the
+    // one where it was first read. A script moves a unit off its home, a late first read sees it after it ran in: neither alone
+    // makes it another pack's.
+    auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
+    bool const seen = firstSeen != r.stepFightFirstSeen.end();
+    float const hx = u.homeRead ? u.homeX : u.x, hy = u.homeRead ? u.homeY : u.y, hz = u.homeRead ? u.homeZ : u.z;
     if (r.plan)
     {
-        auto const seen = r.stepFightFirstSeen.find(u.guid);
-        bool const stood = seen != r.stepFightFirstSeen.end();
-        float const px = stood ? seen->second.x : u.homeRead ? u.homeX : u.x;
-        float const py = stood ? seen->second.y : u.homeRead ? u.homeY : u.y;
-        float const pz = stood ? seen->second.z : u.homeRead ? u.homeZ : u.z;
-        if (!ai::StepOwnsUnit(*s, u.entry, px, py, pz) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, px, py, pz, f.team))
+        auto const later = [&](float x, float y, float z)
+        { return !ai::StepOwnsUnit(*s, u.entry, x, y, z) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team); };
+        if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
             return true;
     }
-    // R3: read in no formation, its home beyond the assist radius of every own spawn's home.
-    // The place it is judged by: where it stood when the fight first read it (a script that moved it leaves its DB home behind),
-    // else its DB spawn's home. A row with no matched enemy of its own has no spawn to measure against: a stranger in none of
-    // the row's lists is released there too.
-    auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
-    bool const stood = firstSeen != r.stepFightFirstSeen.end();
-    if (u.spawnId && u.formationRead && !u.formation && (stood || u.homeRead))
+    // R3: read in no formation, both its home and the place it was first read beyond the assist radius of every own spawn's home.
+    // A row with no matched enemy of its own has no spawn to measure against: a stranger of an entry the row does not list is
+    // released there.
+    if (u.spawnId && u.formationRead && !u.formation && u.homeRead)
     {
         float const reach = f.standAssistRadiusYd;
         if (reach <= 0.0f)
+            return false;
+        if (f.stepPackSpawns.empty() &&
+            (s->entry == u.entry || std::find(s->entries.begin(), s->entries.end(), u.entry) != s->entries.end()))
             return false;
         // Every own spawn id, with or without an exact PackSpawnFact, must have a read home.
         std::vector<std::uint32_t> ownIds;
@@ -36919,13 +36922,11 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
         for (PackSpawnFact const& p : f.stepPackSpawns)
             if (!p.homeRead)
                 return false;
-        float const ux = stood ? firstSeen->second.x : u.homeX;
-        float const uy = stood ? firstSeen->second.y : u.homeY;
-        float const uz = stood ? firstSeen->second.z : u.homeZ;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
-            float const dx = ux - p.homeX, dy = uy - p.homeY, dz = uz - p.homeZ;
-            if (std::sqrt(dx * dx + dy * dy + dz * dz) <= reach)
+            auto const near = [&](float x, float y, float z)
+            { float const dx = x - p.homeX, dy = y - p.homeY, dz = z - p.homeZ; return std::sqrt(dx * dx + dy * dy + dz * dz) <= reach; };
+            if (near(u.homeX, u.homeY, u.homeZ) || (seen && near(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
                 return false;
         }
         return true;
