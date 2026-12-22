@@ -27,6 +27,9 @@ int main()
         gr::TargetFacts t = PartyGhost();
         t.atEntrance = false;
         CHECK(gr::DecideRequest(t, true) == gr::Request::Teleport);
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop); // completed teleport away from the entrance: retired
+        t.teleporting = true;
+        CHECK(gr::DecideRequest(t, true) == gr::Request::Wait);
         CHECK(gr::DecideArrival(t) == gr::Arrival::Wait); // not arrived yet: no resurrect
     }
     // Departed / not-owned / alive / not-released ghosts are dropped and never teleported.
@@ -44,6 +47,19 @@ int main()
         CHECK(gr::DecideRequest(t, true) == gr::Request::Drop);
         CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
     }
+    // Review r4 H1: ownership requires a current bot identity and, for a follower, the run leader as its commander.
+    {
+        CHECK(gr::OwnedByRun(true, true, true, false, false));  // the run leader itself
+        CHECK(gr::OwnedByRun(true, true, false, true, true));  // a recorded follower still commanded by the leader
+        CHECK(!gr::OwnedByRun(true, true, false, true, false)); // commander reassigned while still in the group
+        CHECK(!gr::OwnedByRun(true, true, false, false, true)); // never bound to this run
+        CHECK(!gr::OwnedByRun(false, true, false, true, true)); // not a bot
+        CHECK(!gr::OwnedByRun(true, false, true, false, false)); // left the group
+        gr::TargetFacts t = PartyGhost();
+        t.owned = gr::OwnedByRun(true, true, false, true, false);
+        CHECK(gr::DecideRequest(t, true) == gr::Request::Drop);
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+    }
     // Far body (a dead body, lying or released): owned dead body is teleported; ghost flag not required.
     {
         gr::TargetFacts t = PartyGhost();
@@ -52,26 +68,43 @@ int main()
         t.entranceClear = true;
         CHECK(gr::DecideRequest(t, false) == gr::Request::Teleport);
     }
-    // Arrival in the wrong instance is not arrival: no resurrect.
+    // Review r4 H2: a completed teleport that missed the instance or the entrance is retired, so the next policy
+    // retry can read the entrance fresh and teleport again; while it is still teleporting, wait.
     {
         gr::TargetFacts t = PartyGhost();
         t.inRunInstance = false;
         t.atEntrance = true;
         t.entranceClear = true;
-        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
-    }
-    // Away from the entrance, still teleporting, or an unread/held entrance: wait, no resurrect.
-    {
-        gr::TargetFacts t = PartyGhost();
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+        t = PartyGhost();
         t.atEntrance = false;
         t.entranceClear = true;
-        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
-        t.atEntrance = true;
-        t.entranceClear = false;
-        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
-        t.entranceClear = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
         t.teleporting = true;
         CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+    }
+    // Still teleporting, or an unread/held entrance: wait, no resurrect.
+    {
+        gr::TargetFacts t = PartyGhost();
+        t.atEntrance = true;
+        t.teleporting = true;
+        t.entranceClear = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+        t.teleporting = false;
+        t.entranceClear = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+    }
+    // Review r4 H2: the pending recovery is bounded by sentMs even at the entrance or mid-teleport.
+    {
+        gr::TargetFacts t = PartyGhost();
+        t.atEntrance = true;
+        t.entranceClear = false;
+        t.sinceSentMs = gr::kEntrancePendingMaxMs;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+        t = PartyGhost();
+        t.teleporting = true;
+        t.sinceSentMs = gr::kEntrancePendingMaxMs + 1;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
     }
     // Arrived in the intended instance at the entrance and clear: resurrect now, and report success only when alive.
     {

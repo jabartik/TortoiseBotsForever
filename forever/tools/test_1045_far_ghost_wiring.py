@@ -68,6 +68,10 @@ class FarGhostWiring(unittest.TestCase):
         owner = glue[glue.index("bool GhostOwnedByRun("):glue.index("void ApplyGhostRescueArrivals(")]
         self.assertIn("group->IsMember(guid)", owner)
         self.assertIn("rec.bound.count(guid)", owner)
+        # H1 (review r4): a follower must be a bot still commanded by the run's leader.
+        self.assertIn("BotMgr::Instance().IsBot(guid)", owner)
+        self.assertIn("ghostrescue::OwnedByRun(isBot, inGroup, isLeader, recorded, commandedByLeader)", owner)
+        self.assertIn("h3::CommanderGuid(guid) == rec.leader", owner)
         self.assertIn("GhostOwnedByRun(rec, lead, guid)", requests)
         self.assertIn("HasPlayerFlag(PLAYER_FLAGS_GHOST)", requests)
         # the far ghost is raised BY the teleport (a refused teleport leaves ghost and corpse), not marked as a practice revive
@@ -95,6 +99,16 @@ class FarGhostWiring(unittest.TestCase):
         self.assertIn("the ghost entrance teleport was refused for the full wipe's return", wipe)
         # another copy of the lead bot's dungeon is skipped before any teleport
         self.assertLess(requests.index("bot->GetInstanceId() != lead->GetInstanceId()"), requests.index("bot->TeleportTo(entrance->Loc)"))
+        # H2 (review r4): pending recoveries are bounded by sentMs and dropped on a completed miss or ended recovery;
+        # H3 (review r4): both entrance reads include the member's own level.
+        self.assertIn("pending.sentMs", arrivals)
+        self.assertIn("t.sinceSentMs = nowMs >= pending.sentMs ? nowMs - pending.sentMs : 0u;", arrivals)
+        self.assertIn("if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)", arrivals)
+        self.assertIn("rec.ghostRescuePending.clear();", arrivals)
+        self.assertIn("bot ? bot->GetLevel() : 0u", arrivals)
+        self.assertIn("rec.run.plan, /*loneTrashGate=*/false, bot->GetLevel())", requests)
+        finish = glue[glue.index("uint32 Finish(RunRec& rec"):]
+        self.assertIn("rec.ghostRescuePending.clear();", finish)
         # pending recovery state lives on the run record
         header = text("forever/src/host/run/TbRun.h")
         self.assertIn("struct GhostRescuePending", header)

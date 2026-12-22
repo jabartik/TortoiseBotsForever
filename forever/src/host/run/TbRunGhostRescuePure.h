@@ -15,6 +15,9 @@ namespace run
 namespace ghostrescue
 {
 constexpr float kEntranceArriveYd = 3.0f;
+// A pending entrance recovery is bounded from its teleport send: a teleport that never resolves (or a landing held
+// long) expires and the next policy retry reads the entrance fresh and tries again.
+constexpr std::uint32_t kEntrancePendingMaxMs = 10000;
 
 struct TargetFacts
 {
@@ -27,7 +30,20 @@ struct TargetFacts
     bool inRunInstance = false; // the intended run map and instance copy
     bool atEntrance = false;    // within kEntranceArriveYd of the entrance point
     bool entranceClear = false; // live read answered, no hostile holding the entrance
+    std::uint32_t sinceSentMs = 0; // elapsed since the entrance teleport was sent
 };
+
+// Review r4 H1: whether a member is still the run's to rescue. A follower whose commander changed while it stayed
+// in the party is another commander's, even though the previous binding record remains for restoration. The run's
+// leader is its own; every follower must still be commanded by the run's leader.
+inline bool OwnedByRun(bool isBot, bool inGroup, bool isLeader, bool recordedFollower, bool commandedByLeader)
+{
+    if (!isBot || !inGroup)
+        return false;
+    if (isLeader)
+        return true;
+    return recordedFollower && commandedByLeader;
+}
 
 enum class Request : std::uint8_t
 {
@@ -65,13 +81,15 @@ inline Request DecideRequest(TargetFacts const& t, bool requireGhost)
 inline Arrival DecideArrival(TargetFacts const& t)
 {
     if (!t.resolved || !t.inWorld || !t.owned)
-        return Arrival::Drop; // left the party / gone: drop the pending recovery
+        return Arrival::Drop; // left the party / gone / another commander's: drop the pending recovery
     if (t.alive || !t.ghost)
         return Arrival::Drop; // already up, or not a released ghost any more
+    if (t.sinceSentMs >= kEntrancePendingMaxMs)
+        return Arrival::Drop; // bounded pending recovery: the next policy retry checks and teleports fresh
     if (t.teleporting)
         return Arrival::Wait;
     if (!t.inRunInstance || !t.atEntrance)
-        return Arrival::Wait;
+        return Arrival::Drop; // completed teleport missed the instance/entrance: retire it for the next try
     if (!t.entranceClear)
         return Arrival::Wait;
     return Arrival::Resurrect;

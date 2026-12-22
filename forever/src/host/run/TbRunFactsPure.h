@@ -77,6 +77,13 @@ inline bool RescueScanIsRead(bool gridsLoaded)
     return gridsLoaded;
 }
 
+// Review r4 H3: the lowest level an entrance/rescue aggro reach is computed from. The member about to be resurrected is
+// still a ghost (dead) in the read, but it stands alive on the point, so its level bounds the reach too.
+inline std::uint32_t RescueLowestWithMember(std::uint32_t lowest, std::uint32_t memberLevel)
+{
+    return memberLevel > 0 && memberLevel < lowest ? memberLevel : lowest;
+}
+
 // #1013: where a creature holds a point the rescue read judges. A creature running home (evade mode) is invulnerable and walks to its home
 // position, where it wakes on whoever stands there: it is read at its home, not on the way (the old read dropped it, and the wipe's killers
 // stand in evade mode right after the wipe, so the return's read saw an empty camp). Every other creature holds where it stands.

@@ -6683,18 +6683,37 @@ inline float ExactHopSpreadYd(const Facts& f)
     return spread;
 }
 
-// Whether member `m` stands on the landing of exact hop `s`: the point the direct move order carries (DirectOrderCoord:
-// the plan's authored point, up to three decimals) is the point the executor parses and checks, so the policy judges on
-// the same coordinates so rounding never turns a 2.99 yd landing into a 3.03 yd non-landing. The landing needs the
-// destination's verified floor (Facts::pointFloorZ; the point's z when unread as before) and the same tight vertical
-// tolerance as the executor (DirectLandedOnGround): a follower 2.5 yd under the ramp is not landed.
-inline bool ExactHopMemberLanded(const MemberFact& m, const PlanStep& s, const Facts& f)
+// The exact hop's destination point and verified floor, resolved once before the party is classified (review r4 H4):
+// the point the direct move order carries (DirectOrderCoord: authored point, up to three decimals) is the point the
+// executor parses and checks, judged on the destination's floor (Facts::pointFloorZ; the point's z when unread as
+// before) inside the executor's own ground band (CheckDirectGround). A missing or invalid floor is an unknown landing.
+struct ExactHopLanding
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f; // the point the direct order carries
+    float groundZ = 0.0f;
+    bool groundValid = false;
+};
+
+inline ExactHopLanding ExactHopLandingOf(const PlanStep& s, const Facts& f)
+{
+    ExactHopLanding h;
+    h.x = DirectOrderCoordValue(s.x);
+    h.y = DirectOrderCoordValue(s.y);
+    h.z = DirectOrderCoordValue(s.z);
+    float const ground = f.pointFloorZ ? f.pointFloorZ(h.x, h.y, h.z) : h.z;
+    h.groundValid = RemoteCommander::CheckDirectGround(ground, h.z) == RemoteCommander::DirectVerdict::Ok;
+    h.groundZ = h.groundValid ? ground : h.z;
+    return h;
+}
+
+// Whether member `m` stands on the landing of exact hop `h`: within kArriveYd horizontally of the point the order
+// carries and within the same tight vertical tolerance as the executor (DirectLandedOnGround): a follower 2.5 yd under
+// the ramp is not landed.
+inline bool ExactHopMemberLanded(const MemberFact& m, const ExactHopLanding& h)
 {
     if (m.offPlanMap || m.otherCopy)
         return false;
-    float const x = DirectOrderCoordValue(s.x), y = DirectOrderCoordValue(s.y), z = DirectOrderCoordValue(s.z);
-    float const ground = f.pointFloorZ ? f.pointFloorZ(x, y, z) : z;
-    return RemoteCommander::DirectLandedOnGround(m.x, m.y, m.z, x, y, z, kArriveYd, ground == ground, ground);
+    return RemoteCommander::DirectLandedOnGround(m.x, m.y, m.z, h.x, h.y, h.z, kArriveYd, h.groundValid, h.groundZ);
 }
 
 // THE landing judgement, pure: the policy calls it with the facts' reads, the executor with its own on the order's
@@ -38017,13 +38036,20 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     // has landed yet.
     if (!f.raid.on && s.exactLaunch && !directUnderWay && !crossed)
     {
+        ExactHopLanding const hop = ExactHopLandingOf(s, f);
+        if (!hop.groundValid)
+        {
+            Pause(r, "the exact hop to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) +
+                " is held: no verified landing floor under the point");
+            return;
+        }
         bool landed = false, notLanded = false;
         std::string landedWho, notLandedWho;
         for (const MemberFact& m : f.members)
         {
             if (m.name.empty() || m.name == f.carrier)
                 continue;
-            if (ExactHopMemberLanded(m, s, f))
+            if (ExactHopMemberLanded(m, hop))
             {
                 landed = true;
                 landedWho += (landedWho.empty() ? "" : ", ") + m.name + " at " + Num(m.x) + " " + Num(m.y) + " " + Num(m.z);

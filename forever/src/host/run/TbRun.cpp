@@ -686,9 +686,12 @@ bool GhostOwnedByRun(RunRec const& rec, Player* lead, ObjectGuid guid)
     if (guid.IsEmpty() || !lead || !lead->IsInWorld())
         return false;
     Group* const group = lead->GetGroup();
-    if (!group || !group->IsMember(guid))
-        return false;
-    return guid == rec.leader || rec.bound.count(guid) != 0;
+    bool const isBot = BotMgr::Instance().IsBot(guid);
+    bool const inGroup = group && group->IsMember(guid);
+    bool const isLeader = guid == rec.leader;
+    bool const recorded = rec.bound.count(guid) != 0;
+    bool const commandedByLeader = isBot && !isLeader && h3::CommanderGuid(guid) == rec.leader;
+    return ghostrescue::OwnedByRun(isBot, inGroup, isLeader, recorded, commandedByLeader);
 }
 
 // Review r1 H2: the pending full-wipe entrance recoveries. A ghost was teleported WITHOUT resurrecting; it is
@@ -698,6 +701,12 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
 {
     if (rec.ghostRescuePending.empty())
         return;
+    // Review r4 H2: the recovery is over (the return landed or was given up): no pending entrance record outlives it.
+    if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)
+    {
+        rec.ghostRescuePending.clear();
+        return;
+    }
     Player* const lead = InWorld(rec.leader);
     std::size_t const at = rec.run.step;
     for (auto it = rec.ghostRescuePending.begin(); it != rec.ghostRescuePending.end();)
@@ -715,11 +724,14 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
             ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), pending.mapId, pending.instanceId);
         t.atEntrance = bot && ghostrescue::AtEntrance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
             pending.x, pending.y, pending.z);
+        t.sinceSentMs = nowMs >= pending.sentMs ? nowMs - pending.sentMs : 0u;
         bool read = false;
         PointHostileFact unit;
+        // Review r4 H3: the entrance's aggro reach includes the level of the member about to be resurrected.
         bool const held = lead && lead->IsInWorld() && rec.run.plan && lead->GetMapId() == pending.mapId &&
                 lead->GetInstanceId() == pending.instanceId
-            ? NearestPointHostile(lead, pending.x, pending.y, pending.z, unit, &read, rec.run.plan, false)
+            ? NearestPointHostile(lead, pending.x, pending.y, pending.z, unit, &read, rec.run.plan, false,
+                  bot ? bot->GetLevel() : 0u)
             : false;
         t.entranceClear = read && !held;
         ghostrescue::Arrival const verdict = ghostrescue::DecideArrival(t);
@@ -815,10 +827,11 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         }
         bool read = false;
         PointHostileFact unit;
+        // Review r4 H3: the entrance's aggro reach includes the level of the member about to be resurrected.
         bool const held = lead && lead->IsInWorld() && lead->GetMapId() == rec.run.plan->map &&
                 lead->GetInstanceId() == rec.instanceId
             ? NearestPointHostile(lead, entrance->Loc.GetPositionX(), entrance->Loc.GetPositionY(),
-                  entrance->Loc.GetPositionZ(), unit, &read, rec.run.plan, /*loneTrashGate=*/false)
+                  entrance->Loc.GetPositionZ(), unit, &read, rec.run.plan, /*loneTrashGate=*/false, bot->GetLevel())
             : false;
         if (!read)
         {
@@ -1732,6 +1745,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 // end (the time limit, a dead lead, the plan done, a skip past its last step) lets go of those fights exactly as a stop does.
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
+    rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
     if (!rec.corrupt)
         Observe(rec, nowMs, nullptr);
     tasks::RestoreLootMethod(rec, nowMs);          // a stop, a natural end or a wipe stop puts the group's loot method and threshold back

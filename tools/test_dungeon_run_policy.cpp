@@ -23287,6 +23287,28 @@ static void TestWipeLatchNeedsTheReturnToApply()
     }
 }
 
+// H3 (review r4): the entrance's danger read includes the level of the member about to be resurrected. A level-60
+// lead and a level-40 ghost face a level-40 creature: the reach at the lead's level plus margin is 13 yd, while at
+// the ghost's level it is 28 yd, so a unit 14 yd from the entrance holds it.
+static void TestEntranceDangerIncludesResurrectedLevel()
+{
+    namespace fx = TortoiseBots::run::facts;
+    std::uint32_t const leadOnly = fx::RescueLowestWithMember(60, 0);
+    std::uint32_t const withGhost = fx::RescueLowestWithMember(leadOnly, 40);
+    CHECK(leadOnly == 60 && withGhost == 40);
+    ai::AggroMob mob;
+    mob.level = 40;
+    mob.detectionYd = ai::kAggroDetectionYd;
+    StandPackReach unit;
+    unit.x = 0.0f;
+    unit.y = 0.0f;
+    unit.z = 0.0f;
+    unit.reachYd = ai::AggroRadius(mob, leadOnly, 1.0f);
+    CHECK(!LiveHostileHoldsPoint(unit, 14.0f, 0.0f, 0.0f));
+    unit.reachYd = ai::AggroRadius(mob, withGhost, 1.0f);
+    CHECK(LiveHostileHoldsPoint(unit, 14.0f, 0.0f, 0.0f));
+}
+
 // Issue #828 (live, round 6): a run placed inside a leg reaches two points, both by the pack that wiped the party. The
 // return's candidates are the newest reached points clear of live packs, then the current leg's start point, read live
 // by the landing guard when it goes out; the plan's own entrance (step 0) is no candidate any more (live Shadowfang
@@ -37521,6 +37543,39 @@ static void TestExactHopFollowerUnderDestinationNotLanded()
     CHECK(order == "move 0.0 1.0 5.0"); // not landed: nobody on the landing, the pre-hop gather goes out
     CHECK(!IsDirectOrder(order));
     CHECK(r.phase == Phase::Gather && r.state == State::Running);
+}
+
+// H4 (review r4): an unreadable destination floor is an unknown landing, never "nobody landed": the split-party
+// fixture holds before any gather or launch recovery order.
+static void TestExactHopUnknownFloorHoldsBeforeGather()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.pointFloorZ = [](float, float, float) { return std::numeric_limits<float>::quiet_NaN(); };
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact roguey = MemberAt("Roguey", 13, 1, 5, 13);
+    roguey.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), roguey, MemberAt("Nearby", 2, 1, 5, 2)};
+    f.maxMemberYd = 13;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1 && r.gatherOrder.empty());
+    CHECK(r.note.find("floor") != std::string::npos);
+    // A finite floor outside the executor's own ground band is the same unknown landing.
+    DungeonPlan offBand = HopPlan(14, 1, 5);
+    Facts g;
+    Run s = ProvedAtHop(offBand, g);
+    g.pointFloorZ = [](float, float, float z) { return z - 5.0f; };
+    g.directJoinRead = true;
+    g.directJoinSupported = true;
+    MemberFact landed = MemberAt("Roguey", 13, 1, 5, 13);
+    landed.withLead = false;
+    g.members = {MemberAt("Tanky", 0, 1, 5, 0), landed, MemberAt("Nearby", 2, 1, 5, 2)};
+    g.maxMemberYd = 13;
+    CHECK(Tick(s, g).empty());
+    CHECK(s.state == State::Paused && s.step == 1 && s.gatherOrder.empty());
+    CHECK(s.note.find("floor") != std::string::npos);
 }
 
 // A moving lead bot mid-hop (directUnderWay) is never interrupted by a gather when the party spreads behind it.
@@ -65522,10 +65577,62 @@ static void TestStandPullAssistClearIsolatedSurvivorNoPause()
     CHECK(r.assistBlockedMs == 0 && !r.assistHoldActive && r.pulls == 1);
 }
 
-// M1 (review r2): an away formation's located body target gets its assist read from the target-handle store: with no
-// helper nearby the located pull goes out and never pauses as an unread target.
+// Review r3 (r4 test): the assist-clear scan and coverage calculation over the production range.
+namespace stand_pull_scan_test
+{
+using namespace TortoiseBots::DungeonRun;
+namespace fx = TortoiseBots::run::facts;
+
+static StandAssistRead FromScan(Facts const& f, Run const& r, UnitFact const& target, bool helper, float limit,
+    bool& covered, bool& helperInScan)
+{
+    float const range = fx::StandPatrolScanYd(f, r);
+    float const maxLeadDist = target.distLead > 0.0f ? target.distLead
+        : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, target.x, target.y, target.z);
+    covered = maxLeadDist + limit <= range + 0.01f;
+    std::vector<fx::StandAssistObs> raw;
+    helperInScan = false;
+    if (helper)
+    {
+        fx::StandAssistObs o;
+        o.handle = 0x777;
+        o.spawnId = 20048888;
+        o.entry = 10485;
+        o.x = target.x + (limit - 0.25f);
+        o.y = target.y;
+        o.z = target.z;
+        o.alive = true;
+        o.unfriendly = true;
+        o.idle = true;
+        o.samples = fx::StandAssistSamplesOf(o.x, o.y, o.z, {});
+        helperInScan = fx::Dist3(f.leadX, f.leadY, f.leadZ, o.x, o.y, o.z) <= range + 0.001f;
+        if (helperInScan)
+            raw.push_back(std::move(o));
+    }
+    UnitFact t;
+    t.guid = target.guid;
+    t.entry = target.entry;
+    t.spawnId = target.spawnId;
+    t.x = target.x;
+    t.y = target.y;
+    t.z = target.z;
+    std::vector<fx::AheadSightSample> const samples = fx::StandAssistSamplesOf(t.x, t.y, t.z, {});
+    auto can = [](fx::StandAssistObs const&) { return true; };
+    auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
+    fx::FillStandAssistTarget(t, samples, raw, {}, limit, covered, can, los);
+    StandAssistRead out;
+    out.read = t.assistRead;
+    out.count = t.assistCount;
+    out.blockers = t.assistBlockers;
+    return out;
+}
+} // namespace stand_pull_scan_test
+
+// M1 (review r2, r4): an away formation's located body target uses the production scan range and coverage: with no
+// helper nearby the covered clear read goes out and never pauses as an unread target.
 static void TestStandPullAssistClearAwayBodyNoPause()
 {
+    namespace scan = stand_pull_scan_test;
     StandPullAssistGuard guard;
     RunTuning tuned = Tuning();
     tuned.standPullAssistClear = true;
@@ -65538,6 +65645,7 @@ static void TestStandPullAssistClearAwayBodyNoPause()
     f.standPatrols.clear();
     f.packResidue.clear();
     f.patrollers.clear();
+    f.standAssistRadiusYd = 40.0f;
     f.standPullOwnRead = {100};
     f.standPullOwnAlive = {100};
     f.standPullAwayLocateRead = true;
@@ -65552,10 +65660,18 @@ static void TestStandPullAssistClearAwayBodyNoPause()
     b.z = kPatrolPullFloorZ;
     b.attackable = true;
     f.standPullOwnBodies = {b};
-    StandAssistRead read;
-    read.read = true;
-    read.count = 0;
-    f.standAssistByHandle[999] = read; // no helper nearby: a clear read by target handle
+    float const limit = f.standAssistRadiusYd + Tuning().standPullAssistMarginYd;
+    UnitFact target;
+    target.guid = b.guid;
+    target.entry = b.entry;
+    target.spawnId = 20048999;
+    target.x = b.x;
+    target.y = b.y;
+    target.z = b.z;
+    bool covered = false, helperInScan = false;
+    StandAssistRead read = scan::FromScan(f, r, target, false, limit, covered, helperInScan);
+    CHECK(covered && !helperInScan && read.read && read.count == 0);
+    f.standAssistByHandle[b.guid] = read;
     std::string order;
     for (std::uint32_t ms = 0; order.empty() && r.state == State::Running && r.step == 1 &&
              ms < kStandPullWaitMs + 20 * kTickMs; ms += kTickMs)
@@ -65713,56 +65829,6 @@ static void TestStandPullAssistClearSurvivorRetryWalksFollowerBack()
 // Review r3: size the assist-clear scan for every populated target the glue fills (recorded survivor, away body, the
 // away formation's known unit, own spawns): a helper just inside radius+margin at the scan edge is read and blocks,
 // and with none the covered read clears and the pull goes out, never a false timeout.
-namespace stand_pull_scan_test
-{
-using namespace TortoiseBots::DungeonRun;
-namespace fx = TortoiseBots::run::facts;
-
-static StandAssistRead FromScan(Facts const& f, Run const& r, UnitFact const& target, bool helper, float limit,
-    bool& covered, bool& helperInScan)
-{
-    float const range = fx::StandPatrolScanYd(f, r);
-    float const maxLeadDist = target.distLead > 0.0f ? target.distLead
-        : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, target.x, target.y, target.z);
-    covered = maxLeadDist + limit <= range + 0.01f;
-    std::vector<fx::StandAssistObs> raw;
-    helperInScan = false;
-    if (helper)
-    {
-        fx::StandAssistObs o;
-        o.handle = 0x777;
-        o.spawnId = 20048888;
-        o.entry = 10485;
-        o.x = target.x + (limit - 0.25f);
-        o.y = target.y;
-        o.z = target.z;
-        o.alive = true;
-        o.unfriendly = true;
-        o.idle = true;
-        o.samples = fx::StandAssistSamplesOf(o.x, o.y, o.z, {});
-        helperInScan = fx::Dist3(f.leadX, f.leadY, f.leadZ, o.x, o.y, o.z) <= range + 0.001f;
-        if (helperInScan)
-            raw.push_back(std::move(o));
-    }
-    UnitFact t;
-    t.guid = target.guid;
-    t.entry = target.entry;
-    t.spawnId = target.spawnId;
-    t.x = target.x;
-    t.y = target.y;
-    t.z = target.z;
-    std::vector<fx::AheadSightSample> const samples = fx::StandAssistSamplesOf(t.x, t.y, t.z, {});
-    auto can = [](fx::StandAssistObs const&) { return true; };
-    auto los = [](fx::StandAssistObs const&, bool, float, float, float, float, float, float) { return true; };
-    fx::FillStandAssistTarget(t, samples, raw, {}, limit, covered, can, los);
-    StandAssistRead out;
-    out.read = t.assistRead;
-    out.count = t.assistCount;
-    out.blockers = t.assistBlockers;
-    return out;
-}
-} // namespace stand_pull_scan_test
-
 static void TestStandPullAssistClearScanSizesSurvivor()
 {
     namespace scan = stand_pull_scan_test;
@@ -109421,6 +109487,7 @@ int main()
     TestExactHopAllLandedWithDisplacedLeadPausesBeforeRecovery();
     TestExactHopLandingBoundaryMatchesSerialisedPoint();
     TestExactHopFollowerUnderDestinationNotLanded();
+    TestExactHopUnknownFloorHoldsBeforeGather();
     TestExactHopMidHopDoesNotGather();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
@@ -109730,6 +109797,7 @@ int main()
     TestWipeReturnStepsBackToAnEarlierClearPoint();
     TestWipeReturnSkipsABadLandingForAnEarlierPoint();
     TestWipeReturnPausesWhenEveryRecentPointIsHeld();
+    TestEntranceDangerIncludesResurrectedLevel();
     TestWipeReturnIgnoresAHoldOnAnotherStorey();
     TestWipeReturnRefusalNamesTheHoldingUnit();
     TestWipeReturnHeldByNamesTheUnitAndItsPack();

@@ -4315,7 +4315,7 @@ bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, 
 }
 
 bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFact& out, bool* read, ai::DungeonPlan const* plan,
-    bool loneTrashGate)
+    bool loneTrashGate, std::uint32_t extraLevel)
 {
     out = PointHostileFact();
     if (read)
@@ -4335,6 +4335,8 @@ bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFa
                 if (member->IsInWorld() && member->IsAlive() && member->FindMap() == map &&
                     BotMgr::Instance().IsBot(member->GetGUID()) && member->GetLevel() < lowest)
                     lowest = member->GetLevel();
+    // A member about to be resurrected is still a ghost (dead) above; its level counts on the entrance point too.
+    lowest = fx::RescueLowestWithMember(lowest, extraLevel);
     float const rate = sWorld->getRate(RATE_CREATURE_AGGRO);
     std::list<Creature*> found;
     RescueHostileNear check{lead, x, y, z, DungeonRun::kRescueScanYd, lowest, plan};
