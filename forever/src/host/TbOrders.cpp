@@ -98,6 +98,7 @@
 #include "playerbot/strategy/actions/PullActions.h"
 #include "playerbot/strategy/values/RtiTargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 
 // #945 r5: ReachTargetActions.cpp (the stand-pull leash's per-tick supervision, SuperviseStandLeash below).
@@ -370,6 +371,7 @@ bool AttackThroughMark(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid u
     ObjectGuid saved[8];
     for (uint8 i = 0; i < 8; ++i)
         saved[i] = group->GetTargetIcon(i);
+    bossplan::NoteMark(group, unit, runIssued);
 
     std::string rti = "skull";
     if (ai::Value<std::string>* value = ai->GetAiObjectContext()->GetValue<std::string>("rti"))
@@ -1897,6 +1899,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
         }
         if (!bot->GetGroup())
             return "fail:no-party";
+        if (o.fromRun && bossplan::OverridesRunOrder(ai, bot, unit))
+            return "ok";
         // I13: an explicit order wins over `.tb ignore`: the mob leaves the commander's list before the attack runs.
         if (!RunAttackTarget(bot, ai, owner, unit, o.fromRun))
             return "fail:attack";
@@ -2325,6 +2329,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:no-party";
         // I13: a focus is an explicit order too: it takes the mob off the commander's ignore list before the mark goes on.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
+        bossplan::NoteMark(group, o.unit, o.fromRun);
+        bool const planned = o.fromRun && bossplan::OverridesRunOrder(ai, bot, o.unit);
         group->SetTargetIcon(uint8(MarkIndex("skull")), o.unit, owner->GetGUID());
         ai->DropQueuedMovementOrders();
         ai->EndStayForOrder();
@@ -2335,6 +2341,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)
             return "fail:focus-rti";
         if (ai::Value<Unit*>* value = ai->GetAiObjectContext()->GetValue<Unit*>("rti target"))
             value->Reset();
+        if (planned)
+            return "ok";
         if (act("attack rti target", Event(o.fromRun ? "tb run focus" : "focus skull", std::string(), owner)))
         {
             MarkRunAttackTarget(ai, o.fromRun, o.unit);

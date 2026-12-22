@@ -28,6 +28,7 @@
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "runtime/BossPlanQuery.h"
 #include "playerbot/TravelMgr.h"
 
 // The "opening object/lock" spell target flag in this core; the shim's old 0x100 was TARGET_FLAG_UNIT_UNK.
@@ -467,7 +468,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
             continue;
         }
 
-        if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr) ||
+        if (FankrissBlocksAoe(ai, spellInfo->Id) || TortoiseBots::bossplan::BlocksSpell(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr) ||
             CharmedAllyBlocksSpell(ai, spellInfo->Id, unit))
             continue;
 

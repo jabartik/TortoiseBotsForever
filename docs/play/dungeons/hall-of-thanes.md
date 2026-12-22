@@ -2,7 +2,7 @@
 id: play-dungeons-hall-of-thanes
 title: Hall of Thanes Guide
 category: play
-summary: The proven Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the north-room ramp walk, the level-16 full-run proof, its keys and its limits.
+summary: "The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the north-room ramp walk, the level-16 full run, its keys and its limits."
 tags: [guide, dungeon, hall-of-thanes, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,15 +15,14 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-proof: full run
-proof_date: 2026-12-15
-players_blurb: "The proven route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 proof's limits."
-guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, proven at level 16"
+status: "Full run to the end on 2026-12-14 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits."
+guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16"
 ---
 
 # Hall of Thanes Guide
 
-The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan is proven end to end: a full
+The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has been run end to end: a full
 self-driven run at level 16 finished all 78 steps and all 59 pulls, killed Faldrim Anvilmar, Magmatus, Plunder and
 Durgen Dirgehammer, with 0 deaths, 0 wipes, 0 pauses, 0 helps and no assertion, in 2024 seconds (about 34 minutes).
 The tank never died.
@@ -162,7 +161,7 @@ the navmesh.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 16 | Plan done end to end: 78 of 78 steps, 59 of 59 pulls, all four bosses dead (Faldrim Anvilmar, Magmatus, Plunder, Durgen Dirgehammer), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, 2024 seconds (about 34 minutes). The tank never died. |
+| Full run, 2026-12-14 | level 16 | Plan done end to end: 78 of 78 steps, 59 of 59 pulls, all four bosses dead (Faldrim Anvilmar, Magmatus, Plunder, Durgen Dirgehammer), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, 2024 seconds (about 34 minutes). The tank never died. |
 
 ## The keys the proof used
 

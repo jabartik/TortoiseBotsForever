@@ -70,6 +70,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
@@ -981,6 +982,7 @@ void Tick(Brain* brain, uint32 diff)
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
+        TortoiseBots::bossplan::BeforeTick(brain->bot, brain->ai);
         {
             Group* const group = brain->bot->GetGroup();
             ObjectGuid const groupGuid = group ? group->GetGUID() : ObjectGuid();

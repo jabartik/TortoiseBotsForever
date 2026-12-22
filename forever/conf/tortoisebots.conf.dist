@@ -2110,6 +2110,17 @@ TortoiseBots.Player.DungeonTeleportMinGroup = 5
 
 TortoiseBots.Player.DungeonTeleportRequireRoles = 1
 
+#
+#    TortoiseBots.Player.BossPlans
+#        Description: Players may set how the bots play a boss (kill order, area spells, fear, other crowd control, the
+#                     tank's position), in the addon's Boss plans view or with `.bot tactics`. The leader's plan counts for
+#                     the whole group. 1 = plans are applied; 0 = no plan is applied and the Boss plans entry is hidden, the
+#                     stored plans are kept. Reloadable: a change works at once, also in combat.
+#        Default:     1
+#
+
+TortoiseBots.Player.BossPlans = 1
+
 #    --- Multi-user objects: bots fill them (#14) ---
 #
 #    TortoiseBots.RitualFill.Enable
