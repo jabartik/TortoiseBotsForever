@@ -2322,6 +2322,36 @@ static void TestRestCapExtend()
         CHECK(r.note.find("rest cap, the party still short") == 0);
         CHECK(r.note.find("it waited on to its 180 s hard cap while the party kept recovering") != std::string::npos);
     }
+    // The cap pause names the members under the ordinary lines; members over the lines are not named.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        shortParty(f);
+        f.minHealthPct = 100;
+        f.minHealerManaPct = 95;
+        f.minManaPct = 33;
+        MemberFact tank = Mem("Tanky", 0);
+        tank.healthPct = 100;
+        tank.manaPct = 100;
+        MemberFact healer = Mem("Healer", 2);
+        healer.healer = true;
+        healer.healthPct = 100;
+        healer.manaPct = 95;
+        MemberFact mage = Mem("Mage", 3);
+        mage.healthPct = 100;
+        mage.manaPct = 33;
+        MemberFact hunter = Mem("Hunter", 4);
+        hunter.healthPct = 100;
+        hunter.manaPct = 100;
+        f.members = {tank, healer, mage, hunter};
+        CHECK(Tick(r, f) == "rest");
+        Tick(r, f, kRestCapMs);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("short now: Mage 33 % mana") != std::string::npos);
+        CHECK(r.note.find("Tanky") == std::string::npos);
+        CHECK(r.note.find("Healer") == std::string::npos);
+        CHECK(r.note.find("Hunter") == std::string::npos);
+    }
 }
 
 // T1 through the tick: a rest fight whose tank leaves stay without a guard
@@ -9607,6 +9637,119 @@ static void TestLootQuestOnlyUnreachableBotIsSkipped()
     }
 }
 
+// On a quest-only row, after a quest-only or bags-full answer is in, a bot the host refuses too-far (farther than
+// AiPlayerbot.ReactDistance from the chest point or object, or not close enough to open it) never reads the chest:
+// with TortoiseBots.Run.QuestLootTooFarNext on it is recorded apart like an unreached bot, the next untried bot
+// nearest the chest point is asked, and the row pauses at the end naming the bots it tried; off pauses at once.
+static void TestLootQuestOnlyTooFarBotIsSkipped()
+{
+    char const* quest = "failed: Nothing in it for this bot: the contents are quest-only and this bot has no use for them (refused: not-for-quest).";
+    char const* pointTooFar = "too-far: That point is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.";
+    char const* objectTooFar = "too-far: The object is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.";
+    char const* notClose = "failed: too-far: The bot is not close enough to open it.";
+    auto chestPlan = []()
+    {
+        DungeonPlan plan;
+        PlanStep chest = Step(PlanStepKind::Loot, 1, 2, 3);
+        chest.entry = 128403;
+        chest.flags = ai::kPlanFlagQuestOnlyOk;
+        plan.steps = {chest, Step(PlanStepKind::Move, 9)};
+        return plan;
+    };
+    auto party = []()
+    {
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Near", 5), Mem("Far", 30)};
+        return f;
+    };
+    DungeonPlan plan = chestPlan();
+    struct TooFarTuningGuard
+    {
+        explicit TooFarTuningGuard(bool on)
+        {
+            RunTuning tuned = Tuning();
+            tuned.questLootTooFarNext = on;
+            SetTuning(tuned);
+        }
+        ~TooFarTuningGuard() { SetTuning(RunTuning()); }
+    };
+
+    // Off (today): after Tanky's quest-only answer the nearest bot Near is asked; the host's too-far refusal pauses the row.
+    {
+        TooFarTuningGuard guard(false);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        f.taskReply = 0;
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "loot ") == 0 && order.find(" Near") != std::string::npos && r.step == 0);
+        OrderRefused(r, order, pointTooFar);
+        CHECK(r.state == State::Paused && r.step == 0);
+    }
+
+    // On: the order-stage too-far refusal leaves Near's need unread and asks the next untried bot; the task's own range
+    // refusal on Far does the same, and the row then pauses naming every bot it tried instead of counting the chest looted.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        std::string const nearOrder = Tick(r, f);
+        CHECK(nearOrder.compare(0, 5, "loot ") == 0 && nearOrder.find(" Near") != std::string::npos && r.step == 0);
+        OrderRefused(r, nearOrder, pointTooFar);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.lootUnreached == std::vector<std::string>{"Near"});
+        f.taskReply = 0;
+        std::string const farOrder = Tick(r, f);
+        CHECK(farOrder.compare(0, 5, "loot ") == 0 && farOrder.find(" Far") != std::string::npos && r.step == 0);
+        f.taskReply = 2;
+        f.taskText = notClose;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 0);
+        f.taskReply = 0;
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(r.note.find("counted as looted") == std::string::npos);
+        CHECK(r.note.find("tried Tanky Near Far") != std::string::npos);
+    }
+
+    // The object wording ("The object is farther from the bot than ...") is matched the same way.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        CHECK(Tick(r, f).find(" Tanky") != std::string::npos);
+        f.taskReply = 2;
+        f.taskText = quest;
+        Tick(r, f);
+        f.taskReply = 0;
+        std::string const nearOrder = Tick(r, f);
+        CHECK(nearOrder.find(" Near") != std::string::npos);
+        OrderRefused(r, nearOrder, objectTooFar);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(r.lootUnreached == std::vector<std::string>{"Near"});
+    }
+
+    // A first bot refused too-far with no quest-only answer in yet still pauses as before.
+    {
+        TooFarTuningGuard guard(true);
+        Run r = Start(&plan);
+        Facts f = party();
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "loot ") == 0 && order.find(" Tanky") != std::string::npos);
+        OrderRefused(r, order, pointTooFar);
+        CHECK(r.state == State::Paused && r.step == 0);
+    }
+}
+
 // #940 (round 2): the cut survives what ResetStep does to a step: a Resume (the owner resumes after the in-combat resends
 // ran out) and a full wipe with its regroup between the cut and the resend. The chest the run opened is still counted looted.
 static void TestLootFightCutSurvivesResumeAndWipe()
@@ -15364,6 +15507,172 @@ static void TestGossipWaitsForAnNpcOnItsWay()
         CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
     }
 
+    // TortoiseBots.Run.GossipWaitCountsFight (#1230/#1265): fight ticks return before GossipStep, so the clock spends none
+    // of the timeout while the party fights; on, the clock runs on every running tick (fight included) while the lead bot
+    // stands within kGossipWalkYd, and the pause comes when the timeout is spent.
+    {
+        struct FightClockGuard
+        {
+            bool saved;
+            explicit FightClockGuard(bool on) : saved(Tuning().gossipWaitCountsFight)
+            {
+                RunTuning tuned = Tuning();
+                tuned.gossipWaitCountsFight = on;
+                SetTuning(tuned);
+            }
+            ~FightClockGuard()
+            {
+                RunTuning tuned = Tuning();
+                tuned.gossipWaitCountsFight = saved;
+                SetTuning(tuned);
+            }
+        };
+        for (int on = 0; on <= 1; ++on)
+        {
+            FightClockGuard guard(on != 0);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            CHECK(order == "gossip 7607 Tanky 1");
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true; // no retry goes out: only the clock runs
+            f.anyInCombat = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == (on ? 20000u : 0u)); // off: the fight spent none of the timeout
+            f.anyInCombat = false;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == (on ? 40000u : 20000u));
+            CHECK(r.state == State::Running && !r.orderSent);
+        }
+        {
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running && r.gossipNoNpcMs == 60000u);
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            f.taskReply = 0;
+            // The fight-end tick reaches GossipStep with the timeout spent: one last ask goes out before the pause (the NPC may
+            // have arrived during the fight); the pause follows the refusal of that ask.
+            std::string const last = Tick(r, f);
+            CHECK(last == "gossip 7607 Tanky 1");
+            CHECK(r.state == State::Running && r.step == 0 && r.gossipLastAsked);
+            OrderRefused(r, last, nobody);
+            CHECK(r.state == State::Paused && r.step == 0);
+            CHECK(r.note.find("came within 40 yd in 60 s") != std::string::npos);
+        }
+        {
+            // The last ask finds the NPC: the step ends done, no pause.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            f.taskReply = 0;
+            std::string const last = Tick(r, f);
+            CHECK(last == "gossip 7607 Tanky 1" && r.state == State::Running);
+            f.taskReply = 1;
+            Tick(r, f);
+            CHECK(r.state != State::Paused && r.step == 1);
+        }
+        {
+            // The 10 s answer window of the last ask starts when the lead bot stands at the NPC: the walk back to it spends none.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.taskReply = 0;
+            Tick(r, f); // armed at the point; the carrier is busy, so no ask goes out yet
+            CHECK(r.gossipLastAsked && r.gossipRetryMs == 0u);
+            f.leadX = 100.0f; // knocked back by a wipe: far from the NPC at x=10
+            for (int i = 0; i < 40; ++i)
+            {
+                f.taskReply = 0;
+                f.leadX -= 1.0f; // the walk back gains ground every tick (no stall): 100 -> 60 yd, still > 30 yd from the point
+                Tick(r, f);
+            }
+            CHECK(r.state == State::Running);
+            CHECK(r.gossipRetryMs == 0u); // the walk back spent none of the window
+        }
+        {
+            // Exactly one last ask: an unanswered one is waited for 10 s, then the run pauses; no second ask goes out.
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.anyInCombat = true;
+            for (int i = 0; i < 60; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            f.anyInCombat = false;
+            f.carrierBusy = false;
+            int asks = 0;
+            for (int i = 0; i < 30 && r.state == State::Running; ++i)
+            {
+                f.taskReply = 0;
+                if (!Tick(r, f).empty())
+                    ++asks;
+            }
+            CHECK(asks == 1);
+            CHECK(r.state == State::Paused && r.step == 0);
+        }
+        {
+            FightClockGuard guard(true);
+            Run r = Start(&plan);
+            Facts f = Party(0);
+            std::string const order = Tick(r, f);
+            OrderRefused(r, order, nobody);
+            f.carrierBusy = true;
+            f.leadX = 100.0f; // farther than kGossipWalkYd from the point at x=10: the fight spends nothing
+            f.anyInCombat = true;
+            for (int i = 0; i < 20; ++i)
+            {
+                f.taskReply = 0;
+                Tick(r, f);
+            }
+            CHECK(r.gossipNoNpcMs == 0u);
+        }
+    }
+
     // A hop that crosses inside the ring is still the approach (#1064 review): its walk points are intermediate, so the clock holds
     // through the hop; the remaining timeout runs only after the hop arrives and the Walk phase is left.
     {
@@ -17511,6 +17820,47 @@ static void TestWipeReturnStartsWithinSixtySeconds()
     CHECK(stuck.state == State::Paused);
     CHECK(stuck.note.find("the full wipe's return did not start within 60 s of the party being up") == 0);
     CHECK(stuck.note.find("Ann (running back)") != std::string::npos);
+}
+
+// Issue #1265 (Scholomance 558, Vectus): a full wipe revives a bot 30 yd from the lead bot on the same floor; the bot
+// stays in Run::waitFor, so the survivor bring skips it, the revive bring only takes members past 40 yd and the route
+// return is off during the wipe return. The regroup then sits on the gather until the 60 s pause names it. After the
+// gather was sent and the bot stood still kStuckSummonMs, the near-wipe survivor bring must queue it for FarBringTick.
+static void TestWipeReturnBringsAStuckWaitForMember()
+{
+    DungeonPlan plan;
+    Run r;
+    Facts back = WipedDeepIn(plan, r, {Mem("Tanky", 0), Mem("Ann", 30), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
+    back.maxMemberYd = 30;
+    std::string brought;
+    int at = 0;
+    for (int i = 1; i <= static_cast<int>(kWipeReturnStartMs / kTickMs) && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (o == "bring Ann")
+        {
+            brought = o;
+            at = i;
+            break;
+        }
+    }
+    CHECK(brought == "bring Ann");
+    CHECK(at == 16);
+    CHECK(r.state == State::Running);
+    // It lands beside the lead bot: the regroup ends with the whole-party rescue armed and inside the 60 s bound.
+    back.members[1] = Mem("Ann", 5);
+    back.maxMemberYd = 5;
+    CHECK(Tick(r, back).empty());
+    CHECK(!r.regroup && r.strandDue && r.strandWipe);
+    RescueReadClear(back, r);
+    std::vector<std::string> sent;
+    for (int i = 0; i < 8 && sent.size() < 5; ++i)
+    {
+        std::string const o = Tick(r, back);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(sent.size() == 5);
 }
 
 // Issue #828 live replay (Shadowfang Keep step 66, last death 22:20:47): after the full wipe the bots released and
@@ -69595,7 +69945,8 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     CHECK(heldStandRun.state == State::Paused);
     CHECK(Has(heldStandRun.note, "firing stand of step 3"));
 
-    // Branch B: a patrol arrived on the approach between S2b and T; run also pauses without walking forward.
+    // Branch B: a patrol arrived on the approach between S2b and T; it holds the stand only by the margin, so the gate
+    // re-reads the stand for the deadline and then pauses without walking forward, naming the unit.
     Run heldApproachRun = r;
     Facts heldApproach = heldStand;
     blocker.x = kDmnS2bX;
@@ -69604,6 +69955,9 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
     blocker.reachYd = 1.0f;
     heldApproach.rescueReach = {blocker};
     CHECK(Tick(heldApproachRun, heldApproach).empty());
+    CHECK(heldApproachRun.state == State::Running && heldApproachRun.rescueScanWanted);
+    for (int i = 0; i < 4 && heldApproachRun.state == State::Running; ++i)
+        CHECK(Tick(heldApproachRun, heldApproach).empty());
     CHECK(heldApproachRun.state == State::Paused);
     CHECK(Has(heldApproachRun.note, "firing stand of step 3"));
 
@@ -69670,7 +70024,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         return r.note;
     };
 
-    // A live unit still fights at the firing stand.
+    // A live unit still fights at the firing stand; the pause names its entry, handle, spot, distance and clearance.
     Facts heldStand = makeFacts();
     StandPackReach unit;
     unit.entry = 11368;
@@ -69680,8 +70034,65 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
     unit.z = kDmnTZ;
     unit.reachYd = 18.0f;
     heldStand.rescueReach = {unit};
-    CHECK(noteFor(heldStand) == "fight-back move clear: a unit still fights at the firing stand of step 3 "
-        "(the party does not walk back into it)");
+    CHECK(noteFor(heldStand) == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+        "(handle 0x0000000000000014) at 393.3 320.0 9.9, 0.0 yd from the stand (reach 18.0 + margin 8.0 yd): "
+        "the party does not walk back into it");
+
+    auto beyondStand = [&](float dist)
+    {
+        StandPackReach u;
+        u.entry = 11368;
+        u.guid = 22;
+        u.x = kDmnTX;
+        u.y = kDmnTY - dist;
+        u.z = kDmnTZ;
+        u.reachYd = 20.0f;
+        return u;
+    };
+
+    // A unit beyond its own reach holds the stand only by the margin: the first tick asks for a fresh full read
+    // at the stand instead of pausing, a read that puts it beyond reach + margin clears, and one that keeps it there
+    // pauses at the deadline naming the unit.
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f26 = makeFacts();
+        f26.rescueReach = {beyondStand(26.0f)};
+        CHECK(Tick(r, f26).empty());
+        CHECK(r.state == State::Running);
+        CHECK(r.rescueScanWanted);
+        CHECK(r.rescueScanX == kDmnTX && r.rescueScanY == kDmnTY && r.rescueScanZ == kDmnTZ);
+        CHECK(r.note == "walk back: reading the firing stand of step 3 for live hostiles before walking to it");
+        Facts f281 = makeFacts();
+        f281.rescueReach = {beyondStand(28.1f)};
+        CHECK(Tick(r, f281).rfind("move 393.3 320.0 9.9", 0) == 0);
+        CHECK(r.state == State::Running);
+        CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+    }
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f28 = makeFacts();
+        f28.rescueReach = {beyondStand(28.0f)};
+        for (int i = 0; i < 4 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f28).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+            "(handle 0x0000000000000016) at 393.3 292.0 9.9, 28.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
+            "the party does not walk back into it");
+    }
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        Facts f19 = makeFacts();
+        f19.rescueReach = {beyondStand(19.0f)};
+        CHECK(Tick(r, f19).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(!r.rescueScanWanted);
+        CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
+            "(handle 0x0000000000000016) at 393.3 301.0 9.9, 19.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
+            "the party does not walk back into it");
+    }
 
     // A pack holds the way to the firing stand; the stand itself is clear.
     Facts heldWay = makeFacts();
@@ -74720,6 +75131,46 @@ static void TestFightWithNoHpLossPastTheCeilingPauses()
         Tick(fl, g);
     }
     CHECK(fl.state == State::Paused && flt == 212 && fl.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    // Scholomance leg 8 seq 67 (#1265): a flat fight with two 10495 units at full hp; the second leaves the read for one
+    // tick at 150, 180, 210, ... s. Each leaving used to grant another inferred death, refreshing the 60 s window and
+    // holding the flat fight past 480 s; now the inferred death counts once per guid per fight, so the ceiling pauses
+    // 60 s after the first (at 212 s). Continuous reads pause at 181 s.
+    DungeonPlan scholo;
+    PlanStep scholoPull = PullStep(10, {10495});
+    scholoPull.leg = 8;
+    scholoPull.seq = 67;
+    scholo.steps = {scholoPull};
+    auto blinkFacts = [&](std::uint32_t t, std::uint32_t dropAt)
+    {
+        std::uint32_t const firstHp = dropAt && t >= dropAt ? maxHp - maxHp * 4 / 100 : maxHp;
+        Facts g = FightFacts({HpUnit(0xF130001836000001ull, 10495, firstHp, maxHp),
+            HpUnit(0xF130001836000002ull, 10495, maxHp, maxHp)});
+        if (t >= 150 && (t - 150) % 30 == 0)
+            g.engagedUnits.erase(g.engagedUnits.begin() + 1);
+        return g;
+    };
+    Run blinkRun = Start(&scholo);
+    std::uint32_t bt = 0;
+    for (; bt < 1000 && blinkRun.state == State::Running; ++bt)
+        Tick(blinkRun, blinkFacts(bt, 0));
+    CHECK(blinkRun.state == State::Paused && bt == 212 &&
+        blinkRun.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    Run steady = Start(&scholo);
+    std::uint32_t st = 0;
+    for (; st < 1000 && steady.state == State::Running; ++st)
+    {
+        Facts g = FightFacts({HpUnit(0xF130001836000001ull, 10495, maxHp, maxHp),
+            HpUnit(0xF130001836000002ull, 10495, maxHp, maxHp)});
+        Tick(steady, g);
+    }
+    CHECK(steady.state == State::Paused && st == kFightCapMs / kTickMs + 1);
+    // A real 4 % drop at index 205 is a new low: the pause waits 60 s from it (267 s).
+    Run dropped = Start(&scholo);
+    std::uint32_t dt = 0;
+    for (; dt < 1000 && dropped.state == State::Running; ++dt)
+        Tick(dropped, blinkFacts(dt, 205));
+    CHECK(dropped.state == State::Paused && dt == 267 &&
+        dropped.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
     // ... a unit the party could not hit on its last read leaving it is no death of the fight's.
     Run gone = Start(&plan);
     std::uint32_t gt = 0;
@@ -109795,7 +110246,7 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
     CHECK(Tick(r, held).empty());
     CHECK(Tick(base, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
     CHECK(r.state == base.state && r.step == base.step && r.note == base.note && r.phase == base.phase &&
         r.wipedPullStep == base.wipedPullStep && r.standFightBackStandStep == base.standFightBackStandStep &&
@@ -109805,7 +110256,7 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
         Tick(r, atS2b);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
 }
 
@@ -109864,7 +110315,7 @@ static void TestWipeReturnOwnStandMemberInCombatRefused()
     CHECK(!WipeOwnStandExempt(r, fighting, 3));
     CHECK(StandFightBackMoveClearGate(r, fighting, plan.steps[2], kTickMs));
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 5. Key 1, own pack plus a unit of another entry on the stand: refused.
@@ -109885,7 +110336,7 @@ static void TestWipeReturnOwnStandForeignEntryOnStandRefused()
     held.rescueReach.push_back(foreign);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 6. Key 1, same entry but 20 yd from W's point: refused.
@@ -109898,7 +110349,7 @@ static void TestWipeReturnOwnStandSameEntryFarFromPullRefused()
     Facts held = StandHoldFacts(atS2b, 9, 20134821, plan.steps[3].x + 20.0f, plan.steps[3].y, 30.0f);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
 }
 
 // 7. Key 1 and no wipe (Resume arms standFightBackStandStep, marker npos): refused.
@@ -109951,7 +110402,7 @@ static void TestWipeReturnOwnStandWipeOnAnotherPullRefused()
     Facts held = OwnPackHoldsTheStand(atS2b, plan.steps[5], false);
     CHECK(Tick(r, held).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 5 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 5 is held by entry ", 0) == 0);
 }
 
 // 9. Key 1, stand in liquid: today's liquid pause.
@@ -110080,7 +110531,7 @@ static void TestWipeReturnOwnStandReloadFlipsOnSameRun()
     heldOff.wipeReturnOwnStand = false;
     CHECK(Tick(r, heldOff).empty());
     CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: a unit still fights at the firing stand of step 3 (the party does not walk back into it)", 0) == 0);
+    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
     CHECK(Resume(r));
     for (int i = 0; i < 8 && r.state == State::Running && !r.rescueScanWanted; ++i)
         Tick(r, atS2b);
@@ -110375,6 +110826,368 @@ static void TestLedgeHoldChaseBlockedByLiquidEscape()
     CHECK(!ai::LedgeHoldChaseBlocked(false, true));
     CHECK(ai::LedgeHoldChaseBlocked(true, false));
     CHECK(!ai::LedgeHoldChaseBlocked(true, true));   // the bot in a damaging liquid keeps the runner to walk out
+}
+
+// #1265 ledge hold v3: TortoiseBots.Run.LedgeHold for the tests below.
+struct LedgeHoldTuningGuard
+{
+    explicit LedgeHoldTuningGuard(bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.ledgeHold = on;
+        SetTuning(tuned);
+    }
+    ~LedgeHoldTuningGuard() { SetTuning(RunTuning()); }
+};
+
+// The stand-pull row of PatrolPullPlan (its pull row is step 1, the stand at x -12250) with a ledge line on it: the near side is
+// x < -12240, so a unit at the stand's +18 yd (x -12232) stands 8 yd beyond the line.
+static DungeonPlan LedgeV3Plan(bool withLine)
+{
+    DungeonPlan plan = PatrolPullPlan();
+    if (withLine)
+        plan.steps[1].ledge = "-12240 -1520 -12240 -1480";
+    return plan;
+}
+
+// A fight at the stand: the pack's unit 18 yd off it (beyond the line), engaged, `health` of 100.
+static Facts LedgeV3Fight(Run const& r, std::uint32_t health, std::uint32_t partyPct = 100)
+{
+    Facts f = PatrolPullFacts(22.0f);
+    f.members = {StandMember("Tanky", 0.0f), StandMember("Magey", -3.0f)};
+    for (MemberFact& m : f.members)
+        m.healthPct = partyPct;
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    UnitFact u = Unit(0x500, 9098, 18.0f);
+    u.x = r.standLeashX + 18.0f; u.y = r.standLeashY; u.z = r.standLeashZ;
+    u.hostile = true; u.attackable = true; u.maxHealth = 100; u.health = health;
+    f.engagedUnits = {u};
+    return f;
+}
+
+static Run LedgeV3Armed(DungeonPlan* plan)
+{
+    Run r = Start(plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    f.members = {StandMember("Tanky", 0.0f), StandMember("Magey", -3.0f)};
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(StandLeashFor(r).on);
+    return r;
+}
+
+// Part A: on a ledge row (key on) the stand pull's 20 s give-up releases nothing: the tank keeps its hold, the members keep the
+// stand leash and the fight tether's anchor stays the stand. Fail-before: tankReleased and membersSuspended after 20 s.
+static void TestLedgeHoldV3NoReleaseOnALedgeRow()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    Run r = LedgeV3Armed(&plan);
+    Facts fight = LedgeV3Fight(r, 100);
+    for (std::uint32_t ms = 0; ms < ai::kStandPullTankGiveUpMs + 4 * kTickMs; ms += kTickMs)
+        StandLeashTick(r, fight, kTickMs);
+    ai::StandPullLeash const l = StandLeashFor(r);
+    CHECK(l.on && !l.tankReleased && !l.membersSuspended && !l.suspendedByRelease);
+    CHECK(ai::FightTetherAnchorIsStand(l.on, l.tankReleased, l.fightBackSplit));
+    CHECK(l.x == r.standLeashX && l.y == r.standLeashY);
+    // The tank's reach for the unit past the chase edge is still held, as before the give-up.
+    ai::StandPullReachFacts rf;
+    rf.melee = true; rf.tankFighting = true; rf.reachYd = 5.0f; rf.tx = r.standLeashX + 18.0f; rf.ty = r.standLeashY; rf.tz = r.standLeashZ;
+    CHECK(ai::StandPullTankReach(l, rf) == ai::StandPullReach::Hold);
+}
+
+// Key off, a row without a ledge line, or a malformed line: today's release (identity).
+static void TestLedgeHoldV3KeyOffAndNoLineAreToday()
+{
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        LedgeHoldTuningGuard guard(mode != 0);                 // 0: key off
+        DungeonPlan plan = LedgeV3Plan(mode != 2);              // 2: key on, no ledge line on the row
+        if (mode == 1)
+            plan.steps[1].ledge = "1 2 3";                      // 1: key on, a line that does not parse
+        Run r = LedgeV3Armed(&plan);
+        Facts fight = LedgeV3Fight(r, 100);
+        for (std::uint32_t ms = 0; ms < ai::kStandPullTankGiveUpMs + 4 * kTickMs; ms += kTickMs)
+            StandLeashTick(r, fight, kTickMs);
+        ai::StandPullLeash const l = StandLeashFor(r);
+        CHECK(l.on && l.tankReleased && l.membersSuspended && l.suspendedByRelease);
+        CHECK(!ai::FightTetherAnchorIsStand(l.on, l.tankReleased, l.fightBackSplit));
+        CHECK(CountEvents(r, "stand-pull-hold-released") == 1);
+        // Nothing pauses either, however long it runs.
+        for (std::uint32_t ms = 0; ms < ai::kLedgeHoldCalmPauseMs + 8 * kTickMs; ms += kTickMs)
+            StandLeashTick(r, fight, kTickMs);
+        CHECK(r.ledgeHoldPauseWhy.empty() && r.ledgeHoldCalmMs == 0);
+    }
+}
+
+// The 90 s bound: a ledge row's fight with a unit beyond the line and nothing hurt on either side pauses the run once, naming the
+// unit and its yards from the stand; damage on either side starts the count over; the clocks clear with the leash.
+static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    std::uint32_t const ticks = ai::kLedgeHoldCalmPauseMs / kTickMs;   // 360 ticks of 250 ms
+    Run r = LedgeV3Armed(&plan);
+    Facts fight = LedgeV3Fight(r, 100);
+    for (std::uint32_t i = 0; i + 2 < ticks; ++i)
+        StandLeashTick(r, fight, kTickMs);
+    CHECK(r.state == State::Running && r.ledgeHoldPauseWhy.empty() && r.ledgeHoldCalmMs == (ticks - 2) * kTickMs);
+    // The run's own tick adds the last two: the pause is owed on the 360th and taken in that tick, once.
+    Tick(r, fight);
+    CHECK(r.state == State::Running);
+    Tick(r, fight);
+    if (r.state != State::Paused)
+        std::cerr << "assert-debug: state " << int(r.state) << " note: " << r.note << "\n";
+    CHECK(r.state == State::Paused);
+    CHECK(r.note == "held: 9098 stays beyond the ledge, 18.0 yd from the stand");
+    CHECK(r.ledgeHoldCalmMs == 0 && r.ledgeHoldPauseWhy.empty());
+
+    // The enemy loses hp at 60 s: the count starts over (nothing owed before 60 s + 90 s).
+    Run hit = LedgeV3Armed(&plan);
+    std::uint32_t hp = 100;
+    for (std::uint32_t t = 0; t < 60000 + ai::kLedgeHoldCalmPauseMs - 2 * kTickMs; t += kTickMs)
+    {
+        if (t == 60000)
+            hp = 90;
+        StandLeashTick(hit, LedgeV3Fight(hit, hp), kTickMs);
+    }
+    CHECK(hit.ledgeHoldPauseWhy.empty());
+    for (int i = 0; i < 4; ++i)
+        StandLeashTick(hit, LedgeV3Fight(hit, hp), kTickMs);
+    CHECK(!hit.ledgeHoldPauseWhy.empty());
+
+    // The party loses hp (a member's health percent drops) at 60 s: the same.
+    Run hurt = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < 60000 + ai::kLedgeHoldCalmPauseMs - 2 * kTickMs; t += kTickMs)
+        StandLeashTick(hurt, LedgeV3Fight(hurt, 100, t >= 60000 ? 90u : 100u), kTickMs);
+    CHECK(hurt.ledgeHoldPauseWhy.empty());
+    for (int i = 0; i < 4; ++i)
+        StandLeashTick(hurt, LedgeV3Fight(hurt, 100, 90u), kTickMs);
+    CHECK(!hurt.ledgeHoldPauseWhy.empty());
+
+    // A stalled unit on the NEAR side (nothing hurts it, the release is off for the whole row) is waited for no longer: the same 90 s, and
+    // the pause text says which side it is on. Fail-before: the clock ran only for units beyond the line.
+    Run near = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+    {
+        Facts f = LedgeV3Fight(near, 100);
+        f.engagedUnits[0].x = near.standLeashX - 5.0f;
+        StandLeashTick(near, f, kTickMs);
+    }
+    CHECK(near.ledgeHoldPauseWhy.find("stays on the near side of the ledge") != std::string::npos);
+    CHECK(near.ledgeHoldPauseWhy.find("9098") != std::string::npos);
+    // With one unit on each side the unit beyond the line is the one named.
+    Run both = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+    {
+        Facts f = LedgeV3Fight(both, 100);
+        UnitFact nearUnit = f.engagedUnits[0];
+        nearUnit.guid += 1;
+        nearUnit.entry = 9099;
+        nearUnit.x = both.standLeashX - 5.0f;
+        f.engagedUnits.push_back(nearUnit);
+        StandLeashTick(both, f, kTickMs);
+    }
+    CHECK(both.ledgeHoldPauseWhy.find("9098 stays beyond the ledge") != std::string::npos);
+
+    // The leash letting go clears the clock.
+    Run clear = LedgeV3Armed(&plan);
+    for (int i = 0; i < 40; ++i)
+        StandLeashTick(clear, LedgeV3Fight(clear, 100), kTickMs);
+    CHECK(clear.ledgeHoldCalmMs > 0);
+    ClearStandLeash(clear);
+    CHECK(clear.ledgeHoldCalmMs == 0 && clear.ledgeHoldMemberPct.empty() && clear.ledgeHoldEnemyHp.empty());
+
+    // M3: ANY ONE member's or enemy's drop since the last sample is damage; sums let a heal hide a hit. Fail-before: the clock compared the
+    // members' health-percent SUM and the engaged units' hp SUM.
+    Run mix = LedgeV3Armed(&plan);
+    for (std::uint32_t t = 0; t < 60000; t += kTickMs)
+        StandLeashTick(mix, LedgeV3Fight(mix, 100), kTickMs);
+    CHECK(mix.ledgeHoldCalmMs > 0);
+    {
+        Facts f = LedgeV3Fight(mix, 100);
+        f.members[0].healthPct = 100;  // the sample before: 100 and 100
+        f.members[1].healthPct = 90;   // one member lost 10 ...
+        StandLeashTick(mix, f, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs == 0);
+        f.members[0].healthPct = 100;
+        f.members[1].healthPct = 100;  // ... and a heal brings him back: a rise is no damage, and the sum equals the one before
+        StandLeashTick(mix, f, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs > 0);
+        // One member loses 10 in the very sample in which another gains 10: the sum is the same, the hit still counts.
+        f.members[0].healthPct = 90;
+        f.members[1].healthPct = 100;
+        StandLeashTick(mix, f, kTickMs);
+        f.members[0].healthPct = 100;
+        f.members[1].healthPct = 90;
+        StandLeashTick(mix, f, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs == 0);
+        // A new, healthy unit joining does not hide a hurt one: its sum is higher, but the first unit lost hp.
+        for (int i = 0; i < 20; ++i)
+            StandLeashTick(mix, LedgeV3Fight(mix, 100), kTickMs);
+        CHECK(mix.ledgeHoldCalmMs > 0);
+        Facts g = LedgeV3Fight(mix, 80);
+        UnitFact extra = g.engagedUnits[0];
+        extra.guid += 7;
+        extra.entry = 9099;
+        extra.health = 100;
+        g.engagedUnits.push_back(extra);
+        StandLeashTick(mix, g, kTickMs);
+        CHECK(mix.ledgeHoldCalmMs == 0);
+    }
+
+    // M1: a player leading, or a real player in the party, has no hold in the host; the policy has none either: the stand pull's give-up
+    // still releases the tank and the members, and the 90 s never pauses. Fail-before: LedgeRow had no bot-only gate.
+    {
+        Run led = LedgeV3Armed(&plan);
+        Facts f = LedgeV3Fight(led, 100);
+        PlayerFact pf;
+        pf.name = "Human";
+        f.players.push_back(pf);
+        for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+            StandLeashTick(led, f, kTickMs);
+        CHECK(led.ledgeHoldPlayers && !LedgeRow(led));
+        CHECK(led.ledgeHoldPauseWhy.empty());
+        CHECK(led.standLeashReleased && StandLeashFor(led).tankReleased); // released at 20 s, and honoured
+        Run player = LedgeV3Armed(&plan);
+        player.playerLed = true;
+        CHECK(!LedgeRow(player));
+    }
+
+    // M2: a far-side enemy that engaged before the stand shot armed the leash has no leash: the clock runs on the row's own step in combat,
+    // from Tick. Fail-before: the only call was in the leash's tick.
+    {
+        Run bare = Start(&plan, 1);
+        CHECK(!bare.standLeashOn);
+        bare.step = 1;
+        Facts f = LedgeV3Fight(bare, 100);
+        std::uint32_t ms = 0;
+        for (; ms + kTickMs < ai::kLedgeHoldCalmPauseMs; ms += kTickMs)
+            LedgeHoldCalmTick(bare, f, kTickMs);
+        CHECK(bare.ledgeHoldPauseWhy.empty() && bare.ledgeHoldCalmMs > 0);
+        for (int i = 0; i < 3; ++i)
+            LedgeHoldCalmTick(bare, f, kTickMs);
+        CHECK(!bare.ledgeHoldPauseWhy.empty());
+        // Out of combat (and no leash): nothing runs.
+        Run quiet = Start(&plan, 1);
+        quiet.step = 1;
+        Facts q = f;
+        q.anyInCombat = false;
+        for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 40 * kTickMs; t += kTickMs)
+            LedgeHoldCalmTick(quiet, q, kTickMs);
+        CHECK(quiet.ledgeHoldPauseWhy.empty());
+    }
+}
+
+// Part B.1: the route test on the real LBRS line (16 -577 -> 37 -592, near side = the east deck): a route that starts above -3 yd and has a
+// later vertex at or below -3 yd is refused whole; a route that stays east is allowed; a start already beyond the margin may walk back.
+// Fail-before: no LedgeHoldRouteCrosses (v2 let every walk through).
+static void TestLedgeHoldV3RouteCrossesTheLine()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("16 -577 37 -592", line));
+    auto route = [](std::initializer_list<std::pair<float, float>> pts)
+    {
+        std::vector<ai::LedgeHoldXY> v;
+        for (auto const& p : pts)
+            v.push_back(ai::LedgeHoldXY{p.first, p.second});
+        return v;
+    };
+    // The routes of the second live try, out of combat: to the bridge's far side (21.1 -589, 8.7 -588.4).
+    CHECK(ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {21.1f, -589.0f}})));
+    CHECK(ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {30.0f, -583.0f}, {8.7f, -588.4f}})));
+    CHECK(ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {21.5f, -576.0f}, {21.1f, -589.0f}}))); // a later vertex, not the last only
+    // The walk to the second stand stays on the east deck.
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {21.5f, -576.0f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}, {18.1f, -579.5f}}))); // the sag edge, -0.8 yd: inside the margin
+    // A member already past the line may walk back, and one already past the margin may walk anywhere that starts there.
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{8.7f, -588.4f}, {37.4f, -577.7f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{21.1f, -589.0f}, {8.7f, -588.4f}})));
+    // The margin is -3 yd: a vertex 2.9 yd past is allowed, one 3 yd past (at or below) is refused, a start at the margin is already beyond.
+    ai::LedgeHold flat;
+    CHECK(ai::LedgeHoldFromText("0 0 10 0", flat)); // near side = left of +x = +y
+    CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -2.9f}})));
+    CHECK(ai::LedgeHoldRouteCrosses(flat, route({{5.0f, 5.0f}, {5.0f, -3.0f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(flat, route({{5.0f, -3.0f}, {5.0f, 5.0f}})));  // starts at the margin: beyond
+    // A walk's route read is seeded with the start point and can be partial: with no route (the start alone), or one that ends 2 yd or more short of the
+    // target, the target is appended and the straight line is tested; a full route is tested as read. Fail-before: the list was never empty, so the
+    // straight-line fallback never ran and a walk to a target beyond the line passed (the member's own spot is on the near side).
+    {
+        auto tested = [&](std::vector<ai::LedgeHoldXY> r, float tx, float ty)
+        {
+            if (ai::LedgeHoldRouteEndsShort(r.size(), r.back().x, r.back().y, tx, ty))
+                r.push_back(ai::LedgeHoldXY{tx, ty});
+            return ai::LedgeHoldRouteCrosses(line, r);
+        };
+        // The target is 21.1 -589 (beyond the line); the member stands at 37.4 -577.7 (the near side).
+        CHECK(!ai::LedgeHoldRouteCrosses(line, route({{37.4f, -577.7f}})));                       // the seed alone says nothing
+        CHECK(tested(route({{37.4f, -577.7f}}), 21.1f, -589.0f));                                 // no route: the straight line crosses
+        CHECK(tested(route({{37.4f, -577.7f}, {33.0f, -580.0f}}), 21.1f, -589.0f));              // a partial route stays east: its end is 14 yd short
+        CHECK(!tested(route({{37.4f, -577.7f}, {21.5f, -576.0f}}), 21.5f, -576.0f));             // a full route to a near-side target is as read
+        CHECK(tested(route({{37.4f, -577.7f}, {30.0f, -583.0f}, {21.1f, -589.0f}}), 21.1f, -589.0f)); // a full route that crosses is refused
+        CHECK(ai::LedgeHoldRouteEndsShort(1, 0.0f, 0.0f, 0.5f, 0.0f));                            // fewer than two points is short whatever the distance
+        CHECK(!ai::LedgeHoldRouteEndsShort(2, 10.0f, 0.0f, 11.9f, 0.0f));                         // 1.9 yd: the route's end is the target
+        CHECK(ai::LedgeHoldRouteEndsShort(2, 10.0f, 0.0f, 12.0f, 0.0f));                          // 2 yd: short
+    }
+    // The net: the motion a mover really has, on the safe side with floor, with a remaining point 0.5 yd or more past the line, is stopped; a mover
+    // without floor (on the link), already past the line (in the pit, or walking back) or in the pit never is. Her three cases are the same read:
+    // (1) a defensive pet sent at a unit beyond the line (its chase has no leash row), (2) a lone-point walk whose route read is only the seed, (3) a
+    // chase whose slot lies past the line while the target is on the safe side. Fail-before: no LedgeHoldNetStops; only the callers' own tests.
+    {
+        auto at = [](std::initializer_list<std::pair<float, float>> pts)
+        {
+            std::vector<ai::LedgeHoldXY> v;
+            for (auto const& p : pts)
+                v.push_back(ai::LedgeHoldXY{p.first, p.second});
+            return v;
+        };
+        // the mover stands at 37.4 -577.7 (near side, floor under it)
+        CHECK(ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{21.1f, -589.0f}})));                      // (1) the pet's chase of a unit beyond the line
+        CHECK(ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{33.0f, -580.0f}, {21.1f, -589.0f}})));     // (2) the walk's launched spline ends beyond it
+        CHECK(ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{30.0f, -578.0f}, {27.0f, -586.0f}})));     // (3) the slot is the far point, the target stays east
+        CHECK(!ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, false, at({{21.5f, -576.0f}})));                      // a walk that stays on the deck
+        CHECK(!ai::LedgeHoldNetStops(line, 37.4f, -577.7f, false, false, at({{21.1f, -589.0f}})));                     // no floor under him: on the link, never stopped
+        CHECK(!ai::LedgeHoldNetStops(line, 8.7f, -588.4f, true, false, at({{21.1f, -589.0f}, {37.4f, -577.7f}})));     // already past the line: let him walk back
+        CHECK(!ai::LedgeHoldNetStops(line, 37.4f, -577.7f, true, true, at({{21.1f, -589.0f}})));                       // in the pit
+        // the 0.5 yd mark: a point 0.4 yd past is allowed, one 0.5 yd past stops
+        ai::LedgeHold flatNet;
+        CHECK(ai::LedgeHoldFromText("0 0 10 0", flatNet));
+        CHECK(!ai::LedgeHoldNetStops(flatNet, 5.0f, 5.0f, true, false, at({{5.0f, -0.4f}})));
+        CHECK(ai::LedgeHoldNetStops(flatNet, 5.0f, 5.0f, true, false, at({{5.0f, -0.5f}})));
+        CHECK(!ai::LedgeHoldNetStops(ai::LedgeHold(), 5.0f, 5.0f, true, false, at({{5.0f, -9.0f}})));                  // no line
+    }
+    // A member already in the pit (more than 5 yd below the row's point; the line ignores height) is never refused.
+    ai::LedgeHold pit = line;
+    pit.rowZ = 40.0f;
+    pit.rowZKnown = true;
+    CHECK(ai::LedgeHoldMemberInPit(pit, 34.9f));
+    CHECK(!ai::LedgeHoldMemberInPit(pit, 35.0f) && !ai::LedgeHoldMemberInPit(pit, 40.0f));
+    CHECK(!ai::LedgeHoldMemberInPit(line, -100.0f)); // no row height known: never the pit
+    // No line, a one-point route: nothing to refuse.
+    ai::LedgeHold none;
+    CHECK(!ai::LedgeHoldRouteCrosses(none, route({{37.4f, -577.7f}, {8.7f, -588.4f}})));
+    CHECK(!ai::LedgeHoldRouteCrosses(line, route({{8.7f, -588.4f}})));
+    CHECK(ai::LedgeHoldRowActive(true, false, true));
+    // The row read: the host passes true for a run that is running OR paused on the row (the 90 s pause keeps the hold armed).
+    CHECK(ai::LedgeHoldArmed(true, false, true, true, false) && !ai::LedgeHoldArmed(true, false, true, false, false));
+    CHECK(!ai::LedgeHoldRowActive(false, false, true) && !ai::LedgeHoldRowActive(true, true, true) && !ai::LedgeHoldRowActive(true, false, false));
+}
+
+// Part C / D pure rules: the event's per-member throttle and the floor under a pet.
+static void TestLedgeHoldV3EventThrottleAndFloor()
+{
+    CHECK(ai::LedgeHoldEventDue(false, 0, 0));
+    CHECK(!ai::LedgeHoldEventDue(true, 1000, 1000));
+    CHECK(!ai::LedgeHoldEventDue(true, 1000, 5999));
+    CHECK(ai::LedgeHoldEventDue(true, 1000, 6000));
+    CHECK(!ai::LedgeHoldEventDue(true, 4294967000u, 4300u));     // the clock wrapped: 4596 ms is not enough ...
+    CHECK(ai::LedgeHoldEventDue(true, 4294967000u, 5000u));      // ... 5296 ms is
+    CHECK(ai::LedgeHoldFloorBelow(true, 31.6f, 31.0f));           // on the deck
+    CHECK(ai::LedgeHoldFloorBelow(true, 31.6f, 28.7f));           // a step down (2.9 yd)
+    CHECK(!ai::LedgeHoldFloorBelow(true, 31.6f, 28.5f));          // over the pit: the floor is 3.1 yd down
+    CHECK(!ai::LedgeHoldFloorBelow(true, 31.6f, -10.0f));
+    CHECK(!ai::LedgeHoldFloorBelow(false, 31.6f, 31.6f));         // no floor read: none
+    CHECK(!ai::LedgeHoldFloorBelow(true, 31.6f, 33.0f));          // the "floor" is a ceiling
 }
 
 static void TestParsePlanLedgeCommaAndSpace()
@@ -111257,6 +112070,7 @@ int main()
     TestLootAlreadyOpenAfterTheFightItStartedIsDone();
     TestLootQuestOnlyChestIsDoneNotAPause();
     TestLootQuestOnlyUnreachableBotIsSkipped();
+    TestLootQuestOnlyTooFarBotIsSkipped();
     TestLootFightCutSurvivesResumeAndWipe();
     TestLootAlreadyOpenOnTheFirstAnswerIsDone();
     TestGoneChestForeverCoreRefusalIsDone();
@@ -111354,6 +112168,7 @@ int main()
     TestWipeReturnRetryKeepsItsLanding_krom1();
     TestWipeReturnMemberRefusedPauses();
     TestWipeReturnStartsWithinSixtySeconds();
+    TestWipeReturnBringsAStuckWaitForMember();
     TestWipeReturnWaitsForGhosts();
     TestWipeGhostReturnDropsDepartedGhost();
     TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();
@@ -112981,6 +113796,11 @@ int main()
     TestLedgeHoldOffWithoutLine();
     TestLedgeHoldArmedRules();
     TestLedgeHoldChaseBlockedByLiquidEscape();
+    TestLedgeHoldV3NoReleaseOnALedgeRow();
+    TestLedgeHoldV3KeyOffAndNoLineAreToday();
+    TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
+    TestLedgeHoldV3EventThrottleAndFloor();
+    TestLedgeHoldV3RouteCrossesTheLine();
     TestParsePlanLedgeCommaAndSpace();
     TestStealthBaitWalksAndKillsOwnFormation();
     TestStealthBaitTimeoutPassesWithoutPauseOrStallGuard();

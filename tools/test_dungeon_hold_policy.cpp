@@ -2925,6 +2925,47 @@ static void TestCrewGuardRowSweepStaysNearTheCrew()
     CHECK(plainFar >= 238 && plainFar <= 243 && leashOff);
 }
 
+static void TestCrewGuardFirstTierSweepStaysInsideTheRadius()
+{
+    // zf pyramid crew-guard hold at its authored spot and radius 8: with the key off the 120 s reach tier pulls a
+    // non-shootable unit at 14 yd (radius + 8 = 16, the top of the ramp); on, the reach tier stays inside the radius, so
+    // the same unit waits for the 240 s last-resort tier (still inside the radius + 10 = 18 read bound).
+    PlanStep row = CrewHold();
+    row.radius = 8.0f;
+    CHECK(ai::NormalizePlanStep(row) == PlanStepRefusal::None);
+    auto const firstOrder = [&row](float yd, int ticks) -> int
+    {
+        DungeonPlan plan;
+        plan.steps = {Move(-30), row, DoorWait()};
+        Run r = Start(&plan, 1);
+        Facts f = Party();
+        f.leadIsTank = true;
+        f.leadStaying = true;
+        f.eventData = 5;
+        f.units = {Unit(7787, yd, 0, true)};
+        for (int i = 0; i < ticks; ++i)
+        {
+            f.units[0].distLead = yd;
+            if (!Tick(r, f).empty())
+                return i;
+        }
+        return -1;
+    };
+    RunTuning const saved = Tuning();
+    int const reachToday = firstOrder(14.0f, 200);
+    CHECK(reachToday >= 118 && reachToday <= 123);
+    RunTuning tuned = saved;
+    tuned.crewSweepInsideRadius = true;
+    SetTuning(tuned);
+    int const inside = firstOrder(7.0f, 40);
+    CHECK(inside >= 8 && inside <= 14);
+    CHECK(firstOrder(14.0f, 239) == -1);
+    int const lastResort = firstOrder(14.0f, 300);
+    CHECK(lastResort >= 238 && lastResort <= 243);
+    CHECK(firstOrder(19.0f, 600) == -1);
+    SetTuning(saved);
+}
+
 static void TestKeyNpcUnreadTicksCountNothing()
 {
     // The lead dead, on another map or far from the spot (the glue reads nobody then: keyNpcRead false) neither counts gone time nor stops the
@@ -3174,6 +3215,7 @@ int main()
     TestKeyNpcAttackerGoesBeforeANearerCrewAttackerAndAHealerPickup();
     TestKeyNpcAttackerOnAnUnflaggedHoldGetsNoPriority();
     TestCrewGuardRowSweepStaysNearTheCrew();
+    TestCrewGuardFirstTierSweepStaysInsideTheRadius();
     TestKeyNpcUnreadTicksCountNothing();
     TestKeyNpcFightHoldsTheRest();
     TestKeyNpcOutOfCombatLetsTheRestStart();

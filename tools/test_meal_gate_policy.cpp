@@ -55,6 +55,15 @@ int main()
     CHECK(MealBlocked(false, false, 12001, 10001));
     std::cout << "  [PASS] live mark holds until its expiry\n";
 
+    // A rest to full with mana short and a drink in the bags: conjure and give wait for the drink.
+    CHECK(UpkeepWaitsForDrink(true, false, true, true, true));
+    CHECK(!UpkeepWaitsForDrink(false, false, true, true, true));
+    CHECK(!UpkeepWaitsForDrink(true, false, true, false, true));
+    CHECK(!UpkeepWaitsForDrink(true, false, true, true, false));
+    CHECK(!UpkeepWaitsForDrink(true, false, false, true, true));
+    CHECK(UpkeepWaitsForDrink(true, true, false, false, false));
+    std::cout << "  [PASS] upkeep waits for the drink on a rest to full\n";
+
     std::cout << "All meal gate policy tests passed.\n";
     return 0;
 }
