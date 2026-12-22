@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // Hard safety rule for deleting a dismissed hired companion: a hire is
 // temporary and its character is wiped when the hire ends, but deleting a
 // character is irreversible, so the decision is a pure function of durable
@@ -60,10 +62,16 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
 constexpr int kDeletionSettleSeconds = 2;
 constexpr int kDeletionExtraWorkerWaitSeconds = 5;
 constexpr int kDeletionHoldRetrySeconds = 30;
+// A hold (the hire still sits in a party of others and taking him out could disband it) ends after this long counted from
+// dismissed_at, which the ledger keeps over a restart: after it he leaves the party as any member would.
+constexpr int kDeletionHoldLimitSeconds = 24 * 3600;
 
 enum class DeletionPhase : uint8_t { Settle, Read, Verify };
 enum class RowRead : uint8_t { None, Pending, Failed, Answered };
 enum class CharacterPresence : uint8_t { Present, Gone, Unknown };
+// The read made directly before the delete, synchronously (the cached answer can be older than a late INSERT when the
+// database has more than one worker): the row of a live party blocks the delete.
+enum class FinalRow : uint8_t { NotAsked, Failed, Clear, Blocks };
 
 enum class DeletionAction : uint8_t
 {
@@ -73,6 +81,9 @@ enum class DeletionAction : uint8_t
     RemoveFromGroup, // he is still a member of a live party and the removal is safe: leave it the normal way, settle again
     DropStaleRow,    // the row names a live party he is not in: delete that one row, settle again
     Delete,          // Player::DeleteFromDB
+    ReadRowNow,      // he would be deleted: read the `group_member` row once more, synchronously, right before
+    Resettle,        // that read found the row of a live party: no delete, settle and read again
+    Release,         // an active hire holds this guid now (a reused guid): the entry ends and touches nothing
     DropLedger,      // the character is gone: the ledger row goes, the entry is done
     Keep,            // give up for now: character and ledger row stay, the next start recovers it
 };
@@ -89,10 +100,36 @@ struct DeletionFacts
     bool callbackWaitOver = true;   // more than one database worker: the fixed wait after the answer
     bool abandonOver = false;       // the limit of this wait
     CharacterPresence presence = CharacterPresence::Unknown;
+    FinalRow finalRow = FinalRow::NotAsked;
+    bool activeClaim = false;       // an active hire holds this guid (the guid was handed out again): it always wins
+    bool holdOver = false;          // kDeletionHoldLimitSeconds have passed since dismissed_at
 };
+
+// True once the hold limit has passed. The clock is the ledger's dismissed_at, so a restart keeps it; a missing or zero
+// time has no clock (the caller writes one at the first hold).
+inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now)
+{
+    return dismissedAt > 0 && now - dismissedAt >= kDeletionHoldLimitSeconds;
+}
+
+// The delete itself waits for the synchronous row read made right before it.
+inline DeletionAction DeleteAfterFinalRead(DeletionFacts const& f)
+{
+    switch (f.finalRow)
+    {
+        case FinalRow::NotAsked: return DeletionAction::ReadRowNow;
+        case FinalRow::Failed: return DeletionAction::Wait;
+        case FinalRow::Blocks: return DeletionAction::Resettle;
+        case FinalRow::Clear: break;
+    }
+    return DeletionAction::Delete;
+}
 
 inline DeletionAction DecideDeletionStep(DeletionFacts const& f)
 {
+    // A reused guid: the hire that holds it now is not the one this entry was queued for.
+    if (f.activeClaim)
+        return DeletionAction::Release;
     switch (f.phase)
     {
         case DeletionPhase::Verify:
@@ -113,9 +150,9 @@ inline DeletionAction DecideDeletionStep(DeletionFacts const& f)
     if (!f.callbackWaitOver)
         return DeletionAction::Wait;
     if (!f.rowPresent || !f.groupLive)
-        return DeletionAction::Delete;
+        return DeleteAfterFinalRead(f);
     if (f.stillMember)
-        return f.removalSafe ? DeletionAction::RemoveFromGroup : DeletionAction::Hold;
+        return f.removalSafe || f.holdOver ? DeletionAction::RemoveFromGroup : DeletionAction::Hold;
     return DeletionAction::DropStaleRow;
 }
 

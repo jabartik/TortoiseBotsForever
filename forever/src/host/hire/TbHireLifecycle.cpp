@@ -237,12 +237,18 @@ bool HireLifecycle::Claim(ObjectGuid botGuid, ObjectGuid masterGuid, uint32_t ow
         return false;
     }
 
+    // The core hands a guid out again after its character was deleted, so a row of the OLD character can still be here
+    // (a crash between the deletion and the ledger cleanup): the insert overwrites it completely (#1314, Waterys).
+    long long const hiredAt = static_cast<long long>(time(nullptr));
     std::string const insert =
         "INSERT INTO `tb_hire` (`character_guid`, `master_guid`, `owner_account_id`, `character_account_id`, "
         "`gear_tier`, `state`, `hired_at`, `dismissed_at`) VALUES (" +
         std::to_string(botGuidLow) + ", " + std::to_string(masterGuid.GetCounter()) + ", " +
         std::to_string(ownerAccountId) + ", " + std::to_string(characterAccountId) + ", 0, 'active', " +
-        std::to_string(static_cast<long long>(time(nullptr))) + ", NULL)";
+        std::to_string(hiredAt) + ", NULL) ON DUPLICATE KEY UPDATE `master_guid` = VALUES(`master_guid`), "
+        "`owner_account_id` = VALUES(`owner_account_id`), `character_account_id` = VALUES(`character_account_id`), "
+        "`gear_tier` = VALUES(`gear_tier`), `state` = VALUES(`state`), `hired_at` = VALUES(`hired_at`), "
+        "`dismissed_at` = NULL";
     if (!HireWrite(insert))
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: hire ledger write failed for character {} on account {}",
@@ -250,13 +256,21 @@ bool HireLifecycle::Claim(ObjectGuid botGuid, ObjectGuid masterGuid, uint32_t ow
         return false;
     }
 
-    QueryResult const row = HireQuery("SELECT `master_guid` FROM `tb_hire` WHERE `character_guid` = " +
+    QueryResult const row = HireQuery("SELECT `master_guid`, `state`, `hired_at` FROM `tb_hire` WHERE `character_guid` = " +
         std::to_string(botGuidLow));
-    if (!row || row->Fetch()[0].GetUInt64() != masterGuid.GetCounter())
+    if (!row)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: hire ledger row for character {} could not be read back", botGuidLow);
         return false;
     }
+    Field* const back = row->Fetch();
+    if (back[0].GetUInt64() != masterGuid.GetCounter() || back[1].GetString() != "active" || back[2].GetInt64() != hiredAt)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: hire ledger row for character {} reads back as another hire", botGuidLow);
+        return false;
+    }
+    // An old end of this guid is not this hire's: its queue entry, cached group row and remembered end go.
+    DropOldEnd(botGuidLow);
 
     HiredRecord record;
     record.botGuid = botGuid;
@@ -266,6 +280,27 @@ bool HireLifecycle::Claim(ObjectGuid botGuid, ObjectGuid masterGuid, uint32_t ow
     m_hired[botGuidLow] = record;
     g_tracked[botGuidLow] = Tracked{ time(nullptr), false };
     return true;
+}
+
+void HireLifecycle::DropOldEnd(uint32_t guidLow)
+{
+    m_ended.erase(guidLow);
+    g_rowReads.erase(guidLow);
+    m_pendingDeletions.erase(std::remove_if(m_pendingDeletions.begin(), m_pendingDeletions.end(),
+        [guidLow](PendingDeletion const& entry) { return entry.guidLow == guidLow; }), m_pendingDeletions.end());
+}
+
+void HireLifecycle::OnCharacterGuidAllocated(uint32_t guidLow)
+{
+    // An active hire holds the guid: nothing here is about it (and a guid is only handed out when no character has it).
+    if (!guidLow || m_hired.find(guidLow) != m_hired.end())
+        return;
+    DropOldEnd(guidLow);
+    // A ledger row for a character that does not exist yet is the old character's: it must not outlive the new one's
+    // creation, or the sweep would read it as that character's deletion intent.
+    QueryResult const stale = HireQuery("SELECT `state` FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
+    if (stale && HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow)))
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: the new character {} had a stale hire ledger row of an older one; removed", guidLow);
 }
 
 void HireLifecycle::Forget(ObjectGuid botGuid)
@@ -874,8 +909,10 @@ bool HireLifecycle::QueueDeletion(uint32_t guidLow, uint32_t ledgerAccountId, ch
 
     // The durable intent first: a crash between here and the deletion is resumed from this row at the next start.
     std::string const where = " WHERE `character_guid` = " + std::to_string(guidLow);
-    bool const written = HireWrite("UPDATE `tb_hire` SET `state` = 'dismissed', `dismissed_at` = " +
-        std::to_string(static_cast<long long>(time(nullptr))) + where);
+    // dismissed_at is the clock of the hold limit (HireDeletionPolicy.h): a restart that queues the deletion again keeps it.
+    std::string const nowText = std::to_string(static_cast<long long>(time(nullptr)));
+    bool const written = HireWrite("UPDATE `tb_hire` SET `state` = 'dismissed', `dismissed_at` = IF(`dismissed_at` IS NULL OR "
+        "`dismissed_at` = 0, " + nowText + ", `dismissed_at`)" + where);
     QueryResult const row = HireQuery("SELECT `state` FROM `tb_hire`" + where);
     bool const durable = written && row && row->Fetch()[0].GetString() == "dismissed";
     if (!durable)
@@ -914,6 +951,16 @@ bool HireLifecycle::RecoverStaleHires()
         uint32_t const accountId = fields[1].GetUInt32();
         if (m_hired.find(guidLow) != m_hired.end())
             continue;
+        // After a start no old write is pending any more (the creation settle time does not apply): a ledger row whose
+        // character does not exist is stale and goes at once, before the guid can be handed out again. COUNT(*) always
+        // answers, so a failed read removes nothing and the row is queued as before (#1314, Waterys).
+        QueryResult const there = TbCharStore::Query("SELECT COUNT(*) FROM `characters` WHERE `guid` = " + std::to_string(guidLow));
+        if (there && there->Fetch()[0].GetUInt64() == 0)
+        {
+            HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: stale hire ledger row of character {} removed at the start (no such character)", guidLow);
+            continue;
+        }
         QueueDeletion(guidLow, accountId, "server restart");
         ++recovered;
     } while (rows->NextRow());
@@ -930,6 +977,18 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
     uint32_t const guidLow = entry.guidLow;
     std::string const reason = entry.reason;
     time_t const queuedAt = entry.queuedAt;
+
+    // The core hands a guid out again: an active hire holding it is a NEW character, and this entry belongs to an old one.
+    // The policy decides (an active claim always wins); nothing is touched, not the character, the group row or the ledger.
+    {
+        DeletionFacts claim;
+        claim.activeClaim = m_hired.find(guidLow) != m_hired.end();
+        if (DecideDeletionStep(claim) == DeletionAction::Release)
+        {
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the deletion queued for guid {} is dropped: an active hire holds that guid now", guidLow);
+            return true;
+        }
+    }
 
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(guidLow);
     Player* player = ObjectAccessor::FindConnectedPlayer(guid);
@@ -983,6 +1042,24 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         return true;
     };
 
+    // The hold limit counts from the ledger's dismissed_at (it survives a restart). A missing or zero time has no clock:
+    // the first hold writes one. A failed read is no limit.
+    auto const holdIsOver = [&]() -> bool
+    {
+        QueryResult const row = HireQuery("SELECT `dismissed_at` FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
+        if (!row)
+            return false;
+        Field* const field = row->Fetch();
+        int64_t const dismissedAt = field[0].IsNull() ? 0 : field[0].GetInt64();
+        if (dismissedAt <= 0)
+        {
+            HireWrite("UPDATE `tb_hire` SET `dismissed_at` = " + std::to_string(static_cast<long long>(now)) +
+                " WHERE `character_guid` = " + std::to_string(guidLow) + " AND (`dismissed_at` IS NULL OR `dismissed_at` = 0)");
+            return false;
+        }
+        return DeletionHoldOver(dismissedAt, static_cast<int64_t>(now));
+    };
+
     DeletionFacts facts;
     facts.phase = entry.phase;
     facts.settled = now - entry.settleSince >= kDeletionSettleSeconds;
@@ -1006,7 +1083,11 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
             facts.stillMember = liveGroup && liveGroup->IsMember(guid);
             facts.callbackWaitOver = DatabaseWorkerCount() <= 1 || now - read->second.answeredAt >= kDeletionExtraWorkerWaitSeconds;
             if (facts.stillMember)
+            {
                 facts.removalSafe = RemovalLeavesOthersGrouped(OthersLinked(liveGroup, guid), onlyOwnerAndHires(liveGroup));
+                if (!facts.removalSafe)
+                    facts.holdOver = holdIsOver();
+            }
         }
     }
     DeletionAction const action = DecideDeletionStep(facts);
@@ -1038,8 +1119,13 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         case DeletionAction::Keep:
             TC_LOG_WARN("tortoisebots", "TortoiseBots: dismissed hire {} could not be ended in time; the character and its ledger row stay (the next server start tries again)", guidLow);
             return true;
+        case DeletionAction::Release:
+            return true;   // answered before this point (the active claim); nothing is touched
+        case DeletionAction::Resettle:
+            return false;  // only after the final read below
         case DeletionAction::RemoveFromGroup:
         case DeletionAction::DropStaleRow:
+        case DeletionAction::ReadRowNow:
         case DeletionAction::Delete:
             break;
     }
@@ -1136,13 +1222,43 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
             entry.staleRowDropped = true;
         }
         if (action == DeletionAction::RemoveFromGroup)
+        {
+            if (facts.holdOver && !facts.removalSafe)
+                TC_LOG_WARN("tortoisebots", "TortoiseBots: dismissed hire {} sat in a party of others for {} h; it leaves the party now as any member would", guidLow, kDeletionHoldLimitSeconds / 3600);
             liveGroup->RemoveMember(guid);
+        }
         else
             TbCharStore::Execute("DELETE FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow));
         return false;
     }
 
-    // Verified by the row read above: no row, or a row of a party that is gone (the core then finds no party to leave).
+    // The cached answer can be older than a late INSERT of the party's save (with more than one database worker the queue
+    // is not in order). So directly before the delete one synchronous read of the same row, through the guarded store
+    // helper (the core asks the same one line later in Player::DeleteFromDB): the row of a live party means no delete, back
+    // to Settle; no answer means try again. A row of a party that is gone is no row to the core (it finds no party to leave).
+    {
+        QueryResult const late = TbCharStore::Query(
+            "SELECT COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member` WHERE `memberGuid` = " + std::to_string(guidLow));
+        facts.finalRow = !late ? FinalRow::Failed
+            : late->Fetch()[0].GetUInt64() != 0 && sGroupMgr->GetGroupByDbStoreId(static_cast<uint32_t>(late->Fetch()[1].GetUInt64()))
+                ? FinalRow::Blocks : FinalRow::Clear;
+        DeletionAction const last = DecideDeletionStep(facts);
+        if (last == DeletionAction::Resettle)
+        {
+            entry.phase = DeletionPhase::Settle;
+            entry.settleSince = now;
+            entry.episodeStart = 0;
+            entry.nextCheck = quick;
+            g_rowReads.erase(guidLow);
+            return false;
+        }
+        if (last != DeletionAction::Delete)
+        {
+            entry.nextCheck = quick;
+            return false;
+        }
+    }
+
     entry.phase = DeletionPhase::Verify;
     entry.episodeStart = now;
     entry.nextCheck = quick;

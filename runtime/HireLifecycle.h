@@ -52,6 +52,11 @@ public:
     // queued before), or the character is provably deleted already.
     bool EnsureDeletionIntent(ObjectGuid botGuid, char const* reason);
 
+    // Issue #1314 (Waterys, HIGH 2): the core hands a guid out again once its character was deleted, so a stale ledger row,
+    // a queued deletion or a cached group row of the OLD character can name the NEW one. Called as soon as the creation
+    // knows the new guid, before the character exists: drops all three for it (an active hire is never touched).
+    void OnCharacterGuidAllocated(uint32_t guidLow);
+
     // Drop the lifecycle record without touching the character: the
     // managed-pool reset deletes the character (and the ledger row) itself.
     void Forget(ObjectGuid botGuid);
@@ -218,14 +223,16 @@ private:
     // First ticks after startup: every ledger row is a stale hire (no hire
     // survives a restart), so it is recovered and deleted.
     bool RecoverStaleHires();
+    // The end of an older character with this guid (queue entry, cached group row, remembered end): see OnCharacterGuidAllocated.
+    void DropOldEnd(uint32_t guidLow);
     void SweepDeletions(time_t now);
     bool ProcessDeletion(PendingDeletion& entry, time_t now);
 
     std::unordered_map<uint32_t, HiredRecord> m_hired;
     std::unordered_set<uint32_t> m_dismissing;
     // Every hire whose end was recorded: filled by QueueDeletion (a dismissal, and the restart's recovery of the ledger
-    // rows) and kept, since a guid is never reused and the fact never changes. In memory only, so a saved binding's
-    // restore never queries the ledger per tick.
+    // rows) and kept; a guid the core hands out again is taken out again (OnCharacterGuidAllocated, Claim). In memory
+    // only, so a saved binding's restore never queries the ledger per tick.
     std::unordered_set<uint32_t> m_ended;
     std::vector<PendingDeletion> m_pendingDeletions;
     std::vector<PendingDismissal> m_pendingDismissals;
