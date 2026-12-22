@@ -113,6 +113,33 @@ int main()
               A::ShouldEquipAutogearUpgrade(true, 50, 20, true, T::RangedAmmoKind::Arrow, T::RangedAmmoKind::Bullet, false, true));
     }
 
+    // 6. Tank ranged slot preservation: bot autogear keeps a warrior tank's working ranged opener (both ordinary
+    //    and varied companion passes share this guard; only the regear mode is outside its scope).
+    {
+        CHECK("working tank keeps bow",
+              A::ShouldPreserveTankRangedSlot(true, false, true, true, true, true, 25.0f));
+        CHECK("20 yd floor counts as a working shot",
+              A::ShouldPreserveTankRangedSlot(true, false, true, true, true, true, 20.0f));
+        CHECK("non-tank bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, true, false, true, true, 25.0f));
+        CHECK("empty slot bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, true, true, false, true, 25.0f));
+        CHECK("zero range bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, true, true, true, true, 0.0f));
+        CHECK("below-floor range bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, true, true, true, true, 19.9f));
+        CHECK("over-cap weapon bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, true, true, true, false, 25.0f));
+        CHECK("non-ranged slot bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, false, true, true, true, 25.0f));
+        CHECK("player autogear bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(false, false, true, true, true, true, 25.0f));
+        CHECK("regear bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, true, true, true, true, true, 25.0f));
+        CHECK("worn non-weapon bypasses preservation",
+              !A::ShouldPreserveTankRangedSlot(true, false, true, true, false, true, 25.0f));
+    }
+
     std::printf("test_autogear_pure: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }
