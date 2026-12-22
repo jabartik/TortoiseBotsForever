@@ -37614,18 +37614,21 @@ static void TestExactHopGathersThePartyWithinSixYd()
     CHECK(r.phase == Phase::Gather && r.gatherOrder == gather);
     CHECK(r.state == State::Running && r.step == 4);
     for (int i = 0; i < 5; ++i)
-        CHECK(Tick(r, f).empty()); // still spread: keep waiting, no repeat order and no launch
+    {
+        std::string const waiting = Tick(r, f); // still spread: no repeat gather order and no launch (issue #1265: a walk to the launch)
+        CHECK(!IsDirectOrder(waiting) && waiting != gather);
+    }
     f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
-        MemberAt("Roguey", -293.2f + 6.0f, 0.4f, -58.4f, 6.0f)};
-    f.maxMemberYd = 6.0f;
-    CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct"); // within 6 yd: the existing join checks go on
-    // Just past 6 yd still holds the hop (the threshold is 6 yd, not 10).
+        MemberAt("Roguey", -293.2f + 2.4f, 0.4f, -58.4f, 2.4f)};
+    f.maxMemberYd = 2.4f;
+    CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct"); // within 2.5 yd: the existing join checks go on
+    // Just past 2.5 yd still holds the hop (the ring is 2.5 yd centre to centre, not 6).
     DungeonPlan plan2 = SerpentisPlan();
     Facts g;
     Run h = ProvedAtTheFoot(plan2, g);
     g.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
-        MemberAt("Roguey", -293.2f + 6.1f, 0.4f, -58.4f, 6.1f)};
-    g.maxMemberYd = 6.1f;
+        MemberAt("Roguey", -293.2f + 2.6f, 0.4f, -58.4f, 2.6f)};
+    g.maxMemberYd = 2.6f;
     CHECK(Tick(h, g) == "move -293.2 0.4 -58.4");
     CHECK(!IsDirectOrder(Tick(h, g)) && h.phase == Phase::Gather && h.state == State::Running);
 }
@@ -37653,8 +37656,8 @@ static void TestExactHopLaunchesWhenAllWithinSixYd()
     Facts f;
     Run r = ProvedAtTheFoot(plan, f);
     f.members = {MemberAt("Tanky", -293.2f, 0.4f, -58.4f, 0.0f),
-        MemberAt("Roguey", -293.2f + 6.0f, 0.4f, -58.4f, 6.0f)};
-    f.maxMemberYd = 6.0f;
+        MemberAt("Roguey", -293.2f + 2.4f, 0.4f, -58.4f, 2.4f)};
+    f.maxMemberYd = 2.4f;
     CHECK(Tick(r, f) == "move -287.5 5.0 -63.6 direct");
     CHECK(r.phase != Phase::Gather);
 }
@@ -37671,12 +37674,12 @@ static void TestExactHopGatherTimeoutPausesWithText()
     CHECK(Tick(r, f) == "move -293.2 0.4 -58.4");
     for (int i = 0; i < 29; ++i)
     {
-        CHECK(Tick(r, f).empty());
+        CHECK(!IsDirectOrder(Tick(r, f)));
         CHECK(r.state == State::Running && r.phase == Phase::Gather);
     }
-    CHECK(Tick(r, f).empty()); // 30 s: the cap pauses
+    CHECK(Tick(r, f) == "follow"); // 30 s: the cap pauses (the walks to the launch left stays: the party follows again)
     CHECK(r.state == State::Paused && r.step == 4);
-    CHECK(r.note.find("6 yd") != std::string::npos);
+    CHECK(r.note.find("2.5 yd") != std::string::npos);
     CHECK(r.note.find("exact hop") != std::string::npos);
     CHECK(r.note.find("Roguey") != std::string::npos);
 
@@ -37687,7 +37690,7 @@ static void TestExactHopGatherTimeoutPausesWithText()
         MemberAt("Roguey", -293.2f + 11.8f, 0.4f, -58.4f, 11.8f)};
     g.maxMemberYd = 11.8f;
     CHECK(!IsDirectOrder(Tick(w, g)));
-    CHECK(w.state == State::Paused && w.note.find("6 yd") != std::string::npos);
+    CHECK(w.state == State::Paused && w.note.find("2.5 yd") != std::string::npos);
 }
 
 // Raid, non-exact direct step, and a lead bot already crossed: no new gather gate (the existing rules stay).
@@ -37718,7 +37721,13 @@ static void TestExactHopGatherUnchangedForRaidNonExactAndCrossed()
     q.members = {Mem("Tanky", 0), Mem("Roguey", 11.8f)};
     q.maxMemberYd = 11.8f;
     std::string const crossedOrder = Tick(c, q);
-    CHECK(crossedOrder.empty()); // the lead bot is already on the landing: the step is arrived, no gather
+    // The lead bot is already on the landing: no gather. Issue #1265: every exact hop is verified, so the step waits for Roguey
+    // (11.8 yd off the landing) and ends on the tick he stands on it.
+    CHECK(crossedOrder.empty() && c.phase != Phase::Gather && c.step == 4);
+    CHECK(c.note.find("waiting for the party on the landing") != std::string::npos);
+    q.members = {MemberAt("Tanky", -287.5f, 5.0f, -63.6f, 0.0f), MemberAt("Roguey", -287.5f, 5.0f, -63.6f, 0.0f)};
+    q.maxMemberYd = 0.0f;
+    CHECK(Tick(c, q).empty());
     CHECK(c.phase != Phase::Gather && c.step == 5 && c.note == "arrived");
 }
 
@@ -38412,9 +38421,9 @@ static void TestWalkBackCrossedHopIsNotClassified()
     }
 }
 
-// Issue #1265 (exact hop gather): the follow order is content at the edge-to-edge distance (about 6 yd centre to centre), which
-// is outside the 6 yd ring. After 3 s the gather orders the far member's own walk to the launch point; the hop goes on once
-// everybody is inside the ring.
+// Issue #1265 (exact hop gather): the follow order is content at the edge-to-edge distance (about 6 yd centre to centre), outside
+// the ring. An exact hop's ring is 2.5 yd (centre to centre): the gather orders every member farther than 2 yd from the
+// launch to walk to it (arrival 1 yd), at once, farthest first, one order a tick; the hop goes on once all are inside.
 static Run HopGatherStart(const DungeonPlan& plan, Facts& f, std::vector<MemberFact> members)
 {
     Run r = ProvedAtHop(plan, f); // the lead bot on the launch (0 1 5), the proof taken
@@ -38446,14 +38455,11 @@ static void TestHopGatherWalksTheContentMemberToTheLaunch()
     Run r = HopGatherStart(plan, f, {MemberAt("Lsrog", 6.07f, 1, 5, 3.1f)});
     std::string const first = Tick(r, f);
     CHECK(first == "move 0.0 1.0 5.0" && r.phase == Phase::Gather); // the lead bot's own point, as before
-    // Nothing for 3 s: the follow order gets its chance.
-    for (int i = 0; i < 2; ++i)
-        CHECK(Tick(r, f).compare(0, 5, "walk ") != 0);
-    std::string const walk = HopGatherTickToWalk(r, f, 4);
-    CHECK(walk == "walk Lsrog 0.0 1.0 5.0 range 1.50");
+    std::string const walk = HopGatherTickToWalk(r, f, 3);
+    CHECK(walk == "walk Lsrog 0.0 1.0 5.0 range 1.00");
     // The member is inside the ring: the hop goes on at once, and no walk record is left.
-    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Lsrog", 1.5f, 1, 5, 1.5f)};
-    f.maxMemberYd = 1.5f;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Lsrog", 1.0f, 1, 5, 1.0f)};
+    f.maxMemberYd = 1.0f;
     std::string order;
     for (int i = 0; i < 4 && !IsDirectOrder(order); ++i)
         order = Tick(r, f);
@@ -38467,9 +38473,9 @@ static void TestHopGatherTwoMembersFarthestFirstOnePerTick()
     Facts f;
     Run r = HopGatherStart(plan, f, {MemberAt("Lsrog", 6.5f, 1, 5, 3.5f), MemberAt("Priest", -8.0f, 1, 5, 5.0f)});
     Tick(r, f);
-    std::string const a = HopGatherTickToWalk(r, f, 6);
-    CHECK(a == "walk Priest 0.0 1.0 5.0 range 1.50"); // the farthest first
-    CHECK(Tick(r, f) == "walk Lsrog 0.0 1.0 5.0 range 1.50"); // one order a tick
+    std::string const a = HopGatherTickToWalk(r, f, 3);
+    CHECK(a == "walk Priest 0.0 1.0 5.0 range 1.00"); // the farthest first
+    CHECK(Tick(r, f) == "walk Lsrog 0.0 1.0 5.0 range 1.00"); // one order a tick
     // Each again only after 4 s.
     for (int i = 0; i < 2; ++i)
         CHECK(Tick(r, f).compare(0, 5, "walk ") != 0);
@@ -38539,8 +38545,129 @@ static void TestHopGatherWalkBackWalksTheMember()
     std::string walk;
     for (int i = 0; i < 20 && walk.compare(0, 5, "walk ") != 0 && r.state == State::Running; ++i)
         walk = Tick(r, f);
-    CHECK(walk == "walk Lsrog 0.0 1.0 5.0 range 1.50");
+    CHECK(walk == "walk Lsrog 0.0 1.0 5.0 range 1.00");
     CHECK(r.walkBack && r.phase == Phase::Gather);
+}
+
+// Issue #1265 round 2: every exact hop is verified on the landing, refused or not. The lead bot has landed (14 1 5); the step
+// ends only when every member is on the landing too and none falls.
+static Run HopLanded(const DungeonPlan& plan, Facts& f, std::vector<MemberFact> members)
+{
+    Run r = HopGatherStart(plan, f, {});
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct"); // the hop goes out with the party on the launch
+    f.leadX = 14;
+    f.leadY = 1;
+    f.leadZ = 5;
+    members.insert(members.begin(), MemberAt("Tanky", 14, 1, 5, 0));
+    f.members = members;
+    return r;
+}
+
+static void TestHopLandedAcceptedOrderMemberBouncedBackLandsAfterTheResend()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Lsrog", 0.5f, 1, 5, 14.0f)});
+    std::size_t const row = r.step;
+    std::string order;
+    int ticks = 0;
+    for (; ticks < 8 && order.empty() && r.state == State::Running; ++ticks)
+        order = Tick(r, f);
+    CHECK(order == "move 14.0 1.0 5.0 direct" && r.step == row); // sent again at 4 s, the step is held
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 14.0f, 1, 5, 0.0f)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row);
+}
+
+static void TestHopLandedMemberNeverLandsPausesNamingHim()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Lsrog", -5.0f, 1, 5, 19.0f)});
+    std::vector<std::string> orders;
+    for (int i = 0; i < 30 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+    }
+    CHECK(r.state == State::Paused);
+    CHECK(!orders.empty() && orders[0] == "walk Lsrog 0.0 1.0 5.0 range 1.00"); // walked back to the launch first
+    CHECK(r.note.find("Lsrog at -5.0 1.0 5.0") != std::string::npos && r.note.find("on the launch side") != std::string::npos);
+}
+
+static void TestHopLandedLeadInTheAirIsNoArrival()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Lsrog", 14.0f, 1, 5, 0.0f)});
+    std::size_t const row = r.step;
+    f.leadFalling = true;
+    for (int i = 0; i < 3; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == row);
+    }
+    f.leadFalling = false;
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row);
+}
+
+static void TestHopLandedAllLandedEndsOnThatTick()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Lsrog", 14.0f, 1, 5, 0.0f), MemberAt("Priest", 13.5f, 1, 5, 0.5f)});
+    std::size_t const row = r.step;
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row);
+}
+
+static void TestHopLandedMemberGoneIsNotWaitedFor()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Lsrog", 0.5f, 1, 5, 14.0f), MemberAt("Priest", 14.0f, 1, 5, 0.0f)});
+    std::size_t const row = r.step;
+    Tick(r, f);
+    CHECK(r.step == row);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Priest", 14.0f, 1, 5, 0.0f)}; // the rogue died during the jump
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row);
+}
+
+static void TestHopLandedFightGivesTheHoldFreshTime()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Lsrog", -5.0f, 1, 5, 19.0f)});
+    for (int i = 0; i < 15; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running);
+    r.runMs += 8000; // a patrol: the party fought for 8 s away from the hold
+    for (int i = 0; i < 12; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.state == State::Running); // 27 s since the arrival, but the clock started over after the fight
+    }
+}
+
+static void TestHopLandedWalkBackIsVerifiedToo()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f = Party(0);
+    f.leadX = 14;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 0.5f, 1, 5, 14.0f)};
+    Run r = Start(&plan, 2);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 1;
+    for (int i = 0; i < 6 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.notLandedRow == 1 && r.walkBack); // held on the landing row of the walk back
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -111592,6 +111719,13 @@ int main()
     TestHopGatherMemberInCombatGetsNoWalk();
     TestHopGatherPauseLeavesNobodyWithAStay();
     TestHopGatherWalkBackWalksTheMember();
+    TestHopLandedAcceptedOrderMemberBouncedBackLandsAfterTheResend();
+    TestHopLandedMemberNeverLandsPausesNamingHim();
+    TestHopLandedLeadInTheAirIsNoArrival();
+    TestHopLandedAllLandedEndsOnThatTick();
+    TestHopLandedMemberGoneIsNotWaitedFor();
+    TestHopLandedFightGivesTheHoldFreshTime();
+    TestHopLandedWalkBackIsVerifiedToo();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();
