@@ -114501,11 +114501,11 @@ static void TestHazardRestShortestOutOnlyAfterEveryPointWasRead()
     HazardRestCandidate unread = HazardPoint(8.5f, 1000.0f, true, false, 0.0f);
     HazardRestCandidate pastPack = HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f);
     std::vector<HazardRestCandidate> c = {unread, pastPack};
-    CHECK(HazardRestChoosePoint(c, true, false) < 0);
-    CHECK(HazardRestChoosePoint(c, true, true) == 1);
-    CHECK(HazardRestChoosePoint(c, false, true) < 0);
+    CHECK(HazardRestChoosePoint(c, true, false, 40) < 0);
+    CHECK(HazardRestChoosePoint(c, true, true, 40) == 1);
+    CHECK(HazardRestChoosePoint(c, false, true, 40) < 0);
     std::vector<HazardRestCandidate> clean = {unread, HazardPoint(8.5f, 1000.0f, true, true, 12.0f)};
-    CHECK(HazardRestChoosePoint(clean, true, false) == 1); // a clean point needs no completeness
+    CHECK(HazardRestChoosePoint(clean, true, false, 40) == 1); // a clean point needs no completeness
 }
 
 // A second exact hop starts with fresh landing rounds: the first one used both its resend rounds and walked a member.
@@ -114571,9 +114571,12 @@ static void TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut()
         {
             std::string const order = Tick(r, in);
             CHECK(order != "rest" && r.phase != Phase::Rest); // nobody sits down inside the effect
-            walked = walked || order == HazardWalk(in.members[1]);
+            // a pull or a hop is judged on its first tick (with no real one behind it the tick ends it at once)
+            if (i == 0 || (what != 2 && what != 6 && what != 7))
+                walked = walked || order == HazardWalk(in.members[1]);
         }
-        CHECK(walked); // a walk out of it was ordered
+        // ... but never a member of a pull that is out, or while a hop is under way (round 6): those are finished first.
+        CHECK(walked == (what != 2 && what != 6 && what != 7));
     }
     SetTuning(saved);
 }
@@ -114599,6 +114602,127 @@ static void TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain()
     SetTuning(saved);
 }
 // ROUND5-TESTS-END
+
+// ROUND6-TESTS-BEGIN
+// #1265 hazard rest, round 6: no walk out for a member who is in the air, on a hop or ledge row, part of a pull that is out, casting or
+// carrying out a loot order; no send and no pull into an effect (30 s at most); a member just outside a covered point is in place; the
+// shortest way out only under half health.
+static void TestHazardRestNoWalkOutForABusyOrPullingMember()
+{
+    DungeonPlan plan = HazardRestPlan();
+    DungeonPlan direct;
+    direct.steps = {Step(PlanStepKind::MoveDirect, 9)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    for (int what = 0; what < 6; ++what)
+    {
+        Run r = Start(what == 4 ? &direct : &plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        if (what == 0)
+            in.members[1].airborne = true;
+        if (what == 1)
+            in.members[1].busy = true; // casting, channelling, using an object, looting
+        if (what == 2)
+            r.phase = Phase::AwaitPull; // a pull is out
+        if (what == 3)
+            r.standPullShotGuid = 5; // ... from the shot's order on
+        if (what == 4)
+            r.phase = Phase::Walk; // a direct hop row is under way
+        if (what == 5)
+        {
+            r.phase = Phase::AwaitTask;
+            r.taskBot = "Mage"; // it carries out the loot order
+        }
+        std::string const order = Tick(r, in);
+        CHECK(order != HazardWalk(in.members[1]));
+        CHECK(order != "rest" && r.phase != Phase::Rest);
+    }
+    SetTuning(saved);
+}
+
+static DungeonPlan HazardPullPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(40, {4851, 4852})};
+    return plan;
+}
+
+static void TestHazardRestPullWaitsForAMemberInTheCloud()
+{
+    DungeonPlan plan = HazardPullPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.seen = true;
+    f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
+    f.maxMemberYd = 5;
+    f.members = {Mem("Tanky", 0), HazardMember("Mage", 3, true, false)};
+    f.members[1].hazardInside = true;
+    f.hazardClouds = {{3.0f, 0.0f, 0.0f, 5.0f}};
+    for (int i = 0; i < 10; ++i)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 9, "pullback ") != 0);
+    }
+    bool pulled = false;
+    for (int i = 0; i < 40 && !pulled; ++i)
+        pulled = Tick(r, f).compare(0, 9, "pullback ") == 0;
+    CHECK(pulled); // 30 s at most, then as before
+    SetTuning(saved);
+}
+
+static void TestHazardRestNobodyIsSentIntoACloud()
+{
+    DungeonPlan plan = HazardPullPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.seen = true;
+    f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
+    f.maxMemberYd = 35; // a scattered party: the gather is ordered to the lead, who stands in the cloud
+    f.hazardClouds = {{0.0f, 0.0f, 0.0f, 5.0f}};
+    for (int i = 0; i < 10; ++i)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "move ") != 0);
+    }
+    CHECK(CountEvents(r, "hazard-wait") == 1);
+    bool sent = false;
+    for (int i = 0; i < 40 && !sent; ++i)
+        sent = Tick(r, f).compare(0, 5, "move ") == 0;
+    CHECK(sent);
+    SetTuning(saved);
+}
+
+static void TestHazardRestMemberJustOutsideACoveredStandIsInPlace()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    PlanStep const stand = Step(PlanStepKind::Move, 0);
+    Facts f = Party(0);
+    f.members = {Mem("Mage", 10)};
+    CHECK(StandPullFarthestOut(r, f, stand) != nullptr); // 10 yd off the stand: out
+    f.hazardClouds = {{0.0f, 0.0f, 0.0f, 5.0f}};
+    CHECK(StandPullFarthestOut(r, f, stand) == nullptr); // the stand is covered, 5 yd outside the effect: in place
+    f.members = {Mem("Mage", 18)};
+    CHECK(StandPullFarthestOut(r, f, stand) != nullptr); // 13 yd outside it: still out
+    SetTuning(saved);
+}
+
+static void TestHazardRestShortestOutOnlyUnderHalfHealth()
+{
+    std::vector<HazardRestCandidate> c = {HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f)}; // the only way bends past an idle pack
+    CHECK(HazardRestChoosePoint(c, true, true, 80) < 0);  // above half health he stays where he is
+    CHECK(HazardRestChoosePoint(c, true, true, 40) == 0); // under it he takes it
+    CHECK(HazardRestPickPoint(c) < 0);
+}
+// ROUND6-TESTS-END
 
 int main()
 {
@@ -117007,6 +117131,11 @@ int main()
     TestHopLandingRoundsAreFreshForTheNextHop();
     TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut();
     TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain();
+    TestHazardRestNoWalkOutForABusyOrPullingMember();
+    TestHazardRestPullWaitsForAMemberInTheCloud();
+    TestHazardRestNobodyIsSentIntoACloud();
+    TestHazardRestMemberJustOutsideACoveredStandIsInPlace();
+    TestHazardRestShortestOutOnlyUnderHalfHealth();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();

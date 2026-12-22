@@ -895,7 +895,7 @@ struct HazardScan
     size_t nextAny = 0;       // the next point to read for the shortest way out (hostiles ignored)
     uint32 queries = 0;
     std::vector<DungeonRun::HazardRestCandidate> points;
-    std::vector<bool> read; // the points whose walk was read
+    std::vector<uint32> readMs; // when each point's walk was read (0: not yet)
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
 
@@ -997,12 +997,22 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
 // Nothing clean among them: the farthest one that is still outside every effect and every reach; none of those and the member stands IN
 // the effect: the shortest way out (DungeonRun::HazardRestShortestOut, hostiles ignored); else it rests where it stands. While the walks are
 // still being read, hazardOutPending holds the rest. Out of combat only (the caller).
-void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
+void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::vector<DungeonRun::HazardCloud>& clouds)
 {
     if (!memberAi || !bot || !bot->IsAlive() || !bot->GetMap())
         return;
     std::vector<ai::AoeHazardCircle> circles;
     CollectHazardRestCircles(memberAi, bot, circles);
+    for (ai::AoeHazardCircle const& circle : circles)
+    {
+        bool known = false;
+        for (DungeonRun::HazardCloud const& c : clouds)
+            known = known || (std::fabs(c.x - circle.x) < 0.5f && std::fabs(c.y - circle.y) < 0.5f && c.radius >= circle.radius);
+        if (!known && circle.radius > 0.0f)
+            clouds.push_back({circle.x, circle.y, circle.z, circle.radius});
+    }
+    m.airborne = m.airborne || bot->IsFalling();
+    m.busy = bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true) || !bot->GetLootGUID().IsEmpty();
     ai::AoeHazardCircle const* closest = nullptr;
     float nearDist = 0.0f;
     for (ai::AoeHazardCircle const& circle : circles)
@@ -1077,8 +1087,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
     // ONE walk read this tick: the next point (nearest first) that could be a way out, until a clean one is found. Stage 1 reads the points
     // that respect the hostiles; only when every one of them has been read and none is clean does stage 2 read the rest, one a tick, for
     // the shortest way out of an effect the member stands IN (DungeonRun::HazardRestChoosePoint orders it only then).
-    if (scan.read.size() != scan.points.size())
-        scan.read.assign(scan.points.size(), false);
+    if (scan.readMs.size() != scan.points.size())
+        scan.readMs.assign(scan.points.size(), 0);
     int pick = DungeonRun::HazardRestPickPoint(scan.points);
     bool const clean = pick >= 0 && scan.points[size_t(pick)].cloudClearYd >= DungeonRun::kHazardRestLandYd &&
         std::min(scan.points[size_t(pick)].hostileSlackYd, scan.points[size_t(pick)].routeSlackYd) >=
@@ -1101,7 +1111,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
                 if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || c.hostileSlackYd <= 0.0f)
                     continue;
                 ReadHazardWalk(bot, from, c, idle);
-                scan.read[scan.nextCheap] = true;
+                scan.readMs[scan.nextCheap] = now;
                 ++scan.queries;
                 read = true;
             }
@@ -1124,10 +1134,10 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
             for (; scan.nextAny < scan.points.size() && !read; ++scan.nextAny)
             {
                 DungeonRun::HazardRestCandidate& c = scan.points[scan.nextAny];
-                if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || scan.read[scan.nextAny])
+                if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || scan.readMs[scan.nextAny])
                     continue;
                 ReadHazardWalk(bot, from, c, idle);
-                scan.read[scan.nextAny] = true;
+                scan.readMs[scan.nextAny] = now;
                 ++scan.queries;
                 read = true;
             }
@@ -1139,7 +1149,19 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m)
         moreCheap = scan.nextCheap < scan.points.size();
     }
     bool const complete = !moreCheap && !moreAny;
-    pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !moreCheap);
+    uint32 const healthPct = bot->GetMaxHealth() ? uint32(uint64(bot->GetHealth()) * 100 / bot->GetMaxHealth()) : 100;
+    pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !moreCheap, healthPct);
+    // The idle hostiles move: the point about to be ordered has its slack and its walk read anew (twice at most).
+    for (int again = 0; again < 2 && pick >= 0 && scan.readMs[size_t(pick)] != now; ++again)
+    {
+        DungeonRun::HazardRestCandidate& c = scan.points[size_t(pick)];
+        c.hostileSlackYd = 1000.0f;
+        for (HazardIdle const& mob : idle)
+            c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
+        ReadHazardWalk(bot, WorldPosition(bot), c, idle);
+        scan.readMs[size_t(pick)] = now;
+        pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !moreCheap, healthPct);
+    }
     if (pick < 0)
     {
         m.hazardOutPending = !complete && scan.queries < queryCap; // reads still to come: the rest waits for them
@@ -1632,7 +1654,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             ReadMemberWayBack(c, bot, lead, m);
         m.inCombat = e.inCombat;
         if (DungeonRun::Tuning().hazardRest && sameMap && !e.inCombat)
-            ReadMemberHazard(memberAi, bot, m);
+            ReadMemberHazard(memberAi, bot, m, f.hazardClouds);
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
         m.staying = memberAi && memberAi->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) &&
             !memberAi->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT);
