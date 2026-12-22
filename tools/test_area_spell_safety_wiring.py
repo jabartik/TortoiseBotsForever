@@ -46,6 +46,38 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertNotIn("isUseful", CUSTOM)
         self.assertIn("inline bool AreaSafetyVetoes(bool playerOrder", POLICY)
 
+    def test_every_area_row_counts_for_the_spell_it_casts(self):
+        rows = {
+            "mage/ArcaneMageStrategy.cpp": ["ranged medium aoe::flamestrike", "ranged medium aoe::blizzard"],
+            "mage/FireMageStrategy.cpp": ["ranged medium aoe::flamestrike"],
+            "mage/FrostMageStrategy.cpp": ["ranged light aoe::cone of cold", "ranged medium aoe after opener::flamestrike",
+                                           "ranged medium aoe::blizzard"],
+            "hunter/HunterStrategy.cpp": ["ranged medium aoe::volley"],
+            "warlock/WarlockStrategy.cpp": ["ranged medium aoe::rain of fire"],
+            "shaman/ElementalShamanStrategy.cpp": ["ranged light aoe::chain lightning"],
+            "druid/BalanceDruidStrategy.cpp": ["ranged medium aoe::hurricane"],
+        }
+        for path, names in rows.items():
+            text = (AI / "strategy" / path).read_text()
+            for name in names:
+                spell = name.split("::")[1]
+                self.assertRegex(text, '"%s",\\s*NextAction::array\\(0, new NextAction\\("%s"' % (name, spell), path)
+        self.assertIn('TwoTriggers(ai, "ranged medium aoe::chain lightning"',
+                      (AI / "strategy/triggers/TriggerContext.h").read_text())
+        self.assertIn('GetTrigger("ranged medium aoe::blizzard")', CHANNELS["mage"])
+
+    def test_tank_and_swing_copy_rules(self):
+        veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
+        self.assertIn("ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE)", veto)
+        self.assertIn("ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot))", veto)
+        self.assertIn("ai::UninvolvedVetoApplies(true, ai->IsTank(bot))", body(TARGET, "bool CcGuard::UninvolvedEnemyInSwingReach("))
+        for path, action in (("rogue/RogueActions.h", "class CastBladeFlurryAction"),
+                             ("warrior/WarriorActions.h", "class CastSweepingStrikesAction")):
+            text = (AI / "strategy" / path).read_text()
+            self.assertIn("UninvolvedEnemyInSwingReach()", body(text, action, "};"), path)
+        # Flare does no damage: neither guard judges it.
+        self.assertIn("ai::AreaSpellHarmless(spellInfo->Id)", body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n"))
+
     def test_the_uninvolved_scan_reads_the_sight_list_and_the_pure_rule(self):
         scan = body(TARGET, "bool CcGuard::UninvolvedEnemyNear(")
         self.assertIn('"possible targets no los"', scan)
@@ -70,7 +102,9 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
     def test_immune_units_do_not_count(self):
         self.assertIn("ai::CountsForAreaTargets(immuneToSpell, immuneToSchool)", body(AOE, "bool AoeCountValue::ImmuneToAreaSpell("))
         self.assertIn("ImmuneToAreaSpell(bot, unit, spell)", body(AOE, "std::list<ObjectGuid> AoeCountValue::FindMaxDensity("))
-        self.assertIn("FindMaxDensity(bot, range, countSpell)", body(TRIGGERS, "bool AoeTrigger::IsActive()"))
+        aoe = body(TRIGGERS, "bool AoeTrigger::IsActive()")
+        self.assertIn("FindMaxDensity(bot, range, countSpell)", aoe)
+        self.assertIn('AI_VALUE2(uint32, "spell id", qualifier)', aoe)
         self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["hunter"])
         self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["warlock"])
 

@@ -352,20 +352,24 @@ bool FlamestrikeWindowTrigger::IsActive()
     if ((state.now - state.lastCastTime) > FLAMESTRIKE_WINDOW_SECONDS)
         return false;
 
-    Trigger* mediumAoe = ai->GetAiObjectContext()->GetTrigger("ranged medium aoe");
+    Trigger* mediumAoe = ai->GetAiObjectContext()->GetTrigger("ranged medium aoe::blizzard");
     state.packStillGrouped = mediumAoe && mediumAoe->IsActive();
     return ShouldBlizzardAfterFlamestrike(state);
 }
 
 bool ArcaneExplosionWindowTrigger::IsActive()
 {
+    // The row casts Arcane Explosion: enemies immune to it do not count.
+    Qualify("arcane explosion");
+
     // Density + breakable-CC interlock from the shared AoeTrigger family,
     // at Arcane Explosion's 10yd radius instead of the 40yd ranged scan.
     bool const aoeInterlockSafe = AoeTrigger::IsActive();
 
     // Same cluster the base just accepted; re-derived because AoeTrigger
     // keeps no state. Triggers on this interval run every 2s.
-    std::list<ObjectGuid> splash = AoeCountValue::FindMaxDensity(bot, 10.0f);
+    std::list<ObjectGuid> splash = AoeCountValue::FindMaxDensity(bot, 10.0f,
+        sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", "arcane explosion"), DIFFICULTY_NONE));
     bool safeSplash = true;
     for (std::list<ObjectGuid>::iterator i = splash.begin(); i != splash.end(); ++i)
     {

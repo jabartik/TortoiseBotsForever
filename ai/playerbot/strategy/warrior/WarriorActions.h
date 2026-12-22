@@ -266,6 +266,9 @@ namespace ai
                 return false;
             if (!ai->HasAura("battle stance", bot))
                 return false;
+            // The copied swings would pull an idle creature in melee reach.
+            if (CcGuard(ai).UninvolvedEnemyInSwingReach())
+                return false;
             return !SweepingStrikesNearCc(ai, bot, CcSweepingStrikesRadius);
         }
     };

@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstdio>
 #include <list>
-#include <string>
 
 static int g_failed = 0;
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++g_failed; } } while (0)
@@ -144,11 +143,6 @@ int main()
         CHECK(ai::CountsForAreaTargets(false, false));
         CHECK(!ai::CountsForAreaTargets(true, false));
         CHECK(!ai::CountsForAreaTargets(false, true));
-        CHECK(std::string(ai::AreaCountSpellName(8)) == "blizzard");
-        CHECK(std::string(ai::AreaCountSpellName(3)) == "volley");
-        CHECK(std::string(ai::AreaCountSpellName(9)) == "rain of fire");
-        CHECK(std::string(ai::AreaCountSpellName(11)) == "hurricane");
-        CHECK(std::string(ai::AreaCountSpellName(1)).empty());
     }
 
     // 3 + 4. MARGINS AND THE ONE REACH --------------------------------------------------------------------------------
@@ -282,9 +276,31 @@ int main()
 
     // 5. FLARE ---------------------------------------------------------------------------------------------------------
     {
+        // It does no damage: no area guard judges it. Its radius (spell data: 10 yd) stays in the table.
+        CHECK(ai::AreaSpellHarmless(1543));
+        CHECK(!ai::AreaSpellHarmless(kBlizzard) && !ai::AreaSpellHarmless(2120));
         CHECK(ai::AreaGuardRadius(1543, 0.0f) == 10.0f);
-        CHECK(ai::AreaGuardRadius(1543, 35.0f) == 10.0f);
-        CHECK(ai::AreaGuardReach(1543, 0.0f) == 12.0f);
+    }
+
+    // 6. WHOM THE VETO JUDGES -----------------------------------------------------------------------------------------
+    {
+        bool const tank = true, rogue = false;
+        // A tank next to an idle creature: Thunder Clap (around the caster) is cast.
+        bool const thunderClap = ai::AreaAroundCaster(false, true);
+        CHECK(thunderClap);
+        CHECK(!ai::AreaSafetyVetoes(false, ai::UninvolvedVetoApplies(thunderClap, tank) &&
+            UninvolvedVeto(OneUnit(Idle(4.0f)), Reach())));
+        // A rogue next to it: no Blade Flurry (a swing copy around the caster).
+        CHECK(ai::AreaSafetyVetoes(false, ai::UninvolvedVetoApplies(true, rogue) &&
+            UninvolvedVeto(OneUnit(Idle(4.0f)), Reach())));
+        // Swipe and Cleave are melee chains: around the caster, the tank keeps them.
+        CHECK(!ai::UninvolvedVetoApplies(ai::AreaAroundCaster(true, true), tank));
+        // Blizzard, Flamestrike, Multi-Shot, Chain Lightning are aimed at a place or far away: judged for the tank too.
+        CHECK(!ai::AreaAroundCaster(true, false));
+        CHECK(ai::UninvolvedVetoApplies(ai::AreaAroundCaster(true, false), tank));
+        CHECK(ai::UninvolvedVetoApplies(ai::AreaAroundCaster(true, false), rogue));
+        // Arcane Explosion by a mage.
+        CHECK(ai::UninvolvedVetoApplies(ai::AreaAroundCaster(false, false), rogue));
     }
 
     if (g_failed)

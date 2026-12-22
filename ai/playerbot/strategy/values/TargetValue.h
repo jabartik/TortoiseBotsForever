@@ -154,6 +154,9 @@ namespace ai
         // the point. Reads "possible targets no los" (every unfriendly unit within AiPlayerbot.SightDistance, 60 yd, of the
         // bot: the cast range 30-35 yd plus the blast reach of at most 10 yd is inside it), so no new grid search.
         bool UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell = nullptr);
+        // The same for a swing copy around the caster (Blade Flurry, Sweeping Strikes): the copied swing hits a mob in melee
+        // reach, so it is not started beside an idle one, except by the tank.
+        bool UninvolvedEnemyInSwingReach();
         // `unit` is in combat with the bot, a group member or one of their pets (it is their victim or carries their threat).
         bool FightsGroup(Unit* unit);
         // The verdict every enemy-area guard returns for a blast centred on

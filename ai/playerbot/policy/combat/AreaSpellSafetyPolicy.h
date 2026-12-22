@@ -110,6 +110,29 @@ namespace ai
         return !playerOrder && uninvolvedEnemyInReach;
     }
 
+    // Whether the area stands around the caster (or is a melee swing's chain or copy) and not at a place or a far target.
+    // `atTarget` is ai::GuardedAreaOf's answer, `meleeClass` the spell's damage class.
+    inline bool AreaAroundCaster(bool atTarget, bool meleeClass)
+    {
+        return !atTarget || meleeClass;
+    }
+
+    // Whom the uninvolved-enemy veto judges: everyone for a blast at a place or at a far target (Blizzard, Flamestrike,
+    // Volley, Rain of Fire, Hurricane, Multi-Shot, Chain Lightning); for an area around the caster (Arcane Explosion,
+    // Whirlwind, Blade Flurry, Holy Nova) only a bot that is NOT the tank. A tank keeps Thunder Clap, Demoralizing Shout,
+    // Consecration and Swipe: holding what stands around it is its job.
+    inline bool UninvolvedVetoApplies(bool aroundCaster, bool casterIsTank)
+    {
+        return !aroundCaster || !casterIsTank;
+    }
+
+    // Flare (hunter, 1543) does no damage, though the spell data describes an enemy area (10 yd): it wakes and pulls
+    // nothing, so no area guard judges it.
+    inline bool AreaSpellHarmless(std::uint32_t spellId)
+    {
+        return spellId == 1543;
+    }
+
     // An "N or more targets" count includes a unit only when the spell and its school can touch it.
     inline bool CountsForAreaTargets(bool immuneToSpell, bool immuneToSchool)
     {
@@ -125,21 +148,6 @@ namespace ai
             if (CountsForAreaTargets(immune(unit), false))
                 ++count;
         return count;
-    }
-
-    // The area spell a bot's "N or more targets" row stands for, by class id (1 warrior, 2 paladin, 3 hunter, 4 rogue,
-    // 5 priest, 6 death knight, 7 shaman, 8 mage, 9 warlock, 11 druid): the name the immune check resolves to a rank. Empty
-    // for a class whose area rows have no single channel spell (nothing is filtered).
-    inline char const* AreaCountSpellName(std::uint8_t classId)
-    {
-        switch (classId)
-        {
-            case 3:  return "volley";
-            case 8:  return "blizzard";
-            case 9:  return "rain of fire";
-            case 11: return "hurricane";
-            default: return "";
-        }
     }
 
     // One look at a running channel.

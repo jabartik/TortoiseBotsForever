@@ -643,6 +643,15 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
         reach);
 }
 
+bool CcGuard::UninvolvedEnemyInSwingReach()
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !ai::UninvolvedVetoApplies(true, ai->IsTank(bot)))
+        return false;
+    return UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        float(ATTACK_DISTANCE) + ai::kAreaUninvolvedMarginYd);
+}
+
 bool CcGuard::AreaChannelStop(Spell const* spell)
 {
     Player* const bot = ai->GetBot();

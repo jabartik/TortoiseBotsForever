@@ -1,6 +1,6 @@
 #pragma once
 #include "playerbot/playerbot.h"
-#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 
 #include <algorithm>
 
@@ -112,7 +112,8 @@ namespace ai
     // False when the spell has no enemy area.
     inline bool GuardedAreaOf(SpellInfo const* spellInfo, bool& atTarget, float& radius, float& reach)
     {
-        if (!spellInfo)
+        // A spell that does no damage (Flare) has no area to guard.
+        if (!spellInfo || ai::AreaSpellHarmless(spellInfo->Id))
             return false;
         float dataRadius = 0.0f;
         if (!EnemyAreaOf(spellInfo, atTarget, dataRadius) || dataRadius <= 0.0f)
