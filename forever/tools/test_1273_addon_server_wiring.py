@@ -121,7 +121,7 @@ class AddonServerSideWiring(unittest.TestCase):
         self.assertIn("ownedBotAutogearEnabled", self.autogear_cpp)
         trailer = function_body(self.roster_cpp, r"void SendTrailer\(Player\* requester\)\s*\{")
         self.assertIn("addonverbs::AppendDynamicVerbCaps(caps);", trailer)
-        self.assertLess(trailer.index("addonverbs::AppendDynamicVerbCaps(caps);"), trailer.index("CapsLine(caps)"))
+        self.assertLess(trailer.index("addonverbs::AppendDynamicVerbCaps(caps);"), trailer.index("CapsLines(caps)"))
         # Documentation sync for capabilities.
         caps_section = self.addon_doc.split("### Capabilities")[1]
         self.assertIn("`focus-mark`", caps_section)

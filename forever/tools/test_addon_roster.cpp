@@ -2,6 +2,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I forever/src forever/tools/test_addon_roster.cpp -o /tmp/test_addon_roster && /tmp/test_addon_roster
 #include "host/TbAddonRosterPure.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -139,6 +140,22 @@ int main()
         CHECK(roster::VerbsBegin(41) == "TBM:VERBS_BEGIN|41");
         CHECK(roster::VerbsBegin(0) == "TBM:VERBS_BEGIN|0");
         CHECK(std::string(roster::kVerbsEnd) == "TBM:VERBS_END");
+        {
+            std::vector<std::string> many;
+            for (int i = 0; i < 40; ++i)
+                many.push_back("capability-" + std::to_string(i));
+            std::vector<std::string> const lines = roster::CapsLines(many);
+            CHECK(lines.size() > 1 && lines[0].rfind("TBM:CAPS|capability-0,", 0) == 0);
+            std::size_t tokens = 0;
+            for (std::size_t i = 0; i < lines.size(); ++i)
+            {
+                CHECK(lines[i].size() <= TortoiseBots::addon::pure::kMaxLineBytes);
+                CHECK(i == 0 || lines[i].rfind("TBM:CAPS_MORE|capability-", 0) == 0);
+                tokens += 1 + std::count(lines[i].begin(), lines[i].end(), ',');
+            }
+            CHECK(tokens == many.size());
+            CHECK(roster::CapsLines({ "a" }).size() == 1 && roster::CapsLines({ "a" })[0] == "TBM:CAPS|a");
+        }
         CHECK(roster::CapsLine(roster::CapsFor({}, false)) == "TBM:CAPS|claimed-roster,min-addon=1.1.0");
         CHECK(roster::MinAddonCap() == "min-addon=1.1.0");
         CHECK(roster::CapsLine(roster::CapsFor({}, true)) == "TBM:CAPS|claimed-roster,min-addon=1.1.0,tb-gm");

@@ -270,29 +270,44 @@ inline constexpr std::string_view kVerbsEnd = "TBM:VERBS_END";
 // One TBM:VERBS| line per chunk, each within the channel cap and never
 // split mid-token. A token longer than the cap (no real token is) rides
 // alone rather than split.
-inline std::vector<std::string> VerbsChunks(std::vector<std::string> const& verbs)
+inline std::vector<std::string> TokenChunks(std::string_view firstPrefix, std::string_view nextPrefix,
+    std::vector<std::string> const& tokens)
 {
-    static constexpr std::string_view kPrefix = "TBM:VERBS|";
     std::vector<std::string> chunks;
-    std::string current(kPrefix);
-    for (std::string const& token : verbs)
+    std::string current(firstPrefix);
+    std::size_t prefixSize = firstPrefix.size();
+    for (std::string const& token : tokens)
     {
-        std::string const piece = (current.size() == kPrefix.size() ? "" : ",") + token;
-        if (current.size() + piece.size() > addon::pure::kMaxLineBytes && current.size() > kPrefix.size())
+        if (current.size() > prefixSize && current.size() + 1 + token.size() > addon::pure::kMaxLineBytes)
         {
             chunks.push_back(current);
-            current = std::string(kPrefix);
+            current = std::string(nextPrefix);
+            prefixSize = nextPrefix.size();
         }
-        current += (current.size() == kPrefix.size() ? "" : ",") + token;
+        if (current.size() > prefixSize)
+            current += ",";
+        current += token;
     }
-    if (current.size() > kPrefix.size() || verbs.empty())
+    if (current.size() > prefixSize || tokens.empty())
         chunks.push_back(current);
     return chunks;
+}
+
+inline std::vector<std::string> VerbsChunks(std::vector<std::string> const& verbs)
+{
+    return TokenChunks("TBM:VERBS|", "TBM:VERBS|", verbs);
 }
 
 inline std::string CapsLine(std::vector<std::string> const& caps)
 {
     return "TBM:CAPS|" + JoinTokens(caps);
+}
+
+// The list as sent: a `TBM:CAPS|` line starts it anew, `TBM:CAPS_MORE|` lines add what one 255-byte message cannot hold.
+// Addons up to 1.3.0 read only the first line, so the caller puts the flags that show a control first.
+inline std::vector<std::string> CapsLines(std::vector<std::string> const& caps)
+{
+    return TokenChunks("TBM:CAPS|", "TBM:CAPS_MORE|", caps);
 }
 
 // AddonCommandChannel verdict: "party" when the addon channel is on and the
