@@ -18348,9 +18348,9 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     float const toLanding = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f);
     if (toLaunch < toLanding)
         return std::fabs(m.z - l.z) <= kLaunchSideDzYd ? HopSide::Launch : HopSide::Neither;
-    // A member falling past the landing (more than kLandingSideDzYd below its floor) is no one standing on it, whatever floor the
-    // read finds under him on the way down.
-    if (m.z < hop.groundZ - kLandingSideDzYd)
+    // A member falling past the landing (more than kCrossedFellBelowYd below its floor) is no one standing on it, whatever floor or
+    // path the reads find for him on the way down. A smaller drop may be a sloped landing area (below).
+    if (m.z < hop.groundZ - kCrossedFellBelowYd)
         return HopSide::Neither;
     // Landing side: grounded means not falling (airborne above) and standing on the floor the glue reads under him
     // (Facts::pointFloorZ: at most kGroundedAboveFloorYd off it), and that floor is the landing's. Without a floor read he is

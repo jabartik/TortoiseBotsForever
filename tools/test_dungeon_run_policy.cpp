@@ -38725,7 +38725,14 @@ static void TestMemberFallingPastTheLandingIsNotLanded()
     hop.groundValid = true;
     CHECK(HopSideOf(r, f, 1, MemberAt("Fall", 13, 1, 1.9f, 3), hop) == HopSide::Neither); // 3.1 yd below the landing
     floor = 3.0f;
-    CHECK(HopSideOf(r, f, 1, MemberAt("Ledge", 13, 1, 3.0f, 2), hop) == HopSide::Landing); // 2 yd below: still the landing's ledge
+    // 2 yd below on a sloped landing: a fresh walkable path to the lead bot makes him landed, without one he is not.
+    MemberFact ledge = MemberAt("Ledge", 13, 1, 3.0f, 2);
+    CHECK(HopSideOf(r, f, 1, ledge, hop) == HopSide::Neither);
+    ledge.pathToLead = true;
+    ledge.pathLeadKind = NavWay::Reaches;
+    ledge.pathLeadAgeMs = 0;
+    ledge.pathLenYd = 3.0f;
+    CHECK(HopSideOf(r, f, 1, ledge, hop) == HopSide::Landing);
 }
 
 // 1265, jumps: a fight a patrol starts while a walk step gathers the party is fought and its time is not the gather's: the
