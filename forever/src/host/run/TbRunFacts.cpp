@@ -4098,16 +4098,25 @@ void ReadStep(Ctx& c, Facts& f)
         for (std::uint64_t handle : run.stepOwnFought)
             if (!DungeonRun::StepFightUnitRan(run, handle))
                 order.push_back(handle);
-        // The plan's own assignment of a spawn to a LATER step (an exactly matched unit or patrol row): such a record unit is the
-        // later row's whatever its home or the place its path took it to (DungeonRun::OwnUnitFact::spawnOfLaterRow).
+        // The plan's own assignment of a spawn to a LATER step (an exactly matched unit or patrol row of a step the party plays):
+        // such a record unit is the later row's whatever its home or the place its path took it to
+        // (DungeonRun::OwnUnitFact::spawnOfLaterRow, fx::LaterRowAssignsSpawn).
         std::unordered_set<std::uint32_t> laterRowSpawns;
         if (!order.empty() && run.plan && c.map->GetId() == run.plan->map)
             if (auto const* current = DungeonRun::FactStep(run))
                 if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(run.plan->name, c.map, false))
+                {
+                    std::unordered_map<std::uint32_t, ai::PlanStep const*> stepOfRow;
+                    for (ai::PlanStep const& planStep : run.plan->steps)
+                        stepOfRow[(std::uint32_t(planStep.leg) << 16) | planStep.seq] = &planStep;
                     for (UnitCheck const& unitRow : held->units)
-                        if (unitRow.spawnId && unitRow.result != UnitResult::Missing &&
-                            (unitRow.leg > current->leg || (unitRow.leg == current->leg && unitRow.seq > current->seq)))
+                    {
+                        auto const row = stepOfRow.find((std::uint32_t(unitRow.leg) << 16) | unitRow.seq);
+                        if (fx::LaterRowAssignsSpawn(*current, row == stepOfRow.end() ? nullptr : row->second,
+                                unitRow.result == UnitResult::Matched, unitRow.spawnId, f.team))
                             laterRowSpawns.insert(unitRow.spawnId);
+                    }
+                }
         for (std::uint64_t handle : order)
         {
             DungeonRun::OwnUnitFact fact;
