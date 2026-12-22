@@ -59,6 +59,13 @@ class BattleShoutThreatTest(unittest.TestCase):
             self.assertIsNotNone(other, (trigger, action))
             self.assertGreater(other, shout, (trigger, action))
 
+    def test_the_row_is_nobodys_alternative(self):
+        # As Taunt's alternative it would be queued at Taunt's place, above Mocking Blow and Shield Bash.
+        for path in sorted((ROOT / "ai/playerbot/strategy/warrior").glob("*.cpp")):
+            for line in path.read_text().splitlines():
+                if "ACTION_NODE" in line:
+                    self.assertNotIn('"battle shout taunt"', line, path.name)
+
     def test_the_buff_row_stays_a_self_buff(self):
         text = class_text("CastBattleShoutAction")
         self.assertIn("CastBuffSpellAction", text)

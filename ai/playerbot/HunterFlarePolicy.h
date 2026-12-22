@@ -12,6 +12,7 @@ namespace ai
     // Flare's reach, and how long a sighting of a unit that no longer fights the group stays good.
     constexpr float kFlareRangeYd = 30.0f;
     constexpr uint32_t kFlareRecentMs = 10000;
+    constexpr uint32_t kFlareAttackerMs = 30000; // an attacker's spot: older than this it belongs to an old fight
     constexpr size_t kFlareSightSlots = 8;
 
     struct FlareSighting
@@ -90,13 +91,13 @@ namespace ai
     }
 
     // Whether a remembered sighting of a hidden unit is worth a Flare: it is in reach of the bot, no Flare went there since,
-    // and the unit fights the group or was seen in the last 10 s.
+    // and it was seen in the last 10 s, or in the last 30 s when it fights the group.
     inline bool FlareWorthy(FlareSighting const& sighting, bool attacker, uint32_t mapId, float botX, float botY,
                             float botZ, uint32_t nowMs)
     {
         if (sighting.guid == 0 || sighting.flared || sighting.mapId != mapId)
             return false;
-        if (!attacker && uint32_t(nowMs - sighting.seenMs) > kFlareRecentMs)
+        if (uint32_t(nowMs - sighting.seenMs) > (attacker ? kFlareAttackerMs : kFlareRecentMs))
             return false;
         float const dx = sighting.x - botX, dy = sighting.y - botY, dz = sighting.z - botZ;
         return dx * dx + dy * dy + dz * dz <= kFlareRangeYd * kFlareRangeYd;
