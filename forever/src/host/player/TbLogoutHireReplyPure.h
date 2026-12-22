@@ -12,6 +12,7 @@ namespace playercmd
 enum class HireLogoutOutcome
 {
     Queued,          // the hire ended and its character's deletion is recorded
+    QueuedBeforeJoin,// the same, for a hire that had not joined its master's group yet
     NotQueuedStays,  // the hire's ledger row could not be read: nothing changed, the hire stays and may be dismissed again
     NotQueuedEnded,  // the hire ended but the deletion mark could not be written: the next server start finishes it
 };
@@ -23,6 +24,10 @@ inline std::string HireLogoutReply(std::string const& botName, HireLogoutOutcome
     {
         case HireLogoutOutcome::Queued:
             return head + "ok dismissed the hire (its character is deleted, no fee is returned)";
+        case HireLogoutOutcome::QueuedBeforeJoin:
+            // The fee is paid when the character is made and is only returned when the hire cannot be set up (the
+            // provisioning step). A hire the owner sends away is not that: the fee stays spent.
+            return head + "ok dismissed the hire before it joined your group (its character is deleted, no fee is returned)";
         case HireLogoutOutcome::NotQueuedStays:
             return head + "not dismissed: the hire could not be ended right now (the database did not answer); "
                 "it stays with you, try again in a moment";

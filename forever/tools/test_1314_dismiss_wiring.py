@@ -57,5 +57,30 @@ class LogoutAnswersWhatHappened(unittest.TestCase):
         self.assertNotIn("its character is deleted", logout)
 
 
+DOC = read("docs/play/commands/roster-and-hiring.md")
+REPLY = read("forever/src/host/player/TbLogoutHireReplyPure.h")
+
+
+class LogoutOfAHireIsDescribed(unittest.TestCase):
+    """The reply, the help line and the manual say what `.bot logout` does to a hire, and that no fee comes back."""
+
+    def test_the_reply_tells_a_hire_that_never_joined_apart(self):
+        logout = body(CMD, "bool HandleLogout(")
+        self.assertIn("HasJoinedGroup(", logout)
+        self.assertIn("QueuedBeforeJoin", REPLY)
+        self.assertIn("before it joined your group", REPLY)
+
+    def test_the_help_line_mentions_hires(self):
+        line = next(l for l in CMD.splitlines() if "help: .bot logout" in l)
+        self.assertIn("hire", line)
+        self.assertIn("no fee", line)
+
+    def test_the_manual_section_of_logout_mentions_hires(self):
+        section = DOC[DOC.index("`.bot logout` and its alias"):]
+        sentence = section[:section.index("\n")]
+        self.assertIn("hire", sentence)
+        self.assertIn("no fee", sentence)
+
+
 if __name__ == "__main__":
     unittest.main()

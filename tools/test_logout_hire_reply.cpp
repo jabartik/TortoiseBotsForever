@@ -30,6 +30,12 @@ int main()
     CHECK(Has(done, "logout Aria: ok dismissed the hire"));
     CHECK(Has(done, "is deleted"));
 
+    // A hire that never joined says so, and still states that no fee comes back.
+    std::string const early = HireLogoutReply("Aria", HireLogoutOutcome::QueuedBeforeJoin);
+    CHECK(Has(early, "before it joined your group"));
+    CHECK(Has(early, "is deleted"));
+    CHECK(Has(early, "no fee is returned"));
+
     // A failed lookup never claims a deletion, and tells the player the hire is still there and may be dismissed again.
     std::string const stays = HireLogoutReply("Aria", HireLogoutOutcome::NotQueuedStays);
     CHECK(!Has(stays, "is deleted"));
