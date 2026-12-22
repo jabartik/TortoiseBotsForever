@@ -71397,12 +71397,12 @@ static void TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint()
     }
 }
 
-// 1a2. Fight-back row with step_off_yd set (the core 0.1.43 merge keeps both: the recall measures from the fight point, the
-// off-stand bound is the row's own step_off_yd, not the 8 yd default): a member 15 yd from the fight point is inside a 25 yd
-// bound and is not recalled; one 30 yd off is, and is walked to the fight point.
-static void TestStandHoldRecallFightBackRowUsesTheRowStepOffYd()
+// 1a2. Fight-back row with step_off_yd set: step_off_yd is the TANK's allowance at its stand. A hit member is "back at the fight
+// point" only inside the live line's 8 yd (kHoldReturnYd), whatever the row's step_off_yd: a melee member knocked back to the
+// firing stand 12 yd off the fight point is recalled although the tank may stand 25 yd off; one 6 yd off is back.
+static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
 {
-    for (float const offYd : {15.0f, 30.0f})
+    for (float const offYd : {12.0f, 6.0f})
     {
         RecallTuningGuard guard;
         SetStandHoldRecallSec(6);
@@ -71422,11 +71422,26 @@ static void TestStandHoldRecallFightBackRowUsesTheRowStepOffYd()
         Tick(r, fight);
         Tick(r, fight);
         std::string const order = Tick(r, fight);
-        if (offYd < 25.0f)
-            CHECK(order != WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 0);
-        else
+        if (offYd > 8.0f)
             CHECK(order == WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 1);
+        else
+            CHECK(order != WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 0);
     }
+}
+
+// 1a3. A non-body stand pull with step_off_yd = 2: the tank stands 2.5 yd off the stand, out of combat, the party gathered, one
+// target in shot. The gate's return walk has nothing to send (WalkTo counts 2.5 yd as arrived, kArriveYd 3), so the tank IS at
+// the stand: the gate goes on and the pull goes out, never held with no order and no way out.
+static void TestStandPullGateGoesOnWhenTheReturnWalkIsArrived()
+{
+    DungeonPlan plan = ScholoStandPlan();
+    plan.steps[1].stepOffYd = 2.0f;
+    Run r = Start(&plan, 1);
+    Facts calm = ScholoStandCalm();
+    calm.leadX = kScholoStandX + 2.5f;
+    calm.members[0] = ScholoMemberAt("Gapri", kScholoStandX + 2.5f, kScholoStandY, kScholoStandZ);
+    CHECK(Tick(r, calm) == "pullback 9");
+    CHECK(r.state == State::Running);
 }
 
 // 1b. The recall walk's token is live while the recall it was sent for is on, so the host keeps Gamag's hold (its stay executes the walk
@@ -114170,7 +114185,8 @@ int main()
     TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid();
     TestStandHoldRecallDefersForAMageOffTheStand();
     TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint();
-    TestStandHoldRecallFightBackRowUsesTheRowStepOffYd();
+    TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd();
+    TestStandPullGateGoesOnWhenTheReturnWalkIsArrived();
     TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();
     TestStandHoldRecallRestartsWhenTheMemberReturns();
