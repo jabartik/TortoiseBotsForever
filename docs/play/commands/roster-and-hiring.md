@@ -20,7 +20,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | :--- | :--- | :--- |
 | [`.bot who`](#roster) | player | Lists the bots you may order (aliases `roster`, `list`). |
 | [`.bot add`](#logging-in-and-out) | player | Logs one of your own characters in as a bot in your party. |
-| [`.bot logout`](#logging-in-and-out) | owner | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
+| [`.bot logout`](#logging-in-and-out) | owner, hirer or GM | Logs a bot out (alias `remove`); on a hire it dismisses and deletes the companion. |
 | [`.bot alts`](#alts-playing-on-their-own) | owner | What your alts did while they played on their own. |
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | owner, hirer, guild bot controller or GM; a party member for a world bot nobody owns | Brings a bot to your side. |
