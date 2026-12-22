@@ -35245,7 +35245,7 @@ inline bool WaterReleasedOutOfReach(const Run& r, const Facts& f, const OwnUnitF
 // read answers for the unit, `inGroup` whether the unit has a formation group at all. A creature in no group is read as a
 // formation of one (its own handle), which StepFightReleasedForeign would take for another pack's formation at any distance:
 // such a unit reads formation 0 with formationRead true ("read, none"). `leaderSpawn` is the group leader's spawn id.
-inline void FillStepFightFormation(OwnUnitFact& u, bool inGroup, std::uint64_t handle, std::uint32_t leaderSpawn)
+TB_RUN_FN void FillStepFightFormation(OwnUnitFact& u, bool inGroup, std::uint64_t handle, std::uint32_t leaderSpawn)
 {
     u.formation = inGroup ? handle : 0;
     u.formationLeaderSpawn = inGroup ? leaderSpawn : 0;
