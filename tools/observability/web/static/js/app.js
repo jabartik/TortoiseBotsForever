@@ -3355,9 +3355,10 @@
   };
 
   const BOT_VIEWS = {
-    live: ['name', 'race', 'class', 'level', 'state', 'hp', 'power', 'target', 'zone', 'guild', 'prof', 'camp'],
-    progress: ['name', 'race', 'class', 'level', 'xp', 'gear', 'gold', 'prof', 'camp'],
-    activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah']
+    live: ['name', 'race', 'class', 'level', 'state', 'hp', 'power', 'target', 'zone', 'guild', 'prof'],
+    progress: ['name', 'race', 'class', 'level', 'xp', 'gear', 'gold', 'prof'],
+    activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah'],
+    camp: ['name', 'class', 'level', 'state', 'guild', 'camp']
   };
 
   function renderBotChips(base, issues, stateOk, classOk) {
@@ -3475,7 +3476,11 @@
     if (!el.rosterTable) return;
     paintSeg(el.presenceSeg, state.botsPresence);
     paintSeg(el.kindSeg, state.botsKind);
-    paintSeg(el.viewSeg, state.botsView);
+    // The saved view may be Camp on a server that has camps off: show Live there, keep the choice.
+    const view = state.botsView === 'camp' && !campsEnabled() ? 'live' : state.botsView;
+    const campViewBtn = document.getElementById('bots-view-camp');
+    if (campViewBtn) campViewBtn.style.display = campsEnabled() ? '' : 'none';
+    paintSeg(el.viewSeg, view);
 
     const rows = botRows();
     const issues = issueSet();
@@ -3518,7 +3523,7 @@
     renderKindChips(base);
     const list = base.filter(r => kindOk(r) && stateOk(r) && classOk(r) && specOk(r) && issueOk(r) && pvpOk(r));
 
-    const cols = (BOT_VIEWS[state.botsView] || BOT_VIEWS.live).filter(k => k !== 'camp' || campsOn);
+    const cols = BOT_VIEWS[view] || BOT_VIEWS.live;
     const sortKey = cols.includes(state.botsSort.key) ? state.botsSort.key : null;
     const dir = state.botsSort.dir;
     const sortFn = sortKey ? BOT_COLS[sortKey].sort : r => 0;
