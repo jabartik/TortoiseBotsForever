@@ -43,6 +43,22 @@ int main()
     CHECK(!ShouldBattleShout(9));    // below the rage cost
     CHECK(!ShouldBattleShout(0));
     std::cout << "  [PASS] battle shout gates on rage\n";
+    // Battle Shout for threat (Protection): 3+ enemies within 10 yd, 40+ rage, in combat, once per 10 s.
+    CHECK(ShouldBattleShoutForThreat(true, true, 3, 40, true));
+    CHECK(ShouldBattleShoutForThreat(true, true, 8, 100, true));
+    CHECK(!ShouldBattleShoutForThreat(false, true, 3, 40, true));  // not Protection
+    CHECK(!ShouldBattleShoutForThreat(true, false, 3, 40, true));  // out of combat
+    CHECK(!ShouldBattleShoutForThreat(true, true, 2, 40, true));   // two enemies
+    CHECK(!ShouldBattleShoutForThreat(true, true, 0, 100, true));
+    CHECK(!ShouldBattleShoutForThreat(true, true, 3, 39, true));   // below 40 rage
+    CHECK(!ShouldBattleShoutForThreat(true, true, 3, 40, false));  // 10 s gap running
+    CHECK(WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD == 10.0f);
+    CHECK(BattleShoutThreatGapElapsed(0, 5));                      // never cast
+    CHECK(!BattleShoutThreatGapElapsed(1000, 10999));
+    CHECK(BattleShoutThreatGapElapsed(1000, 11000));
+    CHECK(BattleShoutThreatGapElapsed(0xFFFFFF00u, 0xFFFFFF00u + 10000u)); // wraps past the 32-bit clock
+    CHECK(!BattleShoutThreatGapElapsed(0xFFFFFF00u, 0xFFFFFF00u + 9999u));
+    std::cout << "  [PASS] battle shout threat gates on spec, combat, pack, rage and the 10 s gap\n";
     // Rend is a 10-rage builder that must not eat the main strike's bar:
     // with Mortal Strike/Bloodthirst learned, only re-apply Rend when the
     // 30-rage main strike stays affordable afterwards.

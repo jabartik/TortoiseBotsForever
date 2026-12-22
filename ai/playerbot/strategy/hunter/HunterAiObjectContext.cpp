@@ -358,6 +358,8 @@ namespace ai
             {
                 // Kit-switch dwell and dead-zone step-out bookkeeping (HunterSwitchPolicy.h).
                 creators["hunter kit state"] = [](PlayerbotAI* ai) { return new HunterKitStateValue(ai); };
+                // Last seen spots of the tracked attackers, for Flare (HunterFlarePolicy.h).
+                creators["hunter flare state"] = [](PlayerbotAI* ai) { return new HunterFlareStateValue(ai); };
             }
         };
     };

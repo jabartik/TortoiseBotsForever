@@ -3,6 +3,7 @@
 #include "CreatureData.h"
 #include "Player.h"
 #include "playerbot/HunterSwitchPolicy.h"
+#include "playerbot/strategy/hunter/HunterValues.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 
 namespace ai
@@ -465,11 +466,43 @@ public:
         }
     };
 
+    // Flare is a ground cast: it goes to the spot where the stealthed or invisible enemy was last seen (the "stealthed
+    // nearby" trigger sets it, HunterFlarePolicy.h), with no unit target, so a hidden enemy the bot cannot see does not
+    // refuse it; the cast checks sight to the spot only. Without such a spot it is never cast.
     class CastFlareAction : public CastSpellAction
     {
     public:
         CastFlareAction(PlayerbotAI* ai) : CastSpellAction(ai, "flare") {}
-        virtual std::string GetTargetName() override { return "nearest stealthed unit"; }
+        virtual std::string GetTargetName() override { return "self target"; }
+        // A reveal, not a damage event: the party threat back-off must not hold it.
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isPossible() override { return PendingSpot() != nullptr && SpellId() != 0; }
+        virtual bool isUseful() override
+        {
+            FlareSightMemory const* spot = PendingSpot();
+            uint32 const spellId = SpellId();
+            return spot && spellId &&
+                ai->CanCastSpell(spellId, spot->pendingX, spot->pendingY, spot->pendingZ, 0);
+        }
+        virtual bool Execute(Event& event) override
+        {
+            FlareSightMemory const* spot = PendingSpot();
+            uint32 const spellId = SpellId();
+            if (!spot || !spellId)
+                return false;
+            if (!ai->CastSpell(spellId, spot->pendingX, spot->pendingY, spot->pendingZ))
+                return false;
+            FlareMarkCast(GetHunterFlareState(ai)->memory); // this spot is not thrown at again until the unit is seen again
+            return true;
+        }
+
+    private:
+        uint32 SpellId() { return AI_VALUE2(uint32, "spell id", "flare"); }
+        FlareSightMemory const* PendingSpot()
+        {
+            HunterFlareState* state = GetHunterFlareState(ai);
+            return state && state->memory.pending && state->memory.pendingMapId == bot->GetMapId() ? &state->memory : nullptr;
+        }
     };
 
     class TrapOnTargetAction : public CastSpellAction

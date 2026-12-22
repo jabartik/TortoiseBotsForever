@@ -7,6 +7,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/WarriorWwStancePolicy.h"
+#include "playerbot/WarriorRageGatePolicy.h"
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -88,7 +89,41 @@ namespace ai
     };
 
     // shouts
-    MELEE_ACTION_U(CastBattleShoutTauntAction, "battle shout", CastSpellAction::isUseful()); // useful to rebuff
+    // The Protection threat shout is Battle Shout, a self buff: aimed at the melee row's "current target" the cast gate
+    // refused it on the enemy every time (134), so it targets the warrior itself. It has no cooldown, so the action is
+    // useful only for a real pack: Protection, in combat, 3+ enemies within 10 yd, 40+ rage, and 10 s after the last threat
+    // cast (WarriorRageGatePolicy.h). The row sits below Shield Slam, Revenge, Thunder Clap and Taunt.
+    class CastBattleShoutTauntAction : public CastMeleeSpellAction
+    {
+    public:
+        CastBattleShoutTauntAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "battle shout") {}
+        virtual std::string GetTargetName() override { return "self target"; }
+        virtual bool isUseful() override
+        {
+            if (!bot->IsInCombat() || ai->GetTalentSpec() != PlayerTalentSpec::TALENT_SPEC_WARRIOR_PROTECTION)
+                return false;
+            uint32 enemiesNear = 0;
+            for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+            {
+                Unit* enemy = ai->GetUnit(guid);
+                if (enemy && enemy->IsAlive() && bot->GetDistance(enemy) <= WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD)
+                    ++enemiesNear;
+            }
+            return ShouldBattleShoutForThreat(true, true, enemiesNear, AI_VALUE2(uint8, "rage", "self target"),
+                       BattleShoutThreatGapElapsed(lastCastMs, WorldTimer::getMSTime())) &&
+                CastSpellAction::isUseful();
+        }
+        virtual bool Execute(Event& event) override
+        {
+            bool const cast = CastMeleeSpellAction::Execute(event);
+            if (cast)
+                lastCastMs = WorldTimer::getMSTime();
+            return cast;
+        }
+
+    private:
+        uint32 lastCastMs = 0; // WorldTimer ms of the last threat cast, 0 for never
+    };
     MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
     // The AoE taunt: re-walks the loose-add count at cast time, uncached, because a shout queued while loose adds
     // were on a non-tank outlives its reach prerequisite and would otherwise fire after the pack settled, inside

@@ -95,7 +95,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
-- **Flare:** a hunter with *Flare* learned casts it at a hidden enemy within 30 yards — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid.
+- **Flare:** a hunter with *Flare* learned throws it at the ground where a stealthed or invisible enemy was last seen — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid. It only throws when an enemy that fights the group (or that was seen in the last 10 seconds) is hidden now and its last seen spot is within 30 yards, remembers spots only for the attackers it already tracks, and never throws without such an enemy.
 
 ---
 
