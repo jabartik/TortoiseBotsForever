@@ -4,9 +4,11 @@
 #include "EquipAction.h"
 #include "ForceItemUsageStore.h"
 
+#include <mutex>
 #include <set>
 
 #include "playerbot/policy/gear/DualWieldPolicy.h"
+#include "playerbot/policy/gear/BagSwapRoomPolicy.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
@@ -23,6 +25,7 @@
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
 #include "host/TbCommandedEquipHost.h"
 #include "host/TbHostMoved.h"
+#include "host/TbBackpackSlots.h"
 #include "host/TbPoolBags.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbPoolGearHost.h"
@@ -34,6 +37,40 @@ using namespace ai;
 
 namespace
 {
+// Slots a replaced bag's contents can move to: the free slots of the backpack and of the plain bags that stay (the
+// replaced bag, quivers, ammo pouches and soul bags are not counted: they refuse most items).
+uint32 FreeGeneralSlotsOutside(Player* bot, uint8 replacedBagSlot)
+{
+    uint32 freeSlots = 0;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            ++freeSlots;
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        if (bagSlot == replacedBagSlot)
+            continue;
+        Bag* bag = bot->GetBagByPos(bagSlot);
+        ItemTemplate const* proto = bag ? bag->GetTemplate() : nullptr;
+        if (!proto || proto->GetClass() != ITEM_CLASS_CONTAINER || proto->GetSubClass() != ITEM_SUBCLASS_CONTAINER)
+            continue;
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (!bag->GetItemByPos(slot))
+                ++freeSlots;
+    }
+    return freeSlots;
+}
+
+// A refused swap is told once per bot and new bag, not on every equip pass.
+bool NoRoomAlreadyTold(uint32 botGuidLow, uint32 newBagGuidLow)
+{
+    static std::mutex lock;
+    static std::set<uint64> told;
+    std::lock_guard<std::mutex> guard(lock);
+    if (told.size() > 2048)
+        told.clear();
+    return !told.insert((uint64(botGuidLow) << 32) | newBagGuidLow).second;
+}
+
 bool IsItemCurrentlyEquipped(Player* bot, Item* item)
 {
     ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
@@ -388,6 +425,25 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
             Bag* oldBagBag = (oldBag && oldBag->IsBag()) ? (Bag*)oldBag : nullptr;
             if (newBagSlot > 0 && oldBagBag && !oldBagBag->IsEmpty())
             {
+                // Nothing moves unless every stack of the old bag has room to go to: a swap that cannot fit is not
+                // done, everything stays as it was, and an item is never destroyed to make it fit.
+                uint32 contentStacks = 0;
+                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                    if (oldBagBag->GetItemByPos(i))
+                        ++contentStacks;
+                if (!BagSwapContentsFit(contentStacks, FreeGeneralSlotsOutside(bot, newBagSlot)))
+                {
+                    if (!NoRoomAlreadyTold(uint32(bot->GetGUID().GetCounter()), uint32(item->GetGUID().GetCounter())))
+                        ai->TellPlayer(requester, "no room for what is in my " + ChatHelper::formatItem(oldBagBag));
+                    bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
+                    RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
+                    if (oldItem)
+                        RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oldItem).GetQualifier());
+                    if (oldOffhand)
+                        RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oldOffhand).GetQualifier());
+                    return;
+                }
+
                 auto tryStoreElsewhere = [&](Item* content, ItemPosCountVec& dest) -> bool {
                     if (bot->CanStoreItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, content, false) == EQUIP_ERR_OK)
                         return true;
@@ -423,12 +479,6 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                         ItemPosCountVec back;
                         if (bot->CanStoreItem(oldBagBag->GetSlot(), i, back, content, false) == EQUIP_ERR_OK)
                             bot->StoreItem(back, content, true);
-                        if (oldBagBag->GetTemplate() && oldBagBag->GetTemplate()->GetClass() == ITEM_CLASS_QUIVER &&
-                            content->GetTemplate() && content->GetTemplate()->GetClass() == ITEM_CLASS_PROJECTILE)
-                        {
-                            bot->DestroyItem(oldBagBag->GetSlot(), i, true);
-                            continue;
-                        }
                         contentsMoved = false;
                         break;
                     }
