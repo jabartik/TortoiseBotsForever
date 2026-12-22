@@ -74420,6 +74420,111 @@ static void TestStandPullReleasedForeignFightRecord()
     }
 }
 
+// 1265, the gaps left by "do not hold for another pack": a row with no matched enemy of its own releases an ungrouped stranger
+// (an own spawn that is not read still holds it), an enemy a script moved is judged by where the fight first read it (not by its
+// DB home), and the fight record's note names "another pack's" before any other reason.
+static void TestReleasedForeignGaps()
+{
+    DungeonPlan plan;
+    {
+        PlanStep stand = Step(PlanStepKind::Move, -10.0f, 0.0f, 0.0f);
+        stand.leg = 0;
+        PlanStep pull = PullStep(0.0f, {11368}, ai::kPlanFlagStandPull);
+        pull.leg = 0;
+        pull.radius = 12.0f;
+        plan.steps = {stand, pull, Step(PlanStepKind::Move, 20.0f)};
+    }
+    auto const facts = [](bool ownSpawn)
+    {
+        Facts f = Party(0);
+        f.leadX = -10.0f;
+        f.seen = true;
+        f.stepFightRead = true;
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive.clear();
+        f.standPullOwnUnread = false;
+        f.standAssistRadiusYd = 10.0f;
+        if (ownSpawn)
+        {
+            PackSpawnFact own = Spawn(0x201, 11368, false);
+            own.spawnId = 20047001;
+            own.homeRead = true;
+            f.stepPackSpawns = {own};
+        }
+        return f;
+    };
+    auto const stranger = [](float x, float homeX)
+    {
+        OwnUnitFact u = Held(0x71, 8929, 100);
+        u.x = x;
+        u.spawnId = 20047217;
+        FillStepFightFormation(u, true, false, 0x71, 0);
+        u.homeRead = true;
+        u.homeX = homeX;
+        return u;
+    };
+    auto const startRun = [&]()
+    {
+        Run r = Start(&plan, 1);
+        r.standPullOwnStep = r.step;
+        r.standPullOwn.clear();
+        r.standPullOwn.insert(100);
+        return r;
+    };
+    // 1. No matched enemy of the row: the ungrouped stranger is released; with an own spawn named by the stand pull but not
+    // matched to a read home, nothing is released (the old rule's caution stays).
+    {
+        Run r = startRun();
+        Facts f = facts(false);
+        f.stepFightUnits = {stranger(60.0f, 60.0f)};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(!StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        f.standPullOwnSpawns = {20047001};
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.standPullOwnSpawns.clear();
+        f.standAssistRadiusYd = 0.0f;
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0])); // the key off: nothing is released
+    }
+    // 2. A script moved the enemy: judged by where it stood when first read.
+    {
+        Run r = startRun();
+        Facts f = facts(true);
+        f.stepFightUnits = {stranger(3.0f, 60.0f)}; // home far from the row's spawn, standing at it
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0])); // no first read yet: by its home, as before
+        r.stepFightFirstSeen[0x71] = Run::FledRelease{3.0f, 0.0f, 0.0f};
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        CHECK(StepFightRecordHolds(r, f, f.stepFightUnits[0]));
+        f.stepFightUnits = {stranger(3.0f, 3.0f)}; // home at the row, first read far off: another pack's
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        r.stepFightFirstSeen[0x71] = Run::FledRelease{60.0f, 0.0f, 0.0f};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        // The first read is written by the fight's own engaged read, once.
+        Run e = startRun();
+        UnitFact seen = Unit(0x72, 11368, 3.0f);
+        seen.x = 3.0f;
+        Facts fight = facts(true);
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        fight.engagedUnits = {seen};
+        Tick(e, fight);
+        CHECK(e.stepFightFirstSeen.count(0x72) && e.stepFightFirstSeen[0x72].x == 3.0f);
+        fight.engagedUnits[0].x = 9.0f;
+        Tick(e, fight);
+        CHECK(e.stepFightFirstSeen[0x72].x == 3.0f);
+    }
+    // 3. The note names the right reason: an unhostile stranger of another pack is "another pack's", not "not hostile".
+    {
+        Run r = startRun();
+        Facts f = facts(true);
+        OwnUnitFact u = stranger(60.0f, 60.0f);
+        u.hostile = false;
+        f.stepFightUnits = {u};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        std::string const note = FightRecordNote(r, f);
+        CHECK(Has(note, "another pack's") && !Has(note, "not hostile"));
+    }
+}
+
 // #942 r9: after the gate is spent, a nearest Left unit of ANOTHER formation does not clear a row whose own formation is
 // alive out of sight: it waits once more on the same bound (two loops, 180 s, straggler pull off and no plan boss), then
 // the clear rules decide as before (no new pause). A member listed but passed is no sign its formation is here.
@@ -114197,6 +114302,7 @@ int main()
     TestLandMineNeverHoldsTheRowAndTheAgentStillDoes();
     TestFledAgentOutOfTheLookupHoldsTheRowThenLetsItGo();
     TestJoinedStrangerOutOfTheLookupIsLetGoSooner();
+    TestReleasedForeignGaps();
     TestFledRunnerLetGoStratholmeGuardsman();
     TestFledRunnerLetGoWaitsForCombatToEnd();
     TestFledMixedRunnersPauseNamesOnlyTheReadOne();

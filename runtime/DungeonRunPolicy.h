@@ -3873,6 +3873,10 @@ struct Run
         float z = 0.0f;
     };
     std::unordered_map<std::uint64_t, FledRelease> fledReleased;
+    // Where each record unit stood the first time this step's fight read it (an engaged read, else the record's own lookup):
+    // StepFightReleasedForeign judges another pack by this place, not by the DB spawn's home, which a script that moved the unit
+    // into the fight leaves behind. A step change starts it over with StepFightLast. A place at exactly the origin is no read.
+    std::unordered_map<std::uint64_t, FledRelease> stepFightFirstSeen;
     // What holds the current step out of combat this tick (StepHoldText, set at the start of the step's tick, empty:
     // nothing holds it) and the step it was computed for: the run's `hold` events start and end on its changes.
     std::string holdText;
@@ -36860,14 +36864,21 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
         return true;
     if (r.plan)
     {
-        float const px = u.homeRead ? u.homeX : u.x;
-        float const py = u.homeRead ? u.homeY : u.y;
-        float const pz = u.homeRead ? u.homeZ : u.z;
+        auto const seen = r.stepFightFirstSeen.find(u.guid);
+        bool const stood = seen != r.stepFightFirstSeen.end();
+        float const px = stood ? seen->second.x : u.homeRead ? u.homeX : u.x;
+        float const py = stood ? seen->second.y : u.homeRead ? u.homeY : u.y;
+        float const pz = stood ? seen->second.z : u.homeRead ? u.homeZ : u.z;
         if (!ai::StepOwnsUnit(*s, u.entry, px, py, pz) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, px, py, pz, f.team))
             return true;
     }
     // R3: read in no formation, its home beyond the assist radius of every own spawn's home.
-    if (u.spawnId && u.formationRead && !u.formation && u.homeRead && !f.stepPackSpawns.empty())
+    // The place it is judged by: where it stood when the fight first read it (a script that moved it leaves its DB home behind),
+    // else its DB spawn's home. A row with no matched enemy of its own has no spawn to measure against: a stranger in none of
+    // the row's lists is released there too.
+    auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
+    bool const stood = firstSeen != r.stepFightFirstSeen.end();
+    if (u.spawnId && u.formationRead && !u.formation && (stood || u.homeRead))
     {
         float const reach = f.standAssistRadiusYd;
         if (reach <= 0.0f)
@@ -36890,9 +36901,12 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
         for (PackSpawnFact const& p : f.stepPackSpawns)
             if (!p.homeRead)
                 return false;
+        float const ux = stood ? firstSeen->second.x : u.homeX;
+        float const uy = stood ? firstSeen->second.y : u.homeY;
+        float const uz = stood ? firstSeen->second.z : u.homeZ;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
-            float const dx = u.homeX - p.homeX, dy = u.homeY - p.homeY, dz = u.homeZ - p.homeZ;
+            float const dx = ux - p.homeX, dy = uy - p.homeY, dz = uz - p.homeZ;
             if (std::sqrt(dx * dx + dy * dy + dz * dz) <= reach)
                 return false;
         }
@@ -37363,7 +37377,8 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
         }
         if (u.state != OwnUnitState::Alive || StepFightRecordHolds(r, f, u))
             continue;
-        std::string const why = StepFightLetGo(r, f, u)
+        std::string const why = StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u) ? "another pack's"
+            : StepFightLetGo(r, f, u)
             ? (r.fledLetGo.count(u.guid) ? "a runner the run let go" : "a runner the resume went on past")
             : !u.hostile ? "not hostile"
             : !u.attackable ? "not attackable"
@@ -37372,7 +37387,6 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
-            : StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u) ? "another pack's"
             : "left for the step";
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " +
@@ -52219,6 +52233,8 @@ inline void StepFightRecordOwn(Run& r, std::uint64_t guid)
 // step's own pull took.
 inline bool StepFightRecordsOwn(Run& r, const Facts& f, const UnitFact& u)
 {
+    if (u.guid && (u.x != 0.0f || u.y != 0.0f || u.z != 0.0f))
+        r.stepFightFirstSeen.emplace(u.guid, Run::FledRelease{u.x, u.y, u.z});
     if (StepFightRecordForeign(r, u.guid))
         return false;
     if (StepOwnEngagedUnit(r, f, u))
@@ -55309,6 +55325,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightJudged.clear();
         r.stepFightForeign.clear();
         r.stepFightLast.clear();
+        r.stepFightFirstSeen.clear();
         r.stepDeadIgnored.clear();
         r.stepFightUnresolved.clear();
         r.stepFightReleased.clear();
@@ -56404,6 +56421,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             else if (u.state == OwnUnitState::Alive && r.stepOwnFought.count(u.guid))
             {
                 r.stepFightUnresolved.erase(u.guid);
+                if (u.x != 0.0f || u.y != 0.0f || u.z != 0.0f)
+                    r.stepFightFirstSeen.emplace(u.guid, Run::FledRelease{u.x, u.y, u.z});
                 std::uint32_t const spawnId = r.stepFightLast[u.guid].spawnId;
                 r.stepFightLast[u.guid] = u;
                 if (!r.stepFightLast[u.guid].spawnId)
