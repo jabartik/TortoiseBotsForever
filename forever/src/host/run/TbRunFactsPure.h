@@ -3837,7 +3837,9 @@ inline void ReadDeferredOpenFacts(Facts& f, DungeonRun::Run const& run, LeadView
             PathObs const path = w.PathFromLead(stand.x, stand.y, stand.z);
             d.pathRead = true;
             float const offset = Dist3(path.endX, path.endY, path.endZ, stand.x, stand.y, stand.z);
-            d.pathOk = path.valid && !path.noPath && (path.incomplete || offset <= 3.0f);
+            // A COMPLETE path only: an incomplete one (the way ends short) is no way to walk back on a torch's clock.
+            d.pathOk = path.valid && !path.noPath && !path.incomplete && offset <= 3.0f;
+            d.pathLengthYd = path.lengthYd;
         }
         f.deferredOpenReads.push_back(d);
     };

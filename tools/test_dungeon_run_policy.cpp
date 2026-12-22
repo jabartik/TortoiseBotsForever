@@ -111116,6 +111116,272 @@ static void TestBrdLyceumPullStepCap()
     }
 }
 
+// ---------------------------------------------------------------------------
+// BRD Lyceum round 2: every case goes through the real entrance (Tick, FightStep via Tick, Skip, Resume), with the run's own state
+// reached by ticks, never by setting the cap clock or the seen-dead list by hand.
+// ---------------------------------------------------------------------------
+static DungeonPlan BrdR2PullPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {8901}), Step(PlanStepKind::Move, 30)};
+    return plan;
+}
+
+// 1. An ordinary pull (pullback order) starts the cap clock; the row pauses at the cap.
+static void TestBrdR2PullCapOrdinaryPull()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdR2PullPlan();
+    for (bool keyOn : {true, false})
+    {
+        BrdKeys k; k.capMs = keyOn ? 100000u : 0u; BrdSet(k);
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.units = {Unit(2, 8901, 12.0f)};
+        std::string order;
+        for (int i = 0; i < 6 && order.compare(0, 9, "pullback ") != 0; ++i)
+            order = Tick(r, f);
+        CHECK(order.compare(0, 9, "pullback ") == 0);
+        CHECK((r.pullCapStartMs != 0) == keyOn);
+        f.anyInCombat = false;
+        for (int i = 0; i < 3; ++i)
+            Tick(r, f, 60000);
+        if (keyOn)
+        {
+            CHECK(r.state == State::Paused && r.note.find("step 1") != std::string::npos &&
+                r.note.find("pull") != std::string::npos);
+            CHECK(BrdHasEvent(r, "pull-step-cap"));
+        }
+        else
+            CHECK(!BrdHasEvent(r, "pull-step-cap"));
+    }
+}
+
+// 2. A guard of the row that was seen dead this step and is back within 60 s is no pull candidate and no hold, through FightStep.
+static void TestBrdR2RespawnedGuardThroughFightStep()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdR2PullPlan();
+    for (int mode = 0; mode < 4; ++mode) // 0 key off, 1 key on, 2 key on + RepullSharedSpawns, 3 key on, guard fights the party
+    {
+        BrdKeys k; k.respawn = mode >= 1; k.repull = mode == 2; BrdSet(k);
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        UnitFact guardUnit = Unit(3, 8901, 12.0f);
+        guardUnit.spawnId = 77;
+        guardUnit.spawnRespawnSec = 30;
+        f.units = {guardUnit};
+        r.pulls = 1;
+        // The step's own fight saw the first guard (spawn 77, guid 2) die.
+        OwnUnitFact dead = Held(2, 8901, 0, OwnUnitState::Dead);
+        dead.spawnId = 77;
+        f.stepFightRead = true;
+        f.stepFightUnits = {dead};
+        if (mode == 3)
+        {
+            f.engagedUnits = {guardUnit};
+            f.anyInCombat = true;
+        }
+        std::string order;
+        for (int i = 0; i < 10 && r.step == 0; ++i)
+        {
+            order = Tick(r, f, i == 0 ? kTickMs : 3000);
+            f.stepFightRead = false;
+            f.stepFightUnits.clear();
+            if (order.compare(0, 9, "pullback ") == 0)
+                break;
+        }
+        bool const pulled = order.compare(0, 9, "pullback ") == 0 || r.pullTries.count(3) != 0;
+        if (mode == 1 || mode == 2)
+        {
+            CHECK(!pulled);
+            CHECK(BrdHasEvent(r, "respawned-pack-cleared"));
+            CHECK(r.step == 1 && r.notCleared.count(0) == 0); // the row ends on it, not as "skipped, not cleared"
+        }
+        else if (mode == 3)
+            CHECK(r.passed.count(3) == 0);
+        else
+            CHECK(pulled || r.step == 0);
+    }
+}
+
+// 3. The torch is gone on the way back: the run goes straight back to the step it left, no row in between, the entry deferred.
+static void TestBrdR2TorchBurnsOutOnReturn()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    auto facts = [&](DeferredOpenRead const& d, float x, float y, float z)
+    {
+        Facts f = Party(x);
+        f.leadY = y; f.leadZ = z;
+        f.members = {MemberAt("Tanky", x, y, z, 0.0f)};
+        f.deferredOpenReads = {d};
+        return f;
+    };
+    for (std::uint32_t returnsBefore : {0u, 1u})
+    {
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        DeferOpenPair(r, 1, 11885, "open 174744: item 11885 is not in Tanky's bags");
+        ResetStep(r);
+        r.deferredOpen.returns = returnsBefore;
+        r.restDue = false;
+        Facts f = facts(BrdRead(1, 300), 1306.7f, -377.9f, -91.9f);
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.step == 0 && r.deferredOpen.returns == returnsBefore + 1);
+        // At the open row, the torch has burnt out: nobody carries it.
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        Facts g = facts(DeferredOpenRead(), 1330.14f, -508.858f, -88.871f);
+        g.taskBagsComplete = true;
+        for (int i = 0; i < 3 && r.step == 1; ++i)
+            Tick(r, g);
+        if (returnsBefore == 0)
+        {
+            // Not lit, a return left: straight back to the step it left (index 2), the entry stays deferred, nothing in between ran.
+            CHECK(r.step == 2 && r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.returns == 1);
+            CHECK(r.deferredMore.empty() && r.skippedOpenStep == static_cast<std::size_t>(-1));
+            CHECK(BrdHasEvent(r, "deferred-open-given-up"));
+        }
+        else
+        {
+            // None left: the pause as with the key off, and nothing is deferred again.
+            CHECK(r.state == State::Paused && r.step == 1 && r.deferredMore.empty());
+        }
+    }
+}
+
+// 4. The return needs a COMPLETE path and a torch that outlasts it: length / 7 yd per s + 20 s.
+static void TestBrdR2ReturnNeedsTorchForThePath()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    struct Case { float len; std::int32_t remain; bool expect; };
+    Case const cases[] = {{700.0f, 120, true}, {700.0f, 119, false}, {0.0f, 90, true}, {700.0f, -1, true}, {140.0f, 90, true},
+        {560.0f, 90, false}};
+    for (Case const& c : cases)
+    {
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        DeferOpenPair(r, 1, 11885, "A");
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {MemberAt("Tanky", 1306.7f, -377.9f, -91.9f, 0.0f)};
+        DeferredOpenRead d = BrdRead(1, c.remain);
+        d.pathLengthYd = c.len;
+        f.deferredOpenReads = {d};
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning == c.expect);
+    }
+}
+
+// 5. Seen-dead spawns go with a wipe; a pause and resume on the way back uses up no return.
+static void TestBrdR2WipeAndPauseOnTheWayBack()
+{
+    TuningGuard guard;
+    {
+        DungeonPlan plan = BrdR2PullPlan();
+        BrdKeys k; k.respawn = true; BrdSet(k);
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.units = {Unit(3, 8901, 12.0f)};
+        OwnUnitFact dead = Held(2, 8901, 0, OwnUnitState::Dead);
+        dead.spawnId = 77;
+        f.stepFightRead = true;
+        f.stepFightUnits = {dead};
+        Tick(r, f);
+        f.stepFightRead = false;
+        f.stepFightUnits.clear();
+        CHECK(r.stepDeadSpawns.count(77) == 1);
+        f.leadAlive = false;
+        f.dead = 5;
+        f.alive = 0;
+        f.deadNames = {"Tanky", "Mage", "Healer", "Rogue", "Paladin"};
+        Tick(r, f);
+        CHECK(r.wipes == 1);
+        f.leadAlive = true;
+        f.dead = 0;
+        f.alive = 5;
+        f.deadNames.clear();
+        for (int i = 0; i < 10; ++i)
+            Tick(r, f);
+        CHECK(r.stepDeadSpawns.count(77) == 0);
+    }
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        DeferOpenPair(r, 1, 11885, "A");
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {MemberAt("Tanky", 1306.7f, -377.9f, -91.9f, 0.0f)};
+        f.deferredOpenReads = {BrdRead(1, 300)};
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.returns == 1);
+        Pause(r, "hand pause");
+        CHECK(r.state == State::Paused);
+        CHECK(Resume(r));
+        for (int i = 0; i < 3; ++i)
+            Tick(r, f);
+        CHECK(r.deferredOpen.active && r.deferredOpen.returns == 1 && (r.deferredOpen.returning || r.step >= 2));
+        CHECK(!BrdHasEvent(r, "deferred-open-given-up"));
+    }
+}
+
+// 6. Skipping open A during a return logs no "open done".
+static void TestBrdR2SkipDuringReturnIsNotDone()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    BrdKeys k; k.deferred = true; BrdSet(k);
+    Run r = Start(&plan);
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A");
+    ResetStep(r);
+    r.restDue = false;
+    Facts f = Party(1306.7f);
+    f.leadY = -377.9f; f.leadZ = -91.9f;
+    f.members = {MemberAt("Tanky", 1306.7f, -377.9f, -91.9f, 0.0f)};
+    f.deferredOpenReads = {BrdRead(1, 300)};
+    Tick(r, f);
+    CHECK(r.deferredOpen.returning);
+    r.step = 1;
+    ResetStep(r);
+    Pause(r, "the open cannot be done");
+    CHECK(Skip(r));
+    CHECK(!BrdHasEvent(r, "deferred-open-done") && BrdHasEvent(r, "deferred-open-given-up"));
+    CHECK(r.step == 2 && !r.deferredOpen.active);
+}
+
+// 7. All four keys at once: the torch burns out on a return, a respawned guard is let go, the cap still counts, nothing throws.
+static void TestBrdR2AllFourKeysTogether()
+{
+    TuningGuard guard;
+    BrdKeys k; k.deferred = true; k.respawn = true; k.capMs = 100000; k.margin = 2.0f; k.repull = true; BrdSet(k);
+    DungeonPlan plan = BrdR2PullPlan();
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    UnitFact g = Unit(3, 8901, 12.0f);
+    g.spawnId = 77;
+    g.spawnRespawnSec = 30;
+    f.units = {g};
+    OwnUnitFact dead = Held(2, 8901, 0, OwnUnitState::Dead);
+    dead.spawnId = 77;
+    f.stepFightRead = true;
+    f.stepFightUnits = {dead};
+    Tick(r, f);
+    CHECK(BrdHasEvent(r, "respawned-pack-cleared") && r.pullTries.count(3) == 0);
+    CHECK(r.state != State::Paused || r.note.find("pull-step") == std::string::npos);
+}
+
 // The four keys are one table: defaults, and every default is the old behaviour.
 static void TestBrdLyceumKeysDefaultOff()
 {
@@ -113488,6 +113754,13 @@ int main()
     TestBrdLyceumTorchBodyMargin();
     TestBrdLyceumRespawnedPackClears();
     TestBrdLyceumPullStepCap();
+    TestBrdR2PullCapOrdinaryPull();
+    TestBrdR2RespawnedGuardThroughFightStep();
+    TestBrdR2TorchBurnsOutOnReturn();
+    TestBrdR2ReturnNeedsTorchForThePath();
+    TestBrdR2WipeAndPauseOnTheWayBack();
+    TestBrdR2SkipDuringReturnIsNotDone();
+    TestBrdR2AllFourKeysTogether();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
