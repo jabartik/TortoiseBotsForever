@@ -58110,6 +58110,25 @@ static void TestStandPullPausesInsteadOfAPlainPull()
             "11368 0x0000000000000014 never left in 180 s)") != std::string::npos);
         CHECK(r.note.find(".bot run resume") == std::string::npos || r.note.find("shared pack not cleared") == 0);
     }
+    // 6-shared-c (#1265). The host's early finish of a dead shared pack asks SharedRowHasOpenUnits first: a living, attackable unit of the
+    // row's entries in the read (an escort of the dead leader, same entry) keeps the ordinary path; nothing open lets it finish.
+    {
+        DungeonPlan plan = noWalkPlan();
+        Run r = Start(&plan, 1);
+        Facts f = forever(true);
+        CHECK(!SharedRowHasOpenUnits(r, f));
+        UnitFact escort = Unit(31, plan.steps[r.step].entry, 12.0f);
+        escort.hostile = true;
+        escort.attackable = true;
+        f.units.push_back(escort);
+        CHECK(SharedRowHasOpenUnits(r, f));
+        f.units.clear();
+        f.standPullOwnAlive.push_back(7u);   // a living formation of the row's own spawns
+        CHECK(SharedRowHasOpenUnits(r, f));
+        f.standPullOwnAlive.clear();
+        f.standPullOwnUnread = true;
+        CHECK(SharedRowHasOpenUnits(r, f));
+    }
     // 6-shared-b. The unseen-point ceiling of the same row: one note, no pause (6a' pauses it when the pack is not shared).
     {
         DungeonPlan plan = noWalkPlan();

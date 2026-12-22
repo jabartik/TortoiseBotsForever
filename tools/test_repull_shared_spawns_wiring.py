@@ -137,6 +137,8 @@ class RoundFourPoints(unittest.TestCase):
     def test_fresh_targets_are_bound_spawns_or_their_formation(self):
         self.assertIn("_sharedStrict = step->kind == ai::PlanStepKind::Pull && c.rec->repullShared.count({ step->leg, step->seq }) != 0;", self.glue)
         self.assertIn("o.sharedStrict = _sharedStrict;", self.glue)
+        # Strict belongs to the row: an entry no bound spawn lists is strict too.
+        self.assertIn("if (authored != _authored.end() || _sharedStrict)", self.glue)
         self.assertIn("group->GetLeader()", self.glue[self.glue.index("o.sharedStrict = _sharedStrict;"):][:600])
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("SharedRowForeign(c, read.foughtThisStep) ? PullRead::Left", pure)
@@ -152,6 +154,8 @@ class RoundFourPoints(unittest.TestCase):
 
     def test_dead_pack_completes_before_any_approach(self):
         self.assertIn("facts::SharedPackEarlyDone(playerLed, facts.anyInCombat, run.pulls, facts.dead,", self.tick)
+        # The ordinary clear's living-unit checks run first (a dead leader with a living escort is no cleared row).
+        self.assertIn("DungeonRun::SharedRowHasOpenUnits(run, facts)", self.tick)
         early = self.tick.index("facts::SharedPackEarlyDone(")
         self.assertLess(early, self.tick.index("DungeonRun::Tick(run, facts, dt)"))
         block = self.tick[early:early + 900]
