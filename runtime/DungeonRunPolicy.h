@@ -2341,6 +2341,11 @@ struct OwnUnitFact
     std::int32_t corpseRemainSec = -1;
 };
 
+// A formation handle that is not a body's guid: the host reads a group whose leader the map does not hold as this tag or'd with
+// the leader's spawn id (the host's kFormationSpawnTag is this constant), so the handle changes when an own leader's corpse
+// despawns while the leader's spawn id stays.
+constexpr std::uint64_t kFormationSpawnTagBit = std::uint64_t(1) << 62;
+
 // One spawn of the current pull row: an ai_dungeon_step_unit row matched exactly to a spawn on the map (UnitResult::
 // Matched), resolved by the glue with the spawn's creature. `alive` and the flags are the creature's now; the clear
 // holds this row only on a spawn that is alive, hostile, attackable and still the row's to kill.
@@ -3712,6 +3717,10 @@ struct Run
     // completion (StandPullOwnSpawnsDead's fight-record fallback) until a death proof for the step marks it Dead.
     // A step change starts it over with StepFightLast.
     std::unordered_set<std::uint64_t> stepFightUnresolved;
+    // The record units released as another pack's or a later row's (StepFightReleasedForeign) on this step: such a unit that
+    // then leaves the lookup is not unresolved (it needs no death proof). The memory ends when the unit is the row's own again
+    // (StepFightProtectedOwn) or engaged again, and with the step (a step change starts it over with StepFightLast).
+    std::unordered_set<std::uint64_t> stepFightReleased;
     // The record units first admitted during a route replay (WalkBack, r.walkBackIdx < r.step): a pull on the way
     // back from an earlier pack is not the destination row's own, so its death is no unseen stand-pull proof.
     // A step change starts it over with StepFightLast.
@@ -32972,10 +32981,6 @@ TB_RUN_FN void KeepChaseFightStarted(Run& r, const Facts& f)
         r.standChaseFightStep = r.step;
 }
 
-// A formation handle that is not a body's guid: the host reads a group whose leader the map does not hold as this tag or'd with
-// the leader's spawn id (TbRunFacts.cpp kFormationSpawnTag, the same value), so the handle changes when an own leader's corpse
-// despawns while the leader's spawn id stays.
-constexpr std::uint64_t kFormationSpawnTagBit = std::uint64_t(1) << 62;
 inline std::uint32_t FormationHandleLeaderSpawn(std::uint64_t handle)
 {
     return (handle & kFormationSpawnTagBit) ? static_cast<std::uint32_t>(handle & ~kFormationSpawnTagBit) : 0;
@@ -35306,31 +35311,20 @@ inline bool StepFightUnitForeign(Run const& r, Facts const& f, OwnUnitFact const
     return StepFightRecordForeign(r, u.guid) && !StepFightOwnFormationUnit(r, f, u);
 }
 
-// A record unit the row's own fight drew that is none of the row's, by one order of checks. Protections first (never
-// released): the row's own spawns, pack and listed units, then its own formations by the leader's stable spawn id (or the
-// handle it kept). Releases after, out of combat and not fleeing, evading, a runner or a summon: (R1) another formation's on
-// a stand-pull pull row, (R2) a later row's at the spot it stands, (R3) a unit read in no formation (a spawn of its own)
-// whose DB spawn home lies farther than the assist radius alone, in 3D, from the home of every own spawn of the row (the
-// homes already span the pack, so the row's radius is not added; an unread home or an assist radius of 0 releases nothing).
-inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact const& u)
+// Whether the row's own records keep a record unit: engaged with the party now, the row's pack or listed units (a residue unit
+// unless a later row owns it, by its DB spawn as PackResidueOpenUnit reads it), its own spawns, and the members of its own
+// formations by the leader's stable spawn id (P1 and P2 of StepFightReleasedForeign).
+inline bool StepFightProtectedOwn(Run const& r, Facts const& f, OwnUnitFact const& u)
 {
-    if (!u.guid || u.state != OwnUnitState::Alive || f.anyInCombat)
-        return false;
-    PlanStep const* const s = Current(r);
-    if (!s || s->kind != PlanStepKind::Pull)
-        return false;
     for (UnitFact const& e : f.engagedUnits)
         if (e.guid == u.guid)
-            return false;
-    if (u.evading || u.fleeing || StepFightUnitRan(r, u.guid) || u.summon)
-        return false;
-    // P1: the row's own.
+            return true;
     if (r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid))
-        return false;
+        return true;
     for (std::vector<UnitFact> const* list : {&f.units, &f.patrollers})
         for (UnitFact const& own : *list)
             if (own.guid == u.guid)
-                return false;
+                return true;
     // A residue unit is the row's too, unless a later row owns it (PackResidueOpenUnit's rule: a spawn owned by this row's
     // pack stays its, a body of another row's entry and place is that row's).
     for (UnitFact const& own : f.packResidue)
@@ -35340,53 +35334,79 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
             float const ry = own.hasSpawn ? own.spawnY : own.y;
             float const rz = own.hasSpawn ? own.spawnZ : own.z;
             if (own.spawnOwned || !r.plan || !ai::OwnedByOtherStep(*r.plan, r.step, own.entry, rx, ry, rz, f.team))
-                return false;
+                return true;
         }
     if (u.spawnId)
     {
         for (PackSpawnFact const& p : f.stepPackSpawns)
             if (p.spawnId == u.spawnId)
-                return false;
+                return true;
         if (r.standChaseOwnStep == r.step &&
             std::find(r.standChaseOwnSpawns.begin(), r.standChaseOwnSpawns.end(), u.spawnId) != r.standChaseOwnSpawns.end())
-            return false;
+            return true;
         if (std::find(f.standPullOwnSpawns.begin(), f.standPullOwnSpawns.end(), u.spawnId) != f.standPullOwnSpawns.end())
-            return false;
+            return true;
     }
-    // P2: a member of an own formation, also after its leader's corpse despawned.
-    if (StepFightOwnFormationUnit(r, f, u))
+    return StepFightOwnFormationUnit(r, f, u);
+}
+
+// A record unit the row's own fight drew that is none of the row's, by one order of checks. Out of combat and not fleeing,
+// evading, a runner or a summon, and none of the row's own (StepFightProtectedOwn, protections first), it is released:
+// (R1) another formation's on a stand-pull pull row, (R2) a later row's by where its DB spawn is homed (the body's place
+// only when no home is read), or (R3) a unit read in no formation (a spawn of its own) whose DB spawn home lies farther
+// than the assist radius alone, in 3D, from the home of EVERY own spawn of the row (the homes already span the pack, so the
+// row's radius is not added). R3 decides on complete knowledge only: every own spawn (the exactly matched ones and the
+// radius-owned ones) needs a read home, and the unit's own home must be read, else nothing is released.
+inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact const& u)
+{
+    if (!u.guid || u.state != OwnUnitState::Alive || f.anyInCombat)
+        return false;
+    PlanStep const* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull)
+        return false;
+    if (u.evading || u.fleeing || StepFightUnitRan(r, u.guid) || u.summon)
+        return false;
+    if (StepFightProtectedOwn(r, f, u))
         return false;
     // R1: another formation's, on a stand-pull pull row.
     if (StandPullPullRow(r) && r.standPullOwnStep == r.step && !f.standPullOwnRead.empty() && u.formation)
         return true;
-    // R2: a later row owns the spot it stands.
-    if (r.plan && !ai::StepOwnsUnit(*s, u.entry, u.x, u.y, u.z) &&
-        ai::OwnedByLaterStep(*r.plan, r.step, u.entry, u.x, u.y, u.z, f.team))
-        return true;
+    // R2: a later row owns it, by its DB spawn's home (the same answer PackResidueOpenUnit gives for the residue list).
+    if (r.plan)
+    {
+        float const px = u.homeRead ? u.homeX : u.x;
+        float const py = u.homeRead ? u.homeY : u.y;
+        float const pz = u.homeRead ? u.homeZ : u.z;
+        if (!ai::StepOwnsUnit(*s, u.entry, px, py, pz) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, px, py, pz, f.team))
+            return true;
+    }
     // R3: read in no formation, its home beyond the assist radius of every own spawn's home.
     if (u.spawnId && u.formationRead && !u.formation && u.homeRead && !f.stepPackSpawns.empty())
     {
         float const reach = f.standAssistRadiusYd;
         if (reach <= 0.0f)
             return false;
+        // Every own spawn id, with or without an exact PackSpawnFact, must have a read home.
+        std::vector<std::uint32_t> ownIds;
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+            ownIds.push_back(p.spawnId);
+        if (r.standChaseOwnStep == r.step)
+            ownIds.insert(ownIds.end(), r.standChaseOwnSpawns.begin(), r.standChaseOwnSpawns.end());
+        ownIds.insert(ownIds.end(), f.standPullOwnSpawns.begin(), f.standPullOwnSpawns.end());
+        for (std::uint32_t id : ownIds)
+        {
+            bool read = false;
+            for (PackSpawnFact const& p : f.stepPackSpawns)
+                read = read || (p.spawnId == id && p.homeRead);
+            if (!read)
+                return false;
+        }
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+            if (!p.homeRead)
+                return false;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
-            float hx = 0.0f, hy = 0.0f, hz = 0.0f;
-            if (p.homeRead)
-            {
-                hx = p.homeX;
-                hy = p.homeY;
-                hz = p.homeZ;
-            }
-            else if (p.posRead || p.x != 0.0f || p.y != 0.0f)
-            {
-                hx = p.x;
-                hy = p.y;
-                hz = p.z;
-            }
-            else
-                return false;
-            float const dx = u.homeX - hx, dy = u.homeY - hy, dz = u.homeZ - hz;
+            float const dx = u.homeX - p.homeX, dy = u.homeY - p.homeY, dz = u.homeZ - p.homeZ;
             if (std::sqrt(dx * dx + dy * dy + dz * dz) <= reach)
                 return false;
         }
@@ -35843,7 +35863,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
-            : StepFightRecordForeign(r, u.guid) || StepFightReleasedForeign(r, f, u) ? "another pack's"
+            : StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u) ? "another pack's"
             : "left for the step";
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " +
@@ -35881,7 +35901,7 @@ inline std::string FightRecordEndText(Run const& r, Facts const& f)
         std::string unit = std::to_string(entry) + " " + GuidArg(u.guid) + " " + state;
         if (u.state != OwnUnitState::Dead)
         {
-            bool const foreign = StepFightRecordForeign(r, u.guid) || StepFightReleasedForeign(r, f, u);
+            bool const foreign = StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u);
             unit += " " + std::to_string(health) + "%" + (r.stepFightFled.count(u.guid) ? " fleeing" : "") +
                 (foreign ? " no hold (foreign)" : StepFightRecordHolds(r, f, u) ? " holds" : " no hold");
         }
@@ -53338,6 +53358,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightForeign.clear();
         r.stepFightLast.clear();
         r.stepFightUnresolved.clear();
+        r.stepFightReleased.clear();
         r.stepFightRouteReplay.clear();
         r.stepFightFled.clear();
         r.fledPaused.clear();
@@ -54364,6 +54385,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             // return before StepFightHoldTick, the only other place that reads it).
             if (u.guid && (u.state == OwnUnitState::Alive || u.state == OwnUnitState::Dead))
                 r.fledUnreadMs.erase(u.guid);
+            // A unit released as another pack's is remembered for the step, so that one that then leaves the lookup is
+            // no unresolved record unit (it needs no death proof); the memory ends when it is the row's own or engaged again.
+            if (u.guid && u.state == OwnUnitState::Alive && r.stepOwnFought.count(u.guid))
+            {
+                if (StepFightReleasedForeign(r, f, u))
+                    r.stepFightReleased.insert(u.guid);
+                else if (StepFightProtectedOwn(r, f, u))
+                    r.stepFightReleased.erase(u.guid);
+            }
             if (u.state == OwnUnitState::Dead ||
                 (u.state == OwnUnitState::Gone && !StepFightUnreadHolds(r, u) && !r.fledPaused.count(u.guid)))
             {
@@ -54390,7 +54420,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     // clear on another record unit's death after this guid has left the host's lookup. A known
                     // summon leaving the map is never held.
                     OwnUnitFact const* const last = StepFightLastRead(r, u.guid);
-                    if (StepFightKnownSummon(r, u) || (last && last->state == OwnUnitState::Dead))
+                    if (StepFightKnownSummon(r, u) || (last && last->state == OwnUnitState::Dead) ||
+                        r.stepFightReleased.count(u.guid))
                         r.stepFightUnresolved.erase(u.guid);
                     else
                         r.stepFightUnresolved.insert(u.guid);

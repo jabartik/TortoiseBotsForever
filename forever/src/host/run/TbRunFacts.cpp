@@ -940,7 +940,7 @@ bool IsFleeingMob(Unit* unit)
 // leader (CreatureGroups.h GetLeader; the leader's own spawn looked up by spawn id when the group holds no leader
 // object now), else the creature itself (a creature in no group is a formation of one). A group whose leader the map
 // does not hold reads as kFormationSpawnTag | the leader's spawn id: the same for every member on the tick.
-constexpr std::uint64_t kFormationSpawnTag = std::uint64_t(1) << 62;
+constexpr std::uint64_t kFormationSpawnTag = DungeonRun::kFormationSpawnTagBit; // one constant with the policy's decode
 std::uint64_t FormationOf(Ctx& c, Creature* creature)
 {
     if (!creature)
@@ -4130,13 +4130,14 @@ void ReadStep(Ctx& c, Facts& f)
                             Creature* const creature = static_cast<Creature*>(unit);
                             fact.spawnId = creature->GetSpawnId();
                             // The leader's spawn id of the unit's formation group is read on every pull row (the row's own-
-                            // formation key, stable when a leader's corpse despawns); the formation itself and the unit's
-                            // home are the stand-pull rows' release facts (see DungeonRun::FillStepFightFormation).
+                            // formation key, stable when a leader's corpse despawns), as is the unit's DB spawn home (a later
+                            // row's ownership); the formation itself is the stand-pull rows' fact (see
+                            // DungeonRun::FillStepFightFormation).
                             CreatureGroup* const formationGroup = creature->GetFormation();
                             bool const standPull = DungeonRun::StandPullPullRow(run);
                             DungeonRun::FillStepFightFormation(fact, standPull, formationGroup != nullptr,
                                 FormationOf(c, creature), formationGroup ? std::uint32_t(formationGroup->GetLeaderSpawnId()) : 0);
-                            if (standPull && fact.spawnId)
+                            if (fact.spawnId)
                                 if (CreatureData const* data = sObjectMgr->GetCreatureData(fact.spawnId))
                                 {
                                     fact.homeRead = true;

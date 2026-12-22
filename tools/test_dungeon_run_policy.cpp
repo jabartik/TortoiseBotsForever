@@ -72014,6 +72014,124 @@ static void TestStandPullReleasedForeignFightRecord()
             CHECK(r.step == 1 && r.state == State::Running);
         }
     }
+    // 12. A unit released as another pack's that then leaves the lookup is no unresolved record unit (it needs no death proof);
+    // one that was never released is; one that comes back engaged loses the memory, so leaving again is unresolved.
+    {
+        auto round = [&](Run& r, bool released, OwnUnitState state, bool engaged)
+        {
+            Facts f = baseFacts();
+            f.standAssistRadiusYd = 10.0f;
+            PackSpawnFact own = Spawn(0x201, 11368, false);
+            own.spawnId = 20047001;
+            own.homeRead = true;
+            f.stepPackSpawns = {own};
+            UnitFact survivor = Unit(0x73, 11368, 25.0f);
+            survivor.formation = 100;
+            f.units = {survivor};
+            OwnUnitFact moira = Held(0x71, 8929, 100, state);
+            moira.x = released ? 28.0f : 3.0f;
+            moira.spawnId = 20047217;
+            FillStepFightFormation(moira, true, false, 0x71, 0);
+            moira.homeRead = true;
+            moira.homeX = released ? 28.0f : 3.0f;
+            f.stepFightUnits = {moira};
+            if (engaged)
+            {
+                f.anyInCombat = true;
+                f.engagedUnits = {Engaged(Unit(0x71, 8929, 28.0f))};
+            }
+            Tick(r, f);
+        };
+        {
+            DungeonPlan plan = standPlan();
+            Run r = Start(&plan, 1);
+            ownRow(r);
+            r.stepFoughtStep = r.step;
+            r.stepOwnFought.insert(0x71);
+            round(r, true, OwnUnitState::Alive, false);
+            CHECK(r.stepFightReleased.count(0x71));
+            round(r, true, OwnUnitState::Gone, false);
+            CHECK(!r.stepFightUnresolved.count(0x71));
+        }
+        {
+            DungeonPlan plan = standPlan(); // never released (it stands at the pack): leaving the lookup is unresolved
+            Run r = Start(&plan, 1);
+            ownRow(r);
+            r.stepFoughtStep = r.step;
+            r.stepOwnFought.insert(0x71);
+            round(r, false, OwnUnitState::Alive, false);
+            CHECK(!r.stepFightReleased.count(0x71));
+            round(r, false, OwnUnitState::Gone, false);
+            CHECK(r.stepFightUnresolved.count(0x71));
+        }
+        {
+            DungeonPlan plan = standPlan();
+            Run r = Start(&plan, 1);
+            ownRow(r);
+            r.stepFoughtStep = r.step;
+            r.stepOwnFought.insert(0x71);
+            round(r, true, OwnUnitState::Alive, false);
+            CHECK(r.stepFightReleased.count(0x71));
+            round(r, true, OwnUnitState::Alive, true); // back, fighting the party again: the memory ends
+            CHECK(!r.stepFightReleased.count(0x71));
+            r.stepOwnFought.insert(0x71);
+            round(r, true, OwnUnitState::Gone, false);
+            CHECK(r.stepFightUnresolved.count(0x71));
+        }
+    }
+    // 13. R2 asks where the DB spawn is homed, the same answer the residue check gives: a patroller of the later row's spawn whose
+    // waypoint took it 8.64 yd from this row's point (outside its radius of 8) is the later row's; one homed in this row's
+    // radius that wandered into the later row's spot stays this row's.
+    {
+        DungeonPlan plan;
+        PlanStep a = PullStep(0.0f, {8893});
+        a.radius = 8.0f;
+        PlanStep b = PullStep(40.0f, {8893});
+        b.radius = 8.0f;
+        plan.steps = {a, b};
+        Run r = Start(&plan, 0);
+        Facts f = baseFacts();
+        OwnUnitFact u = Held(0x71, 8893, 100);
+        u.spawnId = 20090728;
+        u.x = 8.64f;
+        u.homeRead = true;
+        u.homeX = 40.0f;
+        f.stepFightUnits = {u};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.stepFightUnits[0].x = 40.0f; // homed in this row, standing in the later row's spot
+        f.stepFightUnits[0].homeX = 2.0f;
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.stepFightUnits[0].homeRead = false; // no home read: the body's place decides, as before
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+    }
+    // 14. R3 decides on complete knowledge: a radius-owned spawn that has no exact PackSpawnFact (6 yd from the survivor's home)
+    // holds it, and so does an own home that is not read, whatever place the spawn's body is read at.
+    {
+        DungeonPlan plan = standPlan();
+        Run r = Start(&plan, 1);
+        ownRow(r);
+        Facts f = baseFacts();
+        PackSpawnFact own = Spawn(0x201, 11368, false);
+        own.spawnId = 20047001;
+        own.homeRead = true;
+        f.stepPackSpawns = {own};
+        OwnUnitFact u = Held(0x71, 8929, 100);
+        u.x = 28.0f;
+        u.spawnId = 20047217;
+        FillStepFightFormation(u, true, false, 0x71, 0);
+        u.homeRead = true;
+        u.homeX = 28.0f;
+        f.stepFightUnits = {u};
+        CHECK(StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.standPullOwnSpawns = {20047050}; // owned by radius only, no PackSpawnFact, 6 yd from the survivor
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+        f.stepPackSpawns[0].homeRead = false; // an own home unread, its body read far from the survivor
+        f.standPullOwnSpawns.clear();
+        f.stepPackSpawns[0].posRead = true;
+        f.stepPackSpawns[0].x = 0.0f;
+        f.stepPackSpawns[0].y = 1.0f;
+        CHECK(!StepFightReleasedForeign(r, f, f.stepFightUnits[0]));
+    }
     // 6. StandPullOwnSpawnsDead with the row out of sight and a released unit alive: complete.
     {
         DungeonPlan plan = standPlan();
