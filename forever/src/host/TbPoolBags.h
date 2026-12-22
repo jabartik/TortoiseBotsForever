@@ -42,7 +42,7 @@ void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack o
 
 // ServerScript::OnPacketReceive (world thread, right before the core's handler): a real player's CMSG_MASTER_LOOT_ITEM to a
 // hire. The core stores the item without a hook, so this remembers the hire's item guids of the entry; TickMasterGives, at
-// the next world update, notes the one new guid as received when the loot slot was taken (#1314). The packet is only read.
+// the next world update, notes the new guids as received when they are as many as the loot slots taken (#1314). The packet is only read.
 void OnMasterLootPacket(WorldSession* session, WorldPacket const& packet);
 void TickMasterGives();
 

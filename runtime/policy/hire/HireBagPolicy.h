@@ -69,9 +69,10 @@ inline bool HireItemMayLeave(bool hired, bool received, bool stockEntry, bool co
 }
 
 // An item the master looter hands a hire is stored by the core without a loot hook, so the host watches the hand-over:
-// the item guids of that entry the hire held before the packet, and after it. The slot was taken and exactly ONE new
-// guid of the entry appeared (a stack that merged into a held one makes none, two new ones cannot be told apart): then
-// it counts as received. Never for a stock entry (those never leave a hire).
+// the item guids of that entry the hire held before the packets, and after them. When exactly as many NEW guids of the
+// entry appeared as loot slots of it were taken for him (two equal drops in one world update: two and two), all of them
+// count as received. Fewer (a stack merged into a held one) or more (something else arrived too) cannot be told apart:
+// none counts. Never for a stock entry (those never leave a hire).
 inline std::vector<std::uint64_t> NewItemGuids(std::vector<std::uint64_t> const& before, std::vector<std::uint64_t> const& after)
 {
     std::vector<std::uint64_t> fresh;
@@ -81,9 +82,9 @@ inline std::vector<std::uint64_t> NewItemGuids(std::vector<std::uint64_t> const&
     return fresh;
 }
 
-inline bool MasterGiveIsReceived(bool slotTaken, bool stockEntry, std::size_t newGuids)
+inline bool MasterGivesAreReceived(bool stockEntry, std::size_t slotsTaken, std::size_t newGuids)
 {
-    return slotTaken && !stockEntry && newGuids == 1;
+    return !stockEntry && slotsTaken > 0 && newGuids == slotsTaken;
 }
 
 // An item a hire takes out of its mail counts as received only when a PLAYER sent it: not the system, not an

@@ -205,9 +205,11 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("ByteBufferException", hook)
         tick = body(HOST, "void TickMasterGives()", "std::uint32_t Sync(Player* bot")
         self.assertIn("slot->is_looted", tick)                                   # the slot was taken
-        self.assertIn("hirebags::NewItemGuids(", tick)
-        self.assertIn("MasterGiveIsReceived(slotTaken, IsStockForHire(give.entry), fresh.size())", tick)
-        self.assertIn("NoteReceived(give.hire, fresh.front())", tick)
+        self.assertIn("give.hire != first.hire || give.entry != first.entry", tick)   # equal drops are judged together
+        self.assertIn("taken.insert({ give.lootObject, give.listId })", tick)    # a repeated ask of one slot counts once
+        self.assertIn("hirebags::NewItemGuids(first.before,", tick)
+        self.assertIn("MasterGivesAreReceived(IsStockForHire(first.entry), taken.size(), fresh.size())", tick)
+        self.assertIn("NoteReceived(first.hire, guid)", tick)
 
     def test_nothing_is_bound_per_creation_site(self):
         for path in ("forever/src/host/TbFieldKit.cpp", "forever/src/host/TbAutoFood.cpp", "forever/src/host/run/TbRunAmmo.cpp"):

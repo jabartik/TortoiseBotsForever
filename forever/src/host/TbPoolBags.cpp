@@ -571,18 +571,33 @@ void TickMasterGives()
         return;
     std::vector<PendingMasterGive> due;
     due.swap(pending);
-    for (PendingMasterGive const& give : due)
+    // Judged per hire and entry: two equal drops handed over in one update make two new guids together.
+    std::vector<bool> judged(due.size(), false);
+    for (std::size_t i = 0; i < due.size(); ++i)
     {
-        Player* master = ObjectAccessor::FindConnectedPlayer(give.master);
-        Player* hire = ObjectAccessor::FindConnectedPlayer(give.hire);
-        if (!master || !hire || !HireLifecycle::Instance().IsHired(give.hire))
+        if (judged[i])
             continue;
-        // The slot is read again from the master's loot view: a view that is gone, or a slot that is not looted, is no proof.
-        LootItem const* slot = FindLootSlot(master, give.lootObject, give.listId);
-        bool const slotTaken = slot && slot->itemid == give.entry && slot->is_looted;
-        std::vector<std::uint64_t> const fresh = hirebags::NewItemGuids(give.before, HeldGuidsOfEntry(hire, give.entry));
-        if (hirebags::MasterGiveIsReceived(slotTaken, IsStockForHire(give.entry), fresh.size()))
-            HireLifecycle::Instance().NoteReceived(give.hire, fresh.front());
+        PendingMasterGive const& first = due[i];   // its `before` is the oldest: taken before any of these hand-overs
+        Player* hire = ObjectAccessor::FindConnectedPlayer(first.hire);
+        std::set<std::pair<ObjectGuid, std::uint8_t>> taken;   // each loot slot once, however often it was asked for
+        for (std::size_t j = i; j < due.size(); ++j)
+        {
+            PendingMasterGive const& give = due[j];
+            if (give.hire != first.hire || give.entry != first.entry)
+                continue;
+            judged[j] = true;
+            // The slot is read again from the master's loot view: a view that is gone, or a slot that is not looted, is no proof.
+            Player* master = ObjectAccessor::FindConnectedPlayer(give.master);
+            LootItem const* slot = master ? FindLootSlot(master, give.lootObject, give.listId) : nullptr;
+            if (slot && slot->itemid == give.entry && slot->is_looted)
+                taken.insert({ give.lootObject, give.listId });
+        }
+        if (!hire || !HireLifecycle::Instance().IsHired(first.hire))
+            continue;
+        std::vector<std::uint64_t> const fresh = hirebags::NewItemGuids(first.before, HeldGuidsOfEntry(hire, first.entry));
+        if (hirebags::MasterGivesAreReceived(IsStockForHire(first.entry), taken.size(), fresh.size()))
+            for (std::uint64_t guid : fresh)
+                HireLifecycle::Instance().NoteReceived(first.hire, guid);
     }
 }
 
