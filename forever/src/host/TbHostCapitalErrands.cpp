@@ -404,8 +404,10 @@ void RunGrimoireStep(Player* bot, BotErrandState& st, petgrimoire::Plan const& p
     bool const ok = petgrimoire::ExecutePlan(bot, plan, &spent, &refusal);
     TC_LOG_INFO("tortoisebots", "[W2] capital-errand bot={} kind=pet-grimoire step={} item={} spell={} ok={} spent={} {}",
         bot->GetName(), petgrimoire::StepToken(plan.step), plan.itemId, plan.spellId, ok ? 1 : 0, spent, refusal);
-    // A carried book the pet did not take (the cast was refused) waits as long as a failed purchase.
-    FinishGrimoireErrand(st, nowMs, ok && plan.step == petgrimoire::Step::BuyGrimoire);
+    FinishGrimoireErrand(st, nowMs, ok);
+    // A book still in the bags (the reading was cut short or refused) is tried again, at a slower pace.
+    if (ok && plan.step == petgrimoire::Step::UseItem)
+        st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
 }
 
 uint8_t DuelMinLevel()
