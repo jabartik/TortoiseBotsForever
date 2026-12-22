@@ -4401,6 +4401,75 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     return true;
 }
 
+// #1265 B2: the chase's route. One path to the target per memo window (a chased target barely moves in a second); the held verdict is
+// answered from the memo between two reads. Key off, a bot in magma or a map without magma costs nothing here.
+bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
+{
+    if (!sPlayerbotAIConfig.magmaChaseRouteGuard)
+        return false;
+    if (!MagmaGuardOn(bot) || !ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId())))
+        return false;
+    if (bot->IsWithinMeleeRange(chased))
+        return false;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    bool const due = ai::MagmaRecheckDue(magmaChaseRouteMemo.valid, chased->GetPositionX(), chased->GetPositionY(),
+        magmaChaseRouteMemo.x, magmaChaseRouteMemo.y, nowMs, magmaChaseRouteMemo.atMs);
+    if (due)
+    {
+        magmaChaseRouteMemo.valid = true;
+        magmaChaseRouteMemo.held = false;
+        magmaChaseRouteMemo.x = chased->GetPositionX();
+        magmaChaseRouteMemo.y = chased->GetPositionY();
+        magmaChaseRouteMemo.atMs = nowMs;
+        TerrainInfo const* terrain = bot->GetMap()->GetTerrain();
+        bool const botDry = !WorldPosition(bot).isInMagma(terrain);
+        if (botDry)
+        {
+            PathGenerator path(bot);
+            path.CalculatePath(chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ(), false);
+            Movement::PointsArray const& meshPoints = path.GetPath();
+            std::vector<ai::MagmaPoint> route;
+            route.reserve(meshPoints.size());
+            for (G3D::Vector3 const& p : meshPoints)
+            {
+                ai::MagmaPoint m;
+                m.x = p.x;
+                m.y = p.y;
+                m.z = p.z;
+                route.push_back(m);
+            }
+            if (route.size() >= 2)
+            {
+                ai::MagmaPoint start;
+                start.x = bot->GetPositionX();
+                start.y = bot->GetPositionY();
+                start.z = bot->GetPositionZ();
+                uint32 const mapId = bot->GetMapId();
+                ai::MagmaStretch const stretch = ai::FirstMagmaStretch(start, route, [terrain](ai::MagmaPoint const& m)
+                {
+                    LiquidData liquid{};
+                    ZLiquidStatus const status = TerrainLiquidStatus(terrain, m.x, m.y, m.z + 0.01f, &liquid);
+                    if (status == LIQUID_MAP_NO_WATER)
+                        return false;
+                    return ai::ClassifyLiquidHazard(ClassicLiquidFlags(liquid.type_flags), static_cast<uint32>(status), false) ==
+                        ai::LiquidHazard::Magma;
+                });
+                if (ai::MagmaChaseRouteHeld(true, true, stretch))
+                {
+                    magmaChaseRouteMemo.held = true;
+                    magmaChaseRouteMemo.hazard = WorldPosition(bot->GetMapId(), stretch.at.x, stretch.at.y, stretch.at.z);
+                    NoteMagmaSeenOnMap(mapId);
+                }
+            }
+        }
+    }
+    if (!magmaChaseRouteMemo.held)
+        return false;
+    ai->StopMoving();
+    LogMagmaRefusal(bot, AI_VALUE(LastMovement&, "last movement"), magmaChaseRouteMemo.hazard, "melee chase route");
+    return true;
+}
+
 bool MovementAction::HoldMeleeChaseOutOfMagma(WorldObject* target)
 {
     Unit* const chased = dynamic_cast<Unit*>(target);
@@ -4419,7 +4488,7 @@ bool MovementAction::HoldMeleeChaseOutOfMagma(WorldObject* target)
     bool const ringDue = ai::MagmaRecheckDue(ringUnchanged, target->GetPositionX(), target->GetPositionY(),
         magmaRingMemoX, magmaRingMemoY, nowMs, magmaRingMemoAtMs);
     if (!ringDue && !magmaRingMemoHeld)
-        return false;
+        return HoldMeleeChaseRoute(chased); // #1265 B2: a dry ring still has a route to read (key off: false)
 
     // Already in melee reach of the target with line of sight: the core chase
     // does not move at all, so there is no destination to guard.
@@ -4514,7 +4583,7 @@ bool MovementAction::HoldMeleeChaseOutOfMagma(WorldObject* target)
     if (plan.step == ai::MeleeRingStep::KeepRandom)
     {
         magmaRingChaseTarget = ObjectGuid();
-        return false;
+        return HoldMeleeChaseRoute(chased); // #1265 B2 (key off: false, as before)
     }
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     if (plan.step == ai::MeleeRingStep::Hold)
@@ -4546,6 +4615,11 @@ bool MovementAction::HoldMeleeChaseOutOfMagma(WorldObject* target)
     // is crossed. Sampling each spoke would be a route calculation per
     // bearing, the cost this guard exists to avoid; the MoveTo fallback keeps
     // its own MoveTo2 end-point and route guard.
+    if (HoldMeleeChaseRoute(chased)) // #1265 B2: the dry bearing's route is read too (key off: false)
+    {
+        magmaRingChaseTarget = ObjectGuid();
+        return true;
+    }
     float const offset = radius - BoundingRadius(target) - BoundingRadius(bot);
     float const chaseAngle = plan.angle - target->GetOrientation();
     MotionMaster& mm = *bot->GetMotionMaster();

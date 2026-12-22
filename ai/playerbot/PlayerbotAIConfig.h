@@ -868,6 +868,8 @@ public:
     // every engine's trigger list and every spread verdict is what it was while the strategy had no creator
     // (default off; the lists are built when an engine inits, so it needs a restart).
     bool raidReactions = false;
+    // #1265: the melee chase reads its route and holds before a stretch of magma longer than ai::kMagmaChaseCrossYd (default off).
+    bool magmaChaseRouteGuard = false;
     // A raid boss fight's healer guard: an add on a healer goes to the nearest ranged dps, up to two, and the off-tanks
     // take such an add only when none is free (only with dungeonRunRaidBossRules; default off, the off-tanks take it).
     bool dungeonRunRaidHealerGuard = false;

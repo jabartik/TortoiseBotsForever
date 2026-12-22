@@ -75,6 +75,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.DungeonRunThreatSuccessorNotHolder`](#aiplayerbotdungeonrunthreatsuccessornotholder) | `0` | The threat line is drawn against the tank the boss is not hitting. |
 | [`AiPlayerbot.DungeonRunThreatSuccessorStrict`](#aiplayerbotdungeonrunthreatsuccessorstrict) | `0` | The white-damage stop on the threat line holds until the bot drops well below it. |
 | [`AiPlayerbot.DungeonRunWalkBackAfterWonFight`](#aiplayerbotdungeonrunwalkbackafterwonfight) | `0` | `1`: after a won fight the party walks back to the stand (the old way). |
+| [`AiPlayerbot.MagmaChaseRouteGuard`](#aiplayerbotmagmachaserouteguard) | `0` | A melee bot does not chase a target across a long stretch of magma. |
 | [`AiPlayerbot.RaidReactions`](#aiplayerbotraidreactions) | `0` | Every bot reacts to raid hazards: traps, bombs, dragon breath, spread and Four Horsemen marks. |
 | [`AiPlayerbot.RaidTankHealerAssist`](#aiplayerbotraidtankhealerassist) | `0` | A second healer on a tank helps injured raid members while the tank is safe. |
 | [`AiPlayerbot.RangedReachHoverTarget`](#aiplayerbotrangedreachhovertarget) | `0` | A ranged damage dealer closes under a hovering boss inside a dungeon. |
@@ -889,6 +890,12 @@ A bot whose auto-attack, Shoot or Auto Shot was stopped on the threat line does 
 ### `AiPlayerbot.DungeonRunWalkBackAfterWonFight`
 Whether the run walks the party back to the guard's stand point after every guarded fight.
 **Default:** `0` · **Values:** `0` no walk back once the step's pack is cleared, `1` the old walk back · **Restart:** needed
+
+### `AiPlayerbot.MagmaChaseRouteGuard`
+Whether a melee bot reads its route to the target before it chases and stops in front of a long stretch of magma.
+**Default:** `0` · **Values:** `0` off, the chase is judged as before, `1` a dry bot holds when its route crosses more than 4 yards of magma in one stretch · **Restart:** needed
+
+With this on, a dry melee bot on a map with magma reads one route to its target per second. A strip of up to 4 yards is crossed as before. A longer stretch stops the chase, so the party's own pull limits end the step in a pause with nobody dead. A bot already standing in magma is not held: it walks out.
 
 ### `AiPlayerbot.RaidReactions`
 Adds the raid survival reactions to every bot.

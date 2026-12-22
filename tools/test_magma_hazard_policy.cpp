@@ -610,6 +610,34 @@ int main()
         std::cout << "  [PASS] a bot in magma walks out by the leading wet run of its route\n";
     }
 
+    // #1265 B2: the melee chase reads its route. A basin of 18 yd after dry ground is held, a lip of 3 yd is crossed as today, the key off
+    // decides as before, a bot that starts in the basin has no stretch (it walks out first).
+    {
+        auto const wide = [](MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 28.0f; };   // 18 yd of magma
+        auto const lip = [](MagmaPoint const& p) { return p.x >= 10.0f && p.x <= 13.0f; };    // 3 yd of magma
+        ai::MagmaStretch const w = ai::FirstMagmaStretch(P(0), { P(4), P(8), P(12), P(20), P(28), P(34) }, wide);
+        CHECK(w.found && w.yd > 16.0f && w.yd < 21.0f);
+        CHECK(w.at.x >= 10.0f && w.at.x <= 12.1f);
+        CHECK(ai::MagmaChaseRouteHeld(true, true, w));
+        CHECK(!ai::MagmaChaseRouteHeld(false, true, w));              // key off: the old decision
+        CHECK(!ai::MagmaChaseRouteHeld(true, false, w));              // not dry: the walk-out rule owns it
+        ai::MagmaStretch const l = ai::FirstMagmaStretch(P(0), { P(4), P(8), P(12), P(16), P(20) }, lip);
+        CHECK(l.found && l.yd <= ai::kMagmaChaseCrossYd);
+        CHECK(!ai::MagmaChaseRouteHeld(true, true, l));
+        ai::MagmaStretch const none = ai::FirstMagmaStretch(P(0), { P(4), P(8) }, wide);
+        CHECK(!none.found && !ai::MagmaChaseRouteHeld(true, true, none));
+        ai::MagmaStretch const inside = ai::FirstMagmaStretch(P(12), { P(20), P(30) }, wide);
+        CHECK(!inside.found && !ai::MagmaChaseRouteHeld(true, true, inside));
+        // The route ends in the magma: the stretch runs to its end.
+        ai::MagmaStretch const toEnd = ai::FirstMagmaStretch(P(0), { P(8), P(26) }, wide);
+        CHECK(toEnd.found && toEnd.yd > 14.0f && ai::MagmaChaseRouteHeld(true, true, toEnd));
+        // Water (a dry sample) after the lip ends it: two short lips are two stretches, only the first is measured.
+        auto const twoLips = [](MagmaPoint const& p) { return (p.x >= 10.0f && p.x <= 12.0f) || (p.x >= 20.0f && p.x <= 24.0f); };
+        ai::MagmaStretch const t = ai::FirstMagmaStretch(P(0), { P(6), P(14), P(22), P(30) }, twoLips);
+        CHECK(t.found && t.yd <= ai::kMagmaChaseCrossYd);
+        std::cout << "  [PASS] the chase route holds before a long stretch of magma, crosses a lip, key off unchanged\n";
+    }
+
     std::cout << "All magma hazard policy tests passed.\n";
     return 0;
 }
