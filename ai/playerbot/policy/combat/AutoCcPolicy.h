@@ -233,8 +233,8 @@ namespace autocc
 
     // Spells the automatic pick may use. Fear, Scare Beast and Turn Undead
     // send the mob running into other packs, so they stay assigned-mark only;
-    // Seduction is a pet row and stays on marks too; Sap needs an out-of-combat
-    // target and the automatic guard is a group fight.
+    // Sap needs an out-of-combat target and the automatic guard is a group
+    // fight. Seduction holds the mob in place while the succubus channels it.
     inline bool SpellAllowedForAutoCc(Spell spell, bool botInCombat)
     {
         switch (spell)
@@ -246,6 +246,7 @@ namespace autocc
             case Spell::EntanglingRoots:
             case Spell::FreezingTrap:
             case Spell::Repentance:
+            case Spell::Seduction:
                 return true;
             case Spell::Sap:
                 return !botInCombat;
@@ -277,7 +278,7 @@ namespace autocc
             case ClassDruid:
                 return known(Spell::Hibernate) | known(Spell::EntanglingRoots);
             case ClassWarlock:
-                return known(Spell::Banish);
+                return known(Spell::Banish) | known(Spell::Seduction);
             case ClassHunter:
                 return known(Spell::FreezingTrap);
             case ClassPaladin:
@@ -311,7 +312,7 @@ namespace autocc
         std::uint32_t deniedMask = 0)
     {
         for (Spell spell : { Spell::Polymorph, Spell::Hibernate, Spell::ShackleUndead, Spell::Banish,
-                 Spell::EntanglingRoots, Spell::FreezingTrap, Spell::Sap, Spell::Repentance })
+                 Spell::EntanglingRoots, Spell::FreezingTrap, Spell::Sap, Spell::Repentance, Spell::Seduction })
         {
             if (!(knownSpells & SpellBit(spell)))
                 continue;
@@ -335,8 +336,8 @@ namespace autocc
 
     // Whether a healer leaves `creatureType` to another party bot. Only a
     // non-healer with a spell the automatic pick would really cast for this
-    // creature counts: mark-only spells (fear, scare beast, turn undead,
-    // seduction) and denied kinds do not. Two healers deferring to each other
+    // creature counts: mark-only spells (fear, scare beast, turn undead)
+    // and denied kinds do not. Two healers deferring to each other
     // would leave the add uncontrolled. A dead, absent, other-map or no-cc-kit
     // member does not count, nor a tank: it is busy holding the pack.
     inline bool HealerDefersToOther(bool selfIsHealer, std::vector<PartyCcMember> const& others,
