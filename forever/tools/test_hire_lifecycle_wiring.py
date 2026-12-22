@@ -159,10 +159,12 @@ def main():
     check("`dismissed_at` = IF(`dismissed_at` IS NULL OR " in queue and "`dismissed_at` > \" + nowText" in queue,
           "a restart that queues the deletion again keeps the dismissed_at clock, and a future one is replaced")
     # #1314 follow-up: the ledger recovery never touches a hire claimed after this start.
-    check("`hired_at` FROM `tb_hire`" in recover and "RecoveryLeavesRow(hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr)))" in recover
+    check("`hired_at`, `state` FROM `tb_hire`" in recover and 'bool const dismissed = fields[3].GetString() == "dismissed";' in recover
+          and "RecoveryLeavesRow(dismissed, hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr)))" in recover
+          and recover.index("m_hired.find(guidLow) != m_hired.end()") < recover.index("RecoveryLeavesRow(")
           and recover.index("RecoveryLeavesRow(") < recover.index("DELETE FROM `tb_hire`")
           and recover.index("RecoveryLeavesRow(") < recover.index("QueueDeletion(guidLow, accountId, \"server restart\")"),
-          "the ledger recovery skips a row claimed at or after the start, before it removes or queues anything")
+          "the ledger recovery skips an active claim, then only a not-dismissed row claimed since the start, before it removes or queues anything")
     # The party is Group.cpp's: dismissing is leaving, said once at the logout path and in the guide.
     check("Dismissing is leaving (#1314)" in botmgr, "the logout path says that dismissing is leaving")
     check("Sending a hire away is leaving the party" in read("docs/server/settings/hiring.md"), "the hire guide says it too")

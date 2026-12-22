@@ -250,15 +250,22 @@ static void TestHoldHasAnEnd()
         CHECK(DeletionHoldOver(dismissedAt, secondStart + 15 * 60, secondStart));  // 46:15 h
     }
     // The ledger recovery after the start leaves a row claimed at or after the start.
-    CHECK(RecoveryLeavesRow(5000, 5000, 5005));
-    CHECK(RecoveryLeavesRow(5001, 5000, 5005));
-    CHECK(!RecoveryLeavesRow(4999, 5000, 5005));
-    CHECK(!RecoveryLeavesRow(0, 5000, 5005));
-    // A leftover row dated in the future (the clock was set back) is stale, not skipped for ever.
+    CHECK(!RecoveryLeavesRow(false, 4999, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(false, 0, 5000, 5005));
+    CHECK(RecoveryLeavesRow(false, 5000, 5000, 5005));
+    // A hire hired since the start and still active is never taken.
+    CHECK(RecoveryLeavesRow(false, 5001, 5000, 5005));
+    CHECK(RecoveryLeavesRow(false, 10002, 10000, 10005));
+    // The clock went back five minutes: a DISMISSED hire of the previous process looks newer than this start. It is
+    // taken, whatever its hired_at says.
+    CHECK(!RecoveryLeavesRow(true, 10300, 10000, 10005));
+    CHECK(!RecoveryLeavesRow(true, 10002, 10000, 10005));
+    CHECK(!RecoveryLeavesRow(true, 0, 10000, 10005));
+    // A leftover row dated far in the future (the clock was set back) is stale, not skipped for ever.
     CHECK(kRecoveryFutureLimitSeconds == 10 * 60);
-    CHECK(RecoveryLeavesRow(5005 + 10 * 60, 5000, 5005));
-    CHECK(!RecoveryLeavesRow(5005 + 10 * 60 + 1, 5000, 5005));
-    CHECK(!RecoveryLeavesRow(5005 + 3600, 5000, 5005));
+    CHECK(RecoveryLeavesRow(false, 5005 + 10 * 60, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(false, 5005 + 10 * 60 + 1, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(false, 5005 + 3600, 5000, 5005));
 
     DeletionFacts f = Facts(DeletionPhase::Read);
     f.read = RowRead::Answered;
