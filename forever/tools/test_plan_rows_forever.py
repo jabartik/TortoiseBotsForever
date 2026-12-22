@@ -36516,8 +36516,9 @@ def _brdseg310():
 
 
 def test_blackrock_depths_brdseg310_stand_pulls_1222():
-    """Blackrock Depths leg 1 seq 236-269 (steps 310-343, TBF #1265), PROVED LIVE in brdseg310-1222-1408 (steps 310-343,
-    0 deaths, 0 wipes, 0 pauses, 0 helps). Six stand pulls (seq 247, 252, 256, 260, 265, 269) each take a fight point
+    """Blackrock Depths leg 1 seq 236-269 (steps 310-343, TBF #1265), PROVED LIVE twice on 2026-12-22 (run
+    brdseg310-1222-1408, tries 1 and 2, steps 310-343: 0 deaths, 0 wipes, 0 pauses each; lowest party health 47 % and 18 %;
+    several fights were not fought at the planned fight-back point). Six stand pulls (seq 247, 252, 256, 260, 265, 269) each take a fight point
     move, a full rest at it, an exact stand move and a pull with flags 83894272 (stand pull + NoWalk + FightBack), the
     listed unit rows of the pull, every one within 27 yd of the stand (group 46: way clearance param 30). Red first:
     before the migration leg 1 has 369 rows and seq 247 is the group 8 stand move 623 -30 -73.87. Group 46 (seq 269) is a

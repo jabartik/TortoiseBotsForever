@@ -17,11 +17,11 @@
 -- rows (brd310_new0/new1), so a second run reproduces the new rows and changes nothing. Counts: 953 -> 972 steps,
 -- 253 -> 257 pull groups, 959 -> 969 unit rows. Leg 3 seq 3 and 4 list the two east packs again: they match nothing
 -- after this (leg 1 claims them) and are skipped; they stay for the code that pulls respawned packs again.
--- PROVED LIVE in run brdseg310-1222-1408 (steps 310-343, try 1 PASS: 0 deaths, 0 wipes, 0 pauses, 0 helps, party minimum
--- 47-97 %; steps 307-317 also clean in brdseg301-1222-1206). A second try of that run was still going when this file was
--- written and is not counted. The run showed: several fights were NOT fought at the planned
--- fight-back point (the tank let go of the stand after a member had attackers for 3 s: group 1, east north, east south,
--- group 5 and group 46 were fought near the stand or by the pack), and group 46 waited 49 s for its patrol.
+-- PROVED LIVE twice on 2026-12-22 (run brdseg310-1222-1408, tries 1 and 2, steps 310-343: 0 deaths, 0 wipes, 0 pauses
+-- each; lowest party health 47 % and 18 %); steps 307-317 also clean in brdseg301-1222-1206. The runs showed: several
+-- fights were NOT fought at the planned fight-back point (the tank let go of the stand after a member had attackers for
+-- 3 s: group 1, east north, east south, group 5 and group 46 were fought near the stand or by the pack), and group 46
+-- waited 49 s and 54 s for its patrol.
 -- Never edit once applied.
 CREATE TEMPORARY TABLE brd310_old0 (
   `plan` varchar(32) NOT NULL,
