@@ -5,12 +5,17 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/Action.h"
+#include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "PossibleAttackTargetsValue.h"
+#include "PeriodicDamageAura.h"
 #include "CcMarkHoldPolicy.h"
+#include "playerbot/BossPlanTarget.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "../../../../runtime/CcOrderFamily.h"
 #include "../../../../runtime/BossPlanQuery.h"
+#include "host/TbGuidKey.h"
+#include "host/TbSpellHelpers.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/TotemSpellPolicy.h"
@@ -111,6 +116,12 @@ public:
         // controlled (19z5: ten Polymorphs on Blood Drinkers nobody ordered).
         if (inRun && !assignedTarget)
             return;
+        // The bot leaves the mob it holds for the player's mark only.
+        if (onlyAssigned && !assignedTarget)
+            return;
+        // The player's "auto cc off" also ends the legacy free pick below.
+        if (!assignedTarget && ai->HasStrategy("auto cc off", BotState::BOT_STATE_COMBAT))
+            return;
 
         // The legacy chooser never free-picks a mob the group is fighting: a
         // sheep there is broken by the next hit (Blade Flurry, a swing, a
@@ -135,11 +146,18 @@ public:
             return;
         }
 
-        if (!ai->CanCastSpell(spell, creature, true, nullptr, assignedTarget, true))
+        bool const freePickRules = autoCc && !inRun;
+        // Asking for the result keeps a free pick's refusals out of the commander's cast-failure feed.
+        SpellCastResult castResult = SPELL_CAST_OK;
+        bool const freePick = autoCc && !assignedTarget;
+        if (!ai->CanCastSpell(spell, creature, true, nullptr, assignedTarget || freePick, true, false,
+                freePick ? &castResult : nullptr) &&
+            !(freePick && WaitsForOwnCast(castResult, creature)))
         {
             if (autoCc)
                 TortoiseBots::WhyTraceService::Instance().Note(ai, "autocc",
-                    "spell=" + spell + " entry=" + std::to_string(creature->GetEntry()) + " cannot-cast");
+                    "spell=" + spell + " entry=" + std::to_string(creature->GetEntry()) + " cannot-cast result=" +
+                    std::to_string(uint32(castResult)));
             return;
         }
 
@@ -158,6 +176,10 @@ public:
                 if (ccGuard.PartyDotOn(creature))
                     return;
             }
+            // The same for a player's mark: the party puts no new damage over time on it, so the cast waits for the
+            // old ticks to end instead of going out into them again and again.
+            if (freePickRules && BreaksOnTick() && TicksDamage(creature))
+                return;
             // Never CC once only CC marks are left: the party then kills
             // the marks last (DPS/tank kill-last fallback, same test), so
             // re-CCing would only stall the fight or ping-pong sheep and
@@ -168,13 +190,13 @@ public:
             return;
         }
 
-        // Smart auto CC ("auto cc"): take the loose add. Explicit marks always
-        // win (returned above), so this only runs unmarked candidates. The
-        // decision is the pure policy in policy/combat/AutoCcPolicy.h; this
-        // branch fills its facts from the live group and keeps the nearest
-        // fitting candidate. With the strategy present this is the only free
-        // pick (the legacy chooser below must not run, since the strategy
-        // also lifts the dungeon mark gate).
+        // Smart auto CC ("auto cc"): one mob of the pack, a loose add first.
+        // Explicit marks always win (returned above), so this only runs
+        // unmarked candidates. The decision is the pure policy in
+        // policy/combat/AutoCcPolicy.h; this branch fills its facts from the
+        // live group and keeps the best fitting candidate. With the strategy
+        // present this is the only free pick (the legacy chooser below must
+        // not run, since the strategy also lifts the dungeon mark gate).
         if (autoCc)
         {
             if (ccSpell != autocc::Spell::None &&
@@ -182,11 +204,11 @@ public:
                     ai->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(ai, creature)) &&
                 IsAutoCcTarget(creature))
             {
-                float const distance = sServerFacade.GetDistance2d(bot, creature);
-                if (!result || distance < maxDistance)
+                autocc::AutoCcRank const rank = RankOf(creature);
+                if (!result || autocc::AutoCcBetter(rank, bestRank))
                 {
                     result = creature;
-                    maxDistance = distance;
+                    bestRank = rank;
                 }
             }
             return;
@@ -250,7 +272,109 @@ public:
         }
     }
 
+    // The player marked another mob after this bot took its own: the crowd control moves to the mark, unless
+    // somebody holds that one already.
+    bool MovesHoldTo(Unit* assigned, Unit* held)
+    {
+        if (inRun || !assigned || assigned == held || !assigned->IsAlive() || !assigned->IsInCombat() ||
+            IsCrowdControlled(ai, assigned) || (BreaksOnTick() && TicksDamage(assigned)))
+            return false;
+        onlyAssigned = true;
+        botAlreadyCcing = false;
+        return true;
+    }
+
+    // The policy's word on a mob this bot already holds: a player's mark,
+    // order or attack on it ends the reservation (the aura itself stays).
+    bool KeepsReservation(Unit* creature)
+    {
+        autocc::AutoCcCandidateFacts const facts = ReadFacts(creature);
+        return !facts.marked && !facts.playerFights && !facts.ordered;
+    }
+
+    bool IsAutomaticPick(Unit* target)
+    {
+        Player* const bot = ai->GetBot();
+        AiObjectContext* const context = ai->GetAiObjectContext();
+        return !inRun && bot->GetGroup() && !InRaid() &&
+            ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT) && AI_VALUE(Unit*, "rti cc target") != target;
+    }
+
 private:
+    // The probe refuses while the bot finishes another cast or still moves.
+    // The value is read once a second, so a caster chaining long casts would
+    // hardly ever find a target: the mob is picked now, and the crowd control
+    // is the next cast.
+    bool WaitsForOwnCast(SpellCastResult result, Unit* creature)
+    {
+        if (result != SPELL_FAILED_SPELL_IN_PROGRESS && result != SPELL_FAILED_MOVING)
+            return false;
+        SpellInfo const* const info = sSpellMgr->GetSpellInfo(
+            ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get(), DIFFICULTY_NONE);
+        if (!info)
+            return false;
+        for (size_t i = 0; i < info->GetEffects().size(); ++i)
+            if (TbSpellHelpers::IsImmuneToSpellEffect(creature, info, uint32(i), false, ai->GetBot()))
+                return false;
+        return true;
+    }
+
+    bool InRaid() const
+    {
+        Player* const bot = ai->GetBot();
+        return (bot->GetGroup() && bot->GetGroup()->isRaidGroup()) || (bot->GetMap() && bot->GetMap()->IsRaid());
+    }
+
+    // A banished unit is immune while the banish lasts, and damage does not end a fear at once.
+    bool BreaksOnTick() const { return spell != "banish" && spell != "fear"; }
+
+    // A tick of damage breaks the hold. A warrior's Deep Wound is a scripted bleed: a periodic dummy, no damage aura.
+    static bool TicksDamage(Unit* creature)
+    {
+        for (uint32 const type : kPeriodicDamageAuraTypes)
+            if (creature->HasAuraType(static_cast<AuraType>(type)))
+                return true;
+        for (AuraEffect const* effect : creature->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DUMMY))
+            if (effect->GetSpellInfo()->GetAllEffectsMechanicMask() & (uint64(1) << MECHANIC_BLEED))
+                return true;
+        return false;
+    }
+
+    // Within reach of a few steps ("reach cc" walks them).
+    static constexpr float AutoCcReachYd = 40.0f;
+    // A mob this far from its victim fights from range.
+    static constexpr float RangedFighterYd = 10.0f;
+
+    autocc::AutoCcRank RankOf(Unit* creature)
+    {
+        Player* const bot = ai->GetBot();
+        autocc::AutoCcRank rank;
+        if (InRaid())
+        {
+            // Raids keep the nearest loose add.
+            rank.tankDistance = -sServerFacade.GetDistance2d(bot, creature);
+            return rank;
+        }
+        Unit* const victim = creature->GetVictim();
+        Player* const owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        rank.kept = autocc::ReservedBy(bot, creature);
+        rank.loose = !owner || !PlayerbotAI::IsTank(owner);
+        rank.fought = IsGroupFighting(creature);
+        rank.caster = creature->GetPowerType() == POWER_MANA && creature->GetMaxPower(POWER_MANA) > 0;
+        rank.ranged = victim && sServerFacade.GetDistance2d(creature, victim) > RangedFighterYd;
+        bool tankSeen = false;
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (!member || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId() ||
+                !PlayerbotAI::IsTank(member))
+                continue;
+            float const distance = sServerFacade.GetDistance2d(member, creature);
+            rank.tankDistance = tankSeen ? std::min(rank.tankDistance, distance) : distance;
+            tankSeen = true;
+        }
+        return rank;
+    }
+
     void CollectOtherPartyBots()
     {
         Player* bot = ai->GetBot();
@@ -345,8 +469,80 @@ private:
         return false;
     }
 
+    // A human member hits or targets the mob, or a player's order sent a bot at it.
+    void ReadPlayerIntent(Unit* creature, autocc::AutoCcCandidateFacts& facts)
+    {
+        Player* const bot = ai->GetBot();
+        ObjectGuid const guid = creature->GetGUID();
+        for (Player* player : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (!player || !sServerFacade.IsAlive(player) || player->GetMapId() != bot->GetMapId())
+                continue;
+            if (PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(player))
+            {
+                if (PAI_VALUE(ObjectGuid, "explicit attack target") == guid && TargetOrderedByPlayer(memberAi, player))
+                    facts.ordered = true;
+            }
+            else if (player->GetVictim() == creature || player->GetTarget() == guid)
+                facts.playerFights = true;
+        }
+    }
+
+    // The mobs a boss plan's kill order or a kill_first row sends the damage dealers at.
+    std::set<Unit*> const& KillPicks()
+    {
+        if (killPicksRead)
+            return killPicks;
+        killPicksRead = true;
+        Player* const bot = ai->GetBot();
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            PlayerbotAI* const memberAi = member && sServerFacade.IsAlive(member) && member->GetMapId() == bot->GetMapId()
+                ? PlayerbotAIStorage::Instance().GetAI(member) : nullptr;
+            if (memberAi && memberAi->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
+                if (Unit* const pick = FindBossKillFirst(memberAi, member, ScanBossTactics(memberAi, member)))
+                    killPicks.insert(pick);
+        }
+        return killPicks;
+    }
+
+    float LowestPartyHealthPct()
+    {
+        Player* const bot = ai->GetBot();
+        float lowest = 100.0f;
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            if (member && sServerFacade.IsAlive(member) && member->GetMapId() == bot->GetMapId())
+                lowest = std::min(lowest, member->GetHealthPct());
+        return lowest;
+    }
+
+    // Enemies fighting the group that nobody holds or is about to hold.
+    std::uint32_t CountFreeEnemies()
+    {
+        Player* const bot = ai->GetBot();
+        Group* const group = bot->GetGroup();
+        std::set<Unit*> seen;
+        std::uint32_t free = 0;
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId())
+                continue;
+            // One mob may hit several members.
+            for (Unit* attacker : member->getAttackers())
+            {
+                if (!attacker || !sServerFacade.IsAlive(attacker) || !seen.insert(attacker).second)
+                    continue;
+                autocc::AutoCcHold hold;
+                bool const others = autocc::FindReservation(group, attacker, hold) && !autocc::ReservedBy(bot, attacker);
+                if (InRaid() || (!others && !IsCrowdControlled(ai, attacker)))
+                    ++free;
+            }
+        }
+        return free;
+    }
+
     // Smart auto-CC candidacy: the live facts for policy/combat/AutoCcPolicy.h.
-    bool IsAutoCcTarget(Unit* creature)
+    autocc::AutoCcCandidateFacts ReadFacts(Unit* creature)
     {
         Player* bot = ai->GetBot();
         Group* group = bot->GetGroup();
@@ -354,33 +550,21 @@ private:
         autocc::AutoCcCandidateFacts facts;
         facts.inWorld = bot->IsInWorld();
         facts.inGroup = group != nullptr;
+        if (!group)
+            return facts;
+        facts.raid = InRaid();
+        if (freeEnemies < 0)
+            freeEnemies = static_cast<int>(CountFreeEnemies());
+        facts.liveEnemies = static_cast<std::uint32_t>(freeEnemies);
 
-        // Group combat only: at least two live enemies engaged with the group.
-        // Count distinct attackers (one mob may hit several members).
-        std::set<Unit*> liveEnemies;
-        if (group)
-        {
-            for (Player* member : LiveGroupMembers(group))
-            {
-                if (!member || !sServerFacade.IsAlive(member) || member->GetMapId() != bot->GetMapId())
-                    continue;
-                for (Unit* attacker : member->getAttackers())
-                    if (attacker && sServerFacade.IsAlive(attacker))
-                        liveEnemies.insert(attacker);
-                if (liveEnemies.size() > 1)
-                    break;
-            }
-        }
-        facts.liveEnemies = static_cast<std::uint32_t>(liveEnemies.size());
-
-        // A mob hitting any group member (or a member's pet) except a tank.
+        // The group member (or a member's pet) the mob is hitting.
         Unit* victim = creature->GetVictim();
         if (victim)
         {
             Player* victimPlayer = dynamic_cast<Player*>(victim);
             if (victimPlayer)
             {
-                if (group && victimPlayer->GetGroup() == group && sServerFacade.IsAlive(victimPlayer) &&
+                if (victimPlayer->GetGroup() == group && sServerFacade.IsAlive(victimPlayer) &&
                     victimPlayer->GetMapId() == bot->GetMapId())
                 {
                     facts.victimIsGroupMember = true;
@@ -390,7 +574,7 @@ private:
             else
             {
                 Player* owner = victim->GetCharmerOrOwnerPlayerOrPlayerItself();
-                if (owner && group && owner->GetGroup() == group && sServerFacade.IsAlive(owner) &&
+                if (owner && owner->GetGroup() == group && sServerFacade.IsAlive(owner) &&
                     owner->GetMapId() == bot->GetMapId())
                 {
                     facts.victimIsGroupPet = true;
@@ -400,17 +584,27 @@ private:
         }
 
         facts.tankAttackingOrTargeting = IsTankAttackingOrTargeting(creature);
-        facts.healthPct = creature->GetHealthPct();
-        facts.periodicDamage = creature->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE);
-        if (group)
+        if (!facts.raid)
         {
-            for (uint8 icon = 0; icon < 8; ++icon)
+            if (Creature* const npc = creature->ToCreature())
+                facts.boss = npc->IsDungeonBoss() || npc->isWorldBoss();
+            facts.weak = creature->GetCreatureType() == CREATURE_TYPE_CRITTER ||
+                float(creature->GetMaxHealth()) < float(bot->GetMaxHealth()) * autocc::AutoCcWeakHealthShare;
+            ReadPlayerIntent(creature, facts);
+            facts.killPick = KillPicks().count(creature) != 0;
+        }
+        facts.holdsTanked = autocc::SpellHoldsTankedMob(autocc::SpellFromName(spell));
+        facts.selfIsHealer = selfIsHealer;
+        if (selfIsHealer && facts.victimIsTank)
+            facts.healerSpared = autocc::HealerMayHoldTanked(float(ai->GetManaPercent()), LowestPartyHealthPct());
+        facts.healthPct = creature->GetHealthPct();
+        facts.periodicDamage = TicksDamage(creature);
+        for (uint8 icon = 0; icon < 8; ++icon)
+        {
+            if (group->GetTargetIcon(icon) == creature->GetGUID())
             {
-                if (group->GetTargetIcon(icon) == creature->GetGUID())
-                {
-                    facts.marked = true;
-                    break;
-                }
+                facts.marked = true;
+                break;
             }
         }
         facts.alreadyCrowdControlled = ai->HasAura(spell, creature) ||
@@ -418,39 +612,68 @@ private:
                 (ai->HasMyAura("polymorph: pig", creature) || ai->HasMyAura("polymorph: turtle", creature))) ||
             PossibleAttackTargetsValue::HasBreakableCC(creature, bot) ||
             PossibleAttackTargetsValue::HasUnBreakableCC(creature, bot);
-        facts.botAlreadyCcing = botAlreadyCcing;
+        facts.botAlreadyCcing = botAlreadyCcing || autocc::ReservesAnother(bot, creature);
         if (selfIsHealer)
             facts.healerDefers = autocc::HealerDefersToOther(true, otherPartyBots, creature->GetCreatureType(),
                 bot->IsInCombat());
-        bool const picked = autocc::IsAutoCcTarget(facts);
+        autocc::AutoCcHold hold;
+        bool const reserved = autocc::FindReservation(group, creature, hold);
+        facts.kept = reserved && autocc::ReservedBy(bot, creature);
+        facts.reservedByOther = reserved && !facts.kept;
+        facts.breaks = autocc::ReservationBreaks(creature);
+        facts.maxBreaks = autocc::HoldMaxBreaks;
+        return facts;
+    }
+
+    bool IsAutoCcTarget(Unit* creature)
+    {
+        autocc::AutoCcCandidateFacts const facts = ReadFacts(creature);
+        char const* refusal = autocc::AutoCcRefusal(facts);
+        if (!refusal && sServerFacade.GetDistance2d(ai->GetBot(), creature) > AutoCcReachYd)
+            refusal = "far";
+        // Another spell of this bot may still fit a mob this one leaves on the tank.
+        if (refusal && facts.kept && !(facts.victimIsTank && !facts.holdsTanked))
+            autocc::ReleaseReservation(ai->GetBot());
         if (TortoiseBots::WhyTraceService::Instance().Traces(ai))
         {
             char line[320];
             snprintf(line, sizeof(line),
-                "spell=%s entry=%u picked=%d enemies=%u victimMember=%d victimPet=%d victimTank=%d tankOn=%d hp=%u dot=%d "
-                "marked=%d held=%d busy=%d healerDefers=%d",
-                spell.c_str(), creature->GetEntry(), picked ? 1 : 0, facts.liveEnemies, facts.victimIsGroupMember,
-                facts.victimIsGroupPet, facts.victimIsTank, facts.tankAttackingOrTargeting, unsigned(facts.healthPct),
-                facts.periodicDamage, facts.marked, facts.alreadyCrowdControlled, facts.botAlreadyCcing,
-                facts.healerDefers);
+                "spell=%s entry=%u picked=%d why=%s enemies=%u victimTank=%d tankOn=%d hp=%u dot=%d kept=%d breaks=%u",
+                spell.c_str(), creature->GetEntry(), refusal ? 0 : 1, refusal ? refusal : "ok", facts.liveEnemies,
+                facts.victimIsTank, facts.tankAttackingOrTargeting, unsigned(facts.healthPct), facts.periodicDamage,
+                facts.kept, unsigned(facts.breaks));
             TortoiseBots::WhyTraceService::Instance().Note(ai, "autocc", line);
         }
-        return picked;
+        return refusal == nullptr;
     }
 
     std::string spell;
     bool inRun = false;
+    bool onlyAssigned = false;
     bool botAlreadyCcing = false;
     bool selfIsHealer = false;
     std::vector<autocc::PartyCcMember> otherPartyBots;
+    int freeEnemies = -1; // read once per calculation
+    bool killPicksRead = false;
+    std::set<Unit*> killPicks;
+    autocc::AutoCcRank bestRank;
     float maxDistance;
 };
+
+std::uint32_t CcTargetValue::OwnAuraLeftMs(Unit* unit)
+{
+    for (std::string const& name : { CcAuraName(qualifier), std::string("polymorph: pig"), std::string("polymorph: turtle") })
+        if (Aura* const aura = ai->GetAura(name, unit, true))
+            return static_cast<std::uint32_t>(std::max<int32>(aura->GetDuration(), 0));
+    return 0;
+}
 
 Unit* CcTargetValue::Calculate()
 {
     std::list<ObjectGuid> possible = AI_VALUE(std::list<ObjectGuid>,"possible targets no los");
 
     bool botAlreadyCcing = false;
+    Unit* ownHold = nullptr;
     for (std::list<ObjectGuid>::iterator i = possible.begin(); i != possible.end(); ++i)
     {
         ObjectGuid guid = *i;
@@ -464,6 +687,7 @@ Unit* CcTargetValue::Calculate()
         if (ai->HasMyAura(CcAuraName(qualifier), add))
         {
             botAlreadyCcing = true;
+            ownHold = add;
             break;
         }
 
@@ -472,12 +696,35 @@ Unit* CcTargetValue::Calculate()
             if (ai->HasMyAura("polymorph: pig", add) || ai->HasMyAura("polymorph: turtle", add))
             {
                 botAlreadyCcing = true;
+                ownHold = add;
                 break;
             }
         }
     }
 
+    // The reserved mob died, left or got a raid icon, or automatic crowd control was switched off.
+    if (std::uint64_t const reserved = autocc::ReservedMob(bot))
+    {
+        bool const stands = ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT) &&
+            std::any_of(possible.begin(), possible.end(), [&](ObjectGuid const& guid)
+            {
+                Unit* const unit = TortoiseBots::guid::Key(guid) == reserved ? ai->GetUnit(guid) : nullptr;
+                return unit && unit->IsAlive() && autocc::ReservedBy(bot, unit);
+            });
+        if (!stands)
+            autocc::ReleaseReservation(bot, ownHold != nullptr);
+    }
+
     FindTargetForCcStrategy strategy(ai, qualifier, botAlreadyCcing);
+    if (ownHold)
+        strategy.MovesHoldTo(AI_VALUE(Unit*, "rti cc target"), ownHold);
+    if (ownHold && autocc::ReservedBy(bot, ownHold))
+    {
+        if (strategy.KeepsReservation(ownHold))
+            autocc::ReservationLanded(bot, ownHold, OwnAuraLeftMs(ownHold));
+        else
+            autocc::ReleaseReservation(bot, true);
+    }
 
     // An order assigned a mark (ApplyCcOrder writes `rti cc` and the family
     // together; a plain Moon mark carries "none"): it is the target at any
@@ -498,9 +745,20 @@ Unit* CcTargetValue::Calculate()
         {
             strategy.CheckAttacker(assigned, nullptr);
             if (Unit* picked = strategy.GetResult())
+            {
+                autocc::ReleaseReservation(bot, ownHold != nullptr);
                 return picked;
+            }
         }
     }
 
-    return FindTarget(&strategy);
+    if (Unit* const target = FindTarget(&strategy))
+    {
+        if (!strategy.IsAutomaticPick(target))
+            autocc::ReleaseReservation(bot, ownHold != nullptr);
+        else if (!autocc::Reserve(bot, target))
+            return nullptr;
+        return target;
+    }
+    return nullptr;
 }
