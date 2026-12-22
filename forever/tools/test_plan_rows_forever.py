@@ -7684,6 +7684,7 @@ BRD_BRDSCOUT500 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_03_tortoisebots
 BRD_MOIRA_OWNER = os.path.join(ROOT, 'sql', 'world', '2026_12_22_10_tortoisebots_plan_blackrock_depths_brdfull47_moira_owner.sql')
 BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_plan_blackrock_depths_brdseg310_stand_pulls.sql')
 BRD_GROUP46 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_11_tortoisebots_plan_blackrock_depths_brdgroup46_plain_pull.sql')
+SCHOLO_STUDENTS_ROOM = os.path.join(ROOT, 'sql', 'world', '2026_12_22_13_tortoisebots_plan_scholomance_scholovectus2_students_room.sql')
 ST_MAGMA_WAY = os.path.join(ROOT, 'sql', 'world', '2026_12_22_12_tortoisebots_plan_the_shapers_terrace_shaperfull7_magma_dry_way.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
@@ -36989,6 +36990,54 @@ def test_the_shapers_terrace_magma_dry_way_1222():
     return problems
 
 
+def test_scholomance_students_room_1222():
+    """Scholomance leg 6, the students' room before Vectus (proved live as a segment, steps 701-740, on core 0.1.41, not in a
+    full run): one stand pull per Student pack with a rest and a stand move before each, the walking Student pulled alone
+    at seq 49. 852 -> 862 steps, leg 6 76 -> 86 rows, 163 -> 164 pull groups, 405 unit rows; nothing outside leg 6 changes."""
+    if not os.path.exists(SCHOLO_STUDENTS_ROOM):
+        return [f'{os.path.basename(SCHOLO_STUDENTS_ROOM)} is missing']
+    problems = []
+    name = os.path.basename(SCHOLO_STUDENTS_ROOM)
+    text = open(SCHOLO_STUDENTS_ROOM, encoding='utf-8').read()
+    base, base_units = final_plan('scholomance', skip=name)
+    rows, units = final_plan('scholomance')
+    if (len(base), len(rows), sum(1 for k in rows if k[0] == 6) - sum(1 for k in base if k[0] == 6)) != (852, 862, 10):
+        problems.append(f'steps {len(base)} -> {len(rows)}, want 852 -> 862 (leg 6 +10)')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
+    if counts != (11, 862, 164, 405) or header_counts(SCHOLO_STUDENTS_ROOM, 'scholomance') != counts:
+        problems.append(f'counts {counts} (header {header_counts(SCHOLO_STUDENTS_ROOM, "scholomance")}), want (11, 862, 164, 405)')
+    if {k: v for k, v in rows.items() if k[0] != 6} != {k: v for k, v in base.items() if k[0] != 6}:
+        problems.append('a row outside leg 6 changed')
+    if sorted(map(repr, [u for u in units if int(u['leg']) != 6])) != sorted(map(repr, [u for u in base_units if int(u['leg']) != 6])):
+        problems.append('a unit row outside leg 6 changed')
+    leg6 = sorted(k[1] for k in rows if k[0] == 6)
+    if leg6 != list(range(86)):
+        problems.append('leg 6 seq is not 0-85 without gaps')
+    pulls = [(k[1], r) for k, r in sorted(rows.items()) if k[0] == 6 and 49 <= k[1] <= 79 and r['kind'] == 'pull']
+    if len(pulls) != 11 or any(int(r['flags']) != 16785408 for _s, r in pulls):
+        problems.append('leg 6 seq 49-79 is not eleven stand pulls (flags 16785408)')
+    for seq, r in pulls:
+        if rows[(6, seq - 1)]['kind'] != 'move' or rows[(6, seq - 2)]['kind'] != 'rest' and seq != 49:
+            problems.append(f'stand pull seq {seq} has no move right before it')
+    w = rows.get((6, 49))
+    if not w or str(w['entries']) != '10475' or abs(float(w['radius']) - 3.0) > 0.001:
+        problems.append('leg 6 seq 49 is not the walking Student pull (radius 3)')
+    own = [u for u in units if int(u['leg']) == 6 and int(u['seq']) == 49]
+    if len(own) != 1 or int(own[0]['entry']) != 10475:
+        problems.append('leg 6 seq 49 does not own exactly one 10475 unit row')
+    if rows[(6, 85)]['kind'] != 'boss' or rows[(6, 82)]['kind'] != 'pull' or str(rows[(6, 82)]['entries']) != '10433':
+        problems.append('the Marduk pull (seq 82) and the boss row (seq 85) are not at the end of leg 6')
+    again, again_units = apply_migration(rows, units, text, 'scholomance', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in base.items()}
+    wrong[(6, 56)]['x'] = 100.0
+    got, _ = apply_migration(wrong, base_units, text, 'scholomance', source=name)
+    if got.get((6, 64), {}).get('flags') == 16785408:
+        problems.append('the migration is not guarded: it moved the group 23 pull although its point changed')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -38215,6 +38264,7 @@ def main():
                       ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
                       ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
                       ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
+                      ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
