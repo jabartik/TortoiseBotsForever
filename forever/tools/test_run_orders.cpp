@@ -57,6 +57,12 @@ static void TestParse()
     Parse("move 1.0 2.0 3.0 range x", false);
     Parse("move 1.0 2.0 3.0 direct range 1.0", false);
     Parse("walk Prist 1.0 2.0 3.0 range -1", false);
+    // Issue #1265: `walk <bot> <x> <y> <z> direct` is one bot's own direct crossing (DungeonRun::NotLandedArrivalHeld's resend); it takes no range.
+    p = Parse(DR::WalkOrder("Prist", 14.0f, 1.0f, 5.0f) + " direct");
+    CHECK(p.verb == od::Verb::Walk && p.direct && p.bot == "Prist" && p.z == 5.0f && p.stayRangeYd == 0.0f);
+    p = Parse(DR::WalkOrder("Prist", 14.0f, 1.0f, 5.0f));
+    CHECK(p.verb == od::Verb::Walk && !p.direct);
+    Parse("walk Prist 14.0 1.0 5.0 direct range 1.0", false);
     p = Parse("pull 12 body");
     CHECK(p.verb == od::Verb::Pull && p.handle == 12 && p.body);
     p = Parse("pull 12");

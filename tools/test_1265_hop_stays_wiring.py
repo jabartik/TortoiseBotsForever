@@ -1,0 +1,72 @@
+"""Issue #1265: the stays the exact hop's walks leave are released by the host, and a bot's own direct crossing is judged for that bot alone.
+
+(a) A walk to the launch (the gather, the landing hold, the lead's walk back) leaves a stay on the bot. A paused run gets no policy tick, so the host
+    gives the `follow` back at the pause (the observed pause, the pause command), a skip and the end of the run (ReleaseHopStays).
+(b) `walk <bot> <x> <y> <z> direct` is parsed as that bot's own crossing and judged by DoWalkDirect alone: the party-wide direct move is refused as a
+    whole when one member has no way.
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+ORDERS_API = (ROOT / "forever/src/host/TbOrdersApi.h").read_text()
+RUN_ORDERS = (ROOT / "forever/src/host/run/TbRunOrders.cpp").read_text()
+PURE = (ROOT / "forever/src/host/run/TbRunOrdersPure.h").read_text()
+POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+
+
+def body(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
+class HopStayReleaseWiringTest(unittest.TestCase):
+    def test_the_host_releases_the_stays_at_every_end_of_the_walk(self):
+        self.assertIn("void ReleaseHopStays(RunRec& rec)", RUN)
+        self.assertIn("rec.run.hopStayWho", body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot"))
+        self.assertIn("h3::ReleaseHopStay(bot, owner)", RUN)
+        # The observed pause, the pause command, the skip and the end of the run.
+        self.assertEqual(RUN.count("ReleaseHopStays(rec);"), 5)
+        observe = body(RUN, "if (run.state == State::Paused)\n        {\n            ++rec.pauses;", "Note(rec, nowMs, \"pause\"")
+        self.assertIn("CancelRunWork(rec, true);", observe)
+        self.assertIn("ReleaseHopStays(rec);", observe)
+        release_party = body(RUN, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)", "uint32 const stayed")
+        self.assertIn("ReleaseHopStays(rec);", release_party)
+
+    def test_the_release_is_a_follow_and_forgets_the_remembered_hold(self):
+        self.assertIn("bool ReleaseHopStay(Player* bot, Player* owner);", ORDERS_API)
+        release = body(ORDERS, "bool ReleaseHopStay(Player* bot, Player* owner)", "// ---- O6: the queue as a call")
+        self.assertIn("RunHolds().erase(held)", release)
+        self.assertIn("held->second.losSerial == 0", release)  # a sight pull's own hold is left alone
+        self.assertIn('"follow chat shortcut"', release)
+        self.assertIn("SetRunHoldActive(false)", release)
+
+    def test_the_policy_tracks_who_was_walked(self):
+        self.assertIn("std::set<std::string> hopStayWho;", POLICY)
+        self.assertNotIn("hopStayLeft", POLICY)
+
+
+class OwnDirectCrossingWiringTest(unittest.TestCase):
+    def test_walk_direct_is_parsed_without_a_range(self):
+        self.assertIn('plain.back() == "direct" && stayRangeYd <= 0.0f', PURE)
+        self.assertIn("out.direct = directWalk;", PURE)
+
+    def test_do_walk_sends_it_to_the_per_bot_judge(self):
+        self.assertIn("OrderAnswer DoWalkDirect(", RUN_ORDERS)
+        do_walk = body(RUN_ORDERS, "OrderAnswer DoWalk(Party const& ctx", "Player* bot = FindBotNamed(party, p.bot);")
+        self.assertIn("if (p.direct)\n        return DoWalkDirect(ctx, party, p, order, nowMs);", do_walk)
+
+    def test_the_per_bot_judge_reads_that_bot_alone(self):
+        judge = body(RUN_ORDERS, "OrderAnswer DoWalkDirect(", "OrderAnswer DoWalk(Party const& ctx")
+        self.assertIn("od::DirectFollowerLanded(", judge)       # already on the landing: held, never sent across again
+        self.assertIn("h3::DirectJoinOwn", judge)                 # his own straight line
+        self.assertIn("DirectStepPrecheck(", judge)
+        self.assertIn("botSees", judge)
+        self.assertNotIn("ChooseDirectJoin", judge)               # the party-wide join choice is not his
+        self.assertNotIn("for (Player* bot : party.bots)", judge)  # nobody else gets an order
+
+
+if __name__ == "__main__":
+    unittest.main()

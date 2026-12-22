@@ -38085,7 +38085,7 @@ static void TestExactHopGatherTimeoutPausesWithText()
     }
     CHECK(Tick(r, f).empty()); // 30 s: the cap pauses (the host cancels this tick's orders)
     CHECK(r.state == State::Paused && r.step == 4);
-    CHECK(Tick(r, f) == "follow"); // the walks to the launch left stays: the party follows again on the next tick
+    CHECK(r.hopStayWho.count("Roguey") == 1); // the walks to the launch left stays: the host releases them at the pause
     CHECK(r.note.find("2.5 yd") != std::string::npos);
     CHECK(r.note.find("exact hop") != std::string::npos);
     CHECK(r.note.find("Roguey") != std::string::npos);
@@ -38925,7 +38925,7 @@ static void TestHopGatherWalksTheContentMemberToTheLaunch()
     for (int i = 0; i < 4 && !IsDirectOrder(order); ++i)
         order = Tick(r, f);
     CHECK(order == "move 14.0 1.0 5.0 direct");
-    CHECK(r.hopGatherWalks.empty() && r.state == State::Running);
+    CHECK(r.hopGatherWalks.empty() && r.state == State::Running && r.hopStayWho.empty()); // the hop's party order released the stays
 }
 
 static void TestHopGatherTwoMembersFarthestFirstOnePerTick()
@@ -38987,8 +38987,8 @@ static void TestHopGatherPauseLeavesNobodyWithAStay()
     for (int i = 0; i < 40 && r.state == State::Running; ++i)
         last = Tick(r, f);
     CHECK(r.state == State::Paused && last.empty()); // the host cancels the pausing tick's orders
-    CHECK(Tick(r, f) == "follow"); // a walk was ordered: the party follows again on the next tick
-    CHECK(Tick(r, f).empty()); // once
+    CHECK(r.hopStayWho.count("Lsrog") == 1); // the walk left his stay: the HOST gives the follow back at the pause (a paused run gets no tick)
+    CHECK(Tick(r, f).empty());
 }
 
 static void TestHopGatherWalkBackWalksTheMember()
@@ -39036,7 +39036,7 @@ static void TestHopLandedAcceptedOrderMemberBouncedBackLandsAfterTheResend()
     int ticks = 0;
     for (; ticks < 8 && order.empty() && r.state == State::Running; ++ticks)
         order = Tick(r, f);
-    CHECK(order == "move 14.0 1.0 5.0 direct" && r.step == row); // sent again at 4 s, the step is held
+    CHECK(order == "walk Lsrog 14.0 1.0 5.0 direct" && r.step == row); // his own crossing sent again at 4 s, the step is held
     f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 14.0f, 1, 5, 0.0f)};
     Tick(r, f);
     CHECK(r.state == State::Running && r.step != row);
@@ -39056,7 +39056,7 @@ static void TestHopLandedMemberNeverLandsPausesNamingHim()
     }
     CHECK(r.state == State::Paused);
     CHECK(!orders.empty() && orders[0] == "walk Lsrog 0.0 1.0 5.0 range 1.00"); // walked back to the launch first
-    CHECK(Tick(r, f) == "follow"); // the pause queues the follow for the stay the walk left, on the next tick
+    CHECK(r.hopStayWho.count("Lsrog") == 1); // the host releases the stay the walk left
     CHECK(r.note.find("Lsrog at -5.0 1.0 5.0") != std::string::npos && r.note.find("on the launch side") != std::string::npos);
 }
 
@@ -39108,7 +39108,7 @@ static void TestHopLandedFightGivesTheHoldFreshTime()
     for (int i = 0; i < 15; ++i)
         Tick(r, f);
     CHECK(r.state == State::Running);
-    r.runMs += 8000; // a patrol: the party fought for 8 s away from the hold
+    r.tickNo += 3; // a patrol: the party fought for 3 ticks away from the hold (the hold did not run on them)
     for (int i = 0; i < 12; ++i)
     {
         Tick(r, f);
@@ -39229,7 +39229,7 @@ static void TestHopGatherSplitPauseAfterAWalkQueuesFollow()
     std::string const order = Tick(r, f);
     CHECK(r.state == State::Paused && r.note.find("split") != std::string::npos);
     CHECK(order.empty());
-    CHECK(Tick(r, f) == "follow");
+    CHECK(r.hopStayWho.count("Lsrog") == 1);
 }
 
 // Issue #1265 round 3, review: the lead bot 1.3 yd off the launch (inside the 1.5 yd the launch proof accepts) is no gather: the
@@ -39273,6 +39273,146 @@ static void TestHopLandedMemberOnAFloorFiveYdBelowIsMissing()
         Tick(r, f);
     CHECK(r.state == State::Paused);
     CHECK(r.note.find("Lsrog at 10.0 1.0 0.0") != std::string::npos && r.note.find("not on either side") != std::string::npos);
+}
+
+// Issue #1265 round 5. A bot grounded right UNDER the landing of a hop up 2.4 yd (the lower floor) is not landed, however near the
+// point: his floor is not the landing's. Where the landing area slopes, a fresh walkable path of at most 12 yd to the landing counts.
+static void TestHopLandedBotUnderTheLandingOnTheLowerFloorIsMissing()
+{
+    DungeonPlan plan = HopPlan(14, 1, 7.4f);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Under", 13.0f, 1, 5.0f, 1.0f)});
+    f.leadZ = 7.4f;
+    f.members[0] = MemberAt("Tanky", 14, 1, 7.4f, 0);
+    f.pointFloorZ = [](float, float, float z) { return z < 6.0f ? z : 7.4f; }; // under the landing the floor is his own, 2.4 below it
+    std::size_t const row = r.step;
+    for (int i = 0; i < 22 && r.state == State::Running; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == row);
+    }
+    CHECK(r.state == State::Paused && r.note.find("Under at 13.0 1.0 5.0") != std::string::npos);
+}
+
+static void TestHopLandedSlopedLandingWithAWalkablePathCounts()
+{
+    for (float pathYd : {8.0f, 25.0f})
+    {
+        DungeonPlan plan = HopPlan(14, 1, 7.4f);
+        Facts f;
+        Run r = HopLanded(plan, f, {});
+        f.leadZ = 7.4f;
+        MemberFact slope = MemberAt("Slope", 10.0f, 1, 5.0f, 4.0f);
+        slope.pathToLead = true;
+        slope.pathLeadKind = NavWay::Reaches;
+        slope.pathLeadAgeMs = 500;
+        slope.pathLenYd = pathYd;
+        f.members = {MemberAt("Tanky", 14, 1, 7.4f, 0), slope};
+        f.pointFloorZ = [](float, float, float z) { return z < 6.0f ? z : 7.4f; };
+        std::size_t const row = r.step;
+        Tick(r, f);
+        CHECK((r.step != row) == (pathYd <= 12.0f)); // 8 yd of walkable path: on the landing; 25 yd: still below it
+    }
+}
+
+// The 20 s hold counts the real length of its ticks and is interrupted only by a fight, a pause or a wipe, never by a long tick:
+// a bot that never lands pauses the run within 20 s whatever the tick length.
+static void TestHopLandedHoldEndsWhateverTheTickLength()
+{
+    for (std::uint32_t dt : {50u, 1000u, 2500u, 5000u})
+    {
+        DungeonPlan plan = HopPlan(14, 1, 5);
+        Facts f;
+        Run r = HopLanded(plan, f, {MemberAt("Lsrog", -5.0f, 1, 5, 19.0f)});
+        std::uint32_t elapsed = 0;
+        for (; elapsed <= 20000 + dt && r.state == State::Running; elapsed += dt)
+            Tick(r, f, dt);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("Lsrog at -5.0 1.0 5.0") != std::string::npos);
+    }
+}
+
+// The resend is per member: each launch-side bot that stands on the launch gets his own direct crossing, one order a tick; one whose
+// crossing the host refused is left out and named in the pause, and the others still go.
+static void TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Alpha", 0.5f, 1, 5, 14.0f), MemberAt("Beta", 0.2f, 1, 5, 14.0f)});
+    std::vector<std::string> orders;
+    for (int i = 0; i < 8 && orders.size() < 2; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+    }
+    CHECK(orders.size() == 2);
+    CHECK(orders[0] == "walk Alpha 14.0 1.0 5.0 direct" && orders[1] == "walk Beta 14.0 1.0 5.0 direct");
+    OrderRefused(r, orders[1], "too-far: no way to the point", &f);
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Alpha", 14.0f, 1, 5, 0.0f), MemberAt("Beta", 0.2f, 1, 5, 14.0f)};
+    for (int i = 0; i < 30 && r.state == State::Running; ++i)
+        CHECK(Tick(r, f).find("walk Beta") == std::string::npos); // he is left out of the later sends
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("Beta at 0.2 1.0 5.0") != std::string::npos && r.note.find("his own crossing was refused") != std::string::npos);
+    CHECK(r.note.find("Alpha") == std::string::npos);
+}
+
+// Issue #1265 round 5 (live, 5.0 -576.1 29.4): all five crossed, a fight started on the landing, and after it the party stood 2 to 9 yd
+// from the landing point: the run paused 'split'. A crossing is noted per member the moment he lands and stays noted: when every living
+// member is noted the row is done at once, whatever the fight did to their places; the split check looks only at members NOT noted.
+static Run HopFiveAcross(const DungeonPlan& plan, Facts& f, float stayedX)
+{
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 13.0f, 1, 5, 1.0f),
+        MemberAt("Rogue", 12.5f, 1, 5, 1.5f), MemberAt("Stayed", stayedX, 1, 5, 14.0f)});
+    return r;
+}
+
+static void TestHopCrossedFightOnTheLandingRowDoneAtOnce()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopFiveAcross(plan, f, 0.5f); // the fourth member has not jumped yet: the hold waits
+    std::size_t const row = r.step;
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == row);
+    r.notLandedRow = static_cast<std::size_t>(-1); // the fight reset the walk's record
+    EnterPhase(r, Phase::Begin);
+    // The fourth landed meanwhile; the fight scattered everybody 2 to 9 yd from the landing point (the lead bot 5 yd off).
+    f.leadX = 9.0f;
+    f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 11.0f, 1, 5, 2.0f), MemberAt("Priest", 7.5f, 1, 5, 6.5f),
+        MemberAt("Rogue", 10.0f, 1, 5, 4.0f), MemberAt("Stayed", 13.2f, 1, 5, 0.8f)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step != row); // done at once, no split pause
+}
+
+// The same with one member who really stayed behind: he alone is resent his own crossing, and the pause names only him.
+static void TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopFiveAcross(plan, f, 0.5f);
+    std::size_t const row = r.step;
+    Tick(r, f);
+    EnterPhase(r, Phase::Begin);
+    f.leadX = 9.0f;
+    f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 11.0f, 1, 5, 2.0f), MemberAt("Priest", 7.5f, 1, 5, 6.5f),
+        MemberAt("Rogue", 10.0f, 1, 5, 4.0f), MemberAt("Stayed", 0.5f, 1, 5, 8.5f)};
+    CHECK(Tick(r, f) == "walk Tanky 14.0 1.0 5.0 range 1.50"); // the lead bot goes back to the landing first
+    f.leadX = 14.0f;
+    f.members[0] = MemberAt("Tanky", 14, 1, 5, 0);
+    std::vector<std::string> orders;
+    for (int i = 0; i < 30 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+    }
+    CHECK(r.state == State::Paused && r.step == row);
+    CHECK(!orders.empty() && orders[0] == "walk Stayed 14.0 1.0 5.0 direct");
+    for (std::string const& o : orders)
+        CHECK(o.find("Mage") == std::string::npos && o.find("Priest") == std::string::npos && o.find("Rogue") == std::string::npos);
+    CHECK(r.note.find("Stayed at 0.5 1.0 5.0") != std::string::npos);
+    CHECK(r.note.find("Mage") == std::string::npos && r.note.find("Priest") == std::string::npos && r.note.find("Rogue") == std::string::npos);
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -114625,6 +114765,12 @@ int main()
     TestHopGatherLeadAt1p3YdJumpsAtOnce();
     TestHopLandedMidJumpAtTheMidpointIsNotLanded();
     TestHopLandedMemberOnAFloorFiveYdBelowIsMissing();
+    TestHopLandedBotUnderTheLandingOnTheLowerFloorIsMissing();
+    TestHopLandedSlopedLandingWithAWalkablePathCounts();
+    TestHopLandedHoldEndsWhateverTheTickLength();
+    TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut();
+    TestHopCrossedFightOnTheLandingRowDoneAtOnce();
+    TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();
     TestExactSerpentisFootIsNotSkipped();
     TestExactNeverProvedPauses();
