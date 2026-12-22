@@ -29,6 +29,16 @@ guide_blurb: "the ten legs, 251 pulls and 12 boss steps, a draft with open stops
 - **Plan on dev:** `blackrock_depths` (10 legs, 933 steps, 251 pulls, 12 boss steps).
 - **Live plan:** The plan on dev has 933 steps. The recorded runs used a longer live plan of 953 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
 
+## Horde quest "The Royal Rescue": read before the last leg
+
+The run kills Princess Moira (8929) together with the Emperor, and the quest needs her alive. No setting or order spares her, so decide before the last leg, the throne room:
+
+- To keep the run out of that leg, start it with `until leg emperor_dagran_thaurissan`, for example `.bot run start blackrock_depths until leg emperor_dagran_thaurissan` (bot-led runs only). The run stops before the leg's first step and the party stays where it stands.
+- On a run that is already going, type `.bot run stop` before the last leg starts; `.bot run status` shows the step and the leg.
+- `.bot run skip` does not spare her: it leaves out one step, and the plan still has steps in that room that can draw her.
+
+After the stop the throne room is yours to play. This guide cannot promise that your bots leave her alone there: there is no order that keeps them off one creature.
+
 ## Before you start
 
 The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
