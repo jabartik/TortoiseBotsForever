@@ -594,6 +594,8 @@ With `AiPlayerbot.DungeonRunAmmoRefill = 1` (default `1`), at run start and at a
 With `AiPlayerbot.DungeonRunFightForward = 1` (default `1`), the next pack within 30 yd is pulled from where the tank stands.
 During an escort event the rest waits while the escort NPC walks on: it starts only when he has stood still near the lead bot (about 15 yd), so the party follows him and rests at his next stop (a scripted pause, or a hold once its wave is done); a rest cut short by him walking on is owed again at that stop.
 During a crew-guard event (the party defends a freed crew, Zul'Farrak's pyramid among them) the rest also waits while the event's key NPC is in a fight: a rest that is due, or one cut short, stays owed until he leaves combat, and the plan's next rows take the party to him.
+
+A crew-guard hold's 120 s reach tier stays inside the hold radius when `TortoiseBots.Run.CrewSweepInsideRadius` is on (default `0`): a straggler beyond the radius, such as one below the ramp lip, waits for the tank's shot tier or the 240 s last-resort tier instead of being walked to at 120 s; both stay within radius + 10 yd.
 - Walking to and pulling a waited-for unit that never comes (`AiPlayerbot.DungeonRunStragglerPull`) is **Not on ForeverCore yet**.
 - A fight held open only by the run's own crowd control is broken one held unit at a time, without re-applying the hold.
 - A charmed group member is never a fight's unit: orders at it are refused and the reads leave it out. The exception

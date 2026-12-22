@@ -1481,6 +1481,7 @@ static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallSho
 static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreUnattackable default is off");
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
+static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -42453,10 +42454,13 @@ inline bool HoldUnitInside(const ai::PlanStep& s, const UnitFact& u)
     return ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= s.radius;
 }
 
-// A unit the sweep may pull: inside the radius and the sweep reach (kHoldSweepReachYd).
+// A unit the sweep may pull: inside the radius plus the sweep reach (kHoldSweepReachYd). With
+// TortoiseBots.Run.CrewSweepInsideRadius a crew-guard row's reach tier stays inside its radius (the landing), so a straggler
+// beyond it waits for the shot tier or the last-resort tier.
 inline bool HoldUnitInSweepReach(const ai::PlanStep& s, const UnitFact& u)
 {
-    return ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= s.radius + kHoldSweepReachYd;
+    bool const insideOnly = (s.flags & ai::kPlanFlagCrewGuard) != 0 && Tuning().crewSweepInsideRadius;
+    return ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= s.radius + (insideOnly ? 0.0f : kHoldSweepReachYd);
 }
 
 // The places of the party on a hold spot (kHoldBehindYd): every living ranged

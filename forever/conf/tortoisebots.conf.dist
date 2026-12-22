@@ -1881,6 +1881,18 @@ TortoiseBots.Run.StandPullBodyAfterLap = 0
 TortoiseBots.Run.PackMopUp = 1
 
 #
+#    TortoiseBots.Run.CrewSweepInsideRadius
+#        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
+#                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a
+#                     straggler below the ramp lip waits for the tank's shot tier or the second 120 s tier,
+#                     both still within radius + 10 yd. Off keeps the radius + 8 yd reach tier. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.CrewSweepInsideRadius = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold
