@@ -983,7 +983,7 @@ bool HireLifecycle::RecoverStaleHires()
         if (m_hired.find(guidLow) != m_hired.end())
             continue;
         // Claimed after this start: a hire of this run (its character may still be in creation), never a leftover (#1314).
-        if (RecoveryLeavesRow(hiredAt, static_cast<int64_t>(m_startedAt)))
+        if (RecoveryLeavesRow(hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr))))
             continue;
         // After a start no old write is pending any more (the creation settle time does not apply): a ledger row whose
         // character does not exist is stale and goes at once, before the guid can be handed out again. COUNT(*) always

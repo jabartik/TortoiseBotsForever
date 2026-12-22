@@ -250,10 +250,15 @@ static void TestHoldHasAnEnd()
         CHECK(DeletionHoldOver(dismissedAt, secondStart + 15 * 60, secondStart));  // 46:15 h
     }
     // The ledger recovery after the start leaves a row claimed at or after the start.
-    CHECK(RecoveryLeavesRow(5000, 5000));
-    CHECK(RecoveryLeavesRow(5001, 5000));
-    CHECK(!RecoveryLeavesRow(4999, 5000));
-    CHECK(!RecoveryLeavesRow(0, 5000));
+    CHECK(RecoveryLeavesRow(5000, 5000, 5005));
+    CHECK(RecoveryLeavesRow(5001, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(4999, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(0, 5000, 5005));
+    // A leftover row dated in the future (the clock was set back) is stale, not skipped for ever.
+    CHECK(kRecoveryFutureLimitSeconds == 10 * 60);
+    CHECK(RecoveryLeavesRow(5005 + 10 * 60, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(5005 + 10 * 60 + 1, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(5005 + 3600, 5000, 5005));
 
     DeletionFacts f = Facts(DeletionPhase::Read);
     f.read = RowRead::Answered;

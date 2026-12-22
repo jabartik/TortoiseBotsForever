@@ -67,6 +67,8 @@ constexpr int kDeletionHoldRetrySeconds = 30;
 constexpr int kDeletionHoldLimitSeconds = 24 * 3600;
 // However old the hold is, it does not end in the first minutes of a server run.
 constexpr int kDeletionHoldStartGraceSeconds = 15 * 60;
+// The ledger recovery takes a hired_at further ahead than this for a leftover of a clock set back.
+constexpr int kRecoveryFutureLimitSeconds = 10 * 60;
 
 enum class DeletionPhase : uint8_t { Settle, Read, Verify };
 enum class RowRead : uint8_t { None, Pending, Failed, Answered };
@@ -126,10 +128,12 @@ inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now, int64_t startedAt
 }
 
 // RecoverStaleHires runs a few seconds after the start and sees only what the previous run left: a ledger row whose hire
-// was claimed at or after this start belongs to a live hire of this run and is never touched by it.
-inline bool RecoveryLeavesRow(int64_t hiredAt, int64_t startedAt)
+// was claimed at or after this start belongs to a live hire of this run and is never touched by it. A hired_at more than
+// kRecoveryFutureLimitSeconds ahead of now is no claim of this run but a leftover (the clock was set back): it is stale,
+// or it would be skipped at every start. A live hire is protected by its in-memory record, whatever its row says.
+inline bool RecoveryLeavesRow(int64_t hiredAt, int64_t startedAt, int64_t now)
 {
-    return hiredAt >= startedAt;
+    return hiredAt >= startedAt && hiredAt - now <= kRecoveryFutureLimitSeconds;
 }
 
 // The delete itself waits for the synchronous row read made right before it.
