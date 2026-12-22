@@ -346,100 +346,100 @@ restoration	condition	HasAura("cat form", bot)	live	class skill line only; the l
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:345
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:377
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:395
--	forever-only	abolish poison effect	not-cast	sources line; ids 3137	forever/data/spell-audit/class-spells.csv:25
--	forever-only	aquatic form (passive)	not-cast	sources line; ids 5421	forever/data/spell-audit/class-spells.csv:27
--	forever-only	bear form (passive)	not-cast	sources line; ids 1178	forever/data/spell-audit/class-spells.csv:31
--	forever-only	bear form (passive2)	not-cast	sources line; ids 21178	forever/data/spell-audit/class-spells.csv:32
--	forever-only	blood frenzy	not-cast	sources line,talent; ids 16958;16961	forever/data/spell-audit/class-spells.csv:34
--	forever-only	brutal impact	not-cast	sources line,talent; ids 16940;16941	forever/data/spell-audit/class-spells.csv:36
--	forever-only	cat form (passive)	not-cast	sources line; ids 3025	forever/data/spell-audit/class-spells.csv:38
--	forever-only	deeper wilds	not-cast	sources line; ids 436956	forever/data/spell-audit/class-spells.csv:44
--	forever-only	dire bear form (passive)	not-cast	sources line; ids 9635	forever/data/spell-audit/class-spells.csv:47
--	forever-only	efflorescence	not-cast	sources line; ids 417148	forever/data/spell-audit/class-spells.csv:49
--	forever-only	engrave belt - berserk	not-cast	sources line; ids 424760	forever/data/spell-audit/class-spells.csv:50
--	forever-only	engrave belt - eclipse	not-cast	sources line; ids 410029	forever/data/spell-audit/class-spells.csv:51
--	forever-only	engrave belt - nourish	not-cast	sources line; ids 410059	forever/data/spell-audit/class-spells.csv:52
--	forever-only	engrave boots - dreamstate	not-cast	sources line; ids 410060	forever/data/spell-audit/class-spells.csv:53
--	forever-only	engrave boots - king of the jungle	not-cast	sources line; ids 424765	forever/data/spell-audit/class-spells.csv:54
--	forever-only	engrave boots - survival instincts	not-cast	sources line; ids 410027	forever/data/spell-audit/class-spells.csv:55
--	forever-only	engrave bracers - efflorescence	not-cast	sources line; ids 431468	forever/data/spell-audit/class-spells.csv:56
--	forever-only	engrave bracers - elune's fires	not-cast	sources line; ids 416051	forever/data/spell-audit/class-spells.csv:57
--	forever-only	engrave bracers - improved frenzied regeneration	not-cast	sources line; ids 431461	forever/data/spell-audit/class-spells.csv:58
--	forever-only	engrave chest - fury of stormrage	not-cast	sources line; ids 410061	forever/data/spell-audit/class-spells.csv:59
--	forever-only	engrave chest - living seed	not-cast	sources line; ids 416050	forever/data/spell-audit/class-spells.csv:60
--	forever-only	engrave chest - survival of the fittest	not-cast	sources line; ids 416042	forever/data/spell-audit/class-spells.csv:61
--	forever-only	engrave chest - wild strikes	not-cast	sources line; ids 410021	forever/data/spell-audit/class-spells.csv:62
--	forever-only	engrave cloak - improved swipe	not-cast	sources line; ids 439765	forever/data/spell-audit/class-spells.csv:63
--	forever-only	engrave cloak - starfall	not-cast	sources line; ids 439770	forever/data/spell-audit/class-spells.csv:64
--	forever-only	engrave cloak - tree of life	not-cast	sources line; ids 439767	forever/data/spell-audit/class-spells.csv:65
--	forever-only	engrave gloves - mangle	not-cast	sources line; ids 410025	forever/data/spell-audit/class-spells.csv:66
--	forever-only	engrave gloves - skull bash	not-cast	sources line; ids 416046	forever/data/spell-audit/class-spells.csv:67
--	forever-only	engrave gloves - sunfire	not-cast	sources line; ids 416044	forever/data/spell-audit/class-spells.csv:68
--	forever-only	engrave gloves - wild growth	not-cast	sources line; ids 410028	forever/data/spell-audit/class-spells.csv:69
--	forever-only	engrave helm - gale winds	not-cast	sources line; ids 431451	forever/data/spell-audit/class-spells.csv:70
--	forever-only	engrave helm - gore	not-cast	sources line; ids 431447	forever/data/spell-audit/class-spells.csv:71
--	forever-only	engrave helm - improved barkskin	not-cast	sources line; ids 431449	forever/data/spell-audit/class-spells.csv:72
--	forever-only	engrave pants - lacerate	not-cast	sources line; ids 416049	forever/data/spell-audit/class-spells.csv:73
--	forever-only	engrave pants - lifebloom	not-cast	sources line; ids 410033	forever/data/spell-audit/class-spells.csv:74
--	forever-only	engrave pants - savage roar	not-cast	sources line; ids 410023	forever/data/spell-audit/class-spells.csv:75
--	forever-only	engrave pants - starsurge	not-cast	sources line; ids 424718	forever/data/spell-audit/class-spells.csv:76
--	forever-only	engrave ring - feral combat specialization	not-cast	sources line; ids 453703	forever/data/spell-audit/class-spells.csv:77
--	forever-only	enhanced restoration	not-cast	sources line; ids 417123	forever/data/spell-audit/class-spells.csv:78
--	forever-only	feline grace	not-cast	sources line,trainer; ids 20719; level 40	forever/data/spell-audit/class-spells.csv:82
--	forever-only	feral aggression	not-cast	sources line; ids 16858;16859;16860;16861;16862	forever/data/spell-audit/class-spells.csv:83
--	forever-only	feral charge (bear)	not-cast	sources line; ids 16979	forever/data/spell-audit/class-spells.csv:85
--	forever-only	feral combat	not-cast	sources line; ids 1306742	forever/data/spell-audit/class-spells.csv:86
--	forever-only	feral instinct	not-cast	sources line,talent; ids 16947;16948;16949;16950;16951	forever/data/spell-audit/class-spells.csv:87
--	forever-only	feral swiftness	not-cast	sources line,talent; ids 17002;24866	forever/data/spell-audit/class-spells.csv:88
--	forever-only	ferocity	not-cast	sources line,talent; ids 16934;16935;16936;16937;16938	forever/data/spell-audit/class-spells.csv:90
--	forever-only	fetish	not-cast	sources line; ids 27764	forever/data/spell-audit/class-spells.csv:91
--	forever-only	furor	not-cast	sources line,talent; ids 17056;17058;17059;17060;17061	forever/data/spell-audit/class-spells.csv:93
--	forever-only	gift of nature	not-cast	sources line,talent; ids 17104;24943;24944;24945;24946	forever/data/spell-audit/class-spells.csv:95
--	forever-only	heart of the wild	not-cast	sources line,talent; ids 17003;17004;17005;17006;24894	forever/data/spell-audit/class-spells.csv:99
--	forever-only	improved enrage	not-cast	sources line; ids 17079;17082	forever/data/spell-audit/class-spells.csv:102
--	forever-only	improved entangling roots	not-cast	sources line,talent; ids 16918;16919;16920	forever/data/spell-audit/class-spells.csv:103
--	forever-only	improved mark of the wild	not-cast	sources line; ids 17050;17051;17053;17054;17055	forever/data/spell-audit/class-spells.csv:104
--	forever-only	improved moonfire	not-cast	sources talent; ids 16822;16823;16824;16825	forever/data/spell-audit/class-spells.csv:105
--	forever-only	improved regrowth	not-cast	sources line,talent; ids 17074;17075;17076;17077;17078	forever/data/spell-audit/class-spells.csv:106
--	forever-only	improved rejuvenation	not-cast	sources line,talent; ids 17111;17112;17113	forever/data/spell-audit/class-spells.csv:107
--	forever-only	improved shred	not-cast	sources line,talent; ids 16968	forever/data/spell-audit/class-spells.csv:108
--	forever-only	improved starfire	not-cast	sources line,talent; ids 16850;16923;16924;16925;16926	forever/data/spell-audit/class-spells.csv:109
--	forever-only	improved thorns	not-cast	sources line; ids 16836;16839;16840	forever/data/spell-audit/class-spells.csv:110
--	forever-only	improved tranquility	not-cast	sources line,talent; ids 17123;17124	forever/data/spell-audit/class-spells.csv:111
--	forever-only	improved wrath	not-cast	sources talent; ids 16815;16816;16817;16818	forever/data/spell-audit/class-spells.csv:112
--	forever-only	leader of the pack	not-cast	sources line,talent; ids 17007	forever/data/spell-audit/class-spells.csv:116
--	forever-only	lifebloom	not-cast	sources line; ids 408124;408245	forever/data/spell-audit/class-spells.csv:117
--	forever-only	living seed	not-cast	sources line; ids 414683	forever/data/spell-audit/class-spells.csv:118
--	forever-only	moon and stars	not-cast	sources line,talent; ids 16821	forever/data/spell-audit/class-spells.csv:122
--	forever-only	moonfury	not-cast	sources line,talent; ids 16896;16897;16899;16900;16901	forever/data/spell-audit/class-spells.csv:124
--	forever-only	moonglow	not-cast	sources line,talent; ids 16845;16846;16847	forever/data/spell-audit/class-spells.csv:125
--	forever-only	moonkin aura	not-cast	sources line; ids 24907	forever/data/spell-audit/class-spells.csv:126
--	forever-only	moonkin form (passive)	not-cast	sources line; ids 24905	forever/data/spell-audit/class-spells.csv:128
--	forever-only	natural shapeshifter	not-cast	sources line,talent; ids 16833;16834;16835	forever/data/spell-audit/class-spells.csv:131
--	forever-only	natural weapons	not-cast	sources line; ids 16902;16903;16904;16905;16906	forever/data/spell-audit/class-spells.csv:132
--	forever-only	naturalist	not-cast	sources line,talent; ids 17069;17070;17071;17072;17073	forever/data/spell-audit/class-spells.csv:133
--	forever-only	nature's focus	not-cast	sources line,talent; ids 17063;17065;17066;17067;17068	forever/data/spell-audit/class-spells.csv:134
--	forever-only	nature's grace	not-cast	sources line,talent; ids 16880	forever/data/spell-audit/class-spells.csv:135
--	forever-only	nature's reach	not-cast	sources line,talent; ids 16819;16820	forever/data/spell-audit/class-spells.csv:138
--	forever-only	nourish	not-cast	sources line; ids 408247	forever/data/spell-audit/class-spells.csv:141
--	forever-only	overgrowth	not-cast	sources line,talent; ids 17245;17247;17248;17249	forever/data/spell-audit/class-spells.csv:143
--	forever-only	poised	not-cast	sources line,trainer; ids 1328829; level 32	forever/data/spell-audit/class-spells.csv:144
--	forever-only	pounce bleed	not-cast	sources line; ids 9007;9824;9826	forever/data/spell-audit/class-spells.csv:146
--	forever-only	predatory strikes	not-cast	sources line,talent; ids 16972;16974;16975	forever/data/spell-audit/class-spells.csv:148
--	forever-only	reflection	not-cast	sources line,talent; ids 17106;17107;17108	forever/data/spell-audit/class-spells.csv:154
--	forever-only	savage fury	not-cast	sources line,talent; ids 16998;16999	forever/data/spell-audit/class-spells.csv:161
--	forever-only	sharpened claws	not-cast	sources line,talent; ids 16942;16943;16944	forever/data/spell-audit/class-spells.csv:162
--	forever-only	shredding attacks	not-cast	sources line,talent; ids 16966	forever/data/spell-audit/class-spells.csv:165
--	forever-only	skull bash	not-cast	sources line; ids 410176	forever/data/spell-audit/class-spells.csv:166
--	forever-only	soothe animal	not-cast	sources line,trainer; ids 2908;8955;9901; level 22	forever/data/spell-audit/class-spells.csv:167
--	forever-only	starfall	not-cast	sources line; ids 439748;439753;439756	forever/data/spell-audit/class-spells.csv:168
--	forever-only	starlight wrath	not-cast	sources line,talent; ids 16814	forever/data/spell-audit/class-spells.csv:170
--	forever-only	starsurge	not-cast	sources line; ids 417157	forever/data/spell-audit/class-spells.csv:171
--	forever-only	subtlety	not-cast	sources line,talent; ids 17118;17119;17120;17121;17122	forever/data/spell-audit/class-spells.csv:172
--	forever-only	sunfire	not-cast	sources line; ids 414684;414687;414689	forever/data/spell-audit/class-spells.csv:173
--	forever-only	survival instincts	not-cast	sources line; ids 408024	forever/data/spell-audit/class-spells.csv:174
--	forever-only	teleport: moonglade	not-cast	sources line; ids 18960	forever/data/spell-audit/class-spells.csv:177
--	forever-only	thick hide	not-cast	sources line,talent; ids 16929;16930;16931;16932;16933	forever/data/spell-audit/class-spells.csv:178
--	forever-only	track humanoids	not-cast	sources line,trainer; ids 5225; level 32	forever/data/spell-audit/class-spells.csv:181
--	forever-only	tranquil spirit	not-cast	sources line,talent; ids 24968;24969;24970;24971;24972	forever/data/spell-audit/class-spells.csv:182
--	forever-only	vengeance	not-cast	sources line,talent; ids 16909;16910;16911;16912;16913	forever/data/spell-audit/class-spells.csv:185
+-	forever-only	abolish poison effect	not-cast	sources line; ids 3137	forever/data/spell-audit/class-spells.csv:26
+-	forever-only	aquatic form (passive)	not-cast	sources line; ids 5421	forever/data/spell-audit/class-spells.csv:28
+-	forever-only	bear form (passive)	not-cast	sources line; ids 1178	forever/data/spell-audit/class-spells.csv:32
+-	forever-only	bear form (passive2)	not-cast	sources line; ids 21178	forever/data/spell-audit/class-spells.csv:33
+-	forever-only	blood frenzy	not-cast	sources line,talent; ids 16958;16961	forever/data/spell-audit/class-spells.csv:35
+-	forever-only	brutal impact	not-cast	sources line,talent; ids 16940;16941	forever/data/spell-audit/class-spells.csv:37
+-	forever-only	cat form (passive)	not-cast	sources line; ids 3025	forever/data/spell-audit/class-spells.csv:39
+-	forever-only	deeper wilds	not-cast	sources line; ids 436956	forever/data/spell-audit/class-spells.csv:45
+-	forever-only	dire bear form (passive)	not-cast	sources line; ids 9635	forever/data/spell-audit/class-spells.csv:48
+-	forever-only	efflorescence	not-cast	sources line; ids 417148	forever/data/spell-audit/class-spells.csv:50
+-	forever-only	engrave belt - berserk	not-cast	sources line; ids 424760	forever/data/spell-audit/class-spells.csv:51
+-	forever-only	engrave belt - eclipse	not-cast	sources line; ids 410029	forever/data/spell-audit/class-spells.csv:52
+-	forever-only	engrave belt - nourish	not-cast	sources line; ids 410059	forever/data/spell-audit/class-spells.csv:53
+-	forever-only	engrave boots - dreamstate	not-cast	sources line; ids 410060	forever/data/spell-audit/class-spells.csv:54
+-	forever-only	engrave boots - king of the jungle	not-cast	sources line; ids 424765	forever/data/spell-audit/class-spells.csv:55
+-	forever-only	engrave boots - survival instincts	not-cast	sources line; ids 410027	forever/data/spell-audit/class-spells.csv:56
+-	forever-only	engrave bracers - efflorescence	not-cast	sources line; ids 431468	forever/data/spell-audit/class-spells.csv:57
+-	forever-only	engrave bracers - elune's fires	not-cast	sources line; ids 416051	forever/data/spell-audit/class-spells.csv:58
+-	forever-only	engrave bracers - improved frenzied regeneration	not-cast	sources line; ids 431461	forever/data/spell-audit/class-spells.csv:59
+-	forever-only	engrave chest - fury of stormrage	not-cast	sources line; ids 410061	forever/data/spell-audit/class-spells.csv:60
+-	forever-only	engrave chest - living seed	not-cast	sources line; ids 416050	forever/data/spell-audit/class-spells.csv:61
+-	forever-only	engrave chest - survival of the fittest	not-cast	sources line; ids 416042	forever/data/spell-audit/class-spells.csv:62
+-	forever-only	engrave chest - wild strikes	not-cast	sources line; ids 410021	forever/data/spell-audit/class-spells.csv:63
+-	forever-only	engrave cloak - improved swipe	not-cast	sources line; ids 439765	forever/data/spell-audit/class-spells.csv:64
+-	forever-only	engrave cloak - starfall	not-cast	sources line; ids 439770	forever/data/spell-audit/class-spells.csv:65
+-	forever-only	engrave cloak - tree of life	not-cast	sources line; ids 439767	forever/data/spell-audit/class-spells.csv:66
+-	forever-only	engrave gloves - mangle	not-cast	sources line; ids 410025	forever/data/spell-audit/class-spells.csv:67
+-	forever-only	engrave gloves - skull bash	not-cast	sources line; ids 416046	forever/data/spell-audit/class-spells.csv:68
+-	forever-only	engrave gloves - sunfire	not-cast	sources line; ids 416044	forever/data/spell-audit/class-spells.csv:69
+-	forever-only	engrave gloves - wild growth	not-cast	sources line; ids 410028	forever/data/spell-audit/class-spells.csv:70
+-	forever-only	engrave helm - gale winds	not-cast	sources line; ids 431451	forever/data/spell-audit/class-spells.csv:71
+-	forever-only	engrave helm - gore	not-cast	sources line; ids 431447	forever/data/spell-audit/class-spells.csv:72
+-	forever-only	engrave helm - improved barkskin	not-cast	sources line; ids 431449	forever/data/spell-audit/class-spells.csv:73
+-	forever-only	engrave pants - lacerate	not-cast	sources line; ids 416049	forever/data/spell-audit/class-spells.csv:74
+-	forever-only	engrave pants - lifebloom	not-cast	sources line; ids 410033	forever/data/spell-audit/class-spells.csv:75
+-	forever-only	engrave pants - savage roar	not-cast	sources line; ids 410023	forever/data/spell-audit/class-spells.csv:76
+-	forever-only	engrave pants - starsurge	not-cast	sources line; ids 424718	forever/data/spell-audit/class-spells.csv:77
+-	forever-only	engrave ring - feral combat specialization	not-cast	sources line; ids 453703	forever/data/spell-audit/class-spells.csv:78
+-	forever-only	enhanced restoration	not-cast	sources line; ids 417123	forever/data/spell-audit/class-spells.csv:79
+-	forever-only	feline grace	not-cast	sources line,trainer; ids 20719; level 40	forever/data/spell-audit/class-spells.csv:83
+-	forever-only	feral aggression	not-cast	sources line; ids 16858;16859;16860;16861;16862	forever/data/spell-audit/class-spells.csv:84
+-	forever-only	feral charge (bear)	not-cast	sources line; ids 16979	forever/data/spell-audit/class-spells.csv:86
+-	forever-only	feral combat	not-cast	sources line; ids 1306742	forever/data/spell-audit/class-spells.csv:87
+-	forever-only	feral instinct	not-cast	sources line,talent; ids 16947;16948;16949;16950;16951	forever/data/spell-audit/class-spells.csv:88
+-	forever-only	feral swiftness	not-cast	sources line,talent; ids 17002;24866	forever/data/spell-audit/class-spells.csv:89
+-	forever-only	ferocity	not-cast	sources line,talent; ids 16934;16935;16936;16937;16938	forever/data/spell-audit/class-spells.csv:91
+-	forever-only	fetish	not-cast	sources line; ids 27764	forever/data/spell-audit/class-spells.csv:92
+-	forever-only	furor	not-cast	sources line,talent; ids 17056;17058;17059;17060;17061	forever/data/spell-audit/class-spells.csv:94
+-	forever-only	gift of nature	not-cast	sources line,talent; ids 17104;24943;24944;24945;24946	forever/data/spell-audit/class-spells.csv:96
+-	forever-only	heart of the wild	not-cast	sources line,talent; ids 17003;17004;17005;17006;24894	forever/data/spell-audit/class-spells.csv:100
+-	forever-only	improved enrage	not-cast	sources line; ids 17079;17082	forever/data/spell-audit/class-spells.csv:103
+-	forever-only	improved entangling roots	not-cast	sources line,talent; ids 16918;16919;16920	forever/data/spell-audit/class-spells.csv:104
+-	forever-only	improved mark of the wild	not-cast	sources line; ids 17050;17051;17053;17054;17055	forever/data/spell-audit/class-spells.csv:105
+-	forever-only	improved moonfire	not-cast	sources talent; ids 16822;16823;16824;16825	forever/data/spell-audit/class-spells.csv:106
+-	forever-only	improved regrowth	not-cast	sources line,talent; ids 17074;17075;17076;17077;17078	forever/data/spell-audit/class-spells.csv:107
+-	forever-only	improved rejuvenation	not-cast	sources line,talent; ids 17111;17112;17113	forever/data/spell-audit/class-spells.csv:108
+-	forever-only	improved shred	not-cast	sources line,talent; ids 16968	forever/data/spell-audit/class-spells.csv:109
+-	forever-only	improved starfire	not-cast	sources line,talent; ids 16850;16923;16924;16925;16926	forever/data/spell-audit/class-spells.csv:110
+-	forever-only	improved thorns	not-cast	sources line; ids 16836;16839;16840	forever/data/spell-audit/class-spells.csv:111
+-	forever-only	improved tranquility	not-cast	sources line,talent; ids 17123;17124	forever/data/spell-audit/class-spells.csv:112
+-	forever-only	improved wrath	not-cast	sources talent; ids 16815;16816;16817;16818	forever/data/spell-audit/class-spells.csv:113
+-	forever-only	leader of the pack	not-cast	sources line,talent; ids 17007	forever/data/spell-audit/class-spells.csv:117
+-	forever-only	lifebloom	not-cast	sources line; ids 408124;408245	forever/data/spell-audit/class-spells.csv:118
+-	forever-only	living seed	not-cast	sources line; ids 414683	forever/data/spell-audit/class-spells.csv:119
+-	forever-only	moon and stars	not-cast	sources line,talent; ids 16821	forever/data/spell-audit/class-spells.csv:123
+-	forever-only	moonfury	not-cast	sources line,talent; ids 16896;16897;16899;16900;16901	forever/data/spell-audit/class-spells.csv:125
+-	forever-only	moonglow	not-cast	sources line,talent; ids 16845;16846;16847	forever/data/spell-audit/class-spells.csv:126
+-	forever-only	moonkin aura	not-cast	sources line; ids 24907	forever/data/spell-audit/class-spells.csv:127
+-	forever-only	moonkin form (passive)	not-cast	sources line; ids 24905	forever/data/spell-audit/class-spells.csv:129
+-	forever-only	natural shapeshifter	not-cast	sources line,talent; ids 16833;16834;16835	forever/data/spell-audit/class-spells.csv:132
+-	forever-only	natural weapons	not-cast	sources line; ids 16902;16903;16904;16905;16906	forever/data/spell-audit/class-spells.csv:133
+-	forever-only	naturalist	not-cast	sources line,talent; ids 17069;17070;17071;17072;17073	forever/data/spell-audit/class-spells.csv:134
+-	forever-only	nature's focus	not-cast	sources line,talent; ids 17063;17065;17066;17067;17068	forever/data/spell-audit/class-spells.csv:135
+-	forever-only	nature's grace	not-cast	sources line,talent; ids 16880	forever/data/spell-audit/class-spells.csv:136
+-	forever-only	nature's reach	not-cast	sources line,talent; ids 16819;16820	forever/data/spell-audit/class-spells.csv:139
+-	forever-only	nourish	not-cast	sources line; ids 408247	forever/data/spell-audit/class-spells.csv:142
+-	forever-only	overgrowth	not-cast	sources line,talent; ids 17245;17247;17248;17249	forever/data/spell-audit/class-spells.csv:144
+-	forever-only	poised	not-cast	sources line,trainer; ids 1328829; level 32	forever/data/spell-audit/class-spells.csv:145
+-	forever-only	pounce bleed	not-cast	sources line; ids 9007;9824;9826	forever/data/spell-audit/class-spells.csv:147
+-	forever-only	predatory strikes	not-cast	sources line,talent; ids 16972;16974;16975	forever/data/spell-audit/class-spells.csv:149
+-	forever-only	reflection	not-cast	sources line,talent; ids 17106;17107;17108	forever/data/spell-audit/class-spells.csv:155
+-	forever-only	savage fury	not-cast	sources line,talent; ids 16998;16999	forever/data/spell-audit/class-spells.csv:162
+-	forever-only	sharpened claws	not-cast	sources line,talent; ids 16942;16943;16944	forever/data/spell-audit/class-spells.csv:163
+-	forever-only	shredding attacks	not-cast	sources line,talent; ids 16966	forever/data/spell-audit/class-spells.csv:166
+-	forever-only	skull bash	not-cast	sources line; ids 410176	forever/data/spell-audit/class-spells.csv:167
+-	forever-only	soothe animal	not-cast	sources line,trainer; ids 2908;8955;9901; level 22	forever/data/spell-audit/class-spells.csv:168
+-	forever-only	starfall	not-cast	sources line; ids 439748;439753;439756	forever/data/spell-audit/class-spells.csv:169
+-	forever-only	starlight wrath	not-cast	sources line,talent; ids 16814	forever/data/spell-audit/class-spells.csv:171
+-	forever-only	starsurge	not-cast	sources line; ids 417157	forever/data/spell-audit/class-spells.csv:172
+-	forever-only	subtlety	not-cast	sources line,talent; ids 17118;17119;17120;17121;17122	forever/data/spell-audit/class-spells.csv:173
+-	forever-only	sunfire	not-cast	sources line; ids 414684;414687;414689	forever/data/spell-audit/class-spells.csv:174
+-	forever-only	survival instincts	not-cast	sources line; ids 408024	forever/data/spell-audit/class-spells.csv:175
+-	forever-only	teleport: moonglade	not-cast	sources line; ids 18960	forever/data/spell-audit/class-spells.csv:178
+-	forever-only	thick hide	not-cast	sources line,talent; ids 16929;16930;16931;16932;16933	forever/data/spell-audit/class-spells.csv:179
+-	forever-only	track humanoids	not-cast	sources line,trainer; ids 5225; level 32	forever/data/spell-audit/class-spells.csv:182
+-	forever-only	tranquil spirit	not-cast	sources line,talent; ids 24968;24969;24970;24971;24972	forever/data/spell-audit/class-spells.csv:183
+-	forever-only	vengeance	not-cast	sources line,talent; ids 16909;16910;16911;16912;16913	forever/data/spell-audit/class-spells.csv:186

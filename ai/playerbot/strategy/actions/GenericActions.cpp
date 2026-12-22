@@ -164,8 +164,7 @@ bool InitializePetAction::Execute(Event& event)
     // SetDeathState(JUST_DIED) ("force dismiss to fix missing flags"), so the
     // InitPet path below runs only when no pet is out (a dismissed row still
     // in character_pet is re-called by InitPet without harming anything live).
-    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) &&
-        (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARLOCK))
+    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && bot->GetClass() == CLASS_HUNTER)
     {
         // Rank upkeep on a LIVE pet: the same planner drives the check in
         // isUseful, so this changes exactly what the check named.
@@ -179,22 +178,7 @@ bool InitializePetAction::Execute(Event& event)
                 return false;
             return TortoiseBots::ShouldPetSpellAutocastDefault(spellId);
         };
-        if (bot->GetClass() == CLASS_HUNTER)
-            PlayerbotFactory::TrainHunterPet(bot, pet, true, autocastDefault);
-        else
-        {
-            TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
-                [pet, &autocastDefault](TortoiseBots::PetWantedSpell wanted)
-            {
-                if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE) || pet->HasSpell(wanted.spellId))
-                    return;
-                // Only a fresh spell gets the default: a new rank keeps the
-                // autocast state of the one it replaces (a player's choice).
-                tbhost::pet::LearnSpell(pet, wanted.spellId);
-                if (pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
-                    tbhost::pet::ToggleAutocast(pet, wanted.spellId, autocastDefault(wanted.spellId));
-            });
-        }
+        PlayerbotFactory::TrainHunterPet(bot, pet, true, autocastDefault);
         return true;
     }
     if (pet)
@@ -234,21 +218,9 @@ bool InitializePetAction::isUseful()
         storedPetLookup.ShouldQuery(true, time(nullptr));
         if (!PlayerbotFactory::PetAutoTrainAllowed(bot))
             return false;
-        if (bot->GetClass() == CLASS_HUNTER)
-            return PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
-        if (bot->GetClass() != CLASS_WARLOCK)
-            return false;
-        // Top rank per demon line + singles, SpellInfo-less ids skipped.
-        bool missing = false;
-        TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
-            [pet, &missing](TortoiseBots::PetWantedSpell wanted)
-        {
-            if (missing || !sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
-                return;
-            if (!pet->HasSpell(wanted.spellId))
-                missing = true;
-        });
-        return missing;
+        // A warlock's demon learns from Grimoires the bot buys (host/TbPetGrimoire.h); nothing is taught here.
+        return bot->GetClass() == CLASS_HUNTER &&
+            PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
     }
 
     // Only for random bots with item cheats enabled

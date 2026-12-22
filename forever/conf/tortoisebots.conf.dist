@@ -646,7 +646,8 @@ TortoiseBots.World.PoolShareMobs.GiveUpSeconds = 600
 #                     and challenge/accept bot-vs-bot duels in dueling areas (city gates), except while the bot is in a
 #                     player's party or a `.tb run`. Also lets a free bot within
 #                     150 yd of a riding trainer or its race's mount vendor learn riding and buy the mount with its own
-#                     gold (normal at 40, epic at 60); nothing is granted.
+#                     gold (normal at 40, epic at 60), and a warlock buy the Grimoire its demon is missing from a demon trainer within 150 yd;
+#                     nothing is granted.
 #        Default:     1
 #
 

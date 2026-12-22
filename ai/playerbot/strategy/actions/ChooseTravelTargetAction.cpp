@@ -3662,8 +3662,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     {
         // #583: the vendors that sell this bot's own race's mount of its tier, read from the world database (the
         // `available mount vendors` value needs the full mount list and item vendor list, which this build does not
-        // build, and its stand-in answers empty).
-        std::vector<int32> mountVendorEntries = tbhost::travel::MountVendorEntries(bot);
+        // build, and its stand-in answers empty). With no mount wanted, the demon trainers that sell its demon's Grimoire.
+        std::vector<int32> mountVendorEntries = tbhost::travel::MountTripVendorEntries(bot);
 
         if (mountVendorEntries.empty())
         {

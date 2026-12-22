@@ -19,6 +19,7 @@ affliction	spell	devour magic	yes	common row: pet/racial spell on Forever	ai/pla
 affliction	spell	drain life	yes	trainer level 14	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:21
 affliction	spell	drain soul	yes	trainer level 10	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:46
 affliction	spell	fear	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:427
+affliction	spell	fire shield	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:547
 affliction	spell	health funnel	yes	trainer level 12	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:540
 affliction	spell	howl of terror	yes	trainer level 40	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:452
 affliction	spell	immolate	yes	trainer level 1	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:42
@@ -59,6 +60,7 @@ demonology	spell	drain life	yes	trainer level 14	ai/playerbot/strategy/warlock/W
 demonology	spell	drain soul	yes	trainer level 10	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:46
 demonology	spell	fear	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:427
 demonology	spell	fel domination	yes-talent	talent node is in the build	ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp:54
+demonology	spell	fire shield	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:547
 demonology	spell	health funnel	yes	trainer level 12	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:540
 demonology	spell	howl of terror	yes	trainer level 40	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:452
 demonology	spell	immolate	yes	trainer level 1	ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp:38
@@ -101,6 +103,7 @@ destruction	spell	devour magic	yes	common row: pet/racial spell on Forever	ai/pl
 destruction	spell	drain life	yes	trainer level 14	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:151
 destruction	spell	drain soul	yes	trainer level 10	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:46
 destruction	spell	fear	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:427
+destruction	spell	fire shield	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:547
 destruction	spell	health funnel	yes	trainer level 12	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:540
 destruction	spell	howl of terror	yes	trainer level 40	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:452
 destruction	spell	immolate	yes	trainer level 1	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:31
@@ -320,103 +323,103 @@ destruction	condition	HasSpell(TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL)	un
 destruction	condition	HasSpell(TortoiseBots::WARLOCK_SUCCUBUS_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_SUCCUBUS_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:761
 destruction	condition	HasSpell(TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_FELHUNTER_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:762
 destruction	condition	HasSpell(TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL)	unread	the regex cannot read TortoiseBots::WARLOCK_VOIDWALKER_SUMMON_SPELL	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:804
--	forever-only	aftermath	not-cast	sources line,talent; ids 18119;18120;18121;18122;18123	forever/data/spell-audit/class-spells.csv:1143
--	forever-only	agonizing flames	not-cast	sources line,talent; ids 17927;17929;17930;17931;17932	forever/data/spell-audit/class-spells.csv:1144
--	forever-only	apocalypse	not-cast	sources line,talent; ids 18096	forever/data/spell-audit/class-spells.csv:1146
--	forever-only	bane	not-cast	sources line,talent; ids 17788;17789;17790;17791;17792	forever/data/spell-audit/class-spells.csv:1147
--	forever-only	bane of agony	not-cast	sources line,trainer; ids 980;1014;6217;11711;11712;11713; level 8	forever/data/spell-audit/class-spells.csv:1148
--	forever-only	bane of doom	not-cast	sources line,trainer; ids 603; level 60	forever/data/spell-audit/class-spells.csv:1149
--	forever-only	bane of doom effect	not-cast	sources line; ids 18662	forever/data/spell-audit/class-spells.csv:1150
--	forever-only	cataclysm	not-cast	sources line,talent; ids 17778;17779;17780;17781;17782	forever/data/spell-audit/class-spells.csv:1153
--	forever-only	chaos bolt	not-cast	sources line; ids 403629	forever/data/spell-audit/class-spells.csv:1154
--	forever-only	command	not-cast	sources line; ids 20575	forever/data/spell-audit/class-spells.csv:1155
--	forever-only	curse of idiocy	not-cast	sources line; ids 1010	forever/data/spell-audit/class-spells.csv:1163
--	forever-only	dance of the wicked	not-cast	sources line; ids 412798	forever/data/spell-audit/class-spells.csv:1168
--	forever-only	demon charge	not-cast	sources line; ids 412788	forever/data/spell-audit/class-spells.csv:1172
--	forever-only	demonic embrace	not-cast	sources line,talent; ids 18697;18698;18699;18700;18701	forever/data/spell-audit/class-spells.csv:1176
--	forever-only	demonic grace	not-cast	sources line; ids 425463	forever/data/spell-audit/class-spells.csv:1178
--	forever-only	demonic howl	not-cast	sources line; ids 412789	forever/data/spell-audit/class-spells.csv:1179
--	forever-only	destructive reach	not-cast	sources line,talent; ids 17917;17918	forever/data/spell-audit/class-spells.csv:1183
--	forever-only	detect invisibility	not-cast	sources line,trainer; ids 132;2970;11743; level 26	forever/data/spell-audit/class-spells.csv:1184
--	forever-only	devastation	not-cast	sources line; ids 18130	forever/data/spell-audit/class-spells.csv:1185
--	forever-only	emberstorm	not-cast	sources line; ids 17954	forever/data/spell-audit/class-spells.csv:1189
--	forever-only	engrave belt - grimoire of synergy	not-cast	sources line; ids 426445	forever/data/spell-audit/class-spells.csv:1190
--	forever-only	engrave belt - invocation	not-cast	sources line; ids 426443	forever/data/spell-audit/class-spells.csv:1191
--	forever-only	engrave belt - shadow and flame	not-cast	sources line; ids 426452	forever/data/spell-audit/class-spells.csv:1192
--	forever-only	engrave boots - dance of the wicked	not-cast	sources line; ids 416017	forever/data/spell-audit/class-spells.csv:1193
--	forever-only	engrave boots - decimation	not-cast	sources line; ids 440922	forever/data/spell-audit/class-spells.csv:1194
--	forever-only	engrave boots - demonic knowledge	not-cast	sources line; ids 416014	forever/data/spell-audit/class-spells.csv:1195
--	forever-only	engrave boots - shadowflame	not-cast	sources line; ids 426467	forever/data/spell-audit/class-spells.csv:1196
--	forever-only	engrave bracers - immolation aura	not-cast	sources line; ids 431758	forever/data/spell-audit/class-spells.csv:1197
--	forever-only	engrave bracers - incinerate	not-cast	sources line; ids 416015	forever/data/spell-audit/class-spells.csv:1198
--	forever-only	engrave bracers - summon felguard	not-cast	sources line; ids 431756	forever/data/spell-audit/class-spells.csv:1199
--	forever-only	engrave bracers - unstable affliction	not-cast	sources line; ids 431747	forever/data/spell-audit/class-spells.csv:1200
--	forever-only	engrave chest - demonic tactics	not-cast	sources line; ids 416009	forever/data/spell-audit/class-spells.csv:1201
--	forever-only	engrave chest - lake of fire	not-cast	sources line; ids 403937	forever/data/spell-audit/class-spells.csv:1202
--	forever-only	engrave chest - master channeler	not-cast	sources line; ids 403932	forever/data/spell-audit/class-spells.csv:1203
--	forever-only	engrave cloak - infernal armor	not-cast	sources line; ids 440926	forever/data/spell-audit/class-spells.csv:1204
--	forever-only	engrave cloak - mark of chaos	not-cast	sources line; ids 440924	forever/data/spell-audit/class-spells.csv:1205
--	forever-only	engrave cloak - soul siphon	not-cast	sources line; ids 403920	forever/data/spell-audit/class-spells.csv:1206
--	forever-only	engrave gloves - chaos bolt	not-cast	sources line; ids 403925	forever/data/spell-audit/class-spells.csv:1207
--	forever-only	engrave gloves - haunt	not-cast	sources line; ids 403919	forever/data/spell-audit/class-spells.csv:1208
--	forever-only	engrave gloves - metamorphosis	not-cast	sources line; ids 403938	forever/data/spell-audit/class-spells.csv:1209
--	forever-only	engrave gloves - shadow bolt volley	not-cast	sources line; ids 403936	forever/data/spell-audit/class-spells.csv:1210
--	forever-only	engrave helm - backdraft	not-cast	sources line; ids 431745	forever/data/spell-audit/class-spells.csv:1211
--	forever-only	engrave helm - pandemic	not-cast	sources line; ids 431743	forever/data/spell-audit/class-spells.csv:1212
--	forever-only	engrave helm - vengeance	not-cast	sources line; ids 426470	forever/data/spell-audit/class-spells.csv:1213
--	forever-only	engrave pants - demonic grace	not-cast	sources line; ids 425477	forever/data/spell-audit/class-spells.csv:1214
--	forever-only	engrave pants - demonic pact	not-cast	sources line; ids 425476	forever/data/spell-audit/class-spells.csv:1215
--	forever-only	engrave pants - everlasting affliction	not-cast	sources line; ids 416008	forever/data/spell-audit/class-spells.csv:1216
--	forever-only	eureka!	not-cast	sources line; ids 1259821	forever/data/spell-audit/class-spells.csv:1217
--	forever-only	explorer imp	not-cast	sources line; ids 445459	forever/data/spell-audit/class-spells.csv:1218
--	forever-only	eye of kilrogg	not-cast	sources line,trainer; ids 126; level 22	forever/data/spell-audit/class-spells.csv:1219
--	forever-only	fel armor	not-cast	sources line; ids 403619	forever/data/spell-audit/class-spells.csv:1221
--	forever-only	fel concentration	not-cast	sources line,talent; ids 17783;17784;17785;17786;17787	forever/data/spell-audit/class-spells.csv:1222
--	forever-only	fel vitality	not-cast	sources line,talent; ids 18731;18743;18744;18745;18746	forever/data/spell-audit/class-spells.csv:1224
--	forever-only	grim reach	not-cast	sources line,talent; ids 18218;18219	forever/data/spell-audit/class-spells.csv:1226
--	forever-only	grimoire of synergy	not-cast	sources line; ids 426301	forever/data/spell-audit/class-spells.csv:1227
--	forever-only	hellfire	not-cast	sources line,trainer; ids 1949;11683;11684; level 30	forever/data/spell-audit/class-spells.csv:1229
--	forever-only	hellfire effect	not-cast	sources line; ids 5857;11681;11682	forever/data/spell-audit/class-spells.csv:1230
--	forever-only	improved bane of agony	not-cast	sources line,talent; ids 18827;18829;18830	forever/data/spell-audit/class-spells.csv:1233
--	forever-only	improved corruption	not-cast	sources line,talent; ids 17810;17811;17812;17813;17814	forever/data/spell-audit/class-spells.csv:1234
--	forever-only	improved curse of exhaustion	not-cast	sources line; ids 18310;18311;18312;18313	forever/data/spell-audit/class-spells.csv:1235
--	forever-only	improved curse of weakness	not-cast	sources line; ids 18179;18180;18181	forever/data/spell-audit/class-spells.csv:1236
--	forever-only	improved firebolt	not-cast	sources line; ids 18126;18127	forever/data/spell-audit/class-spells.csv:1239
--	forever-only	improved firestone	not-cast	sources line; ids 18767;18768	forever/data/spell-audit/class-spells.csv:1240
--	forever-only	improved health funnel	not-cast	sources line,talent; ids 18703;18704	forever/data/spell-audit/class-spells.csv:1241
--	forever-only	improved healthstone	not-cast	sources line; ids 18692;18693	forever/data/spell-audit/class-spells.csv:1242
--	forever-only	improved immolate	not-cast	sources line; ids 17815;17833;17834;17835;17836	forever/data/spell-audit/class-spells.csv:1243
--	forever-only	improved imp	not-cast	sources line,talent; ids 18694;18695;18696	forever/data/spell-audit/class-spells.csv:1244
--	forever-only	improved lash of pain	not-cast	sources line; ids 18128;18129	forever/data/spell-audit/class-spells.csv:1245
--	forever-only	improved life tap	not-cast	sources line,talent; ids 18182;18183	forever/data/spell-audit/class-spells.csv:1246
--	forever-only	improved sayaad	not-cast	sources line,talent; ids 18754;18755;18756	forever/data/spell-audit/class-spells.csv:1247
--	forever-only	improved shadow bolt	not-cast	sources line,talent; ids 17793;17796;17801;17802;17803	forever/data/spell-audit/class-spells.csv:1248
--	forever-only	improved spellstone	not-cast	sources line; ids 18774;18775	forever/data/spell-audit/class-spells.csv:1249
--	forever-only	improved subjugate demon	not-cast	sources line; ids 18821;18822;18823;18824;18825	forever/data/spell-audit/class-spells.csv:1250
--	forever-only	improved voidwalker	not-cast	sources line,talent; ids 18705;18706;18707	forever/data/spell-audit/class-spells.csv:1251
--	forever-only	intensity	not-cast	sources line,talent; ids 18135;18136	forever/data/spell-audit/class-spells.csv:1254
--	forever-only	invocation	not-cast	sources line; ids 426241;426245;426246;426247;426331	forever/data/spell-audit/class-spells.csv:1255
--	forever-only	master demonologist	not-cast	sources line,talent; ids 23759;23760;23761;23762;23785;23822;23823;23824;23825	forever/data/spell-audit/class-spells.csv:1258
--	forever-only	master summoner	not-cast	sources line,talent; ids 18709;18710	forever/data/spell-audit/class-spells.csv:1259
--	forever-only	menace	not-cast	sources line; ids 403828	forever/data/spell-audit/class-spells.csv:1260
--	forever-only	metamorphosis	not-cast	sources line; ids 403789	forever/data/spell-audit/class-spells.csv:1261
--	forever-only	metamorphosis : demon charge	not-cast	sources line; ids 412783	forever/data/spell-audit/class-spells.csv:1262
--	forever-only	metamorphosis : demonic howl	not-cast	sources line; ids 412784	forever/data/spell-audit/class-spells.csv:1263
--	forever-only	nightfall	not-cast	sources line,talent; ids 18094;18095	forever/data/spell-audit/class-spells.csv:1265
--	forever-only	portal of summoning	not-cast	sources line; ids 437169	forever/data/spell-audit/class-spells.csv:1267
--	forever-only	pyroclasm	not-cast	sources line,talent; ids 18073;18093	forever/data/spell-audit/class-spells.csv:1268
--	forever-only	ritual of doom	not-cast	sources line; ids 18540	forever/data/spell-audit/class-spells.csv:1270
--	forever-only	ritual of doom effect	not-cast	sources line; ids 18541	forever/data/spell-audit/class-spells.csv:1271
--	forever-only	ritual of summoning	not-cast	sources line,trainer; ids 698; level 20	forever/data/spell-audit/class-spells.csv:1272
--	forever-only	ruin	not-cast	sources line,talent; ids 17959	forever/data/spell-audit/class-spells.csv:1273
--	forever-only	sense demons	not-cast	sources line,trainer; ids 5500; level 24	forever/data/spell-audit/class-spells.csv:1275
--	forever-only	shadow cleave	not-cast	sources line; ids 403835;403839;403840;403841;403842;403843;403844;403848;403851;403852	forever/data/spell-audit/class-spells.csv:1278
--	forever-only	shadow mastery	not-cast	sources line,talent; ids 18271;18272;18273;18274;18275	forever/data/spell-audit/class-spells.csv:1279
--	forever-only	shadowflame	not-cast	sources line; ids 426320;426325	forever/data/spell-audit/class-spells.csv:1282
--	forever-only	soul harvest	not-cast	sources line,talent; ids 437032	forever/data/spell-audit/class-spells.csv:1285
--	forever-only	soul siphon	not-cast	sources line,talent; ids 17804;17805;17806;17807;17808	forever/data/spell-audit/class-spells.csv:1287
--	forever-only	subjugate demon	not-cast	sources line,trainer; ids 1098;11725;11726; level 30	forever/data/spell-audit/class-spells.csv:1288
--	forever-only	summon incubus	not-cast	sources line; ids 713	forever/data/spell-audit/class-spells.csv:1291
--	forever-only	suppression	not-cast	sources line,talent; ids 18174;18175;18176;18177;18178	forever/data/spell-audit/class-spells.csv:1294
--	forever-only	unholy power	not-cast	sources line,talent; ids 18769;18770;18771;18772;18773	forever/data/spell-audit/class-spells.csv:1296
--	forever-only	vengeance	not-cast	sources line; ids 426195	forever/data/spell-audit/class-spells.csv:1297
+-	forever-only	aftermath	not-cast	sources line,talent; ids 18119;18120;18121;18122;18123	forever/data/spell-audit/class-spells.csv:1144
+-	forever-only	agonizing flames	not-cast	sources line,talent; ids 17927;17929;17930;17931;17932	forever/data/spell-audit/class-spells.csv:1145
+-	forever-only	apocalypse	not-cast	sources line,talent; ids 18096	forever/data/spell-audit/class-spells.csv:1147
+-	forever-only	bane	not-cast	sources line,talent; ids 17788;17789;17790;17791;17792	forever/data/spell-audit/class-spells.csv:1148
+-	forever-only	bane of agony	not-cast	sources line,trainer; ids 980;1014;6217;11711;11712;11713; level 8	forever/data/spell-audit/class-spells.csv:1149
+-	forever-only	bane of doom	not-cast	sources line,trainer; ids 603; level 60	forever/data/spell-audit/class-spells.csv:1150
+-	forever-only	bane of doom effect	not-cast	sources line; ids 18662	forever/data/spell-audit/class-spells.csv:1151
+-	forever-only	cataclysm	not-cast	sources line,talent; ids 17778;17779;17780;17781;17782	forever/data/spell-audit/class-spells.csv:1154
+-	forever-only	chaos bolt	not-cast	sources line; ids 403629	forever/data/spell-audit/class-spells.csv:1155
+-	forever-only	command	not-cast	sources line; ids 20575	forever/data/spell-audit/class-spells.csv:1156
+-	forever-only	curse of idiocy	not-cast	sources line; ids 1010	forever/data/spell-audit/class-spells.csv:1164
+-	forever-only	dance of the wicked	not-cast	sources line; ids 412798	forever/data/spell-audit/class-spells.csv:1169
+-	forever-only	demon charge	not-cast	sources line; ids 412788	forever/data/spell-audit/class-spells.csv:1173
+-	forever-only	demonic embrace	not-cast	sources line,talent; ids 18697;18698;18699;18700;18701	forever/data/spell-audit/class-spells.csv:1177
+-	forever-only	demonic grace	not-cast	sources line; ids 425463	forever/data/spell-audit/class-spells.csv:1179
+-	forever-only	demonic howl	not-cast	sources line; ids 412789	forever/data/spell-audit/class-spells.csv:1180
+-	forever-only	destructive reach	not-cast	sources line,talent; ids 17917;17918	forever/data/spell-audit/class-spells.csv:1184
+-	forever-only	detect invisibility	not-cast	sources line,trainer; ids 132;2970;11743; level 26	forever/data/spell-audit/class-spells.csv:1185
+-	forever-only	devastation	not-cast	sources line; ids 18130	forever/data/spell-audit/class-spells.csv:1186
+-	forever-only	emberstorm	not-cast	sources line; ids 17954	forever/data/spell-audit/class-spells.csv:1190
+-	forever-only	engrave belt - grimoire of synergy	not-cast	sources line; ids 426445	forever/data/spell-audit/class-spells.csv:1191
+-	forever-only	engrave belt - invocation	not-cast	sources line; ids 426443	forever/data/spell-audit/class-spells.csv:1192
+-	forever-only	engrave belt - shadow and flame	not-cast	sources line; ids 426452	forever/data/spell-audit/class-spells.csv:1193
+-	forever-only	engrave boots - dance of the wicked	not-cast	sources line; ids 416017	forever/data/spell-audit/class-spells.csv:1194
+-	forever-only	engrave boots - decimation	not-cast	sources line; ids 440922	forever/data/spell-audit/class-spells.csv:1195
+-	forever-only	engrave boots - demonic knowledge	not-cast	sources line; ids 416014	forever/data/spell-audit/class-spells.csv:1196
+-	forever-only	engrave boots - shadowflame	not-cast	sources line; ids 426467	forever/data/spell-audit/class-spells.csv:1197
+-	forever-only	engrave bracers - immolation aura	not-cast	sources line; ids 431758	forever/data/spell-audit/class-spells.csv:1198
+-	forever-only	engrave bracers - incinerate	not-cast	sources line; ids 416015	forever/data/spell-audit/class-spells.csv:1199
+-	forever-only	engrave bracers - summon felguard	not-cast	sources line; ids 431756	forever/data/spell-audit/class-spells.csv:1200
+-	forever-only	engrave bracers - unstable affliction	not-cast	sources line; ids 431747	forever/data/spell-audit/class-spells.csv:1201
+-	forever-only	engrave chest - demonic tactics	not-cast	sources line; ids 416009	forever/data/spell-audit/class-spells.csv:1202
+-	forever-only	engrave chest - lake of fire	not-cast	sources line; ids 403937	forever/data/spell-audit/class-spells.csv:1203
+-	forever-only	engrave chest - master channeler	not-cast	sources line; ids 403932	forever/data/spell-audit/class-spells.csv:1204
+-	forever-only	engrave cloak - infernal armor	not-cast	sources line; ids 440926	forever/data/spell-audit/class-spells.csv:1205
+-	forever-only	engrave cloak - mark of chaos	not-cast	sources line; ids 440924	forever/data/spell-audit/class-spells.csv:1206
+-	forever-only	engrave cloak - soul siphon	not-cast	sources line; ids 403920	forever/data/spell-audit/class-spells.csv:1207
+-	forever-only	engrave gloves - chaos bolt	not-cast	sources line; ids 403925	forever/data/spell-audit/class-spells.csv:1208
+-	forever-only	engrave gloves - haunt	not-cast	sources line; ids 403919	forever/data/spell-audit/class-spells.csv:1209
+-	forever-only	engrave gloves - metamorphosis	not-cast	sources line; ids 403938	forever/data/spell-audit/class-spells.csv:1210
+-	forever-only	engrave gloves - shadow bolt volley	not-cast	sources line; ids 403936	forever/data/spell-audit/class-spells.csv:1211
+-	forever-only	engrave helm - backdraft	not-cast	sources line; ids 431745	forever/data/spell-audit/class-spells.csv:1212
+-	forever-only	engrave helm - pandemic	not-cast	sources line; ids 431743	forever/data/spell-audit/class-spells.csv:1213
+-	forever-only	engrave helm - vengeance	not-cast	sources line; ids 426470	forever/data/spell-audit/class-spells.csv:1214
+-	forever-only	engrave pants - demonic grace	not-cast	sources line; ids 425477	forever/data/spell-audit/class-spells.csv:1215
+-	forever-only	engrave pants - demonic pact	not-cast	sources line; ids 425476	forever/data/spell-audit/class-spells.csv:1216
+-	forever-only	engrave pants - everlasting affliction	not-cast	sources line; ids 416008	forever/data/spell-audit/class-spells.csv:1217
+-	forever-only	eureka!	not-cast	sources line; ids 1259821	forever/data/spell-audit/class-spells.csv:1218
+-	forever-only	explorer imp	not-cast	sources line; ids 445459	forever/data/spell-audit/class-spells.csv:1219
+-	forever-only	eye of kilrogg	not-cast	sources line,trainer; ids 126; level 22	forever/data/spell-audit/class-spells.csv:1220
+-	forever-only	fel armor	not-cast	sources line; ids 403619	forever/data/spell-audit/class-spells.csv:1222
+-	forever-only	fel concentration	not-cast	sources line,talent; ids 17783;17784;17785;17786;17787	forever/data/spell-audit/class-spells.csv:1223
+-	forever-only	fel vitality	not-cast	sources line,talent; ids 18731;18743;18744;18745;18746	forever/data/spell-audit/class-spells.csv:1225
+-	forever-only	grim reach	not-cast	sources line,talent; ids 18218;18219	forever/data/spell-audit/class-spells.csv:1227
+-	forever-only	grimoire of synergy	not-cast	sources line; ids 426301	forever/data/spell-audit/class-spells.csv:1228
+-	forever-only	hellfire	not-cast	sources line,trainer; ids 1949;11683;11684; level 30	forever/data/spell-audit/class-spells.csv:1230
+-	forever-only	hellfire effect	not-cast	sources line; ids 5857;11681;11682	forever/data/spell-audit/class-spells.csv:1231
+-	forever-only	improved bane of agony	not-cast	sources line,talent; ids 18827;18829;18830	forever/data/spell-audit/class-spells.csv:1234
+-	forever-only	improved corruption	not-cast	sources line,talent; ids 17810;17811;17812;17813;17814	forever/data/spell-audit/class-spells.csv:1235
+-	forever-only	improved curse of exhaustion	not-cast	sources line; ids 18310;18311;18312;18313	forever/data/spell-audit/class-spells.csv:1236
+-	forever-only	improved curse of weakness	not-cast	sources line; ids 18179;18180;18181	forever/data/spell-audit/class-spells.csv:1237
+-	forever-only	improved firebolt	not-cast	sources line; ids 18126;18127	forever/data/spell-audit/class-spells.csv:1240
+-	forever-only	improved firestone	not-cast	sources line; ids 18767;18768	forever/data/spell-audit/class-spells.csv:1241
+-	forever-only	improved health funnel	not-cast	sources line,talent; ids 18703;18704	forever/data/spell-audit/class-spells.csv:1242
+-	forever-only	improved healthstone	not-cast	sources line; ids 18692;18693	forever/data/spell-audit/class-spells.csv:1243
+-	forever-only	improved immolate	not-cast	sources line; ids 17815;17833;17834;17835;17836	forever/data/spell-audit/class-spells.csv:1244
+-	forever-only	improved imp	not-cast	sources line,talent; ids 18694;18695;18696	forever/data/spell-audit/class-spells.csv:1245
+-	forever-only	improved lash of pain	not-cast	sources line; ids 18128;18129	forever/data/spell-audit/class-spells.csv:1246
+-	forever-only	improved life tap	not-cast	sources line,talent; ids 18182;18183	forever/data/spell-audit/class-spells.csv:1247
+-	forever-only	improved sayaad	not-cast	sources line,talent; ids 18754;18755;18756	forever/data/spell-audit/class-spells.csv:1248
+-	forever-only	improved shadow bolt	not-cast	sources line,talent; ids 17793;17796;17801;17802;17803	forever/data/spell-audit/class-spells.csv:1249
+-	forever-only	improved spellstone	not-cast	sources line; ids 18774;18775	forever/data/spell-audit/class-spells.csv:1250
+-	forever-only	improved subjugate demon	not-cast	sources line; ids 18821;18822;18823;18824;18825	forever/data/spell-audit/class-spells.csv:1251
+-	forever-only	improved voidwalker	not-cast	sources line,talent; ids 18705;18706;18707	forever/data/spell-audit/class-spells.csv:1252
+-	forever-only	intensity	not-cast	sources line,talent; ids 18135;18136	forever/data/spell-audit/class-spells.csv:1255
+-	forever-only	invocation	not-cast	sources line; ids 426241;426245;426246;426247;426331	forever/data/spell-audit/class-spells.csv:1256
+-	forever-only	master demonologist	not-cast	sources line,talent; ids 23759;23760;23761;23762;23785;23822;23823;23824;23825	forever/data/spell-audit/class-spells.csv:1259
+-	forever-only	master summoner	not-cast	sources line,talent; ids 18709;18710	forever/data/spell-audit/class-spells.csv:1260
+-	forever-only	menace	not-cast	sources line; ids 403828	forever/data/spell-audit/class-spells.csv:1261
+-	forever-only	metamorphosis	not-cast	sources line; ids 403789	forever/data/spell-audit/class-spells.csv:1262
+-	forever-only	metamorphosis : demon charge	not-cast	sources line; ids 412783	forever/data/spell-audit/class-spells.csv:1263
+-	forever-only	metamorphosis : demonic howl	not-cast	sources line; ids 412784	forever/data/spell-audit/class-spells.csv:1264
+-	forever-only	nightfall	not-cast	sources line,talent; ids 18094;18095	forever/data/spell-audit/class-spells.csv:1266
+-	forever-only	portal of summoning	not-cast	sources line; ids 437169	forever/data/spell-audit/class-spells.csv:1268
+-	forever-only	pyroclasm	not-cast	sources line,talent; ids 18073;18093	forever/data/spell-audit/class-spells.csv:1269
+-	forever-only	ritual of doom	not-cast	sources line; ids 18540	forever/data/spell-audit/class-spells.csv:1271
+-	forever-only	ritual of doom effect	not-cast	sources line; ids 18541	forever/data/spell-audit/class-spells.csv:1272
+-	forever-only	ritual of summoning	not-cast	sources line,trainer; ids 698; level 20	forever/data/spell-audit/class-spells.csv:1273
+-	forever-only	ruin	not-cast	sources line,talent; ids 17959	forever/data/spell-audit/class-spells.csv:1274
+-	forever-only	sense demons	not-cast	sources line,trainer; ids 5500; level 24	forever/data/spell-audit/class-spells.csv:1276
+-	forever-only	shadow cleave	not-cast	sources line; ids 403835;403839;403840;403841;403842;403843;403844;403848;403851;403852	forever/data/spell-audit/class-spells.csv:1279
+-	forever-only	shadow mastery	not-cast	sources line,talent; ids 18271;18272;18273;18274;18275	forever/data/spell-audit/class-spells.csv:1280
+-	forever-only	shadowflame	not-cast	sources line; ids 426320;426325	forever/data/spell-audit/class-spells.csv:1283
+-	forever-only	soul harvest	not-cast	sources line,talent; ids 437032	forever/data/spell-audit/class-spells.csv:1286
+-	forever-only	soul siphon	not-cast	sources line,talent; ids 17804;17805;17806;17807;17808	forever/data/spell-audit/class-spells.csv:1288
+-	forever-only	subjugate demon	not-cast	sources line,trainer; ids 1098;11725;11726; level 30	forever/data/spell-audit/class-spells.csv:1289
+-	forever-only	summon incubus	not-cast	sources line; ids 713	forever/data/spell-audit/class-spells.csv:1292
+-	forever-only	suppression	not-cast	sources line,talent; ids 18174;18175;18176;18177;18178	forever/data/spell-audit/class-spells.csv:1295
+-	forever-only	unholy power	not-cast	sources line,talent; ids 18769;18770;18771;18772;18773	forever/data/spell-audit/class-spells.csv:1297
+-	forever-only	vengeance	not-cast	sources line; ids 426195	forever/data/spell-audit/class-spells.csv:1298
