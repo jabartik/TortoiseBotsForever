@@ -124,6 +124,19 @@ struct MemberWayRead
     fx::OffMeshSeen offMesh; // the first off-mesh sighting: a fall is confirmed by a second read at the same spot (ConfirmOffMesh)
 };
 
+// Issue #1265: a member's own walk to the landing point of the exact hop under way (MemberFact::landPath*), kept for
+// kLandPathReadMs and only for the spot it was read at.
+constexpr uint32 kLandPathReadMs = 2000;
+struct MemberLandRead
+{
+    uint32 atMs = 0;
+    bool reaches = false;
+    float lenYd = 0.0f;
+    float botX = 0.0f, botY = 0.0f, botZ = 0.0f;
+    uint32 mapId = 0;
+    uint32 instanceId = 0;
+};
+
 struct RunState
 {
     fx::HandleTable<ObjectGuid> handles;
@@ -132,6 +145,7 @@ struct RunState
     std::map<ObjectGuid, DungeonRun::ParticipationClock> participation;
     std::map<ObjectGuid, CcKnownRead> ccKnown;  // the run cc families a bot's class knows, at most once per 5 s a bot
     std::map<ObjectGuid, MemberWayRead> memberWay; // a deep-below member's path to the lead bot, at most once per 5 s
+    std::map<ObjectGuid, MemberLandRead> memberLandWay; // an exact hop's member path to the landing point, at most once per 2 s
     // The lead bot's cast-failure serial at the last facts read outside a pull, so only a line-of-sight failure of the
     // pull cast in flight (TortoiseBots.Run.StandPullShotLosAhead) ends the pull at once in AwaitPull.
     std::uint64_t castFailureSerial = 0;
@@ -915,6 +929,45 @@ void ReadMemberWayBack(Ctx& c, Player* bot, Player* lead, MemberFact& m)
     m.pathLeadAgeMs = c.nowMs >= read.atMs ? c.nowMs - read.atMs : 0;
 }
 
+// ---- a member's own walk to the exact hop's landing point (MemberFact::landPath*) ----
+// Asked by the policy (DungeonRun::HopLandingPathWanted) for a member not noted across, or noted but off the landing's height:
+// the core's path from where he stands to the landing point, complete or not. One read a member at most every kLandPathReadMs,
+// and again at once when he moved more than DungeonRun::kFellWayMoveYd or changed map or copy. A bot aboard a transport reads none.
+void ReadMemberLandPath(Ctx& c, Player* bot, float tx, float ty, float tz, MemberFact& m)
+{
+    MemberLandRead& read = c.state->memberLandWay[bot->GetGUID()];
+    float const botX = bot->GetPositionX();
+    float const botY = bot->GetPositionY();
+    float const botZ = bot->GetPositionZ();
+    bool const aboard = bot->GetTransport() != nullptr;
+    bool const stale = read.atMs == 0 || read.mapId != bot->GetMapId() || read.instanceId != bot->GetInstanceId() ||
+        (c.nowMs >= read.atMs ? c.nowMs - read.atMs : 0) >= kLandPathReadMs ||
+        ai::PlanDistance(read.botX, read.botY, read.botZ, botX, botY, botZ) > DungeonRun::kFellWayMoveYd;
+    if (aboard)
+    {
+        read = MemberLandRead();
+        m.landPathRead = false;
+        return;
+    }
+    if (stale)
+    {
+        read.atMs = c.nowMs ? c.nowMs : 1;
+        read.botX = botX;
+        read.botY = botY;
+        read.botZ = botZ;
+        read.mapId = bot->GetMapId();
+        read.instanceId = bot->GetInstanceId();
+        fx::PathObs const p = QueryPath(c, bot, tx, ty, tz);
+        float len = 0.0f;
+        read.reaches = fx::ClassifyMemberWay(p, fx::NavProbe::NotRun, tx, ty, tz, len) == DungeonRun::NavWay::Reaches;
+        read.lenYd = read.reaches ? len : 0.0f;
+    }
+    m.landPathRead = true;
+    m.landPathReaches = read.reaches;
+    m.landPathLenYd = read.lenYd;
+    m.landPathAgeMs = c.nowMs >= read.atMs ? c.nowMs - read.atMs : 0;
+}
+
 // ---- creature -> plain observation ----
 // Running from the fight (UnitFact::fleeing): the flee state (a fear, or the timed low-health flee), or the walk to the
 // nearest helper a low-health flee for assistance starts (Creature::DoFleeToGetAssistance, a seek-assistance motion).
@@ -1311,6 +1364,12 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // so a ramp or stairs it can walk are no fall (DungeonRun::FellThroughNoWalk).
         if (sameMap && !e.isLead && m.dz < -DungeonRun::kFellDeepDzYd)
             ReadMemberWayBack(c, bot, lead, m);
+        {
+            // Issue #1265: an exact hop's row under way reads each member's walk to the landing point (the policy's cue).
+            float landX = 0.0f, landY = 0.0f, landZ = 0.0f;
+            if (sameMap && !e.isLead && DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ))
+                ReadMemberLandPath(c, bot, landX, landY, landZ, m);
+        }
         m.inCombat = e.inCombat;
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
         m.staying = memberAi && memberAi->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) &&

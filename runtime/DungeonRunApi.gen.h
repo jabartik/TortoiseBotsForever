@@ -182,6 +182,8 @@ bool MoveMayWade(bool runIssued, bool liveStep);
 
 bool MoveMaySwim(bool runIssued, bool liveStep, bool swimOn);
 
+bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, float& x, float& y, float& z);
+
 bool WalkTo(Run& r, const Facts& f, float x, float y, float z, bool direct, std::uint32_t dt,
     std::string& order, float arriveYd = kArriveYd, bool tankOnly = false);
 

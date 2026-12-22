@@ -15,6 +15,7 @@ ORDERS_API = (ROOT / "forever/src/host/TbOrdersApi.h").read_text()
 RUN_ORDERS = (ROOT / "forever/src/host/run/TbRunOrders.cpp").read_text()
 PURE = (ROOT / "forever/src/host/run/TbRunOrdersPure.h").read_text()
 POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 
 
 def body(text, start, end):
@@ -46,6 +47,21 @@ class HopStayReleaseWiringTest(unittest.TestCase):
     def test_the_policy_tracks_who_was_walked(self):
         self.assertIn("std::set<std::string> hopStayWho;", POLICY)
         self.assertNotIn("hopStayLeft", POLICY)
+
+
+class LandingPathReadWiringTest(unittest.TestCase):
+    def test_the_glue_reads_the_landing_path_where_the_policy_asks(self):
+        self.assertIn("DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ)", FACTS)
+        self.assertIn("ReadMemberLandPath(c, bot, landX, landY, landZ, m);", FACTS)
+        read = body(FACTS, "void ReadMemberLandPath(", "// ---- creature -> plain observation ----")
+        self.assertIn("kLandPathReadMs", read)                  # at most once per 2 s a member
+        self.assertIn("QueryPath(c, bot, tx, ty, tz)", read)    # the path to the landing point, not to the lead bot
+        self.assertIn("m.landPathReaches = read.reaches;", read)
+
+    def test_the_policy_keeps_notes_only_with_a_fresh_path(self):
+        self.assertIn("TB_RUN_FN bool HopLandingPathWanted(", POLICY)
+        self.assertIn("bool landPathRead = false;", POLICY)
+        self.assertIn("HopLandPathOk(m, kCrossedWalkablePathYd)", POLICY)
 
 
 class OwnDirectCrossingWiringTest(unittest.TestCase):
