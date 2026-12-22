@@ -69,7 +69,7 @@ WIDTH = {('ai_dungeon_plan', 'plan'): 32, ('ai_dungeon_plan', 'source'): 64, ('a
          ('ai_dungeon_boss', 'name'): 64}
 ROLES = {'pack', 'boss', 'first', 'patrol'}
 KINDS = {'move', 'move_direct', 'move_hop_exact', 'pull', 'boss', 'loot', 'open', 'open_proof', 'use_item', 'use_item_at', 'portal', 'wait_object',
-         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'lua', 'quest'}
+         'wait_clear', 'rest', 'ritual', 'hold', 'gossip', 'use_on', 'lua', 'quest', 'sneak'}
 
 
 def _text_key(value):
@@ -976,6 +976,8 @@ def check(path, map_id, name=None):
     for s in steps.values():
         if s['kind'] not in KINDS:
             errs.append(f"unknown step kind {s['kind']} at leg {s['leg']} seq {s['seq']}")
+        if s['kind'] == 'sneak' and (int(s.get('item', 0)) == 0 or not str(s.get('entries', '')) or int(s['seq']) == 0):
+            errs.append(f"sneak row at leg {s['leg']} seq {s['seq']} needs an item and entries and is never the first row of a leg")
     if not legs or legs != list(range(len(legs))):
         errs.append(f'legs are not numbered 0..{len(legs) - 1}: {legs}')
     names = [l['name'] for l in leg_rows]
@@ -7685,6 +7687,7 @@ BRD_MOIRA_OWNER = os.path.join(ROOT, 'sql', 'world', '2026_12_22_10_tortoisebots
 BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_plan_blackrock_depths_brdseg310_stand_pulls.sql')
 BRD_GROUP46 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_11_tortoisebots_plan_blackrock_depths_brdgroup46_plain_pull.sql')
 SCHOLO_STUDENTS_ROOM = os.path.join(ROOT, 'sql', 'world', '2026_12_22_13_tortoisebots_plan_scholomance_scholovectus2_students_room.sql')
+SCHOLO_HATCHERY_SNEAK = os.path.join(ROOT, 'sql', 'world', '2026_12_22_14_tortoisebots_plan_scholomance_hatchery_sneak.sql')
 ST_MAGMA_WAY = os.path.join(ROOT, 'sql', 'world', '2026_12_22_12_tortoisebots_plan_the_shapers_terrace_shaperfull7_magma_dry_way.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
@@ -37038,6 +37041,71 @@ def test_scholomance_students_room_1222():
     return problems
 
 
+def test_scholomance_hatchery_sneak_1222():
+    """Scholomance leg 5 without the fight in the hatchery: leg 5 seq 14-34 (21 rows, 27 unit rows) go, a rest, an exact move and a
+    'sneak' row (item 9172, entries 10678,11257) lead to the stair landing, the rows after the rest at 69.867 173.6 shift down by
+    18 with their values, and after Rattlegore a move to the landing and a sneak back close leg 5. The way is proven by hand, the
+    rows not yet live. 862 -> 846 steps, 164 -> 159 pull groups, 405 -> 383 unit rows; nothing outside leg 5 changes."""
+    if not os.path.exists(SCHOLO_HATCHERY_SNEAK):
+        return [f'{os.path.basename(SCHOLO_HATCHERY_SNEAK)} is missing']
+    problems = []
+    name = os.path.basename(SCHOLO_HATCHERY_SNEAK)
+    text = open(SCHOLO_HATCHERY_SNEAK, encoding='utf-8').read()
+    base, base_units = final_plan('scholomance', skip=name)
+    rows, units = final_plan('scholomance')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
+    if (len(base), sum(1 for k in base if k[0] == 5)) != (862, 56) or counts != (11, 846, 159, 383) \
+            or header_counts(SCHOLO_HATCHERY_SNEAK, 'scholomance') != counts:
+        problems.append(f'counts {counts}, want (11, 846, 159, 383) from 862 steps / leg 5 of 56 rows, header must match')
+    if {k: v for k, v in rows.items() if k[0] != 5} != {k: v for k, v in base.items() if k[0] != 5}:
+        problems.append('a row outside leg 5 changed')
+    if sorted(map(repr, [u for u in units if int(u['leg']) != 5])) != sorted(map(repr, [u for u in base_units if int(u['leg']) != 5])):
+        problems.append('a unit row outside leg 5 changed')
+    if sorted(k[1] for k in rows if k[0] == 5) != list(range(40)):
+        problems.append('leg 5 seq is not 0-39 without gaps')
+    if any(rows[(5, s)] != base[(5, s)] for s in range(14)):
+        problems.append('leg 5 seq 0-13 changed')
+    for s in range(35, 56):
+        o, n = base[(5, s)], rows[(5, s - 18)]
+        if {c: v for c, v in o.items() if c != 'seq'} != {c: v for c, v in n.items() if c != 'seq'}:
+            problems.append(f'old leg 5 seq {s} did not shift to {s - 18} with its values')
+            break
+    if sorted(repr((int(u['seq']) + 18 if int(u['seq']) >= 17 else int(u['seq']), int(u['idx']), u['entry'])) for u in units if int(u['leg']) == 5) \
+            != sorted(repr((int(u['seq']), int(u['idx']), u['entry'])) for u in base_units if int(u['leg']) == 5 and not 14 <= int(u['seq']) <= 34):
+        problems.append('the leg 5 unit rows are not the old ones without seq 14-34, shifted by -18 from seq 35')
+    want = {14: ('rest', 1048576, 0, ''), 15: ('move', 64, 0, ''), 16: ('sneak', 0, 9172, '10678,11257'),
+            38: ('move', 64, 0, ''), 39: ('sneak', 0, 9172, '10678,11257')}
+    for seq, (kind, flags, item, entries) in want.items():
+        r = rows[(5, seq)]
+        if (r['kind'], int(r['flags']), int(r['item']), str(r['entries'])) != (kind, flags, item, entries):
+            problems.append(f'leg 5 seq {seq} is {r!r}')
+    pos = lambda r: (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
+    if (pos(rows[(5, 14)]), pos(rows[(5, 15)]), pos(rows[(5, 16)]), pos(rows[(5, 38)]), pos(rows[(5, 39)])) != (
+            (178.0, 158.0, 109.6), (163.0, 154.0, 109.47), (70.133, 158.933, 103.406), (70.133, 158.933, 103.406), (163.0, 154.0, 109.47)):
+        problems.append('the sneak points are not 163 154 109.47 <-> 70.133 158.933 103.406')
+    if pos(rows[(5, 17)]) != (69.867, 173.6, 103.406) or rows[(5, 17)]['kind'] != 'rest':
+        problems.append('the rest at 69.867 173.6 is not leg 5 seq 17')
+    if any(r['kind'] == 'sneak' for k, r in rows.items() if k[0] != 5):
+        problems.append('a sneak row outside leg 5')
+    if any(str(r['entries']).split(',')[0] in ('10678', '11257') or '11257' in str(r['entries']).split(',')
+           for k, r in rows.items() if k[0] == 5 and r['kind'] in ('pull', 'boss') and k[1] >= 14):
+        problems.append('a pull or boss row after the sneak still names a hatchery creature')
+    if any(int(u['entry']) in (10678, 11257) for u in units if int(u['leg']) == 5 and int(u['seq']) >= 14):
+        problems.append('a unit row after the sneak is a hatchery creature')
+    again, again_units = apply_migration(rows, units, text, 'scholomance', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in base.items()}
+    wrong[(5, 20)]['x'] = 100.0
+    try:
+        got, _ = apply_migration(wrong, base_units, text, 'scholomance', source=name)
+    except ValueError:
+        got = None   # refusing the changed plan is a guard too
+    if got is not None and not any(abs(float(r['x']) - 100.0) < 0.001 for k, r in got.items() if k[0] == 5):
+        problems.append('the migration is not guarded: it deleted a hatchery row whose point changed')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -38264,6 +38332,7 @@ def main():
                       ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
                       ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
                       ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
+                      ('scholomance hatchery sneak 1222', test_scholomance_hatchery_sneak_1222),
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),

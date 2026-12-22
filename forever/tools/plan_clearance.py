@@ -462,6 +462,9 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
                 own, own_lanes = own_of(s_pull)
                 check(q, [here], (stand_yd, stand_yd, stand_lane_yd, stand_lane_yd), own, own_lanes, 'stand')
             pos, pos_row, alt_pos, alt_row = here, q, None, None
+        elif kind == 'sneak':
+            # the party drinks and walks to the end point unseen (no walk is checked); the next walk starts there
+            pos, pos_row, alt_pos, alt_row = here, q, None, None
         elif kind == 'rest':
             if inscope and stand_pull(i) is None:   # a rest before a stand pull is the stand, checked on its move row
                 check(q, [here], (rest_error_yd, rest_yd, rest_error_yd, rest_yd), (), (), 'rest')
