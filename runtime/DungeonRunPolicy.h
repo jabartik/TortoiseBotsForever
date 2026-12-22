@@ -118,6 +118,10 @@ constexpr std::uint32_t kPlayerHoldCapMs = 300000;   // a step held (or a regrou
 constexpr std::uint32_t kAutoRegroupsPerStep = 2; // regroups the run does by itself per step, then it pauses
 constexpr std::uint32_t kMemberDeathsPerStep = 3; // one member dead this often at one step: a death loop, the run pauses
 constexpr std::uint32_t kDeathRoundsPerStep = 3;  // death or wipe rounds in one area: the run backs off or pauses
+// #1265: death rounds in a damaging liquid at one plan step before the run pauses (the way to that step's point crosses it), and the gap
+// that makes two corpses of one burn (Garog and Gahun) one round.
+constexpr std::uint32_t kLiquidDeathRoundsPerStep = 2;
+constexpr std::uint64_t kLiquidDeathRoundGapMs = 30000;
 constexpr float kDeathRoundAreaYd = 40.0f;        // rounds within this distance on the same leg share an area
 constexpr std::uint32_t kRunDeaths = 8;           // member deaths in the run: the back-off, even while the fight goes on (a raid: one wipe level of its members)
 constexpr std::uint32_t kRunDeathWindowMs = 300000; // the deaths the back-off counts, in the last 5 min of running
@@ -5067,6 +5071,21 @@ struct Run
     std::unordered_map<std::string, std::uint32_t> stepDeaths;
     std::size_t stepDeathsStep = static_cast<std::size_t>(-1);
     std::unordered_set<std::string> deadLastTick;
+    // #1265: death rounds in a damaging liquid by plan step (MemberDeathLoopTick). The wipe return to the stand does not clear it (the walk back
+    // to the same step is the loop it stops); finishing or skipping the step, a start and a replan (a new Run) do. A resume gives the step one
+    // more try (LiquidDeathResume). lastSpot is where each member was last seen alive (a corpse has no read of its own).
+    struct LiquidDeath
+    {
+        std::uint32_t rounds = 0;
+        std::string names;                // the dead of the last round, comma separated
+        float x = 0.0f, y = 0.0f, z = 0.0f; // where the last of them stood
+    };
+    struct SpotXYZ { float x = 0.0f, y = 0.0f, z = 0.0f; };
+    std::map<std::size_t, LiquidDeath> liquidDeath;
+    std::unordered_map<std::string, SpotXYZ> lastSpot;
+    bool liquidDeathSeen = false;
+    std::uint64_t liquidDeathMs = 0;
+    std::size_t liquidDeathPauseStep = static_cast<std::size_t>(-1); // the step whose second round waits for the lead bot to stand up
     // Death and wipe rounds in one area (MemberDeathLoopTick): one fight that lost a member or wiped and then ended.
     // Wipes 1-2 in the same area regroup and rest to full before the re-pull; kDeathRoundsPerStep (3) rounds or wipes
     // pause the run instead of re-pulling the same area.
@@ -8599,6 +8618,10 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         r.stepDeathsStep = r.step;
     }
     SyncDeathRoundArea(r);
+    for (const MemberFact& m : f.members)
+        r.lastSpot[m.name] = Run::SpotXYZ{ m.x, m.y, m.z };
+    for (auto it = r.liquidDeath.begin(); it != r.liquidDeath.end();)
+        it = it->first < r.step ? r.liquidDeath.erase(it) : std::next(it); // that step is finished or skipped
     std::unordered_set<std::string> const absent(f.absentNames.begin(), f.absentNames.end());
     while (!r.runDeathMs.empty() && r.runMs - r.runDeathMs.front() > kRunDeathWindowMs)
         r.runDeathMs.erase(r.runDeathMs.begin());
@@ -8649,6 +8672,27 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         if (adoptDead)
             continue;
         newRealDead = true;
+        // #1265: a corpse that lay in damaging liquid (where it was last seen alive) is a round of that step, one per kLiquidDeathRoundGapMs.
+        if (auto const spot = r.lastSpot.find(name); spot != r.lastSpot.end() &&
+            PointDamagingLiquid(&f, spot->second.x, spot->second.y, spot->second.z))
+        {
+            Run::LiquidDeath& ld = r.liquidDeath[r.step];
+            bool const sameBurn = r.liquidDeathSeen && r.runMs - r.liquidDeathMs < kLiquidDeathRoundGapMs && !ld.names.empty();
+            if (sameBurn)
+                ld.names += ", " + name;
+            else
+            {
+                ++ld.rounds;
+                ld.names = name;
+                r.liquidDeathSeen = true;
+                r.liquidDeathMs = r.runMs;
+            }
+            ld.x = spot->second.x;
+            ld.y = spot->second.y;
+            ld.z = spot->second.z;
+            if (ld.rounds >= kLiquidDeathRoundsPerStep)
+                r.liquidDeathPauseStep = r.step;
+        }
         if (!wipeDeaths)
             r.runDeathMs.push_back(r.runMs);
         NoteDeathRoundAreaAnchor(r);
@@ -8746,6 +8790,22 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         return false;
     if (f.anyInCombat && !(f.staleCombat && r.staleMs > kStaleCombatGraceMs))
         return false;
+    // #1265: the second death round in a damaging liquid at one step, after the raise (the lead bot stands, nothing fights) and before the return
+    // walks the same way again.
+    if (r.liquidDeathPauseStep != static_cast<std::size_t>(-1))
+    {
+        std::size_t const at = r.liquidDeathPauseStep;
+        r.liquidDeathPauseStep = static_cast<std::size_t>(-1);
+        auto const ld = r.liquidDeath.find(at);
+        if (ld != r.liquidDeath.end() && ld->second.rounds >= kLiquidDeathRoundsPerStep)
+        {
+            Pause(r, "two death rounds in a damaging liquid at step " + std::to_string(at + 1) + " (" + ld->second.names + ", last at " +
+                Num(ld->second.x) + " " + Num(ld->second.y) + " " + Num(ld->second.z) + "): the way to this step's point crosses it; it needs a dry "
+                "approach row (.bot run skip leaves the step out, .bot run resume tries it once more)");
+            r.backOffPaused = true;
+            return true;
+        }
+    }
     for (const std::string& name : f.deadNames)
     {
         if (absent.count(name))
@@ -12296,6 +12356,9 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     r.autoRegroups = 0;
     r.nearWipeMarks.clear(); // the commander's resume starts a fresh near-wipe count
     r.stepDeaths.clear(); // ... and a fresh per-member death-loop count (MemberDeathLoopTick)
+    for (auto& entry : r.liquidDeath)
+        entry.second.rounds = std::min<std::uint32_t>(entry.second.rounds, kLiquidDeathRoundsPerStep - 1); // one more try, then pause again (#1265)
+    r.liquidDeathPauseStep = static_cast<std::size_t>(-1);
     r.fruitlessFights = 0; // ... and a fresh pull/rest/fight-end round count (FruitlessFightsTick): the resume's own try
     r.stallStep = static_cast<std::size_t>(-1); // ... and a fresh stalled-round window with its one re-pull (PullStallTick)
     r.stallRepulled = false;

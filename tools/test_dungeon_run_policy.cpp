@@ -13096,6 +13096,118 @@ static void TestCathedralWipeLoop()
 
 // #312's review: a member dead for several ticks is one death; deaths at the wipe level, and a member out of the
 // world (teleporting, loading), are not counted; the pause waits for the fight to end.
+// #1265: a death in a damaging liquid is a round of its plan step, and the return to the stand does not clear it: the second round pauses the
+// run after the raise instead of walking the same way a third time. Dry deaths, a second corpse of one burn and another step do not count.
+static void LiquidDeathFacts(Facts& f, bool tankyWet)
+{
+    f.pointLiquid = [](float x, float, float) { return x >= 4.0f; };
+    f.pointSwimWater = [](float, float, float) { return false; }; // magma: damaging
+    f.members = {MemberAt("Tanky", tankyWet ? 5.0f : 0.0f, 0.0f, 0.0f, 0.0f), MemberAt("Mage", 0.0f, 3.0f, 0.0f, 3.0f)};
+}
+
+static void LiquidDeathRound(Run& r, Facts& f, const std::vector<std::string>& dead)
+{
+    f.members.erase(std::remove_if(f.members.begin(), f.members.end(), [&](const MemberFact& m) {
+        return std::find(dead.begin(), dead.end(), m.name) != dead.end(); }), f.members.end());
+    Facts const alive = f;
+    f.deadNames = dead;
+    f.dead = static_cast<std::uint32_t>(dead.size());
+    f.alive = 5 - f.dead;
+    f.leadAlive = std::find(dead.begin(), dead.end(), "Tanky") == dead.end();
+    Tick(r, f);
+    f = alive;
+    f.deadNames.clear();
+    f.dead = 0;
+    f.alive = 5;
+    f.leadAlive = true;
+    f.members = {MemberAt("Tanky", 0.0f, 0.0f, 0.0f, 0.0f), MemberAt("Mage", 0.0f, 3.0f, 0.0f, 3.0f)};
+    Tick(r, f);
+}
+
+static void TestLiquidDeathRoundsPauseAtTheSecond()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80), Step(PlanStepKind::Move, 120), Step(PlanStepKind::Move, 160)};
+    {
+        // The lead bot dies wet at step 4, the wipe return puts the run on step 1, it walks back and dies wet again: paused at the second.
+        Run r = Start(&plan, 3);
+        Facts f = Party(0);
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.state == State::Running);
+        CHECK(r.liquidDeath.count(3) && r.liquidDeath[3].rounds == 1);
+        r.step = 0; // the return to the stand
+        Tick(r, f);
+        CHECK(r.liquidDeath.count(3) && r.liquidDeath[3].rounds == 1); // not cleared by the return
+        r.step = 3;
+        r.runMs += 120000;
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("two death rounds in a damaging liquid at step 4 (Tanky, last at 5.0 0.0 0.0)") == 0);
+        CHECK(r.note.find(".bot run skip") != std::string::npos);
+        // A resume gives the step one more try: the next wet death pauses again, a first one after it would not have.
+        CHECK(Resume(r));
+        CHECK(r.liquidDeath[3].rounds == 1);
+        CHECK(r.state == State::Running);
+    }
+    {
+        // A dry death is no round.
+        Run r = Start(&plan, 3);
+        Facts f = Party(0);
+        LiquidDeathFacts(f, false);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        r.runMs += 120000;
+        LiquidDeathFacts(f, false);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.liquidDeath.empty());
+        CHECK(r.note.find("damaging liquid") == std::string::npos);
+    }
+    {
+        // Two corpses of one burn, one tick apart: one round.
+        Run r = Start(&plan, 3);
+        Facts f = Party(0);
+        LiquidDeathFacts(f, true);
+        f.members[1] = MemberAt("Mage", 6.0f, 0.0f, 0.0f, 6.0f);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky", "Mage"});
+        CHECK(r.liquidDeath.count(3) && r.liquidDeath[3].rounds == 1);
+        CHECK(r.liquidDeath[3].names == "Tanky, Mage");
+    }
+    {
+        // Another step starts its own count; a finished step's count is dropped.
+        Run r = Start(&plan, 3);
+        Facts f = Party(0);
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        r.step = 2;
+        r.runMs += 120000;
+        LiquidDeathFacts(f, true);
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.state != State::Paused);
+        CHECK(r.liquidDeath[3].rounds == 1 && r.liquidDeath[2].rounds == 1);
+        r.step = 3;
+        Tick(r, f);
+        CHECK(r.liquidDeath.count(2) == 0); // step 3 is the current one: the step before it is finished
+    }
+    {
+        // Ordinary water (swim water): no round at all.
+        Run r = Start(&plan, 3);
+        Facts f = Party(0);
+        LiquidDeathFacts(f, true);
+        f.pointSwimWater = [](float, float, float) { return true; };
+        Tick(r, f);
+        LiquidDeathRound(r, f, {"Tanky"});
+        CHECK(r.liquidDeath.empty());
+    }
+}
+
 static void TestMemberDeathLoopEdges()
 {
     DungeonPlan plan;
@@ -111350,6 +111462,7 @@ int main()
     TestRunFactsDeadListFeedsTheRate();
     TestCathedralWipeLoop();
     TestMemberDeathLoopEdges();
+    TestLiquidDeathRoundsPauseAtTheSecond();
     TestDeadLeadPausesOnTheRegroupsRevive();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
