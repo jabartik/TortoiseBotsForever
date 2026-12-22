@@ -891,9 +891,7 @@ struct HazardScan
     uint32 spell = 0;
     size_t circleCount = 0;
     uint32 builtMs = 0;
-    size_t nextCheap = 0;     // the next point to read the walk of (clean candidates first, hostiles respected)
-    size_t nextAny = 0;       // the next point to read for the shortest way out (hostiles ignored)
-    uint32 queries = 0;
+    size_t next = 0;          // the next point to read the walk of
     std::vector<DungeonRun::HazardRestCandidate> points;
     std::vector<uint32> readMs; // when each point's walk was read (0: not yet)
 };
@@ -1084,73 +1082,30 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
             [bx, by](DungeonRun::HazardRestCandidate const& a, DungeonRun::HazardRestCandidate const& b)
             { return (a.x - bx) * (a.x - bx) + (a.y - by) * (a.y - by) < (b.x - bx) * (b.x - bx) + (b.y - by) * (b.y - by); });
     }
-    // ONE walk read this tick: the next point (nearest first) that could be a way out, until a clean one is found. Stage 1 reads the points
-    // that respect the hostiles; only when every one of them has been read and none is clean does stage 2 read the rest, one a tick, for
-    // the shortest way out of an effect the member stands IN (DungeonRun::HazardRestChoosePoint orders it only then).
+    // Walks are read nearest first until a clean point is found: every one in the same tick for a member standing IN the effect (it
+    // leaves at once; a clean way is preferred, without one the shortest, DungeonRun::HazardRestChoosePoint), one a tick otherwise
+    // (hazardOutPending holds the rest meanwhile).
     if (scan.readMs.size() != scan.points.size())
         scan.readMs.assign(scan.points.size(), 0);
-    int pick = DungeonRun::HazardRestPickPoint(scan.points);
-    bool const clean = pick >= 0 && scan.points[size_t(pick)].cloudClearYd >= DungeonRun::kHazardRestLandYd &&
-        std::min(scan.points[size_t(pick)].hostileSlackYd, scan.points[size_t(pick)].routeSlackYd) >=
-            DungeonRun::kHazardRestAggroMarginYd;
-    bool moreCheap = false;
-    bool moreAny = false;
-    // The walk reads one point a tick for a member standing near an effect, up to 8 a tick for one INSIDE it (350 a second: every tick
-    // counts), and stops at the first clean point.
-    uint32 const budget = inside ? 8 : 1;
-    uint32 const queryCap = inside ? 40 : 24;
-    if (!clean && scan.queries < queryCap)
+    auto const isClean = [](DungeonRun::HazardRestCandidate const& c)
     {
-        WorldPosition const from(bot);
-        for (uint32 reads = 0; reads < budget && scan.queries < queryCap; )
-        {
-            bool read = false;
-            for (; scan.nextCheap < scan.points.size() && !read; ++scan.nextCheap)
-            {
-                DungeonRun::HazardRestCandidate& c = scan.points[scan.nextCheap];
-                if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || c.hostileSlackYd <= 0.0f)
-                    continue;
-                ReadHazardWalk(bot, from, c, idle);
-                scan.readMs[scan.nextCheap] = now;
-                ++scan.queries;
-                read = true;
-            }
-            moreCheap = scan.nextCheap < scan.points.size();
-            if (read)
-            {
-                ++reads;
-                int const soFar = DungeonRun::HazardRestPickPoint(scan.points);
-                if (soFar >= 0 && scan.points[size_t(soFar)].cloudClearYd >= DungeonRun::kHazardRestLandYd &&
-                    std::min(scan.points[size_t(soFar)].hostileSlackYd, scan.points[size_t(soFar)].routeSlackYd) >=
-                        DungeonRun::kHazardRestAggroMarginYd)
-                    break; // a clean point: no more reads
-                continue;
-            }
-            if (moreCheap)
-                continue;
-            if (!inside)
-                break;
-            // Every point that respects the hostiles was read and none is clean: the rest for the shortest way out, a member inside only.
-            for (; scan.nextAny < scan.points.size() && !read; ++scan.nextAny)
-            {
-                DungeonRun::HazardRestCandidate& c = scan.points[scan.nextAny];
-                if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd || scan.readMs[scan.nextAny])
-                    continue;
-                ReadHazardWalk(bot, from, c, idle);
-                scan.readMs[scan.nextAny] = now;
-                ++scan.queries;
-                read = true;
-            }
-            moreAny = scan.nextAny < scan.points.size();
-            if (!read)
-                break;
-            ++reads;
-        }
-        moreCheap = scan.nextCheap < scan.points.size();
+        return c.pathOk && c.cloudClearYd >= DungeonRun::kHazardRestLandYd &&
+            std::min(c.hostileSlackYd, c.routeSlackYd) >= DungeonRun::kHazardRestAggroMarginYd;
+    };
+    bool clean = std::any_of(scan.points.begin(), scan.points.end(), isClean);
+    WorldPosition const from(bot);
+    for (uint32 reads = 0; !clean && scan.next < scan.points.size() && (inside || reads < 1); ++scan.next)
+    {
+        DungeonRun::HazardRestCandidate& c = scan.points[scan.next];
+        if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd)
+            continue;
+        ReadHazardWalk(bot, from, c, idle);
+        scan.readMs[scan.next] = now;
+        ++reads;
+        clean = isClean(c);
     }
-    bool const complete = !moreCheap && !moreAny;
-    uint32 const healthPct = bot->GetMaxHealth() ? uint32(uint64(bot->GetHealth()) * 100 / bot->GetMaxHealth()) : 100;
-    pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !moreCheap, healthPct);
+    bool const pending = !clean && scan.next < scan.points.size();
+    int pick = DungeonRun::HazardRestChoosePoint(scan.points, inside);
     // The idle hostiles move: the point about to be ordered has its slack and its walk read anew (twice at most).
     for (int again = 0; again < 2 && pick >= 0 && scan.readMs[size_t(pick)] != now; ++again)
     {
@@ -1158,13 +1113,13 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         c.hostileSlackYd = 1000.0f;
         for (HazardIdle const& mob : idle)
             c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
-        ReadHazardWalk(bot, WorldPosition(bot), c, idle);
+        ReadHazardWalk(bot, from, c, idle);
         scan.readMs[size_t(pick)] = now;
-        pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !moreCheap, healthPct);
+        pick = DungeonRun::HazardRestChoosePoint(scan.points, inside);
     }
     if (pick < 0)
     {
-        m.hazardOutPending = !complete && scan.queries < queryCap; // reads still to come: the rest waits for them
+        m.hazardOutPending = pending; // reads still to come: the rest waits for them
         return;
     }
     m.hazardOutKnown = true;

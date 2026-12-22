@@ -114494,18 +114494,17 @@ static void TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiv
     SetTuning(saved);
 }
 
-static void TestHazardRestShortestOutOnlyAfterEveryPointWasRead()
+static void TestHazardRestInsideTakesTheShortestWayWhenNoneIsClean()
 {
-    // A clean point not read yet, a read route that bends past an idle pack (route slack under the margin): with the read incomplete the
-    // route past the pack is not ordered; complete, with no clean point, a member inside takes it, one outside does not.
+    // The only read route bends past an idle pack (route slack under the margin): a member inside takes it, one outside does not; a clean
+    // point is preferred when there is one.
     HazardRestCandidate unread = HazardPoint(8.5f, 1000.0f, true, false, 0.0f);
     HazardRestCandidate pastPack = HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f);
     std::vector<HazardRestCandidate> c = {unread, pastPack};
-    CHECK(HazardRestChoosePoint(c, true, false, 40) < 0);
-    CHECK(HazardRestChoosePoint(c, true, true, 40) == 1);
-    CHECK(HazardRestChoosePoint(c, false, true, 40) < 0);
-    std::vector<HazardRestCandidate> clean = {unread, HazardPoint(8.5f, 1000.0f, true, true, 12.0f)};
-    CHECK(HazardRestChoosePoint(clean, true, false, 40) == 1); // a clean point needs no completeness
+    CHECK(HazardRestChoosePoint(c, true) == 1);
+    CHECK(HazardRestChoosePoint(c, false) < 0);
+    std::vector<HazardRestCandidate> clean = {pastPack, HazardPoint(8.5f, 1000.0f, true, true, 12.0f)};
+    CHECK(HazardRestChoosePoint(clean, true) == 1);
 }
 
 // A second exact hop starts with fresh landing rounds: the first one used both its resend rounds and walked a member.
@@ -114570,7 +114569,9 @@ static void TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut()
         for (int i = 0; i < 3; ++i)
         {
             std::string const order = Tick(r, in);
-            CHECK(order != "rest" && r.phase != Phase::Rest); // nobody sits down inside the effect
+            // nobody sits down inside the effect (a member of a pull or a hop is left to finish it, and vetoes nothing)
+            if (what != 6 && what != 7 && (what != 2 || i == 0))
+                CHECK(order != "rest" && r.phase != Phase::Rest);
             // a pull or a hop is judged on its first tick (with no real one behind it the tick ends it at once)
             if (i == 0 || (what != 2 && what != 6 && what != 7))
                 walked = walked || order == HazardWalk(in.members[1]);
@@ -114637,7 +114638,6 @@ static void TestHazardRestNoWalkOutForABusyOrPullingMember()
         }
         std::string const order = Tick(r, in);
         CHECK(order != HazardWalk(in.members[1]));
-        CHECK(order != "rest" && r.phase != Phase::Rest);
     }
     SetTuning(saved);
 }
@@ -114685,16 +114685,13 @@ static void TestHazardRestNobodyIsSentIntoACloud()
     f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
     f.maxMemberYd = 35; // a scattered party: the gather is ordered to the lead, who stands in the cloud
     f.hazardClouds = {{0.0f, 0.0f, 0.0f, 5.0f}};
-    for (int i = 0; i < 10; ++i)
-    {
-        std::string const order = Tick(r, f);
-        CHECK(order.compare(0, 5, "move ") != 0);
-    }
-    CHECK(CountEvents(r, "hazard-wait") == 1);
-    bool sent = false;
-    for (int i = 0; i < 40 && !sent; ++i)
-        sent = Tick(r, f).compare(0, 5, "move ") == 0;
-    CHECK(sent);
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 5, "move ") != 0);
+    CHECK(r.phase == Phase::Gather); // only the order is left out: the tick is not rolled back
+    CHECK(HazardSendBlocked(r, f, "walk Mage 0.0 0.0 0.0"));
+    CHECK(!HazardSendBlocked(r, f, "cc 11 Mage") && !HazardSendBlocked(r, f, "attack 11 Tanky"));
+    f.anyInCombat = true;
+    CHECK(!HazardSendBlocked(r, f, "walk Mage 0.0 0.0 0.0")); // a fight's orders always go
     SetTuning(saved);
 }
 
@@ -114715,12 +114712,59 @@ static void TestHazardRestMemberJustOutsideACoveredStandIsInPlace()
     SetTuning(saved);
 }
 
-static void TestHazardRestShortestOutOnlyUnderHalfHealth()
+static void TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick()
 {
-    std::vector<HazardRestCandidate> c = {HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f)}; // the only way bends past an idle pack
-    CHECK(HazardRestChoosePoint(c, true, true, 80) < 0);  // above half health he stays where he is
-    CHECK(HazardRestChoosePoint(c, true, true, 40) == 0); // under it he takes it
-    CHECK(HazardRestPickPoint(c) < 0);
+    // Two overlapping clouds, 350 damage a second each, a mage with 1530 health: two seconds. Every way bends past an idle pack.
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    std::vector<HazardRestCandidate> c = {HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f)};
+    int const pick = HazardRestChoosePoint(c, true);
+    CHECK(pick == 0);
+    Run r = Start(&plan);
+    Facts in = HazardRestFacts(true, pick == 0);
+    in.members[1].hazardInside = true;
+    in.members[1].healthPct = 100;
+    std::string const order = Tick(r, in);
+    CHECK(order == HazardWalk(in.members[1]));
+    SetTuning(saved);
+}
+static void TestHazardRestEachCloudGetsItsOwnPullWait()
+{
+    DungeonPlan plan = HazardPullPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.seen = true;
+    f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
+    f.maxMemberYd = 5;
+    f.members = {Mem("Tanky", 0), HazardMember("Mage", 3, true, false)};
+    f.members[1].hazardInside = true;
+    f.hazardClouds = {{3.0f, 0.0f, 0.0f, 5.0f}};
+    for (int i = 0; i < 20; ++i)
+        Tick(r, f);
+    CHECK(r.hazardSendWaitMs > 0);
+    f.members = {Mem("Tanky", 0), Mem("Mage", 3)};
+    f.hazardClouds.clear(); // the cloud is gone
+    Tick(r, f);
+    CHECK(r.hazardSendWaitMs == 0); // the next cloud waits its own 30 s
+    SetTuning(saved);
+}
+
+static void TestHazardRestExemptMemberDoesNotStopThePartysRest()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    r.restDue = true;
+    Facts in = HazardRestFacts(true);
+    in.members[1].hazardInside = true;
+    in.members[1].busy = true; // it finishes its cast first
+    std::string const order = Tick(r, in);
+    CHECK(order == "rest" && r.phase == Phase::Rest); // the others rest outside
+    SetTuning(saved);
 }
 // ROUND6-TESTS-END
 
@@ -117127,7 +117171,7 @@ int main()
     TestHazardRestNoHoldDuringAHopOrAWalkBackAndTheClockRuns();
     TestHazardRestMemberInsideWalksOnTheFirstTick();
     TestHazardRestNobodyRestsInsideAnEffectAndTheRunPausesAfterTwentyFiveSeconds();
-    TestHazardRestShortestOutOnlyAfterEveryPointWasRead();
+    TestHazardRestInsideTakesTheShortestWayWhenNoneIsClean();
     TestHopLandingRoundsAreFreshForTheNextHop();
     TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut();
     TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain();
@@ -117135,7 +117179,9 @@ int main()
     TestHazardRestPullWaitsForAMemberInTheCloud();
     TestHazardRestNobodyIsSentIntoACloud();
     TestHazardRestMemberJustOutsideACoveredStandIsInPlace();
-    TestHazardRestShortestOutOnlyUnderHalfHealth();
+    TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick();
+    TestHazardRestEachCloudGetsItsOwnPullWait();
+    TestHazardRestExemptMemberDoesNotStopThePartysRest();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
