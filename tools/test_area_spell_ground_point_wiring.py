@@ -7,6 +7,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPELLS = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
 GENERIC = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.cpp").read_text()
+CHARM = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
 TARGET = (ROOT / "ai/playerbot/strategy/values/TargetValue.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/CcAreaGuardPolicy.h").read_text()
 
@@ -38,6 +39,16 @@ class AreaSpellGroundPointWiringTest(unittest.TestCase):
         self.assertIn("BreakableCcNear(x, y, z", scan)       # the "possible targets no los" list: a sapped mob is no attacker
         self.assertIn("IgnoredMobNearPoint(x, y, z, radius)", scan)
         self.assertIn("ProtectedEnemyNearImpl(", scan)
+
+    def test_the_charm_veto_knows_the_scripted_areas_and_the_cast_point(self):
+        veto = body(CHARM, "bool BlocksAreaSpell(")
+        self.assertIn("CharmedAllyScriptedAreaYd(info->Id) > 0.0f", veto)
+        self.assertIn("ai::AreaSpellGroundPoint(ai, info, target, x, y, z)", veto)
+        self.assertIn("CharmedAllyScriptedAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, info->Id, toPoint)", veto)
+        self.assertNotIn('GetValue<WorldPosition>("aoe position")', veto)
+        action = body(CHARM, "bool CharmedAllyVeto(")
+        self.assertIn("ai::AreaSpellGroundPoint(ai, castInfo, point, sx, sy, sz)", action)
+        self.assertIn("CharmedAllyScriptedAreaVeto(keyOn, charmed.breakBelowPct[i] != 0, scriptedId", action)
 
 
 if __name__ == "__main__":

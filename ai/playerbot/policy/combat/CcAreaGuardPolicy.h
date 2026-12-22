@@ -48,12 +48,10 @@ namespace ai
     // A radius from the spell data above this is the spell's cast range (30-35 yd), not an area.
     constexpr float kCcAreaRealRadiusMaxYd = 15.0f;
 
-    // The blast radius the guard judges. The data radius when it is a real area; otherwise the known ground areas: Blizzard,
-    // Volley, Rain of Fire and Hurricane 8 yd, Flamestrike 5 yd (all ranks); any other spell keeps what the data says.
-    inline float AreaGuardRadius(std::uint32_t spellId, float dataRadius)
+    // The four scripted ground areas: Blizzard, Volley, Rain of Fire and Hurricane (all ranks). Their damage is in a script,
+    // so the spell data shows no enemy-area effect; they are ground blasts of 8 yd. 0 for any other spell.
+    inline float ScriptedGroundAreaYd(std::uint32_t spellId)
     {
-        if (dataRadius > 0.0f && dataRadius <= kCcAreaRealRadiusMaxYd)
-            return dataRadius;
         switch (spellId)
         {
             case 10: case 6141: case 8427: case 10185: case 10186: case 10187:     // Blizzard
@@ -61,6 +59,21 @@ namespace ai
             case 5740: case 6219: case 11677: case 11678:                          // Rain of Fire
             case 16914: case 17401: case 17402:                                    // Hurricane
                 return 8.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above
+    // and Flamestrike (5 yd, all ranks); any other spell keeps what the data says.
+    inline float AreaGuardRadius(std::uint32_t spellId, float dataRadius)
+    {
+        if (dataRadius > 0.0f && dataRadius <= kCcAreaRealRadiusMaxYd)
+            return dataRadius;
+        if (ScriptedGroundAreaYd(spellId) > 0.0f)
+            return ScriptedGroundAreaYd(spellId);
+        switch (spellId)
+        {
             case 2120: case 2121: case 8422: case 8423: case 10215: case 10216:    // Flamestrike
                 return 5.0f;
             default:
