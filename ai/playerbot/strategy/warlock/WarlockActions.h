@@ -571,6 +571,23 @@ namespace ai
         bool isUseful() override { return !ai->HasAura("blood pact", bot); }
     };
 
+    // The imp's Fire Shield on the group's main tank (the imp's own autocast shields only its owner). Only while the
+    // imp is the demon out and the tank does not carry the shield yet.
+    class CastFireShieldAction : public CastPetSpellAction
+    {
+    public:
+        CastFireShieldAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "fire shield") {}
+        std::string GetTargetName() override { return "main tank"; }
+        bool isUseful() override
+        {
+            Unit* pet = AI_VALUE(Unit*, "pet target");
+            Unit* tank = GetTarget();
+            if (!pet || pet->GetEntry() != 416 || !pet->IsAlive() || !tank || !tank->IsAlive())
+                return false;
+            return !ai->HasAura("fire shield", tank) && CastPetSpellAction::isUseful();
+        }
+    };
+
     class CastFireboltAction : public CastPetSpellAction
     {
     public:
