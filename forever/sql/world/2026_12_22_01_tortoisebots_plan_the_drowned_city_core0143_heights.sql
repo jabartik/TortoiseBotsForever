@@ -88,7 +88,7 @@ UPDATE `ai_dungeon_step_unit` SET `z` = -47.430
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
 -- pull rows: new z = centroid of the new pack floors, x/y unchanged (design, not live-proved)
 UPDATE `ai_dungeon_step` SET `z` = -39.243
-  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 38 AND `kind` = 'pull' AND `entry` = 0 AND `radius` = 18.000
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 38 AND `kind` = 'pull' AND `entry` = 0 AND ABS(`radius` - 18.000) < 0.05
     AND ABS(`x` - (-13601.771)) < 0.05 AND ABS(`y` - 2623.900) < 0.05 AND ABS(`z` - 6.159) < 0.05
     AND `flags` = 0 AND `entries` = '250187,258799,268462,258804'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100025 AND `id` = 250187 AND ABS(`position_z` - (-39.010)) < 0.05)
@@ -99,20 +99,20 @@ UPDATE `ai_dungeon_step` SET `z` = -39.243
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100031 AND `id` = 258799 AND ABS(`position_z` - (-35.620)) < 0.05)
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100032 AND `id` = 258804 AND ABS(`position_z` - (-38.810)) < 0.05);
 UPDATE `ai_dungeon_step` SET `z` = -50.150
-  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 39 AND `kind` = 'pull' AND `entry` = 0 AND `radius` = 10.000
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 39 AND `kind` = 'pull' AND `entry` = 0 AND ABS(`radius` - 10.000) < 0.05
     AND ABS(`x` - (-13583.650)) < 0.05 AND ABS(`y` - 2649.030) < 0.05 AND ABS(`z` - 7.920) < 0.05
     AND `flags` = 0 AND `entries` = '250187'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100035 AND `id` = 250187 AND ABS(`position_z` - (-45.300)) < 0.05)
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100038 AND `id` = 250187 AND ABS(`position_z` - (-55.000)) < 0.05);
 UPDATE `ai_dungeon_step` SET `z` = -39.247
-  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 40 AND `kind` = 'pull' AND `entry` = 0 AND `radius` = 10.000
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 40 AND `kind` = 'pull' AND `entry` = 0 AND ABS(`radius` - 10.000) < 0.05
     AND ABS(`x` - (-13546.800)) < 0.05 AND ABS(`y` - 2625.200) < 0.05 AND ABS(`z` - 0.050) < 0.05
     AND `flags` = 0 AND `entries` = '250187,268462'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100053 AND `id` = 250187 AND ABS(`position_z` - (-35.850)) < 0.05)
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100055 AND `id` = 268462 AND ABS(`position_z` - (-35.920)) < 0.05)
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100058 AND `id` = 250187 AND ABS(`position_z` - (-45.970)) < 0.05);
 UPDATE `ai_dungeon_step` SET `z` = -47.134
-  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 42 AND `kind` = 'pull' AND `entry` = 0 AND `radius` = 10.000
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 42 AND `kind` = 'pull' AND `entry` = 0 AND ABS(`radius` - 10.000) < 0.05
     AND ABS(`x` - (-13523.700)) < 0.05 AND ABS(`y` - 2671.722) < 0.05 AND ABS(`z` - 0.180) < 0.05
     AND `flags` = 524288 AND `entries` = '250187,258799,258804'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100063 AND `id` = 250187 AND ABS(`position_z` - (-50.550)) < 0.05)
@@ -121,7 +121,7 @@ UPDATE `ai_dungeon_step` SET `z` = -47.134
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100068 AND `id` = 258799 AND ABS(`position_z` - (-43.800)) < 0.05)
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100070 AND `id` = 258804 AND ABS(`position_z` - (-47.470)) < 0.05);
 UPDATE `ai_dungeon_step` SET `z` = -47.430
-  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 43 AND `kind` = 'pull' AND `entry` = 0 AND `radius` = 10.000
+  WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 43 AND `kind` = 'pull' AND `entry` = 0 AND ABS(`radius` - 10.000) < 0.05
     AND ABS(`x` - (-13500.000)) < 0.05 AND ABS(`y` - 2636.270) < 0.05 AND ABS(`z` - 0.390) < 0.05
     AND `flags` = 0 AND `entries` = '268462'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
