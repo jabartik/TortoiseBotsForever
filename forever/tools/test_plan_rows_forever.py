@@ -839,18 +839,18 @@ def check_the_drowned_city(steps, units, spawns, paths):
     if len(priestesses) != 2 or own != priestesses:
         problems.append("Var'Taka must bind both Brinescale Priestess spawns")
 
-    primeval = next((s for s in spawns if s['entry'] == 263886), None)
-    if primeval is None:
-        problems.append('Primeval Elemental spawn is missing')
-    else:
-        p = (primeval['x'], primeval['y'], primeval['z'])
-        if any(263886 in step_entries(r) for r in route) or any(int(u['entry']) == 263886 for u in units):
-            problems.append('optional Primeval Elemental must have no plan row')
+    # Core 0.1.43 (2026_12_12_39) removed the Primeval Elemental's standing spawn 48100007 and the instance script summons
+    # it at (-13486.77, 2586.12, -47.19) on the arena floor when the six Undying Offerings die; the old live spot was
+    # (-13496.46, 2587.43, 0.05). Neither the boss nor an Offering its summon wakes may have a plan row.
+    primeval_points = [(-13486.77, 2586.12, -47.19), (-13496.46, 2587.43, 0.05)]
+    if any(263886 in step_entries(r) for r in route) or any(int(u['entry']) == 263886 for u in units):
+        problems.append('optional Primeval Elemental must have no plan row')
+    offerings = [s for s in spawns if s['entry'] == 263899]
+    for p in primeval_points:
         for row in route:
             d = math.dist((float(row['x']), float(row['y']), float(row['z'])), p)
             if d <= 15.0:
                 problems.append(f"{row['leg']}/{row['seq']} {row['kind']} is {d:.1f} yd from Primeval Elemental")
-        offerings = [s for s in spawns if s['entry'] == 263899]
         near = {s['guid'] for s in offerings if math.dist((s['x'], s['y'], s['z']), p) <= 16.5}
         changed = True
         while changed:
@@ -885,8 +885,9 @@ def check_the_drowned_city(steps, units, spawns, paths):
                 problems.append(f"leg {key[0]} seq {key[1]} pull selects spawn {sp['guid']} ({sp['entry']}) "
                                 f"{d:.1f} yd away owned by {owner_map.get(sp['guid'])} (radius {radius:g})")
 
-    # The deep flooded-quarter pack (leg 1 seq 35): its three members (GUIDs 48100065/48100067/48100068) lie 32 yd above
-    # the local floor in the pinned world SQL; the pull's own point is flagged swim water and the default knob stays 0.
+    # The flooded-quarter pack (leg 1 seq 42 after the 2026-12-20 route fold): after core 0.1.43 its three members (GUIDs
+    # 48100065/48100067/48100068) stand on the underwater floor (-43.8 to -50.6); the pull's point is swim water and the
+    # default knob stays 0.
     deep = {g for g in (48100065, 48100067, 48100068)}
     deep_owners = {owner_map.get(g) for g in deep}
     swim_flag = 524288
@@ -2960,18 +2961,42 @@ def _seq_condition_matches(cond, seq):
     return seq in val
 
 
-def apply_migration(rows, units, text, name, source='<migration>'):
+def _parse_creature_guard(inner, source, stmt):
+    """One `EXISTS (SELECT 1 FROM creature WHERE guid = N AND id = E AND ABS(position_z - z) < tol)` guard, or raise."""
+    guid = id_eq = z_guard = None
+    for clause in _split_outside(inner, r"\s+AND\s+"):
+        if (mc := re.fullmatch(r"`?guid`?\s*=\s*(\d+)", clause, re.I)):
+            guid = int(mc.group(1))
+        elif (mc := re.fullmatch(r"`?id`?\s*=\s*(\d+)", clause, re.I)):
+            id_eq = int(mc.group(1))
+        elif (mc := re.fullmatch(
+                r"ABS\(\s*(?:CAST\(\s*)?`?position_z`?(?:\s+AS\s+SIGNED\s*\))?\s*-\s*\(?\s*([-\d.]+)\s*\)?\s*\)"
+                r"\s*<\s*([-\d.]+)", clause, re.I)):
+            z_guard = (float(mc.group(1)), float(mc.group(2)))
+        else:
+            raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
+    if guid is None or z_guard is None:
+        raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
+    return (guid, id_eq, z_guard[0], z_guard[1])
+
+
+def apply_migration(rows, units, text, name, source='<migration>', creatures=None):
     """Apply every DELETE, INSERT and UPDATE of `ai_dungeon_step` / `ai_dungeon_step_unit` for plan `name`.
 
     An INSERT of a key the table already holds takes its ON DUPLICATE KEY UPDATE assignments (or, with INSERT IGNORE, leaves the row);
     a plain INSERT there raises, since the server would not load it. A ROLLBACK puts the rows back to the BEGIN: the server keeps
     only the committed ones, so the overlay never validates rows a rolled-back migration left behind (TBF #1098). Savepoints are
     not modelled: `ROLLBACK TO` raises. A file that ends inside an open transaction raises too: the client discards that
-    transaction, so none of its writes load."""
-    return _apply_migration_statements(rows, units, _split_sql_statements(text), name, source)
+    transaction, so none of its writes load. `creatures` maps a spawn guid to its {id, z} for a creature-table guard;
+    when omitted for a shipped plan, its committed spawn list's positions are used."""
+    if creatures is None:
+        shipped_plan = shipped().get(name)
+        if shipped_plan is not None:
+            creatures = _creature_state_for(shipped_plan[1])
+    return _apply_migration_statements(rows, units, _split_sql_statements(text), name, source, creatures=creatures)
 
 
-def _apply_migration_statements(rows, units, statements, name, source):
+def _apply_migration_statements(rows, units, statements, name, source, creatures=None):
     rows = {k: dict(v) for k, v in rows.items()}
     units = [dict(u) for u in units]
     vars_map = {}   # session variables set by `SET @name := (SELECT COUNT(*) FROM ...)` guards
@@ -3176,7 +3201,7 @@ def _apply_migration_statements(rows, units, statements, name, source):
             set_part, where_part = parts[0], " WHERE ".join(parts[1:])
             plan_val = leg = leg_in = seq = seq_in = kind = None
             entries_eq = entry_eq = None
-            abs_guards, col_guards, var_guards = [], [], []
+            abs_guards, col_guards, var_guards, creature_guards = [], [], [], []
             for clause in _split_outside(where_part, r"\s+AND\s+"):
                 if (mc := re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)):
                     plan_val = mc.group(1)
@@ -3194,6 +3219,9 @@ def _apply_migration_statements(rows, units, statements, name, source):
                     entries_eq = mc.group(1)
                 elif (mc := re.fullmatch(r"`?entry`?\s*=\s*(\d+)", clause, re.I)):
                     entry_eq = int(mc.group(1))
+                elif (mc := re.fullmatch(r"EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+`?creature`?\s+WHERE\s+(.+?)\s*\)",
+                                         clause, re.I | re.S)):
+                    creature_guards.append(_parse_creature_guard(mc.group(1), source, stmt))
                 elif (mc := re.fullmatch(
                         r"ABS\(\s*(?:CAST\(\s*`?(\w+)`?\s+AS\s+SIGNED\s*\)|`?(\w+)`?)\s*-\s*\(?\s*([-\d.]+)\s*\)?\s*\)"
                         r"\s*<\s*([-\d.]+)", clause, re.I)):
@@ -3269,6 +3297,16 @@ def _apply_migration_statements(rows, units, statements, name, source):
                         return False
                 for vn, vv in var_guards:
                     if vars_map.get(vn, None) != vv:
+                        return False
+                for guid, id_eq, guard_z, tol in creature_guards:
+                    if creatures is None:
+                        raise ValueError(f"{source}: cannot apply: creature guard needs creature positions: {stmt[:120]}")
+                    creature = creatures.get(guid)
+                    if creature is None:
+                        return False
+                    if id_eq is not None and int(creature.get('id', creature.get('entry'))) != id_eq:
+                        return False
+                    if abs(float(creature['z']) - guard_z) >= tol:
                         return False
                 for col, op, val in assigns:
                     if op == 'bitor':
@@ -3551,6 +3589,29 @@ def _writes_plan_steps(text, name):
     return _statements_write_plan_steps(_split_sql_statements(text), name)
 
 
+_CREATURE_STATE_CACHE = {}
+
+
+def _creature_state_for(map_id):
+    """{guid: {id, x, y, z}} from the committed spawns list of `map_id`, for creature-table guard evaluation."""
+    path = os.path.join(ROOT, 'data', 'plans', f'spawns-map{map_id}.tsv')
+    sig = _file_signature(path) if os.path.exists(path) else None
+    key = (os.path.abspath(ROOT), map_id, sig)
+    if key in _CREATURE_STATE_CACHE:
+        return _CREATURE_STATE_CACHE[key]
+    state = {}
+    if sig is not None:
+        for line in open(path, encoding='utf-8'):
+            if line.startswith('#') or not line.strip():
+                continue
+            cols = line.rstrip('\n').split('\t')
+            if len(cols) >= 8 and cols[6] == 'creature':
+                state[int(cols[0])] = {'id': int(cols[1]), 'x': float(cols[2]), 'y': float(cols[3]),
+                                       'z': float(cols[4])}
+    _CREATURE_STATE_CACHE[key] = state
+    return state
+
+
 def final_plan(name, skip=(), upto=None):
     """(steps {(leg, seq): row}, units [row]) of `name` after its newest plan file and every later migration naming it.
 
@@ -3566,9 +3627,10 @@ def final_plan(name, skip=(), upto=None):
     base_path, _mp = shipped()[name]
     base_name = os.path.basename(base_path)
     upto_name = cache_key[3]
+    creatures = _creature_state_for(_mp)
     _text, base_statements = _sql_file_statements(base_path)
     # the whole base file in statement order: a base that inserts its rows and then updates them loads the updated ones
-    rows, units = _apply_migration_statements({}, [], base_statements, name, base_name)
+    rows, units = _apply_migration_statements({}, [], base_statements, name, base_name, creatures=creatures)
     for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
         bname = os.path.basename(path)
         if bname <= base_name or any(s == path or s in bname for s in skip_set):
@@ -3578,7 +3640,7 @@ def final_plan(name, skip=(), upto=None):
         if not _file_writes_plan_steps(path, name):
             continue
         _text, statements = _sql_file_statements(path)
-        rows, units = _apply_migration_statements(rows, units, statements, name, bname)
+        rows, units = _apply_migration_statements(rows, units, statements, name, bname, creatures=creatures)
     _FINAL_PLAN_CACHE[cache_key] = (rows, units)
     return {k: dict(v) for k, v in rows.items()}, [dict(u) for u in units]
 
@@ -36017,6 +36079,8 @@ def test_tsv_round_trip_overrides():
 
 TDC_ROUTE_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_20_12_tortoisebots_plan_the_drowned_city_route_fold.sql')
+TDC_HEIGHTS_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_the_drowned_city_core0143_heights.sql')
 
 
 def test_the_drowned_city_route_fold_1220():
@@ -36037,7 +36101,8 @@ def test_the_drowned_city_route_fold_1220():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    base_rows, base_units = final_plan('the_drowned_city', skip=os.path.basename(TDC_ROUTE_MIG))
+    base_rows, base_units = final_plan('the_drowned_city', skip=(os.path.basename(TDC_ROUTE_MIG),
+                                                               os.path.basename(TDC_HEIGHTS_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, 'the_drowned_city',
                                      source=os.path.basename(TDC_ROUTE_MIG))
     if (len(got), len(got_units)) != (166, 237):
@@ -36155,7 +36220,8 @@ def test_the_drowned_city_leg3_lower_stand_1220():
         problems.append('conflict markers in the migration')
 
     # the plan before this migration: the later bypass migration (group 27) is left out too
-    base_rows, base_units = final_plan(name, skip=(os.path.basename(TDC_LOWER_STAND_MIG), os.path.basename(TDC_BYPASS_MIG)))
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(TDC_LOWER_STAND_MIG), os.path.basename(TDC_BYPASS_MIG),
+                                                   os.path.basename(TDC_HEIGHTS_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(TDC_LOWER_STAND_MIG))
     if (len(got), len(got_units)) != (166, 237):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 237')
@@ -36242,7 +36308,7 @@ def test_the_drowned_city_bypass_group27_1220():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    base_rows, base_units = final_plan(name, skip=os.path.basename(mig))
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(mig), os.path.basename(TDC_HEIGHTS_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig))
     if (len(got), len(got_units)) != (166, 234):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 234')
@@ -36289,7 +36355,7 @@ def test_the_drowned_city_bypass_group27_1220():
             map(repr, [u for u in got_units if (int(u['leg']), int(u['seq'])) != (1, 45)])):
         problems.append('unit rows other than the three group 27 rows changed')
 
-    committed, committed_units = final_plan(name)
+    committed, committed_units = final_plan(name, upto=mig)
     if committed != got or sorted(map(repr, committed_units)) != sorted(map(repr, got_units)):
         problems.append('the committed plan is not the plan this migration leaves')
     again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(mig))
@@ -37035,6 +37101,178 @@ def test_scholomance_students_room_1222():
     got, _ = apply_migration(wrong, base_units, text, 'scholomance', source=name)
     if got.get((6, 64), {}).get('flags') == 16785408:
         problems.append('the migration is not guarded: it moved the group 23 pull although its point changed')
+    return problems
+
+
+def test_the_drowned_city_core0143_heights_1222():
+    """The Drowned City (TBF #1265): core 0.1.43 f065b0df moved 18 flooded-quarter spawns 36-63 yd down and moved the six
+    Undying Offerings down, deleting the Primeval Elemental's standing spawn. Leg 1 seq 38, 39, 40, 42 and 43 stay pulls at
+    the same x/y with the new z at the pack centroid (offline guesses, design not live-proved) and the 18 unit rows sit on
+    their moved spawns; every UPDATE is guarded on the creature table's new position_z so the plan is a no-op on core
+    0.1.41, and step order is unchanged. Checks: header, guards, old-core no-op, new-core rows, 18 unit rows, no other row
+    changed, offerings and removed Primeval spawn, idempotency."""
+    problems = []
+    name = 'the_drowned_city'
+    mig = TDC_HEIGHTS_MIG
+    if not os.path.exists(mig):
+        return [f'{os.path.basename(mig)} is missing']
+    text = open(mig, encoding='utf-8').read()
+    if header_counts(mig, name) != (5, 166, 65, 234):
+        problems.append(f'header counts {header_counts(mig, name)}, want (5, 166, 65, 234)')
+    if re.search(r"SET\s+`?seq`?\s*=", text, re.I):
+        problems.append('the migration changes step or unit seq')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('conflict markers in the migration')
+    strings = [m.group(1).replace("''", "'") for m in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
+    statements = _split_sql_statements(text)
+    step_updates = [s for s in statements if re.match(r"^UPDATE\s+`?ai_dungeon_step(?:_unit)?`?\s+SET\s+", s, re.I)]
+    if len(step_updates) != 23:
+        problems.append(f'{len(step_updates)} step/unit UPDATEs, want 23')
+    for s in step_updates:
+        if not re.search(r"EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+`?creature`?\s+WHERE\s+", s, re.I):
+            problems.append('a step/unit UPDATE has no creature-table guard')
+            break
+    if re.search(r"^(?:DELETE\s+FROM|INSERT\s+(?:IGNORE\s+)?INTO)\s+`?ai_dungeon_step", text, re.I | re.M):
+        problems.append('the migration deletes or inserts step rows (only guarded non-key UPDATEs expected)')
+
+    moved = {
+        48100025: (250187, 13.240, -39.010), 48100026: (258799, 12.120, -39.230),
+        48100027: (250187, 0.310, -43.650), 48100028: (268462, 0.300, -42.800),
+        48100030: (250187, 7.170, -35.580), 48100031: (258799, 4.150, -35.620),
+        48100032: (258804, 5.820, -38.810), 48100035: (250187, 8.320, -45.300),
+        48100038: (250187, 7.520, -55.000), 48100053: (250187, 0.050, -35.850),
+        48100055: (268462, 0.050, -35.920), 48100058: (250187, 0.050, -45.970),
+        48100063: (250187, 0.180, -50.550), 48100065: (250187, 0.180, -47.520),
+        48100067: (250187, 0.180, -46.330), 48100068: (258799, 0.180, -43.800),
+        48100070: (258804, 0.180, -47.470), 48100079: (268462, 0.390, -47.430),
+    }
+    offerings = {
+        48100076: (263899, 0.050, -46.810), 48100078: (263899, 0.050, -46.870),
+        48100081: (263899, 0.050, -47.170), 48100091: (263899, 5.650, -44.980),
+        48100094: (263899, -5.620, -46.970), 48100095: (263899, 5.650, -46.260),
+    }
+    spawns = {s['guid']: s for s in P.read_spawns(2970)[0]}
+    if 48100007 in spawns:
+        problems.append('the deleted Primeval Elemental spawn 48100007 is still in spawns-map2970.tsv')
+    for guid, (entry, _old_z, new_z) in {**moved, **offerings}.items():
+        sp = spawns.get(guid)
+        if sp is None:
+            problems.append(f'spawn {guid} is missing from spawns-map2970.tsv')
+        elif sp['entry'] != entry or abs(sp['z'] - new_z) > 0.001:
+            problems.append(f'spawn {guid} is {sp["entry"]} z {sp["z"]}, want {entry} z {new_z}')
+
+    step_expect = {
+        (1, 38): ('250187,258799,268462,258804', -13601.771, 2623.900, 6.159, -39.243, 18.000, 0),
+        (1, 39): ('250187', -13583.650, 2649.030, 7.920, -50.150, 10.000, 0),
+        (1, 40): ('250187,268462', -13546.800, 2625.200, 0.050, -39.247, 10.000, 0),
+        (1, 42): ('250187,258799,258804', -13523.700, 2671.722, 0.180, -47.134, 10.000, 524288),
+        (1, 43): ('268462', -13500.000, 2636.270, 0.390, -47.430, 10.000, 0),
+    }
+    unit_expect = [
+        (1, 38, 0, 250187, -13603.400, 2613.830, 0.310, -43.650, 48100027),
+        (1, 38, 1, 268462, -13603.100, 2613.920, 0.300, -42.800, 48100028),
+        (1, 38, 2, 258799, -13596.400, 2619.480, 4.150, -35.620, 48100031),
+        (1, 38, 3, 258804, -13595.300, 2621.640, 5.820, -38.810, 48100032),
+        (1, 38, 4, 250187, -13599.900, 2624.670, 7.170, -35.580, 48100030),
+        (1, 38, 5, 258799, -13606.500, 2635.060, 12.120, -39.230, 48100026),
+        (1, 38, 6, 250187, -13607.800, 2638.700, 13.240, -39.010, 48100025),
+        (1, 39, 0, 250187, -13586.100, 2647.420, 8.320, -45.300, 48100035),
+        (1, 39, 1, 250187, -13581.200, 2650.640, 7.520, -55.000, 48100038),
+        (1, 40, 0, 250187, -13550.700, 2623.820, 0.050, -35.850, 48100053),
+        (1, 40, 1, 268462, -13547.200, 2623.930, 0.050, -35.920, 48100055),
+        (1, 40, 2, 250187, -13542.500, 2627.850, 0.050, -45.970, 48100058),
+        (1, 42, 0, 258804, -13518.500, 2667.010, 0.180, -47.470, 48100070),
+        (1, 42, 1, 250187, -13530.300, 2667.160, 0.180, -50.550, 48100063),
+        (1, 42, 2, 250187, -13526.500, 2670.470, 0.180, -47.520, 48100065),
+        (1, 42, 3, 258799, -13520.200, 2676.290, 0.180, -43.800, 48100068),
+        (1, 42, 4, 250187, -13523.000, 2677.680, 0.180, -46.330, 48100067),
+        (1, 43, 0, 268462, -13500.000, 2636.270, 0.390, -47.430, 48100079),
+    ]
+
+    base_rows, base_units = final_plan(name, skip=os.path.basename(mig))
+    for key, (entries, x, y, old_z, new_z, radius, flags) in step_expect.items():
+        row = base_rows.get(key)
+        if row is None:
+            problems.append(f'base plan lacks leg {key[0]} seq {key[1]}')
+            continue
+        if abs(float(row['z']) - old_z) > 0.001:
+            problems.append(f'base leg {key[0]} seq {key[1]} z is {row["z"]}, not the old {old_z}')
+    old_creatures = {g: {'id': e, 'z': old_z} for g, (e, old_z, _new_z) in moved.items()}
+    noop_rows, noop_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig),
+                                            creatures=old_creatures)
+    if noop_rows != base_rows or sorted(map(repr, noop_units)) != sorted(map(repr, base_units)):
+        problems.append('the migration is not a no-op where the spawns are still at the old place (old creature table)')
+
+    new_creatures = {g: dict(s) for g, s in spawns.items()}
+    got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig),
+                                     creatures=new_creatures)
+    if (len(got), len(got_units)) != (166, 234):
+        problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 234')
+    if sum(1 for s in got.values() if s['kind'] == 'pull') != 65:
+        problems.append('the plan does not have 65 pull rows')
+    changed_steps = sorted(k for k in base_rows if base_rows[k] != got.get(k))
+    if changed_steps != sorted(step_expect):
+        problems.append(f'steps changed outside seq 38/39/40/42/43: {changed_steps}')
+    if set(got) != set(base_rows):
+        problems.append('step order or keys changed')
+    for key, (entries, x, y, _old_z, new_z, radius, flags) in step_expect.items():
+        s = got.get(key)
+        if s is None:
+            problems.append(f'leg {key[0]} seq {key[1]} is missing')
+            continue
+        bad = []
+        if s['kind'] != 'pull':
+            bad.append(f'kind {s["kind"]!r}')
+        if str(s['entries']) != entries:
+            bad.append(f'entries {s["entries"]!r}')
+        for c, w in (('x', x), ('y', y), ('z', new_z), ('radius', radius)):
+            if abs(float(s[c]) - w) > 0.001:
+                bad.append(f'{c} {s[c]}')
+        if int(s['flags']) != flags:
+            bad.append(f'flags {s["flags"]}')
+        if bad:
+            problems.append(f'leg {key[0]} seq {key[1]} is wrong: {", ".join(bad)}')
+
+    got_units_by_key = {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in got_units}
+    expected_unit = {(leg, seq, idx) for leg, seq, idx, *_ in unit_expect}
+    changed_units = set()
+    for u in base_units:
+        key = (int(u['leg']), int(u['seq']), int(u['idx']))
+        v = got_units_by_key.get(key)
+        if v != u:
+            changed_units.add(key)
+    if changed_units != expected_unit:
+        problems.append(f'unit rows changed besides the 18 flooded-quarter rows: {sorted(changed_units ^ expected_unit)}')
+    for leg, seq, idx, entry, x, y, old_z, new_z, guid in unit_expect:
+        u = got_units_by_key.get((leg, seq, idx))
+        if u is None:
+            problems.append(f'unit row leg {leg} seq {seq} idx {idx} is missing')
+            continue
+        bad = []
+        if int(u['entry']) != entry:
+            bad.append(f'entry {u["entry"]}')
+        for c, w in (('x', x), ('y', y), ('z', new_z)):
+            if abs(float(u[c]) - w) > 0.001:
+                bad.append(f'{c} {u[c]}')
+        sp = spawns.get(guid)
+        if sp is None or any(abs(float(u[c]) - sp[k]) > 0.001 for c, k in (('x', 'x'), ('y', 'y'), ('z', 'z'))):
+            bad.append(f'not on spawn {guid}')
+        if bad:
+            problems.append(f'unit row leg {leg} seq {seq} idx {idx} is wrong: {", ".join(bad)}')
+    if any(int(u['entry']) in (263886, 263899) for u in got_units):
+        problems.append('a Primeval Elemental or Undying Offering unit row is present')
+    for p in ((-13486.77, 2586.12, -47.19), (-13496.46, 2587.43, 0.05)):
+        if any(math.dist((float(r['x']), float(r['y']), float(r['z'])), p) <= 15.0 for r in got.values()):
+            problems.append(f'a plan row is within 15 yd of Primeval Elemental at {p}')
+    committed, committed_units = final_plan(name)
+    if committed != got or sorted(map(repr, committed_units)) != sorted(map(repr, got_units)):
+        problems.append('the committed plan is not the plan this migration leaves')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(mig),
+                                         creatures=new_creatures)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent')
     return problems
 
 
@@ -38147,6 +38385,11 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_bypass_group27_1220()
     print('the_drowned_city bypass group 27 1220:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_drowned_city_core0143_heights_1222()
+    print('the_drowned_city core 0.1.43 heights 1222:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
