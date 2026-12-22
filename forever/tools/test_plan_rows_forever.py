@@ -33867,6 +33867,7 @@ def main():
                       ('scholomance patrol steps 335/339 1265', test_scholomance_patrol_335_339_1265),
                       ('scholomance Barov packs steps 433-446 1265', test_scholomance_barov_packs_433_446_1265),
                       ('scholomance lap guard 10489 own pull step 23 1265', test_scholomance_lap_guard_10489_own_pull_1265),
+                      ('scholomance step 13 lap guard 10489 own pull 1265', test_scholomance_step13_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
@@ -33946,6 +33947,101 @@ def test_scholomance_lap_guard_10489_own_pull_1265():
                    for v in got_units if int(v['leg']) == int(u['leg']) and int(v['seq']) == s):
             problems.append(f'unit row {(u["leg"], u["seq"], u["idx"])} is lost')
             break
+    if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
+        problems.append('a unit row sits on a missing or non-pull/boss step')
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or again_units != got_units:
+        problems.append('a replay of the file changes the plan')
+    return problems
+
+
+SCHOLO_STEP13_LAPGUARD_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_21_08_tortoisebots_plan_scholomance_step13_lap_guard_own_pull.sql')
+
+
+def test_scholomance_step13_lap_guard_10489_own_pull_1265():
+    """Full run 7 step 13: the groups 8 + 9 stand pull of 10471/10470 paused because the lap guard 10489 20091339
+    stayed within 30 yd of its way. The lap guard's own stand pull (seq 13, from the floor stand 261.79 69.58, one unit
+    row at the spawn 240.676 76.3 110.122) moves before groups 8 + 9: after the seq 11 rest, seq 12 moves to the lap
+    guard stand, seq 13 pulls 10489 at 260.0 75.5 (param 12, stand pull + no walk), seq 14 waits, seq 15 rests, seq 16
+    moves to the groups 8 + 9 stand 235.5 54.0 and seq 17 pulls 10471,10470; old seq 15-22 sit +4 at 19-26, the old
+    lap guard block 23-26 is gone and group 12 stays at seq 27. Counts stay 815 / 169 / 416; header counts match, no
+    UPDATE, strings fit 255 characters, no conflict marker, other rows unchanged, replay is a no-op."""
+    name = os.path.basename(SCHOLO_STEP13_LAPGUARD_MIG)
+    if not os.path.exists(SCHOLO_STEP13_LAPGUARD_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(SCHOLO_STEP13_LAPGUARD_MIG, encoding='utf-8').read()
+    b_rows, b_units = final_plan('scholomance', skip=name, upto=name)
+    got, got_units = apply_migration(b_rows, b_units, text, 'scholomance', source=name)
+    m = re.search(r'-- scholomance: map 289, 11 legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text)
+    counts = (len(got), sum(1 for s in got.values() if s['kind'] == 'pull'), len(got_units))
+    if not m or tuple(int(g) for g in m.groups()) != counts:
+        problems.append(f'the header counts {m.groups() if m else None} are not the plan {counts}')
+    if counts != (len(b_rows), sum(1 for s in b_rows.values() if s['kind'] == 'pull'), len(b_units)):
+        problems.append(f'the plan counts changed by {counts}, not kept from the before plan')
+    if 'design, not live-proved' not in text.lower().replace('designs', 'design'):
+        problems.append("the header does not say 'design, not live-proved'")
+    if re.search(r"UPDATE\s+`?ai_dungeon_step", text, re.I):
+        problems.append('the file UPDATEs a step table: the rows must be replaced by delete and insert')
+    strings = [x.group(1).replace("''", "'") for x in re.finditer(r"'((?:[^']|'')*)'", text)]
+    if max((len(s) for s in strings), default=0) > 255:
+        problems.append('a string in the file is longer than 255 characters')
+    if '<<<<<<<' in text or '>>>>>>>' in text:
+        problems.append('the file holds a merge conflict marker')
+    move12 = got.get((0, 12))
+    if not move12 or move12['kind'] != 'move' or any(abs(float(move12[c]) - w) > 0.01 for c, w in zip(('x', 'y', 'z'), (261.79, 69.58, 109.973))):
+        problems.append('leg 0 seq 12 is not the lap guard stand move 261.79 69.58 109.973')
+    pull13 = got.get((0, 13))
+    if not pull13 or pull13['kind'] != 'pull' or str(pull13['entries']) != '10489' or \
+            int(pull13['flags']) != (_SP | _NOWALK) or int(pull13['param']) != 12:
+        problems.append(f'leg 0 seq 13 is not the stand pull (no walk) of 10489: {pull13 and (pull13["kind"], pull13["entries"], pull13["flags"], pull13["param"])}')
+    elif abs(float(pull13['radius']) - 5.0) > 0.01 or abs(float(pull13['x']) - 260.0) > 0.01 or abs(float(pull13['y']) - 75.5) > 0.01:
+        problems.append('leg 0 seq 13 is not the 260.0 75.5 r5 lane point')
+    if _scholo_run3_units(got_units, 13) != [(0, 10489, 240.676, 76.3, 110.122)]:
+        problems.append('leg 0 seq 13 has not the lap guard unit row at 240.676 76.3 110.122')
+    if [got.get((0, s), {}).get('kind') for s in (14, 15, 16)] != ['wait_clear', 'rest', 'move']:
+        problems.append('leg 0 seq 14-16 are not wait_clear, rest, move')
+    elif any(abs(float(got[(0, 14)][c]) - w) > 0.01 for c, w in zip(('x', 'y', 'z'), (261.79, 69.58, 109.973))) or \
+            abs(float(got[(0, 15)]['x']) - 261.0) > 0.01 or abs(float(got[(0, 15)]['y']) - 67.0) > 0.01 or \
+            int(got[(0, 15)]['flags']) != _RESTF or \
+            any(abs(float(got[(0, 16)][c]) - w) > 0.01 for c, w in zip(('x', 'y', 'z'), (235.5, 54.0, 115.791))):
+        problems.append('leg 0 seq 14-16 are not the wait, rest and groups 8 + 9 stand')
+    p17 = got.get((0, 17))
+    if not p17 or p17['kind'] != 'pull' or str(p17['entries']) != '10471,10470' or int(p17['flags']) != (_SP | _NOWALK) or \
+            int(p17['param']) != 30:
+        problems.append(f'leg 0 seq 17 is not the groups 8 + 9 stand pull of 10471,10470: {p17 and (p17["kind"], p17["entries"], p17["flags"])}')
+    elif abs(float(p17['x']) - 240.164) > 0.01 or abs(float(p17['y']) - 28.856) > 0.01:
+        problems.append('leg 0 seq 17 is not at 240.164 28.856')
+    if _scholo_run3_units(got_units, 17) != _scholo_run3_units(b_units, 13):
+        problems.append('leg 0 seq 17 does not hold the old seq 13 unit rows')
+    old_to_new = {**{12: 16, 13: 17, 14: 18}, **{s: s + 4 for s in range(15, 23)}}
+    for (leg, seq), o in b_rows.items():
+        if leg == 0 and 12 <= seq <= 26:
+            if seq in old_to_new:
+                n = got.get((0, old_to_new[seq]))
+                if not n or {k: v for k, v in n.items() if k not in ('seq', 'comment')} != \
+                        {k: v for k, v in o.items() if k not in ('seq', 'comment')}:
+                    problems.append(f'old leg 0 seq {seq} is not kept at seq {old_to_new[seq]}')
+                    break
+            continue
+        if got.get((leg, seq)) != o:
+            problems.append(f'row {(leg, seq)} outside leg 0 seq 12-26 changed')
+            break
+    unit_map = {13: 17, 16: 20, 20: 24, 23: 13}
+    expected_units = []
+    for u in b_units:
+        leg, seq = int(u['leg']), int(u['seq'])
+        if leg == 0 and seq in unit_map:
+            expected_units.append((leg, unit_map[seq], int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                                   round(float(u['y']), 3), round(float(u['z']), 3)))
+        else:
+            expected_units.append((leg, seq, int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                                   round(float(u['y']), 3), round(float(u['z']), 3)))
+    actual_units = [(int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 3),
+                     round(float(u['y']), 3), round(float(u['z']), 3)) for u in got_units]
+    if sorted(actual_units) != sorted(expected_units):
+        problems.append('the unit rows are not the old rows moved with their pulls')
     if any((int(u['leg']), int(u['seq'])) not in got or got[(int(u['leg']), int(u['seq']))]['kind'] not in ('pull', 'boss') for u in got_units):
         problems.append('a unit row sits on a missing or non-pull/boss step')
     again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
