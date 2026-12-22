@@ -76,6 +76,9 @@ struct RunRec
         uint32 sentMs = 0;
     };
     std::map<ObjectGuid, GhostRescuePending> ghostRescuePending;
+    // Review r8: the one entrance (world safe loc id) the whole party of this full wipe is teleported to, chosen from the lead
+    // bot's corpse (else the first valid corpse) and kept until the regroup ends (ApplyGhostRescueArrivals); 0 = not chosen yet.
+    uint32 ghostRescueDoor = 0;
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;

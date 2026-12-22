@@ -85,7 +85,13 @@ class HostFactsScan(unittest.TestCase):
         self.assertIn("hc->CanAssistTo(targetCr, c.lead, true)", block)
         self.assertIn("IsWithinLOSInMapCompat(targetCr, hc)", block)
         self.assertIn("IsInLineOfSightCompat(c.map, tx, ty, tz + 2.0f, hx, hy, hz + 2.0f)", block)
-        self.assertIn("GridsLoadedAround", block)
+        # Review r5: per-target grid coverage and bounded grid loading for the widened scan.
+        self.assertIn("StandAssistAreaLoaded", block)
+        self.assertIn("StandAssistCovered", block)
+        self.assertIn("StandAssistLoadTargetArea", block)
+        self.assertIn("kStandAssistGridLoadCap", block)
+        self.assertIn("LoadGrid(", block)
+        self.assertNotIn("GridsLoadedAround(c.map", block)
         self.assertIn("fx::FillStandAssistTarget", block)
         # M1 (review r1): every dispatch target is scanned and stored by target handle, including recorded survivors
         # and the away-formation targets.
@@ -102,6 +108,11 @@ class HostFactsScan(unittest.TestCase):
         self.assertIn("struct StandAssistObs", self.pure)
         self.assertIn("kStandAssistOffsetsMs[] = {0, 500, 1000, 1250, 1500, 1750, 2000, 2250}", self.pure)
         self.assertIn("inline void FillStandAssistTarget(", self.pure)
+        self.assertIn("inline float StandAssistScanReachYd(", self.pure)
+        self.assertIn("inline bool StandAssistCovered(", self.pure)
+        self.assertIn("inline bool StandAssistAreaLoaded(", self.pure)
+        self.assertIn("inline std::size_t StandAssistLoadTargetArea(", self.pure)
+        self.assertIn("2.0f * DungeonRun::kStandPullAssistTravelYd", self.pure)
         self.assertIn("if (!covered)", self.pure)
         self.assertIn("if (!o.alive || !o.unfriendly || !o.idle || o.handle == t.guid)", self.pure)
         self.assertIn("m.first == o.entry && m.second == o.spawnId", self.pure)
@@ -117,7 +128,7 @@ class HostFactsScan(unittest.TestCase):
         glue = self.glue
         self.assertIn("sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS)", glue)
         self.assertLess(glue.index("f.standAssistRadiusYd ="), glue.index("fx::StandPatrolScanYd(f, rec.run)"))
-        self.assertIn("f.standAssistRadiusYd +", self.pure)
+        self.assertIn("StandAssistScanReachYd(f.standAssistRadiusYd,", self.pure)
 
 
 class PolicyUsesIt(unittest.TestCase):
@@ -189,7 +200,9 @@ class PolicyTestsAreRegistered(unittest.TestCase):
                      "TestStandPullAssistClearSurvivorRetryWalksFollowerBack",
                      "TestStandPullAssistClearScanSizesSurvivor",
                      "TestStandPullAssistClearScanSizesAwayBody",
-                     "TestStandPullAssistClearScanSizesPackNearestLeft"):
+                     "TestStandPullAssistClearScanSizesPackNearestLeft",
+                     "TestStandPullAssistClearBudgetsBothMoves",
+                     "TestStandPullAssistClearGridCoveragePerTarget"):
             self.assertIn(f"static void {name}()\n", tests, f"{name} has no definition")
             self.assertIn(f"    {name}();\n", tests, f"{name} is not called from main")
 

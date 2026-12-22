@@ -776,6 +776,10 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 if (plan.hold)
                 {
                     batch.Add(bot, "stay", false, true, true);
+                    batch.Back().directHold = true;
+                    batch.Back().x = p.x;
+                    batch.Back().y = p.y;
+                    batch.Back().z = ground;
                     batch.Back().map = lead->GetMapId();
                     batch.Back().instance = lead->GetInstanceId();
                     continue;
