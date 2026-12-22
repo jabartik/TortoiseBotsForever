@@ -7076,6 +7076,8 @@ BRD_LEG8_CHAINB_REFILLS = os.path.join(ROOT, 'sql', 'world', '2026_12_21_08_tort
 BRD_BRDSEG470 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_00_tortoisebots_plan_blackrock_depths_brdseg470_live_fixes.sql')
 BRD_BRDSEG470_RESTORE = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdseg470_s473_restore.sql')
 
+BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
+
 
 def test_blackrock_depths_leg8_keeper_loot_1217():
     """Blackrock Depths leg 8 after the whole chain: the round 4 leg 8 rows, the torch loot row at seq 39 right after the group 2
@@ -8221,6 +8223,180 @@ def test_blackrock_depths_brdseg470_s487_1222():
                  'ABS(`x` - 715.000) < 0.05', 'ABS(`y` - (-14.000)) < 0.05', 'ABS(`z` - (-45.600)) < 0.05'):
         if want not in code:
             problems.append(f'the leg 3 seq 5 guard misses {want}')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_blackrock_depths_brdscout330_s303_1222():
+    """Blackrock Depths leg 1 seq 303 (TBF #1265, run brdscout330-1222-0916 fix1 at step 377, proved live): the old
+    point 585.333 -106.667 -45.398 is on the broken stair edge with no navmesh route from seq 302. The migration moves
+    the move row to the stair foot 585.333 -107.667 -45.773 (0 of 3969 stray starts fail). Red first: before the
+    migration seq 303 is the old point; after it the move stands at the stair foot, every other row and unit row is
+    unchanged, the counts are 951 steps, 252 pull groups, 954 unit rows, the migration is one transaction, guarded on
+    the old step row, and idempotent."""
+    problems = []
+    if not os.path.exists(BRD_BRDSCOUT330_FULL47):
+        return [f'{os.path.basename(BRD_BRDSCOUT330_FULL47)} is missing']
+    name = os.path.basename(BRD_BRDSCOUT330_FULL47)
+    text = open(BRD_BRDSCOUT330_FULL47, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSEG470)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRDSCOUT330_FULL47)
+    # red first: before the migration leg 1 seq 303 is the old stair-edge point
+    before = base.get((1, 303))
+    if before is None or before['kind'] != 'move' \
+            or any(abs(float(before[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (585.333, -106.667, -45.398))):
+        problems.append(f'red-first: before the migration leg 1 seq 303 is {before!r}, not the old stair-edge point')
+    # after: the move to the stair foot
+    r = rows.get((1, 303))
+    if r is None or r['kind'] != 'move' \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (585.333, -107.667, -45.773))) \
+            or str(r['comment']) == str(before['comment'] if before else ''):
+        problems.append(f'leg 1 seq 303 is {r!r}, not the stair foot 585.333 -107.667 -45.773')
+    # nothing else changes
+    for key in sorted(set(base) | set(rows)):
+        if key in ((1, 303), (1, 329), (1, 243)):
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only the three fixes are committed')
+            break
+    if sorted(map(repr, base_units)) != sorted(map(repr, units)):
+        problems.append('a unit row changed')
+    # counts, header, one transaction, guarded UPDATE, idempotence
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 951, 252, 954):
+        problems.append(f'plan counts are {counts}, not (10, 951, 252, 954)')
+    if header_counts(BRD_BRDSCOUT330_FULL47, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ('`leg` = 1', '`seq` = 303', "`kind` = 'move'",
+                 'ABS(`x` - 585.333) < 0.05', 'ABS(`y` - (-106.667)) < 0.05', 'ABS(`z` - (-45.398)) < 0.05'):
+        if want not in code:
+            problems.append(f'the leg 1 seq 303 guard misses {want}')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_blackrock_depths_brdscout330_s329_1222():
+    """Blackrock Depths leg 1 seq 329 (TBF #1265, run brdscout330-1222-0916 fix1 at step 403, proved live): the upward
+    pass stops on the same stair edge at 585.6 -103.467. The migration moves the move row to the stair top
+    589.6 -104 -43.798 (the same point as seq 330; 0 of 4851 starts fail from seq 328). Red first: before the migration
+    seq 329 is the old edge; after it the move stands at the top, every other row and unit row is unchanged, the counts
+    are 951 steps, 252 pull groups, 954 unit rows, the migration is one transaction, guarded on the old step row, and
+    idempotent."""
+    problems = []
+    if not os.path.exists(BRD_BRDSCOUT330_FULL47):
+        return [f'{os.path.basename(BRD_BRDSCOUT330_FULL47)} is missing']
+    name = os.path.basename(BRD_BRDSCOUT330_FULL47)
+    text = open(BRD_BRDSCOUT330_FULL47, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSEG470)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRDSCOUT330_FULL47)
+    # red first: before the migration leg 1 seq 329 is the old stair-edge point
+    before = base.get((1, 329))
+    if before is None or before['kind'] != 'move' \
+            or any(abs(float(before[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (585.6, -103.467, -45.398))):
+        problems.append(f'red-first: before the migration leg 1 seq 329 is {before!r}, not the old stair-edge point')
+    # after: the move to the stair top
+    r = rows.get((1, 329))
+    if r is None or r['kind'] != 'move' \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (589.6, -104.0, -43.798))) \
+            or str(r['comment']) == str(before['comment'] if before else ''):
+        problems.append(f'leg 1 seq 329 is {r!r}, not the stair top 589.6 -104 -43.798')
+    if rows.get((1, 330)) is not None and r is not None \
+            and any(abs(float(rows[(1, 330)][c]) - float(r[c])) > 0.001 for c in ('x', 'y', 'z')):
+        problems.append('leg 1 seq 329 is not at the same point as seq 330')
+    # nothing else changes
+    for key in sorted(set(base) | set(rows)):
+        if key in ((1, 303), (1, 329), (1, 243)):
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only the three fixes are committed')
+            break
+    if sorted(map(repr, base_units)) != sorted(map(repr, units)):
+        problems.append('a unit row changed')
+    # counts, header, one transaction, guarded UPDATE, idempotence
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 951, 252, 954):
+        problems.append(f'plan counts are {counts}, not (10, 951, 252, 954)')
+    if header_counts(BRD_BRDSCOUT330_FULL47, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ('`leg` = 1', '`seq` = 329', "`kind` = 'move'",
+                 'ABS(`x` - 585.600) < 0.05', 'ABS(`y` - (-103.467)) < 0.05', 'ABS(`z` - (-45.398)) < 0.05'):
+        if want not in code:
+            problems.append(f'the leg 1 seq 329 guard misses {want}')
+    got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
+    if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
+        problems.append('the migration run on the base plan does not give the final plan')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    return problems
+
+
+def test_blackrock_depths_brd_full47_s243_1222():
+    """Blackrock Depths leg 1 (TBF #1265, run brd-full47-1222-0709 fix1 at step 321, proved live: run 47 passed it and
+    reached step 476 with 0 deaths): the group 8 stand move 620 -30 -73.3 is off the navmesh (it is leg 1 seq 247 in
+    that run's live-shaped plan and leg 1 seq 243 in the committed rows). The migration moves it to 623 -30 -73.87.
+    Red first: before the migration seq 243 is the off-mesh point; after it the move stands at 623 -30 -73.87, every
+    other row and unit row is unchanged, the counts are 951 steps, 252 pull groups, 954 unit rows, the migration is
+    one transaction, guarded on the old step row, and idempotent."""
+    problems = []
+    if not os.path.exists(BRD_BRDSCOUT330_FULL47):
+        return [f'{os.path.basename(BRD_BRDSCOUT330_FULL47)} is missing']
+    name = os.path.basename(BRD_BRDSCOUT330_FULL47)
+    text = open(BRD_BRDSCOUT330_FULL47, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_BRDSEG470)
+    rows, units = final_plan('blackrock_depths', upto=BRD_BRDSCOUT330_FULL47)
+    # red first: before the migration leg 1 seq 243 is the off-mesh stand point
+    before = base.get((1, 243))
+    if before is None or before['kind'] != 'move' \
+            or any(abs(float(before[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (620.0, -30.0, -73.3))):
+        problems.append(f'red-first: before the migration leg 1 seq 243 is {before!r}, not the off-mesh 620 -30 -73.3')
+    # after: the move to 623 -30 -73.87
+    r = rows.get((1, 243))
+    if r is None or r['kind'] != 'move' \
+            or any(abs(float(r[c]) - v) > 0.001 for c, v in zip(('x', 'y', 'z'), (623.0, -30.0, -73.87))) \
+            or str(r['comment']) == str(before['comment'] if before else ''):
+        problems.append(f'leg 1 seq 243 is {r!r}, not the move 623 -30 -73.87')
+    # nothing else changes
+    for key in sorted(set(base) | set(rows)):
+        if key in ((1, 303), (1, 329), (1, 243)):
+            continue
+        if base.get(key) != rows.get(key):
+            problems.append(f'leg {key[0]} seq {key[1]} changed although only the three fixes are committed')
+            break
+    if sorted(map(repr, base_units)) != sorted(map(repr, units)):
+        problems.append('a unit row changed')
+    # counts, header, one transaction, guarded UPDATE, idempotence
+    pulls = sum(1 for row in rows.values() if row['kind'] == 'pull')
+    counts = (len({k[0] for k in rows}), len(rows), pulls, len(units))
+    if counts != (10, 951, 252, 954):
+        problems.append(f'plan counts are {counts}, not (10, 951, 252, 954)')
+    if header_counts(BRD_BRDSCOUT330_FULL47, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    code = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('--'))
+    if 'START TRANSACTION;' not in code or 'COMMIT;' not in code:
+        problems.append('the migration is not one transaction')
+    for want in ('`leg` = 1', '`seq` = 243', "`kind` = 'move'",
+                 'ABS(`x` - 620.000) < 0.05', 'ABS(`y` - (-30.000)) < 0.05', 'ABS(`z` - (-73.300)) < 0.05'):
+        if want not in code:
+            problems.append(f'the leg 1 seq 243 guard misses {want}')
     got, got_units = apply_migration(base, base_units, text, 'blackrock_depths', source=name)
     if got != rows or sorted(map(repr, got_units)) != sorted(map(repr, units)):
         problems.append('the migration run on the base plan does not give the final plan')
@@ -33317,6 +33493,22 @@ def main():
     bad += bool(problems)
     problems = test_blackrock_depths_brdseg470_s473_restore_1222()
     print('blackrock_depths brdseg470 step 473 restore 1222:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+
+    problems = test_blackrock_depths_brdscout330_s303_1222()
+    print('blackrock_depths brdscout330 step 303 1222:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_brdscout330_s329_1222()
+    print('blackrock_depths brdscout330 step 329 1222:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackrock_depths_brd_full47_s243_1222()
+    print('blackrock_depths brd-full47 stand 1222:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
