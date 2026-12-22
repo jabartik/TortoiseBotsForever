@@ -535,8 +535,8 @@ def check_the_shapers_terrace(plan, steps, units, spawns, paths, boss_rows=()):
                                  ('second hop', SHAPERS_TAR_HOP)):
                 if min(math.dist(point, xyz(u)) for u in g12_units) < 22.0:
                     problems.append(f'the tar pit {label} is within 22 yd of a pull group 12 unit')
-    if len(steps) != 195 or len(units) != 341:
-        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 195 and 341')
+    if len(steps) != 197 or len(units) != 341:
+        problems.append(f'the plan has {len(steps)} steps and {len(units)} unit rows, want 197 and 341')
     boss_entries = {int(r['entry']) for r in boss_rows if int(r['map']) == 3001}
     if not {253218, 261811, 261813, 261812, 261993, 262127, 261809} <= boss_entries:
         problems.append("ai_dungeon_boss for map 3001 does not register Izha'Rel 253218 with the six bosses")
@@ -7683,6 +7683,8 @@ BRD47_MERGED = os.path.join(ROOT, 'sql', 'world', '2026_12_22_02_tortoisebots_pl
 BRD_BRDSCOUT500 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_03_tortoisebots_plan_blackrock_depths_brdscout500_live_fixes.sql')
 BRD_MOIRA_OWNER = os.path.join(ROOT, 'sql', 'world', '2026_12_22_10_tortoisebots_plan_blackrock_depths_brdfull47_moira_owner.sql')
 BRD_BRDSEG310 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_06_tortoisebots_plan_blackrock_depths_brdseg310_stand_pulls.sql')
+BRD_GROUP46 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_11_tortoisebots_plan_blackrock_depths_brdgroup46_plain_pull.sql')
+ST_MAGMA_WAY = os.path.join(ROOT, 'sql', 'world', '2026_12_22_12_tortoisebots_plan_the_shapers_terrace_shaperfull7_magma_dry_way.sql')
 
 BRD_BRDSCOUT330_FULL47 = os.path.join(ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_blackrock_depths_brdscout330_full47.sql')
 
@@ -35542,7 +35544,7 @@ def test_the_shapers_terrace_step96_dry_approach():
     if header_counts(path, 'the_shapers_terrace') != (6, 195, 172, 341):
         problems.append(f'the header count line reads {header_counts(path, "the_shapers_terrace")}, want (6, 195, 172, 341)')
     old, old_units = final_plan('the_shapers_terrace', upto=SHAPERS_TARPIT_FIX)
-    rows, units = final_plan('the_shapers_terrace')
+    rows, units = final_plan('the_shapers_terrace', upto=SHAPERS_ROUTE_FIX)
     if (len(old), len(rows), len(old_units), len(units)) != (193, 195, 341, 341):
         problems.append(f'steps/units {len(old)}/{len(old_units)} -> {len(rows)}/{len(units)}, want 193/341 -> 195/341')
 
@@ -36895,6 +36897,98 @@ def test_blackrock_depths_moira_owner_1222():
     return problems
 
 
+def test_blackrock_depths_group46_plain_pull_1222():
+    """Blackrock Depths leg 7 seq 9 (group 46, global step 708): flags 16785408 -> 0, a plain pull. Proved live 3 of 3 as
+    short segment runs of this one row (not a full run). Red first: before the migration the row carries 16785408.
+    Nothing else changes; counts 973 steps, 258 pull groups, 970 unit rows; a second run changes nothing; a changed
+    flags value or point refuses it."""
+    problems = []
+    if not os.path.exists(BRD_GROUP46):
+        return [f'{os.path.basename(BRD_GROUP46)} is missing']
+    name = os.path.basename(BRD_GROUP46)
+    text = open(BRD_GROUP46, encoding='utf-8').read()
+    base, base_units = final_plan('blackrock_depths', upto=BRD_MOIRA_OWNER)
+    rows, units = final_plan('blackrock_depths', upto=BRD_GROUP46)
+    if int(base[(7, 9)]['flags']) != 16785408:
+        problems.append('red-first: before the migration leg 7 seq 9 does not carry flags 16785408')
+    r = rows[(7, 9)]
+    if r['kind'] != 'pull' or int(r['flags']) != 0 or str(r['entries']) != '8892,8894,8895,8893' \
+            or abs(float(r['x']) - 695.89) > 0.001 or abs(float(r['y']) + 93.97) > 0.001:
+        problems.append(f'leg 7 seq 9 is {r!r}, not the plain pull of group 46 at 695.89 -93.97')
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
+    if counts != (10, 973, 258, 970):
+        problems.append(f'plan counts are {counts}, not (10, 973, 258, 970)')
+    if header_counts(BRD_GROUP46, 'blackrock_depths') != counts:
+        problems.append('the migration header counts are not the final plan counts')
+    if {k: v for k, v in rows.items() if k != (7, 9)} != {k: v for k, v in base.items() if k != (7, 9)}:
+        problems.append('a row other than leg 7 seq 9 changed')
+    if {k: v for k, v in rows[(7, 9)].items() if k != 'flags'} != {k: v for k, v in base[(7, 9)].items() if k != 'flags'}:
+        problems.append('leg 7 seq 9 changed in a column other than flags')
+    if sorted(map(repr, units)) != sorted(map(repr, base_units)):
+        problems.append('a unit row changed')
+    again, again_units = apply_migration(rows, units, text, 'blackrock_depths', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    for label, edit in (('flags', {'flags': 4096}), ('point', {'x': 700.0})):
+        wrong = {k: dict(v) for k, v in base.items()}
+        wrong[(7, 9)].update(edit)
+        got, _ = apply_migration(wrong, base_units, text, 'blackrock_depths', source=name)
+        if got != wrong:
+            problems.append(f'the migration is not guarded: it applied on a changed {label}')
+    return problems
+
+
+def test_the_shapers_terrace_magma_dry_way_1222():
+    """The Shaper's Terrace leg 2 (run shaperfull7, proved live in two parts: the run from step 0 to step 119 on the plan
+    without the change, the run from step 119 to the end with it, not one full run): two via moves at seq 9 and 10, the
+    pull of group 8 at seq 11, every leg 2 row from seq 9 on shifted by +2 (steps and unit rows). 195 -> 197 steps."""
+    problems = []
+    if not os.path.exists(ST_MAGMA_WAY):
+        return [f'{os.path.basename(ST_MAGMA_WAY)} is missing']
+    name = os.path.basename(ST_MAGMA_WAY)
+    text = open(ST_MAGMA_WAY, encoding='utf-8').read()
+    base, base_units = final_plan('the_shapers_terrace', skip=name)
+    rows, units = final_plan('the_shapers_terrace')
+    if len(base) != 195 or len(rows) != 197 or len(units) != 341 or len(base_units) != 341:
+        problems.append(f'counts: before {len(base)} steps {len(base_units)} units, after {len(rows)} steps {len(units)} units; want 195 -> 197 and 341')
+    if sum(1 for x in rows.values() if x['kind'] == 'pull') != 172:
+        problems.append('the plan does not keep 172 pull groups')
+    if header_counts(ST_MAGMA_WAY, 'the_shapers_terrace') != (6, 197, 172, 341):
+        problems.append('the migration header counts are not the final plan counts')
+    for seq, xyz_ in ((9, (-5849.4, -1334.0, -2.5)), (10, (-5835.0, -1331.0, -5.2))):
+        r = rows.get((2, seq))
+        if r is None or r['kind'] != 'move' or int(r['flags']) != 0 or any(abs(float(r[c]) - v) > 0.001 for c, v in zip('xyz', xyz_)):
+            problems.append(f'leg 2 seq {seq} is {r!r}, not the dry-way move {xyz_}')
+    g8 = rows.get((2, 11))
+    if g8 is None or g8['kind'] != 'pull' or str(g8['entries']) != '261779':
+        problems.append('the pull of group 8 (261779) is not leg 2 seq 11')
+    want = {}
+    for (leg, seq), r in base.items():
+        key = (leg, seq + 2) if leg == 2 and seq >= 9 else (leg, seq)
+        want[key] = dict(r, seq=key[1])
+    for key, r in rows.items():
+        if key in ((2, 9), (2, 10)):
+            continue
+        if want.get(key) != r:
+            problems.append(f'row {key} is not the old row shifted by the +2 rule')
+            break
+    want_units = sorted(repr(dict(u, seq=int(u['seq']) + 2) if int(u['leg']) == 2 and int(u['seq']) >= 9 else u) for u in base_units)
+    if want_units != sorted(map(repr, units)):
+        problems.append('the unit rows are not the old unit rows shifted by +2 from leg 2 seq 9')
+    for leg in (0, 1, 3, 4, 5):
+        if {k: v for k, v in rows.items() if k[0] == leg} != {k: v for k, v in base.items() if k[0] == leg}:
+            problems.append(f'leg {leg} changed')
+    again, again_units = apply_migration(rows, units, text, 'the_shapers_terrace', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in base.items()}
+    wrong[(2, 9)]['x'] = -5800.0
+    got, _ = apply_migration(wrong, base_units, text, 'the_shapers_terrace', source=name)
+    if got.get((2, 11), {}).get('entries') == '261779':
+        problems.append('the migration is not guarded: it shifted the pull of group 8 although its point changed')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -38121,6 +38215,8 @@ def main():
                       ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
                       ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
                       ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
+                      ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
+                      ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
                       ('lbrs scout Firebrand camp 100-108 1265', test_lbrs_scout_firebrand_camp_100_108_1265),

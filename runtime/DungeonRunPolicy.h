@@ -53853,12 +53853,16 @@ inline void LuaStep(Run& r, const Facts& f, const PlanStep& s)
 // `follow` ends them; a pause or stop of the run (any of them: split, no floor, the 20 s landing, the cap, outside pauses)
 // queues the `follow` for them on the tick after the one that paused it (the host cancels that tick's orders).
 inline std::string HopStayFollow(Run& r, std::string out)
+{
     if (!r.hopStayLeft)
         return out;
     if (out == "follow" || out.compare(0, 5, "move ") == 0)
+    {
         r.hopStayLeft = false;
         r.hopPauseTickSeen = false;
+    }
     else if (r.state != State::Running)
+    {
         // The host cancels the pausing tick's own orders: the `follow` goes out on the next tick, and only then is it owed no more.
         if (out.empty() && r.hopPauseTickSeen)
         {
@@ -53866,9 +53870,14 @@ inline std::string HopStayFollow(Run& r, std::string out)
             r.hopPauseTickSeen = false;
             out = "follow";
         }
+        else
             r.hopPauseTickSeen = true;
+    }
+    else
         r.hopPauseTickSeen = false;
     return out;
+}
+
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
