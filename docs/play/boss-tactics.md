@@ -158,11 +158,11 @@ You can change how the bots play a boss, in dungeons and raids, without asking a
 
 | Setting | Choices | What the bots do while that boss fights |
 | :--- | :--- | :--- |
-| Kill order | Default, Adds first, Boss first, Own order | Adds first: the damage dealers leave the boss to the tank while an add is up. Boss first: they stay on the boss and the tanks keep the adds. Own order: the order you gave for this boss's adds and the boss (addon only). |
+| Kill order | Default, Adds first, Boss first, Custom | Adds first: the damage dealers leave the boss to the tank while an add is up. Boss first: they stay on the boss and the tanks keep the adds. Custom: the order you gave for this boss's adds and the boss (addon only). |
 | Area spells | Default, No AoE | No area spells. |
 | Fear | Default, Never | No fear effects. |
 | Other crowd control | Default, Never | No sheep, banish, shackle, sap, sleep, trap or charm. |
-| Tank position | Default, Tank here | The tank holding the boss drags it to the spot where you stood when you set it. |
+| Tank position | Default, Tank here | The tank holding the boss drags it to the spot where you stood when you set it. The bots at range then keep their normal distance instead of the seats that fit the old place. A boss that will not follow (it stands and casts) is fought where it stands. |
 
 A plan can only hold something back: it never turns on something your party has switched off. A fight of several bosses (the Four Horsemen and similar) has one plan for the whole fight, and its kill order is off. A boss whose own rows already place the tank keeps that place. A tank spot is refused on another map, without a walkable route to it, or inside a known hazard.
 
@@ -178,7 +178,7 @@ A plan can only hold something back: it never turns on something your party has 
 
 A change or a reset works at once, also in combat. If the preferred target cannot be attacked, the bot picks its usual target instead of standing idle. Bots do not announce the plan in chat.
 
-**Where to set it.** In the addon, the Boss plans entry in the left menu works also outside an instance, so you can prepare before a raid. In chat, `.bot tactics` shows the bosses you changed in your instance, `.bot tactics <boss>` shows one, and `.bot tactics <boss> adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset` changes it; `.bot tactics reset all` clears every plan you made. The boss is part of its name (any case; the instance you are in is searched first), its entry number, or `target`. An own kill order can be set in the addon only. The server switch is `TortoiseBots.Player.BossPlans` (on by default); off, no plan is applied, the plans you made are kept, and the addon hides the entry.
+**Where to set it.** In the addon, the Boss plans entry in the left menu works also outside an instance, so you can prepare before a raid. In chat, `.bot tactics` shows the bosses you changed in your instance, `.bot tactics <boss>` shows one, and `.bot tactics <boss> adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset` changes it; `.bot tactics reset all` clears every plan you made. The boss is part of its name (any case; the instance you are in is searched first), its entry number, or `target`. A custom kill order can be set in the addon only. The server switch is `TortoiseBots.Player.BossPlans` (on by default); off, no plan is applied, the plans you made are kept, and the addon hides the entry.
 
 ## Raids
 

@@ -743,19 +743,29 @@ bool ai::TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank)
     return true;
 }
 
-bool ai::DamageDealerMayAttack(PlayerbotAI* ai, Player* bot, Unit* unit)
+char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
 {
-    if (!unit || !unit->IsAlive() || unit->IsPlayer() || !bot->IsValidAttackTarget(unit) ||
-        !PossibleAttackTargetsValue::IsValid(unit, bot, sPlayerbotAIConfig.reactDistance, false, false) ||
-        AttackersValue::IgnoreTarget(unit, bot))
-        return false;
+    if (!unit || !unit->IsAlive() || unit->IsPlayer() || !bot->IsValidAttackTarget(unit))
+        return "not-attackable";
+    if (PossibleAttackTargetsValue::HasBreakableCC(unit, bot) || PossibleAttackTargetsValue::HasUnBreakableCC(unit, bot))
+        return "crowd-control";
+    if (!PossibleAttackTargetsValue::IsValid(unit, bot, sPlayerbotAIConfig.reactDistance, false, false))
+        return "no-valid-target";
+    if (AttackersValue::IgnoreTarget(unit, bot))
+        return "unreachable";
     if (!bot->IsWithinLOSInMap(unit) && ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != unit)
-        return false;
+        return "no-sight";
     GeneralDpsStrategy ccProbe(ai, 0.0f);
+    if (ccProbe.IsCcTarget(unit) || FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit))
+        return "crowd-control";
+    if (IsWastedDpsTarget(ai, unit))
+        return "spared";
+    if (HeldDpsTarget(ai, bot, unit))
+        return "held";
+    if (RunnerNotPicked(ai, bot, unit))
+        return "runs-away";
     g_packSafeBudget = ai::kPackSafeSightBudget;
-    return !ccProbe.IsCcTarget(unit) && !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit) &&
-        !IsWastedDpsTarget(ai, unit) && !HeldDpsTarget(ai, bot, unit) && !RunnerNotPicked(ai, bot, unit) &&
-        !KillWakesPack(ai, bot, unit);
+    return KillWakesPack(ai, bot, unit) ? "wakes-pack" : nullptr;
 }
 
 Unit* DpsTargetValue::Calculate()

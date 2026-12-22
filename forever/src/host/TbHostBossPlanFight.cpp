@@ -198,9 +198,10 @@ bool IsBossOf(Fight const& fight, uint32 entry)
     return FightKey(fight.map, entry) == fight.key;
 }
 
-void Note(Player* bot, Fight const& fight, char const* rule, uint32 target)
+void Note(Player* bot, Fight const& fight, char const* rule, uint32 target, std::string const& refused = std::string())
 {
-    sLog.outString("BossPlan bot=%s map=%u boss=%u rule=%s target=%u", bot->GetName().c_str(), fight.map, fight.key, rule, target);
+    sLog.outString("BossPlan bot=%s map=%u boss=%u rule=%s target=%u%s%s", bot->GetName().c_str(), fight.map, fight.key, rule, target,
+        refused.empty() ? "" : " refused=", refused.c_str());
 }
 
 // ---- kill order ----
@@ -227,7 +228,8 @@ int DefaultPriority(Player* bot, Fight const& fight, uint32 bossEntry, uint32 en
     return priority;
 }
 
-Unit* PickUnit(PlayerbotAI* ai, Player* bot, Fight const& fight)
+// `refused`: why the plan's units could not be taken, for the log.
+Unit* PickUnit(PlayerbotAI* ai, Player* bot, Fight const& fight, std::string& refused)
 {
     Unit* const boss = ai->GetUnit(fight.boss);
     Unit* const current = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
@@ -254,7 +256,10 @@ Unit* PickUnit(PlayerbotAI* ai, Player* bot, Fight const& fight)
         Unit* const victim = unit->GetVictim();
         Player* const hit = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
         c.onHealer = hit && bot->GetGroup() && hit->GetGroup() == bot->GetGroup() && PlayerbotAI::IsHeal(hit);
-        c.attackable = !(seated && c.distance > spellRange) && ai::DamageDealerMayAttack(ai, bot, unit);
+        char const* const refusal = seated && c.distance > spellRange ? "out-of-seat-reach" : ai::DamageDealerRefusal(ai, bot, unit);
+        c.attackable = refusal == nullptr;
+        if (refusal)
+            refused += (refused.empty() ? "" : ",") + std::to_string(c.entry) + ":" + refusal;
         candidates.push_back(c);
         units.push_back(unit);
     }
@@ -419,22 +424,23 @@ KillPick PickKill(PlayerbotAI* ai, Player* bot)
         if (!facts.playerAttack)
             facts.playerMark = ai::TargetMarkedByPlayer(ai, bot, facts.markYieldsToTank);
     }
+    std::string refused;
     TargetSource const source = DecideTargetSource(facts);
     pick.playerOrder = source == TargetSource::PlayerOrder;
     if (source == TargetSource::Plan)
-        pick.unit = PickUnit(ai, bot, *fight);
+        pick.unit = PickUnit(ai, bot, *fight, refused);
 
     ObjectGuid const unit = pick.unit ? pick.unit->GetGUID() : ObjectGuid::Empty;
     bool noted = true;
     {
         std::lock_guard<std::mutex> lock(g_pickLock);
         PickMemo& memo = g_picks[self];
-        noted = memo.noted == unit && memo.version == fight->version;
+        noted = memo.noted == unit && memo.playerOrder == pick.playerOrder && memo.version == fight->version;
         memo = { tick, fight->version, unit, pick.playerOrder, unit };
     }
     if (!noted)
         Note(bot, *fight, pick.unit ? KillOrderWord(fight->plan.kill) : pick.playerOrder ? "player-order" : "default-pick",
-            pick.unit ? pick.unit->GetEntry() : 0);
+            pick.unit ? pick.unit->GetEntry() : 0, refused);
     return pick;
 }
 

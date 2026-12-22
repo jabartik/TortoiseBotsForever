@@ -18,7 +18,8 @@ namespace ai
     // A live raid mark on this bot's focus that no bot-led run set. `yieldsToTank`: it is the skull, and the tank fights another mob.
     bool TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank);
 
-    // Whether the pick's own rules let this damage dealer attack the unit now: alive, attackable, reachable, in sight (the current
-    // target may be behind a pillar for a moment), not held, not crowd-controlled or marked for it, no pack woken on the way.
-    bool DamageDealerMayAttack(PlayerbotAI* ai, Player* bot, Unit* unit);
+    // Why the pick's own rules keep this damage dealer off the unit now (one word for the log), or null when it may attack: alive,
+    // attackable, reachable, in sight (the current target may be behind a pillar for a moment), not held, not crowd-controlled or marked
+    // for it, no pack woken on the way.
+    char const* DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit);
 }

@@ -158,6 +158,8 @@ static void CrowdControl()
 static void Fights()
 {
     CHECK(FightKey(533, 16063) == 16064 && FightKey(533, 16064) == 16064 && MultiFightOf(533, 16062));
+    for (MapBoss const& boss : kMoreBosses)
+        CHECK(boss.map != 0 && boss.entry != 0);
     CHECK(FightKey(36, 639) == 639 && !MultiFightOf(36, 639) && !MultiFightOf(533, 0) && !MultiFightOf(36, 16063));
 }
 

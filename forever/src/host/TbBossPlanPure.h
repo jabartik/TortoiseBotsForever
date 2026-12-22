@@ -208,9 +208,13 @@ inline constexpr MultiFight kMultiFights[] =
     { 189, "Mograine and Whitemane",  { 3976, 3977 } },
     { 230, "The Seven",               { 9039, 9034, 9035, 9036, 9037, 9038, 9040 } },
     { 309, "High Priest Thekal",      { 14509, 11347, 11348 } },
+    { 329, "Jarien and Sothos",       { 16101, 16102 } },
     { 531, "The Bug Trio",            { 15544, 15511, 15543 } },
     { 531, "The Twin Emperors",       { 15276, 15275 } },
     { 533, "The Four Horsemen",       { 16064, 16065, 16062, 16063 } },
+    { 3052, "Khalith and Arrax",      { 259902, 271308 } },
+    { 3052, "Ravus and Darlissa",     { 8387023, 8387024 } },
+    { 2981, "Council of Thorns",      { 8387011, 8387012, 8387013 } },
 };
 
 inline MultiFight const* MultiFightOf(std::uint32_t map, std::uint32_t entry)
@@ -221,6 +225,53 @@ inline MultiFight const* MultiFightOf(std::uint32_t map, std::uint32_t entry)
                 if (member == entry)
                     return &fight;
     return nullptr;
+}
+
+// ---- bosses no data table names ----
+// `ai_dungeon_boss`, the dungeon plans, the core's dungeon-boss flag and the boss rank of the spawns name most bosses. These are the rest
+// of the core's own encounter lists (scripts/Custom/Classic/instances): a script or an event brings them, or their template carries no
+// mark.
+
+struct MapBoss
+{
+    std::uint32_t map;
+    std::uint32_t entry;
+};
+
+inline constexpr MapBoss kMoreBosses[] =
+{
+    { 43, 3654 },                                                       // Mutanus the Devourer
+    { 90, 7361 },                                                       // Grubbis
+    { 109, 8443 },                                                      // Avatar of Hakkar
+    { 129, 7354 }, { 129, 7355 }, { 129, 7356 },                        // Ragglesnout, Tuten'kash, Plaguemaw the Rotting
+    { 189, 3976 },                                                      // Scarlet Commander Mograine
+    { 209, 7273 }, { 209, 7796 }, { 209, 7797 },                        // Gahz'rilla, Nekrum Gutchewer, Ruuzlu
+    { 229, 10264 }, { 229, 10268 }, { 229, 10339 }, { 229, 10584 },     // Solakar Flamewreath, Gizrul, Gyth, Urok Doomhowl
+    { 229, 10899 }, { 229, 16042 }, { 229, 16080 },                     // Goraluk Anvilcrack, Lord Valthalak, Mor Grayhoof
+    { 230, 8929 },                                                      // Princess Moira Bronzebeard
+    { 230, 9027 }, { 230, 9028 }, { 230, 9029 }, { 230, 9030 }, { 230, 9031 }, { 230, 9032 },   // the Ring of Law
+    { 230, 9042 }, { 230, 9476 }, { 230, 9537 }, { 230, 16059 },        // Verek, Watchman Doomgrip, Hurley Blackbreath, Theldren
+    { 289, 1853 }, { 289, 10506 }, { 289, 16118 },                      // Darkmaster Gandling, Kirtonos the Herald, Kormok
+    { 329, 10393 }, { 329, 10516 }, { 329, 10809 }, { 329, 10812 },     // Skul, The Unforgiven, Stonespine, Dathrohan
+    { 329, 11058 }, { 329, 11120 }, { 329, 11121 }, { 329, 11143 },     // Ezra Grimm, the two smiths, Postmaster Malown
+    { 329, 16101 },                                                     // Jarien and Sothos
+    { 429, 11467 }, { 429, 11486 }, { 429, 11492 }, { 429, 14354 },     // Tsu'zee, Prince Tortheldrin, Alzzin, Pusillin
+    { 429, 14506 }, { 429, 16097 },                                     // Lord Hel'nurath, Isalien
+    { 469, 11583 },                                                     // Nefarian
+    { 531, 15511 }, { 531, 15517 }, { 531, 15543 },                     // Lord Kri, Ouro, Princess Yauj
+    { 2970, 263886 },                                                   // Primeval Elemental
+    { 2974, 247996 },                                                   // Clawbert
+    { 2998, 260322 }, { 2998, 260325 }, { 2998, 260808 }, { 2998, 260326 }, // Saltspine, Shadetooth, Highland Horror, Relic Guardian
+    { 2999, 256035 },                                                   // Viktor the Vile
+    { 3001, 253201 }, { 3001, 261974 }, { 3001, 262081 }, { 3001, 262297 }, { 3001, 272561 },   // Titanosaur, Cinder, Bolt, Snowtalon, Vitrix
+    { 3052, 259902 }, { 3052, 259904 }, { 3052, 271308 },               // Khalith the Dreadspinner, Elder Tangleclaw, Broodweaver Arrax
+    { 3052, 8387023 }, { 3052, 8387024 }, { 3052, 8387025 }, { 3052, 8387026 },  // Ravus, Darlissa, Del'lynar Songwood, Sonya Darkhallow
+};
+
+// Units with the boss rank or flag nobody fights: the dragons that help or tell a story, and Nefarian's human shape.
+inline bool IsStoryUnit(std::uint32_t entry)
+{
+    return entry == 15378 || entry == 15379 || entry == 15380 || entry == 15963 || entry == 10162;
 }
 
 // The entry a boss's plan is stored under.

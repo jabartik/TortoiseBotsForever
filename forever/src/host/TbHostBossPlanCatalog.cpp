@@ -192,9 +192,46 @@ void AddOnce(std::vector<Add>& adds, std::set<std::uint32_t>& seen, std::uint32_
     adds.push_back({ entry, name, own });
 }
 
+// The creatures that stand on each map and are bosses by their template: the core's dungeon-boss flag or the boss rank.
+std::map<std::uint32_t, std::set<std::uint32_t>> const& SpawnedBosses()
+{
+    static std::map<std::uint32_t, std::set<std::uint32_t>> const found = []
+    {
+        std::map<std::uint32_t, std::set<std::uint32_t>> bosses;
+        std::map<std::uint32_t, bool> known;
+        for (auto const& [spawnId, data] : sObjectMgr->GetAllCreatureData())
+        {
+            auto const [at, isNew] = known.try_emplace(data.id, false);
+            if (isNew)
+            {
+                CreatureTemplate const* const info = sObjectMgr->GetCreatureTemplate(data.id);
+                at->second = info && !IsStoryUnit(data.id) && ((info->flags_extra & CREATURE_FLAG_EXTRA_DUNGEON_BOSS) ||
+                    info->Classification == CreatureClassifications::Obsolete);
+            }
+            if (at->second)
+                bosses[data.mapId].insert(data.id);
+        }
+        return bosses;
+    }();
+    return found;
+}
+
+std::vector<std::uint32_t> BossEntries(ai::DungeonPlanTable const& table, std::uint32_t map)
+{
+    std::vector<std::uint32_t> const named = table.BossEntriesOf(map);
+    std::set<std::uint32_t> entries(named.begin(), named.end());
+    auto const spawned = SpawnedBosses().find(map);
+    if (spawned != SpawnedBosses().end())
+        entries.insert(spawned->second.begin(), spawned->second.end());
+    for (MapBoss const& boss : kMoreBosses)
+        if (boss.map == map)
+            entries.insert(boss.entry);
+    return { entries.begin(), entries.end() };
+}
+
 std::vector<Boss> BuildMap(ai::DungeonPlanTable const& table, std::uint32_t map)
 {
-    std::vector<std::uint32_t> const entries = table.BossEntriesOf(map);
+    std::vector<std::uint32_t> const entries = BossEntries(table, map);
     std::set<std::uint32_t> isBoss(entries.begin(), entries.end());
     for (std::uint32_t entry : entries)
         for (std::uint32_t member : MembersOf(map, FightKey(map, entry)))
