@@ -706,7 +706,12 @@ bool StoreLootAction::Execute(Event& event)
             continue;
         }
 
-        if (!isWonItem && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
+        bool const orderedItemFits = commanderOrder && orderedItem == itemid && [&]()
+        {
+            ItemPosCountVec dest;
+            return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) == EQUIP_ERR_OK;
+        }();
+        if (!isWonItem && !orderedItemFits && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (no stack space, need=%u)", (bot->GetName()).c_str(), itemid, itemcount);
             std::optional<TortoiseBots::GuildOrders::OrderRecord> order =

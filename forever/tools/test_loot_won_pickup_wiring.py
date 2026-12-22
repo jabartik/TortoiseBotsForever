@@ -384,6 +384,78 @@ int main()
             make_room_block.index("ai::MakeRoomForWonLoot(ai, bot, itemid, itemcount)"),
         )
 
+    def test_an_ordered_plan_item_may_use_the_last_bag_slot(self):
+        store = body(LOOT_ACTION, "bool StoreLootAction::Execute(")
+        start = store.index("bool const orderedItemFits =")
+        end = store.index("}();", start) + len("}();")
+        decl = store[start:end]
+        self.assertIn("commanderOrder && orderedItem == itemid", decl)
+        self.assertIn("bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) == EQUIP_ERR_OK", decl)
+        gate = 'if (!isWonItem && !orderedItemFits && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)'
+        self.assertIn(gate, store)
+        self.assertEqual(store.count("orderedItemFits"), 2)
+
+        cpp = """
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+
+using uint32 = uint32_t;
+enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_INV_FULL = 1 };
+struct ItemPosCountVec {};
+#define NULL_BAG 0
+#define NULL_SLOT 0
+static uint32 g_stackSpace = 0;
+#define AI_VALUE2(type, name, ...) (g_stackSpace)
+struct Player {
+    bool canStore = true;
+    InventoryResult CanStoreNewItem(int, int, ItemPosCountVec&, uint32_t, uint32_t) const {
+        return canStore ? EQUIP_ERR_OK : EQUIP_ERR_INV_FULL;
+    }
+};
+
+static bool GatePasses(bool commanderOrder, uint32 orderedItem, uint32 itemid, bool isWonItem, Player* bot, uint32 itemcount)
+{
+""" + decl + """
+    if (!isWonItem && !orderedItemFits && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
+        return false;
+    return true;
+}
+
+int main()
+{
+    Player bot;
+    g_stackSpace = 0;
+    assert(GatePasses(true, 11885, 11885, false, &bot, 1));
+    assert(!GatePasses(true, 9999, 11885, false, &bot, 1));
+    assert(!GatePasses(false, 11885, 11885, false, &bot, 1));
+    bot.canStore = false;
+    assert(!GatePasses(true, 11885, 11885, false, &bot, 1));
+    bot.canStore = true;
+    g_stackSpace = 1;
+    assert(GatePasses(false, 0, 11885, false, &bot, 1));
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()
