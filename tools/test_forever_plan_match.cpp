@@ -949,6 +949,106 @@ static void ZeroMatchStartEventTexts()
         CHECK(all.find(std::to_string(i) + " (7/") != std::string::npos);
 }
 
+// Codex 4 (#1265): each unit picks within the one-to-one match, not its own nearest. Two copied same-entry rows at x=0 and x=1
+// against spawns at x=0 and x=3: both spawns are bound (the one-per-unit nearest pick took x=0 twice and lost x=3).
+static void SharedSpawnsAreOneToOne()
+{
+    Spawns spawns{ { 5, { { 70, 0.0f, 0.0f, 0.0f }, { 71, 3.0f, 0.0f, 0.0f } } } };
+    auto stepRows = [](int leg, int seq)
+    {
+        return std::vector<StepUnit>{ Row(leg, seq, 0, 5, 0.0f, 0.0f, 0.0f, "pack"), Row(leg, seq, 1, 5, 1.0f, 0.0f, 0.0f, "pack") };
+    };
+    std::vector<StepUnit> rows = stepRows(1, 1);
+    std::vector<StepUnit> const later = stepRows(2, 1);
+    rows.insert(rows.end(), later.begin(), later.end());
+    SpawnLookup const lookup = Lookup(spawns);
+    PlanCheck const check = MatchPlanUnits(rows, lookup);
+    CHECK(At(check, 1, 1, 0).spawnId == 70 && At(check, 1, 1, 1).spawnId == 71);
+    std::vector<StepPackSpawn> const shared = SharedSpawnsOfStep(check, rows, lookup, 2, 1);
+    CHECK(shared.size() == 2);
+    if (shared.size() == 2)
+        CHECK(shared[0].spawnId == 70 && shared[1].spawnId == 71);
+    // Three units, two spawns: the third has none left (a spawn serves one unit).
+    std::vector<StepUnit> three = rows;
+    three.push_back(Row(2, 1, 2, 5, 1.0f, 0.0f, 0.0f, "pack"));
+    PlanCheck const checkThree = MatchPlanUnits(three, lookup);
+    CHECK(SharedSpawnsOfStep(checkThree, three, lookup, 2, 1).size() == 2);
+    // A patrol row on the spawn a pack row of its own step already took adds no spawn of its own.
+    std::vector<StepUnit> withPatrol = rows;
+    withPatrol.push_back(Row(2, 1, 2, 5, 0.1f, 0.0f, 0.0f, "patrol"));
+    PlanCheck const checkPatrol = MatchPlanUnits(withPatrol, lookup);
+    CHECK(SharedSpawnsOfStep(checkPatrol, withPatrol, lookup, 2, 1).size() == 2);
+}
+
+// The visit's record (#1265): kept while the run is on the admitted row (a resume, a revive or a wipe bump its pass, not its
+// step) and on the wait_clear rows after it; any other step ends the visit. The key is not part of it.
+static void SharedRowRecordRetention()
+{
+    ai::DungeonPlan plan;
+    plan.name = "record";
+    plan.map = 1;
+    auto add = [&plan](int leg, int seq, ai::PlanStepKind kind)
+    {
+        ai::PlanStep s;
+        s.leg = std::uint8_t(leg);
+        s.seq = std::uint16_t(seq);
+        s.kind = kind;
+        plan.steps.push_back(s);
+    };
+    add(1, 1, ai::PlanStepKind::Move);
+    add(1, 2, ai::PlanStepKind::Pull);
+    add(1, 3, ai::PlanStepKind::WaitClear);
+    add(1, 4, ai::PlanStepKind::WaitClear);
+    add(1, 5, ai::PlanStepKind::Move);
+    SharedRowRecord rec;
+    CHECK(!rec.Active() && !SharedRowRetained(rec, plan, 1));
+    rec.step = 1;
+    rec.leg = 1;
+    rec.seq = 2;
+    rec.spawns.push_back(StepPackSpawn{ 70, 5, "pack", 1, 1 });
+    CHECK(rec.Active() && rec.Is(1, 2) && !rec.Is(1, 3));
+    CHECK(SharedRowRetained(rec, plan, 1));   // the row itself, whatever its pass
+    CHECK(SharedRowRetained(rec, plan, 2) && SharedRowRetained(rec, plan, 3));   // its wait_clear rows
+    CHECK(!SharedRowRetained(rec, plan, 4));  // the move after them: the visit is over
+    CHECK(!SharedRowRetained(rec, plan, 0));  // a step before it: a fresh visit later takes a new verdict
+    CHECK(!SharedRowRetained(rec, plan, 5));
+    // The bound spawns of the record are its own: another row (a boss row, another pull) is none of its.
+    CHECK(!rec.Is(1, 9));
+}
+
+// Recovery owed: the union of the run's flags; with none owed the gate decides.
+static void SharedRowRecoveryRule()
+{
+    CHECK(!SharedRowRecoveryOwed(false, false, false, false, false));
+    CHECK(SharedRowRecoveryOwed(true, false, false, false, false));
+    CHECK(SharedRowRecoveryOwed(false, true, false, false, false));
+    CHECK(SharedRowRecoveryOwed(false, false, true, false, false));
+    CHECK(SharedRowRecoveryOwed(false, false, false, true, false));
+    CHECK(SharedRowRecoveryOwed(false, false, false, false, true));
+}
+
+// The unread clock (#1265): a no-walk row's bound spawn that stays unread with none alive ends the row after 30 s; a living
+// bound spawn, a fight or a read of all of them restarts it.
+static void SharedRowUnreadClock()
+{
+    SharedRowRecord rec;
+    rec.step = 3;
+    SharedRowNoteRead(rec, false, true, false, 1000);
+    CHECK(rec.unreadSinceMs == 1000 && !rec.aliveSeen);
+    CHECK(!SharedRowUnreadExpired(rec, 1000 + kSharedUnreadSkipMs - 1));
+    CHECK(SharedRowUnreadExpired(rec, 1000 + kSharedUnreadSkipMs));
+    SharedRowNoteRead(rec, false, true, false, 20000);   // still unread: the clock keeps its start
+    CHECK(rec.unreadSinceMs == 1000);
+    SharedRowNoteRead(rec, true, true, false, 21000);    // one reads alive: restarts, and the row is not ended for unread
+    CHECK(rec.unreadSinceMs == 0 && rec.aliveSeen && !SharedRowUnreadExpired(rec, 99999));
+    SharedRowNoteRead(rec, false, true, true, 22000);    // a fight
+    CHECK(rec.unreadSinceMs == 0);
+    SharedRowNoteRead(rec, false, false, false, 23000);  // every spawn read (dead)
+    CHECK(rec.unreadSinceMs == 0 && !rec.aliveSeen);
+    SharedRowNoteRead(rec, false, true, false, 0);       // a clock at 0 still starts
+    CHECK(rec.unreadSinceMs == 1);
+}
+
 int main()
 {
     MatcherOrder();
@@ -958,6 +1058,10 @@ int main()
     OptionalAndTally();
     MatchedSpawnsOfAStep();
     SharedSpawnsOfRun47();
+    SharedSpawnsAreOneToOne();
+    SharedRowRecordRetention();
+    SharedRowRecoveryRule();
+    SharedRowUnreadClock();
     ClassifySharedSpawnReads();
     RepullSharedGateVerdicts();
     RepullSharedTexts();
