@@ -17,6 +17,7 @@
 #include "Player.h"
 #include "SharedDefines.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <set>
@@ -211,6 +212,34 @@ void BuildCatalog()
         catalog.plain.size(), catalog.ammo.size());
 }
 
+// The preferred bag first (nullptr when the catalog has none of the wanted size), then every smaller bag of the same
+// family the level can use, largest first. `subclass` 0 = plain bags.
+void AddBagOptions(std::vector<Candidate const*>& options, Candidate const* preferred,
+    std::vector<Candidate> const& candidates, std::uint32_t level, std::uint32_t subclass)
+{
+    if (preferred)
+        options.push_back(preferred);
+    std::vector<Candidate const*> smaller;
+    for (Candidate const& candidate : candidates)
+    {
+        if (!candidate.itemId || candidate.requiredLevel > level || candidate.slots > kMaxBagSlots)
+            continue;
+        if (subclass && candidate.subClass != subclass)
+            continue;
+        if (preferred && (candidate.itemId == preferred->itemId || candidate.slots >= preferred->slots))
+            continue;
+        smaller.push_back(&candidate);
+    }
+    std::sort(smaller.begin(), smaller.end(), [](Candidate const* a, Candidate const* b) {
+        if (a->slots != b->slots)
+            return a->slots > b->slots;
+        if (a->itemLevel != b->itemLevel)
+            return a->itemLevel > b->itemLevel;
+        return a->itemId < b->itemId;
+    });
+    options.insert(options.end(), smaller.begin(), smaller.end());
+}
+
 // A hired companion with AiPlayerbot.HireBagsByLevel on (#1314): bags are given ONCE, when it is hired, into its EMPTY
 // bag slots, at most one per slot over its whole life (the count is kept in the hire's record). No bag is ever
 // replaced, emptied, swapped out or destroyed, whoever gave it; a level-up, a login or the audit gives nothing.
@@ -231,9 +260,11 @@ std::uint32_t SyncHire(Player* bot, char const* why)
     if (!catalog.built)
         BuildCatalog();
     std::uint8_t const level = bot->GetLevel();
-    Candidate const* give = catalog.plain.empty() ? nullptr : PickPlainBag(level, catalog.plain);
+    std::vector<Candidate const*> options;   // in order of preference; the next one is tried when an equip fails
     if (second)
     {
+        // The FINAL ranged weapon decides, as in the upkeep: WantedAmmoBagKind, then PickAmmoBag; a smaller bag of the
+        // same family follows.
         Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
         ItemTemplate const* rangedProto = ranged ? ranged->GetTemplate() : nullptr;
         bool const hasRangedWeapon = rangedProto && rangedProto->GetClass() == ITEM_CLASS_WEAPON;
@@ -243,29 +274,42 @@ std::uint32_t SyncHire(Player* bot, char const* why)
         AmmoBagKind const wanted = WantedAmmoBagKind(hasRangedWeapon,
             hasRangedWeapon ? rangedProto->GetSubClass() : 0, hasAmmo, hasAmmo ? ammoProto->GetSubClass() : 0);
         if (wanted != AmmoBagKind::None)
-            if (Candidate const* ammo = PickAmmoBag(level, wanted, catalog.ammo))
-                give = ammo;
+            AddBagOptions(options, PickAmmoBag(level, wanted, catalog.ammo), catalog.ammo, level, AmmoBagSubclass(wanted));
     }
+    // A normal bag: the level's size, else the next smaller one (also the fallback when no ammo bag fits).
+    AddBagOptions(options, PickPlainBag(level, catalog.plain), catalog.plain, level, 0);
 
     std::uint32_t changed = 0;
+    std::uint32_t tried = 0;
     std::uint32_t const limit = hirebags::HireBagsThisPass(hunter, second);
-    for (std::uint8_t i = 0; give && i < kBagSlotCount && given < limit; ++i)
+    std::uint32_t lastItem = 0;
+    for (std::uint8_t i = 0; !options.empty() && i < kBagSlotCount && given < limit; ++i)
     {
         std::uint8_t const slot = std::uint8_t(INVENTORY_SLOT_BAG_START + i);
         if (!hirebags::MayGiveHireBag(given, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) == nullptr))
             continue;
-        if (EquipBag(bot, slot, give->itemId))
+        ++tried;
+        for (Candidate const* option : options)
         {
+            if (!EquipBag(bot, slot, option->itemId))
+                continue;
+            lastItem = option->itemId;
             ++given;
             ++changed;
+            break;
         }
+    }
+    if (tried > changed)
+    {
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: hire bags: {} got {} of {} bag(s); the rest could not be equipped",
+            bot->GetName(), changed, tried);
     }
     if (!(first && hunter))
         life.SetBagsGiven(bot->GetGUID(), hirebags::kMaxHireBags);   // once per hire, also when a slot stayed empty
     if (changed)
     {
         TC_LOG_INFO("tortoisebots", "TortoiseBots: hire bags: {} given={} (item {})",
-            bot->GetName(), changed, give->itemId);
+            bot->GetName(), changed, lastItem);
     }
     return changed;
 }

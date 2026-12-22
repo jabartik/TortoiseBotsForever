@@ -88,11 +88,20 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("== nullptr", sync)
         self.assertIn("WantedAmmoBagKind(", sync)
         self.assertIn("PickAmmoBag(level, wanted, catalog.ammo)", sync)
+        # Only a bag really put on counts; a failed equip tries the next, smaller candidate.
+        self.assertIn("for (Candidate const* option : options)", sync)
+        self.assertLess(sync.index("EquipBag(bot, slot, option->itemId)"), sync.index("++given;"))
+        self.assertIn("AddBagOptions(options, PickPlainBag(level, catalog.plain)", sync)
         self.assertIn("HireBagsThisPass(hunter, second)", sync)
         # No replace, evacuate, destroy or swap path for a hire.
         for word in ("DestroyItem", "EvacuateBag", "SwapItem", "RemoveItem", "replace"):
             self.assertNotIn(word, sync.replace("replaced, emptied", ""))
         self.assertIn("if (sPlayerbotAIConfig.hireBagsByLevel && HireLifecycle::Instance().IsHired(bot->GetGUID()))\n        return SyncHire(bot, why);", HOST)
+
+    def test_run_ammo_refill_gives_a_provisioned_hire_no_bag(self):
+        ammo = (ROOT / "forever/src/host/run/TbRunAmmo.cpp").read_text()
+        self.assertIn("BagsGiven(bot->GetGUID()) >= TortoiseBots::hirebags::kMaxHireBags", ammo)
+        self.assertIn("bagSlot < 0 && freeSlot >= 0 && !hireBagsGiven", ammo)
 
     def test_sale_is_not_guarded_and_pool_path_is_unchanged(self):
         self.assertNotIn("IsGivenHireBag", SELL)
