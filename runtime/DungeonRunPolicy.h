@@ -4979,6 +4979,7 @@ struct Run
         std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedPackRepulls = 0, savedOpenAtLastPull = 0;
         std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
         std::unordered_set<std::uint64_t> savedPassed;
+        std::unordered_set<std::uint64_t> savedRespawnPassed; // the guards RespawnedPackTick put into `passed` (a respawn), kept with it
         std::unordered_map<std::uint32_t, std::uint32_t> savedDeadSpawns;
         std::uint64_t savedCapElapsedMs = 0;
         bool savedCapOn = false;
@@ -14611,6 +14612,7 @@ inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
     d.savedOpenAtLastPull = static_cast<std::uint32_t>(r.openAtLastPull);
     d.savedPullTries = r.pullTries;
     d.savedPassed = r.passed;
+    d.savedRespawnPassed = r.respawnPassed;
     d.savedDeadSpawns = r.stepDeadSpawnsStep == r.step ? r.stepDeadSpawns : std::unordered_map<std::uint32_t, std::uint32_t>();
     d.savedCapOn = r.pullCapStartMs != 0;
     d.savedCapElapsedMs = d.savedCapOn && r.runMs + 1 >= r.pullCapStartMs ? r.runMs + 1 - r.pullCapStartMs : 0;
@@ -14627,6 +14629,7 @@ inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
     r.openAtLastPull = d.savedOpenAtLastPull;
     r.pullTries = d.savedPullTries;
     r.passed = d.savedPassed;
+    r.respawnPassed = d.savedRespawnPassed;
     r.stepDeadSpawns = d.savedDeadSpawns;
     r.stepDeadSpawnsStep = r.step;
     r.pullCapStartMs = d.savedCapOn ? r.runMs + 1 - std::min<std::uint64_t>(d.savedCapElapsedMs, r.runMs) : 0;

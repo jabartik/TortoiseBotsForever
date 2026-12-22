@@ -38744,6 +38744,24 @@ static void TestFightDuringTheGatherDoesNotSpendItsCap()
     CHECK(r.phase != Phase::Gather || r.phaseMs == 1000);
 }
 
+// 1265, Lyceum leftovers: the counters a return to a deferred open keeps and gives back include the guards a respawn put into `passed`
+// (Run::respawnPassed), so a guard that fights the party later is still taken back out of `passed` after the return.
+static void TestDeferredReturnKeepsTheRespawnPassedGuards()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Rest)};
+    Run r = Start(&plan, 0);
+    r.passed = {0x11, 0x12};
+    r.respawnPassed = {0x12};
+    Run::DeferredOpen d;
+    SaveDeferredCounters(r, d);
+    r.passed.clear();
+    r.respawnPassed.clear();
+    RestoreDeferredCounters(r, d);
+    CHECK(r.passed.count(0x11) && r.passed.count(0x12));
+    CHECK(r.respawnPassed.size() == 1 && r.respawnPassed.count(0x12));
+}
+
 // One member lands after 10 s: the row ends, no pause.
 static void TestNotLandedOneMemberLandsAfterTenSeconds()
 {
@@ -114490,6 +114508,7 @@ int main()
     TestNotLandedArrivalTickTwoMissingPauses();
     TestMemberFallingPastTheLandingIsNotLanded();
     TestFightDuringTheGatherDoesNotSpendItsCap();
+    TestDeferredReturnKeepsTheRespawnPassedGuards();
     TestNotLandedOneMemberLandsAfterTenSeconds();
     TestNotLandedAirborneForeverPauses();
     TestNotLandedNoFloorPauses();
