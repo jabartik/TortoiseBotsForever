@@ -1039,6 +1039,10 @@ constexpr std::uint32_t kFledHoldWaitMs = 30000;
 // 12-12..12-14: it never came back within 30 s, and the only answer was the resume). 60 s = kSpawnHoldMs, the other
 // bounded hold.
 constexpr std::uint32_t kFledUnreadLetGoMs = 60000;
+// The same let-go for an enemy of ANOTHER pack that joined the row's fight (not the pull's own pack, none of the row's spawns)
+// and ran out of the loaded area, once nobody fights and the row's own pack is dead: it is no part of what this row has to
+// clear, so it waits this long, not kFledUnreadLetGoMs (BRD 47: a joiner of the next pack held a finished pull open).
+constexpr std::uint32_t kJoinedUnreadLetGoMs = 10000;
 // A pull step is not done while a unit of its own entry stands this close to the pull point and not fled (the 2026-12-04
 // Gnomeregan wall: pull group 6 ended "cleared" with its Dark Iron Agent at 13 % and a Mechanized Guardian at 5 % left
 // 25-38 yd from the point; the agent then killed the party during the next step). The residue band (radius + the key)
@@ -3854,6 +3858,9 @@ struct Run
     // The unread runners the run let go by itself on this step (kFledUnreadLetGoMs): the clear note names them. A step
     // change clears it; a resume reset keeps it, as it keeps Run::fledPaused (the clear of a resumed row still names it).
     std::unordered_set<std::uint64_t> fledLetGo;
+    // The part of fledLetGo that went by kJoinedUnreadLetGoMs (an enemy of another pack that joined): the clear note names it
+    // with its own seconds. Cleared with fledLetGo.
+    std::unordered_set<std::uint64_t> fledLetGoJoined;
     // Where the fight a released runner ran from stood, kept past the step that released it: a runner the run let go
     // (or a resume went on past) is no pull from beyond that leash on the row that released it and on every later one
     // (Stratholme's rows name the same 10418 one after another), because a pull from there drags the pack it ran to. A
@@ -37345,7 +37352,9 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             if (last && list.size() < 200)
             {
                 std::string const why = r.fledLetGo.count(u.guid)
-                    ? "fled; let go after " + std::to_string(kFledUnreadLetGoMs / 1000) + " s: the map does not find it"
+                    ? "fled; let go after " +
+                        std::to_string((r.fledLetGoJoined.count(u.guid) ? kJoinedUnreadLetGoMs : kFledUnreadLetGoMs) / 1000) +
+                        " s: the map does not find it"
                     : "not found by the map";
                 list += (list.empty() ? "" : ", ") + std::to_string(last->entry) + " " + GuidArg(u.guid) + " last " +
                     std::to_string(last->health) + "% (" + why + ")";
@@ -37610,6 +37619,35 @@ inline void FledReleaseTick(Run& r, Facts const& f)
     }
 }
 
+// An unread record unit that joined the row's fight from ANOTHER pack: neither of the pack the pull took (Run::joinerPack,
+// when one was recorded; else only a counted joiner, Run::joinerAdds) nor a body row's, and by its last read none of the
+// row's own (StepFightProtectedOwn: an own spawn, the row's lists, an own formation).
+inline bool StepFightJoinedStranger(Run const& r, Facts const& f, OwnUnitFact const& u)
+{
+    OwnUnitFact const* const last = StepFightLastRead(r, u.guid);
+    if (!last || r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid))
+        return false;
+    if (!r.joinerAdds.count(u.guid) && r.joinerPack.empty())
+        return false;
+    // A unit of the row's own entries at its place is the row's pack, whatever the pull's own pack list was.
+    PlanStep const* const s = Current(r);
+    if (s && ai::StepOwnsUnit(*s, last->entry, last->x, last->y, last->z))
+        return false;
+    OwnUnitFact own = *last;
+    own.guid = u.guid;
+    return !StepFightProtectedOwn(r, f, own);
+}
+
+// Whether the row's own pack is gone: no record unit that holds it except the given unread strangers, and no spawn of the row
+// that still stands (or is waited for) beside them.
+inline bool StepFightOwnPackDead(Run const& r, Facts const& f)
+{
+    for (OwnUnitFact const& u : f.stepFightUnits)
+        if (StepFightRecordHolds(r, f, u) && !(StepFightUnreadHolds(r, u) && StepFightJoinedStranger(r, f, u)))
+            return false;
+    return StepPackSpawnsOpen(r, f) == 0 && !RequiredSourceUnreadHolds(r, f);
+}
+
 // The hold acts, bounded by AiPlayerbot.DungeonRunPackClearRepulls: a unit the step's own fight engaged and the glue
 // still sees alive out of every scan (a survivor that leashed home) is pulled again from its own place, as a residue
 // pull is, and at the cap the row pauses naming each survivor's entry, handle and health. A hold on the row's own
@@ -37638,20 +37676,26 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
         std::vector<std::uint64_t> letGo;
         bool anyOut = false;
         bool anyUnread = false;
+        bool const ownPackDead = !f.anyInCombat && StepFightOwnPackDead(r, f);
+        std::vector<std::uint64_t> letGoJoined;
         for (OwnUnitFact const& u : f.stepFightUnits)
             if (StepFightRecordHolds(r, f, u) && StepFightUnitOutOfReach(r, f, u))
             {
                 anyOut = true;
                 // A runner the map does not find never pauses the row: it is let go by itself once its own clock reaches
-                // kFledUnreadLetGoMs, and only while the party is out of combat (it keeps waiting past that in a fight).
+                // kFledUnreadLetGoMs, and only while the party is out of combat (it keeps waiting past that in a fight). An
+                // enemy of another pack that joined has the shorter kJoinedUnreadLetGoMs once the row's own pack is dead.
                 if (StepFightUnreadHolds(r, u))
                 {
                     anyUnread = true;
                     auto const was = r.fledUnreadMs.find(u.guid);
                     std::uint32_t const ms = (was == r.fledUnreadMs.end() ? 0u : was->second) + dt;
                     unreadClocks[u.guid] = ms;
-                    if (ms >= kFledUnreadLetGoMs && !f.anyInCombat)
+                    bool const joined = ownPackDead && StepFightJoinedStranger(r, f, u);
+                    if (ms >= (joined ? kJoinedUnreadLetGoMs : kFledUnreadLetGoMs) && !f.anyInCombat)
                     {
+                        if (joined)
+                            letGoJoined.push_back(u.guid);
                         letGo.push_back(u.guid);
                         if (letGoText.size() < 200)
                             letGoText += (letGoText.empty() ? "" : ", ") + StepFightHeldText(r, f, u);
@@ -37673,6 +37717,7 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
             // Let go as a resumed runner is (Run::fledPaused): no hold and no re-pull, and a unit that comes back is fought
             // as any. The row is re-judged next tick; the clear names Run::fledLetGo.
             r.fledLetGo.insert(letGo.begin(), letGo.end());
+            r.fledLetGoJoined.insert(letGoJoined.begin(), letGoJoined.end());
             r.fledPaused.insert(letGo.begin(), letGo.end());
             for (std::uint64_t guid : letGo)
             {
@@ -37684,7 +37729,8 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
             r.fledHoldMs = std::move(clocks);
             r.fledUnreadMs = std::move(unreadClocks);
             r.note = "let go: " + letGoText + " (fled; the map has not found it for " +
-                std::to_string(kFledUnreadLetGoMs / 1000) + " s; the run goes on without it)";
+                std::to_string((letGoJoined.size() == letGo.size() ? kJoinedUnreadLetGoMs : kFledUnreadLetGoMs) / 1000) +
+                " s; the run goes on without it)";
             return true;
         }
         r.fledHoldMs = std::move(clocks);
@@ -55270,6 +55316,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightFled.clear();
         r.fledPaused.clear();
         r.fledLetGo.clear();
+        r.fledLetGoJoined.clear();
         r.fledHoldMs.clear();   // the step's clocks are its own; a runner's release (Run::fledReleased) outlives them
         r.fledUnreadMs.clear();
         r.stepFoughtStep = r.step;

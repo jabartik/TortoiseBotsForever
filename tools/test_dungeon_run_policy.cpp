@@ -49035,6 +49035,81 @@ static void TestLandMineNeverHoldsTheRowAndTheAgentStillDoes()
     CHECK(r2.step == 0);
 }
 
+// BRD 47 (1265): an enemy of ANOTHER pack that joined the fight and ran out of the loaded area no longer keeps a finished pull
+// open for the full kFledUnreadLetGoMs: unread for kJoinedUnreadLetGoMs with nobody in combat and the row's own pack dead, it is
+// let go. The row's own runner (the pull's pack) keeps the 60 s, and a living own unit keeps the row held.
+static void TestJoinedStrangerOutOfTheLookupIsLetGoSooner()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {6212});
+    pull.radius = 13.7f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 90.0f)};
+    // ownRunner: the pull's own pack member 0x101 is the one that ran; else the stranger 0x303 (another pack) ran.
+    // ownState: the state of the row's own pack member 0x101 after the fight.
+    auto const round = [&](bool ownRunner, OwnUnitState ownState, std::uint32_t& letGoAtMs, Run& r)
+    {
+        Facts f = Party(0);
+        f.packClearRepulls = 3;
+        f.units = {Unit(0x101, 6212, 50.0f)};
+        Tick(r, f);
+        UnitFact own = Unit(0x101, 6212, 3.0f);
+        own.x = 3.0f;
+        own.health = ownRunner ? 8 : 100;
+        own.maxHealth = 100;
+        own.fleeing = ownRunner;
+        UnitFact stranger = Unit(0x303, 7000, 3.0f);
+        stranger.x = 3.0f;
+        stranger.health = ownRunner ? 100 : 8;
+        stranger.maxHealth = 100;
+        stranger.fleeing = !ownRunner;
+        Facts fight = Party(0);
+        fight.anyInCombat = true;
+        fight.engagedRead = true;
+        fight.engagedUnits = {own, stranger};
+        Tick(r, fight);
+        CHECK(r.stepOwnFought.count(0x101) && r.stepOwnFought.count(0x303));
+        Facts after = Party(0);
+        after.packClearRepulls = 3;
+        after.stepFightRead = true;
+        OwnUnitFact gone;
+        gone.guid = ownRunner ? 0x101 : 0x303;
+        gone.state = OwnUnitState::Gone;
+        OwnUnitFact other = Held(ownRunner ? 0x303 : 0x101, ownRunner ? 7000 : 6212, 100, ownState);
+        other.x = 3.0f;
+        after.stepFightUnits = {gone, other};
+        letGoAtMs = 0;
+        for (std::uint32_t ms = kTickMs; ms <= kFledUnreadLetGoMs + 2 * kTickMs && !letGoAtMs; ms += kTickMs)
+        {
+            Tick(r, after);
+            if (Has(r.note, "let go: "))
+                letGoAtMs = ms;
+        }
+    };
+    {
+        Run r = Start(&plan);
+        std::uint32_t at = 0;
+        round(false, OwnUnitState::Dead, at, r);
+        CHECK(at >= kJoinedUnreadLetGoMs && at <= kJoinedUnreadLetGoMs + 3 * kTickMs);
+        CHECK(Has(r.note, "let go: 7000 8% 0x0000000000000303") && Has(r.note, "not found it for 10 s"));
+        CHECK(r.state != State::Paused);
+        for (int i = 0; i < 40 && r.step == 0; ++i)
+            Tick(r, Party(0));
+        // (the row's own units are Dead in the record: the row goes on)
+    }
+    {
+        Run r = Start(&plan);
+        std::uint32_t at = 0;
+        round(true, OwnUnitState::Dead, at, r); // the pull's own runner: the 60 s clock
+        CHECK(at >= kFledUnreadLetGoMs && at <= kFledUnreadLetGoMs + 3 * kTickMs);
+    }
+    {
+        Run r = Start(&plan);
+        std::uint32_t at = 0;
+        round(false, OwnUnitState::Alive, at, r); // the row's own pack member still stands: the stranger is not let go while it is pulled
+        CHECK(at == 0 || at > kPullNoFightMs); // (a pull that starts no fight passes the unit after kPullNoFightMs, and the 10 s start then)
+    }
+}
+
 // Round 9, Gnomeregan row 148 (live 2026-12-06, gnome-881d): `fight-end step=148 engaged 6234 0% victim, 6212 8% victim fled`
 // then `step=149 pack cleared` with no survivor named. The Dark Iron Agent 6212, the row's own pulled unit, ran for help at
 // 8 % and the record's lookup did not find it (Gone) or could not read it (Unknown) on a tick: the record dropped it for good
@@ -114121,6 +114196,7 @@ int main()
     TestPackMemberFirstSeenAtTheStandIsTheRowsAndHoldsWhenItFlees();
     TestLandMineNeverHoldsTheRowAndTheAgentStillDoes();
     TestFledAgentOutOfTheLookupHoldsTheRowThenLetsItGo();
+    TestJoinedStrangerOutOfTheLookupIsLetGoSooner();
     TestFledRunnerLetGoStratholmeGuardsman();
     TestFledRunnerLetGoWaitsForCombatToEnd();
     TestFledMixedRunnersPauseNamesOnlyTheReadOne();
