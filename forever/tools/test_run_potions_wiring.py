@@ -79,6 +79,12 @@ class GiveAndTakeBack(unittest.TestCase):
 
 
 class DrinkAndKey(unittest.TestCase):
+    def test_the_run_tank_trigger_is_registered_and_drinks_a_healing_potion(self):
+        strategy = read("ai/playerbot/strategy/generic/UsePotionsStrategy.cpp")
+        self.assertRegex(strategy, r'"run tank potion",\s*NextAction::array\(0, new NextAction\("healing potion"')
+        for context in ("ai/playerbot/strategy/triggers/TriggerContext.h", "forever/src/slice/SliceAiObjectContext.cpp"):
+            self.assertIn('creators["run tank potion"]', read(context))
+
     def test_the_key_ships_on_and_is_documented(self):
         self.assertIn(f'GetBoolDefault("{KEY}", defaults.stockPotions)', (RUN / "TbRunTuning.cpp").read_text())
         self.assertRegex(read("runtime/DungeonRunTuning.h"), r"bool stockPotions = true;")
