@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "WarlockCurseOrder.h"
+#include "playerbot/strategy/values/PartyMemberWithoutItemValue.h"
 #include "../../../runtime/policy/pet/WarlockPetPolicy.h"
 
 namespace ai
@@ -311,6 +312,24 @@ namespace ai
     {
     public:
         HasHealthstoneTrigger(PlayerbotAI* ai) : WarlockConjuredItemTrigger(ai, "healthstone") {}
+        virtual bool IsActive() override;
+    };
+
+    // A party bot (never a real player: that one gets its Healthstone by trade) with none, in reach of the warlock.
+    class PartyMemberWithoutHealthstoneValue : public PartyMemberWithoutItemValue
+    {
+    public:
+        PartyMemberWithoutHealthstoneValue(PlayerbotAI* ai) : PartyMemberWithoutItemValue(ai, "party member without healthstone") {}
+
+    protected:
+        virtual FindPlayerPredicate* CreatePredicate() override;
+    };
+
+    class GiveHealthstoneTrigger : public Trigger
+    {
+    public:
+        GiveHealthstoneTrigger(PlayerbotAI* ai) : Trigger(ai, "give healthstone", 5) {}
+        virtual bool IsActive() override;
     };
 
     class HasSoulstoneTrigger : public WarlockConjuredItemTrigger
@@ -379,7 +398,7 @@ namespace ai
     {
     public:
         TooManySoulShardsTrigger(PlayerbotAI* ai) : Trigger(ai, "too many soul shards") {}
-        bool IsActive() override { return !bot->IsInCombat() && bot->GetItemCount(6265) > 5; }
+        bool IsActive() override;
     };
 
     class FearPvpTrigger : public Trigger

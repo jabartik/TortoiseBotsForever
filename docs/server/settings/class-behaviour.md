@@ -27,6 +27,7 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.HunterCarveInReachOnly`](#aiplayerbothuntercarveinreachonly) | `0` | Survival hunters cast Carve only on a target already in melee reach, never walking in for it. |
 | [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana; on ForeverCore only a hunter granted spell 415423 can switch. |
 | [`AiPlayerbot.PaladinJudgementUpkeep`](#aiplayerbotpaladinjudgementupkeep) | `1` | Assigns paladins to maintain Judgements of Wisdom and Light on bosses. |
+| [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `1` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
 | [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) | `1` | Keeps Seal of Wisdom on Protection paladin tanks for 5-man trash and backfills Judgement of Wisdom. |
 | [`AiPlayerbot.RogueDungeonThreatDrops`](#aiplayerbotroguedungeonthreatdrops) | `1` | Causes dungeon rogues to cast Feint and Vanish when pulling high threat. |
 | [`AiPlayerbot.SapApproachAvoidPack`](#aiplayerbotsapapproachavoidpack) | `0` | Makes rogues sneak round a pack to Sap the marked mob, or skip the Sap when there is no safe way in. |
@@ -114,6 +115,20 @@ In a group, paladin bots coordinate to maintain debuffs on bosses, elite targets
 Paladins refresh their assigned judgement when ~4 seconds remain on the target debuff. Healers only judge while their mana is at least 50% and no group member is below medium health. Paladins require at least medium mana to judge. Judgements are never cast on targets below 25% health or on enemy players. A still-fresh Judgement (whoever applied it, including a player paladin) is left alone until ~4 s remain.
 
 When set to `0`, paladins use their default individual rotations without group coordination.
+
+</details>
+
+### `AiPlayerbot.PartyHealthstones`
+A warlock in a party gives its Healthstone to each party bot that has none, then makes its own again, so the bots can use one at low health in a fight.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+- Bots only, on the warlock's map, within 40 yards, out of combat, and only a bot that can use the stone (level). The Healthstone moves out of the warlock's bags into the bot's; a real player gets one by trade instead. Another warlock makes its own.
+- The warlock gives only while it has a spare Soul Shard to make its own again, and a missing Soulstone takes the first shard.
+- The shard keep band rises from 5 to the group size plus one (at most 8) so a whole party can be covered; Drain Soul on trash refills it.
+- When set to `0`, warlocks keep their Healthstone and the band stays at 5. The trade fill follows `AiPlayerbot.AutoShareConjuredOnTrade`.
 
 </details>
 

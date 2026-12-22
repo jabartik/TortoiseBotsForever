@@ -5,6 +5,7 @@
 
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/actions/GiveItemAction.h"
 #include "playerbot/AoeFearPolicy.h"
 #include "../../../runtime/policy/pet/VoidwalkerPolicy.h"
 #include "WarlockPetTaunt.h"
@@ -13,6 +14,7 @@
 #include "../../../runtime/policy/pet/HealthFunnelPolicy.h"
 #include "../../../runtime/policy/pet/SeductionPolicy.h"
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
+#include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
 
 namespace ai
 {
@@ -83,10 +85,12 @@ namespace ai
         bool Execute(Event& event) override
         {
             (void)event;
+            Group* group = bot->GetGroup();
+            uint32 const keep = TortoiseBots::WarlockShardKeep(sPlayerbotAIConfig.partyHealthstones, group ? group->GetMembersCount() : 1);
             uint32 count = bot->GetItemCount(6265);
-            if (count <= 5)
+            if (count <= keep)
                 return false;
-            bot->DestroyItemCount(6265, count - 5, true);
+            bot->DestroyItemCount(6265, count - keep, true);
             return true;
         }
     };
@@ -694,6 +698,15 @@ namespace ai
 		CastCreateHealthstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create healthstone") {}
         std::string GetTargetName() override { return "self target"; }
 	};
+
+    // The warlock's own Healthstone moves into a party bot's bags (no trade, no new item).
+    class GiveHealthstoneAction : public GiveItemAction
+    {
+    public:
+        GiveHealthstoneAction(PlayerbotAI* ai) : GiveItemAction(ai, "give healthstone", "healthstone") {}
+        virtual Unit* GetTarget() override { return AI_VALUE(Unit*, "party member without healthstone"); }
+        virtual bool isUseful() override { return !bot->IsInCombat() && GiveItemAction::isUseful(); }
+    };
 
         class CastCreateSoulstoneAction : public CastSpellAction
         {

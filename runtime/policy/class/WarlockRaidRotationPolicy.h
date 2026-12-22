@@ -93,14 +93,15 @@ inline Iterator WarlockFirstAllowed(Iterator begin, Iterator end, Allowed allowe
 
 // Drain Soul needs the dying-target envelope (at or below 20% health, bag
 // space) either way. With the key it is limited to trash and fewer than two
-// shards instead of fewer than five.
+// shards instead of fewer than the keep band (five, more for a party's Healthstones).
 inline bool WarlockDrainSoulAllowed(bool raidRotation, bool boss, std::uint32_t shards,
-                                    std::uint8_t targetHealthPct, bool hasBagSpace)
+                                    std::uint8_t targetHealthPct, bool hasBagSpace,
+                                    std::uint32_t keep = 5)
 {
     if (!hasBagSpace || targetHealthPct > 20)
         return false;
     if (!raidRotation)
-        return shards < 5;
+        return shards < keep;
     return !boss && shards < WARLOCK_DRAIN_SOUL_MAX_SHARDS;
 }
 
