@@ -44,6 +44,21 @@ constexpr float kRescueScanYd = 80.0f;
 // point) even while it still stands up to this far out; one that chased the party past it is beyond any leash this read can see.
 constexpr float kRescueEvadeVisitYd = kRescueScanYd + 60.0f;
 
+// TortoiseBots.Run.HazardRest, the glue's walk-out point choice. One candidate per point the glue tried: its floor read, its navmesh walk,
+// its clearance from every effect (yards past the nearest edge) and from every unpulled hostile (yards past that unit's real aggro reach;
+// 1000 when none can reach it).
+struct HazardRestCandidate
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool floorOk = false;     // a floor at the bot's own level lies under it
+    bool pathOk = false;      // a complete navmesh path leads to it
+    float pathLenYd = 0.0f;   // that path's length
+    float cloudClearYd = 0.0f; // the smallest distance past any effect's edge
+    float hostileSlackYd = 1000.0f; // the smallest distance past any hostile's reach (HazardRestHostileSlack)
+    float routeSlackYd = 1000.0f;   // the same, the smallest over every point of the walk (the route can bend past an idle pack)
+};
+
+
 struct StartArgs
 {
     bool ok = true;       // false: the words do not parse

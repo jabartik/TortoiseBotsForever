@@ -469,6 +469,8 @@ float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd, bool sig
 
 int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points);
 
+int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points);
+
 std::string PhaseText(const Run& r);
 
 StatusFields StatusParts(const Run& r);

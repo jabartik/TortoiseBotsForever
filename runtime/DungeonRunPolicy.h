@@ -119,6 +119,10 @@ constexpr float kHazardRestLandYd = 4.0f;
 constexpr float kHazardRestMaxWalkYd = 45.0f;
 constexpr float kHazardRestAggroMarginYd = 2.0f;
 constexpr float kHazardRestFloorDzYd = 6.0f;
+// A member is walked out only when it stands idle: still for kHazardRestIdleMs, with no run order of its own younger than
+// kHazardRestQuietMs (a moving member, a hop or a walk back, a fresh task order are the run's own business).
+constexpr std::uint32_t kHazardRestIdleMs = 1000;
+constexpr std::uint32_t kHazardRestQuietMs = 3000;
 constexpr float kHazardRestShortWalkYd = 15.0f; // a walk this short is preferred to any longer one that is as clean
 // The test speed (`.bot run start ... speed=<x>`, owner request 2026-10-25): bot-only test runs only; a clear is 1.0.
 constexpr float kTestSpeedMax = 3.0f;
@@ -2165,6 +2169,7 @@ struct MemberFact
     std::uint32_t hazardSpell = 0;
     float hazardDistYd = 0.0f;
     bool hazardOutKnown = false;
+    bool hazardOutPending = false; // no point yet, the glue is still reading its walks (one a tick): the rest is held, no walk goes out
     float hazardOutX = 0.0f, hazardOutY = 0.0f, hazardOutZ = 0.0f;
 };
 
@@ -4278,6 +4283,8 @@ struct Run
     std::uint32_t hazardRestMs = 0;
     bool hazardRestGaveUp = false;
     std::unordered_map<std::string, std::uint32_t> hazardRestSent;
+    std::size_t hazardRestStep = static_cast<std::size_t>(-1); // the plan step the walk-out clock (hazardRestMs) counts for
+    std::unordered_map<std::string, std::uint32_t> hazardOrderAge; // ms since the run's last order addressed to a member (HazardNoteOrder)
     std::unordered_set<std::string> hazardRestNoPoint; // members whose "no clear point" event is out this stint
     // A rest the hold suspended (HazardRestTick): the step it belonged to and the end lines it ran to, so it goes on to them (not only
     // to the start lines the gate asks) once the member stands clear, with the flags it ran with.
@@ -52680,6 +52687,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     ForgetLosMoveOnOrdinarySend(r, order); // #1130: an ordinary order equal to the sight pull's old move is not its late refusal
     WalkUnattackableDropTick(r, raw, order);
+    HazardNoteOrder(r, f, order, dt);
     return order;
 }
 
@@ -53651,20 +53659,6 @@ inline void JoinersTick(Run& r, const Facts& f, std::uint32_t dt)
     }
 }
 
-// TortoiseBots.Run.HazardRest, the glue's walk-out point choice. One candidate per point the glue tried: its floor read, its navmesh walk,
-// its clearance from every effect (yards past the nearest edge) and from every unpulled hostile (yards past that unit's real aggro reach;
-// 1000 when none can reach it).
-struct HazardRestCandidate
-{
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    bool floorOk = false;     // a floor at the bot's own level lies under it
-    bool pathOk = false;      // a complete navmesh path leads to it
-    float pathLenYd = 0.0f;   // that path's length
-    float cloudClearYd = 0.0f; // the smallest distance past any effect's edge
-    float hostileSlackYd = 1000.0f; // the smallest distance past any hostile's reach (HazardRestHostileSlack)
-    float routeSlackYd = 1000.0f;   // the same, the smallest over every point of the walk (the route can bend past an idle pack)
-};
-
 // A hostile's slack at a point: its distance to the point (3D) less its real aggro reach, 1000 when it cannot reach it: it has no sight to
 // the point, or it stands more than kHazardRestFloorDzYd above or below it (another floor).
 TB_RUN_FN float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd, bool sight)
@@ -53696,7 +53690,7 @@ TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points
             if (slot < 0)
                 slot = static_cast<int>(i);
         }
-        else if (c.cloudClearYd >= 0.5f && slack > 0.0f && (fallback < 0 || slack > best))
+        else if (c.cloudClearYd > kHazardRestEdgeYd && slack > 0.0f && (fallback < 0 || slack > best))
         {
             fallback = static_cast<int>(i);
             best = slack;
@@ -53705,13 +53699,70 @@ TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points
     return shortClean >= 0 ? shortClean : (longClean >= 0 ? longClean : fallback);
 }
 
+// The shortest way out of an effect the member stands IN, when no point is clean (HazardRestPickPoint -1): the point with a complete
+// walk that is farthest past kHazardRestEdgeYd of every effect and whose walk is the shortest, whatever the hostiles; -1 when none.
+TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points)
+{
+    int best = -1;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const HazardRestCandidate& c = points[i];
+        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd <= kHazardRestEdgeYd)
+            continue;
+        if (best < 0 || c.pathLenYd < points[static_cast<std::size_t>(best)].pathLenYd)
+            best = static_cast<int>(i);
+    }
+    return best;
+}
+
+// TortoiseBots.Run.HazardRest, the phases a walk-out may go out in: the run waits or rests (begin, regroup, rest, wait, a task's wait),
+// never a walk, a pull that is out, a hold spot or fight-point stay, a hop or crossing, or a walk back.
+inline bool HazardWalkPhaseOk(const Run& r)
+{
+    bool const phase = r.phase == Phase::Begin || r.phase == Phase::Gather || r.phase == Phase::Rest || r.phase == Phase::Wait ||
+        r.phase == Phase::AwaitTask;
+    return phase && !r.walkBack && !r.hopWalk && !r.pullHop && !r.holdOn;
+}
+
+// The run's last order, noted at the end of every tick: a member-addressed order resets that member's age, any other order but the
+// party-wide `rest` resets everyone's (a regroup, a follow, a task order is a move the walk-out must not cut across).
+inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, std::uint32_t dt)
+{
+    for (auto& age : r.hazardOrderAge)
+        age.second = age.second > 0xFFFFFFFFu - dt ? 0xFFFFFFFFu : age.second + dt;
+    if (order.empty() || order == "rest")
+        return;
+    std::size_t const sp = order.find(' ');
+    std::string const word = sp == std::string::npos ? std::string() : order.substr(sp + 1, order.find(' ', sp + 1) - sp - 1);
+    bool single = false;
+    for (const MemberFact& m : f.members)
+        if (!m.name.empty() && m.name == word)
+        {
+            r.hazardOrderAge[m.name] = 0;
+            single = true;
+        }
+    if (!single)
+        for (const MemberFact& m : f.members)
+            r.hazardOrderAge[m.name] = 0;
+}
+
 // TortoiseBots.Run.HazardRest, the walk: a member that stands in (or within kHazardRestEdgeYd of) a hostile damaging ground effect and is
-// not itself in combat is walked to the point the glue read for it, in every phase (a wait, a walk, a task or a regroup leaves it standing
-// there as much as a rest does), whoever else fights. One order a tick, to the flagged member whose last order is the oldest (a fifth
-// member is never starved), again every kHazardRestOrderMs; kHazardRestCapMs of it ends the walks (hazardRestGaveUp). A member the glue
-// found no point for gets one event and no walk. A player-led run keeps its own walk (the player moves the party). True when an order went.
+// not itself in combat is walked to the point the glue read for it while the run waits or rests (HazardWalkPhaseOk), whoever else
+// fights, when it stands idle (HazardRestIdleMs) and no run order of its own is younger than kHazardRestQuietMs. One order a tick, to
+// the flagged member whose last walk-out order is the oldest (a member without one first: none is starved), again every
+// kHazardRestOrderMs. The 25 s (kHazardRestCapMs) count walk-out time per plan STEP and a clear does not reset them
+// (hazardRestGaveUp). A member the glue found no point for gets one event and no walk. A player-led run keeps its own walk (the player
+// moves the party): not held, not helped. True when an order went.
 inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
+    if (r.hazardRestStep != r.step)
+    {
+        r.hazardRestStep = r.step;
+        r.hazardRestMs = 0;
+        r.hazardRestGaveUp = false;
+        r.hazardRestSent.clear();
+        r.hazardRestNoPoint.clear();
+    }
     bool anyPoint = false;
     bool anyFlag = false;
     if (Tuning().hazardRest && r.state == State::Running && !r.playerLed)
@@ -53723,21 +53774,19 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
             }
     if (!anyFlag)
     {
-        if (r.hazardRestMs > 0 && !r.hazardRestGaveUp && !r.hazardRestSent.empty())
+        if (!r.hazardRestSent.empty() && !r.hazardRestGaveUp)
         {
             Run::EventNote event;
             event.name = "hazard-rest-end";
             event.why = "hazard rest: clear after " + std::to_string(r.hazardRestMs / 1000) + " s";
             r.runEvents.push_back(event);
         }
-        r.hazardRestMs = 0;
-        r.hazardRestGaveUp = false;
         r.hazardRestSent.clear();
         r.hazardRestNoPoint.clear();
         return false;
     }
     for (const MemberFact& m : f.members)
-        if (m.hazard && !m.inCombat && !m.hazardOutKnown && r.hazardRestNoPoint.insert(m.name).second)
+        if (m.hazard && !m.inCombat && !m.hazardOutKnown && !m.hazardOutPending && r.hazardRestNoPoint.insert(m.name).second)
         {
             Run::EventNote event;
             event.name = "hazard-rest";
@@ -53745,7 +53794,7 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
                 " yd from its centre: no clear point found, it rests where it stands";
             r.runEvents.push_back(event);
         }
-    if (!anyPoint || r.hazardRestGaveUp)
+    if (!anyPoint || r.hazardRestGaveUp || !HazardWalkPhaseOk(r))
         return false;
     r.hazardRestMs += dt;
     if (r.hazardRestMs >= kHazardRestCapMs)
@@ -53766,6 +53815,12 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
     for (const MemberFact& m : f.members)
     {
         if (!m.hazard || m.inCombat || !m.hazardOutKnown)
+            continue;
+        auto const still = r.still.find(m.name);
+        if (still == r.still.end() || still->second.ms < kHazardRestIdleMs)
+            continue; // it is moving: the walk is the run's, or its own way out
+        auto const quiet = r.hazardOrderAge.find(m.name);
+        if (quiet != r.hazardOrderAge.end() && quiet->second < kHazardRestQuietMs)
             continue;
         auto const it = r.hazardRestSent.find(m.name);
         std::uint32_t const age = it == r.hazardRestSent.end() ? 0xFFFFFFFFu : it->second;
@@ -53801,7 +53856,7 @@ inline void HazardRestSuspend(Run& r, const Facts& f, const RestLines& lines)
         return;
     bool in = false;
     for (const MemberFact& m : f.members)
-        in = in || (m.hazard && m.hazardOutKnown && !m.inCombat);
+        in = in || (m.hazard && (m.hazardOutKnown || m.hazardOutPending) && !m.inCombat);
     if (!in)
         return;
     bool const fullRow = s->kind == PlanStepKind::Rest && (s->flags & ai::kPlanFlagRestFull);
@@ -53846,7 +53901,7 @@ inline bool HazardRestTick(Run& r, const Facts& f, const RestLines& lines, std::
     const MemberFact* in = nullptr;
     if (Tuning().hazardRest && s && r.state == State::Running && !r.playerLed && phaseOk && !f.anyInCombat && order.empty())
         for (const MemberFact& m : f.members)
-            if (m.hazard && m.hazardOutKnown && !m.inCombat)
+            if (m.hazard && (m.hazardOutKnown || m.hazardOutPending) && !m.inCombat)
             {
                 in = &m;
                 break;
@@ -53902,7 +53957,7 @@ inline std::string TickBodyGuarded(Run& r, const Facts& f, std::uint32_t dt, con
     bool hold = false;
     if (Tuning().hazardRest && r.state == State::Running && !r.playerLed && !r.hazardRestGaveUp && !f.anyInCombat)
         for (const MemberFact& m : f.members)
-            hold = hold || (m.hazard && m.hazardOutKnown && !m.inCombat);
+            hold = hold || (m.hazard && (m.hazardOutKnown || m.hazardOutPending) && !m.inCombat);
     if (!hold)
         return TickBody(r, f, dt, lines, combatForRounds);
     Run saved = r;
