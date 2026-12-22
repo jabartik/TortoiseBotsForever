@@ -2,7 +2,8 @@
 
 tools/test_dungeon_run_policy.cpp (TestFarGhostIsRaisedAndBroughtNotLeftToRunBack) proves the rule. The pins here prove
 the two places no standalone test can run: the policy asks FarGhostRaise before the far return in the tick, and the
-glue carries Run::ghostRescues out for it (raise where the ghost stands, then the one teleport path).
+glue carries Run::ghostRescues out for it (the far body by the teleport to the lead bot; a full wipe's return's ghost
+revived at the checked script entrance by the teleport itself, never raised where its ghost stands).
 
 Run: python3 -m unittest forever/tools/test_1045_far_ghost_wiring.py
 """
@@ -38,17 +39,35 @@ class FarGhostWiring(unittest.TestCase):
         glue = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("ApplyGhostRescues(rec, nowMs);", glue)
         body = glue[glue.index("void ApplyGhostRescues("):glue.index("// Issue #139: the live run of a party.")]
-        self.assertIn("bot->ResurrectPlayer(1.0f, false);", body)
-        self.assertIn("h4::TeleportBotNextTo(bot, lead, false, line, nullptr, false, false, true)", body)
         self.assertIn("BotMgr::Instance().IsBot(bot->GetGUID())", body)
+        # the wipe revive is the entrance teleport's own: never a raise where the ghost stood, never a corpse removed first
+        self.assertNotIn("ResurrectPlayer", body)
+        self.assertNotIn("SpawnCorpseBones", body)
         # the far ghost is raised BY the teleport (a refused teleport leaves ghost and corpse), not marked as a practice revive
-        far = body[body.index("bool const farBody ="):body.index("bot->ResurrectPlayer(1.0f, false);")]
+        far = body[body.index("bool const farBody ="):body.index("bool const runCopy =")]
         self.assertIn("        if (farBody)\n        {", far)  # the branch itself, not a stub
         self.assertIn("!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue", far)
         self.assertIn("h4::TeleportBotNextTo(bot, lead, true, line, nullptr, false, false, true, false, false)", far)
-        self.assertNotIn("ResurrectPlayer", far)
-        # another copy of the lead bot's dungeon is skipped before any raise
-        self.assertLess(body.index("bot->GetInstanceId() != lead->GetInstanceId()"), body.index("bot->ResurrectPlayer(1.0f, false);"))
+        self.assertNotIn("TeleportBotNextTo(bot, lead, false", far)
+        # the full wipe's ghost: the run map and copy, the script entrance on that map, a clear live read, then the
+        # teleport whose own revive raises it at the entrance; missing, unread, held or refused keeps ghost and corpse
+        wipe = body[body.index("bool const runCopy ="):]
+        self.assertIn("ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId)", wipe)
+        self.assertIn("bot->GetInstanceScript()", wipe)
+        self.assertIn("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation())", wipe)
+        self.assertIn("entrance->Loc.GetMapId() != rec.run.plan->map", wipe)
+        self.assertIn("entrance->Loc.GetPositionX(), entrance->Loc.GetPositionY(),", wipe)
+        self.assertLess(wipe.index("NearestPointHostile(lead,"), wipe.index("bot->TeleportTo(entrance->Loc, TELE_REVIVE_AT_TELEPORT)"))
+        self.assertIn("if (!read)", wipe)
+        self.assertIn("if (held)", wipe)
+        self.assertIn("if (!bot->TeleportTo(entrance->Loc, TELE_REVIVE_AT_TELEPORT))", wipe)
+        self.assertIn("revived at the instance entrance by the teleport (the full wipe's return)", wipe)
+        self.assertIn("no instance entrance on the run's map and copy for the full wipe's return", wipe)
+        self.assertIn("the instance entrance was not read for the full wipe's return", wipe)
+        self.assertIn("the instance entrance is held by hostile ", wipe)
+        self.assertIn("the entrance teleport was refused for the full wipe's return", wipe)
+        # another copy of the lead bot's dungeon is skipped before any teleport
+        self.assertLess(body.index("bot->GetInstanceId() != lead->GetInstanceId()"), body.index("bot->TeleportTo(entrance->Loc, TELE_REVIVE_AT_TELEPORT)"))
 
     def test_the_party_revive_leaves_a_body_the_rescue_owns(self):
         orders = text("forever/src/host/run/TbRunOrders.cpp")
