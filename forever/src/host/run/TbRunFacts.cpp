@@ -941,7 +941,7 @@ bool IsFleeingMob(Unit* unit)
 // leader (CreatureGroups.h GetLeader; the leader's own spawn looked up by spawn id when the group holds no leader
 // object now), else the creature itself (a creature in no group is a formation of one). A group whose leader the map
 // does not hold reads as kFormationSpawnTag | the leader's spawn id: the same for every member on the tick.
-constexpr std::uint64_t kFormationSpawnTag = std::uint64_t(1) << 62;
+constexpr std::uint64_t kFormationSpawnTag = DungeonRun::kFormationSpawnTagBit; // one constant with the policy's decode
 std::uint64_t FormationOf(Ctx& c, Creature* creature)
 {
     if (!creature)
@@ -2702,6 +2702,14 @@ public:
         fact.spawnId = row.spawnId;
         fact.entry = row.entry;
         fact.role = row.role;
+        if (withSpot)
+            if (CreatureData const* data = sObjectMgr->GetCreatureData(row.spawnId))
+            {
+                fact.homeRead = true;
+                fact.homeX = data->spawnPoint.GetPositionX();
+                fact.homeY = data->spawnPoint.GetPositionY();
+                fact.homeZ = data->spawnPoint.GetPositionZ();
+            }
         fx::SpawnSlotRead read;
         if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
         {
@@ -4090,6 +4098,25 @@ void ReadStep(Ctx& c, Facts& f)
         for (std::uint64_t handle : run.stepOwnFought)
             if (!DungeonRun::StepFightUnitRan(run, handle))
                 order.push_back(handle);
+        // The plan's own assignment of a spawn to a LATER step (an exactly matched unit or patrol row of a step the party plays):
+        // such a record unit is the later row's whatever its home or the place its path took it to
+        // (DungeonRun::OwnUnitFact::spawnOfLaterRow, fx::LaterRowAssignsSpawn).
+        std::unordered_set<std::uint32_t> laterRowSpawns;
+        if (!order.empty() && run.plan && c.map->GetId() == run.plan->map)
+            if (auto const* current = DungeonRun::FactStep(run))
+                if (std::shared_ptr<PlanCheck const> const held = CheckPlanOnMap(run.plan->name, c.map, false))
+                {
+                    std::unordered_map<std::uint32_t, ai::PlanStep const*> stepOfRow;
+                    for (ai::PlanStep const& planStep : run.plan->steps)
+                        stepOfRow[(std::uint32_t(planStep.leg) << 16) | planStep.seq] = &planStep;
+                    for (UnitCheck const& unitRow : held->units)
+                    {
+                        auto const row = stepOfRow.find((std::uint32_t(unitRow.leg) << 16) | unitRow.seq);
+                        if (fx::LaterRowAssignsSpawn(*current, row == stepOfRow.end() ? nullptr : row->second,
+                                unitRow.result == UnitResult::Matched, unitRow.spawnId, f.team))
+                            laterRowSpawns.insert(unitRow.spawnId);
+                    }
+                }
         for (std::uint64_t handle : order)
         {
             DungeonRun::OwnUnitFact fact;
@@ -4119,7 +4146,27 @@ void ReadStep(Ctx& c, Facts& f)
                         fact.fleeing = IsFleeingMob(unit);
                         fact.summon = unit->IsSummon();
                         if (unit->IsCreature())
-                            fact.spawnId = static_cast<Creature*>(unit)->GetSpawnId();
+                        {
+                            Creature* const creature = static_cast<Creature*>(unit);
+                            fact.spawnId = creature->GetSpawnId();
+                            fact.spawnOfLaterRow = fact.spawnId && laterRowSpawns.count(fact.spawnId) != 0;
+                            // The leader's spawn id of the unit's formation group is read on every pull row (the row's own-
+                            // formation key, stable when a leader's corpse despawns), as is the unit's DB spawn home (a later
+                            // row's ownership); the formation itself is the stand-pull rows' fact (see
+                            // DungeonRun::FillStepFightFormation).
+                            CreatureGroup* const formationGroup = creature->GetFormation();
+                            bool const standPull = DungeonRun::StandPullPullRow(run);
+                            DungeonRun::FillStepFightFormation(fact, standPull, formationGroup != nullptr,
+                                FormationOf(c, creature), formationGroup ? std::uint32_t(formationGroup->GetLeaderSpawnId()) : 0);
+                            if (fact.spawnId)
+                                if (CreatureData const* data = sObjectMgr->GetCreatureData(fact.spawnId))
+                                {
+                                    fact.homeRead = true;
+                                    fact.homeX = data->spawnPoint.GetPositionX();
+                                    fact.homeY = data->spawnPoint.GetPositionY();
+                                    fact.homeZ = data->spawnPoint.GetPositionZ();
+                                }
+                        }
                     }
                 }
             }

@@ -202,7 +202,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("kStandHoldRecallDz", POLICY)
         self.assertIn("Tuning().standHoldRecallMs > 0", hold)
         self.assertIn("f.players.empty()", hold)
-        self.assertIn("WalkOrder(hitMember->name, st->x, st->y, st->z)", hold)
+        self.assertIn("WalkOrder(hitMember->name, anchor->x, anchor->y, anchor->z)", hold)
         self.assertIn('event.name = "stand-pull-member-recall";', POLICY)
         commit = body(POLICY, "inline void StandHoldRecallCommit(Run& r, std::string& order)")
         self.assertIn("if (!order.empty() || r.state != State::Running || !StandTankHoldKeeps(r))", commit)
