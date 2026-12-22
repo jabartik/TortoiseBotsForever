@@ -637,6 +637,11 @@ func TestRosterSearchJS(t *testing.T) {
 	runCheck(t, "roster_search_check.js", "../../web/static/js/app.js")
 }
 
+// TestCampUIJS runs camp_ui_check.js: the camp summary parser, the Camp column badges and filter values, and the Camp dropdown wiring.
+func TestCampUIJS(t *testing.T) {
+	runCheck(t, "camp_ui_check.js", "../../web/static/js/app.js")
+}
+
 // TestBehaviourRefreshJS runs behaviour_refresh_check.js: a queued snapshot must not re-enable a Behaviour panel
 // that a newer server_info disabled.
 func TestBehaviourRefreshJS(t *testing.T) {

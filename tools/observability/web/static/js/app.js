@@ -100,6 +100,7 @@
     botsFaction: '',
     botsRace: '',
     botsProf: '',
+    botsCamp: '',
     botsSort: { key: null, dir: 1 }, // null = online first, then by name
     anomalyTypeFilter: 'all',
     anomalySeverityFilter: 'all',
@@ -3143,6 +3144,70 @@
     cell: r => (r.live && r.live.activity ? `<span class="mono">${esc(r.live.activity[key] || 0)}</span>` : DASH)
   });
 
+  // Camp summary the server sends per bot: "Expert fire · Toxin Study T2 / Reagent Bot",
+  // either part optional, " ..." at the end when the list was cut, "-" for none.
+  function parseCampSummary(text) {
+    const out = { fire: '', features: [], more: false };
+    let t = String(text == null ? '' : text).trim();
+    if (!t || t === '-') return out;
+    const cut = t.match(/^(.*?)\s*(?:\.\.\.|\u2026)$/);
+    if (cut) {
+      out.more = true;
+      t = cut[1].replace(/\s*[\u00b7/]$/, '').trim();
+    }
+    let featureText = t;
+    const dot = t.indexOf(' \u00b7 ');
+    if (dot !== -1) {
+      out.fire = t.slice(0, dot).trim();
+      featureText = t.slice(dot + 3);
+    } else if (/^\S+ fire$/.test(t)) {
+      out.fire = t;
+      featureText = '';
+    }
+    featureText.split(' / ').forEach(part => {
+      const f = part.trim();
+      if (!f) return;
+      const m = f.match(/^(.+?)\s+T(\d+)$/);
+      out.features.push(m ? { name: m[1], tier: parseInt(m[2], 10) } : { name: f, tier: 0 });
+    });
+    return out;
+  }
+
+  // Fire and each upgrade as its own badge, the cooldown apart; wraps instead of cutting off.
+  function campBadges(live) {
+    const camp = live && live.camp ? live.camp : '';
+    const cd = live && live.camp_cd_s ? live.camp_cd_s : 0;
+    if (!camp && !cd) return DASH;
+    const p = parseCampSummary(camp);
+    const parts = [];
+    if (p.fire) parts.push(`<span class="badge badge-warn camp-badge" title="Best campfire">${esc(p.fire)}</span>`);
+    p.features.forEach(f => {
+      const tier = f.tier ? ` <span class="camp-tier">T${esc(f.tier)}</span>` : '';
+      parts.push(`<span class="badge badge-info camp-badge" title="${esc(f.name + (f.tier ? ' tier ' + f.tier : ''))}">${esc(f.name)}${tier}</span>`);
+    });
+    if (p.more) parts.push('<span class="cell-muted" title="More upgrades than fit in the line">…</span>');
+    if (cd > 0) parts.push(`<span class="camp-cd" title="Shared Camping cooldown">CD ${esc(fmtDuration(cd))}</span>`);
+    return `<div class="camp-cell" title="${esc(camp + (cd > 0 ? ` (Camping cooldown ${fmtDuration(cd)})` : ''))}">${parts.join('')}</div>`;
+  }
+
+  // Values the Camp filter offers for one bot: each upgrade by name (no tier) and the campfire kind.
+  function campNames(r) {
+    const p = parseCampSummary(r.live && r.live.camp);
+    const names = p.features.map(f => f.name);
+    if (p.fire) names.push(p.fire);
+    return [...new Set(names)];
+  }
+
+  function campsEnabled() {
+    return !!(state.serverInfo && state.serverInfo.bots && String(state.serverInfo.bots.camps_enabled) === '1');
+  }
+
+  // One Camp line for the bot profile (professions tab).
+  function campLineHtml(live) {
+    if (!live || !(live.camp || live.camp_cd_s)) return '<div class="empty-hint">No camp skills.</div>';
+    return campBadges(live);
+  }
+
   const BOT_COLS = {
     name: {
       label: 'Name',
@@ -3177,16 +3242,9 @@
     },
     camp: {
       label: 'Camp',
-      title: 'Best campfire, placeable camp features, and remaining Camping cooldown',
+      title: 'Best campfire, placeable camp features with tiers, and remaining Camping cooldown',
       sort: r => (r.live && r.live.camp ? r.live.camp : '').toLowerCase(),
-      cell: r => {
-        const camp = r.live && r.live.camp ? r.live.camp : '';
-        const cd = r.live && r.live.camp_cd_s ? r.live.camp_cd_s : 0;
-        if (!camp && !cd) return DASH;
-        const cdBadge = cd > 0 ? ` <span class="badge badge-warn" title="Shared Camping cooldown">CD ${esc(fmtDuration(cd))}</span>` : '';
-        const title = camp + (cd > 0 ? ` (Camping cooldown ${fmtDuration(cd)})` : '');
-        return `<span title="${esc(title)}">${camp ? esc(camp) : ''}${cdBadge}</span>`;
-      }
+      cell: r => campBadges(r.live)
     },
     level: { label: 'Lvl', sort: r => r.level || 0, cell: r => esc(r.level) },
     state: {
@@ -3439,18 +3497,27 @@
     const guildOk = r => !state.botsGuild || (state.botsGuild === '-' ? !r.guild : r.guild === state.botsGuild);
     const raceOk = r => !state.botsRace || r.race === state.botsRace;
     const factionOk = r => !state.botsFaction || r.faction === state.botsFaction;
+    const campsOn = campsEnabled();
+    // A hidden filter must not keep hiding rows.
+    if (!campsOn) state.botsCamp = '';
+    // "-" means an online bot that reported no camp skills; offline bots have nothing reported at all.
+    const campOk = r => !state.botsCamp || (state.botsCamp === '-' ? !!r.live && !campNames(r).length : campNames(r).includes(state.botsCamp));
     const profOk = r => !state.botsProf || (state.botsProf === '-' ? !r.profs.length : profNames(r).includes(state.botsProf));
     paintSelectFilter('bots-guild', rows, r => (r.guild ? [r.guild] : []), 'Any guild', 'No guild', state.botsGuild);
     paintSelectFilter('bots-faction', rows, r => (r.faction ? [r.faction] : []), 'Any faction', '', state.botsFaction);
     paintSelectFilter('bots-race', rows.filter(factionOk), r => (r.race ? [r.race] : []), 'Any race', '', state.botsRace);
     paintSelectFilter('bots-prof', rows, profNames, 'Any profession', 'No profession', state.botsProf);
+    const campSel = document.getElementById('bots-camp');
+    if (campSel) {
+      campSel.style.display = campsOn ? '' : 'none';
+      paintSelectFilter('bots-camp', campsOn ? rows : [], campNames, 'Any camp upgrade', 'No camp skills', state.botsCamp);
+    }
 
-    const base = rows.filter(r => presenceOk(r) && segOk(r) && queryOk(r) && guildOk(r) && factionOk(r) && raceOk(r) && profOk(r));
+    const base = rows.filter(r => presenceOk(r) && segOk(r) && queryOk(r) && guildOk(r) && factionOk(r) && raceOk(r) && profOk(r) && campOk(r));
     renderBotChips(base, issues, stateOk, classOk);
     renderKindChips(base);
     const list = base.filter(r => kindOk(r) && stateOk(r) && classOk(r) && specOk(r) && issueOk(r) && pvpOk(r));
 
-    const campsOn = !!(state.serverInfo && state.serverInfo.bots && String(state.serverInfo.bots.camps_enabled) === '1');
     const cols = (BOT_VIEWS[state.botsView] || BOT_VIEWS.live).filter(k => k !== 'camp' || campsOn);
     const sortKey = cols.includes(state.botsSort.key) ? state.botsSort.key : null;
     const dir = state.botsSort.dir;
@@ -4393,6 +4460,8 @@
     if (raceSel) raceSel.addEventListener('change', () => { state.botsRace = raceSel.value; renderRoster(); });
     const profSel = document.getElementById('bots-prof');
     if (profSel) profSel.addEventListener('change', () => { state.botsProf = profSel.value; renderRoster(); });
+    const campSel = document.getElementById('bots-camp');
+    if (campSel) campSel.addEventListener('change', () => { state.botsCamp = campSel.value; renderRoster(); });
     bindSeg(el.viewSeg, v => {
       state.botsView = v;
       try { localStorage.setItem(BOTS_VIEW_STORAGE_KEY, v); } catch (e) {}
@@ -5378,6 +5447,8 @@
     if (state.profileGuid === null) return;
     renderProfileHeader();
     renderProfileOverview();
+    const campLine = document.getElementById('profile-camp-line');
+    if (campLine) campLine.innerHTML = campLineHtml(liveBot(state.profileGuid));
   }
 
   function showOnMap() {
@@ -6240,9 +6311,9 @@
       host.innerHTML = `<div class="empty-hint">No professions learned yet.</div>`;
       return;
     }
-    let html = '';
+    let html = campsEnabled() ? `<div class="section-label" style="margin: 0 0 8px;">CAMP</div><div id="profile-camp-line">${campLineHtml(liveBot(state.profileGuid))}</div>` : '';
     if (profSkills.length) {
-      html += `<div class="section-label" style="margin: 0 0 8px;">PROFESSIONS · ${profSkills.length}</div>${skillTable(profSkills)}`;
+      html += `<div class="section-label" style="margin: ${html ? '14px' : '0'} 0 8px;">PROFESSIONS · ${profSkills.length}</div>${skillTable(profSkills)}`;
     }
     if (spells.length) {
       const active = spells.filter(sp => !sp.passive);
