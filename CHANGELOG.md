@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Follow: a bot's follow, formation and step-aside spot no longer lies in an exit of the instance that takes whoever stands in it, so bots do not walk out while you stand at the entrance (City of Dalaran)
 - Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows; a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)

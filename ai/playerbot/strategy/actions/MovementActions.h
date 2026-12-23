@@ -377,6 +377,8 @@ namespace ai
         // listed creature's hazard, approach, hold or back off outside it
         // (PlanCreatureAuraFollow) instead of following in. True when it
         // handled the follow this tick (moved or held); false to follow normally.
+        // Beside an instance exit: walks (or holds) a checked follow spot in place of the core follow. True when it did.
+        bool HoldFollowOutOfExit(Unit* target, float distance, float angle);
         bool HoldFollowOutsideKeepout(Unit* target, float distance, float angle);
         // The same for a chase: when the chase goal (the target for melee)
         // lies inside a listed creature's hold ring, approach, hold or back

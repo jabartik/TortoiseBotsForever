@@ -87,6 +87,10 @@ struct AtShapeAnswer
 };
 AtShapeAnswer ServerAtShape(Player* bot, uint32 spawnId);
 
+// Whether the point lies in a server-side area trigger of `mapId` whose teleport leads to another map: the core takes any
+// player standing in one, a bot too, so no follow or formation spot may lie there. `reach` as the core's own test.
+bool InExitTrigger(uint32 mapId, float x, float y, float z, float reach);
+
 // The entrance the destination index resolves for `map` right now: the spawn and the world_safe_locs row its teleport action
 // names. False = no spawn leads into that map any more. An entry job reads this again before it walks in, because an
 // areatrigger reload can drop or retarget the action a queued entry was started with.

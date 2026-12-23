@@ -25,6 +25,9 @@ using namespace ai;
 
 namespace
 {
+    // Follow range plus this is the farthest a core follow of a formation spot reaches from its target.
+    constexpr float kExitFollowSlackYd = 6.0f;
+
     // The walk on the player's way is looked at this often: a jump is a second of air, a step a few yards.
     constexpr uint32 kOwnerStepsTickMs = 100;
 
@@ -376,6 +379,9 @@ bool FollowAction::isUseful()
         sServerFacade.GetChaseTarget(bot) &&
         sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
     {
+        // Not beside an instance exit: Follow() replaces it there (the radius covers the widest formation spot).
+        if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
+            return true;
         // A running core follow is trusted, except where it can stand still
         // for good: inside a dungeon (partial path, DungeonFollowStallPolicy.h)
         // or in the open world on a navmesh gap (OpenFollowStepPolicy.h).

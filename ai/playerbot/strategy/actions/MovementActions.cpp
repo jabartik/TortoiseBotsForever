@@ -24,6 +24,9 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/Stances.h"
+#include "playerbot/strategy/values/Formations.h"
+#include "playerbot/ExitTriggerSpotPolicy.h"
+#include "playerbot/FormationStationPolicy.h"
 #include "ChaseMovementGenerator.h"
 #include "FollowMovementGenerator.h"
 #include "PointMovementGenerator.h"
@@ -4485,6 +4488,11 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
             return StandLeashGuardedFollow(slotX, slotY, slotZ);
     }
 
+    // The core follow picks its spot itself and keeps picking while the leader turns: beside an instance exit the module
+    // walks a checked spot instead (ExitTriggerSpotPolicy.h). Before the early return below, so a running follow ends too.
+    if (HoldFollowOutOfExit(target, distance, angle))
+        return true;
+
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
     {
         Unit* currentTarget = sServerFacade.GetChaseTarget(bot);
@@ -4572,6 +4580,27 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     mm.Clear();
     if (target)
         mm.MoveFollow(target, distance, ChaseAngle(angle));
+    return true;
+}
+
+bool MovementAction::HoldFollowOutOfExit(Unit* target, float distance, float angle)
+{
+    float const radius = distance + target->GetCombatReach() + bot->GetCombatReach();
+    if (bot->GetTransport() || !ai::FollowNearExit(bot, target, radius))
+        return false;
+
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    target->GetNearPoint(bot, x, y, z, distance, target->ToAbsoluteAngle(angle));
+    bool const spot = ai::FinalizeFollowSpot(bot, bot->GetMap(), target->GetPositionX(), target->GetPositionY(),
+        target->GetPositionZ(), x, y, z);
+    if (!spot || bot->GetExactDist2d(x, y) <= ai::kFormationStationExitYd)
+    {
+        ai->StopMoving();
+        return true;
+    }
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+        ai->StopMoving();
+    MoveTo(bot->GetMapId(), x, y, z, false, false, false, false, "move_follow");
     return true;
 }
 
@@ -8453,6 +8482,9 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             // into a listed creature's ring.
             if (EndPointInCreatureAuraKeepout(randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
                 continue;
+            // A step aside never ends in an instance exit: the bot would leave.
+            if (ai::SpotInExitTrigger(bot, bot->GetMap(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
+                continue;
             return MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ());
         }
     }
@@ -8465,7 +8497,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     float oldZ = bot->GetPositionZ();
     if (!SameLevelFloorHeight(bot->GetMap(), oldX, oldY, bot->GetPositionZ(), oldZ))
         return false;
-    if (EndPointInCreatureAuraKeepout(oldX, oldY, oldZ))
+    if (EndPointInCreatureAuraKeepout(oldX, oldY, oldZ) || ai::SpotInExitTrigger(bot, bot->GetMap(), oldX, oldY, oldZ))
         return false;
     return MoveTo(bot->GetMapId(), oldX, oldY, oldZ);
 }
