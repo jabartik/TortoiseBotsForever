@@ -294,8 +294,39 @@ def shipped():
     return dict(out)
 
 
+def _unguarded(stmt):
+    """(the VALUES form, the guard text) of a guarded one-row insert (_GUARDED_INSERT), else (stmt, None)."""
+    m = _GUARDED_INSERT.match(stmt)
+    return (f"{m.group(1)} VALUES ({m.group(2)})", m.group(3)) if m else (stmt, None)
+
+
+def _compound_guard(rows, units, expr, vars_map, source, stmt):
+    """1 or 0 for `@x = n AND (SELECT COUNT(*) FROM <step table> WHERE ...) = m AND ...`; None for a form this overlay
+    cannot read (the variable then keeps the count its first SET gave it)."""
+    held = True
+    for term in _split_outside(expr.strip(), r"\s+AND\s+"):
+        term = term.strip()
+        if (mv := re.fullmatch(r"@(\w+)\s*=\s*(\d+)", term)):
+            held = held and vars_map.get(mv.group(1)) == int(mv.group(2))
+            continue
+        mc = re.fullmatch(r"\(\s*SELECT\s+COUNT\(\*\)\s+FROM\s+`?(ai_dungeon_step|ai_dungeon_step_unit)`?\s+WHERE\s+(.+)\)"
+                          r"\s*=\s*(\d+)", term, re.I | re.S)
+        if not mc:
+            return None
+        tbl = mc.group(1)
+        try:
+            guards = [_parse_guard_clause(c, tbl, source, stmt) for c in _split_outside(mc.group(2).strip(), r"\s+AND\s+")]
+            among = rows.values() if tbl == 'ai_dungeon_step' else units
+            held = sum(1 for row in among if _guards_match(tbl, row, guards, vars_map, source)) == int(mc.group(3)) and held
+        except (ValueError, KeyError):
+            return None
+    return int(held)
+
+
 def _parse_insert_rows(stmt, source, message='cannot apply'):
-    """(table, columns, rows) for one INSERT/REPLACE ... VALUES, reading every tuple whatever the layout."""
+    """(table, columns, rows) for one INSERT/REPLACE ... VALUES (or a guarded one-row SELECT), reading every tuple
+    whatever the layout."""
+    stmt = _unguarded(stmt)[0]
     m = re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?([A-Za-z0-9_]+)`?\s*\(([^)]*)\)\s*VALUES\b(.*)$",
                  stmt, re.I | re.S)
     if not m:
@@ -324,9 +355,6 @@ def read_plan(path):
     for stmt in _split_sql_statements(text):
         if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
             continue
-        guarded = _GUARDED_INSERT.match(stmt.rstrip('; \t\r\n'))
-        if guarded:   # INSERT ... SELECT <one row> FROM DUAL WHERE <guard>: the row it writes where the guard holds
-            stmt = "%s VALUES (%s)" % (guarded.group(1), guarded.group(2))
         table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
         if table not in out:
             out[table] = (cols, rows)
@@ -3035,6 +3063,10 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                 count = sum(1 for u in units if _guards_match(tbl, u, guards, vars_map, source))
             vars_map[var] = count
             continue
+        m_all = re.match(r"^SET\s+@(\w+)\s*:?=\s*(@\1\s*=\s*\d+\s+AND\s+.+)$", stmt, re.I | re.S)
+        if m_all and (held := _compound_guard(rows, units, m_all.group(2), vars_map, source, stmt)) is not None:
+            vars_map[m_all.group(1)] = held
+            continue
         if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue
         m_del = re.match(r"^DELETE\s+FROM\s+`?(\w+)`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
@@ -3136,11 +3168,10 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                                  and _guards_match(tbl, u, extras, vars_map, source))]
             continue
 
-        if (m_sel := _GUARDED_INSERT.match(stmt)):
-            # A guarded one-row insert: it loads that row when one of its guard variables holds, else nothing.
-            if not any(vars_map.get(var) == int(n) for var, n in re.findall(r"@(\w+)\s*=\s*(\d+)", m_sel.group(3))):
-                continue
-            stmt = f"{m_sel.group(1)} VALUES ({m_sel.group(2)})"
+        # A guarded one-row insert loads that row when one of its guard variables holds, else nothing.
+        stmt, guard = _unguarded(stmt)
+        if guard and not any(vars_map.get(var) == int(n) for var, n in re.findall(r"@(\w+)\s*=\s*(\d+)", guard)):
+            continue
         m_ins = re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s+(.+)$", stmt, re.I | re.S)
         if m_ins:
             tbl = m_ins.group(1)
@@ -3622,6 +3653,11 @@ def _creature_state_for(map_id):
                                        'z': float(cols[4])}
     _CREATURE_STATE_CACHE[key] = state
     return state
+
+
+# the last file name before the rows of #1265 that move later steps down (Dire Maul East rest, Zul'Farrak camp):
+# a test of an older migration reads the plan up to here, so its step numbers stay the ones it was written for.
+BEFORE_1265_ROW_SHIFTS = '2026_12_23_09'
 
 
 def final_plan(name, skip=(), upto=None):
