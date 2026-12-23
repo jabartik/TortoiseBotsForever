@@ -177,6 +177,14 @@ inline bool SkipPoolStrategies(bool isPoolBot, bool hasRealPlayerRelation)
     return isPoolBot && !hasRealPlayerRelation;
 }
 
+// At logout: whether a bot's saved values are queued like the character's own save instead of waited for. Only for a pool bot
+// nobody holds. With more than one database worker the core keeps no order between queued writes, so the save is waited for:
+// with one, a re-login (whose load goes through the same queue) finds it written.
+inline bool QueueLogoutSave(bool lonePoolLogout, bool playerRelation, bool claimed, int databaseWorkerThreads)
+{
+    return lonePoolLogout && !playerRelation && !claimed && databaseWorkerThreads <= 1;
+}
+
 struct StrategyRow
 {
     std::string key;

@@ -25,6 +25,7 @@ using ai::slice::aistore::EncodeRow;
 using ai::slice::aistore::FormatStrategies;
 using ai::slice::aistore::LoadPlan;
 using ai::slice::aistore::ParseRow;
+using ai::slice::aistore::QueueLogoutSave;
 using ai::slice::aistore::SelectValuesSql;
 using ai::slice::aistore::StrategyRow;
 using ai::slice::aistore::ValueKey;
@@ -191,6 +192,14 @@ int main()
         "DELETE FROM `ai_playerbot_db_store` WHERE `guid` = 42 AND `key` = 'value'");
     assert(BuildSelectDistinctPresetsSql(42) ==
         "SELECT DISTINCT `preset` FROM `ai_playerbot_db_store` WHERE `guid` = 42");
+
+    // Logout: only a lone pool bot's values are queued. An owned, hired or claimed bot keeps the waited-for save, and so does
+    // everybody when more than one database worker takes the queue (no order between queued writes then).
+    assert(QueueLogoutSave(true, false, false, 1));
+    assert(!QueueLogoutSave(false, false, false, 1));
+    assert(!QueueLogoutSave(true, true, false, 1));
+    assert(!QueueLogoutSave(true, false, true, 1));
+    assert(!QueueLogoutSave(true, false, false, 2));
 
     std::cout << "aistore pure: all assertions passed" << std::endl;
     return 0;

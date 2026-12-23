@@ -129,7 +129,7 @@ class StoreWiring(unittest.TestCase):
     def test_teardown_saves_by_stored_guid_and_create_preserves_loaded_movement(self):
         engine = code_only(ENGINE.read_text())
         dispose = engine[engine.index("void Dispose(Brain* brain)"):engine.index("delete brain;", engine.index("void Dispose(Brain* brain)"))]
-        self.assertIn("aistore::SaveValues(brain->ai, brain->guidLow, std::string())", dispose)
+        self.assertIn("aistore::SaveValues(brain->ai, brain->guidLow, std::string(), queued)", dispose)
         self.assertLess(dispose.index("aistore::SaveValues"), dispose.index("RemoveAI"))
         self.assertIn("if (!pai->HasActiveMovementStrategy())", engine)
 
@@ -167,6 +167,34 @@ class SqlDelivery(unittest.TestCase):
 
     def test_readme_documents_the_file(self):
         self.assertIn(SQL.name, README.read_text())
+
+
+class LoneLogoutSave(unittest.TestCase):
+    """A lone pool bot's values are queued at logout, in the queue the character's own save uses, and nobody else's are."""
+
+    def test_queued_behind_the_same_queue_as_the_character_save(self):
+        store = (ROOT / "forever/src/host/TbCharStore.h").read_text()
+        queued = store[store.index("inline void TransactionAsync("):]
+        queued = queued[:queued.index("\n}")]
+        self.assertIn("CharacterDatabase.CommitTransaction(trans)", queued)
+        self.assertNotIn("DirectCommitTransaction", queued)
+        cpp = code_only(STORE_CPP.read_text())
+        save = cpp[cpp.index("void SaveValues("):cpp.index("bool PoolSkipsStrategies(")]
+        self.assertIn("if (queued)", save)
+        self.assertIn("TbCharStore::TransactionAsync(all)", save)
+
+    def test_only_a_pool_bot_nobody_holds_that_is_logging_out(self):
+        mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        drop = mgr[mgr.index("void BotMgr::DropBrain(Bot& bot)"):]
+        drop = drop[:drop.index("bot.brain.reset();")]
+        for fact in ("bot.pool", "bot.free", "!bot.owned", "!bot.questBuddy", "!bot.masterAway", "bot.master.IsEmpty()",
+                     "bot.session->LogoutRequested()"):
+            self.assertIn(fact, drop)
+        engine = code_only(ENGINE.read_text())
+        dispose = engine[engine.index("void Dispose(Brain* brain)"):engine.index("delete brain;", engine.index("void Dispose(Brain* brain)"))]
+        for part in ("brain->lonePoolLogout &&", "QueueLogoutSave(", "HasPlayerRelation()", "IsClaimed(brain->guidLow)",
+                     '"CharacterDatabase.WorkerThreads"'):
+            self.assertIn(part, dispose)
 
 
 if __name__ == "__main__":

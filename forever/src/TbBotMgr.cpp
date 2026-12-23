@@ -901,6 +901,8 @@ std::vector<std::string> BotMgr::DescribeBrain(ObjectGuid characterGuid) const
 void BotMgr::DropBrain(Bot& bot)
 {
     // The engine's registry entry and the AI go before the Player does (see PlayerbotAIAdapter::Shutdown).
+    engine::MarkLonePoolLogout(bot.brain.get(), bot.pool && bot.free && !bot.owned && !bot.questBuddy && !bot.masterAway &&
+        bot.master.IsEmpty() && bot.session && bot.session->LogoutRequested());
     bot.brain.reset();
 }
 

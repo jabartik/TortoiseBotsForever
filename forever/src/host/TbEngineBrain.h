@@ -89,6 +89,8 @@ void HandleTeleportAck(Brain* brain);
 
 // Unregisters and deletes the brain. Must run before the bot's Player is deleted (see the logout paths in BotMgr).
 void Destroy(Brain* brain);
+// The next Destroy is the logout of a pool bot nobody holds (BotMgr::DropBrain): its saved values may be queued (SliceDbStorePure.h).
+void MarkLonePoolLogout(Brain* brain, bool lone);
 
 // fu-pet-stays-at-stand-1215: puts back the stance the stand-pull leash parked a bot's pet in (PlayerbotAI::RestoreStandLeashPet), so a
 // save never writes the parked stance. Idempotent; no-op for a bot without an AI or a parked pet. Called before every drop of the brain

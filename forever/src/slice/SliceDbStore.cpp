@@ -110,7 +110,7 @@ void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     ai->GetAiObjectContext()->Load(values);
 }
 
-void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
+void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset, bool queued)
 {
     if (!ai || !ai->GetAiObjectContext() || !SchemaReady())
         return;
@@ -120,7 +120,10 @@ void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
     all.reserve(statements.insertSql.size() + 1);
     all.push_back(statements.deleteSql);
     all.insert(all.end(), statements.insertSql.begin(), statements.insertSql.end());
-    TbCharStore::Transaction(all);
+    if (queued)
+        TbCharStore::TransactionAsync(all);
+    else
+        TbCharStore::Transaction(all);
 }
 
 // TB random-bot rule for the strategy store, with Forever pool membership

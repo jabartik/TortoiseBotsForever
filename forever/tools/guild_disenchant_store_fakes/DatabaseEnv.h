@@ -189,6 +189,7 @@ public:
     }
 
     void DirectCommitTransaction(CharacterDatabaseTransaction const&) { }
+    void CommitTransaction(CharacterDatabaseTransaction const&) { }
 
     void EscapeString(std::string& value)
     {
