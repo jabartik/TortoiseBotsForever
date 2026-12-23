@@ -72397,6 +72397,50 @@ static void TestStandHoldRecallCapCountsForTheParty()
         "(recalled, did not come back)");
 }
 
+// 1a8. Two members hit off the stand from the first tick. The first is recalled, is back on tick 7 and loses his attackers on
+// tick 8: the second keeps his own time, so his walk goes out on tick 7, and the tank is let go at 12 s from the first hit.
+static void TestStandHoldRecallEachMemberKeepsHisOwnTime()
+{
+    RecallTuningGuard guard;
+    SetStandHoldRecallSec(6);
+    DungeonPlan plan = ScholoStandPlan();
+    Run r = Start(&plan, 1);
+    Facts calm = ScholoStandCalm();
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts fight = ScholoStandFight();
+    fight.members.push_back(ScholoMemberAt("Garog", kScholoMageX, kScholoMageY, kScholoMageZ));
+    fight.members[3].inCombat = true;
+    fight.members[2].attackers = 1;
+    fight.members[3].attackers = 1;
+    std::uint32_t secondAt = 0, releasedAt = 0;
+    for (std::uint32_t i = 1; i <= 18; ++i)
+    {
+        if (i == 7)
+        {
+            fight.members[2].x = 220.0f;
+            fight.members[2].y = 50.0f;
+            fight.members[2].z = 124.5f;
+        }
+        if (i == 8)
+            fight.members[2].attackers = 0;
+        std::string const order = Tick(r, fight);
+        if (i == 3)
+            CHECK(order == "walk Gamag 214.3 53.5 125.8");
+        if (!secondAt && order == "walk Garog 214.3 53.5 125.8")
+            secondAt = i;
+        if (!releasedAt && r.standHoldReleased)
+            releasedAt = i;
+    }
+    CHECK(secondAt == 7);
+    CHECK(releasedAt == 12);
+    std::string lifted;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-tank-hold-lifted")
+            lifted = e.why;
+    CHECK(lifted == "stand pull: the tank is let go of the stand: Garog has had attackers for 12 s off the stand "
+        "(recalled, did not come back)");
+}
+
 // 1a5. Blackrock Depths pull group 2, third live try: stand 640.5 136.0, fight point 636.7 122.3, the mage hit at 639.9 133.7 while
 // the party is still walking back and the tank stands 12.1 yd out. The party's walks and the tank's own took every tick's one order,
 // so no recall ever went out. The hit member's recall has the order first, and no plain walk replaces it.
@@ -117285,6 +117329,7 @@ int main()
     TestStandHoldRecallNumbersOfTheStarvedLiveTry();
     TestStandHoldRecallShortGapFollowsTheArrivalRule();
     TestStandHoldRecallCapCountsForTheParty();
+    TestStandHoldRecallEachMemberKeepsHisOwnTime();
     TestStandPullGateGoesOnWhenTheReturnWalkIsArrived();
     TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();

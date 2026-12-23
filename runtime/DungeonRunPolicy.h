@@ -4516,6 +4516,8 @@ struct Run
     float standHoldWalkAwayYd = 0.0f; // the tank's distance from the stand when the last walk went out or progress was last seen
     std::uint32_t standHoldWalkCount = 0;
     std::uint32_t standHoldMemberHitMs = 0; // how long a member other than the tank has had attackers in a row (the release at kStandHoldMemberHitMs)
+    std::unordered_map<std::string, std::uint32_t> standHoldHitMs; // recall on: each hit member's own time (his first hit to his return)
+    std::uint32_t standHoldOffHitMs = 0;    // recall on: somebody hit off the stand without a break (kStandHoldRecallCapMs)
     // TortoiseBots.Run.StandHoldRecallSec: the hit member off the stand is walked back to it instead of releasing the tank at once.
     std::uint32_t standHoldRecallMs = 0;      // how long the recalled member has been off the stand and hit since its first deferral
     std::string standHoldRecallName;          // the hit member being recalled (empty: none)
@@ -8284,6 +8286,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standHoldWalkAwayYd = 0.0f;
     r.standHoldWalkCount = 0;
     r.standHoldMemberHitMs = 0;
+    r.standHoldHitMs.clear();
+    r.standHoldOffHitMs = 0;
     r.standHoldRecallMs = 0;
     r.standHoldRecallName.clear();
     r.standHoldRecallWalkMs = 0;
@@ -21756,7 +21760,7 @@ constexpr std::uint32_t kStandHoldWalkMax = 6;           // walk-back orders per
 constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than the tank with attackers this long in a row: the party is not holding, let the tank go
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
-constexpr std::uint32_t kStandHoldRecallCapMs = 12000;   // a recalled (or never recalled) member hit this long in a row: let the tank go
+constexpr std::uint32_t kStandHoldRecallCapMs = 12000;   // somebody hit off the stand this long without a break: let the tank go
 static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
 static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off");
 static_assert(RunTuning{}.standPullWanderWaitMs == 0, "TortoiseBots.Run.StandPullWanderWaitSec default is 0 (off)");
@@ -21857,6 +21861,8 @@ inline void ClearStandTankHold(Run& r)
     r.standHoldWalkAwayYd = 0.0f;
     r.standHoldWalkCount = 0;
     r.standHoldMemberHitMs = 0;
+    r.standHoldHitMs.clear();
+    r.standHoldOffHitMs = 0;
     r.standHoldRecallMs = 0;
     r.standHoldRecallName.clear();
     r.standHoldRecallWalkMs = 0;
@@ -22088,11 +22094,13 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
     const MemberFact* hitMember = nullptr;
     std::string hitName;
     bool const rangedHitKeep = Tuning().standHoldRangedHitKeep;
+    auto const countsAsHit = [&](const MemberFact& m)
+    { return rangedHitKeep ? StandHoldMemberCountsAsHit(m, *st) : m.attackers > 0; };
     for (const MemberFact& m : f.members)
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
-        bool const hitNow = rangedHitKeep ? StandHoldMemberCountsAsHit(m, *st) : m.attackers > 0;
+        bool const hitNow = countsAsHit(m);
         if (hitNow && !memberHit)
         {
             memberHit = true;
@@ -22110,22 +22118,59 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
     // back: there "back" is the run's own arrival rule at the fight point (StandFightBackAtFightPoint).
     float const standGap = std::hypot(st->x - anchor->x, st->y - anchor->y);
     bool const closeStand = anchor != st && standGap <= kHoldReturnYd;
+    // The fight's anchor (the fight point on a kPlanFlagStandPullFightBack row, else the stand): a member at the fight point is
+    // on the party's point, and the walk back goes there, not to the firing stand in front of the pack. step_off_yd is the TANK's
+    // allowance at its stand: a member is back only inside the live line's kHoldReturnYd (a short gap: the arrival rule), so a
+    // member knocked back to the firing stand is recalled however far the row lets the tank stand off.
+    auto const offTheStand = [&](const MemberFact& m)
+    {
+        bool const offPoint = closeStand ? !StandFightBackAtFightPoint(m, *st, *anchor)
+                                         : std::hypot(m.x - anchor->x, m.y - anchor->y) > kHoldReturnYd;
+        return offPoint || std::fabs(m.z - anchor->z) > kStandHoldRecallDz;
+    };
+    // With the recall on, every hit member has his own time, from his first hit until he is back or has no attackers; the one
+    // judged is the one hit longest (the first of them in a tie). standHoldOffHitMs, the 12 s cap: how long somebody has been
+    // hit off the stand without a break, whoever it was.
+    bool cameBack = false;
+    std::uint32_t longestMs = 0;
+    if (recallKeyOn)
+    {
+        std::unordered_map<std::string, std::uint32_t> hitMs;
+        bool anyOff = false;
+        for (const MemberFact& m : f.members)
+        {
+            if (m.name.empty() || m.name == f.carrier || !countsAsHit(m))
+                continue;
+            bool const off = offTheStand(m);
+            anyOff = anyOff || off;
+            auto const was = r.standHoldHitMs.find(m.name);
+            std::uint32_t own = (was == r.standHoldHitMs.end() ? 0 : was->second) + dt;
+            if (m.name == r.standHoldRecallName && !off)
+            {
+                cameBack = true;
+                own = 0;
+            }
+            hitMs[m.name] = own;
+            if (own > longestMs)
+            {
+                longestMs = own;
+                hitMember = &m;
+                hitName = m.name;
+            }
+        }
+        r.standHoldHitMs.swap(hitMs);
+        r.standHoldOffHitMs = anyOff ? r.standHoldOffHitMs + dt : 0;
+    }
     if (memberHit && hitMember)
     {
-        // The fight's anchor (the fight point on a kPlanFlagStandPullFightBack row, else the stand): a member at the fight point is
-        // on the party's point, and the walk back goes there, not to the firing stand in front of the pack.
         hitFromStand2d = std::hypot(hitMember->x - anchor->x, hitMember->y - anchor->y);
         hitDz = hitMember->z - anchor->z;
-        // step_off_yd is the TANK's allowance at its stand: a member is back at the fight point (or the stand) only inside the
-        // live line's kHoldReturnYd, so a member knocked back to the firing stand is recalled however far the row lets the tank stand off.
-        bool const offPoint = closeStand ? !StandFightBackAtFightPoint(*hitMember, *st, *anchor) : hitFromStand2d > kHoldReturnYd;
-        hitOffStand = offPoint || std::fabs(hitDz) > kStandHoldRecallDz;
+        hitOffStand = offTheStand(*hitMember);
     }
-    bool const recallMemberHit = recallKeyOn && memberHit && hitMember && r.standHoldRecallName == hitMember->name;
-    if (recallMemberHit && !hitOffStand)
+    if (cameBack)
     {
-        // The recalled member is back on the stand: its 3 s counter restarts and the recall state ends.
-        r.standHoldMemberHitMs = 0;
+        // The recalled member is back: his time starts again and his recall ends. Anyone still hit keeps his own.
+        r.standHoldMemberHitMs = longestMs;
         r.standHoldRecallMs = 0;
         r.standHoldRecallName.clear();
         r.standHoldRecallWalkMs = 0;
@@ -22144,7 +22189,8 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
             r.standHoldRecallAwayYd = 0.0f;
         }
     }
-    if (why.empty() && memberHit && r.standHoldMemberHitMs >= kStandHoldMemberHitMs)
+    bool const recallCapped = recallKeyOn && r.standHoldOffHitMs >= kStandHoldRecallCapMs;
+    if (why.empty() && memberHit && (r.standHoldMemberHitMs >= kStandHoldMemberHitMs || recallCapped))
     {
         bool deferred = false;
         if (recallKeyOn && hitMember && hitOffStand && f.players.empty())
@@ -22162,7 +22208,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
             bool const sent = r.standHoldRecallWalkMs != 0;
             bool const recallExpired = r.standHoldRecallMs >= Tuning().standHoldRecallMs;
             bool const recallsSpent = r.standHoldRecallCount >= kStandHoldWalkMax;
-            if (recallExpired || recallsSpent || r.standHoldMemberHitMs >= kStandHoldRecallCapMs)
+            if (recallExpired || recallsSpent || recallCapped)
                 why = hitName + " has had attackers for " + std::to_string(r.standHoldMemberHitMs / 1000) + " s off the stand (" +
                     (sent ? "recalled, did not come back"
                           : recallsSpent ? "never recalled: the recall walks of this fight are spent"

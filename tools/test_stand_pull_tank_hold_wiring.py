@@ -215,7 +215,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
     def test_every_recall_field_is_cleared_on_hold_clear_and_step_reset(self):
         fields = ("standHoldRecallMs", "standHoldRecallName", "standHoldRecallWalkMs", "standHoldRecallAwayYd",
             "standHoldRecallCount", "standHoldRecallOrder", "standHoldRecallWhy", "standHoldRecallSentWalk",
-            "standHoldRecallWentLast")
+            "standHoldRecallWentLast", "standHoldHitMs", "standHoldOffHitMs")
         cleared = body(POLICY, "inline void ClearStandTankHold(Run& r)\n{")
         step_reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
         for f in fields:
