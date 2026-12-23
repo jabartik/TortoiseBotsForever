@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
 - Dungeon runs: when enemies still attack the party as a run ends, the bots keep fighting and are told to stay only once nothing has attacked them for 3 seconds, or after 60 seconds (#1265)
 - A dead lead bot no longer ends your run: it pauses after three minutes, a body beside a live pack is brought back to the entrance once the fight is over, and your chat says what happened (#1265)
