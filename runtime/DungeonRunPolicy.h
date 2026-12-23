@@ -4523,6 +4523,7 @@ struct Run
     float standHoldRecallAwayYd = 0.0f;       // the member's distance from the stand when the last recall walk went out or progress was seen
     std::uint32_t standHoldRecallCount = 0;   // recall walks sent this fight (at most kStandHoldWalkMax)
     std::string standHoldRecallOrder;         // this tick's member recall walk, sent by StandHoldRecallCommit when the tick's slot is empty
+    bool standHoldRecallWentLast = false;     // the hold's last walk sent was a recall: a tank far off takes the next collision
     std::string standHoldRecallWhy;
     std::string standHoldRecallSentWalk;      // the recall walk last sent: its refusal releases the hold
     // Another rule owns the tank's movement this tick (#957's sight pull, LosPullKeepsHold): the hold neither walks it nor keeps its run hold.
@@ -8291,6 +8292,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standHoldRecallOrder.clear();
     r.standHoldRecallWhy.clear();
     r.standHoldRecallSentWalk.clear();
+    r.standHoldRecallWentLast = false;
     r.standHoldWalkOrder.clear();
     r.standHoldWalkWhy.clear();
     r.standHoldSentWalk.clear();
@@ -21133,6 +21135,9 @@ inline bool StandPullWalkBack(Run& r, const Facts& f, const PlanStep& st, std::s
             continue;
         if (deferToLeash && r.standFightBackArrived.count(m.name) != 0)
             continue;
+        // The recalled member's walk is the recall's: a plain walk would replace it, and the host drops that one in the fight.
+        if (offStand && r.standHoldKeeps && m.name == r.standHoldRecallName)
+            continue;
         float const yd = ai::PlanDistance(m.x, m.y, m.z, st.x, st.y, st.z);
         if (yd <= holdYd && !(offStand && StandFightBackAtStand(m.x, m.y, m.z, *offStand, st)))
             continue;
@@ -21859,6 +21864,7 @@ inline void ClearStandTankHold(Run& r)
     r.standHoldRecallOrder.clear();
     r.standHoldRecallWhy.clear();
     r.standHoldRecallSentWalk.clear();
+    r.standHoldRecallWentLast = false;
     r.standHoldWalkOrder.clear();
     r.standHoldWalkWhy.clear();
     r.standHoldSentWalk.clear();
@@ -22313,6 +22319,7 @@ inline void StandHoldWalkCommit(Run& r, std::string& order)
     order = walk;
     r.standHoldSentWalk = walk;
     r.standHoldLastWalk = walk;
+    r.standHoldRecallWentLast = false;
     ++r.standHoldWalkCount;
     r.standHoldWalked = true;
     r.standHoldWalkMs = r.runMs;
@@ -22324,8 +22331,9 @@ inline void StandHoldWalkCommit(Run& r, std::string& order)
     r.note = why;
 }
 
-// The member recall walk StandTankHoldTick built this tick goes out only when the tank's walk and nothing else of the tick took the
-// order slot (the tank's own walk back wins).
+// The member recall walk StandTankHoldTick built this tick takes the tick's one order slot ahead of the tank's walk back (it runs
+// before StandHoldWalkCommit) and ahead of the party's fight-point walks. A tank more than kHoldReturnYd out takes turns with it,
+// the member first.
 inline void StandHoldRecallCommit(Run& r, std::string& order)
 {
     if (r.standHoldRecallOrder.empty())
@@ -22334,9 +22342,12 @@ inline void StandHoldRecallCommit(Run& r, std::string& order)
     std::string const why = r.standHoldRecallWhy;
     r.standHoldRecallOrder.clear();
     r.standHoldRecallWhy.clear();
+    if (r.standHoldRecallWentLast && !r.standHoldWalkOrder.empty() && r.standHoldWalkOrderAwayYd > kHoldReturnYd)
+        return;
     if (!order.empty() || r.state != State::Running || !StandTankHoldKeeps(r))
         return;
     order = walk;
+    r.standHoldRecallWentLast = true;
     ++r.standHoldRecallCount;
     r.standHoldRecallWalkMs = r.runMs;
     r.standHoldRecallSentWalk = walk;
@@ -22382,7 +22393,8 @@ inline bool StandPullFightBackMembersTick(Run& r, const Facts& f, std::string& o
     // Any prepared tank return (StandTankHoldTick already waited for any member on the firing stand's side) takes the
     // tick's one order slot ahead of the members: four members stalled outside the fight point's hold radius on either
     // side would otherwise re-arm every tick at a 1,250 ms cadence and starve the tank until the hold's 90 s release.
-    if (!r.standHoldWalkOrder.empty())
+    // A hit member's recall goes ahead of the members too (StandHoldRecallCommit): their walks would else take every tick.
+    if (!r.standHoldWalkOrder.empty() || (!r.standHoldRecallOrder.empty() && StandTankHoldKeeps(r)))
         return false;
     std::string who;
     if (!StandPullWalkBack(r, f, *fight, order, &who, stand, "the fight point"))
@@ -54473,8 +54485,8 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     if (!held)
         order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
     StandFightBackRangedFollowSync(r, f); // #1265: the post-release follow anchor state for the host's order and hold checks
+    StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, ahead of the tank's (but for the tank's turn)
     StandHoldWalkCommit(r, order); // #1016: the stand hold's walk back, when nothing else of the tick sent an order
-    StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, when the tank's walk did not take the slot
     BodyPullOrderCommit(r, f, order);
     // A jump in the tick body set r.step straight at the stop, after the check at the tick's start
     // (AbandonDeferRetry): any order built for the stop step is dropped.
