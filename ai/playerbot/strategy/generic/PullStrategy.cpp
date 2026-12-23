@@ -79,6 +79,7 @@ PullStrategy::PullStrategy(PlayerbotAI* ai, std::string pullAction, std::string 
 , commandActive(false)
 , pullPlayerOrdered(false)
 , pullShotStops(0)
+, pullShotStopped(false)
 , commandRangedOrder(false)
 , commandBodyOrder(false)
 , commandStationary(false)
@@ -611,6 +612,7 @@ void PullStrategy::RequestPull(Unit* target, bool resetTime)
         pullStartTime = time(0);
         pullActionCastMs = 0;
         pullShotStops = 0;
+        pullShotStopped = false;
         // Anchor the approach-headway clock with the order: the first
         // approach sample always counts (PullReachPolicy.h), so a pull whose
         // walk starts late still gets its full first window.

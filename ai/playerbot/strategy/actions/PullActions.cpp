@@ -521,11 +521,26 @@ namespace
 // The cast check refuses a cast-time shot while the puller walks, and Execute, which stops him first, never runs: he
 // walks on into the pack. Where asked (the run's pull row or the key, never a player's own pull and never a stand
 // pull), true when a shot would go out once he stands: in the pull's range and sight, nothing else in its way. A few
-// stops per pull only, so a refusal that shows only to a standing caster cannot hold him.
+// stops per pull only, so a refusal that shows only to a standing caster cannot hold him. Never in a fight, his own or
+// a party member's: a patrol found them, and stopping to shoot the idle mob would pull a second pack.
+bool PartyInCombat(Player* bot)
+{
+    if (bot->IsInCombat())
+        return true;
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() && member->IsInWorld() &&
+                member->GetMapId() == bot->GetMapId() && member->IsInCombat())
+                return true;
+    return false;
+}
+
 bool PullShotStopReady(PlayerbotAI* ai, Player* bot, PullStrategy* strategy, Unit* target)
 {
     constexpr uint32 kPullShotStopTries = 3;
     if (!TortoiseBots::DungeonRun::Tuning().pullShotStop && !TortoiseBots::run::BotRunPullShotStop(bot))
+        return false;
+    if (PartyInCombat(bot))
         return false;
     if (strategy->IsPullPlayerOrdered() || strategy->IsCommandStationary() ||
         strategy->GetPullShotStops() >= kPullShotStopTries || strategy->GetPullActionName() != "shoot")
@@ -697,6 +712,15 @@ bool PullAction::isPossible()
         Unit* target = strategy->GetTarget();
         if (!spellName.empty() && target)
         {
+            // Our stop stood him for this shot. A fight that starts before it goes out holds it, or it would pull a
+            // second pack (without the stop he would still be walking); not when the target itself is what came.
+            if (strategy->WasPullShotStopped() && PartyInCombat(bot))
+            {
+                strategy->ResetPullShotStops(); // the fight gives the pull its stops back
+                if (!PullTargetEngaged(target, bot))
+                    return false;
+            }
+
             if (!ai->CanCastSpell(spellName, target, true, nullptr, true))
             {
                 // Refused only because he walks: let Execute stop him.

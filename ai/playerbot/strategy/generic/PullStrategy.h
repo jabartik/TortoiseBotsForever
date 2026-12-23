@@ -51,7 +51,9 @@ namespace ai
         void NotePullPlayerOrdered(bool ordered) { pullPlayerOrdered = ordered; }
         // How often this pull stopped the walking puller for his shot (PullShotStopReady); a new pull starts at 0.
         uint32 GetPullShotStops() const { return pullShotStops; }
-        void NotePullShotStop() { ++pullShotStops; }
+        void NotePullShotStop() { ++pullShotStops; pullShotStopped = true; }
+        void ResetPullShotStops() { pullShotStops = 0; }        // a fight gives the pull its stops back
+        bool WasPullShotStopped() const { return pullShotStopped; }
         // Approach-headway clock (PullReachPolicy.h): NotePullApproach is fed
         // the tank-to-target distance while the pull has not landed; the pull
         // only times out after a full window without headway, or past the
@@ -184,6 +186,7 @@ namespace ai
         bool commandActive;
         bool pullPlayerOrdered;
         uint32 pullShotStops;
+        bool pullShotStopped;
         // The order said `ranged`; and the opening decided from it, the
         // config and the mob (DecideOpening). Both live and die with the command.
         bool commandRangedOrder;
