@@ -167,27 +167,6 @@ RowRead ReadUnitRow(Map* map, PlanCheck const* check, StepUnit const& row)
     return out;
 }
 
-// The instance's own boss state of the encounter named after `entry`. The script's boss AI link needs the creature
-// in the world, which a killed boss is not, so the names are compared. A state nothing has set yet decides nothing.
-midbind::BossRecord BossRecordOf(Map* map, std::uint32_t entry)
-{
-    InstanceMap* const instance = map ? map->ToInstanceMap() : nullptr;
-    InstanceScript const* const script = instance ? instance->GetInstanceScript() : nullptr;
-    CreatureTemplate const* const info = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
-    if (!script || !info)
-        return midbind::BossRecord::None;
-    for (std::uint32_t boss = 0; boss < script->GetEncounterCount(); ++boss)
-        if (DungeonEncounterEntry const* const encounter = script->GetBossDungeonEncounter(boss))
-            if (midbind::EncounterNamed(encounter->Name[LOCALE_enUS], info->Name))
-            {
-                EncounterState const state = script->GetBossState(boss);
-                if (state == DONE)
-                    return midbind::BossRecord::Done;
-                return state == TO_BE_DECIDED ? midbind::BossRecord::None : midbind::BossRecord::NotDone;
-            }
-    return midbind::BossRecord::None;
-}
-
 // An object step that reads nothing: unseen (living) while its part of the map is not loaded.
 bool PointLoaded(Map* map, PlanStep const& step)
 {
@@ -423,6 +402,27 @@ namespace TortoiseBots
 {
 namespace run
 {
+// The instance's own boss state of the encounter named after `entry`. The script's boss AI link needs the creature
+// in the world, which a killed boss is not, so the names are compared. A state nothing has set yet decides nothing.
+midbind::BossRecord BossRecordOf(Map* map, std::uint32_t entry)
+{
+    InstanceMap* const instance = map ? map->ToInstanceMap() : nullptr;
+    InstanceScript const* const script = instance ? instance->GetInstanceScript() : nullptr;
+    CreatureTemplate const* const info = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
+    if (!script || !info)
+        return midbind::BossRecord::None;
+    for (std::uint32_t boss = 0; boss < script->GetEncounterCount(); ++boss)
+        if (DungeonEncounterEntry const* const encounter = script->GetBossDungeonEncounter(boss))
+            if (midbind::EncounterNamed(encounter->Name[LOCALE_enUS], info->Name))
+            {
+                EncounterState const state = script->GetBossState(boss);
+                if (state == DONE)
+                    return midbind::BossRecord::Done;
+                return state == TO_BE_DECIDED ? midbind::BossRecord::None : midbind::BossRecord::NotDone;
+            }
+    return midbind::BossRecord::None;
+}
+
 std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*)
 {
     return {};

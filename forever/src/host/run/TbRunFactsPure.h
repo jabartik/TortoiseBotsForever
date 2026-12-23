@@ -2109,6 +2109,24 @@ struct StandPatrolObs
 // One full lap of a patrol's waypoint path by its handle (0: not read), asked by FillStandPatrols for the patrols it keeps.
 using StandPatrolLapFn = std::function<std::uint32_t(std::uint64_t handle)>;
 
+// Whether boss step `s` (of the run's plan) names a boss this run already fought on an earlier row (Run::bossFoughtEarly).
+// The host then asks the instance: an encounter it holds as done is that boss down, body or no body. A script-summoned
+// boss leaves none by his own row (Lower Blackrock Spire's Gizrul, killed with Halycon 11 minutes before). Never for a
+// boss with an earlier boss row of the same entry: a second kill is not proven by the first.
+inline bool BossFoughtBeforeHisRow(const DungeonRun::Run& r, const DungeonRun::PlanStep& s)
+{
+    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry || !r.bossFoughtEarly.count(s.entry))
+        return false;
+    for (const DungeonRun::PlanStep& other : r.plan->steps)
+    {
+        if (&other == &s)
+            break;
+        if (other.kind == DungeonRun::PlanStepKind::Boss && other.entry == s.entry)
+            return false;
+    }
+    return true;
+}
+
 // Whether the glue scans for Facts::standPatrols this tick: a stand-pull PULL row (the gate's row; boss rows never read
 // the list) with a shot (fx::LeadShotYd past the margin), the lead bot alive, nobody fighting (the gate returns at once).
 inline bool StandPatrolsWanted(const Facts& f, const DungeonRun::Run& r)
