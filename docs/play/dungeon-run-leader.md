@@ -367,7 +367,7 @@ The run protects itself with these rules:
 - It gathers the party before a pull and pulls only what is near.
 - It guards from the stand, attacking mobs that hit the party.
 - On a `rest`, `wait_clear` or `wait_object` row a fight that comes to the party sends the tank at the nearest mob that hits a party member within 25 yd of the tank. A caster hitting from where it stands is taken too, unless it stands within 15 yd (or the row's radius) of a pull or boss row of the plan that has not been cleared (a later row, an earlier one skipped, or one before the run's start step that it never visited) and no unit of that pack is in combat with the party: the tank is not walked into an idle camp. Once a unit of the pack attacks (the rooted vines at their own row do), its attackers are taken at their camp too; with `TortoiseBots.Run.RestFightIdleMates` on, a row counts as fighting only when 2 or more of its units fight, so one fighting unit does not open its idle mates' camp to the tank. The 25 yd reach and the pack rule belong to this watch alone: with the tank on stay the guard keeps its usual 40 yd reach. A unit that does not hit the party is left alone.
-- Respawn-nest handling is **Not on ForeverCore yet** (`AiPlayerbot.DungeonRunRespawnNest` is not read): a unit that comes back in its nest is an ordinary unit for the run.
+- Respawn-nest handling is off unless `AiPlayerbot.DungeonRunRespawnNest = 1`, and its readers are not all ported yet: without it a unit that comes back in its nest is an ordinary unit for the run.
 - The nest-aware gather spot is off with the respawn-nest handling.
 - It never pulls what a later step owns.
 - It ends a pull or boss step past the 180 s fight ceiling once the game confirms that step's own units are dead or gone from the map (a unit that merely dropped out of the run's reads is not dead) and lets the walk go on, even while unrelated mobs (respawning trash, a patrol that walked in) still fight: those are fought by the bots' ordinary combat and do not hold the step. A boss step ends as soon as the boss's corpse is confirmed, whatever keeps the party in the combat afterwards. Younger fights, a combat flag with nothing engaged, and a row with its own units left keep the rules as before.
@@ -639,7 +639,7 @@ During an escort event the rest waits while the escort NPC walks on: it starts o
 During a crew-guard event (the party defends a freed crew, Zul'Farrak's pyramid among them) the rest also waits while the event's key NPC is in a fight: a rest that is due, or one cut short, stays owed until he leaves combat, and the plan's next rows take the party to him.
 
 A crew-guard hold's 120 s reach tier stays inside the hold radius when `TortoiseBots.Run.CrewSweepInsideRadius` is on (default `0`): a straggler beyond the radius, such as one below the ramp lip, waits for the tank's shot tier or the 240 s last-resort tier instead of being walked to at 120 s; both stay within radius + 10 yd.
-- Walking to and pulling a waited-for unit that never comes (`AiPlayerbot.DungeonRunStragglerPull`) is **Not on ForeverCore yet**.
+- Walking to and pulling a waited-for unit that never comes (`AiPlayerbot.DungeonRunStragglerPull`, off by default) is not fully ported: with the key on the run may pause instead.
 - A fight held open only by the run's own crowd control is broken one held unit at a time, without re-applying the hold.
 - A charmed group member is never a fight's unit: orders at it are refused and the reads leave it out. The exception
   is a member possessed by a damage-break possess (Possess 17244): it is listed as an engaged unit ("possessed by
@@ -649,11 +649,11 @@ A crew-guard hold's 120 s reach tier stays inside the hold radius when `Tortoise
 
 ### Aggro estimate
 
-**Not on ForeverCore yet.** The run does not estimate what a pull would wake; `AiPlayerbot.DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroWalkRing` and `DungeonRunAggroRingYd` are not read by this build.
+**Not on ForeverCore yet.** The run does not estimate what a pull would wake. `AiPlayerbot.DungeonRunAggroEstimate`, `DungeonRunAggroCeiling` and `DungeonRunAggroWalkRing` are read, but the readers behind them are not ported; `DungeonRunAggroRingYd` is not read.
 
 ### Pull stand
 
-**Not on ForeverCore yet.** The run does not place a firing stand before a pull: `AiPlayerbot.DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandPullPreCc` and `DungeonRunStandDiscipline` are not read by this build. The run's automatic crowd control is a separate key; see [Crowd control](#crowd-control). The bots still use their class crowd control.
+**Not all on ForeverCore yet.** `AiPlayerbot.DungeonRunPullStand`, `DungeonRunStandClearance` and `DungeonRunStandDiscipline` (all off by default) are read, but the readers behind the firing stand are not all ported, so with them on the run may pause; `DungeonRunStandPullPreCc` is not read. The run's automatic crowd control is a separate key; see [Crowd control](#crowd-control). The bots still use their class crowd control.
 
 Every member near a fighting party member enters the fight on its own, also one that stands idle at full health and is not hit.
 

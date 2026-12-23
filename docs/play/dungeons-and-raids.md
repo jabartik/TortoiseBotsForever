@@ -39,7 +39,7 @@ While it waits, a bot moves out to casting distance on its own side of the enemy
 ## Crowd control
 
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.
-- `cc clear` clears the bot's mark. Assigning a mark from the party (`cc <mark>`) is **not on ForeverCore yet**; a GameMaster can set one with `.tb cc <bot> <mark> <unit>`.
+- `cc <mark> [bot]` puts a crowd-control mark on your target and `cc clear` removes it (see [Party Actions](commands/party-actions.md)).
 - Area spells are not the main danger they are in the Turtle build: the engine checks its area targets, but it does not have the full Turtle CC-protection rules. Call your AoE off with the `aoe` behaviour toggle when a pull depends on a sheep or a sap.
 - Pets follow their owner's target. A hunter's pet and a warlock's demon are part of the fight.
 
