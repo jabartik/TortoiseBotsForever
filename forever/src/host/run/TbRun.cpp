@@ -5360,7 +5360,7 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
         if (!run::facts::FightTetherRead(limit, facts, rec->run, facts.leadAlive, lead->GetPositionX(), lead->GetPositionY(),
                 lead->GetPositionZ(), sPlayerbotAIConfig.dungeonRunStandPullLeash, out))
             return false;
-        // TortoiseBots.Run.TetherIdleGuard (default 0): a walk back that wakes an idle pack is refused or moved (FightTetherSupervise). Read
+        // TortoiseBots.Run.TetherIdleGuard (default 1): a walk back that wakes an idle pack is refused or moved (FightTetherSupervise). Read
         // with the tether's own read (cached per member), so a conf reload counts on the next read. Existing installations retain
         // their live config without this new key: only the first read is non-quiet (one missing-key warning), all later reads are quiet.
         static std::atomic<bool> idleGuardQuiet{false};

@@ -51,7 +51,8 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 The plan's first step stands at 467.846 -14.689 -68.216.
 
 - **Give every member coin for Rocknot's Ale.** The live plan buys it at the bar (quest 4295); the dev plan has no quest or vendor row for it. The recorded setups gave each member 10,000 copper or more, and the progress notes record a segment that stopped at step 703 for lack of that money.
-- **Older notes name a key that does not exist on dev.** `TortoiseBots.Run.LootAheadInCombat` appears in some run notes; it is not in the dev config, so it is not listed above.
+- **`TortoiseBots.Run.LootAheadInCombat`**, which some run notes name, is on by default since 1.0 and is not listed
+  above.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 **Run keys.** The recorded runs set these. Keys not listed stay at their shipped values.
@@ -146,7 +147,7 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 - **The dev plan lacks the live fixes.** The Rocknot's Ale quest rows, the leg 2 stand design and the leg 8 refills are on a branch, not on dev, so a run of the dev plan differs from the recorded runs.
 - **The Emperor fight also kills Princess Moira.** The group finishes the throne room fight and kills her as well. A Horde player who needs the quest *The Royal Rescue* should not let the bots finish that fight; there is no option to spare her yet.
 - **Respawns can outlast a slow run.** The packs of this map respawn after two hours; a run that takes longer between the leg 1 kills and the bar can meet the same patrols again.
-- **The time cap matters.** A full run takes hours; keep `AiPlayerbot.DungeonRunMaxMinutes` at 720 or the run stops at the 180 shipped.
+- **The time cap matters.** A full run takes hours; the default `AiPlayerbot.DungeonRunMaxMinutes = 720` covers it, so do not set it lower.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
 See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

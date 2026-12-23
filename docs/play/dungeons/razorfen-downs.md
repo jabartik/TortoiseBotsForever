@@ -107,5 +107,5 @@ ForeverCore 0.1.44 is the first full run with these rows.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the stand-before-pull search is not ported. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the
 whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
