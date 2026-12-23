@@ -143,7 +143,7 @@ struct Player {
 };
 enum class Verb { Come, Open };
 constexpr uint32 kCarrierBrazierEntry = 174744;
-struct Task { int bot; uint32 walkMap; bool useAtPoint; float walkX, walkY, walkZ; uint32 walkSeq; Verb verb{}; uint32 entry = 0; };
+struct Task { int bot; uint32 walkMap; bool useAtPoint; float walkX, walkY, walkZ; uint32 walkSeq; Verb verb{}; uint32 entry = 0; struct { bool lootLike = false; } rec{}; bool goTarget = false; };
 struct Point { float x, y, z; } point, *stand = &point;
 struct { int leader; } rec;
 struct RunTasks { std::vector<Task> portalWalks; uint32 queuedOrders = 0; };
@@ -155,7 +155,7 @@ int Accepted(const char*, uint32 n) { return n; }
 int Refuse(std::string code, std::string) { return code == "queue-full" ? -1 : -2; }
 bool StandPoint(Player*, WorldObject*, float&, float&, float&) { return false; }
 namespace h3 {
-struct OrderSpec { std::string verb; bool fromRun, precisePoint, placed; uint32 map; float x,y,z; std::uint64_t combatLootGuid; };
+struct OrderSpec { std::string verb; bool fromRun, precisePoint, placed; uint32 map; float x,y,z; std::uint64_t combatLootGuid; float stayRangeYd; };
 bool QueueOrder(Player* bot, OrderSpec spec, std::string& code, std::string&, uint32& seq) {
     assert(spec.fromRun && spec.precisePoint);
     auto& q = queue(bot->id);

@@ -913,6 +913,9 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     // After StandPoint, so the point the stay walks to is the exact stand, not the stay's 4 yd arrival band.
     if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
         spec.precisePoint = true;
+    // A loot object's walk is judged at the stand: a follow range short of it can be outside the loot range for good.
+    if (task.rec.lootLike && task.goTarget)
+        spec.stayRangeYd = 1.0f;
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return false;
@@ -1276,8 +1279,11 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
         else if (WorldObject* object = target.object())
         {
             o.distance = bot->GetDistance(object);
+            // A loot object must be inside the loot code's own range too (LootObject::IsInLootRange): the core's use rule alone is the
+            // opening spell's range on a locked chest, so the bot was never walked and the open was refused too-far (#1265).
             if (target.go)
-                o.inRange = target.go->IsWithinDistInMap(bot);
+                o.inRange = target.go->IsWithinDistInMap(bot) &&
+                    (!task.rec.lootLike || target.go->IsWithinDistInMap(bot, INTERACTION_DISTANCE, true));
             else if (target.npc)
                 o.inRange = target.npc->IsWithinDistInMap(bot, INTERACTION_DISTANCE);
             else
