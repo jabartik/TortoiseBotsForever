@@ -87900,6 +87900,37 @@ static void TestRangedStandPullNeverFallsBackToAControlledUnit()
         CHECK(held > kCcOnlyHoldMs && held <= kCcOnlyHoldMs + 2 * kTickMs);
     }
     {
+        // The unit given up stays the pull: a mark still on the mage does not take over because it is nearer now. Only
+        // when the given-up unit is gone is another one taken, with its assignment cleared first.
+        DungeonPlan marked = plan;
+        marked.ccPriority = {100};
+        Run r = Start(&marked, 1);
+        Facts f = StandParty();
+        f.members = {Mem("Tanky", 0), CcMem("Magey", CcFamily::Polymorph)};
+        UnitFact cc = Typed(12, 100, 10, kCreatureHumanoid);
+        cc.losLead = true;
+        UnitFact other = Typed(13, 1, 20, kCreatureHumanoid);
+        other.losLead = true;
+        f.units = {cc, other};
+        CHECK(Tick(r, f) == "cc moon 12 Magey");
+        CcOrderTaken(r, "cc moon 12 Magey", true);
+        CHECK(Tick(r, f) == "pullback 13");
+        cc.distLead = 20.0f;
+        f.units = {cc, sapped()};
+        r.phase = Phase::Begin;
+        for (std::uint32_t held = 0; held <= 2 * kCcOnlyHoldMs && !Has(r.note, "pull no longer waits"); held += kTickMs)
+            CHECK(Tick(r, f).empty());
+        CHECK(Has(r.note, "pull no longer waits"));
+        f.units[0].distLead = 10.0f;
+        CHECK(Tick(r, f) == "pullback 11");
+        CHECK(r.ccHolds.count(12) == 1);
+        f.units = {cc};
+        r.phase = Phase::Begin;
+        CHECK(Tick(r, f) == "cc clear Magey moon 12");
+        CHECK(!r.ccHolds.count(12));
+        CHECK(Tick(r, f) == "pullback 12");
+    }
+    {
         // Held almost to the end, then a fight: the next hold gets the full time again.
         Run r = Start(&plan, 1);
         Facts f = StandParty();
