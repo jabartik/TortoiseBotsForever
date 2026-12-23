@@ -198,101 +198,97 @@ int main()
                 bool const contact = (status & 0x0E) != 0;
                 CHECK(LeaveLiquidDamaging(status, k.magma, k.spell) == (contact && k.leaves));
             }
-        auto const gate = [](bool wayOut, bool onTransport)
+        auto const gate = [](bool onTransport)
         {
             LeaveMagmaGate g;
             g.alive = g.canMove = true;
             g.damagingContact = true;
-            g.wayOutUnderway = wayOut;
             g.onTransport = onTransport;
             return g;
         };
-        CHECK(LeaveMagmaWanted(gate(false, false)));
-        CHECK(!LeaveMagmaWanted(gate(true, false)));            // a spline that ends dry carries it
-        CHECK(!LeaveMagmaWanted(gate(false, true)));            // a transport
-        LeaveMagmaGate g = gate(false, false);
+        CHECK(LeaveMagmaWanted(gate(false)));                   // whatever its move's end: the gate reads none
+        CHECK(!LeaveMagmaWanted(gate(true)));                   // a transport
+        LeaveMagmaGate g = gate(false);
         g.alive = false;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.canMove = false;                                      // rooted or stunned
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.flying = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.teleporting = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.playerOrderRecent = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.bossMoves = true;
         CHECK(!LeaveMagmaWanted(g));
-        g = gate(false, false);
+        g = gate(false);
         g.damagingContact = false;                              // dry: nothing to do
         CHECK(!LeaveMagmaWanted(g));
-        // The way out under way: moving, final point dry and within 30 yd. A bot that stands still is never carried by it.
-        CHECK(ai::LeaveWayOutUnderway(true, true, 12.0f));
-        CHECK(ai::LeaveWayOutUnderway(true, true, 30.0f));
-        CHECK(!ai::LeaveWayOutUnderway(true, true, 31.0f));
-        CHECK(!ai::LeaveWayOutUnderway(true, false, 12.0f));    // the spline ends in the magma (follower behind a leader in it)
-        CHECK(!ai::LeaveWayOutUnderway(false, true, 12.0f));    // standing still
         std::cout << "  [PASS] the leave-the-magma trigger table\n";
     }
 
-    // #1265: the exit search. Flat floor, a pool across x in [10, 30]; the bot stands at 20.
+    // #1265: the exit search. Flat floor, a pool across x in [10, 30]; the bot stands at 20. A straight way, so its length is the distance.
     {
         auto const floorAt = [](float, float, float) { return 0.0f; };
         auto const visible = [](float, float, float) { return true; };
-        auto const yes = [](float, float, float) { return true; };
+        auto const straight = [](float px, float py, float) { return std::sqrt((px - 20.0f) * (px - 20.0f) + py * py); };
         float x = 0, y = 0, z = 0;
         std::uint32_t next = 0;
-        // The plain search is unchanged: the first dry point of the ring order (radius 12, angle 0).
+        ai::ExitRejects none;
+        // The plain search: the first dry point of the ring order (radius 12, angle 0).
         CHECK(ai::FindDryExitPoint(20, 0, 0, floorAt, Pool, visible, x, y, z));
-        float const plainX = x, plainY = y;
-        CHECK(plainX > 31.9f && plainX < 32.1f);
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, ai::DryExitPrefer(), 0, ~0u, x, y, z, next) &&
-              x == plainX && y == plainY && next == 1);
-        // skip: the next search passes over the point already tried.
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, ai::DryExitPrefer(), next, ~0u, x, y, z, next));
-        CHECK(!(x == plainX && y == plainY) && next == 2);
-        // prefer: within the ring the point nearest the follow target first (the party stands on the west bank).
+        CHECK(x > 31.9f && x < 32.1f);
+        // prefer: among equal ways the point nearest the follow target (the party stands on the west bank, then on the east one).
         ai::DryExitPrefer west;
         west.set = true;
         west.x = -20.0f;
-        west.y = 0.0f;
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, west, 0, ~0u, x, y, z, next));
-        CHECK(x < 10.0f);                                                  // the west bank, not the east one
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, straight, west, none, 0, ~0u, x, y, z, next));
+        CHECK(x < 10.0f && next == 0);
         ai::DryExitPrefer east;
         east.set = true;
         east.x = 60.0f;
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, yes, east, 0, ~0u, x, y, z, next));
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, straight, east, none, 0, ~0u, x, y, z, next));
         CHECK(x > 30.0f);
-        // accept: a candidate the mesh route does not reach (a rock in the pool) is turned down, at most 3 queries per search.
+        // A rejected point is passed over.
+        ai::ExitRejects rejects;
+        rejects.Add(x, y);
+        float x2 = 0, y2 = 0;
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, straight, east, rejects, 0, ~0u, x2, y2, z, next));
+        CHECK(!(x2 == x && y2 == y));
+        CHECK(rejects.Has(x, y) && !rejects.Has(x2, y2));
+        for (int i = 0; i < ai::ExitRejects::kCap; ++i)
+            rejects.Add(100.0f + 10.0f * i, 0.0f);
+        CHECK(!rejects.Has(x, y));                                         // the oldest goes
+        rejects.Clear();
+        CHECK(!rejects.Has(100.0f, 0.0f));
+        // Out of queries with nothing: the next search goes on past the ones asked.
         int queries = 0;
-        auto const reject3 = [&queries](float, float, float) { ++queries; return queries > 3; };
-        CHECK(!ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), 0, ai::kLeaveExitMaxQueries,
-            x, y, z, next));
-        CHECK(queries == 3 && next == 3);                                  // three asked, the fourth is for the next search
-        queries = 3;                                                       // the three already turned down
-        CHECK(ai::FindDryExitPointWith(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), next, ai::kLeaveExitMaxQueries,
-            x, y, z, next));                                               // the next search goes on past the three
-        CHECK(queries == 4 && next == 4);
+        auto const reject3 = [&queries, straight](float px, float py, float pz) { return ++queries > 3 ? straight(px, py, pz) : -1.0f; };
+        CHECK(!ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), none, 0, 3, x, y, z, next));
+        CHECK(queries == 3 && next == 3);
+        CHECK(ai::FindNearestExitByWay(20, 0, 0, floorAt, Pool, visible, reject3, ai::DryExitPrefer(), none, next, 3, x, y, z, next));
+        CHECK(queries > 3 && next == 0);
         // Nothing dry in reach: no point, and the next search starts over.
-        CHECK(!ai::FindDryExitPointWith(20, 0, 0, floorAt, [](float, float, float) { return true; }, visible, yes, ai::DryExitPrefer(), 5,
-            ~0u, x, y, z, next));
+        CHECK(!ai::FindNearestExitByWay(20, 0, 0, floorAt, [](float, float, float) { return true; }, visible, straight,
+            ai::DryExitPrefer(), none, 5, ~0u, x, y, z, next));
         CHECK(next == 0);
-        std::cout << "  [PASS] the exit search: skip, nearest the follow target, route acceptance, three queries\n";
+        std::cout << "  [PASS] the exit search: follow target on a tie, rejects, the query budget\n";
     }
 
     // #1265 round 2. A failed exit tries again in half a second, from a new search (the cached "none" holds kLeaveMagmaRetryMs, not a second).
     {
         ai::DryExitCache cache;
         ai::DryExitCacheHoldNone(cache, 1000);
-        CHECK(ai::DryExitCacheNoneHeld(cache, 1499, ai::kLeaveMagmaRetryMs));
-        CHECK(!ai::DryExitCacheNoneHeld(cache, 1500, ai::kLeaveMagmaRetryMs));      // within 600 ms the next try is due
+        CHECK(ai::DryExitCacheNoneHeld(cache, 2999, ai::kLeaveMagmaRetryMs));       // a failed search: at most one per 2 s
+        CHECK(!ai::DryExitCacheNoneHeld(cache, 3000, ai::kLeaveMagmaRetryMs));
+        CHECK(!ai::DryExitCacheNoneHeld(cache, 1500, ai::kLeaveRefusedRetryMs));    // a refused move: the next point after 0.5 s
         CHECK(ai::DryExitCacheNoneHeld(cache, 1500));                               // the runner chase's own hold is still a second
-        std::cout << "  [PASS] a failed exit is tried again after 500 ms\n";
+        std::cout << "  [PASS] a failed search waits 2 s, a refused move 500 ms\n";
     }
 
     // The exit latch, as sequences. Exit running + a chase or follow order: the exit goes on; the exit's own move passes.
@@ -333,7 +329,7 @@ int main()
         start.x = 0.0f;
         ai::MagmaPoint t1, t2, t3;
         t1.x = 8.0f; t2.x = 20.0f; t3.x = 34.0f;
-        ai::MagmaStretch const across = ai::FirstMagmaStretch(start, { t1, t2, t3 }, wide);
+        ai::MagmaStretches const across = ai::RouteMagmaStretches(start, { t1, t2, t3 }, wide);
         CHECK(ai::MagmaChaseRouteHeld(latch.ChaseGuardOn(3000), true, across));    // waits dry instead of walking back in
         latch.sticky = true;                                                        // the check found the crossing: it stays on past 10 s
         CHECK(latch.ChaseGuardOn(12000));
@@ -466,6 +462,104 @@ int main()
         std::vector<ai::MagmaPoint> const second = { pt(2, -7.4f), pt(4, -6.0f), pt(6, -6.0f), pt(8, -7.4f), pt(10, -7.4f) };
         CHECK(ai::CutPathBeforeMagma(start, second, slack).cut);
         std::cout << "  [PASS] a shallow pool's exit route is the leading wet run\n";
+    }
+
+    // #1265 r4: one rule starts a walk and keeps it. A bot walks from x 0 to x 20 in 1 yd steps, a try a second; in the magma the
+    // leave-the-magma gate is asked, and a gate that says leave takes him back to x 0.
+    {
+        auto const pt = [](float x) { ai::MagmaPoint p; p.x = x; return p; };
+        struct Walk { int crossed = 0; int turned = 0; };
+        auto const walk = [pt](float from, float to, bool follow, ai::MagmaTurnBacks& cap)
+        {
+            auto const wet = [from, to](ai::MagmaPoint const& p) { return p.x >= from && p.x < to; };
+            Walk w;
+            for (std::uint32_t nowMs = 1000; nowMs <= 26000 && !w.crossed; nowMs += 1000)
+            {
+                ai::MagmaStretches const start = ai::RouteMagmaStretches(pt(0), { pt(20) }, wet);
+                if (start.found && cap.Bars(nowMs, 0, start.at.x, start.at.y))
+                    continue;
+                if (follow && !ai::MagmaFollowAllowed(start, 7.0f, 1000, 1000, false))
+                    continue;
+                bool back = false;
+                for (float x = 1.0f; x <= 20.0f && !back; x += 1.0f)
+                {
+                    if (!wet(pt(x)))
+                        continue;
+                    ai::LeaveMagmaGate g;
+                    g.alive = g.canMove = g.damagingContact = true;
+                    ai::MagmaStretches const ahead = ai::RouteMagmaStretches(pt(x), { pt(20) }, wet);
+                    g.walkAllowed = follow ? ai::MagmaFollowAllowed(ahead, 7.0f, 1000, 1000, true)
+                                           : ai::MagmaWalkAllowed(ahead, ai::kMagmaChaseCrossYd, true);
+                    if (ai::LeaveMagmaWanted(g))
+                    {
+                        back = true;
+                        ++w.turned;
+                        cap.Note(nowMs, 0, x, 0.0f);
+                    }
+                }
+                if (!back)
+                    ++w.crossed;
+            }
+            return w;
+        };
+        ai::MagmaTurnBacks lipCap, streamCap, poolCap;
+        Walk const lip = walk(5.0f, 8.0f, false, lipCap);                  // a tank and a 3 yd lip
+        CHECK(lip.turned == 0 && lip.crossed == 1);
+        Walk const stream = walk(5.0f, 11.0f, true, streamCap);            // a follower and a 6 yd stream
+        CHECK(stream.turned == 0 && stream.crossed == 1);
+        Walk const pool = walk(5.0f, 17.0f, false, poolCap);               // a wide pool: three turn-backs, then no more tries
+        CHECK(pool.turned == 3 && pool.crossed == 0);
+        CHECK(poolCap.Resting(3000) && poolCap.Resting(32999) && !poolCap.Resting(33000));
+        CHECK(!poolCap.Bars(4000, 0, 100.0f, 0.0f) && !poolCap.Bars(4000, 1, 5.0f, 0.0f));    // the place only
+        ai::MagmaTurnBacks slow;                                            // three turn-backs further apart than 60 s: no rest
+        CHECK(!slow.Note(1000, 0, 5, 0) && !slow.Note(31000, 0, 5, 0) && !slow.Note(62000, 0, 5, 0) && !slow.Resting(62000));
+        ai::MagmaTurnBacks places;                                          // and at three places
+        CHECK(!places.Note(1000, 0, 5, 0) && !places.Note(2000, 0, 50, 0) && !places.Note(3000, 0, 100, 0));
+        std::cout << "  [PASS] a lip and a stream are crossed once, a wide pool ends in the retry cap\n";
+    }
+
+    // #1265 r4/r6: the follow rule's limit (15 yd) and health (half to start, all to go on); the chase keeps 4 yd; a wet end is refused.
+    {
+        ai::MagmaStretches magma;
+        magma.found = true;
+        magma.sumYd = 14.0f;                                                // 2 s at 7 yd/s: 20 percent of max health
+        CHECK(ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 390, 1000, false));      // more than half of what he has: he waits
+        CHECK(ai::MagmaFollowAllowed(magma, 7.0f, 390, 1000, true));        // in it: he goes on
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 190, 1000, true));       // ... unless it would kill him
+        // Behind a walking leader the same 14 yd are 5.6 s: 56 percent.
+        CHECK(ai::MagmaFollowSpeed(true, false, 2.5f, 7.0f) == 2.5f && ai::MagmaFollowSpeed(false, true, 2.5f, 7.0f) == 2.5f);
+        CHECK(ai::MagmaFollowSpeed(false, false, 2.5f, 7.0f) == 7.0f);
+        CHECK(!ai::MagmaFollowAllowed(magma, 2.5f, 1000, 1000, false));
+        magma.sumYd = 28.0f;                                                // more than 15 yd: he waits, whatever his speed
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaFollowAllowed(magma, 2.5f, 1000, 1000, true));
+        magma.sumYd = 16.0f;
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaWalkAllowed(magma, ai::kMagmaChaseCrossYd, true));
+        magma.sumYd = 2.0f;
+        magma.endsWet = true;
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, true) && !ai::MagmaWalkAllowed(magma, ai::kMagmaChaseCrossYd, true));
+        CHECK(ai::MagmaFollowAllowed(ai::MagmaStretches(), 7.0f, 1, 1000, false));    // nothing ahead: always
+        std::cout << "  [PASS] the follow limit and its health, the chase limit, a wet end\n";
+    }
+
+    // #1265 r6: a place rests (turned back at x 2), the route's longest stretch starts 12 yd off at x 14: the near one bars it all the same.
+    {
+        auto const pt = [](float x) { ai::MagmaPoint p; p.x = x; return p; };
+        auto const two = [](ai::MagmaPoint const& p) { return (p.x >= 2.0f && p.x < 6.0f) || (p.x >= 14.0f && p.x < 22.0f); };
+        ai::MagmaTurnBacks cap;
+        cap.Note(1000, 0, 2.0f, 0.0f);
+        cap.Note(2000, 0, 2.0f, 0.0f);
+        CHECK(cap.Note(3000, 0, 2.0f, 0.0f));
+        ai::MagmaStretches const route = ai::RouteMagmaStretches(pt(0), { pt(24) }, two);
+        CHECK(route.at.x >= 14.0f && route.edges.size() == 4);
+        CHECK(cap.Bars(4000, 0, route));
+        // Entered from the far end: the far edge of the pool he was turned back from bars it too.
+        ai::MagmaStretches const back = ai::RouteMagmaStretches(pt(24), { pt(0) }, two);
+        CHECK(cap.Bars(4000, 0, back));
+        CHECK(!cap.Bars(4000, 1, route) && !cap.Bars(40000, 0, route) && !cap.Bars(4000, 0, ai::MagmaStretches()));
+        std::cout << "  [PASS] a resting place bars a route by any of its wet stretches\n";
     }
 
     std::cout << "All TortoiseBots runner-liquid tests passed.\n";

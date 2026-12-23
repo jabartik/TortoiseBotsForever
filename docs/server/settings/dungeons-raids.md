@@ -897,9 +897,11 @@ Whether the run walks the party back to the guard's stand point after every guar
 
 ### `AiPlayerbot.MagmaChaseRouteGuard`
 Whether a melee bot reads its route to the target before it chases and stops in front of a long stretch of magma.
-**Default:** `0` · **Values:** `0` off, the chase is judged as before, `1` a dry bot holds when its route crosses more than 4 yards of magma in one stretch · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, the chase is judged as before, `1` a dry bot holds when its route crosses more than 4 yards of magma, all stretches counted · **Restart:** needed
 
-With this on, a dry melee bot on a map with magma reads one route to its target per second. A strip of up to 4 yards is crossed as before. A longer stretch stops the chase, so the party's own pull limits end the step in a pause with nobody dead. A bot already standing in magma is not held: it walks out.
+With this on, a dry melee bot on a map with magma reads one route to its target per second. A strip of up to 4 yards is crossed as before. More than that, in one stretch or in several together, stops the chase, so the party's own pull limits end the step in a pause with nobody dead. A bot already standing in magma is not held: it walks out.
+
+Walking out needs no key and works everywhere: a bot standing in magma (or a liquid that deals damage) walks to the dry spot within 21 yards that has the shortest way on foot, never a way with more than 30 yards of it (a player's own order of the last 3 seconds and a boss tactic's movement come first). A walk that ends on dry ground is finished, not turned back in the middle, when little enough is ahead: up to 4 yards for a chase or any other walk, up to 15 yards when following the leader and the health lasts (reckoned at walking speed when the leader walks). Outside instances a follower does not start across more than 15 yards, or across magma whose expected damage is half its present health or more; it waits on dry ground until healed or until the leader can be reached. A follow spot that lies in magma is replaced by dry ground beside the leader. After three turn-backs at the same place within a minute a bot does not try that way for 30 seconds, whether chasing, following or walking there; a player's order is still obeyed. A melee bot that has just walked out holds in front of more than 4 yards of magma, as above but without this key and also outdoors, for 10 seconds, up to 20 while the way to its target still crosses the magma, and 5 when the target is a boss.
 
 ### `AiPlayerbot.RaidReactions`
 Adds the raid survival reactions to every bot.

@@ -2,8 +2,10 @@
 //   g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_run_liquid.cpp -o /tmp/t && /tmp/t
 // Each case names what it would have been on the code before the fix.
 #include "forever/src/host/run/TbRunLiquid.h"
+#include "ai/playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -504,6 +506,47 @@ int main()
         CHECK(!L::ExitPointWet(0x08, 10.0f, 10.0f, 0x0, false));
         CHECK(L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeSlime, true));            // slime with a damage spell
         CHECK(L::ExitPointWet(0x08, 10.0f, 10.0f, L::kWadeTypeDarkWater, false));       // dark water
+    }
+
+    // ---- #1265: the leave-the-magma exit is chosen by its real way, judged as the run's walk out ----
+    {
+        // Dry ground only at (6, 0) and (-9, 0). The way to the near one is 38 yd through the magma, the way to the far one straight.
+        auto const dryAt = [](float px, float py) { return std::fabs(py) < 1.0f && (std::fabs(px - 6.0f) < 1.0f || std::fabs(px + 9.0f) < 1.0f); };
+        auto const wet = [dryAt](float px, float py, float) { return !dryAt(px, py); };
+        auto const floorAt = [](float, float, float) { return 0.0f; };
+        auto const visible = [](float, float, float) { return true; };
+        float nearWayBend = 16.0f;
+        auto const wayYd = [wet, &nearWayBend](float px, float, float)
+        {
+            std::vector<P> way = { {0, 0, 0} };
+            if (px > 0.0f)
+                way.insert(way.end(), { {0, nearWayBend, 0}, {6, nearWayBend, 0}, {6, 0, 0} });
+            else
+                way.push_back({-9, 0, 0});
+            return L::ExitWayYd(way, way.size(), wet);
+        };
+        float x = 0, y = 0, z = 0;
+        std::uint32_t next = 0;
+        ai::ExitRejects none;
+        CHECK(wayYd(6.0f, 0.0f, 0.0f) < 0.0f);                          // 38 yd: more than the 30 the exit judge takes
+        float const straight = wayYd(-9.0f, 0.0f, 0.0f);
+        CHECK(straight > 8.9f && straight < 9.1f);
+        CHECK(ai::FindNearestExitByWay(0, 0, 0, floorAt, wet, visible, wayYd, ai::DryExitPrefer(), none, 0, ai::kLeaveExitMaxQueries,
+            x, y, z, next));
+        CHECK(x < -8.9f);
+        // A way the judge takes (20 yd) still loses to a shorter one further off.
+        nearWayBend = 7.0f;
+        CHECK(wayYd(6.0f, 0.0f, 0.0f) > 19.9f);
+        CHECK(ai::FindNearestExitByWay(0, 0, 0, floorAt, wet, visible, wayYd, ai::DryExitPrefer(), none, 0, ai::kLeaveExitMaxQueries,
+            x, y, z, next));
+        CHECK(x < -8.9f);
+        // Out of queries with a way in hand: it is taken.
+        CHECK(ai::FindNearestExitByWay(0, 0, 0, floorAt, wet, visible, wayYd, ai::DryExitPrefer(), none, 0, 1, x, y, z, next));
+        CHECK(x > 5.9f);
+        // A wet end and a second pool after dry floor are refused, and a route of one point is none.
+        std::vector<P> const wetEnd = { {0, 0, 0}, {20, 0, 0} };
+        CHECK(L::ExitWayYd(wetEnd, wetEnd.size(), wet) < 0.0f);
+        CHECK(L::ExitWayYd(wetEnd, 1, wet) < 0.0f);
     }
 
     if (failures)

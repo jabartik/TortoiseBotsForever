@@ -113,91 +113,70 @@ namespace ai
     constexpr float kDryExitWideBandYd = 8.0f;
     constexpr float kDryExitSearchUpYd = 5.0f;
 
-    // #1265: where a leave-the-magma search prefers to land within one ring (the follow target: the way out on the party's side).
+    // #1265: where a leave-the-magma search prefers to land among equal ways (the follow target: the way out on the party's side).
     struct DryExitPrefer
     {
         bool set = false;
         float x = 0.0f, y = 0.0f;
     };
 
-    // The same search with the three additions of the leave-the-magma rule (#1265, bots dying in the magma at The Shaper's Terrace):
-    //  * `prefer`: within one ring the candidates are tried nearest the preferred point first (the order is the ring's own otherwise);
-    //  * `accept(x, y, z)`: a candidate is taken only when it says so (the mesh route to it ends there and enters no more liquid than
-    //    the way out), at most `maxQueries` of them per search (a search past its budget gives up: the caller holds a second);
-    //  * `skip`: the candidates already tried and turned down (by an earlier search, a refused move) are passed over without a query.
-    // `nextSkip` is the number of candidates this search has gone past, found one included: the next search starts there (0 when the
-    // search ran out of candidates: it starts over).
-    // With no prefer, skip 0, no limit and an accept that says yes this is exactly the plain search.
-    template <class Floor, class Damaging, class Visible, class Accept>
-    inline bool FindDryExitPointWith(float ax, float ay, float az, Floor&& floorAt, Damaging&& damagingAt, Visible&& visible,
-        Accept&& accept, DryExitPrefer prefer, std::uint32_t skip, std::uint32_t maxQueries, float& x, float& y, float& z,
-        std::uint32_t& nextSkip)
+    struct DryExitCandidate
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f, rank = 0.0f;
+    };
+
+    // The dry, visible floor points of one ring (twelve bearings) within `band` of the bot's height, nearest `prefer` first (the ring's own
+    // order otherwise). Returns how many.
+    template <class Floor, class Damaging, class Visible>
+    inline int DryExitRing(float ax, float ay, float az, float radius, float band, Floor&& floorAt, Damaging&& damagingAt, Visible&& visible,
+        DryExitPrefer prefer, DryExitCandidate (&ring)[12])
     {
         constexpr float kPi = 3.14159265f;
-        struct Candidate
+        int count = 0;
+        for (int i = 0; i < 12; ++i)
         {
-            float x, y, z, rank;
-        };
-        std::uint32_t passed = 0;
-        std::uint32_t queries = 0;
-        nextSkip = skip;
-        for (float band : {kDryExitBandYd, kDryExitWideBandYd})
-            for (float radius = 3.0f; radius <= 21.0f; radius += 3.0f)
+            float const angle = 2.0f * kPi * static_cast<float>(i) / 12.0f;
+            float const px = ax + radius * std::cos(angle);
+            float const py = ay + radius * std::sin(angle);
+            float const h = floorAt(px, py, az + kDryExitSearchUpYd);
+            if (h != h || std::fabs(h - az) > band)
+                continue;
+            if (damagingAt(px, py, h) || damagingAt(px, py, h + 0.5f))
+                continue;
+            if (!visible(px, py, h))
+                continue;
+            float const rank = prefer.set ? std::sqrt((px - prefer.x) * (px - prefer.x) + (py - prefer.y) * (py - prefer.y))
+                                          : static_cast<float>(count);
+            DryExitCandidate c;
+            c.x = px;
+            c.y = py;
+            c.z = h;
+            c.rank = rank;
+            int at = count++;
+            while (at > 0 && ring[at - 1].rank > c.rank)    // stable insertion by rank: ties keep the ring's order
             {
-                Candidate ring[12];
-                int count = 0;
-                for (int i = 0; i < 12; ++i)
-                {
-                    float const angle = 2.0f * kPi * static_cast<float>(i) / 12.0f;
-                    float const px = ax + radius * std::cos(angle);
-                    float const py = ay + radius * std::sin(angle);
-                    float const h = floorAt(px, py, az + kDryExitSearchUpYd);
-                    if (h != h || std::fabs(h - az) > band)
-                        continue;
-                    if (damagingAt(px, py, h) || damagingAt(px, py, h + 0.5f))
-                        continue;
-                    if (!visible(px, py, h))
-                        continue;
-                    float const rank = prefer.set ? std::sqrt((px - prefer.x) * (px - prefer.x) + (py - prefer.y) * (py - prefer.y))
-                                                  : static_cast<float>(count);
-                    Candidate c{px, py, h, rank};
-                    int at = count++;
-                    while (at > 0 && ring[at - 1].rank > c.rank)    // stable insertion by rank: ties keep the ring's order
-                    {
-                        ring[at] = ring[at - 1];
-                        --at;
-                    }
-                    ring[at] = c;
-                }
-                for (int i = 0; i < count; ++i)
-                {
-                    if (passed++ < skip)
-                        continue;
-                    if (queries >= maxQueries)
-                    {
-                        nextSkip = passed - 1;
-                        return false;
-                    }
-                    ++queries;
-                    nextSkip = passed;
-                    if (!accept(ring[i].x, ring[i].y, ring[i].z))
-                        continue;
-                    x = ring[i].x;
-                    y = ring[i].y;
-                    z = ring[i].z;
-                    return true;
-                }
+                ring[at] = ring[at - 1];
+                --at;
             }
-        nextSkip = 0;                                       // every candidate has been tried: the next search starts over
-        return false;
+            ring[at] = c;
+        }
+        return count;
     }
 
     template <class Floor, class Damaging, class Visible>
     inline bool FindDryExitPoint(float ax, float ay, float az, Floor&& floorAt, Damaging&& damagingAt, Visible&& visible, float& x, float& y, float& z)
     {
-        std::uint32_t next = 0;
-        return FindDryExitPointWith(ax, ay, az, floorAt, damagingAt, visible, [](float, float, float) { return true; }, DryExitPrefer(), 0,
-            ~0u, x, y, z, next);
+        DryExitCandidate ring[12];
+        for (float band : {kDryExitBandYd, kDryExitWideBandYd})
+            for (float radius = 3.0f; radius <= 21.0f; radius += 3.0f)
+                if (DryExitRing(ax, ay, az, radius, band, floorAt, damagingAt, visible, DryExitPrefer(), ring) > 0)
+                {
+                    x = ring[0].x;
+                    y = ring[0].y;
+                    z = ring[0].z;
+                    return true;
+                }
+        return false;
     }
 
     // The exit point of one bot, kept while it stays in the liquid: the ring search costs up to 84 floor reads and 168 liquid reads, so
@@ -255,16 +234,91 @@ namespace ai
     // player and in the open world, in and out of combat, and outranks eating, drinking, resting, loot, follow, stay and return. It reads the
     // core's cached liquid status of the bot (no terrain read for a dry bot) and only then the liquid's kind: magma, or a liquid whose type
     // record names a damage spell. Water, plain slime and dark water (its own breath rules) do not start it.
-    constexpr float kLeaveMagmaYieldWithinYd = 30.0f;       // the spline that is a way out ends dry within this of the bot
     constexpr std::uint32_t kLeaveMagmaPlayerOrderMs = 3000; // a player's explicit movement order is not turned back for this long
     constexpr float kLeaveExitEndYd = 1.5f;                 // the mesh route to an exit must end this close to it, in 3D (a rock in the pool is no exit)
-    constexpr std::uint32_t kLeaveExitMaxQueries = 3;       // mesh route queries of one search
+    constexpr std::uint32_t kLeaveExitMaxQueries = 12;      // mesh route queries of one search (one full ring)
     constexpr float kLeaveIdlePackYd = 8.0f;                // an exit this close to an idle hostile (one back-off step) is taken only when there is no other
-    constexpr std::uint32_t kLeaveMagmaRetryMs = 500;       // a failed exit (none found, move refused) is tried again from a new search after this
+    constexpr std::uint32_t kLeaveMagmaRetryMs = 2000;      // a failed exit search is repeated at most once per this
+    constexpr std::uint32_t kLeaveRefusedRetryMs = 500;     // a refused move to the exit found: the next point is searched after this
+
+    // Exit points that did not get the bot out (still wet standing at one, or the walk to it refused): later searches pass them over until one
+    // runs out of candidates (then they are asked again: a refusal can be a passing one). The oldest goes when a fifth arrives.
+    struct ExitRejects
+    {
+        static constexpr int kCap = 4;
+        float x[kCap] = {}, y[kCap] = {};
+        int count = 0, next = 0;
+        void Add(float px, float py)
+        {
+            x[next] = px;
+            y[next] = py;
+            next = (next + 1) % kCap;
+            if (count < kCap)
+                ++count;
+        }
+        bool Has(float px, float py) const
+        {
+            for (int i = 0; i < count; ++i)
+                if ((x[i] - px) * (x[i] - px) + (y[i] - py) * (y[i] - py) <= kDryExitReachedYd * kDryExitReachedYd)
+                    return true;
+            return false;
+        }
+        void Clear() { count = next = 0; }
+    };
+
+    // Two ways within this of each other are equal: the one found first stands (the ring's order, the party's side first).
+    constexpr float kExitWayTieYd = 0.5f;
+
+    // The leave-the-magma exit search: of the dry, visible floor points in rings of 3, 6, ... 21 yd (within kDryExitWideBandYd of the bot's
+    // height) the one with the shortest REAL way wins, not the nearest in a straight line: a shore 6 yd off can be 38 yd of magma away by
+    // foot. `wayYd(x, y, z)` answers the length of the way there, or less than 0 when the way is refused (ExitWayYd: the run's exit judge).
+    // A ring whose radius is already no shorter than the best way ends the search. At most `maxQueries` ways are asked per search: a search
+    // out of queries takes the best it has, and with none `nextSkip` says where the next search goes on (0: it starts over). `skip`
+    // candidates are passed over without a query, as are the rejected ones.
+    template <class Floor, class Damaging, class Visible, class WayYd>
+    inline bool FindNearestExitByWay(float ax, float ay, float az, Floor&& floorAt, Damaging&& damagingAt, Visible&& visible, WayYd&& wayYd,
+        DryExitPrefer prefer, ExitRejects const& rejects, std::uint32_t skip, std::uint32_t maxQueries, float& x, float& y, float& z,
+        std::uint32_t& nextSkip)
+    {
+        std::uint32_t passed = 0;
+        std::uint32_t queries = 0;
+        bool found = false;
+        float best = 0.0f;
+        nextSkip = 0;
+        DryExitCandidate ring[12];
+        for (float radius = 3.0f; radius <= 21.0f; radius += 3.0f)
+        {
+            if (found && best <= radius - kLeaveExitEndYd)
+                break;                                      // no way this far out can be shorter than the best one
+            int const count = DryExitRing(ax, ay, az, radius, kDryExitWideBandYd, floorAt, damagingAt, visible, prefer, ring);
+            for (int i = 0; i < count; ++i)
+            {
+                if (passed++ < skip || rejects.Has(ring[i].x, ring[i].y))
+                    continue;
+                if (queries >= maxQueries)
+                {
+                    if (!found)
+                        nextSkip = passed - 1;
+                    return found;
+                }
+                ++queries;
+                float const way = wayYd(ring[i].x, ring[i].y, ring[i].z);
+                if (way >= 0.0f && (!found || way < best - kExitWayTieYd))
+                {
+                    found = true;
+                    best = way;
+                    x = ring[i].x;
+                    y = ring[i].y;
+                    z = ring[i].z;
+                }
+            }
+        }
+        return found;
+    }
 
     // The exit latch (#1265 round 2): from the start of an exit until the bot stands dry (at most kExitLatchMaxMs) no other movement of the
     // module (dispatch, chase, follow) may replace, stop or turn it; a player's order and a boss tactic's own move release it. After it, for
-    // kExitChaseWaitMs, or while the route to its target crosses more than the chase guard's stretch of magma, the melee chase route check applies
+    // kExitChaseWaitMs, or while the route to its target crosses more magma than the chase guard allows, the melee chase route check applies
     // to this bot without its key: it waits dry instead of walking back in. State only; the caller passes its own clock and reads.
     constexpr std::uint32_t kExitLatchMaxMs = 6000;
     constexpr std::uint32_t kExitChaseWaitMs = 10000;
@@ -366,13 +420,6 @@ namespace ai
         return (status & kLiquidInBits) != 0 && (magma || damageSpell);
     }
 
-    // A move of the bot under way is a way out when its final point is dry and within kLeaveMagmaYieldWithinYd of the bot. A bot that
-    // moves is, by that, not standing still: the yield cannot hold a bot in the magma.
-    inline bool LeaveWayOutUnderway(bool moving, bool finalDry, float finalDistYd)
-    {
-        return moving && finalDry && finalDistYd <= kLeaveMagmaYieldWithinYd;
-    }
-
     struct LeaveMagmaGate
     {
         bool alive = false;
@@ -383,13 +430,13 @@ namespace ai
         bool fireImmune = false;            // immune to the liquid's damage (fire immunity): it burns nothing
         bool onVehicle = false;             // a vehicle rider is carried, not walked
         bool damagingContact = false;       // LeaveLiquidDamaging
-        bool wayOutUnderway = false;        // LeaveWayOutUnderway
         bool playerOrderRecent = false;     // a player's explicit order within kLeaveMagmaPlayerOrderMs
         bool bossMoves = false;             // a boss tactic's movement owner holds the bot, and the bot is moving
+        bool walkAllowed = false;           // the walk under way passes the walk rule (MagmaHazardPolicy.h): it goes on to its dry end
     };
     inline bool LeaveMagmaWanted(LeaveMagmaGate const& g)
     {
         return g.alive && g.canMove && !g.onTransport && !g.flying && !g.teleporting && !g.fireImmune && !g.onVehicle && g.damagingContact &&
-            !g.wayOutUnderway && !g.playerOrderRecent && !g.bossMoves;
+            !g.playerOrderRecent && !g.bossMoves && !g.walkAllowed;
     }
 }

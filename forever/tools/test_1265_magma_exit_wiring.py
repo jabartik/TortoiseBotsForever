@@ -98,7 +98,10 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("ReactionExemptFromStandDown() const override { return true; }", self.header)
         self.assertIn("ReactionCastRetryReadyFor(true, action->ReactionExemptFromStandDown()", self.engine)
         self.assertIn("ReactionCastStandDownNoted(reactionAction->ShouldReactionInterruptCast()", self.engine)
-        self.assertIn("DryExitCacheNoneHeld(dryExit, nowMs, ai::kLeaveMagmaRetryMs)", self.body("bool LeaveMagmaAction::Execute"))
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("DryExitCacheNoneHeld(dryExit, nowMs, leaveHoldMs)", execute)
+        self.assertIn("leaveHoldMs = ai::kLeaveMagmaRetryMs;", execute)
+        self.assertIn("leaveHoldMs = ai::kLeaveRefusedRetryMs;", execute)
 
     def test_the_exit_latch_guards_every_other_move(self):
         for signature in ("bool MovementAction::DispatchMovement(", "bool MovementAction::ChaseTo(", "bool MovementAction::Follow(Unit* target, float distance, float angle)"):
@@ -135,13 +138,95 @@ class RoundTwoPins(unittest.TestCase):
         self.assertLess(execute.index("NoteMagmaSeenOnMap(bot->GetMapId())"), execute.index("MoveTo(bot->GetMapId(), exitX"))
 
     def test_the_exit_route_uses_the_slack_and_the_quiet_exit_comes_first(self):
-        route = self.body("static bool LeaveExitRouteOk")
-        self.assertIn("CutPathBeforeMagma(start, route", route)
-        self.assertIn("LeaveLiquidNearAt(terrain, m.x, m.y, m.z)", route)
+        route = self.body("static float LeaveExitWayYd")
+        self.assertIn("liquid::ExitWayYd(way, way.size(),", route)            # the run's own exit judge, over the real mesh route
+        self.assertIn("LeaveLiquidNearAt(terrain, px, py, pz)", route)
         self.assertNotIn("RouteEntersMagma(", route)
         execute = self.body("bool LeaveMagmaAction::Execute")
-        self.assertLess(execute.index("acceptQuiet, prefer"), execute.index("accept, prefer"))
+        self.assertLess(execute.index("quietWayYd, prefer"), execute.index("wayYd, prefer, leaveRejects, leaveSkip, ai::kLeaveExitMaxQueries, exitX, exitY, exitZ, next);\n        }"))
         self.assertIn("idleMobs.Wakes(x, y)", execute)
+
+    def test_a_move_under_way_does_not_silence_the_reaction(self):
+        want = self.body("bool ai::LeaveMagmaWantedNow(")
+        self.assertNotIn("FinalDestination", want)
+        self.assertNotIn("wayOutUnderway", want)
+        # where the rule has nothing of its own to walk, a walk the exit judge takes is kept
+        party = self.body("bool LeaveMagmaAction::StepTowardsParty")
+        self.assertLess(party.index("LeaveExitWayYd(bot, fin.x, fin.y, fin.z) >= 0.0f"), party.index("MoveTo("))
+
+    def test_the_walk_that_starts_and_the_walk_under_way_are_read_the_same_way(self):
+        want = self.body("bool ai::LeaveMagmaWantedNow(")
+        self.assertIn("gate.walkAllowed = WalkUnderWayAllowed(ai, bot);", want)
+        under_way = self.body("static bool WalkUnderWayAllowed")
+        self.assertIn("MagmaOnWalk(bot, route)", under_way)
+        self.assertIn("_currentSplineIdx()", under_way)                     # the points the core still walks
+        self.assertIn("MagmaFollowAllowed(", under_way)
+        chase = self.body("bool MovementAction::HoldMeleeChaseRoute")
+        self.assertIn("MagmaOnWalk(bot, route)", chase)
+        self.assertIn("magmaTurnBacks.Bars(", chase)
+        follow = self.body("bool MovementAction::HoldFollowAtMagma")
+        self.assertIn("MagmaOnWalk(bot, route)", follow)
+        self.assertIn("magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead)", follow)
+        outdoors = self.body("bool MovementAction::HoldFollowOutOfMagma")
+        self.assertIn("if (HoldFollowAtMagma(target, distance, angle))", outdoors)
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("bool const turnedBack = !latch.started;", execute)
+        self.assertLess(execute.index("bool const turnedBack"), execute.index("latch.Start(nowMs)"))
+        self.assertIn("magmaTurnBacks.Note(", execute)
+
+    def test_a_re_pointed_follow_is_not_ordered_back_to_a_wet_slot(self):
+        follow = self.body("bool MovementAction::HoldFollowAtMagma")
+        # contact alone no longer hands the follow back (which ordered the wet slot again)
+        self.assertNotIn("if (!terrain || LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))", follow)
+        self.assertIn("if (wet && engaged)\n        return true;", follow)
+        self.assertIn("ai::FindDryBesideLeader(", follow)
+        self.assertIn("ai::PlanFollowAtMagma(wet, engaged, slotWet, beside, refused)", follow)
+        self.assertNotIn("MoveFollow(target, 0.0f", follow)              # the leader's own spot is not the goal: dry floor beside him is
+
+    def test_the_rest_bars_ranged_chases_and_move_to_too(self):
+        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
+        self.assertNotIn("return !(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased);", chase)
+        self.assertIn("MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX()", chase)
+        move = self.body("bool MovementAction::MoveTo2(")
+        self.assertIn("MagmaRouteResting(route)", move)
+        self.assertIn("!orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(", move)
+
+    def test_the_follow_is_reckoned_at_the_speed_he_will_move_at(self):
+        follow = self.body("bool MovementAction::HoldFollowAtMagma")
+        self.assertNotIn("MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN)", follow)
+        self.assertIn("ai::MagmaFollowSpeed(target->IsWalking(), bot->IsWalking(), bot->GetSpeed(MOVE_WALK),", follow)
+        under_way = self.body("static bool WalkUnderWayAllowed")
+        self.assertNotIn("GetSpeed(MOVE_RUN)", under_way)
+        self.assertIn("bot->movespline->Velocity()", under_way)
+
+    def test_every_wet_stretch_of_a_route_meets_the_resting_place(self):
+        for signature, call in (("bool MovementAction::HoldFollowAtMagma", "magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead)"),
+                                ("bool MovementAction::MagmaRouteResting", "turnBacks.Bars(nowMs, bot->GetMapId(), ahead)"),
+                                ("bool MovementAction::HoldMeleeChaseRoute", "magmaTurnBacks.Bars(nowMs, bot->GetMapId(), stretches)")):
+            self.assertIn(call, self.body(signature), signature)
+
+    def test_no_route_is_calculated_before_the_rest_is_asked(self):
+        for signature, route in (("bool MovementAction::HoldChaseOutOfMagma", "MagmaMeshRoute("),
+                                 ("bool MovementAction::MoveTo2(", "MagmaRouteResting(route)")):
+            text = self.body(signature)
+            self.assertIn("magmaTurnBacks.Resting(", text, signature)
+            self.assertLess(text.index("magmaTurnBacks.Resting("), text.index(route), signature)
+
+    def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
+        execute = self.body("bool LeaveMagmaAction::Execute")
+        self.assertIn("if (next == 0)\n                leaveRejects.Clear();", execute)
+
+    def test_the_personal_chase_wait_is_not_limited_to_instances(self):
+        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
+        self.assertNotIn("if (!MagmaGuardOn(bot))\n        return false;", chase)
+        self.assertIn("HoldMeleeChaseRoute(chased)", chase)
+        hold = self.body("bool MovementAction::HoldMeleeChaseRoute")
+        self.assertNotIn("!MagmaGuardOn(bot)", hold)
+        self.assertIn("MagmaChaseRouteReadApplies(personal || resting, bot->GetMap()->IsDungeon(),", hold)
+        # the far or hidden target's walk is held by the same check before it is handed to MoveTo
+        chase_to = self.body("bool MovementAction::ChaseTo(")
+        self.assertLess(chase_to.index("HoldMeleeChaseRoute(chased)"),
+                        chase_to.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);"))
 
     def test_fire_immune_bots_and_riders_are_exempt(self):
         want = self.body("bool ai::LeaveMagmaWantedNow(")

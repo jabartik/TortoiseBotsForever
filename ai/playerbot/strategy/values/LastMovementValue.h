@@ -121,6 +121,7 @@ namespace ai
             magmaLogAt = other.magmaLogAt;
             playerOrderMs = other.playerOrderMs;
             exitLatch = other.exitLatch;
+            magmaTurnBacks = other.magmaTurnBacks;
             swimHandoffLogAt = other.swimHandoffLogAt;
             swimSettleWindowMs = other.swimSettleWindowMs;
             swimSettleTries = other.swimSettleTries;
@@ -298,6 +299,8 @@ namespace ai
         uint32 playerOrderMs = 0;
         // #1265: the exit latch of the leave-the-magma rule and the personal chase-route wait after it (RunnerLiquidPolicy.h ExitLatch). clear() leaves it alone.
         ai::ExitLatch exitLatch;
+        // #1265: where the leave-the-magma reaction turned the bot back, for the retry cap (MagmaHazardPolicy.h). clear() leaves it alone.
+        ai::MagmaTurnBacks magmaTurnBacks;
         // Wall-clock of the last "swim hand-off" log line (one per bot per 10 s, MovementActions.cpp);
         // clear() leaves it alone.
         time_t swimHandoffLogAt = 0;
