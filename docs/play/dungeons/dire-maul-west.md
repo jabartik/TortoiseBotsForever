@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-west
 title: Dire Maul West Guide
 category: play
-summary: The Dire Maul West route for the run leader, with its six legs, 89 pulls, five bosses, the pylon and crystal event holds, the level-60 full-run proof of the earlier route, its keys, what the route leaves out and its limits.
+summary: The Dire Maul West route for the run leader, with its six legs, 90 pulls, five bosses, the pylon and crystal event holds, the level-60 full-run proof of the earlier route, its keys, what the route leaves out and its limits.
 tags: [guide, dungeon, dire-maul-west, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -19,8 +19,8 @@ level: 60
 proof: full run
 proof_date: 2026-12-15
 proof_note: "on the earlier route, before the ghost hall was left out"
-players_blurb: "The route, its six legs, 89 pulls, five bosses, the pylon and crystal holds, the ghost hall it leaves out and the level-60 proof of the earlier route."
-guide_blurb: "the six legs, 89 pulls and five bosses; the level-60 full run was on the earlier route, before the ghost hall was left out"
+players_blurb: "The route, its six legs, 90 pulls, five bosses, the pylon and crystal holds, the ghost hall it leaves out and the level-60 proof of the earlier route."
+guide_blurb: "the six legs, 90 pulls and five bosses; the level-60 full run was on the earlier route, before the ghost hall was left out"
 ---
 
 # Dire Maul West Guide
@@ -32,6 +32,10 @@ Dire Maul West is a five-man wing of map 429. The route leaves out the ghost hal
 alive. No row pulls them; a Spectre that joins a fight dies in it. The hall is entered once, from the west, for Magister
 Kalendris. All five bosses are still fought.
 
+At step 234 Illyanna Ravenoak and her wolf Ferra are pulled first, before the five-mob pack beside her (step 238): the
+party shoots them when her walk brings her to its east end, fights them 55 yd from the pack and rests to full. A live
+test at level 60 on core 0.1.43 played steps 229-246 with these rows twice, with no death, wipe or pause.
+
 Of the new part, a live test at level 60 on core 0.1.43 played the two west packs, group 12, Magister Kalendris and most
 of the way out three times, with no death. The walk from Tendris past the hall to the east stairs, the gallery walk
 after it, the way in from the west and the last leg have not been played on this route.
@@ -39,7 +43,7 @@ after it, the way in from the west and the last leg have not been played on this
 - **Recommended level:** 60 (the proof ran a level-60 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
-- **Plan:** `dire_maul_west` (6 legs, 460 steps, 89 pulls).
+- **Plan:** `dire_maul_west` (6 legs, 464 steps, 90 pulls).
 
 ## Before you start
 
@@ -65,7 +69,7 @@ The plan is six legs, and the run plays them in order. Steps and pulls are the p
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `tendris_warpwood` | 200 | 52 | The south-corridor arrival stand, the eight Ironbark Protectors one at a time, the treant and guardian packs and the upper hall's Spectre camp, two pylon holds, then Tendris Warpwood. |
 | 1 | `revanchion` | 1 | 0 | One walk from Tendris towards the lower hall; no pull and no boss step. |
-| 2 | `illyanna_ravenoak` | 77 | 16 | The ramp and lower hall, the east stairs, Illyanna Ravenoak, the pylon ring's guardians and the gallery packs. |
+| 2 | `illyanna_ravenoak` | 81 | 17 | The ramp and lower hall, the east stairs, Illyanna Ravenoak, the pylon ring's guardians and the gallery packs. |
 | 3 | `magister_kalendris` | 57 | 7 | Two gallery packs, the walk round to the west end of the ghost hall, its west packs and group 12, then Magister Kalendris. |
 | 4 | `immol'thar` | 95 | 14 | Out of the hall by the west way, the west pylon ring's guardian pulls, the crystal event hold and Immol'thar. |
 | 5 | `prince_tortheldrin` | 30 | 0 | The walk to Prince Tortheldrin and his boss step. |
@@ -75,7 +79,8 @@ eight Ironbark Protectors (11459) walk two rings round the courtyard; the run pu
 a time from that stand, with a full rest before each, then the four inner ones from the stand at -60.0 196.0 once
 the outer ring is dead. The treants, the pylon guardians and the upper hall follow; the upper hall's eight Eldreth
 Spectres are killed first from one camp, before the gallery packs. A full rest follows pull group 13 (step 75). Leg 2
-walks the ramp and lower hall, goes to the east stairs without crossing the ghost hall, takes Illyanna Ravenoak,
+walks the ramp and lower hall, goes to the east stairs without crossing the ghost hall, takes Illyanna Ravenoak and
+Ferra before the pack beside her, then the pack,
 rebuilds the pylon ring's guardians as stand pulls and clears the gallery packs. Leg 3 takes two more gallery packs,
 walks round to the west end of the ghost hall, clears its west packs and group 12 and then fights Magister Kalendris.
 Leg 4 leaves the hall by the same west way, takes the west pylon ring's guardians, waits for the crystal event and then
@@ -91,7 +96,7 @@ damage dealers switch to the listed unit when it joins a pull, in this order: en
 | Encounter | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
 | Tendris Warpwood (11489) | 0 | Pulled as a boss step at the end of leg 0, after 52 pulls. The tank holds him and the party fights with class AI. | No per-boss tactic row; the fight is ordinary class AI. |
-| Illyanna Ravenoak (11488) | 2 | Pulled as a stand-pull boss step (flag 8192) in leg 2, after that leg's first 5 pulls. Her boss row carries 14308 as its first unit, so it dies first. | No per-boss tactic row; the plan's kill-first list names 14308 first. |
+| Illyanna Ravenoak (11488) | 2 | Stand-pulled with Ferra (14308) at step 234, before the pack beside her, and fought at the point 55 yd from it. Her boss step follows the pack and is done at once. | No per-boss tactic row; the plan's kill-first list names 14308 first. |
 | Magister Kalendris (11487) | 3 | Pulled as a boss step at the end of leg 3, after 7 pulls. | No per-boss tactic row; the fight is ordinary class AI. |
 | Immol'thar (11496) | 4 | Pulled as a boss step at the end of leg 4, after 14 pulls and the crystal event hold. | The crystal event hold reads instance data 1 = 3 (flags 8); the crystal object's own state is not a gate. |
 | Prince Tortheldrin (11486) | 5 | Pulled as a boss step at the end of leg 5, which has no pull. | No per-boss tactic row; the fight is ordinary class AI. |
@@ -107,9 +112,11 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 ## Known gaps
 
 - **No full run on this route yet.** The level-60 full run below was on the earlier route. The new part was tested in
-  pieces; the walk past the ghost hall (steps 200-225), the gallery walk (steps 279-280), the west way in (steps
-  312-316), the end of the way out (steps 343-347) and the last leg (steps 442-443) have not been played.
-- **Two rests are new and untested**, the one after pull group 13 (step 75) and the one before group 12 (step 330).
+  pieces; the walk past the ghost hall (steps 200-225), the gallery walk (steps 283-284), the west way in (steps
+  316-320), the end of the way out (steps 347-351) and the last leg (steps 446-447) have not been played. The steps
+  after 246 have not been played since Illyanna is pulled first.
+- **Two rests are new and untested**, the one after pull group 13 (step 75) and the one before group 12 (step 334).
+- **Pull group 12 is a known weak place** (step 336): Magister Kalendris joined it once and the party wiped.
 - **Spectres can join the fights in the ghost hall.** They are invisible until they engage. In two of the three live
   tries some joined and died; nobody died. Once a four-creature ghost fight broke out on the way out.
 - **The run needs the held-lead lift fix.** When a mob is on a party member the run lifts its hold so the tank can
@@ -144,6 +151,7 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 | :--- | :--- | :--- |
 | Full run, 2026-12-15, earlier route (594 steps) | level 60 | CLEARED: plan done end to end: 594 of 594 steps, 112 of 112 pulls, Tendris Warpwood (11489), Illyanna Ravenoak (11488), Magister Kalendris (11487), Immol'thar (11496) and Prince Tortheldrin (11486) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 5 member deaths (the tank at step 230 of that route). |
 | Parts of this route, core 0.1.43 | level 60 | West packs, group 12, Magister Kalendris and most of the way out: three tries, 0 deaths, 0 wipes, 0 pauses. |
+| Illyanna first, steps 229-246, core 0.1.43 | level 60 | Two tries, 0 deaths, 0 wipes, 0 pauses. |
 
 ## The keys the proof used
 
