@@ -5,6 +5,8 @@
 #include <cstdio>
 
 using TortoiseBots::EngineKeptOnOtherMap;
+using TortoiseBots::BetterPortal;
+using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::PartyMemberOnMap;
 
 namespace
@@ -56,6 +58,27 @@ int main()
     Check(!EngineKeptOnOtherMap(true, true, PartyMemberOnMap(true, true, false, true)), "a truly lone self-leader's engine goes, as for no party");
     Check(EngineKeptOnOtherMap(true, true, PartyMemberOnMap(false, true, false, true)),
         "a self-leader with another member in its instance keeps its engine");
+
+    // The master went through a dungeon portal the bot stands by (args: master a player, in the bot's party, master in an instance,
+    // bot in one, alive, in combat, told to stay, tried for this copy, yards to the portal).
+    Check(FollowsThroughPortal(true, true, true, false, true, false, false, false, 3.0f), "at the portal: the bot walks in after him");
+    Check(FollowsThroughPortal(true, true, true, false, true, false, false, false, 40.0f), "at the reach: walks in");
+    Check(!FollowsThroughPortal(true, true, true, false, true, false, false, false, 41.0f), "farther off: `.bot summon` brings it");
+    Check(!FollowsThroughPortal(false, true, true, false, true, false, false, false, 3.0f), "a bot or console master: ordered entries only");
+    Check(!FollowsThroughPortal(true, false, true, false, true, false, false, false, 3.0f),
+        "a commander outside the bot's party: his walk into a dungeon takes nobody along");
+    Check(!FollowsThroughPortal(true, true, false, false, true, false, false, false, 3.0f), "the master is in the open world");
+    Check(!FollowsThroughPortal(true, true, true, true, true, false, false, false, 3.0f), "the bot is in another dungeon");
+    Check(!FollowsThroughPortal(true, true, true, false, false, false, false, false, 3.0f), "dead");
+    Check(!FollowsThroughPortal(true, true, true, false, true, true, false, false, 3.0f), "in combat");
+    Check(!FollowsThroughPortal(true, true, true, false, true, false, true, false, 3.0f), "told to stay: stays outside");
+    Check(!FollowsThroughPortal(true, true, true, false, true, false, false, true, 3.0f), "refused once for this copy: not asked every pass");
+
+    // Two doors within reach (Scarlet Monastery's Library and Armory, 23 yd apart): the one whose far side is by the player, not the
+    // one nearest the bot (args: bot's yards to the door, the player's yards from its far side, the best so far).
+    Check(BetterPortal(30.0f, 5.0f, 1400.0f), "the door the player used wins over a nearer door");
+    Check(!BetterPortal(7.0f, 1400.0f, 5.0f), "the nearer door into another wing does not");
+    Check(!BetterPortal(41.0f, 5.0f, 1400.0f), "a door out of reach is none");
 
     std::printf("%s: %d checks, %d failed\n", failures ? "FAIL" : "RESULT: PASS", checks, failures);
     return failures ? 1 : 0;

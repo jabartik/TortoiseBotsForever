@@ -10,6 +10,7 @@
 // (in-party bind and orders), the Remote shape refuses it `fill-in-party`, and another player's or an already released fill
 // bot stays `not-yours`.
 #include "host/player/TbPlayerCommanderPure.h"
+#include "host/run/TbRunPlayerWaitPure.h"
 
 #include <cstdio>
 #include <utility>
@@ -1373,6 +1374,78 @@ int main()
         CHECK(c::AutoBindReleaseText(false).find("released again") != std::string::npos);
         CHECK(c::AutoBindReleaseText(false).find("stay") == std::string::npos);
         CHECK(c::AutoBindReleaseText(true).find("could not be removed") != std::string::npos);
+    }
+
+    // case: player_step_numbers -- `.bot run` says every step from 1, as its status line does and as `from step` takes it.
+    {
+        auto const p = [](char const* text) { return c::PlayerStepNumbers(text); };
+        CHECK(p("step 0: move unreachable 3 times: 40.0 0.0 0.0") == "step 1: move unreachable 3 times: 40.0 0.0 0.0");
+        CHECK(p("item 5 left to the loot row at step 9") == "item 5 left to the loot row at step 10");
+        CHECK(p("respawned-pack-cleared step=71 spawn=4416") == "respawned-pack-cleared step=72 spawn=4416");
+        CHECK(p("x open-step=9 item=5; resume-step=12 target=3") == "x open-step=10 item=5; resume-step=13 target=3");
+        CHECK(p("stand pull step 4: 644 guid") == "stand pull step 5: 644 guid");
+        CHECK(p("the run left step 9 for step 10") == "the run left step 10 for step 11");
+        CHECK(p("tether at 1.0 2.0 3.0, 8.0 yd, after step 99") == "tether at 1.0 2.0 3.0, 8.0 yd, after step 100");
+        CHECK(p("(item 2 for step 7, body 30 s)") == "(item 2 for step 8, body 30 s)");
+        CHECK(p("looting the body of 12 (died as an add) for item 2 before step 7") ==
+              "looting the body of 12 (died as an add) for item 2 before step 8");
+        CHECK(p("plan rows reloaded: 2 changes; restarted at step 0") == "plan rows reloaded: 2 changes; restarted at step 1");
+        // Already from 1: left as they are.
+        for (char const* same : { "stopped before step 65 (until leg 4)", "skipped step 9", "step 12: move refused",
+                 "the wipe on the stand pull of step 4", "kill order: step 3: focus 1", "resuming at step 8",
+                 "for the loot row at step 8", "12.0 yd from step 3 (2 walk-backs at this step)", "step 3 (pull)",
+                 "died as an add", "before step ", "stand pull step ", "the bag read was for step 5, not this step" })
+            CHECK(p(same) == same);
+    }
+
+    // case: run_status_says_why -- a stop's reason, a pause's reason with the verbs, a player-led run's wait note.
+    {
+        CHECK(c::RunStatusWhy("stopped", false, "by .bot run stop", "old note") == "by .bot run stop");
+        CHECK(c::RunStatusWhy("running", true, "", "pull ready: x, stand still to pull") == "pull ready: x, stand still to pull");
+        CHECK(c::RunStatusWhy("running", false, "", "walking to the lever").empty());
+        CHECK(c::RunStatusWhy("done", true, "", "old note").empty());
+        CHECK(c::RunStatusWhy("paused", false, "", "two death rounds") ==
+              "two death rounds (.bot run resume goes on, .bot run skip leaves this step out)");
+        CHECK(c::RunStatusWhy("paused", true, "", "") == "(.bot run resume goes on, .bot run skip leaves this step out)");
+    }
+
+    // case: player_wait_line -- one line per wait on the player, after 20 s.
+    {
+        namespace w = TortoiseBots::run::playerwait;
+        std::string const pack = "pack (step 6, leg targorr_the_dread)";
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", stand still to pull") == pack);
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", the tank does not see it yet: come closer") == pack);
+        CHECK(w::WaitsForPlayerOn("holding " + pack + ": your bots stay (follow to go on)") == pack);
+        CHECK(w::WaitsForPlayerOn("next: " + pack + ", 18.1 yd NE (the run does it when you stand within 40.0 yd of it)") == pack);
+        CHECK(w::WaitsForPlayerOn("next: " + pack + ", 9.0 yd S, one floor down (the run does it when you stand within 40.0 yd of it)"
+              "; the packs of later steps may lie behind it") == pack);
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", waiting for the bots to come within 20.0 yd of you").empty());
+        CHECK(w::WaitsForPlayerOn("waiting for Flppri (30.0 yd away)").empty());
+        CHECK(w::WaitsForPlayerOn("").empty());
+
+        w::Wait wait;
+        CHECK(!w::SayDue(wait, pack, 500));                 // the wait starts
+        CHECK(!w::SayDue(wait, pack, w::kSayAfterMs - 1));
+        CHECK(w::SayDue(wait, pack, 1));
+        CHECK(!w::SayDue(wait, pack, 60000));               // once
+        CHECK(!w::SayDue(wait, "", 500));                   // the bots are behind, then the same wait again
+        CHECK(!w::SayDue(wait, pack, 60000));
+        CHECK(!w::SayDue(wait, "another pack", 500));       // a new wait is said again
+        CHECK(!w::SayDue(wait, "another pack", 15000));
+        CHECK(!w::SayDue(wait, "", 500));                   // a break starts the 20 s over
+        CHECK(!w::SayDue(wait, "another pack", 15000));
+        CHECK(w::SayDue(wait, "another pack", 5000));
+    }
+
+    // case: stale_binding_at_a_start -- after a relog the old binding names a lead that leads no party: the start binds the party anew.
+    {
+        // args: the caller leads his party, the bound lead is in it, the lead may lead a run there, a run is live on it, the start could bind.
+        CHECK(c::StaleStartBinding(true, true, false, false, true));
+        CHECK(!c::StaleStartBinding(false, true, false, false, true)); // somebody else leads the party
+        CHECK(!c::StaleStartBinding(true, false, false, false, true)); // the lead is elsewhere: a Remote binding stays
+        CHECK(!c::StaleStartBinding(true, true, true, false, true));   // the binding works
+        CHECK(!c::StaleStartBinding(true, true, false, true, true));   // a run holds it
+        CHECK(!c::StaleStartBinding(true, true, false, false, false)); // nothing could be bound in its place
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

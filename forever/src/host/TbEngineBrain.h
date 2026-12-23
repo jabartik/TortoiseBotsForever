@@ -225,6 +225,9 @@ bool HasActiveTravelTarget(Player* bot);
 // True while `.tb travel` holds a pinned travel destination on `bot`.
 bool HasPinnedTravelTarget(Player* bot);
 
+// True while the engine holds `bot` on `stay` or `guard` (an order or a chat word). False without a brain.
+bool ToldToStay(Player* bot);
+
 struct TbTravelOutcome
 {
     bool ok = false;
