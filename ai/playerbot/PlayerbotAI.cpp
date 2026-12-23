@@ -531,6 +531,14 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.immuneToPc = creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) ||
             creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
         f.evading = creature->IsInEvadeMode();
+        f.passive = creature->HasReactState(REACT_PASSIVE);
+        f.searchedAssistance = creature->HasSearchedAssistance();
+        f.scripted = creature->GetScriptId() != 0;
+        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever).
+        if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                    f.partyNear = f.partyNear || (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd));
         if (!ai::StaleCombatMobCandidate(f))
             continue;
         auto const it = staleCombatNoVictimSince.find(creature->GetGUID());
