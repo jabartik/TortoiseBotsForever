@@ -860,6 +860,7 @@ bool PlayerbotAIConfig::Initialize()
 
     valueRefreshAtInterval = config.GetBoolDefault("AiPlayerbot.ValueRefreshAtInterval", false);
     ai::gValueRefreshAtInterval.store(valueRefreshAtInterval, std::memory_order_relaxed);
+    sharedEnemyScan = config.GetBoolDefault("AiPlayerbot.SharedEnemyScan", false);
 
     // Issue #84: donor Shyalya defaults (base 250ms doubling to 2s cap,
     // 30s TTL, 64 entries). Zero base/max disables the backoff entirely.
@@ -1590,6 +1591,7 @@ bool PlayerbotAIConfig::Initialize()
     LoadDungeonRunKeys();
     avoidCreatureAuras = config.GetBoolDefault("AiPlayerbot.AvoidCreatureAuras", true);
     avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);
+    avoidAoeKeepLanding = config.GetBoolDefault("AiPlayerbot.AvoidAoeKeepLanding", false);
     allowRepairedTaxiPaths = config.GetBoolDefault("AiPlayerbot.AllowRepairedTaxiPaths", false);
     botInstantFlight = config.GetBoolDefault("AiPlayerbot.BotInstantFlight", false);
     turnInRpg = config.GetBoolDefault("AiPlayerbot.TurnInRpg", false);

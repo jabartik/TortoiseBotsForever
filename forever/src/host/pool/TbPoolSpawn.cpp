@@ -275,7 +275,7 @@ bool BackstopSeedGear(Player* bot)
     // Never overwrite earned gear: only a bot whose played time is still zero and that carries no mark qualifies.
     if (!NeedsInitialGearSeeding(bot->GetTotalPlayedTime(), sRandomBotFacade.GetValue(static_cast<uint32>(key), "seeded")))
         return false;
-    if (ClaimLifecycle::Instance().IsClaimed(static_cast<uint32>(key)))
+    if (ClaimLifecycle::Instance().MayBeClaimed(static_cast<uint32>(key)))
         return false;
 
     TortoiseBots::ThrowawayGearScope throwawayGear(bot, true);

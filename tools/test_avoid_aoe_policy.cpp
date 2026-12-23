@@ -417,6 +417,138 @@ static void TestPackLaunch()
     CHECK(ai::AoeWalkWakes(flyer, {from, AoePoint{6.0f, 0.0f, 0.0f}}, SeesAll));
 }
 
+// AiPlayerbot.AvoidAoeKeepLanding (#1265): a member at (200,116) between the clouds of two ghouls, no target, the reaction
+// engine every 100 ms. AoeKeptJudge is the engine's question (ReactionEndsEarly) about the walk under way.
+static bool NoPack(std::vector<AoePoint> const&, float) { return false; }
+
+struct KeepSim
+{
+    std::vector<AoeHazardCircle> clouds{{201.0f, 124.0f, 0.0f, 8.0f}, {199.0f, 115.0f, 0.0f, 8.0f}};
+    AoePoint bot{200.0f, 116.0f, 0.0f};
+    ai::AoeKeptStep step;
+    bool walking = false, held = false;
+    int orders = 0, stops = 0;
+    std::vector<std::uint32_t> orderedMs;
+
+    bool Inside(AoePoint const& p) const { return LandingInsideHazard(clouds, p.x, p.y, p.z); }
+
+    // The nearest point clear of every cloud: sixteen headings, the near step first.
+    void Order(std::uint32_t nowMs)
+    {
+        float headings[kAoeFallbackHeadings] = {};
+        AoeFallbackHeadings(headings);
+        for (float const yd : {6.0f, 12.0f, 20.0f})
+            for (float const heading : headings)
+            {
+                AoePoint const to{bot.x + yd * std::cos(heading), bot.y + yd * std::sin(heading), 0.0f};
+                if (Inside(to))
+                    continue;
+                ++orders;
+                orderedMs.push_back(nowMs);
+                step = ai::AoeKeptStep{std::uint32_t(orders), to, bot, nowMs};
+                walking = held = true;
+                return;
+            }
+    }
+
+    // Runs `ms` of passes; `yd` walked each pass toward the landing.
+    void Run(std::uint32_t fromMs, std::uint32_t ms, float yd)
+    {
+        for (std::uint32_t now = fromMs; now < fromMs + ms; now += 100)
+        {
+            if (held)
+            {
+                ai::AoeKeptVerdict const verdict = ai::AoeKeptJudge(step, walking, bot, now, clouds, NoPack);
+                if (verdict == ai::AoeKeptVerdict::Stop)
+                {
+                    walking = false;
+                    ++stops;
+                }
+                held = verdict == ai::AoeKeptVerdict::Keep;
+            }
+            if (!held && Inside(bot))
+                Order(now);
+            if (!walking)
+                continue;
+            float const left = std::hypot(step.landing.x - bot.x, step.landing.y - bot.y);
+            if (left <= yd)
+            {
+                bot = step.landing;
+                walking = false;
+                continue;
+            }
+            bot.x += (step.landing.x - bot.x) * yd / left;
+            bot.y += (step.landing.y - bot.y) * yd / left;
+        }
+    }
+};
+
+static void TestKeepLanding()
+{
+    // Two clouds: one order, at most one a second, out of both.
+    KeepSim two;
+    two.Run(1000, 1000, 0.7f);
+    CHECK(two.orders == 1);
+    two.Run(2000, 3000, 0.7f);
+    CHECK(two.orders == 1 && two.stops == 0 && !two.walking && !two.Inside(two.bot));
+    // Blocked: nothing moves for a second, then a new order; not before.
+    KeepSim blocked;
+    blocked.Run(1000, 1000, 0.0f);
+    CHECK(blocked.orders == 1);
+    blocked.Run(2000, 500, 0.0f);
+    CHECK(blocked.orders == 2 && blocked.stops == 1 && blocked.orderedMs[1] - blocked.orderedMs[0] == ai::kAoeKeepStallMs);
+
+    AoeHazardCircle const under{0.0f, 0.0f, 0.0f, 5.0f};
+    auto const step = [](std::vector<AoePoint> const& way, float marginYd)
+    {
+        ai::AoeKeptStep kept{1, way.back(), way.front(), 1000};
+        kept.way = way;
+        kept.marginYd = marginYd;
+        return kept;
+    };
+    std::vector<ai::AoeSleeper> sleepers{{16.0f, 0.0f, 0.0f, 9.0f}};
+    auto const wakes = [&sleepers](std::vector<AoePoint> const& way, float marginYd)
+    { return ai::AoeWalkWakes(sleepers, way, SeesAll, marginYd); };
+    // The last resort's landing, taken without the margin, is judged without it to the end: never stopped.
+    ai::AoeKeptStep bare = step({{0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}}, 0.0f);
+    CHECK(ai::AoeKeptJudge(bare, true, {0.5f, 0.0f, 0.0f}, 1100, {under}, wakes) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeKeptJudge(bare, true, {3.0f, 0.0f, 0.0f}, 1200, {under}, wakes) == ai::AoeKeptVerdict::Keep);
+    // The margin it was not judged by would refuse it.
+    ai::AoeKeptStep tight = step({{0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}}, ai::kAoePackMarginYd);
+    CHECK(ai::AoeKeptJudge(tight, true, {0.5f, 0.0f, 0.0f}, 1100, {under}, wakes) == ai::AoeKeptVerdict::Stop);
+    // A route bent round a pack is judged by its own remaining corners, not by the straight line to its end.
+    sleepers = {{10.0f, 8.0f, 0.0f, 9.0f}};
+    ai::AoeKeptStep bent = step({{0.0f, 0.0f, 0.0f}, {0.0f, -6.0f, 0.0f}, {20.0f, -6.0f, 0.0f}, {24.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(wakes({{0.0f, 0.0f, 0.0f}, {24.0f, 0.0f, 0.0f}}, 2.0f));
+    CHECK(ai::AoeKeptJudge(bent, true, {0.0f, -2.0f, 0.0f}, 1100, {under}, wakes) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeRemainingWay(bent.way, {10.0f, -6.0f, 0.0f}).size() == 3); // the corners behind him are gone
+    sleepers = {{20.0f, -6.0f, 0.0f, 9.0f}}; // a pack that walked onto the route ahead
+    CHECK(ai::AoeKeptJudge(bent, true, {0.0f, -3.0f, 0.0f}, 1200, {under}, wakes) == ai::AoeKeptVerdict::Stop);
+    // Out of the first cloud (not yet by the margin), another one covers the landing: our walk stops.
+    ai::AoeKeptStep covered = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    std::vector<AoeHazardCircle> const late{under, {12.0f, 0.0f, 0.0f, 3.0f}};
+    CHECK(ai::AoeKeptJudge(covered, true, {6.0f, 0.0f, 0.0f}, 1100, late, NoPack) == ai::AoeKeptVerdict::Stop);
+    // A command waiting for the engine ends the hold, but an unsafe walk of ours is stopped first.
+    ai::AoeKeptStep queued = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(ai::AoeKeptJudge(queued, true, {3.0f, 0.0f, 0.0f}, 1100, late, NoPack, true) == ai::AoeKeptVerdict::Stop);
+    CHECK(ai::AoeKeptJudge(queued, true, {3.0f, 0.0f, 0.0f}, 1200, {under}, NoPack, true) == ai::AoeKeptVerdict::Release);
+    // Clear of every cloud by the margin: the hold ends, the walk goes on by itself.
+    ai::AoeKeptStep out = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(ai::AoeKeptJudge(out, true, {6.0f, 0.0f, 0.0f}, 1100, {under}, NoPack) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeKeptJudge(out, true, {7.5f, 0.0f, 0.0f}, 1200, {under}, NoPack) == ai::AoeKeptVerdict::Release);
+    // Another movement (a player's order, a teleport) or the arrival: not ours to stop.
+    CHECK(ai::AoeKeptJudge(out, false, {3.0f, 0.0f, 0.0f}, 1300, {under}, NoPack) == ai::AoeKeptVerdict::Over);
+    // Moving away is no harm only for a start the mob could reach: 7 yd above it with a 6 yd limit, the walk down into
+    // reach is news although every step is farther off.
+    std::vector<ai::AoeSleeper> const below{{0.0f, 0.0f, 0.0f, 16.5f, 6.0f}};
+    CHECK(ai::AoeWalkWakes(below, {{10.0f, 0.0f, 7.0f}, {14.0f, 0.0f, 5.0f}}, SeesAll));
+    CHECK(!ai::AoeWalkWakes(below, {{10.0f, 0.0f, 5.0f}, {14.0f, 0.0f, 5.0f}}, SeesAll)); // it could reach him there already
+    // The read covers the longest walk plus the core's widest aggro range (45 yd), the margin and both bodies.
+    CHECK(ai::kAoePackReadYd >= ai::kAoePackMemberYd + 45.0f + ai::kAoePackMarginYd + 5.0f);
+    CHECK(ai::kAoePackReadYd >= ai::kAoePackTrailBackYd + 45.0f + ai::kAoePackMarginYd + 5.0f);
+    std::cout << "  [PASS] a kept walk is judged by its own route and margin, stopped when unsafe, released when clear\n";
+}
+
 static void TestPackGuard()
 {
     // 1. The real case (Scholomance 12-23): the tank at (180.8, 89.0) in a 5 yd cloud, an idle elite at (197.6, 79.6).
@@ -1065,6 +1197,7 @@ int main()
     }
 
     TestPackGuard();
+    TestKeepLanding();
     TestPackLaunch();
     TestPackLastResort();
 

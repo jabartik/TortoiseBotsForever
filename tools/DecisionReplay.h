@@ -291,6 +291,7 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     if (const MiniJson::Value* found = tune.Find("standHoldOwnsTank"); found && found->kind == MiniJson::Value::Bool)
         tuning.standHoldOwnsTank = found->b;
     tuning.restSettleMs = TuneU32(tune, "restSettleMs", tuning.restSettleMs);
+    tuning.ledgeLetGo = TuneBool(tune, "ledgeLetGo", tuning.ledgeLetGo);
     tuning.patrolGateEndPull = TuneBool(tune, "patrolGateEndPull", tuning.patrolGateEndPull);
     tuning.stockPotions = TuneBool(tune, "stockPotions", tuning.stockPotions);
     tuning.pullShotStop = TuneBool(tune, "pullShotStop", tuning.pullShotStop);

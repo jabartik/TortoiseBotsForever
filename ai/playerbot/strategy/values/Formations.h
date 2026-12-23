@@ -18,9 +18,19 @@ namespace ai
     // drop the leader is not standing on. `from*` is the formation center the
     // line of sight is tested from. `refuseVoid`: a formation that always
     // refused a spot with no floor under it (the circle, the line rows, the
-    // arrow) keeps refusing it.
+    // arrow) keeps refusing it. In an instance a spot in an exit trigger moves to
+    // the nearest free one beside the center (ExitTriggerSpotPolicy.h).
     bool FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, float fromZ,
-        float x, float y, float& z, bool refuseVoid = false);
+        float& x, float& y, float& z, bool refuseVoid = false);
+
+    // Whether the point of an instance lies in (or a margin beside) a trigger that teleports out of it.
+    bool SpotInExitTrigger(Player* bot, Map* map, float x, float y, float z);
+
+    // Whether the bot is not sent to the point: it lies in such a trigger, or the short walk there leads through one.
+    bool ExitRefusesSpot(Player* bot, Map* map, float x, float y, float z);
+
+    // Whether such a trigger lies where a follow of `radius` around `target` may put the bot.
+    bool FollowNearExit(Player* bot, WorldObject* target, float radius);
 
     class Formation : public AiNamedObject
     {

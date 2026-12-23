@@ -1389,6 +1389,8 @@ public:
     bool avoidCreatureAuras;
     // The step out of a ground effect neither lands by nor walks past a pack nobody has pulled (#1265).
     bool avoidAoePackGuard;
+    // A step out of a ground effect is walked to its end instead of being ordered again every pass (#1265).
+    bool avoidAoeKeepLanding;
     // Bots may fly the taxi paths a core repair fixes (TaxiPathPolicy.h).
     bool allowRepairedTaxiPaths;
     // Test shortcut: a bot that boards a taxi arrives at the destination
@@ -1569,6 +1571,8 @@ public:
     // Mirrored into ai::gValueRefreshAtInterval (strategy/ValueRefreshPolicy.h)
     // so the per-read check does no config lookup.
     bool valueRefreshAtInterval = false;
+    // One raw enemy scan per bot, filtered by every enemy list (SharedEnemyScanPolicy.h).
+    bool sharedEnemyScan = false;
     // Issue #84: bounded failure backoff tuning. Zero base/max disables.
     uint32 failedActionRetryBaseMs;
     uint32 failedActionRetryMaxMs;

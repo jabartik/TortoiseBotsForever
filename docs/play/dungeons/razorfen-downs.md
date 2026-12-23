@@ -16,7 +16,8 @@ order: 4
 reference_order: 16
 level: 40
 proof: full run
-proof_date: 2026-12-09
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
 players_blurb: "The proven route, the three bosses and the level-40 proof's limits."
 guide_blurb: "the three legs, the 59 pulls and the three bosses, proven at level 40"
 ---
@@ -30,6 +31,8 @@ self-driven run of the 488-step plan finished all 488 steps, cleared 59 of 59 pu
 - **Recommended level:** 40 or higher. The proof ran a level-40 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_downs` (3 legs, 489 steps, 59 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 489 steps in 78 minutes, all three bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -78,8 +81,8 @@ The proof run above is older than ForeverCore 0.1.43. On that core a move row be
 pack while Glutton was on his lap, and the party wiped. The rows now pull group 19 and Glutton together on their lane
 first (run step 122), then walk to a stand and pull group 20 (step 124), resting before both. Run steps 113 to 131
 were played 3 times of 3 at level 40 with these rows: 0 deaths, 0 wipes, 0 pauses. In two of the three tries Glutton
-walked into the party before step 122 and died there; the lowest health was 41 %. This is a segment proof; no full run
-has been played with these rows.
+walked into the party before step 122 and died there; the lowest health was 41 %. That was a segment proof; the run on
+ForeverCore 0.1.44 is the first full run with these rows.
 
 ## Known limits
 

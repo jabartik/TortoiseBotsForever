@@ -15,7 +15,7 @@ dungeon: The Drowned City
 order: 16
 reference_order: 33
 level: 40
-status: "Full run to the end on 2026-12-20 at level 60: 0 wipes, 1 pause, 2 helps, 1 death (a setup drowning). An earlier full run at level 40: 0 wipes, 0 deaths."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 reference_bosses: "Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243)"
 players_blurb: "The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
 guide_blurb: "the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60"
@@ -26,6 +26,8 @@ guide_blurb: "the five legs, 60 pulls and five bosses, run to the end at levels 
 The Drowned City is a Forever-only five-man dungeon on map 2970. The `the_drowned_city` plan has been run end to end
 at two party levels: full run 3 at level 40 reached the plan's end with 0 deaths and 0 wipes, and full run 4 at level 60
 reached the plan's end with every plan boss dead and 0 wipes. A later segment from step 60 to Var'Taka also passed.
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 159 steps in 75 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 - **Recommended level:** the dungeon's own band, 37-40. The core sets the bosses at levels 37-40
   (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`, lines 88-93). Run it at 40, the top of the
@@ -134,7 +136,7 @@ named.
 
 ForeverCore 0.1.44 removes the seven standing Drowned Spirits (263229). The plan no longer names them as pack units, and
 the pull of group 13 at the shaft, which was two spirits only, is now a walk point. A spirit can still rise on a death
-and attack by itself. These rows need ForeverCore 0.1.44 and were played live on it: hard parts.
+and attack by itself. These rows need ForeverCore 0.1.44 and were played live on it, in the full run of 2026-12-23 too.
 
 ## Proof
 

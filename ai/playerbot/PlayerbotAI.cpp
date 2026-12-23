@@ -3372,12 +3372,19 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.exit", bot ? bot->GetName().c_str() : "(null)");
 }
 
+void PlayerbotAI::NoteTeleportAcked()
+{
+    ++transitionGeneration;
+    // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
+    m_enemyScan.stamp = {};
+}
+
 void PlayerbotAI::HandleTeleportAck()
 {
     // Issue #84 (P2): the single choke point every BotManager-driven ack
     // flows through (UpdateBots skips AI updates this tick). Engines compare
     // this counter to drain stale queues on arrival, however short the hop.
-    ++transitionGeneration;
+    NoteTeleportAcked();
     // Phase 2: 15s full-rate scan grace after any teleport (spawn-camp guard).
     m_teleportGraceUntilMs = WorldTimer::getMSTime() + PlayerbotAI::kReviveTeleportGraceMs;
     if (IsRealPlayer() && bot->IsBeingTeleportedFar())

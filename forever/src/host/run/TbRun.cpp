@@ -1911,13 +1911,15 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             Note(rec, nowMs, "event-hp", current, why);
         }
     }
-    // The boss the run stands at: read dead or alive only from what the facts really read (a boss never read is not listed).
-    if (current >= 0 && plan->steps[current].kind == ai::PlanStepKind::Boss && plan->steps[current].entry)
+    // The boss the run stands at: read dead or alive only from what the facts really read (a boss never read is not listed),
+    // and only when those facts are this row's (a tick that just ended a row or a walk back read an earlier row).
+    DungeonRun::BossReading const bossReading = DungeonRun::ReadingOfCurrentBoss(run, *f, rec.factStep);
+    if (bossReading != DungeonRun::BossReading::None)
     {
-        uint32 const entry = plan->steps[current].entry;
-        if (f->bossOwnDead || f->bossDeadNearSpot)
+        uint32 const entry = plan->steps[run.step].entry;
+        if (bossReading == DungeonRun::BossReading::Dead)
             NoteBossKilled(rec, nowMs, entry);
-        else if (f->bossSearchRead && f->bossSearchAlive)
+        else
         {
             auto const it = rec.bossDead.find(entry);
             if (it == rec.bossDead.end() || !it->second)
@@ -2942,6 +2944,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         Observe(rec, nowMs, nullptr);
         return;
     }
+    rec.factStep = DungeonRun::FactStepIndex(run);   // the row those facts are of, before the tick moves the run
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
         Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));

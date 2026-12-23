@@ -312,7 +312,7 @@ bool IsWtsBot(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     return TortoiseBots::BotMgr::Instance().IsFreePoolBot(guid) &&
         !TortoiseBots::HireLifecycle::Instance().IsHired(guid) &&
-        !TortoiseBots::ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
+        !TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(std::uint32_t(guid.GetCounter()));
 }
 
 std::string_view FirstWord(std::string_view text, std::string_view& rest)

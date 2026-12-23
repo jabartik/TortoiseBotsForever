@@ -158,7 +158,7 @@ class ReplacedPiece(unittest.TestCase):
         # An owner's alt, a hired companion and a claimed bot are a real player's bots; the sender's own character is a real player.
         self.assertIn("BotMgr::Instance().IsOwnedBot(", self.text)
         self.assertIn("HireLifecycle::Instance().IsHired(", self.text)
-        self.assertIn("ClaimLifecycle::Instance().IsClaimed(", self.text)
+        self.assertIn("ClaimLifecycle::Instance().MayBeClaimed(", self.text)
         self.assertIn("sender == target", self.text)
 
     def test_quest_items_and_pieces_in_a_trade_are_kept(self):

@@ -464,5 +464,8 @@ constexpr std::int32_t kLootAheadInCombatRemainSec = 25;
 constexpr std::uint32_t kLootAheadInCombatAgeMs = 35000;
 constexpr std::uint32_t kLootAheadInCombatOrderCapMs = 15000;
 
+// What `.tb run status` records of the current row's boss from one tick's facts (ReadingOfCurrentBoss).
+enum class BossReading : std::uint8_t { None, Dead, Alive };
+
 } // namespace DungeonRun
 } // namespace TortoiseBots

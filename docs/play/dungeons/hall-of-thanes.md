@@ -15,7 +15,7 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-status: "Full run to the end on 2026-12-14 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits."
 guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16"
 ---
@@ -31,6 +31,8 @@ The tank never died.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
 - **Plan:** `hall_of_thanes` (5 legs, 78 steps, 59 pulls, 117 unit rows, 4 bosses).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 16): a full run of all 78 steps in 31 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

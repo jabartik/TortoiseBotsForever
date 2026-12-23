@@ -481,7 +481,7 @@ class Behaviour(unittest.TestCase):
         for rel in ("forever/tools/pool_registry_check.cpp", "forever/src/host/pool/TbPoolRegistry.h",
                     "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolReset.h",
                     "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
-                    "forever/src/host/pool/TbPoolReset.cpp",
+                    "forever/src/host/pool/TbPoolReset.cpp", "forever/src/host/claim/TbClaimRead.h",
                     "forever/src/host/gear/TbGearMode.h", "forever/src/host/gear/TbGearMode.cpp",
                     "runtime/policy/gear/GearRefitPolicy.h",
                     "forever/src/host/pool/TbPoolDb.h",

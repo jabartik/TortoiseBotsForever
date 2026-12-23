@@ -129,7 +129,7 @@ Every structured line starts with `TBM:`. The ones the Forever server sends:
 | `ACTION_TARGET`, `ACTION_PENDING` | A slow order (the `cmd loot\|open\|use\|gossip` tasks) resolved its target and was accepted: `ACTION_TARGET\|<intent>\|bot:<Name>\|<guid>\|<entry>` and `ACTION_PENDING\|<intent>\|bot:<Name>\|<seconds>\|<guid>`, sent before the result line. `<guid>` is the target's 32-hex server guid, the same text the order's reply `target=` field carries. |
 | `ACTION_ACK`, `ACTION_ERR` | One answer to one request: what ran (with the scope and count) or why it did not. An order give's `ACTION_ACK` detail starts with its kind and, for a farm order, carries the same estimate sentence as its preview. |
 
-The Turtle build's perception feed (`VIEW`) and the scout lines are not wired on Forever, so they never arrive.
+The Turtle build's scout lines are not wired on Forever, so they never arrive.
 
 ## See also
 
