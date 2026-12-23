@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Gear: the cost of repairs is worked out again every 30 s; before, its refresh interval was never set, so a bot could keep an old price for the whole session or redo it every second
 - Performance: a bot checks only its own race's racial rows, reads its bags into a list only when they changed, formats its action text only when something reads it, and skips the failure lookup while nothing has failed (`.bot action` on a solo bot shows lines from the second ask)
 - Performance: the slow-step and hang watch marks each checked trigger once instead of two or three times and no longer marks the ones whose turn it is not (BOTHANG and BOTSLOW still name the trigger)
 - Server log: a conf from before an update no longer fills the log with a warning at every read of a missing setting; one line at load says how many settings are missing (their names at debug level)

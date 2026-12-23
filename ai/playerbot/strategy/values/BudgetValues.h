@@ -38,7 +38,7 @@ namespace ai
     class MaxGearRepairCostValue : public RepairCostValue
     {
     public:
-        MaxGearRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai,"max repair cost",checkInterval) {}
+        MaxGearRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai, "max repair cost", 60) {}
 
         virtual uint32 Calculate() override;
     };
@@ -46,7 +46,7 @@ namespace ai
     class MinRepairCostValue : public RepairCostValue
     {
     public:
-        MinRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai, "min repair cost", checkInterval) {}
+        MinRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai, "min repair cost", 60) {}
 
         virtual uint32 Calculate() override;
     };

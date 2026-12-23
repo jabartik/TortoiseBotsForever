@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The per-turn savings stay in place: the racial rows of the bot's race only, the bag set only when the bags changed,
-the action text only for a reader, and no failure key while nothing failed.
+the action text only for a reader, no failure key while nothing failed, and the repair cost's refresh interval set.
 
 Run: python3 forever/tools/test_per_turn_cost_wiring.py
 """
@@ -51,6 +51,12 @@ class PerTurnCost(unittest.TestCase):
     def test_no_failure_key_while_nothing_failed(self):
         check = body(text("ai/playerbot/strategy/Engine.cpp"), "bool Engine::IsFailureBackedOff(")
         self.assertLess(check.index("!actionFailures.Size()"), check.index("FailureKey("))
+
+
+    def test_the_repair_costs_have_an_interval(self):
+        values = text("ai/playerbot/strategy/values/BudgetValues.h")
+        self.assertIn('MaxGearRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai, "max repair cost", 60)', values)
+        self.assertIn('MinRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai, "min repair cost", 60)', values)
 
 
 if __name__ == "__main__":
