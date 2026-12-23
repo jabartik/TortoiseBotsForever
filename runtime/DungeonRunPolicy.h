@@ -56543,13 +56543,15 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
 
 // One tick's exit search over the points of a scan. Walks are read in their order until a clean one is known (`read(i)`: that point's walk,
 // false when the tick has no read left), one a tick for a member only near the effect. Then the LAST CHECK: a chosen point not read this
-// tick is looked at again (`recheck(i)`: its end's clearances now; then its walk, when a read is left), and if it is no longer clean the
-// reading goes on. `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points are still
-// unread.
+// tick is looked at again (`recheck(i)`: its end's clearances now; then its walk), and if it is no longer clean the reading goes on. With
+// no read left for that walk there is no order this tick (`checkOwed`: the glue gives this member the next tick's first read), unless he
+// has been inside for kHazardRestFallbackWaitMs already: then the end's clearances decide. `allRead` is always "no point left unread",
+// never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
-    const std::function<void(std::size_t)>& recheck, bool& pending)
+    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed)
 {
+    checkOwed = false;
     std::vector<bool> checked(points.size(), false);
     std::uint32_t reads = 0;
     for (;;)
@@ -56573,10 +56575,17 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
             return pick;
         }
         std::size_t const at = static_cast<std::size_t>(pick);
-        checked[at] = true;
         recheck(at);
         if (read(at))
             readMs[at] = nowMs;
+        else if (insideMs < kHazardRestFallbackWaitMs)
+        {
+            // The way itself was not read again (a patrol may stand in its middle): wait for the read, one tick.
+            pending = true;
+            checkOwed = true;
+            return -1;
+        }
+        checked[at] = true;
     }
 }
 

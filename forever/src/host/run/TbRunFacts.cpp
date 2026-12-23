@@ -915,14 +915,24 @@ std::unordered_map<ObjectGuid, DungeonRun::HazardInsideClock> sHazardInside;
 constexpr uint32 kHazardReadsPerTick = 12;
 uint32 sHazardReadStampMs = 0;
 uint32 sHazardReads = 0;
+// Members whose chosen way waits for its last check: each gets the FIRST read of the next tick, held back from the others.
+std::vector<ObjectGuid> sHazardOwed;
+std::vector<ObjectGuid> sHazardHeld;
 
-bool TakeHazardRead(uint32 now)
+bool TakeHazardRead(uint32 now, ObjectGuid who)
 {
     if (sHazardReadStampMs != now)
     {
         sHazardReadStampMs = now;
         sHazardReads = 0;
+        sHazardHeld = std::move(sHazardOwed);
+        sHazardOwed.clear();
     }
+    auto const held = std::find(sHazardHeld.begin(), sHazardHeld.end(), who);
+    if (held != sHazardHeld.end())
+        sHazardHeld.erase(held); // the read held for this member
+    else if (sHazardReads + sHazardHeld.size() >= kHazardReadsPerTick)
+        return false;
     if (sHazardReads >= kHazardReadsPerTick)
         return false;
     ++sHazardReads;
@@ -1136,7 +1146,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     WorldPosition const from(bot);
     auto const readWalk = [&](std::size_t at)
     {
-        if (!TakeHazardRead(now))
+        if (!TakeHazardRead(now, bot->GetGUID()))
             return false;
         ReadHazardWalk(bot, from, scan.points[at], idle);
         return true;
@@ -1154,8 +1164,11 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         c.routeSlackYd = std::min(c.routeSlackYd, c.hostileSlackYd);
     };
     bool pending = false;
-    int const pick =
-        DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck, pending);
+    bool checkOwed = false;
+    int const pick = DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
+        pending, checkOwed);
+    if (checkOwed)
+        sHazardOwed.push_back(bot->GetGUID());
     if (pick < 0)
     {
         m.hazardOutPending = pending; // reads still to come: the rest waits for them

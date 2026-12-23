@@ -117037,8 +117037,8 @@ static void TestHazardRestADirtiedCachedExitReadsOn()
             return true;
         };
         auto const recheck = [&](std::size_t at) { points[at].routeSlackYd = at == 0 ? -4.0f : points[at].routeSlackYd; };
-        bool pending = false;
-        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending);
+        bool pending = false, checkOwed = false;
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed);
         if (budget)
             CHECK(pick == 1); // never the first
         else
@@ -117060,6 +117060,26 @@ static void TestHazardRestSlowTicksAreNoGap()
             left = static_cast<int>(tick);
     }
     CHECK(left == 1);
+}
+
+// Other members used every read of the tick: a cached clean way whose end is still clear (a patrol stands in its middle) cannot be read
+// again, so no order goes this tick, and he is owed the next tick's first read; after a second inside the end's clearances decide.
+static void TestHazardRestAnUnreadLastCheckWaitsOneTick()
+{
+    for (std::uint32_t insideMs : {0u, 1000u})
+    {
+        std::vector<HazardRestCandidate> points = {HazardPoint(8.5f, 1000.0f)};
+        std::size_t next = 1;
+        std::vector<std::uint32_t> readMs = {1000};
+        auto const read = [](std::size_t) { return false; }; // no read left this tick
+        auto const recheck = [](std::size_t) {};             // the end is still clear
+        bool pending = false, checkOwed = false;
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, insideMs, read, recheck, pending, checkOwed);
+        if (insideMs == 0)
+            CHECK(pick < 0 && pending && checkOwed);
+        else
+            CHECK(pick == 0); // a second inside: he leaves
+    }
 }
 
 // ROUND6-TESTS-END
@@ -119526,6 +119546,7 @@ int main()
     TestHazardRestAGapWithoutAReadStartsTheSecondOver();
     TestHazardRestADirtiedCachedExitReadsOn();
     TestHazardRestSlowTicksAreNoGap();
+    TestHazardRestAnUnreadLastCheckWaitsOneTick();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
