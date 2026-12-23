@@ -25,13 +25,13 @@ guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, pr
 # Dire Maul East Guide
 
 Dire Maul East is a five-man wing of map 429. The `dire_maul_east` plan is proven end to end: a full self-driven run
-finished all 379 steps and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the Wildshaper,
+finished all 379 steps of the plan as it was then, and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the Wildshaper,
 with 0 wipes, 0 pauses, 0 helps and 2 member deaths, in 6646 seconds (about 110 minutes). The tank never died.
 
 - **Recommended level:** 58 (the plan's own band is 53-58). The proof ran a level-58 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
-- **Plan:** `dire_maul_east` (4 legs, 379 steps, 94 pulls).
+- **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
 
 ## Before you start
 
@@ -52,7 +52,7 @@ The plan is four legs, and the run plays them in order. Steps and pulls are the 
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `zevrim_thornhoof` | 198 | 57 | The courtyard, the south pods and the basin corridor on the walk down to Zevrim Thornhoof. |
+| 0 | `zevrim_thornhoof` | 199 | 57 | The courtyard, the south pods and the basin corridor on the walk down to Zevrim Thornhoof. |
 | 1 | `hydrospawn` | 79 | 30 | The rest of the basin, the Ironbark gossip and Hydrospawn. |
 | 2 | `lethtendris` | 28 | 1 | The climb to Lethtendris' balcony; Pimgib first, then Lethtendris. |
 | 3 | `alzzin_the_wildshaper` | 74 | 6 | The walk back to the Conservatory Door, its wait, the Conservatory halls and the cave descent to Alzzin. |
@@ -82,7 +82,7 @@ a kill. This proof killed all four.
 ## The Conservatory Door and Pusillin
 
 The Conservatory Door (176907) is the gate between the basin and Alzzin's cave. It opens only through Redeemed
-Ironbark's (14241) gossip once Zevrim is dead; the plan gossips with him in leg 1, at about step 245, so the door is
+Ironbark's (14241) gossip once Zevrim is dead; the plan gossips with him in leg 1, at about step 246, so the door is
 already open when the party comes back in leg 3. A fixed floor point before the gossip keeps the party walkable to the
 treant; earlier runs stalled there with "no walkable path" when the gossip was read from the far side of the wing.
 
@@ -98,18 +98,21 @@ first pulls in the halls single-target, or expect the chase.
   Regrowth heals the pack, which is why 11461 is fourth on the kill-first list, after the Warpwood Treant, the Warpwood
   Tangler and the Phase Lasher. Kill it as soon as those three are down and do not let the fight drift into the next
   loop.
-- **Step 176, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
+- **Step 177, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
   spawns are 10 yards apart, so they always come together. The group's stand sits 13.4 yards from the Phase Lasher
   (inside the plan's kill-first reach), 22.7 yards from the Fel Lash, and clear of group 47 and Hydrospawn's patrol
   lane. Fight them at that stand: the lasher's volleys killed the priest in an earlier run, and the proof passed this
   step without a death.
-- **Steps 220-222, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
-  the east end of the basin. The proof's priest died at step 222. The approach and the ambush point were moved off
+- **Steps 221-223, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
+  the east end of the basin. The proof's priest died at this pull (step 222 then). The approach and the ambush point were moved off
   group 26's camp and the stalker's patrol lane, and group 26 is a stand pull with 60 yards of patrol clearance. If a
   patroller joins anyway, the rogue's damage is usually what kills.
 
 ## Known limits
 
+- **Pull group 34 (step 134) can wipe a tired party.** In a full run on the newer core (379 of 379 steps, 8 deaths) that
+  one fight took 7 of the deaths and the only wipe; the healer went in with 66% mana. The plan now rests the party to
+  full just before it (step 132). That rest has not been played yet, and the proof below ran without it.
 - **Two deaths, no wipe.** The proof lost the rogue at step 82 (Warpwood Guardian) and the priest at step 222
   (Wildspawn Rogue); the priest revived both, and the tank stayed alive for the whole run. 0 wipes, 0 pauses, 0 helps.
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
