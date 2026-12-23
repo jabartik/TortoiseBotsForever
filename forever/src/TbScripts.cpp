@@ -560,6 +560,9 @@ public:
                 // The isolated-start rescue filter's cached race/class start zones: resolved once here, off the
                 // world tick, when a list is configured.
                 TortoiseBots::relocate::LoadStartZones();
+                // Both continents' terrain for the server's life: an area read on a continent nobody is on rebuilds it.
+                if (TortoiseBots::engine::ConfigReady())
+                    tbhost::travel::HoldContinentTerrain();
                 // Every herb and ore spawn's area, once, now (review of b7b5392f0): before any map or bot update, and never
                 // on a reload. Only with the gather index on.
                 if (TortoiseBots::engine::ConfigReady())
@@ -759,6 +762,9 @@ public:
 #endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
+#ifdef TORTOISEBOTS_SLICE1
+        tbhost::travel::ReleaseContinentTerrain();   // after the last bot; a map that exists keeps its own reference
+#endif
         // After the last roster: a dashboard this server started goes down with it, one that was already running stays.
         TortoiseBots::dashboard_launch::Stop();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
