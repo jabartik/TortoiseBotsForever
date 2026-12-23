@@ -203,6 +203,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"ledgeLetGo\":" + std::string(tuning.ledgeLetGo ? "true" : "false");
     out += ",\"moveHealerGather\":" + std::string(tuning.moveHealerGather ? "true" : "false");
     out += ",\"holdUnreachableLead\":" + std::string(tuning.holdUnreachableLead ? "true" : "false");
+    out += ",\"runnerGuard\":" + std::string(tuning.runnerGuard ? "true" : "false");
     out += ",\"patrolGateEndPull\":" + std::string(tuning.patrolGateEndPull ? "true" : "false");
     out += ",\"patrolGateDirection\":" + std::string(tuning.patrolGateDirection ? "true" : "false");
     out += ",\"stockPotions\":" + std::string(tuning.stockPotions ? "true" : "false");

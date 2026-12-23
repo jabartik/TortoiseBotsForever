@@ -5366,6 +5366,20 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
     return false;
 }
 
+bool RunnerGuardOfMember(Player* member)
+{
+    if (!member || !DungeonRun::Tuning().runnerGuard)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (rec && !Ended(*rec) && rec->run.state == State::Running && (rec->leader == guid || rec->bound.count(guid)))
+            return true;
+    }
+    return false;
+}
+
 // The stand-pull leash is the stand's fight, not the run's walks: a pause stops the run's own orders while the bots go on fighting (a
 // player's pause, or the queue's own when the tank's hold stalls), so a paused run keeps the leash armed for its step. Done and
 // ended runs, and a run whose leash went with an earlier step, hold nothing.

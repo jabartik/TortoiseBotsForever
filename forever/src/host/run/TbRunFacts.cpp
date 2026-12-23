@@ -4958,6 +4958,20 @@ ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec)
     return { readable, false };
 }
 
+bool UnitCanFlee(Unit* unit)
+{
+    Creature* const creature = unit ? unit->ToCreature() : nullptr;
+    if (!creature)
+        return false;
+    SmartAIEventList events = sSmartScriptMgr->GetScript(-static_cast<int32>(creature->GetSpawnId()), SMART_SCRIPT_TYPE_CREATURE);
+    if (events.empty())
+        events = sSmartScriptMgr->GetScript(static_cast<int32>(creature->GetEntry()), SMART_SCRIPT_TYPE_CREATURE);
+    for (SmartScriptHolder const& e : events)
+        if (e.GetActionType() == SMART_ACTION_FLEE_FOR_ASSIST)
+            return true;
+    return false;
+}
+
 // The flee read the stand-pull leash's tank hold takes (ReachTargetActions.cpp, #949): the same as UnitFact::fleeing.
 bool UnitIsFleeing(Unit* unit)
 {

@@ -16,6 +16,7 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -293,6 +294,10 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     // dmn-r10: under a stand pull's leash the pet stays at its owner in the window and goes only for a unit within the chase edge of the
     // stand after it (the hunter's pet at Maraudon orange step 286 ran into the pack and became the healer's first out-of-range patient).
     if (StandLeashPetHeld(ai, bot, target))
+        return false;
+
+    // TortoiseBots.Run.RunnerGuard: no pet follows a runner into an idle pack.
+    if (ai::RunnerGuardBeside(ai, bot, target))
         return false;
 
     // #1265 ledge hold v3: on a ledge row the pet is not sent at a unit beyond the line, so no AttackStart goes out for it (its chase

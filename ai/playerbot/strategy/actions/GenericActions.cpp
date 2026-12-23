@@ -8,9 +8,12 @@
 #include "MovementActions.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "host/TbPetHelpers.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "host/run/TbRunPlan.h"   // fu-pet-stays-at-stand-1215: the member's stand-pull leash read
 #include "playerbot/LedgeHoldGlue.h" // #1265 ledge hold v3: the pet is not sent past the ledge line nor recalled off the bridge
 #include <algorithm>
+#include <cstring>
 #include <vector>
 #include <unordered_map>
 #include "../../../runtime/policy/pet/PetUpkeepPolicy.h"
@@ -849,7 +852,9 @@ void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
     if (ai->PlayerPetOrdered(pet->GetGUID()))
         return;
     Unit* const victim = pet->GetVictim();
-    if (!victim || ai::StandPullPlayerOrdered(ai, victim) || !StandLeashPetHeld(ai, bot, victim))
+    // TortoiseBots.Run.RunnerGuard: a pet already on its way after a runner beside an idle pack is called back too.
+    if (!victim || ai::StandPullPlayerOrdered(ai, victim) ||
+        (!StandLeashPetHeld(ai, bot, victim) && !ai::RunnerGuardBeside(ai, bot, victim)))
         return;
     uint32 const now = WorldTimer::getMSTime();
     uint64 const key = bot->GetGUID().GetCounter();
@@ -878,6 +883,21 @@ bool PetAttackAction::isUseful()
     if (target && ai::LedgeHoldBeyondFor(ai, bot, target, "pet"))
         return false;
     return AttackAction::CanPetAttack(ai, pet, target);
+}
+
+bool SlowRunnerAction::Execute(Event& event)
+{
+    Unit* const target = ai::RunnerGuardSlowTarget(ai, bot);
+    if (!target)
+        return false;
+    return ai::PickRunnerSlow([&](char const* spell)
+    {
+        // Frost Nova is cast around the bot, and only with no idle pack in it.
+        if (std::strcmp(spell, "frost nova") == 0)
+            return bot->GetDistance(target) <= ai::kRunnerNovaRadiusYd && ai::RunnerGuardNovaSafe(ai, bot) &&
+                ai->CanCastSpell(spell, bot) && ai->CastSpell(spell, bot);
+        return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
+    }) != nullptr;
 }
 
 bool PetAttackAction::Execute(Event& event)

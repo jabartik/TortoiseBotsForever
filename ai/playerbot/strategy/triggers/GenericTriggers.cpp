@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
@@ -1793,6 +1794,11 @@ bool TargetChangedTrigger::IsActive()
 Value<Unit*>* InterruptEnemyHealerTrigger::GetTargetValue()
 {
     return context->GetValue<Unit*>("enemy healer target", spell);
+}
+
+bool RunnerToSlowTrigger::IsActive()
+{
+    return RunnerGuardSlowTarget(ai, bot) != nullptr;
 }
 
 Value<Unit*>* SnareTargetTrigger::GetTargetValue()
