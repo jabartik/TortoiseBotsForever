@@ -2143,6 +2143,7 @@ struct HazardInsideClock
     bool on = false;
     std::uint64_t map = 0;
     std::uint32_t sinceMs = 0;
+    std::uint32_t readMs = 0; // the last read: the glue reads no member in a fight, dead or on another map
 };
 
 struct MemberFact
@@ -55359,7 +55360,10 @@ TB_RUN_FN std::uint32_t HazardRestInsideMs(HazardInsideClock& clock, bool inside
         clock.on = false;
         return 0;
     }
-    if (!clock.on || clock.map != mapKey)
+    // A gap of more than 2 s without a read (a fight) is no time seen inside.
+    bool const gap = nowMs - clock.readMs > 2000;
+    clock.readMs = nowMs;
+    if (!clock.on || clock.map != mapKey || gap)
     {
         clock.on = true;
         clock.map = mapKey;
