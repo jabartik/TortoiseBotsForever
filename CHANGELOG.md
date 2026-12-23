@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Druid bots in bear, cat, moonkin or tree form no longer shift out in combat to cast Mark of the Wild (#1725)
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
 - Dungeon runs: when enemies still attack the party as a run ends, the bots keep fighting and are told to stay only once nothing has attacked them for 3 seconds, or after 60 seconds (#1265)
 - A dead lead bot no longer ends your run: it pauses after three minutes, a body beside a live pack is brought back to the entrance once the fight is over, and your chat says what happened (#1265)
