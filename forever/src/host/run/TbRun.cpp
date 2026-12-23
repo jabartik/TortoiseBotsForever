@@ -4777,6 +4777,15 @@ bool BotRunTankInInstance(Player* bot)
     return ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) && IsTankMember(bot);
 }
 
+bool BotRunPullShotStop(Player* bot)
+{
+    RunRec* rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running)
+        return false;
+    ai::PlanStep const* const step = DungeonRun::Current(rec->run);
+    return step && step->kind == ai::PlanStepKind::Pull && (step->flags & ai::kPlanFlagPullShotStop);
+}
+
 bool BotRunKillFirst(Player* bot, uint32_t entry)
 {
     RunRec* rec = RunOfBot(bot);
