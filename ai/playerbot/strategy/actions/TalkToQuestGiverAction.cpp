@@ -105,6 +105,11 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
     // The hand-in would take a stack a dungeon run lent this bot: it waits until the run has taken it back.
     if (TortoiseBots::HandsInLent(bot, quest))
         return false;
+    if (TortoiseBots::HandsInRation(bot, quest))
+    {
+        ai->TellError(requester, "That quest waits: I have too few of my own, and a free ration does not count.");
+        return false;
+    }
 
     int32 const money = tbhost::quest::RewardOrRequiredMoney(quest);
     if (money < 0 && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, uint64(-money)))

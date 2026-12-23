@@ -25,7 +25,9 @@ class TestAutoFoodWiring(unittest.TestCase):
             scripts = scripts.replace('TortoiseBots::autofood::Sync(player, "login");', "")
         self.assertIn("TortoiseBots::autofood::LoadConfig();", scripts)
         self.assertIn('TortoiseBots::autofood::Sync(player, "login");', scripts)
-        self.assertIn('TortoiseBots::autofood::Sync(player, "level");', scripts)
+        # A level: the hook notes it (it can run on a map thread), the bot's next think syncs.
+        self.assertIn("BotMgr::Instance().NoteLevelUp(player->GetGUID());", scripts)
+        self.assertIn('autofood::Sync(me, "level");', read("forever/src/TbBotMgr.cpp"))
 
     def test_botmgr_wires_periodic_topup(self):
         mgr = read("forever/src/TbBotMgr.cpp")

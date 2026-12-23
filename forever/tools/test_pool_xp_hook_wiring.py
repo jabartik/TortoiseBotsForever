@@ -57,9 +57,9 @@ class PlayerScript(unittest.TestCase):
         text = read(SCRIPTS)
         hook = block(text, "void OnLevelChanged(", "void OnFreeTalentPointsChanged(")
         self.assertIn("BotMgr::Instance().IsBot(player->GetGUID())", hook)
-        self.assertIn('poolbags::Sync(player, "level");', hook)
+        self.assertIn("BotMgr::Instance().NoteLevelUp(player->GetGUID());", hook)
         self.assertIn("engine::NoteBotLevelChanged(player)", hook)
-        self.assertLess(hook.index('poolbags::Sync(player, "level");'),
+        self.assertLess(hook.index("NoteLevelUp(player->GetGUID());"),
                         hook.index("engine::NoteBotLevelChanged(player)"))
 
     def test_the_player_script_does_not_apply_the_rate_itself(self):

@@ -2,6 +2,7 @@
 #include "host/TbRunLent.h"
 
 #include "host/TbAutoFoodPure.h"
+#include "host/run/TbRunGiveItems.h"
 
 #include <algorithm>
 #include <atomic>
@@ -65,30 +66,39 @@ uint64_t NowSteadyMs()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-uint32_t StockItem(Player* bot, uint32_t itemId, std::vector<uint32_t> const& staleIds)
+// `keepOwn`: a lower tier the bot carries as its own is left (a player's companion or a hire: bought or looted food stays);
+// the free stacks of it go either way.
+uint32_t StockItem(Player* bot, uint32_t itemId, std::vector<uint32_t> const& staleIds, bool keepOwn)
 {
     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
     if (!proto)
         return 0;
 
-    uint32_t const targetCount = std::min<uint32_t>(proto->GetMaxStackSize(), kMaxRationStack);
-    uint32_t const have = bot->GetItemCount(itemId, false);
-    if (have >= targetCount)
-        return 0;
-
-    uint32_t const needed = targetCount - have;
-    if (!bot->StoreNewItemInBestSlots(itemId, needed, ItemContext::NONE))
+    uint32_t const added = GiveRation(bot, itemId, std::min<uint32_t>(proto->GetMaxStackSize(), kMaxRationStack));
+    if (!added)
         return 0;
 
     // After the store, never before: a full pack refuses the new stack, and destroying the old tiers first would then leave
     // the bot with neither.
     for (uint32_t oldId : staleIds)
     {
-        if (uint32_t const oldCount = bot->GetItemCount(oldId, false))
-            TortoiseBots::DestroyOwnItems(bot, oldId, oldCount);
+        TortoiseBots::DropRations(bot, oldId);
+        if (!keepOwn)
+            if (uint32_t const oldCount = bot->GetItemCount(oldId, false))
+                TortoiseBots::DestroyOwnItems(bot, oldId, oldCount);
     }
 
-    return needed;
+    return added;
+}
+
+// A player's own companion and a hired one.
+bool KeepsOwnFood(ObjectGuid guid)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (HireLifecycle::Instance().IsHired(guid))
+        return true;
+#endif
+    return BotMgr::Instance().IsOwnedBot(guid);
 }
 
 uint32_t ApplyStock(Player* bot, bool onlyWhenLow, char const* why, bool food, bool drink, bool replaceStale)
@@ -100,19 +110,20 @@ uint32_t ApplyStock(Player* bot, bool onlyWhenLow, char const* why, bool food, b
     uint32_t drinkId = 0;
     uint32_t addedDrink = 0;
     bool const manaUser = bot->GetMaxPower(POWER_MANA) > 0;
+    bool const keepOwn = KeepsOwnFood(bot->GetGUID());
     // Water first for a mana user, and its food only once it carries water: the last free slot never goes to food while
     // water is missing (DrinkStocksFirst, FoodMayStock).
     if (drink && manaUser)
     {
         drinkId = PickDrinkItem(level);
         if (!onlyWhenLow || NeedsTopUp(bot->GetItemCount(drinkId, false)))
-            addedDrink = StockItem(bot, drinkId, replaceStale ? StaleLadderDrinkItems(level) : noStale);
+            addedDrink = StockItem(bot, drinkId, replaceStale ? StaleLadderDrinkItems(level) : noStale, keepOwn);
     }
     if (food && FoodMayStock(drink, manaUser, drinkId ? bot->GetItemCount(drinkId, false) : 1))
     {
         foodId = PickFoodItem(level, bot->GetGUID().GetCounter());
         if (!onlyWhenLow || NeedsTopUp(bot->GetItemCount(foodId, false)))
-            addedFood = StockItem(bot, foodId, replaceStale ? StaleLadderFoodItems(level) : noStale);
+            addedFood = StockItem(bot, foodId, replaceStale ? StaleLadderFoodItems(level) : noStale, keepOwn);
     }
 
     if (addedFood > 0 || addedDrink > 0)
@@ -124,6 +135,19 @@ uint32_t ApplyStock(Player* bot, bool onlyWhenLow, char const* why, bool food, b
 }
 
 } // namespace
+
+std::uint32_t GiveRation(Player* bot, std::uint32_t itemId, std::uint32_t target)
+{
+    // Not between two places: the old stack would go and no new one could be made.
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return 0;
+    std::uint32_t const have = bot->GetItemCount(itemId, false);
+    if (have >= target)
+        return 0;
+    // One free stack per item: the old one makes room and its units go into the new one.
+    std::uint32_t const old = TortoiseBots::DropRations(bot, itemId);
+    return run::GiveRunItem(bot, itemId, target - have + old, 0, RunGivenItems::Kind::Ration) ? target - have : 0;
+}
 
 uint32_t StockRations(Player* bot, bool onlyWhenLow, char const* why, bool food, bool drink, bool replaceStale)
 {
@@ -155,7 +179,8 @@ void Sync(Player* bot, char const* why)
 
 void TickTopUp(Player* bot)
 {
-    if (!Enabled() || !bot || !bot->IsAlive() || !bot->IsInWorld())
+    // Not during a cast: nothing is added to the bags under a craft.
+    if (!Enabled() || !bot || !bot->IsAlive() || !bot->IsInWorld() || bot->IsNonMeleeSpellCast(false))
         return;
 
     ObjectGuid const guid = bot->GetGUID();
