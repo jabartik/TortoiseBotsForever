@@ -41451,6 +41451,28 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     return false;
 }
 
+// TortoiseBots.Run.MoveHealerGather (#1265): a plain move row does not start while every living bot healer is more than
+// kSummonYd from the lead bot; once gathering, it waits for one within kGatherYd. A real player's and a dead healer are
+// no member here; wipe returns, regroups, events and fights keep their own rules.
+inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
+{
+    if (!Tuning().moveHealerGather || f.raid.on || f.anyInCombat || f.leadInCombat || r.regroup || r.walkBack || r.detour ||
+        r.gatherWaived || r.phase == Phase::Walk || WipeReturnDecided(r) || WipeReturnSettleRow(r) || InEvent(r) ||
+        EscortEventStep(r))
+        return false;
+    float const nearYd = r.phase == Phase::Gather ? kGatherYd : kSummonYd;
+    bool away = false;
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.healer || m.name.empty() || m.name == f.carrier || m.frozen || m.held || m.offPlanMap || m.otherCopy)
+            continue;
+        if (m.yd <= nearYd)
+            return false;
+        away = true;
+    }
+    return away;
+}
+
 inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
     // Issue #1265 round 5: every living member (and the lead bot) is noted across an exact hop (HopCrossingTick): the row is done at
@@ -41600,6 +41622,25 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
             note("event: the row's point is " + Num(pointToNpc) + " yd from the escort: the party stays with him");
             return;
         }
+    }
+    // The healer is far behind: the direct row's gather, with its own bounds, before the walk (or a hop) goes out.
+    if (s.kind == PlanStepKind::Move && MoveWaitsForHealer(r, f))
+    {
+        if (r.phase != Phase::Gather)
+        {
+            EnterPhase(r, Phase::Gather);
+            note("gathering before a move: the healer is far behind");
+            SendGather(r, f, order);
+        }
+        else if (StragglerLadderTick(r, f, order))
+        {
+        }
+        else if (r.phaseMs >= kGatherCapMs)
+        {
+            GatherCeiling(r, f, order, "the party did not gather within " + std::to_string(kGatherCapMs / 1000) +
+                " s before a move (" + FarBotText(f) + ")");
+        }
+        return;
     }
     // Far away (after a wipe the lead bot comes back from the entrance; a
     // long plan hop): walk back on the navmesh in hops first.
@@ -50842,6 +50883,17 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                     return true;
                 start = nearest;
                 stopPt = leadPt;
+                // MoveHealerGather (#1265): a way back over 90 s of walking is no route in a party of bots: the far
+                // bring takes the member (below), unless one of its party holds would keep the teleport back.
+                if (Tuning().moveHealerGather && !FarBringPartyHeld(r, f))
+                {
+                    float wayYd = ai::PlanDistance(m->x, m->y, m->z, start.x, start.y, start.z);
+                    for (RoutePoint a = start, b = NextRoutePoint(r, a.idx + 1); b.found && b.idx <= stopPt.idx;
+                         a = b, b = NextRoutePoint(r, a.idx + 1))
+                        wayYd += ai::PlanDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+                    if (wayYd >= 1000.0f || SummonWalkBudgetMs(wayYd, 0) > kGatherComingMaxMs)
+                        return true;
+                }
             }
             Run::RouteReturn st;
             st.idx = start.idx;
@@ -60883,6 +60935,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             std::to_string(StepIdleCapMs(*s) / 1000) + " s out of combat" +
             (unattackable.empty() ? std::string() : "; " + unattackable) +
             (hold.empty() ? std::string() : "; " + hold);
+        if (std::any_of(f.members.begin(), f.members.end(), [](const MemberFact& m) { return !m.name.empty() && OutOfGather(m); }))
+            reason += "; " + FarBotText(f);
         if (r.joinerSkirmishes > 0)
             reason += "; joiner skirmishes " + std::to_string(r.joinerSkirmishes) + " (last: " +
                 std::to_string(r.lastSkirmishEntry) + " ran off)";

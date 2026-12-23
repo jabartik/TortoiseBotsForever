@@ -1835,6 +1835,166 @@ static void TestRestFightLeavesTheLeadOffStay()
     CHECK(!LeadStayDueWhileResting(back, false, false, false, false, false));
 }
 
+// TortoiseBots.Run.MoveHealerGather (#1265, Razorfen Kraul rows 284-292: the tank walked into packs with the priest 115-450
+// yd behind): a plain move row does not start with every bot healer far behind, a way back over 90 s of walking is brought,
+// and the step cap's pause names who is behind (that one also with the key off).
+static void TestMoveHealerGather()
+{
+    RunTuning const saved = Tuning();
+    auto key = [&saved](bool on)
+    {
+        RunTuning tuned = saved;
+        tuned.moveHealerGather = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 100), Step(PlanStepKind::Move, 130)};
+    auto healer = [](const std::string& name, float yd)
+    {
+        MemberFact m = Mem(name, yd);
+        m.healer = true;
+        return m;
+    };
+    auto party = [](std::vector<MemberFact> members)
+    {
+        Facts f = Party(0);
+        f.members = std::move(members);
+        for (const MemberFact& m : f.members)
+            f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+        return f;
+    };
+    auto started = [&plan]()
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        return r;
+    };
+    std::string const walk = "move 100.0 0.0 0.0";
+    // Key 0: the move goes out past a healer 115 yd behind, as before.
+    key(false);
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 115)})) == walk);
+    }
+    key(true);
+    // Held in a gather until a healer is within 20 yd (30 yd is not enough once gathering).
+    {
+        Run r = started();
+        Facts f = party({Mem("Tanky", 0), healer("Healy", 115)});
+        CHECK(Tick(r, f) == "move 0.0 0.0 0.0");
+        CHECK(r.phase == Phase::Gather && r.step == 0);
+        f = party({Mem("Tanky", 0), healer("Healy", 30)});
+        CHECK(Tick(r, f) != walk && r.phase == Phase::Gather);
+        f = party({Mem("Tanky", 0), healer("Healy", 15)});
+        CHECK(Tick(r, f) == walk);
+    }
+    // 35 yd starts the walk; a walk under way is never stopped for the healer.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 35)})) == walk);
+        Tick(r, party({Mem("Tanky", 0), healer("Healy", 115)}));
+        CHECK(r.phase == Phase::Walk);
+    }
+    // Two healers: one within 40 yd is enough; none holds.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 115), healer("Second", 30)})) == walk);
+        Run w = started();
+        CHECK(Tick(w, party({Mem("Tanky", 0), healer("Healy", 115), healer("Second", 60)})) != walk);
+        CHECK(w.phase == Phase::Gather);
+    }
+    // A dead healer is no member, nor is a real player: the move goes out.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), Mem("Rogue", 115)})) == walk);
+        Run p = started();
+        Facts f = party({Mem("Tanky", 0), Mem("Rogue", 115)});
+        PlayerFact human;
+        human.name = "Human";
+        human.alive = human.onMap = human.online = true;
+        human.yd = 115;
+        f.players = {human};
+        CHECK(Tick(p, f) == walk);
+    }
+    // The rows that are not the gather's: a raid, a fight, a regroup, a wipe's return, a detour, an event, a waived
+    // gather, a healer on another map or held.
+    {
+        Run r = started();
+        Facts const far = party({Mem("Tanky", 0), healer("Healy", 115)});
+        CHECK(MoveWaitsForHealer(r, far));
+        Facts f = far;
+        f.raid.on = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        f = far;
+        f.anyInCombat = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        f = far;
+        f.members[1].offPlanMap = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        f = far;
+        f.members[1].held = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        Run e = r;
+        e.eventOn = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.regroup = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.wipeReturnOwed = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.detour = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.gatherWaived = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+    }
+    // The way back: a summon refused as too far leaves the member to the plan's route; over 90 s of walking the bring
+    // takes him instead (bots only, key on).
+    auto wayBack = [&](float farX, bool player)
+    {
+        DungeonPlan loop;
+        loop.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, farX, 0, 0),
+            Step(PlanStepKind::Move, 0, 100, 0), PullStep(0, {1})};
+        Run r = Start(&loop);
+        r.step = 3;
+        r.summonRouteDue.insert("Healy");
+        Facts f = party({Mem("Tanky", 0), healer("Healy", 100)});
+        f.leadY = 100;
+        f.members[1].x = 0;
+        f.reviveRouteReturn = true;
+        if (player)
+        {
+            PlayerFact human;
+            human.name = "Human";
+            human.alive = human.onMap = human.online = true;
+            f.players = {human};
+        }
+        std::string order;
+        RouteReturnTick(r, f, kTickMs, order);
+        std::string bring;
+        FarBringTick(r, f, kTickMs, bring);
+        CHECK(r.routeReturn.count("Healy") == (bring.empty() ? 1u : 0u));
+        return bring;
+    };
+    CHECK(wayBack(700, false) == "bring Healy"); // over 1000 yd: the walk budget's own cap
+    CHECK(wayBack(350, false) == "bring Healy"); // about 714 yd
+    CHECK(wayBack(110, false).empty());          // about 260 yd: walked
+    CHECK(wayBack(700, true).empty());           // a real player would see the teleport
+    key(false);
+    CHECK(wayBack(700, false).empty());
+    // The step cap's pause names who is far behind.
+    {
+        Run r = started();
+        r.stepIdleMs = StepIdleCapMs(plan.steps[0]);
+        Tick(r, party({Mem("Tanky", 0), healer("Healy", 327)}));
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("out of combat; Healy is 327.0 yd from the lead bot") != std::string::npos);
+    }
+    SetTuning(saved);
+}
+
 // TortoiseBots.Run.RestSettleMs: a full-flag rest row is met only once its lines have held that long with nobody
 // casting or drinking, so the buffs cast after the meal and the mana they cost are rested too (Krol'dok step 132: 94 %
 // met, the priest buffed, 65-72 % at the pull). The wait adds 30 s at most; 0 and a plain rest row end as before.
@@ -120617,6 +120777,7 @@ int main()
     TestRestEndNote();
     TestRestCapExtend();
     TestRestSettle();
+    TestMoveHealerGather();
     TestRestFightLeavesTheLeadOffStay();
     TestRestFightFocusLeavesTheLeadOffStay();
     TestRestStaleCombatStillHoldsTheLead();
