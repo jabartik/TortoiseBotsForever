@@ -460,6 +460,7 @@ struct StandPackReach
     std::uint32_t spawnId = 0;           // its DB spawn id (the body scan's expected-patroller wait); 0: not read
     // #1265: it only stands: idle (no fight, no victim, not evading), not moving, on no walking or wandering path. False: not read.
     bool standing = false;
+    std::uint64_t formation = 0;         // #1265: the formation it walks in (UnitFact::formation's handle); 0: not read
 };
 
 // A dead member's body and the live units the glue read around it (Facts::rezBodies): no revive and no resurrection
@@ -18984,6 +18985,8 @@ inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, 
 {
     if (m.offPlanMap || m.otherCopy || m.held || m.frozen)
         return true;
+    // A follower 2.5 yd straight below on a separate floor reads as across until the hold is armed: no floor is that low, and
+    // before #1265 nothing checked a plain crossing at all.
     return !m.airborne && m.z >= hop.groundZ - kCrossedFellBelowYd &&
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }
@@ -29899,6 +29902,11 @@ inline bool OwnPullUnit(const Facts& f, const PlanStep& s, const StandPackReach&
             for (const UnitFact& own : *list)
                 if (own.guid == u.guid)
                     return true;
+    // #1265: a living body of the row's own formation, whatever its entry (the row need not list an escort).
+    if (u.guid)
+        for (const StandPullOwnBody& body : f.standPullOwnBodies)
+            if (body.guid == u.guid)
+                return true;
     return IsStepTarget(s, u.entry) && ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= kPullSkipOwnYd;
 }
 
@@ -40701,12 +40709,16 @@ inline bool UnitHoldsLeadWay(const Facts& f, const PlanStep& to, const StandPack
 }
 
 // A unit the fight-back return does not count: it only stands (StandPackReach::standing), fights nobody of the party, is
-// neither listed by the pull row nor one of its own units, is farther than its reach + kStandingUnitClearYd from the lead
+// neither listed by the pull row nor one of its own units (a living member of a formation the pull row read is one, listed
+// or not), is farther than its reach + kStandingUnitClearYd from the lead
 // bot, every member on this map and the firing stand, and farther than its reach + kLiveHostileMarginYd from the way there
 // outside the stand's own ring. Nearer, it holds the stand or the way as before.
-inline bool StandingUnitHoldsNothing(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
+inline bool StandingUnitHoldsNothing(const Run& r, const Facts& f, const PlanStep& pull, const PlanStep& stand,
+    const StandPackReach& u)
 {
-    if (!u.standing || IsStepTarget(pull, u.entry) || OwnPullUnit(f, pull, u))
+    // Run::standPullOwn is what the pull row read while it was open; the move row before it reads no formations of its own.
+    bool const ownFormation = u.formation && r.standPullOwnStep == r.standFightBackStandStep && r.standPullOwn.count(u.formation);
+    if (!u.standing || ownFormation || IsStepTarget(pull, u.entry) || OwnPullUnit(f, pull, u))
         return false;
     auto const fights = [&u](const std::vector<UnitFact>& units)
     {
@@ -40784,7 +40796,7 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
     for (const StandPackReach& u : *full)
     {
-        if (!StandingUnitHoldsNothing(f, pull, s, u))
+        if (!StandingUnitHoldsNothing(r, f, pull, s, u))
             counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
             leftOut = &u;

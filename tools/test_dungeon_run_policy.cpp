@@ -72682,6 +72682,34 @@ static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
         f.rescueReach[0].standing = false;
         CHECK(paused(f, "is held by"));
     }
+    // #1265: a living escort of the pull row's own formation, of an entry the row does not list, is one of the pull: it is never
+    // left out. The formation is the one the pull row read (Run::standPullOwn), or its body is in the read's own bodies.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.rescueReach[0].formation = 0x77;
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        r.standPullOwnStep = 3;
+        r.standPullOwn = {0x77};
+        std::string order;
+        for (int i = 0; i < 8 && r.state == State::Running && order.empty(); ++i)
+            order = Tick(r, f);
+        CHECK(order.empty() && r.state == State::Paused && Has(r.note, "entry 11368"));
+    }
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        StandPullOwnBody body;
+        body.formation = 0x77;
+        body.guid = 22;
+        body.entry = 11368;
+        f.standPullOwnBodies = {body};
+        CHECK(paused(f, "is held by"));
+        // A dead escort: the read lists no unit and the list no body: nothing holds.
+        f.rescueReach.clear();
+        f.standPullOwnBodies.clear();
+        auto const [r, order] = play(f);
+        CHECK(r.state == State::Running && order.rfind("move 393.3 320.0 9.9", 0) == 0);
+    }
     // In a fight with the party: never left out.
     {
         Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
