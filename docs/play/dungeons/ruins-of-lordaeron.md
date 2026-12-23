@@ -15,7 +15,7 @@ dungeon: "Ruins of Lordaeron"
 order: 28
 reference_order: 31
 level: 60
-status: "Full run to the end on 2026-12-07: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 60: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 reference_bosses: "Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097)"
 players_blurb: "The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run."
 guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level 60"
@@ -28,7 +28,9 @@ The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lord
 - **Recommended level:** 60 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `ruins_of_lordaeron` (5 legs, 183 steps, 141 pulls, 4 boss steps).
-- **Time:** about 57 min in the run.
+- **Time:** about 55 min in the run on ForeverCore 0.1.44 (57 min in the earlier run).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 60): a full run of all 183 steps in 55 minutes, all four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -97,12 +99,12 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 ## The patrol waits of leg 2
 
 Run steps 104 and 106 now wait up to 180 seconds for their patrol, a whole lap, instead of 60. Steps 100 to 109 were
-played 3 times of 3 at level 60 on core 0.1.43 with these rows: 0 deaths, 0 wipes, 0 pauses. This is a segment proof; no
-full run has been played with these rows.
+played 3 times of 3 at level 60 on core 0.1.43 with these rows: 0 deaths, 0 wipes, 0 pauses. A full run on core 0.1.44 with these
+rows then finished 183 of 183 steps with all four bosses dead, 0 deaths, 0 wipes and 0 pauses.
 
 ## Known limits
 
-- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
 - **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 

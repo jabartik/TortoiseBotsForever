@@ -18,6 +18,7 @@ reference_order: 32
 level: 55
 proof: full run
 proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
 group: dungeon
 players_blurb: "The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits."
 guide_blurb: "the four legs, 34 pulls and five bosses, proven at level 55"
@@ -42,7 +43,7 @@ live-checked)`; the plan row's own `comment` changes only when the plan is expor
 - **Group:** dungeon, a five-man party: one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `alcaz_prison` (4 legs, 80 steps, 34 pulls, 5 boss steps, 81 unit rows).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause, with one plan row that is not in this version yet.
+Played on ForeverCore 0.1.44 (2026-12-23, level 55): a full run of all 80 steps in 28 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -115,7 +116,7 @@ harder, and from the old approach point Ca'zass stood 13.5 yards off and joined 
 
 ## Known limits
 
-- **One full run.** The 80-step plan has been run end to end once, at level 55, with `DungeonRunAutoCc = 0`, the sight
+- **Two full runs.** The 80-step plan has been run end to end twice, once on core 0.1.43 and once on 0.1.44, both at level 55, with `DungeonRunAutoCc = 0`, the sight
   pull and stall guards on and `DeferredOpenAnyStep = 1`.
 - **No boss tactic rows on map 2994.** All five bosses are fought by the general class AI; the plan has no
   `cc_priority`, `cc_always` or `kill_first` list, and the map has no stand, interrupt or other `ai_boss_tactic` rows.

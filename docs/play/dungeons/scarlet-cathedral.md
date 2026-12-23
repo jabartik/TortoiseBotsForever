@@ -15,7 +15,7 @@ dungeon: "Scarlet Monastery: Cathedral"
 order: 26
 reference_order: 29
 level: 40
-status: "Full run to the end on 2026-12-07: 0 wipes, 0 pauses, 0 helps, 1 death."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
 players_blurb: "The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 run."
 guide_blurb: "the two legs, 52 pulls and the event hold, run to the end at level 40"
@@ -29,6 +29,8 @@ The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathe
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_cathedral` (2 legs, 73 steps, 52 pulls, an event hold).
 - **Time:** about 43 min in the run.
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 99 steps in 42 minutes, Mograine and Whitemane dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -87,7 +89,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
 - **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 

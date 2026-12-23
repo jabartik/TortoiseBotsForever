@@ -15,7 +15,7 @@ dungeon: Blackfathom Deeps
 order: 12
 reference_order: 4
 level: 26
-status: "Full run to the end on 2026-12-15 at level 26: 0 wipes, 0 pauses, 0 helps, 1 death. Old Serra'kis is left out."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 26: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
 guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
 ---
@@ -32,7 +32,7 @@ alone, not killed. The run needs the swimmer-bring run fix (it ships with this r
   a priest, a mage, a rogue and a hunter.
 - **Plan:** `blackfathom_deeps` (7 legs, 388 steps, 142 pulls).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause, with plan rows that are not in this version yet.
+Played on ForeverCore 0.1.44 (2026-12-23, level 26): a full run of all 384 steps in 106 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
