@@ -70,10 +70,8 @@ class HostBindingSites(unittest.TestCase):
     def test_every_reader_of_matched_spawns_goes_through_the_binding(self):
         pack = self.glue.index("_packSpawnRows = BoundSpawnsOfStep(*held, rows, c.map, step->leg, step->seq, &c.rec->repullShared);")
         wait = self.glue.index("_waitRows = BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->repullShared);")
-        members = self.glue.index(
-            "BoundSpawnsOfStep(*held, UnitsOfPlan(rec.run.plan->name), c.map, row->leg, row->seq, &rec.repullShared)")
         authored = self.glue.index("for (StepPackSpawn const& sp : _packSpawnRows)\n            _authored[sp.entry].insert(sp.spawnId);")
-        self.assertTrue(all(i > 0 for i in (pack, wait, members, authored)))
+        self.assertTrue(all(i > 0 for i in (pack, wait, authored)))
         self.assertNotIn("_packSpawnRows = MatchedSpawnsOfStep", self.glue)
         self.assertNotIn("_waitRows = MatchedSpawnsOfStep", self.glue)
         # The gate's count is the same binding: a zero-match row with spawns it owns is an ordinary row.

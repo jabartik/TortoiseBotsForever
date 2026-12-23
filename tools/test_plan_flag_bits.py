@@ -15,13 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "ai", "playerbot", "DungeonPlanPolicy.h")
 FLAG = re.compile(r"constexpr\s+std::uint32_t\s+(kPlanFlag\w+)\s*=\s*(\d+)\s*;")
 
-# The one bit two names share, with the step kind each name is read on. RestFull is a `rest` row's flag (a rest
-# row with any other flag is refused); StandPullAssistClear is a `pull` row's (the loader refuses the bit on a pull
-# without StandPull and NoWalk, and on every kind other than rest and pull). Every reader checks the row's kind
-# before the bit, so the two never read as each other. A third name on this bit, or any other pair, fails.
-SHARED_BY_KIND = {
-    frozenset(("kPlanFlagRestFull", "kPlanFlagStandPullAssistClear")): ("Rest", "Pull"),
-}
+# Bits two names may share, each name read on its own step kind. None today.
+SHARED_BY_KIND = {}
 
 
 class PlanFlagBits(unittest.TestCase):
