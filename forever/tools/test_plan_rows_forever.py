@@ -36151,6 +36151,10 @@ TDC_DRY_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_23_01_tortoisebots_plan_the_drowned_city_dry_route.sql')
 
 
+# the last file name before the core 0.1.44 rows of the Drowned City (the summoned spirits leave the plan)
+BEFORE_0144_SPIRITS = '2026_12_23_34'
+
+
 def test_the_drowned_city_route_fold_1220():
     """The Drowned City (TBF #1265): the two live fixes of the first full runs (leg 1 ramp route up to the deck packs, leg 3
     shaft-bottom way down from the group 13 ledge) are committed as whole-leg rows, plus the step-65 stand: the Undying
@@ -36224,7 +36228,7 @@ def test_the_drowned_city_route_fold_1220():
     step_check((1, 51), 'boss', '260096', -13506.6, 2787.71, -10.75)
     # fix2 as committed (the lower-floor stand migration 2026_12_20_15 moves group 13 below the shaft, see
     # test_the_drowned_city_leg3_lower_stand_1220): seq 22 the stand, seq 23 the group 13 pull with both units, seq 24 unchanged.
-    committed, committed_units = final_plan('the_drowned_city')
+    committed, committed_units = final_plan('the_drowned_city', upto=BEFORE_0144_SPIRITS)
     s22, s23, s24 = committed.get((3, 22)), committed.get((3, 23)), committed.get((3, 24))
     if not s22 or s22['kind'] != 'move' or (float(s22['x']), float(s22['y']), float(s22['z'])) != (-13331.5, 2901.0, -31.818):
         problems.append('leg 3 seq 22 is not the lower-floor stand move -13331.5 2901.0 -31.818')
@@ -37910,6 +37914,8 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
     ('2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql', 'zulfarrak', 291, 292, 140),
     ('2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql', 'shadowfang_keep', 319, 319, 138),
+    ('2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql', 'blackrock_depths', 958, 958, 923),
+    ('2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql', 'the_drowned_city', 159, 159, 209),
 )
 
 

@@ -114,6 +114,13 @@ The braziers and Magmus are proven in three tries of 3 at level 60 (both brazier
 the healer died twice in the third). The arena and group 14 rows were played twice each with 0 deaths, 0 wipes and
 0 pauses. These are segment proofs: no full run has been played with these rows.
 
+## The Anvilrage Patrols of core 0.1.44
+
+ForeverCore 0.1.44 adds four standing Anvilrage Patrols (level 48 elite) inside four packs of leg 0 (steps 14, 36, 37
+and 56). The plan names them in those pulls. The patrols stand in pairs, so the pulls of steps 14 and 36 also list the patrol of their neighbour
+pull. Step 14 was three hounds and is now three hounds and an elite that can stun
+the tank. These rows need ForeverCore 0.1.44 and are not proven live.
+
 ## Weak spots and open stops
 
 These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.

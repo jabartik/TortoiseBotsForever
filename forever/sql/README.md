@@ -306,6 +306,8 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql` | Ruins of Lordaeron leg 2 (TBF #1265): two pulls wait 180 s for their patrol; no count changes; played 3 of 3 as a segment. |
 | `world/2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql` | Zul'Farrak legs 7 and 8 (TBF #1265): the step 81 fight as four small pulls; 291 -> 292 steps; played 4 of 4 as a segment. |
 | `world/2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql` | Shadowfang Keep leg 0 (TBF #1265): the packs on the way come before the pack behind them; counts unchanged; full run at level 24. |
+| `world/2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql` | Blackrock Depths leg 0 (TBF #1265): the four Anvilrage Patrols of core 0.1.44 join the rows they stand in. Needs ForeverCore 0.1.44; not proven live. |
+| `world/2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql` | The Drowned City (TBF #1265): the seven Drowned Spirits core 0.1.44 removes leave the plan; group 13 becomes a move. Needs ForeverCore 0.1.44; not proven live. |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 

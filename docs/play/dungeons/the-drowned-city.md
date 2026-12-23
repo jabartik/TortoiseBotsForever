@@ -32,7 +32,7 @@ reached the plan's end with every plan boss dead and 0 wipes. A later segment fr
   band; level 60 is also tested.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The proofs ran
   a protection warrior tank with a priest, a mage, a rogue and a hunter.
-- **Plan:** `the_drowned_city` (5 legs, 159 steps: 94 moves, 60 pulls and 5 boss steps; 216 unit rows).
+- **Plan:** `the_drowned_city` (5 legs, 159 steps: 95 moves, 59 pulls and 5 boss steps; 209 unit rows).
 - **Tank needs a ranged opener.** Step 133, the group 13 stand pull at the shaft bottom, is the one stand pull where the
   tank's bow matters, so give the tank a bow or gun and ammunition (see the known stops).
 
@@ -126,6 +126,12 @@ named.
 - **The review fixes.** Zin'aka (263742, in no combat log) is out of the route, the two off-mesh packs 268462 and
   258804 are dropped, and Captain Dreadrise is fought right after the south pack:
   `2026_12_20_01_tortoisebots_plan_the_drowned_city_review.sql`.
+
+## Core 0.1.44
+
+ForeverCore 0.1.44 removes the seven standing Drowned Spirits (263229). The plan no longer names them as pack units, and
+the pull of group 13 at the shaft, which was two spirits only, is now a walk point. A spirit can still rise on a death
+and attack by itself. These rows need ForeverCore 0.1.44 and are not proven live.
 
 ## Proof
 
