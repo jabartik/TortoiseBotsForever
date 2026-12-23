@@ -43,7 +43,7 @@ Type `.bot revive <Name>`, or `.bot revive all`. Add the word `here` to bring th
 
 ### What happens when I die?
 
-A priest or paladin bot of your party can raise you when the fight is over. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
+A priest, paladin or shaman bot of your party can raise you when the fight is over. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
 
 ### What happens when I lose the connection or log out?
 
