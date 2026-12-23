@@ -137,6 +137,7 @@ struct RunTuning
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
     bool ledgeHold = false;                              // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
     bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
+    bool standHoldOwnsTank = false;                      // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -165,7 +166,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
-        a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop;
+        a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
+        a.standHoldOwnsTank == b.standHoldOwnsTank;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

@@ -174,6 +174,7 @@ void LoadConfig()
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
     tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop);
+    tuning.standHoldOwnsTank = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank);
     tuning.postClearTetherYd = BoundedFloat("TortoiseBots.Run.PostClearTetherYd",
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.PostClearTetherYd", defaults.postClearTetherYd), 0.0f, 30.0f,
         defaults.postClearTetherYd, clamped);

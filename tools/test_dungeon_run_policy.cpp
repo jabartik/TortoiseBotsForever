@@ -117915,6 +117915,235 @@ static void TestKillOrderSheepInTheFight()
     CHECK(!RunAutoCcFightTick(one, idle, plan.steps[0], 1000, order));
 }
 
+// ---- TortoiseBots.Run.StandHoldOwnsTank (#1265): while the stand hold keeps a tank that is still on his way back, the run's
+// own engage on arrival and pick-up do not take him off the walk. A mob on a healer still goes out; arrival and every
+// release hand him back. ----
+static void SetStandHoldOwnsTank(bool on)
+{
+    RunTuning tuned = Tuning();
+    tuned.standHoldOwnsTank = on;
+    SetTuning(tuned);
+}
+
+static UnitFact HoldMob(std::uint64_t guid, float dist)
+{
+    UnitFact u = Unit(guid, static_cast<std::uint32_t>(guid), dist);
+    u.hostile = true;
+    u.attackable = true;
+    u.hitting = true;
+    return u;
+}
+
+// The fight-back row's fight, the party at the fight point and the tank `beyond` yards past it (away from the firing stand).
+static Facts OwnsTankFacts(float beyond)
+{
+    Facts f = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY + beyond);
+    f.members[1] = DmnMember("Prist", kDmnS2bX - 2.0f, kDmnS2bY);
+    f.members[1].healer = true;
+    f.members[1].inCombat = true;
+    f.leadIsTank = true;
+    f.leadInCombat = true;
+    return f;
+}
+
+// The tick after the walk back: the tank stands on "stay" with a mob on him (the facts the engage on arrival waits for).
+static Facts OwnsTankEngaged(float beyond, std::uint64_t mob = 4301)
+{
+    Facts f = OwnsTankFacts(beyond);
+    f.leadStaying = true;
+    f.leadHasAttacker = true;
+    f.leadAttacker = HoldMob(mob, 0.5f);
+    f.leadAttacker.victimLead = true;
+    f.partyAttackers = {f.leadAttacker};
+    return f;
+}
+
+static DungeonPlan OwnsTankPlan()
+{
+    return DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+}
+
+// Pulls and walks the tank back once: the run every test below starts from.
+static Run OwnsTankWalking(const DungeonPlan& plan, float beyond = 28.0f)
+{
+    Run r = Start(&plan, 2);
+    CHECK(Tick(r, DmnEdgeFacts()) == "pullback 9");
+    CHECK(Tick(r, OwnsTankFacts(beyond)).compare(0, 11, "walk Tanky ") == 0);
+    CHECK(StandTankHoldKeeps(r));
+    return r;
+}
+
+static bool IsTankAttack(const std::string& order)
+{
+    return order.compare(0, 7, "attack ") == 0 && order.find(" Tanky") != std::string::npos;
+}
+
+static void TestStandHoldOwnsTankNoEngageOnTheWayBack()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    {
+        RecallTuningGuard guard;
+        SetStandHoldOwnsTank(true);
+        Run r = OwnsTankWalking(plan);
+        CHECK(Tick(r, OwnsTankEngaged(28.0f)).empty());
+        CHECK(StandTankHoldKeeps(r));
+        // The engage is not used up: no counter, no guid, no guard return.
+        CHECK(r.engageGuid == 0 && r.engageOrders == 0 && r.fightOrders == 0 && r.guardOrders == 0 && !r.guardReturn);
+    }
+    {
+        RecallTuningGuard guard;
+        SetStandHoldOwnsTank(false);
+        Run r = OwnsTankWalking(plan);
+        CHECK(Tick(r, OwnsTankEngaged(28.0f)) == "attack 4301 Tanky"); // today's order
+    }
+}
+
+static void TestStandHoldOwnsTankSecondMobAndRefill()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    RecallTuningGuard guard;
+    SetStandHoldOwnsTank(true);
+    Run r = OwnsTankWalking(plan);
+    bool attacked = false;
+    attacked = IsTankAttack(Tick(r, OwnsTankEngaged(28.0f, 4301))) || attacked;
+    attacked = IsTankAttack(Tick(r, OwnsTankEngaged(28.0f, 4301))) || attacked;
+    attacked = IsTankAttack(Tick(r, OwnsTankEngaged(28.0f, 4299))) || attacked; // another mob, 2 s later
+    CHECK(!attacked);
+    // A spent budget and a new unit joining (the refill): still no order to the tank.
+    r.engageOrders = kGuardOrdersPerFight;
+    r.fightOrders = kGuardOrdersPerFight;
+    r.engageGuid = 4301;
+    Facts joined = OwnsTankEngaged(28.0f, 4299);
+    joined.partyAttackers.push_back(HoldMob(4350, 3.0f));
+    for (int i = 0; i < 3; ++i)
+        attacked = IsTankAttack(Tick(r, joined)) || attacked;
+    CHECK(r.guardRefills > 0);
+    CHECK(!attacked);
+    CHECK(StandTankHoldKeeps(r));
+}
+
+static void TestStandHoldOwnsTankPickUpWaitsForTheRelease()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    for (bool const on : {true, false})
+    {
+        RecallTuningGuard guard;
+        SetStandHoldOwnsTank(on);
+        SetStandHoldRecallSec(6);
+        Run r = OwnsTankWalking(plan);
+        Facts hit = OwnsTankFacts(28.0f);
+        hit.leadStaying = true;
+        MemberFact mage = DmnMember("Magee", kDmnS2bX + 15.0f, kDmnS2bY);
+        mage.inCombat = true;
+        mage.attackers = 1;
+        hit.members.push_back(mage);
+        UnitFact mob = HoldMob(5000, 10.0f);
+        mob.victimName = "Magee";
+        hit.partyAttackers = {mob};
+        bool whileKept = false;
+        bool afterRelease = false;
+        for (int i = 0; i < 16 && !afterRelease; ++i)
+        {
+            std::string const order = Tick(r, hit);
+            if (order == "attack 5000 Tanky")
+                (StandTankHoldKeeps(r) ? whileKept : afterRelease) = true;
+            if (whileKept)
+                break;
+        }
+        if (on)
+        {
+            CHECK(!whileKept);
+            CHECK(afterRelease);
+            CHECK(CountEvents(r, "stand-pull-tank-hold-lifted") == 1);
+        }
+        else
+            CHECK(whileKept);
+    }
+}
+
+static void TestStandHoldOwnsTankHealerMobStillGoesOut()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    RecallTuningGuard guard;
+    SetStandHoldOwnsTank(true);
+    Run r = OwnsTankWalking(plan);
+    Facts f = OwnsTankEngaged(28.0f);
+    UnitFact heal = HoldMob(6000, 6.0f);
+    heal.victimHealer = true;
+    heal.victimName = "Prist";
+    f.partyAttackers.push_back(heal);
+    CHECK(Tick(r, f) == "attack 6000 Tanky");
+
+    // With the engage already sent, a healer's mob is still the pick behind a nearer mob on a damage dealer.
+    Run pick = OwnsTankWalking(plan);
+    pick.engageGuid = 6000;
+    Facts two = OwnsTankFacts(28.0f);
+    two.leadStaying = true;
+    UnitFact near = HoldMob(5000, 4.0f);
+    near.victimName = "Magee";
+    UnitFact far = HoldMob(6000, 12.0f);
+    far.victimHealer = true;
+    far.victimName = "Prist";
+    two.partyAttackers = {near, far};
+    CHECK(Tick(pick, two) == "attack 6000 Tanky");
+}
+
+static void TestStandHoldOwnsTankReleaseGivesTheEngageBack()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    RecallTuningGuard guard;
+    SetStandHoldOwnsTank(true);
+    Run r = OwnsTankWalking(plan);
+    CHECK(Tick(r, OwnsTankEngaged(28.0f)).empty());
+    Facts hurt = OwnsTankEngaged(28.0f);
+    hurt.members[0].healthPct = 40;
+    CHECK(Tick(r, hurt) == "attack 4301 Tanky");
+    CHECK(r.standHoldReleased);
+}
+
+// No release covers "the tank is back": within the row's walk allowance of the fight point, on its side, the engage is free.
+static void TestStandHoldOwnsTankArrivedEngages()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    RecallTuningGuard guard;
+    SetStandHoldOwnsTank(true);
+    Run r = OwnsTankWalking(plan);
+    CHECK(Tick(r, OwnsTankEngaged(9.0f)).empty());
+    CHECK(Tick(r, OwnsTankEngaged(6.0f)) == "attack 4301 Tanky");
+    CHECK(StandTankHoldKeeps(r) && !r.standHoldReleased);
+    // Within 8 yd but still on the firing stand's side of the fight point: not arrived.
+    Run side = OwnsTankWalking(plan);
+    CHECK(!IsTankAttack(Tick(side, OwnsTankEngaged(-3.5f))));
+}
+
+// An event, a raid and a row without a stand pull: the key changes nothing.
+static void TestStandHoldOwnsTankLeavesOtherRunsAlone()
+{
+    DungeonPlan fightBack = OwnsTankPlan();
+    DungeonPlan noStand = DmnEdgePlan(0);
+    auto const orders = [&](const DungeonPlan& plan, bool on, bool raid, bool event)
+    {
+        RecallTuningGuard guard;
+        SetStandHoldOwnsTank(on);
+        Run r = Start(&plan, 2);
+        std::vector<std::string> out{Tick(r, DmnEdgeFacts())};
+        r.eventOn = event;
+        for (int i = 0; i < 8; ++i)
+        {
+            Facts f = i == 0 ? OwnsTankFacts(28.0f) : OwnsTankEngaged(28.0f);
+            f.raid.on = raid;
+            out.push_back(Tick(r, f));
+        }
+        return out;
+    };
+    CHECK(orders(fightBack, false, true, false) == orders(fightBack, true, true, false));
+    CHECK(orders(fightBack, false, false, true) == orders(fightBack, true, false, true));
+    CHECK(orders(noStand, false, false, false) == orders(noStand, true, false, false));
+    // The raid compare is not vacuous: the run does send the tank an attack there.
+    std::vector<std::string> const raidOrders = orders(fightBack, true, true, false);
+    CHECK(std::any_of(raidOrders.begin(), raidOrders.end(), IsTankAttack));
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -119616,6 +119845,13 @@ int main()
     TestStandLeashInterceptWhileTheMembersStillWait();
     TestStandPullAwayRegroupAfterCombatInterruptedStepOff();
     TestStandPullTankWalksBackToTheStandOnceEngaged();
+    TestStandHoldOwnsTankNoEngageOnTheWayBack();
+    TestStandHoldOwnsTankSecondMobAndRefill();
+    TestStandHoldOwnsTankPickUpWaitsForTheRelease();
+    TestStandHoldOwnsTankHealerMobStillGoesOut();
+    TestStandHoldOwnsTankReleaseGivesTheEngageBack();
+    TestStandHoldOwnsTankArrivedEngages();
+    TestStandHoldOwnsTankLeavesOtherRunsAlone();
     TestStandPullShotWalkRecalls_r29();
     TestStandPullShotWalkWithinBound_r29();
     TestStandPullShotWalkInFight_r29();

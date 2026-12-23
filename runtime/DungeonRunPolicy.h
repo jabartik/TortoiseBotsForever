@@ -4569,6 +4569,9 @@ struct Run
     std::uint32_t standHoldFightMs = 0;
     std::uint32_t standHoldEngagedMs = 0;
     bool standHoldKeeps = false;
+    // TortoiseBots.Run.StandHoldOwnsTank: the hold keeps a tank still on his way back to the hold point (set each tick by
+    // StandTankHoldTick): the run's own engage, pick-up and focus leave him on the walk (StandHoldOwnsTankNow).
+    bool standHoldOwnsTank = false;
     bool standHoldReleased = false;
     bool standHoldInterceptOn = false;      // Maraudon 286: the tank's meeting point with a ringed pack (latched for the fight)
     float standHoldInterceptX = 0.0f, standHoldInterceptY = 0.0f, standHoldInterceptZ = 0.0f;
@@ -22434,6 +22437,13 @@ TB_RUN_FN bool StandTankHoldKeeps(const Run& r)
     return r.state == State::Running && r.standHoldKeeps && !r.standHoldReleased && r.standHoldStep == r.step;
 }
 
+// TortoiseBots.Run.StandHoldOwnsTank: the run sends the kept tank no order that would take its own walk back off him. Over
+// once he is back at the hold point (Run::standHoldOwnsTank) or the hold is released.
+TB_RUN_FN bool StandHoldOwnsTankNow(const Run& r)
+{
+    return r.standHoldOwnsTank && StandTankHoldKeeps(r);
+}
+
 inline void ClearStandTankHold(Run& r)
 {
     r.standHoldStep = static_cast<std::size_t>(-1);
@@ -22618,6 +22628,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     bool const keptLastTick = r.standHoldKeeps; // why a recall walk built last tick could not go out
     r.standHoldKeeps = false;
+    r.standHoldOwnsTank = false;
     r.standHoldWalkOrder.clear();
     r.standHoldWalkWhy.clear();
     r.standHoldRecallOrder.clear();
@@ -22921,10 +22932,16 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
     // the roam tolerance above applies as before.
     bool const atStand = anchor != st && !r.standHoldInterceptOn &&
         StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *st, *anchor);
+    // TortoiseBots.Run.StandHoldOwnsTank: the run's own orders leave him on the walk until he has arrived (below, where no
+    // walk is sent). A raid's guard is left as it is.
+    r.standHoldOwnsTank = Tuning().standHoldOwnsTank && !f.raid.on && !InEvent(r);
     if (holdAway <= RowStepOffYd(Current(r) ? *Current(r) : *st))
     {
         if (!atStand)
+        {
+            r.standHoldOwnsTank = false; // arrived: the engage on arrival and the pick-ups are free again
             return;
+        }
     }
     if (r.standHoldWalked && r.runMs - r.standHoldWalkMs < kRunWalkStallMs)
         return;
@@ -48692,7 +48709,9 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
         // gate's answer; every other guard order waits those seconds out.
         if (arrival && BossGateTick(r, f, arrival->entry, dt))
             return true;
+        // TortoiseBots.Run.StandHoldOwnsTank: `attack` ends the walk back's stay; only a healer's attacker is worth that.
         if (arrival && arrival->guid != r.engageGuid && r.engageOrders < kGuardOrdersPerFight &&
+            (arrival->victimHealer || !StandHoldOwnsTankNow(r)) &&
             r.fightOrders < kGuardOrdersFightCap &&
             (r.fightOrders == 0 || r.guardSinceOrderMs >= kGuardRepeatMs))
         {
@@ -48784,6 +48803,20 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
     else if (trashGuardOn && u && u->victimHealer)
         if (const UnitFact* const loose = GuardPick(f, 0.0f, &r, &r, true, true, restWatchOn))
             u = loose;
+    // TortoiseBots.Run.StandHoldOwnsTank: the pick is the nearest mob, which may be a damage dealer's in front of one on a
+    // healer; the tank on his way back takes the healer's alone, so that one is the pick.
+    bool const holdOwnsTank = !hold && StandHoldOwnsTankNow(r);
+    if (holdOwnsTank && u && !u->victimHealer)
+    {
+        std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+        const UnitFact* healers = nullptr;
+        for (const UnitFact& a : f.partyAttackers)
+            if (a.victimHealer && !IsProtectedPartyUnit(a, protectedGuids) && !TankSkipsUnit(r.plan, f, a) &&
+                GuardEligible(a, 0.0f, &r, &r, false, &f, restWatchOn) && (!healers || a.distLead < healers->distLead))
+                healers = &a;
+        if (healers)
+            u = healers;
+    }
     // A hold's pick-ups have their own budget (guardPicks): with it spent, a unit on a party member is no pick for the hold,
     // and the engage (its own budget, guardOrders) still goes on.
     if (hold && r.guardPicks >= kGuardPicksPerFight)
@@ -48866,6 +48899,10 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
         (hold && r.holdEngageGuid != 0);
     bool const spaced = ordered && r.guardSinceOrderMs < kGuardRepeatMs;
     if ((u && r.guardMs < wait) || (!mainTankLastResort && (spaced || capped)))
+        return false;
+    // The stand hold still walks the tank back: no pick-up. Before every counter; the pick-up's clock runs on, so it goes
+    // out as soon as he is back or let go.
+    if (holdOwnsTank && !u->victimHealer)
         return false;
     if (free.empty() && (healerGuardAdd || trashGuard || (!f.leadAlive && trashOffTank)) && !mainTankLastResort)
         return false;
