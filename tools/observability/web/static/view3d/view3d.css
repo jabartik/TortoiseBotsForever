@@ -281,6 +281,13 @@ main { position: relative; flex: 1; min-height: 0; }
 /* 2. Left Column: Compact Party Frame (260 px) */
 .v3d-hud-left { grid-area: left; display: flex; flex-direction: column; gap: 8px; max-height: 100%; overflow-y: auto; }
 .v3d-party-panel { padding: 10px; }
+.v3d-run-panel { flex-shrink: 0; font-size: 11px; color: var(--muted); }
+.v3d-run-panel > div:not(.v3d-panel-head) { overflow-wrap: anywhere; line-height: 1.45; }
+.v3d-run-where { color: var(--fg); }
+.v3d-run-reason { color: var(--accent); margin: 3px 0; }
+.v3d-run-next { font-variant-numeric: tabular-nums; }
+.v3d-run-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--fg); }
+.v3d-run-state.is-paused, .v3d-run-state.is-stopped { color: #f5b041; }
 .v3d-panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border);

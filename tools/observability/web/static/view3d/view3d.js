@@ -12,6 +12,7 @@ import { mergeGeometries } from "./BufferGeometryUtils.js";
 
 const Core = window.View3DCore;
 const Overlay = window.View3DOverlay;
+const Debug = window.View3DDebug;
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 1000; // independent setTimeout live poll rate (~1 s to track server feed without rAF stalls)
 const VALID_VIEWS = ["tactical", "iso", "shoulder", "free"];
@@ -6919,6 +6920,13 @@ function refreshOverlay(units, nowMs) {
       camPreset: state.camPreset,
     },
   );
+  updateDebugPanels(units);
+}
+
+// The run box under the party frame: redrawn only when what it says changes.
+function updateDebugPanels(units) {
+  const run = state.answer && state.answer.run;
+  debugPanels.update({ run: units && units.length ? run : null });
 }
 
 function updateStatusPill() {
@@ -7117,6 +7125,7 @@ async function pollLive(gen) {
       targetLine.visible = false;
       updateThreatLines();
       overlay.update({ chat: [], events: [], notes: [String(err.message || err)] }, state.selected, { logLines: eventStore.lines });
+      updateDebugPanels([]);
     }
     updateStatusPill();
   } finally {
@@ -7264,6 +7273,7 @@ const overlay = Overlay.createOverlay(document, $("overlay"), {
     refreshOverlay(state.lastUnits, performance.now());
   },
 });
+const debugPanels = Debug.createPanels(document, overlay.leftCol, overlay.selPop, {});
 const bossPanel = overlay.bossCard.parentElement || overlay.bossCard;
 if (typeof ResizeObserver !== "undefined") {
   const observer = new ResizeObserver((entries) => {
@@ -7538,6 +7548,7 @@ function clearFeed() {
   castTimeline.clear();
   fightMeterTracker.clear();
   overlay.clearFight();
+  updateDebugPanels([]);
   clearRunRoute();
   drawPath([]);
   targetLine.visible = false;

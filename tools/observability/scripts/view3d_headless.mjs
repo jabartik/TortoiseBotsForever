@@ -72,7 +72,7 @@ export function mountView(options) {
   const window = Object.assign(new Element(), { devicePixelRatio: 2 });
   const errors = [];
   // Run the browser's data, overlay and render paths with a virtual clock. No startup poll or asset IO.
-  const api = runInNewContext(read("core.js") + "\n" + read("overlay.js") + "\n" +
+  const api = runInNewContext(read("core.js") + "\n" + read("debug.js") + "\n" + read("overlay.js") + "\n" +
     source.slice(source.indexOf("const Core ="), source.indexOf("const wantDemo = params")) +
     source.slice(source.indexOf("const clock = new THREE.Clock()"), source.indexOf("\ntick();")) + `
     clock.getDelta = step;

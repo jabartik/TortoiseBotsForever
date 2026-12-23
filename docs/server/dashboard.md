@@ -245,6 +245,7 @@ The header's **3D fight view** button opens `/static/view3d/index.html` (same GM
 - a party frame (health, mana, role, the spell being cast with its bar, buffs and debuffs), a boss or target card with its cast bar and its target, a fight timer, a boss timeline of the casts of bosses and elites;
 - floating numbers of damage and healing on the units, a combat log with filters (damage, heals, casts, deaths), and a damage meter in the style of the game's meter add-ons: damage, DPS, healing, damage taken and deaths over the whole fight or the last 10 s, with each member's spells on a click;
 - the run of a `.bot run` party: a card with the plan, the step and what it does, and a dashed route to the current step in gold and the next two steps. Numbered pins stand on small rings. A skull marks the next boss even when it is farther ahead;
+- a **Run** box under the party frame: whether the run is running, paused, done or stopped, the leg and step, why it waits, and the next three steps by number and name;
 - the real shape of the place when the agent dashboard reads the server's vmaps (`GET /api/view3d/vmap`, forwarded like the ground): walls, floors, columns and stairs of the dungeon as an untextured model, cut above the party's floor; without them the navmesh is drawn;
 - two looks (Blueprint: the walkable ground as glass plates with outlines, levels and their connectors; Stone: shaded ground and walls) and four cameras (auto-frame, third person, free, top-down). The manual of the agent repository's component lists the keys.
 
