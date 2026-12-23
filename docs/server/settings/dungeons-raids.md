@@ -22,7 +22,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | `0` | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
+| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | *(unset)* | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
 | [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
@@ -86,7 +86,10 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 ### `AiPlayerbot.AvoidAoeKeepLanding`
 A bot stepping out of a ground effect walks to the spot it chose.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
+
+Without a line in the config file it is on in a five-man dungeon run and off everywhere else: raid runs, raids,
+battlegrounds, a player's own party and bot-only groups outside a run. A line with `0` or `1` rules everywhere.
 
 <details>
 <summary>How it works in detail</summary>

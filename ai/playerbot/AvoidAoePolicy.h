@@ -80,6 +80,13 @@ namespace ai
     constexpr int kAoeAtSourceTargetA = 22;
     constexpr int kAoeAtSourceTargetB = 15;
 
+    // AiPlayerbot.AvoidAoeKeepLanding as it applies to one bot. A config line (`lineSet`) rules everywhere; without one it is on
+    // in a five-man dungeon run (`run` and no `raid`) and off everywhere else: raids, and a party outside a run.
+    inline bool AoeKeepLandingOn(bool value, bool lineSet, bool run, bool raid)
+    {
+        return lineSet ? value : run && !raid;
+    }
+
     // The core's area test (WorldObjectSpellAreaTargetCheck -> IsInRange2d) reaches a unit whose centre is within the effect's
     // radius plus its own combat reach, so a circle without it calls a bot clear that still takes every tick.
     inline float AoeCircleRadius(float effectRadiusYd, float combatReachYd, bool bodyReach)

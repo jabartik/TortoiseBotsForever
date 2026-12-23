@@ -6,6 +6,7 @@
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbAreaTriggers.h"
 #include "host/TbGridHelpers.h"
 #include "AreaTrigger.h"
@@ -273,7 +274,7 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
     // With AiPlayerbot.AvoidAoeKeepLanding the circle is what the core ticks on this bot (the dodge cap reads the effect's own).
-    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding);
+    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot));
     hazard.effectRadius = radius;
     hazard.spellId = dyn->GetSpellId();
     hazard.friendlyCaster = casterFriendly;
@@ -327,7 +328,7 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.z = info.z;
     // With AiPlayerbot.AvoidAoeKeepLanding the bot's own reach counts too, in place of a smaller caster's.
     hazard.radius = std::max(hazardRadius,
-        AoeCircleRadius(info.radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding));
+        AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot)));
     hazard.effectRadius = hazardRadius;
     hazard.spellId = info.spellId;
     hazard.friendlyCaster = casterFriendly;

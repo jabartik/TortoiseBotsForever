@@ -36,6 +36,7 @@
 #include "host/travel/TbTravelNodeCore.h"
 #include "host/travel/TbAsyncTravelPathRequest.h"
 #include "host/TbGuidKey.h"
+#include "host/TbAoeKeepLanding.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
@@ -7400,7 +7401,7 @@ void AvoidAoeAction::PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector
 
 bool AvoidAoeAction::ReactionEndsEarly() const
 {
-    if (!sPlayerbotAIConfig.avoidAoeKeepLanding || !keptStep.splineId)
+    if (!keptStep.splineId) // only Execute sets it, under the key
         return false;
     // Still our walk: not arrived, no other movement (a player's order, a run hold, a teleport).
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
@@ -7451,7 +7452,7 @@ bool AvoidAoeAction::Execute(Event& event)
     keptStep = AoeKeptStep{};
     bool const moved = StrafeToSafety(center, radius, &outcome);
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
-    if (moved && sPlayerbotAIConfig.avoidAoeKeepLanding)
+    if (moved && TortoiseBots::aoe::KeepLandingOn(bot))
     {
         SetDuration(sPlayerbotAIConfig.reactDelay);
         if (fromEffect && bot->movespline->Initialized() && !bot->movespline->Finalized())
@@ -7727,7 +7728,7 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                 if (!IsAvoidableAoeRadius(radius))
                     continue;
                 AoeHazardCircle const circle{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
-                    AoeCircleRadius(radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding)};
+                    AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot))};
                 if (!InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
                     continue;
                 outRadius = circle.radius;
@@ -7809,7 +7810,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         offsets[0] = 0.0f;
         count = 1;
         // AiPlayerbot.AvoidAoeKeepLanding: one direction points into the other cloud. All round, the near step first.
-        if (sPlayerbotAIConfig.avoidAoeKeepLanding)
+        if (TortoiseBots::aoe::KeepLandingOn(bot))
         {
             AoeFallbackHeadings(offsets);
             count = kAoeFallbackHeadings;

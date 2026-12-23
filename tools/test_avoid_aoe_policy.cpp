@@ -573,6 +573,18 @@ static void TestBodyReach()
     CHECK(ai::InsideAoeEffect(AoeHazardCircle{0.0f, 0.0f, 0.0f, 7.0f}, 6.0f, 0.0f, 0.0f)); // a trap's circle is its own
     // Without the key: the effect's radius alone, as every dungeon passed so far.
     CHECK(ai::AoeCircleRadius(5.0f, 1.5f, false) == 5.0f);
+    // AiPlayerbot.AvoidAoeKeepLanding without a config line: on in a five-man dungeon run only (1.0).
+    CHECK(ai::AoeKeepLandingOn(false, false, true, false));    // five-man run
+    CHECK(!ai::AoeKeepLandingOn(false, false, true, true));    // raid run
+    CHECK(!ai::AoeKeepLandingOn(false, false, false, true));   // raid
+    CHECK(!ai::AoeKeepLandingOn(false, false, false, false));  // a party outside a run
+    // A config line rules everywhere.
+    for (bool run : {false, true})
+        for (bool raid : {false, true})
+        {
+            CHECK(ai::AoeKeepLandingOn(true, true, run, raid));
+            CHECK(!ai::AoeKeepLandingOn(false, true, run, raid));
+        }
     std::cout << "  [PASS] the circle carries the bot's combat reach under the key\n";
 }
 
