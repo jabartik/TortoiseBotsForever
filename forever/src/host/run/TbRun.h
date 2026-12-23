@@ -252,6 +252,8 @@ inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
 // player's walk, the capture records the policy's ticks, and an empty capture folder would only be a read path that
 // answers with no rows.
 RunRec* Find(ObjectGuid leader);
+// #1265: the first point of the plan a run plays in this instance (the party's wing); false: no run there.
+bool PlanStartFor(uint32 mapId, uint32 instanceId, float& x, float& y, float& z);
 // Run-heap-corrupt (1215): the bounded check of a record's death containers (TbRunSanity.h), run at fixed host sites; `site` names the
 // caller. True when the record is sane (or null / already flagged). On a failure it logs one `BOTCORRUPT` line and, with
 // TortoiseBots.Run.CorruptAbort on (the default), aborts so the box keeps a core of the first corrupt sight; with the key off the

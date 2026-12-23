@@ -375,6 +375,50 @@ static void TestGroupDoor()
     CHECK(memos.empty());
 }
 
+// #1265: an instance with no recorded door (a teleported or summoned party, a login inside): the door of the party's wing.
+// The world's own door destinations and each wing plan's first row.
+static void TestUnrecordedDoor()
+{
+    using ai::DoorRef;
+    // Dire Maul 429, entered from Kalimdor (map 1). A North party came by teleport and was revived at the West door.
+    std::vector<CorpseEntranceCandidate> const dm = {
+        Door(3183, 47.4501f, -153.665f, -2.71439f, -1.0f, 1), Door(3184, -203.166f, -322.997f, -2.72467f, -1.0f, 1),
+        Door(3185, 10.5786f, -836.991f, -32.3988f, -1.0f, 1), Door(3186, -65.6559f, 159.561f, -3.4647f, -1.0f, 1),
+        Door(3187, 33.1083f, 158.977f, -3.47126f, -1.0f, 1), Door(3189, 254.92f, -19.463f, -2.5596f, -1.0f, 1),
+    };
+    // Scarlet Monastery 189, entered from the Eastern Kingdoms (map 0).
+    std::vector<CorpseEntranceCandidate> const sm = {
+        Door(45, 1687.27f, 1050.09f, 18.6773f, -1.0f), Door(610, 853.179f, 1319.18f, 18.6714f, -1.0f),
+        Door(612, 1608.1f, -318.919f, 18.6714f, -1.0f), Door(614, 253.672f, -206.624f, 18.6773f, -1.0f),
+    };
+    DoorRef const none;
+    DoorRef const dmn{ true, 293.43f, 22.677f, -3.833f }, dmw{ true, -91.254f, 208.194f, -4.986f },
+        dme{ true, -194.667f, -333.333f, -2.629f };
+    auto pick = [](std::vector<CorpseEntranceCandidate> const& doors, DoorRef const& ref, std::uint32_t map, std::int32_t from)
+    {
+        return PickBothOrders(doors, ref.x, ref.y, ref.z, ai::RepopEntranceRules(map, from));
+    };
+    // The running plan's start wins over where the party stood and where the bot is.
+    CHECK(pick(dm, ai::UnrecordedDoorRef(dmn, dmw, dmw), 429, 1) == 3189);
+    CHECK(pick(dm, ai::UnrecordedDoorRef(dmw, dmn, dmn), 429, 1) == 3186);
+    CHECK(pick(dm, ai::UnrecordedDoorRef(dme, dmn, dmn), 429, 1) == 3184);
+    CHECK(pick(sm, ai::UnrecordedDoorRef({ true, 876.701f, 1322.55f, 18.089f }, none, none), 189, 0) == 610);
+    CHECK(pick(sm, ai::UnrecordedDoorRef({ true, 240.84f, -229.627f, 18.614f }, none, none), 189, 0) == 614);
+    CHECK(pick(sm, ai::UnrecordedDoorRef({ true, 1630.46f, -333.896f, 18.091f }, none, none), 189, 0) == 612);
+    CHECK(pick(sm, ai::UnrecordedDoorRef({ true, 1689.6f, 1051.467f, 18.784f }, none, none), 189, 0) == 45);
+    // No run: where the party first stood, not where the bot died.
+    CHECK(pick(dm, ai::UnrecordedDoorRef(none, dmn, dmw), 429, 1) == 3189);
+    // A party that walked in through a door stands at it: without a run that same door, for every door.
+    for (std::vector<CorpseEntranceCandidate> const* doors : { &dm, &sm })
+        for (CorpseEntranceCandidate const& door : *doors)
+            CHECK(pick(*doors, ai::UnrecordedDoorRef(none, { true, door.destX, door.destY, door.destZ }, dmw),
+                doors == &dm ? 429 : 189, doors == &dm ? 1 : 0) == door.triggerId);
+    for (std::uint32_t map : {429u, 189u, 329u, 349u, 229u})
+        CHECK(ai::SeveralDoors(map));
+    for (std::uint32_t map : {36u, 33u, 43u, 389u, 70u, 2994u})
+        CHECK(!ai::SeveralDoors(map));
+}
+
 int main()
 {
     std::cout << "Starting TortoiseBots corpse entrance policy tests...\n";
@@ -388,6 +432,7 @@ int main()
     TestMissingTriggers();
     TestRepopEntrance();
     TestGroupDoor();
+    TestUnrecordedDoor();
     std::cout << "All corpse entrance policy tests passed.\n";
     return 0;
 }

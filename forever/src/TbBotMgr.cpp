@@ -2101,6 +2101,9 @@ void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
     InstanceMap* instanceMap = map ? map->ToInstanceMap() : nullptr;
     if (!instanceMap || !instanceMap->IsDungeon())
         return;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    ai::NoteDungeonArrival(me); // #1265: the wing the party was put into (MapEntranceFallbackDoor)
+#endif
     if (!IsCommandedHere(bot, me) || !instanceMap->GetOwningGroup() || instanceMap->GetOwningGroup() != me->GetGroup())
         return;
     uint32 const mapId = instanceMap->GetId();
@@ -2122,6 +2125,11 @@ void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
     if (auto const itr = _entryTriggerByInstance.find(key); itr != _entryTriggerByInstance.end())
         if (AreaTriggerTeleport const* used = sObjectMgr->GetAreaTrigger(itr->second); used && used->Loc.GetMapId() == mapId)
             usedByEntry = used->ID;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // #1265: several doors and none recorded: no guess is written, every release asks for its own wing's door.
+    if (!usedByEntry && ai::SeveralDoors(mapId))
+        return;
+#endif
     // The entry's trigger, else the core's own entrance trigger of this map, else the listed landing (host/TbEntrancePure.h).
     uint32 const safeLocId = entrance::SafeLocFor(mapId, usedByEntry, [mapId]() -> uint32
     {

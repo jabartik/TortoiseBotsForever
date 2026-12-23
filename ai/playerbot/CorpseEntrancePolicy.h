@@ -265,4 +265,14 @@ namespace ai
         }
         return best;
     }
+
+    // #1265: the door of an instance with none recorded (a teleported or summoned party, a login inside, a restart) is the
+    // one nearest the start of the running plan, else where the party first stood there, else the bot.
+    struct DoorRef { bool known = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
+    inline DoorRef UnrecordedDoorRef(DoorRef const& planStart, DoorRef const& arrived, DoorRef const& self)
+    {
+        return planStart.known ? planStart : arrived.known ? arrived : self;
+    }
+    // Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire: no guessed entrance is written for these.
+    inline bool SeveralDoors(std::uint32_t map) { return map == 429 || map == 189 || map == 329 || map == 349 || map == 229; }
 }

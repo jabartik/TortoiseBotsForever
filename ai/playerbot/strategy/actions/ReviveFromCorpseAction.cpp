@@ -25,8 +25,12 @@
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
 #include "host/TbGridHelpers.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/run/TbRun.h"
+#endif
 
 #include <algorithm>
+#include <map>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -747,6 +751,20 @@ uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, fl
     return door;
 }
 
+// #1265: where the first managed bot stood in each instance (map, instance) of a map with several doors.
+static std::mutex g_arrivalMutex;
+static std::map<std::pair<uint32, uint32>, DoorRef> g_arrivals;
+
+void ai::NoteDungeonArrival(Player* bot)
+{
+    Map const* const map = bot ? bot->FindMap() : nullptr;
+    if (!map || !SeveralDoors(map->GetId()))
+        return;
+    std::lock_guard<std::mutex> lock(g_arrivalMutex);
+    g_arrivals.try_emplace({ map->GetId(), bot->GetInstanceId() },
+        DoorRef{ true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
+}
+
 uint32 ai::MapEntranceFallbackDoor(Player* bot)
 {
     Map const* const map = bot ? bot->FindMap() : nullptr;
@@ -755,7 +773,27 @@ uint32 ai::MapEntranceFallbackDoor(Player* bot)
     InstanceScript const* const script = bot->GetInstanceScript();
     if (!script || sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))
         return 0;
-    AreaTriggerTeleport const* const first = sObjectMgr->GetMapEntranceTrigger(map->GetId());
+    AreaTriggerTeleport const* first = sObjectMgr->GetMapEntranceTrigger(map->GetId());
+    MapEntry const* const dungeonMap = sMapStore.LookupEntry(map->GetId());
+    if (dungeonMap && SeveralDoors(map->GetId()))
+    {
+        DoorRef planStart, arrived;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        planStart.known = TortoiseBots::run::PlanStartFor(map->GetId(), bot->GetInstanceId(), planStart.x, planStart.y, planStart.z);
+#endif
+        {
+            std::lock_guard<std::mutex> lock(g_arrivalMutex);
+            if (auto const it = g_arrivals.find({ map->GetId(), bot->GetInstanceId() }); it != g_arrivals.end())
+                arrived = it->second;
+        }
+        DoorRef const ref = UnrecordedDoorRef(planStart, arrived,
+            DoorRef{ true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
+        AreaTriggerEntry const* atEntry = nullptr;
+        AreaTriggerTeleport const* at = nullptr;
+        if (FindEntranceTriggerByRules(map->GetId(), WorldPosition(bot), WorldPosition(map->GetId(), ref.x, ref.y, ref.z),
+                RepopEntranceRules(map->GetId(), dungeonMap->CorpseMapID), atEntry, at))
+            first = at;
+    }
     if (!first || first->Loc.GetMapId() != map->GetId())
         return 0;
     WorldSafeLocsEntry const* const loc = sObjectMgr->GetWorldSafeLoc(first->ID);

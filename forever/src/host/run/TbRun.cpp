@@ -346,6 +346,19 @@ RunRec* Find(ObjectGuid leader)
     return it == Table().end() ? nullptr : it->second.get();
 }
 
+bool PlanStartFor(uint32 mapId, uint32 instanceId, float& x, float& y, float& z)
+{
+    for (auto const& [leader, rec] : Table())
+        if (rec && rec->instanceId == instanceId && rec->run.plan && rec->run.plan->map == mapId && !rec->run.plan->steps.empty() &&
+            rec->run.state != DungeonRun::State::Done)
+        {
+            ai::PlanStep const& first = rec->run.plan->steps.front();
+            x = first.x, y = first.y, z = first.z;
+            return true;
+        }
+    return false;
+}
+
 bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun)
 {
     static char const* prev = "none";       // the site of the last check that passed (any run); world thread only
