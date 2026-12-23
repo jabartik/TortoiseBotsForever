@@ -3218,6 +3218,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
             if (Player* const player = InWorld(rec.commander))
                 ChatHandler(player->GetSession()).SendSysMessage(("TortoiseBots: run " + rec.leaderName + ": " + run.note).c_str());
     }
+    // #1265: what the policy has to tell the dead player (PlayerRaiseTick).
+    if (!run.playerLine.empty())
+    {
+        TellPlayer(rec, nowMs, playerwait::Told::Raise, "TortoiseBots: " + run.playerLine);
+        run.playerLine.clear();
+    }
     // #1265: the stays of an exact hop row that ended on this tick, lifted before the tick's own order goes out.
     ReleaseHopStaysOf(rec, run.hopStayLift);
     // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold

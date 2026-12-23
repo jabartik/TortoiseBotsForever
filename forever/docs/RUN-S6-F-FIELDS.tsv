@@ -109,6 +109,7 @@ minManaPct	1747	A	filled	2	Unit::GetHealth/GetPower of the living bots; priest, 
 eating	1748	A	filled	4	PlayerbotAI::HasSeatedMeal(food/drink) PlayerbotAI.h:1060
 rezzer	1749	A	filled	1	Unit::GetHealth/GetPower of the living bots; priest, paladin or shaman out of combat
 rezzerAlive	2229	A	filled	1	RollUpParty: a living bot that knows its resurrection (RunRezzerCounts), in combat or not; NearWipeLeadLost
+raiserName	3054	A	filled	1	RollUpParty: a living bot that can resurrect, a healer first; PlayerRaiseTick
 rezHold	1754	A	forced	2	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
 rezMembers	1755	check	skipped	7	not read by an RFC run (rez hold, resurrection): the Facts() default stands
 rezInProgress	1756	check	skipped	2	not read by an RFC run (rez hold, resurrection): the Facts() default stands

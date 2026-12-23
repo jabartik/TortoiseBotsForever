@@ -3051,6 +3051,7 @@ struct Facts
     std::uint32_t minManaPct = 100;     // mana users that are not healers
     std::uint32_t eating = 0;           // living bots with a food or drink aura up (seated: standing ends it)
     bool rezzer = false;                // a living bot out of combat that can resurrect (priest, paladin, shaman)
+    std::string raiserName;             // ... one of them by name, a healer first (PlayerRaiseTick)
     bool rezzerAlive = false;           // #968 r5: a living bot that can resurrect, in combat or not (NearWipeLeadLost)
     // AiPlayerbot.DungeonRunRezHold: the glue read the roster for the rez hold
     // (RezHoldPolicy.h) and the regroup asks it instead of the fixed kPartyRezWaitMs
@@ -3853,6 +3854,10 @@ struct Run
     bool summonRefusedOffFloor = false;
     std::uint32_t stepIdleMs = 0;
     std::uint32_t playerGatherMs = 0; // a regroup's wait for a living player (RegroupPlayerWait)
+    std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
+    std::uint32_t playerRaiseWalkMs = 0;
+    bool playerRaiseSaid = false;
+    std::string playerLine;               // what the player is to be told now (the glue says and clears it)
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
     bool restDue = true;     // check the rest lines before the step
     std::size_t floorRestStep = static_cast<std::size_t>(-1); // the step whose walk-floor rest ran (once a step)
@@ -55839,9 +55844,65 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
     bool const bait = StealthBaitRow(&s) && ai::StepForTeam(s, f.team) && (StealthBaitActive(r) || StandPullStealthedDecision(r, f));
     for (const PlayerFact& p : f.players)
         if (p.yd > kPlayerPullYd && !bait)
-            return "holding the pull: " + p.name + " is " + Num(p.yd) + " yd from the lead bot (the pull goes out within " +
+            return "holding the pull: " + p.name + " is " + PlayerWhere(p) + " (the pull goes out within " +
                 Num(kPlayerPullYd) + " yd)";
     return std::string();
+}
+
+// #1265: where a player stands from the lead bot, in words: the glue reads 1000 for one on the map in another copy of it.
+constexpr float kOtherCopyYd = 1000.0f;
+inline std::string PlayerWhere(const PlayerFact& p)
+{
+    return p.yd >= kOtherCopyYd ? std::string("in another copy of the dungeon") : Num(p.yd) + " yd from the lead bot";
+}
+
+// #1265: a dead player of the party, nobody fighting. A bot that can resurrect is alive: the party goes back to his body when
+// no live pack is on the way (within kPlayerRaiseReachYd the raiser's own AI raises him). Else, or when kPlayerRaiseSayMs
+// brought no raise, one line says what he can do. A released ghost runs back by himself.
+constexpr float kPlayerRaiseReachYd = 30.0f;
+constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
+constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
+inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    const PlayerFact* dead = nullptr;
+    for (const PlayerFact& p : f.players)
+        if (!p.alive && p.online && p.onMap && !p.ghost)
+            dead = &p;
+    if (!dead)
+    {
+        r.playerRaiseMs = r.playerRaiseWalkMs = 0;
+        r.playerRaiseSaid = false;
+        return;
+    }
+    std::string why;
+    if (dead->yd >= kOtherCopyYd)
+        why = "you are in another copy of the dungeon than your bots";
+    else if (f.raiserName.empty())
+        why = "no bot alive can resurrect";
+    else if (dead->yd > kPlayerRaiseReachYd)
+    {
+        float const span = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z);
+        for (float at = 5.0f; at <= span && why.empty(); at += 5.0f)
+        {
+            float const t = at / span;
+            if (PointNearLivePack(r, f.team, f.leadX + (dead->x - f.leadX) * t, f.leadY + (dead->y - f.leadY) * t,
+                    f.leadZ + (dead->z - f.leadZ) * t, &f))
+                why = "a live pack is between your bots and your body";
+        }
+        if (why.empty() && order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)
+        {
+            order = MoveOrder(dead->x, dead->y, dead->z, false);
+            r.RestartRegroupClock(); // the walk back is no gather that failed
+            r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseWalkEveryMs;
+        }
+    }
+    r.playerRaiseMs += dt;
+    if (!r.playerRaiseSaid && (!why.empty() || r.playerRaiseMs >= kPlayerRaiseSayMs))
+    {
+        r.playerRaiseSaid = true;
+        r.playerLine = (why.empty() ? std::string("your bots have not raised you yet") : "your bots cannot raise you: " + why) +
+            ". Release (you come back alive) and walk back in; .bot summon then brings your bots to you.";
+    }
 }
 
 // The end of a regroup (the bots up and gathered): every living player on the plan's map comes within kGatherYd of the
@@ -55856,7 +55917,7 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
         {
             r.playerHoldMs += dt;
             std::string const why = p.name + (p.ghost ? " (a ghost, " : " (dead, ") +
-                (p.onMap ? Num(p.yd) + " yd from the lead bot)" : std::string("not in the instance)"));
+                (p.onMap ? PlayerWhere(p) + ")" : std::string("not in the instance)"));
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
@@ -59496,7 +59557,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             return order;
         }
         // ... and every living real player of the party with it (bounded, then a pause naming him).
-        if (RegroupPlayerWait(r, f, dt))
+        bool const waitsPlayer = RegroupPlayerWait(r, f, dt);
+        PlayerRaiseTick(r, f, dt, order); // #1265: the dead player is gone back for, or told why not
+        if (waitsPlayer)
             return order;
         r.regroup = false;
         r.gatherMoveSent = false;
