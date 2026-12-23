@@ -834,7 +834,9 @@ void LogUnpayablePayouts(TbCharStore::BuyoutRecord const& record, tbhost::ahbot:
 }
 
 // The item rows of a sale whose in-memory settlement a restart lost: the guids come from the journal, and the
-// core's own delete removes each item's rows. Safe to repeat (a second delete finds nothing). The item statements
+// core's own delete removes each item's rows. A guid can have been handed out again since the journal was written
+// (the core starts from MAX(guid) + 1), so a guid is deleted only while its item_instance row is still this sale's:
+// the sale's item entry, owned by its seller. Safe to repeat. The item statements
 // exist on the asynchronous connection only (CONNECTION_ASYNC), so the commit is queued there; a direct commit
 // would run them on the synchronous connection and abort the world. `dropJournal` appends the journal row's own
 // delete to the same transaction, so the row leaves the journal together with its items.
@@ -844,7 +846,13 @@ void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJourn
         return;
     CharacterDatabaseTransaction cleanup = CharacterDatabase.BeginTransaction();
     for (std::uint64_t guid : record.itemGuids)
-        Item::DeleteFromDB(cleanup, guid);
+    {
+        std::string const still = "SELECT 1 FROM `item_instance` WHERE `guid` = " + std::to_string(guid) +
+            " AND `itemEntry` = " + std::to_string(record.itemEntry) +
+            " AND `owner_guid` = " + std::to_string(record.sellerGuid);
+        if (TbCharStore::Query(still))
+            Item::DeleteFromDB(cleanup, guid);
+    }
     if (dropJournal)
     {
         std::string const sql = "DELETE FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " + std::to_string(record.auctionId);

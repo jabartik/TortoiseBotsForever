@@ -107,6 +107,19 @@ inline std::vector<std::string> SqlList(std::string const& text)
     return out;
 }
 
+namespace TbCharStore
+{
+struct BuyoutRecord     // the fields the auction house journal's item cleanup reads
+{
+    uint32 auctionId = 0;
+    uint64 sellerGuid = 0;
+    uint32 itemEntry = 0;
+    std::vector<uint64> itemGuids;
+};
+}
+
+inline std::set<uint32> gJournal;       // tortoise_bots_ahbot_buyout, by auction id
+
 inline bool gStatementFailed = false;   // a statement the database refused: its transaction is rolled back
 
 inline QueryResult RunSql(std::string const& sql)
@@ -151,6 +164,21 @@ inline QueryResult RunSql(std::string const& sql)
                 result->rows.push_back(fields);
             }
         return result->rows.empty() ? nullptr : result;
+    }
+    if (std::regex_match(sql, m, std::regex(
+            R"(SELECT 1 FROM `item_instance` WHERE `guid` = (\d+) AND `itemEntry` = (\d+) AND `owner_guid` = (\d+))")))
+    {
+        auto const it = gDb.items.find(uint32(std::stoul(m[1])));
+        if (it == gDb.items.end() || it->second.entry != std::stoul(m[2]) || it->second.owner != std::stoul(m[3]))
+            return nullptr;
+        auto result = std::make_shared<ResultSet>();
+        result->rows.push_back({ Field{ 1 } });
+        return result;
+    }
+    if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = (\d+))")))
+    {
+        gJournal.erase(uint32(std::stoul(m[1])));
+        return nullptr;
     }
     std::fprintf(stderr, "unknown statement: %s\n", sql.c_str());
     std::exit(3);
