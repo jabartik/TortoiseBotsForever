@@ -8,6 +8,10 @@
 #include <list>
 #include <map>
 #include <string_view>
+#include <memory>
+#include <mutex>
+#include <typeindex>
+#include <vector>
 #include "playerbot/ChatLinkScan.h"
 
 namespace ai
@@ -160,9 +164,62 @@ namespace ai
     protected:
         using ActionCreator = std::function<T* (PlayerbotAI* ai)>;
         // std::less<> lets Create() look a name up by string_view without building a std::string.
-        std::map<std::string, ActionCreator, std::less<>> creators;
+        using CreatorMap = std::map<std::string, ActionCreator, std::less<>>;
+        // Filled by the constructor only. ShareCreators() then swaps it for the copy every object of this type
+        // shares, so it is empty afterwards: read through CreatorTable().
+        CreatorMap creators;
+
+    private:
+        CreatorMap const* sharedCreators = nullptr;
+
+        // The same names bound to the same creators. A lambda is told apart by its type, a plain function by its address.
+        static bool SameCreators(CreatorMap const& a, CreatorMap const& b)
+        {
+            if (a.size() != b.size())
+                return false;
+
+            for (auto i = a.begin(), j = b.begin(); i != a.end(); ++i, ++j)
+            {
+                if (i->first != j->first || i->second.target_type() != j->second.target_type())
+                    return false;
+
+                auto const* f = i->second.template target<T* (*)(PlayerbotAI*)>();
+                auto const* g = j->second.template target<T* (*)(PlayerbotAI*)>();
+                if (f && g && *f != *g)
+                    return false;
+            }
+            return true;
+        }
 
     public:
+        virtual ~NamedObjectFactory() = default;
+
+        CreatorMap const& CreatorTable() const { return sharedCreators ? *sharedCreators : creators; }
+
+        // Every bot's factory of one type holds the same name -> creator map: keep one constant copy per type for
+        // the whole server. Called when the factory joins a list, so after its constructor has filled the map.
+        // The copies are never freed (no destruction order to get wrong).
+        void ShareCreators()
+        {
+            static std::mutex mutex;
+            static auto* tables = new std::multimap<std::type_index, std::unique_ptr<CreatorMap const>>();
+
+            std::lock_guard<std::mutex> guard(mutex);
+            if (sharedCreators)
+                return;
+
+            std::type_index const type(typeid(*this));
+            auto const range = tables->equal_range(type);
+            for (auto it = range.first; it != range.second && !sharedCreators; ++it)
+                if (SameCreators(*it->second, creators))
+                    sharedCreators = it->second.get();
+
+            if (!sharedCreators)
+                sharedCreators = tables->emplace(type, std::make_unique<CreatorMap const>(std::move(creators)))->second.get();
+
+            CreatorMap().swap(creators);
+        }
+
         T* Create(std::string_view name, PlayerbotAI* ai)
         {
             std::string_view nameView = name;
@@ -174,8 +231,9 @@ namespace ai
                 nameView = nameView.substr(0, pos);
             }
 
-            auto it = creators.find(nameView);
-            if (it == creators.end())
+            CreatorMap const& table = CreatorTable();
+            auto it = table.find(nameView);
+            if (it == table.end())
                 return nullptr;
 
             T* object = it->second(ai);
@@ -193,7 +251,7 @@ namespace ai
 
         void GetSupportedKeys(std::set<std::string>& keys) const
         {
-            for (const auto& entry : creators)
+            for (const auto& entry : CreatorTable())
                 keys.insert(entry.first);
         }
     };
@@ -219,7 +277,7 @@ namespace ai
             return object;
         }
 
-        virtual ~NamedObjectContext()
+        ~NamedObjectContext() override
         {
             Clear();
         }
@@ -297,6 +355,7 @@ namespace ai
 
         void Add(NamedObjectContext<T>* context)
         {
+            context->ShareCreators();
             contexts.push_back(context);
             // A new context may answer a name the earlier ones did not: resolve again from the start.
             lookupCache.clear();
@@ -416,11 +475,13 @@ namespace ai
     public:
         void Add(std::unique_ptr<NamedObjectFactory<T>> factory)
         {
+            factory->ShareCreators();
             factories.emplace_back(std::move(factory));
         }
 
         void Add(NamedObjectFactory<T>* factory)
         {
+            factory->ShareCreators();
             factories.emplace_back(factory);
         }
 

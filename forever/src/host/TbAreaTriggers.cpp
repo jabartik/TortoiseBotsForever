@@ -82,7 +82,7 @@ void CollectAreaTriggers(WorldObject const* center, float range, std::vector<Liv
         return;
     AreaTriggersInRangeCheck check(center, range);
     std::list<WorldObject*> targets;
-    Trinity::WorldObjectListSearcher<AreaTriggersInRangeCheck> searcher(center, targets, check);
+    Trinity::WorldObjectListSearcher<AreaTriggersInRangeCheck> searcher(center, targets, check, GRID_MAP_TYPE_MASK_AREATRIGGER);
     Cell::VisitGridObjects(center, searcher, range);
     for (WorldObject* wo : targets)
     {
@@ -113,7 +113,8 @@ void CollectAreaTriggersAt(float x, float y, float z, Map* map, float range, std
         return;
     std::list<WorldObject*> targets;
     AreaTriggersNearPointCheck check(map->GetId(), x, y, z, range);
-    Trinity::WorldObjectListSearcher<AreaTriggersNearPointCheck> searcher(PhasingHandler::GetEmptyPhaseShift(), targets, check);
+    Trinity::WorldObjectListSearcher<AreaTriggersNearPointCheck> searcher(PhasingHandler::GetEmptyPhaseShift(), targets, check,
+        GRID_MAP_TYPE_MASK_AREATRIGGER);
     Cell::VisitGridObjects(x, y, map, searcher, range);
     for (WorldObject* wo : targets)
     {

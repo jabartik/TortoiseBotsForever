@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/GuildOrderSources.h"
 #include "GrindTargetValue.h"
+#include <optional>
 #include "playerbot/GroupMembers.h"
 #include "RtiTargetValue.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -391,6 +392,8 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     std::unordered_map<uint32, bool> needForQuestCache;
     std::unordered_map<uint32, bool> orderPreyCache;
 
+    // Read once per scan, and only if a candidate gets this far: the value walks the whole target list itself.
+    std::optional<Unit*> dangerousElite;
     for (std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end(); tIter++)
     {
         Unit* unit = ai->GetUnit(*tIter);
@@ -633,7 +636,9 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
             }
         }
 
-        if (Unit* elite = AI_VALUE(Unit*, "dangerous elite"))
+        if (!dangerousElite)
+            dangerousElite = AI_VALUE(Unit*, "dangerous elite");
+        if (Unit* elite = *dangerousElite)
         {
             if (elite != unit && unit->IsWithinDist(elite, ai::ROAMING_ELITE_AVOID_YD))
             {
@@ -758,6 +763,8 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
     Unit* best = nullptr;
     float bestDist = 0.0f;
 
+    // Read once per scan, and only if a candidate gets this far: the value walks the whole target list itself.
+    std::optional<Unit*> dangerousElite;
     for (Unit* unit : units)
     {
         if (!unit || !sServerFacade.IsAlive(unit) || !IsAllowedInstanceTarget(ai, unit))
@@ -840,7 +847,9 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
             if (highestEliteNear != 0 && ai::EliteCampDangerous(true, (int)highestEliteNear, bot->GetLevel()))
                 continue;
         }
-        if (Unit* elite = AI_VALUE(Unit*, "dangerous elite"))
+        if (!dangerousElite)
+            dangerousElite = AI_VALUE(Unit*, "dangerous elite");
+        if (Unit* elite = *dangerousElite)
         {
             if (elite != unit && unit->IsWithinDist(elite, ai::ROAMING_ELITE_AVOID_YD))
                 continue;
