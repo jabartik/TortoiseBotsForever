@@ -283,8 +283,6 @@ inline bool MayLoginOwned(std::uint32_t callerAccount, std::uint32_t characterAc
     return true;
 }
 
-// D-8: whether the summon cooldown still holds. GMs are exempt, 0 seconds means no cooldown, and a stamp of 0 is "never summoned".
-// A clock that went backwards counts as just stamped: the cooldown never reads as expired.
 // A bot that fights alone, far from its owner (live 12-23: a priest fought one low enemy for over four minutes and `.bot summon`
 // kept answering in-combat). Never a way out of a real fight: only the owner or hirer, out of combat himself, with nobody else
 // of the party or raid fighting, never from a boss or a player, and only on a second ask a minute after the first.
@@ -322,6 +320,8 @@ inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs,
     return LoneFightVerdict::Wait;
 }
 
+// D-8: whether the summon cooldown still holds. GMs are exempt, 0 seconds means no cooldown, and a stamp of 0 is "never summoned".
+// A clock that went backwards counts as just stamped: the cooldown never reads as expired.
 inline bool SummonCooldownLeft(std::uint64_t nowMs, std::uint64_t lastMs, std::uint32_t cooldownS, bool gm, std::uint32_t& leftS)
 {
     leftS = 0;
