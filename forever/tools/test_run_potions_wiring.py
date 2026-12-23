@@ -83,10 +83,10 @@ class DrinkAndKey(unittest.TestCase):
         query = function_body(read("forever/src/host/TbHostOwnership.cpp"), r"bool IsInServerLedDungeonRun\(Player\* bot\)\s*\{")
         self.assertIn("run::BotInRunningRun(bot) && run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", query)
 
-    def test_the_key_ships_off_and_is_documented(self):
+    def test_the_key_ships_on_and_is_documented(self):
         self.assertIn(f'GetBoolDefault("{KEY}", defaults.stockPotions)', (RUN / "TbRunTuning.cpp").read_text())
-        self.assertRegex(read("runtime/DungeonRunTuning.h"), r"bool stockPotions = false;")
-        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(read("runtime/DungeonRunTuning.h"), r"bool stockPotions = true; ")
+        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 1$")
         for doc in ("docs/server/configuration.md", "docs/play/dungeon-run-leader.md"):
             self.assertIn(KEY, read(doc))
 

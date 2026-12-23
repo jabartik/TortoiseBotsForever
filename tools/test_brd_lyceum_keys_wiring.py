@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins for the Lyceum-leg keys (DeferredOpenAnyStep, TorchBodyMarginYd, RespawnedPackClears, PullStepCapSec; all default off).
+"""Wiring pins for the Lyceum-leg keys (DeferredOpenAnyStep, TorchBodyMarginYd, RespawnedPackClears, PullStepCapSec; DeferredOpenAnyStep on since 1.0, the others off).
 
 The policy is tested in tools/test_dungeon_run_policy.cpp (TestBrdLyceum*); this file pins the loader lines, the conf.dist
 entries, the docs rows and the host read of the deferred opens.
@@ -16,7 +16,7 @@ def text(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-KEYS = {"DeferredOpenAnyStep": "0", "TorchBodyMarginYd": "8", "RespawnedPackClears": "0", "PullStepCapSec": "0"}
+KEYS = {"DeferredOpenAnyStep": "1", "TorchBodyMarginYd": "8", "RespawnedPackClears": "0", "PullStepCapSec": "0"}
 
 
 class KeyWiring(unittest.TestCase):

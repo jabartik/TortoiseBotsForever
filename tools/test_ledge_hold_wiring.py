@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for the ledge hold v2 (TortoiseBots.Run.LedgeHold, off by default; #1265).
+"""Wiring checks for the ledge hold v2 (TortoiseBots.Run.LedgeHold, on by default since 1.0; #1265).
 
 Pure rules: tools/test_dungeon_run_policy.cpp; reload equality: tools/test_dungeon_plan_reload_policy.cpp. This file
 pins the key read, the plan column, the chase-only call sites and the absence of the v1 movement/target hooks.
@@ -33,9 +33,9 @@ def body(src, pat):
 
 
 class KeyAndConf(unittest.TestCase):
-    def test_key_read_only_at_load_default_false(self):
+    def test_key_read_only_at_load_default_true(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'ledgeHold = sConfigMgr->GetBoolDefault("{KEY}", false);', tuning)
+        self.assertIn(f'ledgeHold = sConfigMgr->GetBoolDefault("{KEY}", true);', tuning)
         self.assertIn("bool LedgeHoldOn()", tuning)
         self.assertIn("bool LedgeHoldOn();", text("forever/src/host/run/TbRunTuning.h"))
         for base in ("ai", "forever/src", "runtime"):
@@ -46,10 +46,10 @@ class KeyAndConf(unittest.TestCase):
         self.assertLess(glue.index("!tuning::LedgeHoldOn()"), glue.index("Table()"))
         self.assertNotIn("sConfigMgr", glue)
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
         self.assertIn(f"#    {KEY}", conf)
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `1` |", docs)
         play = text("docs/play/dungeon-run-leader.md")
         for needle in ("### Ledge hold", "`ledge`", "out of scope"):
             self.assertIn(needle, play.lower() if needle == "out of scope" else play)
@@ -377,12 +377,12 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_tuning_field_and_ledge_row(self):
         tuning = text("runtime/DungeonRunTuning.h")
-        self.assertIn("bool ledgeHold = false;", tuning)
+        self.assertIn("bool ledgeHold = true; ", tuning)
         self.assertIn("a.ledgeHold == b.ledgeHold", tuning)
         loader = body(text("forever/src/host/run/TbRunTuning.cpp"), r"void LoadConfig\(\)")
         self.assertIn("tuning.ledgeHold = ledgeHold;", loader)
         policy = text("runtime/DungeonRunPolicy.h")
-        self.assertIn('static_assert(RunTuning{}.ledgeHold == false', policy)
+        self.assertIn('static_assert(RunTuning{}.ledgeHold == true', policy)
         row = body(policy, r"inline bool LedgeRow\(const Run& r\)")
         for needle in ("Tuning().ledgeHold", "r.standLeashStep", "ai::LedgeHoldFromText("):
             self.assertIn(needle, row)

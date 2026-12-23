@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for loot-ahead on death (TortoiseBots.Run.LootAheadOnDeath, off by default).
+"""Wiring checks for loot-ahead on death (TortoiseBots.Run.LootAheadOnDeath, on by default since 1.0).
 
 The behaviour is tested in C++ (tools/test_dungeon_run_policy.cpp TestLootAheadOnDeath, forever/tools/test_run_facts.cpp T19);
 this file pins the pieces that connect it: the config key read by the glue, its default in the shipped conf, its docs row,
@@ -38,34 +38,34 @@ def function_body(source, signature_regex):
     raise AssertionError("unbalanced braces")
 
 
-class KeyIsReadAndDefaultsOff(unittest.TestCase):
-    def test_glue_reads_the_key_with_default_false(self):
+class KeyIsReadAndDefaultsOn(unittest.TestCase):
+    def test_glue_reads_the_key_with_default_true(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn(f'c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("{KEY}", false);', glue)
+        self.assertIn(f'c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("{KEY}", true);', glue)
 
     def test_pure_config_copies_the_key_into_facts(self):
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("bool lootAheadOnDeath = false;", pure)
         self.assertIn("f.lootAheadOnDeath = c.lootAheadOnDeath;", pure)
 
-    def test_shipped_conf_default_is_zero(self):
+    def test_shipped_conf_default_is_one(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
 
     def test_docs_row_present(self):
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `1` |", docs)
 
     def test_in_combat_key_is_read_copied_shipped_and_documented(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn(f'c.lootAheadInCombat = sConfigMgr->GetBoolDefault("{KEY_IN_COMBAT}", false);', glue)
+        self.assertIn(f'c.lootAheadInCombat = sConfigMgr->GetBoolDefault("{KEY_IN_COMBAT}", true);', glue)
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("bool lootAheadInCombat = false;", pure)
         self.assertIn("f.lootAheadInCombat = c.lootAheadInCombat;", pure)
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY_IN_COMBAT)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY_IN_COMBAT)} = 1$")
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY_IN_COMBAT}` | `0` |", docs)
+        self.assertIn(f"| `{KEY_IN_COMBAT}` | `1` |", docs)
 
 
 class GlueOverride(unittest.TestCase):

@@ -43,11 +43,11 @@ def brace_body(text, signature):
 
 
 class InterruptOrder(unittest.TestCase):
-    def test_the_key_ships_off_and_reloads(self):
+    def test_the_key_ships_on_and_reloads(self):
         self.assertIn("bool dungeonRunInterruptOrder = false;", CONFIG_H)
-        self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunInterruptOrder", false)', CONFIG_CPP)
-        self.assertIn("\nAiPlayerbot.DungeonRunInterruptOrder = 0\n", CONF)
-        self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunInterruptOrder", false)',
+        self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunInterruptOrder", true)', CONFIG_CPP)
+        self.assertIn("\nAiPlayerbot.DungeonRunInterruptOrder = 1\n", CONF)
+        self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunInterruptOrder", true)',
                       brace_body(CONFIG_CPP, "void PlayerbotAIConfig::LoadDungeonRunKeys()"))
 
     def test_the_plan_carries_the_list(self):
