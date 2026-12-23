@@ -114866,6 +114866,73 @@ static void TestHazardRestKeyOffIsIdentity()
     SetTuning(saved);
 }
 
+// TortoiseBots.Run.LedgeHold with the hazard rest (#1265): a clean, walkable exit at (x, y).
+static HazardRestCandidate LedgeExit(float x, float y, float clearYd = 6.0f)
+{
+    HazardRestCandidate c;
+    c.x = x; c.y = y;
+    c.floorOk = true; c.pathOk = true;
+    c.pathLenYd = 10.0f;
+    c.cloudClearYd = clearYd;
+    return c;
+}
+
+// The scan as the glue keeps it: only the points the line allows from where the member stands.
+static std::vector<HazardRestCandidate> LedgeExits(ai::LedgeHold const& line, float x, float y,
+    std::vector<HazardRestCandidate> const& offered)
+{
+    std::vector<HazardRestCandidate> kept;
+    for (HazardRestCandidate const& c : offered)
+        if (ai::LedgeHoldExitAllowed(line, ai::LedgeHoldXY{x, y}, std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{c.x, c.y}}))
+            kept.push_back(c);
+    return kept;
+}
+
+// The fourth try's walk: line y = 109 (the near side is north of it), cloud at (200.3,120.7), the nearest exit (204.2,107.7).
+static void TestHazardRestExitKeepsToTheLedgeLine()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("190 109 215 109", line));
+    std::vector<HazardRestCandidate> const offered = {LedgeExit(204.2f, 107.7f), LedgeExit(204.0f, 134.0f)};
+    std::vector<HazardRestCandidate> kept = LedgeExits(line, 200.3f, 120.7f, offered);
+    int pick = HazardRestChoosePoint(kept, true, true, 0);
+    CHECK(pick >= 0 && kept[pick].y == 134.0f);                // the northern exit
+    // Only exits past the line: none is taken.
+    kept = LedgeExits(line, 200.3f, 120.7f, {LedgeExit(204.2f, 107.7f), LedgeExit(196.0f, 105.0f)});
+    CHECK(HazardRestChoosePoint(kept, true, true, 0) == -1 && HazardRestFarthestPoint(kept, -7.0f) == -1);
+    // Already past it: he walks back, never farther out.
+    kept = LedgeExits(line, 204.0f, 105.0f, {LedgeExit(204.0f, 98.0f), LedgeExit(204.0f, 120.0f)});
+    CHECK(kept.size() == 1 && kept[0].y == 120.0f);
+    // Key off, or a row with no line: every exit, the nearest first as before.
+    kept = LedgeExits(ai::LedgeHold(), 200.3f, 120.7f, offered);
+    pick = HazardRestChoosePoint(kept, true, true, 0);
+    CHECK(kept.size() == 2 && pick == 0);
+}
+
+// No exit on this side is clear of the effect: the point farthest from it that is farther than where he stands.
+static void TestHazardRestFarthestPointOnTheAllowedSide()
+{
+    std::vector<HazardRestCandidate> const near = {LedgeExit(1.0f, 0.0f, -4.0f), LedgeExit(2.0f, 0.0f, 1.0f), LedgeExit(3.0f, 0.0f, -1.0f)};
+    CHECK(HazardRestChoosePoint(near, true, true, 0) == -1);
+    CHECK(HazardRestFarthestPoint(near, -5.0f) == 1);
+    CHECK(HazardRestFarthestPoint(near, 1.0f) == -1);           // no better than where he stands: he stays
+    std::vector<HazardRestCandidate> unreachable = near;
+    unreachable[1].pathOk = false;
+    CHECK(HazardRestFarthestPoint(unreachable, -5.0f) == 2);
+}
+
+// Between rows the row just fought still holds: the rest rows in between are passed over, any other row without a line takes over.
+struct LedgeRowStub { std::string ledge; bool rest; };
+static void TestHazardRestLedgeRowBefore()
+{
+    auto const isRest = [](LedgeRowStub const& s) { return s.rest; };
+    std::vector<LedgeRowStub> const steps = {{"0 0 9 0", false}, {"", true}, {"", false}, {"", false}};
+    CHECK(ai::LedgeHoldRowBefore(steps, 1, isRest) == 0);       // the rest row right after it
+    CHECK(ai::LedgeHoldRowBefore(steps, 2, isRest) == 0);       // the next row's rest time, a rest row between
+    CHECK(ai::LedgeHoldRowBefore(steps, 3, isRest) == steps.size()); // a row with no line has taken over
+    CHECK(ai::LedgeHoldRowBefore(steps, 0, isRest) == steps.size());
+}
+
 static void TestHazardRestMemberInCloudWalksOutThenRests()
 {
     DungeonPlan plan = HazardRestPlan();
@@ -119510,6 +119577,9 @@ int main()
     TestHazardRestSuspendsARunningRestAndResumesToItsEndLines();
     TestHazardRestOrdersRotateAndOnlyFlaggedMembersWalk();
     TestHazardRestCloudEndsEarly();
+    TestHazardRestExitKeepsToTheLedgeLine();
+    TestHazardRestFarthestPointOnTheAllowedSide();
+    TestHazardRestLedgeRowBefore();
     TestHazardRestNoPointRestsAtOnce();
     TestHazardRestGivesUpAfterTwentyFiveSeconds();
     TestHazardRestWalksOutOfCombatMembersWhileOthersFightAndInEveryPhase();

@@ -5115,7 +5115,7 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& out)
 
 // The row read of the two below. `forPets`: once the row is over, the last marked row still holds while its fight goes on
 // (Run::ledgeHoldFightStep).
-static bool RowLedgeHold(Player* member, ai::LedgeHold& out, bool forPets)
+static bool RowLedgeHold(Player* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false)
 {
     out = ai::LedgeHold();
     if (!tuning::LedgeHoldOn() || !member || !member->IsInWorld())
@@ -5138,6 +5138,15 @@ static bool RowLedgeHold(Player* member, ai::LedgeHold& out, bool forPets)
             step = &rec->run.plan->steps[rec->run.standLeashStep];
         if (forPets && (!step || step->ledge.empty()) && rec->run.ledgeHoldFightStep < rec->run.plan->steps.size())
             step = &rec->run.plan->steps[rec->run.ledgeHoldFightStep];
+        // The rest and loot time after a ledge row, until the next row takes over: the row just fought still holds.
+        if (betweenRows && (!step || step->ledge.empty()) && (rec->run.phase == DungeonRun::Phase::Begin ||
+                rec->run.phase == DungeonRun::Phase::Rest || rec->run.phase == DungeonRun::Phase::Gather))
+        {
+            std::size_t const before = ai::LedgeHoldRowBefore(rec->run.plan->steps, rec->run.step,
+                [](ai::PlanStep const& s) { return s.kind == ai::PlanStepKind::Rest; });
+            if (before < rec->run.plan->steps.size())
+                step = &rec->run.plan->steps[before];
+        }
         if (!step || step->ledge.empty())
             continue;
         bool allBots = false;
@@ -5167,6 +5176,11 @@ static bool RowLedgeHold(Player* member, ai::LedgeHold& out, bool forPets)
 bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& out)
 {
     return RowLedgeHold(member, out, false);
+}
+
+bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& out)
+{
+    return RowLedgeHold(member, out, false, true);
 }
 
 bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& out)
