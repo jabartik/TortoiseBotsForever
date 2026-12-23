@@ -158,8 +158,8 @@ arcane	condition	HasSpell(SPELL_CONJURE_MANA_RUBY)	unread	the regex cannot read 
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_CITRINE)	unread	the regex cannot read SPELL_CONJURE_MANA_CITRINE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:98
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SPELL_CONJURE_MANA_JADE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:100
 arcane	condition	HasSpell(SPELL_CONJURE_MANA_AGATE)	unread	the regex cannot read SPELL_CONJURE_MANA_AGATE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:102
-arcane	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:302
-arcane	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:304
+arcane	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:307
+arcane	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:309
 arcane	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:170
 arcane	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:173
 arcane	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:179
@@ -176,8 +176,8 @@ fire	condition	HasSpell(SPELL_CONJURE_MANA_RUBY)	unread	the regex cannot read SP
 fire	condition	HasSpell(SPELL_CONJURE_MANA_CITRINE)	unread	the regex cannot read SPELL_CONJURE_MANA_CITRINE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:98
 fire	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SPELL_CONJURE_MANA_JADE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:100
 fire	condition	HasSpell(SPELL_CONJURE_MANA_AGATE)	unread	the regex cannot read SPELL_CONJURE_MANA_AGATE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:102
-fire	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:302
-fire	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:304
+fire	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:307
+fire	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:309
 fire	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:170
 fire	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:173
 fire	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:179
@@ -194,8 +194,8 @@ frost	condition	HasSpell(SPELL_CONJURE_MANA_RUBY)	unread	the regex cannot read S
 frost	condition	HasSpell(SPELL_CONJURE_MANA_CITRINE)	unread	the regex cannot read SPELL_CONJURE_MANA_CITRINE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:98
 frost	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SPELL_CONJURE_MANA_JADE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:100
 frost	condition	HasSpell(SPELL_CONJURE_MANA_AGATE)	unread	the regex cannot read SPELL_CONJURE_MANA_AGATE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:102
-frost	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:302
-frost	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:304
+frost	condition	HasSpell(28271)	live	spell id 28271 is in a known row	ai/playerbot/strategy/mage/MageActions.h:307
+frost	condition	HasSpell(28272)	live	spell id 28272 is in a known row	ai/playerbot/strategy/mage/MageActions.h:309
 frost	condition	HasSpell("mana shield")	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:170
 frost	condition	HasAura("mana shield", bot)	live	trainer level 20	ai/playerbot/strategy/mage/MageTriggers.cpp:173
 frost	condition	HasSpell("arcane missiles")	live	trainer level 8	ai/playerbot/strategy/mage/MageTriggers.cpp:179
