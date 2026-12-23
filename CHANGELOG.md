@@ -28,6 +28,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish (#1265)
 - Run: the run status, events and report now count a full wipe even when the dead bots released and were up again before the run's next read (#1265)
 - The hire recruiters and the hire contract quests now write the player's name as it is spelled, not in capitals
+- New key `AiPlayerbot.AoeIgnoresLooseTrash` (default off): one loose non-elite enemy no longer keeps the bots from casting area spells on a pack (#1265)
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
