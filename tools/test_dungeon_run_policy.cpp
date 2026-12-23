@@ -72301,9 +72301,10 @@ static void TestStandHoldRecallOnAStandFourYardsFromTheFightPoint()
     mage.inCombat = true;
     mage.attackers = 1;
     fight.members.push_back(mage);
-    Tick(r, fight);
-    Tick(r, fight);
-    Tick(r, fight);
+    // A member on the firing stand also makes the tank wait for the party (kStandFightBackTankWaitMs, 4 s): no hold to recall
+    // under before that, so the recall goes out on the fourth tick.
+    for (int i = 0; i < 4; ++i)
+        Tick(r, fight);
     CHECK(CountEvents(r, "stand-pull-member-recall") == 1);
     CHECK(!r.standHoldReleased && StandTankHoldKeeps(r));
     Facts near = fight;
@@ -72380,11 +72381,13 @@ static void TestStandHoldRecallNumbersOfTheStarvedLiveTry()
     fight.members = {BrdMember("Tanky", 641.2f, 133.9f), BrdMember("Prist", 640.5f, 135.0f), BrdMember("Magee", 639.9f, 133.7f),
         BrdMember("Rogue", 646.1f, 134.1f), BrdMember("Hunty", 638.0f, 135.0f)};
     fight.members[1].healer = true;
-    fight.members[2].attackers = 1;
     std::uint32_t recalledAt = 0, releasedAt = 0, plainAfterRecall = 0;
     std::string lifted;
     for (std::uint32_t i = 1; i <= 16; ++i)
     {
+        // as live: the tank waits 4 s for the party, the mage is first hit in that wait
+        if (i == 3)
+            fight.members[2].attackers = 1;
         std::string const order = Tick(r, fight);
         if (!recalledAt && CountEvents(r, "stand-pull-member-recall") > 0)
             recalledAt = i;
@@ -72397,9 +72400,9 @@ static void TestStandHoldRecallNumbersOfTheStarvedLiveTry()
     for (const Run::EventNote& e : r.runEvents)
         if (e.name == "stand-pull-tank-hold-lifted")
             lifted = e.why;
-    CHECK(recalledAt == 3);
+    CHECK(recalledAt == 5);
     CHECK(plainAfterRecall == 0);
-    CHECK(releasedAt == 9);
+    CHECK(releasedAt == 11);
     CHECK(lifted == "stand pull: the tank is let go of the stand: Magee has had attackers for 9 s off the stand "
         "(recalled, did not come back)");
 }
