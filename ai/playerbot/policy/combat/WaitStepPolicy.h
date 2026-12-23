@@ -16,6 +16,8 @@ namespace ai
     constexpr float kWaitStepPackMarginYd = 3.0f;
     // One search per member per second.
     constexpr std::uint32_t kWaitStepSearchGapMs = 1000;
+    // A member inside the target's melee reach may come this much closer to its centre on the way out.
+    constexpr float kWaitStepTargetSlackYd = 0.5f;
     // Path searches one search may ask for.
     constexpr unsigned kWaitStepMaxRouteSearches = 8;
     // The ring round the target is read every 5 degrees, over the half turn from the member's own side.
@@ -36,41 +38,82 @@ namespace ai
         float meleeReachYd = 0.0f;
     };
 
+    // The core wakes an enemy only inside its height limit and, in 3D, inside its waking range.
+    inline bool WaitStepPackHolds(StandPullWalkPoint const& point, WaitStepPack const& pack, float marginYd)
+    {
+        return std::fabs(point.z - pack.circle.z) <= pack.floorYd &&
+            StandPullLeashDistance(point.x, point.y, point.z, pack.circle.x, pack.circle.y, pack.circle.z) <
+                pack.circle.radius + marginYd;
+    }
+
     inline bool WaitStepAnyPackHolds(StandPullWalkPoint const& point, std::vector<WaitStepPack> const& packs, float marginYd)
     {
         for (WaitStepPack const& pack : packs)
-            if (std::fabs(point.z - pack.circle.z) <= pack.floorYd &&
-                StandPullLeashDistance(point.x, point.y, point.z, pack.circle.x, pack.circle.y, pack.circle.z) <
-                    pack.circle.radius + marginYd)
+            if (WaitStepPackHolds(point, pack, marginYd))
                 return true;
         return false;
     }
 
-    // Whether the route passes into the enemy's waking range plus the margin (the leash's own segment read: a member the
-    // range already covers may walk out, never deeper in). An enemy no leg of the route reaches the floor of does not count.
+    // The part of the leg a-b inside the enemy's height limit (false: none of it).
+    inline bool WaitStepLegOnFloor(StandPullWalkPoint const& a, StandPullWalkPoint const& b, WaitStepPack const& pack,
+        StandPullWalkPoint& from, StandPullWalkPoint& to)
+    {
+        float t0 = 0.0f, t1 = 1.0f;
+        float const dz = b.z - a.z;
+        if (dz == 0.0f)
+        {
+            if (std::fabs(a.z - pack.circle.z) > pack.floorYd)
+                return false;
+        }
+        else
+        {
+            float const low = (pack.circle.z - pack.floorYd - a.z) / dz;
+            float const high = (pack.circle.z + pack.floorYd - a.z) / dz;
+            float const enter = low < high ? low : high;
+            float const leave = low < high ? high : low;
+            t0 = enter > t0 ? enter : t0;
+            t1 = leave < t1 ? leave : t1;
+            if (t0 > t1)
+                return false;
+        }
+        from = StandPullWalkPoint{a.x + t0 * (b.x - a.x), a.y + t0 * (b.y - a.y), a.z + t0 * dz};
+        to = StandPullWalkPoint{a.x + t1 * (b.x - a.x), a.y + t1 * (b.y - a.y), a.z + t1 * dz};
+        return true;
+    }
+
+    // Whether the route wakes the enemy: some part of it is inside the height limit and the waking range plus the margin. A
+    // member that starts inside both may walk out, never deeper in; above or below the limit it has not started inside.
     inline bool WaitStepRouteWakes(std::vector<StandPullWalkPoint> const& route, WaitStepPack const& pack)
     {
+        if (route.size() < 2)
+            return false;
+        StandPullWalkPoint const centre{pack.circle.x, pack.circle.y, pack.circle.z};
+        float const wide = pack.circle.radius + kWaitStepPackMarginYd;
+        float limit = WaitStepPackHolds(route[0], pack, kWaitStepPackMarginYd)
+            ? StandPullLeashDistance(route[0].x, route[0].y, route[0].z, centre.x, centre.y, centre.z)
+            : wide;
         for (std::size_t i = 1; i < route.size(); ++i)
         {
-            float const low = route[i - 1].z < route[i].z ? route[i - 1].z : route[i].z;
-            float const high = route[i - 1].z < route[i].z ? route[i].z : route[i - 1].z;
-            if (low > pack.circle.z + pack.floorYd || high < pack.circle.z - pack.floorYd)
-                continue;
-            StandPullIdlePack wide = pack.circle;
-            wide.radius += kWaitStepPackMarginYd;
-            return StandPullSupportWalkPassesIdlePack(route.data(), route.size(), wide);
+            StandPullWalkPoint from, to;
+            if (WaitStepLegOnFloor(route[i - 1], route[i], pack, from, to) &&
+                StandPullSegmentDistanceYd(from, to, centre) < limit)
+                return true;
+            if (!WaitStepPackHolds(route[i], pack, kWaitStepPackMarginYd))
+                limit = wide;   // out of it: coming back is a wake like any other
         }
         return false;
     }
 
-    // Whether a member that starts outside the target's melee reach would walk through it.
+    // From outside the target's melee reach the walk never enters it; from inside it, it only leads away from the target's
+    // centre (never through the middle into its front).
     inline bool WaitStepRouteCrossesTarget(std::vector<StandPullWalkPoint> const& route, WaitStepTarget const& target)
     {
-        if (route.empty() || StandPullLeashDistance(route[0].x, route[0].y, route[0].z, target.at.x, target.at.y,
-                target.at.z) < target.meleeReachYd)
+        if (route.empty())
             return false;
+        float const here = StandPullLeashDistance(route[0].x, route[0].y, route[0].z, target.at.x, target.at.y, target.at.z);
+        float const limit = here < target.meleeReachYd ? here - kWaitStepTargetSlackYd : target.meleeReachYd;
         for (std::size_t i = 1; i < route.size(); ++i)
-            if (StandPullSegmentDistanceYd(route[i - 1], route[i], target.at) < target.meleeReachYd)
+            if (StandPullSegmentDistanceYd(route[i - 1], route[i], target.at) < limit)
                 return true;
         return false;
     }

@@ -102,7 +102,7 @@ int main()
         CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, packs, RingPoint, detourNorth, out));
     }
 
-    // A member outside the target's melee reach is not led through it; one already inside may walk out any way.
+    // A member outside the target's melee reach is not led through it; one already inside only moves away from its centre.
     {
         for (float startX : {-12.0f, -4.0f})
         {
@@ -113,8 +113,32 @@ int main()
                 return true;
             };
             StandPullWalkPoint out;
-            CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, throughTarget, out) == (startX > -10.0f));
+            CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, throughTarget, out));
         }
+        StandPullWalkPoint const rogue{-4.0f, 0.0f, 0.0f};
+        for (float viaX : {-2.0f, -3.7f})
+        {
+            auto via = [&rogue, viaX](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
+            {
+                route = {rogue, StandPullWalkPoint{viaX, 0.0f, 0.0f}, to};
+                return true;
+            };
+            StandPullWalkPoint out;
+            CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, via, out) == (viaX < -3.5f));
+        }
+    }
+
+    // Above an idle enemy's height limit is not yet inside its reach: a way down into it is refused. A member really inside
+    // (distance and height) may walk out.
+    {
+        WaitStepPack const pack{StandPullIdlePack{0.0f, 0.0f, 20.0f, 0.0f}, 8.0f};
+        CHECK(WaitStepRouteWakes({{10.0f, 0.0f, 9.0f}, {16.0f, 0.0f, 6.0f}, {26.0f, 0.0f, 0.0f}}, pack));
+        CHECK(!WaitStepRouteWakes({{10.0f, 0.0f, 0.0f}, {16.0f, 0.0f, 0.0f}, {26.0f, 0.0f, 0.0f}}, pack));
+        CHECK(!WaitStepRouteWakes({{10.0f, 0.0f, 9.0f}, {30.0f, 0.0f, 9.0f}}, pack));
+        // One long leg that only dips into the height limit far outside the reach is no wake.
+        CHECK(!WaitStepRouteWakes({{10.0f, 0.0f, 20.0f}, {50.0f, 0.0f, 0.0f}}, pack));
+        // Out, then back down into it: refused.
+        CHECK(WaitStepRouteWakes({{10.0f, 0.0f, 0.0f}, {30.0f, 0.0f, 0.0f}, {16.0f, 0.0f, 0.0f}}, pack));
     }
 
     // At most eight path searches.
