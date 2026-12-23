@@ -2,7 +2,7 @@
 id: play-dungeons-ragefire-chasm
 title: "Ragefire Chasm Guide"
 category: play
-summary: "The Ragefire Chasm route for the run leader on map 389, with its level-17 party, nine legs, 78 steps, 50 pulls, four boss steps, the run keys, the weak spots and the run."
+summary: "The Ragefire Chasm route for the run leader on map 389, with its level-16 party, nine legs, 78 steps, 50 pulls, four boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, ragefire-chasm, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -14,22 +14,22 @@ map: 389
 dungeon: "Ragefire Chasm"
 order: 19
 reference_order: 1
-level: 17
-status: "Full run to the end on 2026-12-09: 0 wipes, 0 pauses, 0 helps, 0 deaths."
-players_blurb: "The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run."
-guide_blurb: "the nine legs, 50 pulls and 4 boss steps, run to the end at level 17"
+level: 16
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+players_blurb: "The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run."
+guide_blurb: "the nine legs, 50 pulls and 4 boss steps, run to the end at level 16"
 ---
 
 # Ragefire Chasm Guide
 
-Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm` plan has been run end to end at level 17.
+Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm` plan has been run end to end at levels 16 and 17.
 
-- **Recommended level:** 17 (the level of the run).
+- **Recommended level:** 16 (the level of the run on ForeverCore 0.1.44; the earlier run was at 17).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `ragefire_chasm` (9 legs, 78 steps, 50 pulls, 4 boss steps).
-- **Time:** about 33.8 min in the run.
+- **Time:** about 31 min in the run on ForeverCore 0.1.44 (33.8 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+Played on ForeverCore 0.1.44 (2026-12-23, level 16): a full run of all 78 steps in 31 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -96,7 +96,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
 - **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 

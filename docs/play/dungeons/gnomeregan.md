@@ -16,7 +16,8 @@ order: 1
 reference_order: 10
 level: 34
 proof: full run
-proof_date: 2026-12-10
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
 players_blurb: "The proven route, 79 pulls, four bosses and the level-34 proof's limits."
 guide_blurb: "the five legs, 79 pulls and four bosses, proven at level 34"
 ---
@@ -31,7 +32,7 @@ ASSERT, in 4177 seconds (about 70 minutes). Three members died and the priest re
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `gnomeregan` (5 legs, 180 steps, 79 pulls).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+Played on ForeverCore 0.1.44 (2026-12-23, level 34): a full run of all 180 steps in 64 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
