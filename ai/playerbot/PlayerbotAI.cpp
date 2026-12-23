@@ -534,11 +534,17 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.passive = creature->HasReactState(REACT_PASSIVE);
         f.searchedAssistance = creature->HasSearchedAssistance();
         f.scripted = creature->GetScriptId() != 0;
-        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever).
+        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever). So does a
+        // long quiet: the clock runs only while nothing attacks a member near it.
         if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
                 if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
-                    f.partyNear = f.partyNear || (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd));
+                    if (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd))
+                    {
+                        f.partyNear = true;
+                        f.partyAttacked = f.partyAttacked || !member->getAttackers().empty() ||
+                            (member->GetPet() && !member->GetPet()->getAttackers().empty());
+                    }
         if (!ai::StaleCombatMobCandidate(f))
             continue;
         auto const it = staleCombatNoVictimSince.find(creature->GetGUID());

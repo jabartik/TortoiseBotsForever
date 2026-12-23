@@ -41,11 +41,22 @@ int main()
     StaleCombatMobFacts s;
     s.alive = true; s.inCombat = true; s.msWithoutVictim = 60000;
     s.passive = true; s.scripted = true; s.partyNear = true;
-    CHECK(!StaleCombatMobCandidate(s) && !StaleCombatMobEvades(s));
+    CHECK(!StaleCombatMobEvades(s));
     s.searchedAssistance = true;  CHECK(StaleCombatMobEvades(s)); s.searchedAssistance = false; // a stranded fleer
     s.scripted = false;           CHECK(StaleCombatMobEvades(s)); s.scripted = true;           // passive by nature
     s.passive = false;            CHECK(StaleCombatMobEvades(s)); s.passive = true;            // scripted, but it fights
     s.partyNear = false;          CHECK(StaleCombatMobEvades(s));                              // the party walked away
+    s.partyNear = true;
+    // Not for ever: when nothing else attacks the party for 90 s, it is sent home after all, so the party can rest.
+    s.msWithoutVictim = kStaleScriptedQuietMs - 1;
+    CHECK(StaleCombatMobCandidate(s) && !StaleCombatMobEvades(s));
+    s.msWithoutVictim = kStaleScriptedQuietMs;
+    CHECK(StaleCombatMobEvades(s));
+    // Its waves attack the party: no clock runs, so Blackmaw Hold's ritual (under 4 minutes) always ends by itself.
+    s.partyAttacked = true;
+    CHECK(!StaleCombatMobCandidate(s) && !StaleCombatMobEvades(s));
+    // Only for the scripted passive creature near the party: everything else is judged as before.
+    s.scripted = false;           CHECK(StaleCombatMobEvades(s));
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }

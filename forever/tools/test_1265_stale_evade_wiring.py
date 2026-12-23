@@ -37,6 +37,12 @@ class StaleEvadeWiring(unittest.TestCase):
                       "f.scripted = creature->GetScriptId() != 0;", "ai::kStaleScriptedNearYd", "member->IsAlive()"):
             self.assertIn(token, feed)
 
+    def test_the_party_being_attacked_is_told_to_the_rule(self):
+        # the script's own fight (its waves) keeps a scripted passive creature; a party nobody attacks does not keep it for ever
+        feed = self.body[:self.body.index("!ai::StaleCombatMobCandidate(f)")]
+        for token in ("member->getAttackers().empty()", "f.partyAttacked = f.partyAttacked ||"):
+            self.assertIn(token, feed, "the bot does not tell the rule that something attacks the party")
+
 
 if __name__ == "__main__":
     unittest.main()
