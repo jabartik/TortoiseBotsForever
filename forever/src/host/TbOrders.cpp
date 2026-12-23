@@ -603,6 +603,8 @@ void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
     bool const freeMove = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
     bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
     bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    // #1265: the run's stay stays the run's through the new kit; unmarked, the run's end takes it for the player's and the bot stands on.
+    bool const runStay = stay && ai->RunHoldActive();
     if (setRole)
         ai->SetForcedRole(role);
     // A new role or spec tab re-targets every gear pass; the usages cached
@@ -610,6 +612,8 @@ void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
     ai->ClearCachedItemUsage();
     ai->ResetStrategies();
     ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : (guard ? "guard" : "follow")));
+    if (runStay)
+        ai->SetRunHoldActive(true);
 }
 
 // #846: whether a live, in-combat hostile of this bot's fight has a live party member of its group as victim. The attackers
@@ -2540,7 +2544,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         sightSerial = sightHeld->second.losSerial;
     bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";
     // #1265: the run's own rest, hold and release leave its stay standing, so the mark stays too: without it the end takes the stay for the player's.
-    bool const keepsRunStay = o.fromRun && (o.verb == "rest" || o.verb == "hold" || o.verb == "release") && ai->RunHoldActive();
+    // So does a new role or spec (`.tb role`, `.tb spec`, by hand too): the kit is rebuilt and its movement mode put back (ApplyKit).
+    bool const keepsRunStay = ((o.fromRun && (o.verb == "rest" || o.verb == "hold" || o.verb == "release")) || o.verb == "role" || o.verb == "spec" || o.verb == "rekit") && ai->RunHoldActive();
     // Any other order's claim ends here too; one that turns out to edit no movement mode gets the mark back below.
     bool const runStay = !holdOrder && ai->RunHoldActive();
     uint32 const movement = ai->MovementEpoch();

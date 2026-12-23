@@ -108,6 +108,15 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         self.assertIn("!holdOrder && !sightOwned && !keepsRunStay", run)
         self.assertIn("ai->SetRunHoldActive(true);", run)
 
+    def test_a_new_role_or_spec_keeps_the_mark(self):
+        # `.tb role` / `.tb spec` on a bot the run holds: the kit rebuild puts `stay` back, and it is still the run's
+        orders = text("host/TbOrders.cpp")
+        run = block(orders, "bool const holdOrder =", "// A hold order installed its own hold")
+        self.assertIn('o.verb == "role" || o.verb == "spec" || o.verb == "rekit") && ai->RunHoldActive();', run)
+        kit = block(orders, "void ApplyKit(PlayerbotAI* ai", "// #846: whether a live")
+        self.assertIn("bool const runStay = stay && ai->RunHoldActive();", kit)
+        self.assertLess(kit.index("ai->SetMovementStrategy("), kit.index("ai->SetRunHoldActive(true);"))
+
     def _after_the_order(self):
         orders = text("host/TbOrders.cpp")
         run = block(orders, "bool const holdOrder =", "// A hold order installed its own hold")
