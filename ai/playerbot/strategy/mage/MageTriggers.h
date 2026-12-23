@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/policy/class/MageFightClockPolicy.h"
 
 namespace ai
 {
@@ -280,9 +281,17 @@ namespace ai
         std::string getName() override { return "ranged medium aoe after opener"; }
         bool IsActive() override
         {
-            return ai->GetCombatStartTime() && (time(0) - ai->GetCombatStartTime()) > 10 &&
-                   RangedMediumAoeTrigger::IsActive();
+            return ai->MageAreaOpenerOver() && RangedMediumAoeTrigger::IsActive();
         }
+    };
+
+    // Frost: a pack of five or more (MageFightClockPolicy.h) puts Blizzard
+    // above Flamestrike; below that the order stays Flamestrike first.
+    class RangedPackAoeTrigger : public AoeTrigger
+    {
+    public:
+        RangedPackAoeTrigger(PlayerbotAI* ai) : AoeTrigger(ai, kFrostBlizzardPackTargets) {}
+        std::string getName() override { return "ranged pack aoe"; }
     };
 
     class BlizzardChannelCheckTrigger : public Trigger

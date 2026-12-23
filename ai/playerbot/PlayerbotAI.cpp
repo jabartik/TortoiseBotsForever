@@ -582,6 +582,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
 
+    // The mage area-spell clock runs on the group's fight, on every update (at most every 250 ms): not tied to action
+    // selection (a long channel skips the decision turns) and not to attack or pull orders (OnCombatStarted runs on
+    // those before any fight, while the bot is still walking up).
+    ObserveMageFightClock();
+
     // TEMP JUMP HACK (jump tests only, disabled): uncomment to make a running bot near a real player, in combat or not, jump
     // at every AI turn.
     // if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight() && !IsJumping() && HasPlayerNearby() &&
@@ -1901,6 +1906,54 @@ bool PlayerbotAI::IsGroupMemberNearInCombat()
     }
 
     return false;
+}
+
+void PlayerbotAI::ObserveMageFightClock()
+{
+    // Only mages read the clock: nobody else looks through his group for it.
+    if (!bot || bot->GetClass() != CLASS_MAGE || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) ||
+        !mageFightObserveGate_.Due(WorldTimer::getMSTime()))
+        return;
+
+    bool fight = sServerFacade.IsInCombat(bot);
+    Group* group = fight ? nullptr : bot->GetGroup();
+    if (group && !bot->InBattleground())
+    {
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (member == bot || !IsSafe(member) || !member->IsInWorld())
+                continue;
+            ai::MageFightMemberFacts facts;
+            facts.alive = sServerFacade.IsAlive(member);
+            facts.sameMap = member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId();
+            facts.inCombat = sServerFacade.IsInCombat(member);
+            if (!facts.alive || !facts.sameMap || !facts.inCombat)
+                continue;
+            facts.distance = sServerFacade.GetDistance2d(bot, member);
+            if (facts.distance > ai::kMageFightMemberRange)
+                continue;
+            for (Unit* attacker : member->getAttackers())
+            {
+                if (attacker && sServerFacade.IsAlive(attacker))
+                {
+                    facts.enemyAttacksMember = true;
+                    break;
+                }
+            }
+            if (!facts.enemyAttacksMember)
+            {
+                Unit* victim = member->GetVictim();
+                facts.enemyAttacksMember = victim && sServerFacade.IsAlive(victim) && victim->GetVictim() == member;
+            }
+            if (ai::MageFightObserved(false, &facts, 1))
+            {
+                fight = true;
+                break;
+            }
+        }
+    }
+    if (fight)
+        mageFightClock_.Touch(time(0));
 }
 
 void PlayerbotAI::OnCombatStarted()
