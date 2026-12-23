@@ -32,8 +32,8 @@ reached the plan's end with every plan boss dead and 0 wipes. A later segment fr
   band; level 60 is also tested.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The proofs ran
   a protection warrior tank with a priest, a mage, a rogue and a hunter.
-- **Plan:** `the_drowned_city` (5 legs, 150 steps: 85 moves, 60 pulls and 5 boss steps; 216 unit rows).
-- **Tank needs a ranged opener.** Step 124, the group 13 stand pull at the shaft bottom, is the one stand pull where the
+- **Plan:** `the_drowned_city` (5 legs, 159 steps: 94 moves, 60 pulls and 5 boss steps; 216 unit rows).
+- **Tank needs a ranged opener.** Step 133, the group 13 stand pull at the shaft bottom, is the one stand pull where the
   tank's bow matters, so give the tank a bow or gun and ammunition (see the known stops).
 
 ## Before you start
@@ -77,17 +77,17 @@ The flooded quarter is left out.
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `zul_alai` | 21 | 9 | The entrance, pull groups 0-4 and Zul'Alai. |
-| 1 | `var_taka` | 36 | 24 | The lower-floor packs, the walk up to the north packs and Var'Taka. |
+| 1 | `var_taka` | 45 | 24 | The lower-floor packs, the start-area ramp, the north packs and Var'Taka. |
 | 2 | `captain_dreadrise` | 44 | 13 | The south pack, Captain Dreadrise right after it, then the east and north packs. |
 | 3 | `deathless_marrow` | 29 | 14 | The lower-floor packs, the shaft stand for group 13 and Deathless Marrow. |
 | 4 | `minloth_the_serpent` | 20 | 0 | One walk to Min'loth the Serpent, no pulls. |
 
 Leg 0 opens with three moves and pulls group 0 (258818) at its fourth step, then clears groups 1-4 (packs of 258897
-and 258818) before the Zul'Alai boss step at seq 20. Leg 1 pulls its way through the lower floor to pull group 19 at
-seq 28, then walks up to group 30 and pulls groups 30, 28, 29, 31 and 32 on the way to Var'Taka at seq 35. Leg 2 puts Captain Dreadrise right
-after the south pack at seq 38 so the party does not walk north past his adds. Leg 3 starts on the lower floor
-(-13109.760 2748.960 -33.090), pulls group 13 from a stand at the shaft bottom and ends at Deathless Marrow at seq 28.
-Leg 4 has 19 moves and the Min'loth boss step at seq 19.
+and 258818) before the Zul'Alai boss step at seq 20. Leg 1 starts at the ramp (-13322.580 2479.200 2.760), climbs the
+start-area ramp with its via rows (seq 29-38) and pulls the north packs on
+the way to Var'Taka at seq 44. Leg 2 puts Captain Dreadrise right after the south pack at seq 38 so the party
+does not walk north past his adds. Leg 3 starts on the lower floor (-13109.760 2748.960 -33.090), pulls group 13 from a
+stand at the shaft bottom and ends at Deathless Marrow at seq 28. Leg 4 has 19 moves and the Min'loth boss step at seq 19.
 
 ## The bosses
 
@@ -99,7 +99,7 @@ rows are inferred from the instance script, not from a sniff or combat log.
 | Boss | Leg / step | What to watch |
 | :--- | :---: | :--- |
 | Zul'Alai (258905) | 0 / seq 20 | Monstrous Slam (1282504, around him) and Rotted Strike (1282519, around him, slows everyone within 10 yd; magic-dispellable). At 35% he casts Undying Oath (1282511). |
-| Var'Taka (258924) | 1 / seq 35 | Cleaves the tank and Harpoons (1282615) a random non-tank standing 8 yd or more away. Her two Brinescale Priestesses (260096) join the fight. |
+| Var'Taka (258924) | 1 / seq 44 | Cleaves the tank and Harpoons (1282615) a random non-tank standing 8 yd or more away. Her two Brinescale Priestesses (260096) join the fight. |
 | Captain Dreadrise (260042) | 2 / seq 39 | Waterbolt Volley (1282860, everyone) and Embrine (1282842, a random non-tank). |
 | Deathless Marrow (260202) | 3 / seq 28 | Bloodbolt (1283034, everyone), Poisoned Blood (1283027) and Blood Rite (1283033), which raises Deathless Watchers, Guardians and Sorcerers, up to nine in a fight; they despawn when she dies. A Watcher, Guardian and Sorcerer also stand beside her from the start. |
 | Min'loth the Serpent (260243) | 4 / seq 19 | Naga form: Drench (1283250) on a random player and Deluge (1283233, four waves within 30 yd). At 0% she transforms with full health into the serpent: Poison Bolt Volley (1283313), Fatal Bite (1283327) on the tank and Fear (1313471) on a random non-tank. |
@@ -109,14 +109,15 @@ rows are inferred from the instance script, not from a sniff or combat log.
 The first full runs stopped at the places below. Each is fixed in the plan data; the migration that carries the fix is
 named.
 
-- **The flooded quarter.** On core 0.1.43 its eighteen creatures stand deep under water and the party did not reach
-  them reliably. The five pulls, the ramp walk to them and the old stand for the Undying Offerings are out of the plan:
+- **The flooded quarter.** On core 0.1.43 its eighteen creatures stand deep under water. The run set two of the pulls
+  aside, and the swim to the others left the party in the water, from where the walk back was refused. The five pulls,
+  the swim step and the deck landing are out of the plan; the old Offerings stand stays as two walk points:
   `2026_12_23_01_tortoisebots_plan_the_drowned_city_dry_route.sql`.
-- **Step 123, group 13 at the shaft.** The pack of 263229 (two units) stood where a straight slope from the ledge
+- **Step 132, group 13 at the shaft.** The pack of 263229 (two units) stood where a straight slope from the ledge
   stalled at -13328.2 2925.3. The plan now keeps the party on the lower floor: a stand at the shaft bottom (leg 3 seq
   22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23); the party never climbs the shaft:
   `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The proof run passed this step with no pause.
-- **Tank needs a bow or gun in slot 17.** Step 124 (leg 3 seq 23, group 13) is the one stand pull on the route, and the
+- **Tank needs a bow or gun in slot 17.** Step 133 (leg 3 seq 23, group 13) is the one stand pull on the route, and the
   tank shoots it, so it needs a bow or gun in slot 17 and ammunition. Autogear can take it out: in run 4 it swapped the bow for a weapon with no ammunition at this step. The fix
   (keep the ranged weapon in slot 17) is pending. If a run pauses with "the tank has no ranged opener", put the bow back
   (`.tb equip <tank> <bow item> replace`), check the tank has ammunition, and resume with `.tb run resume <tank>`.
@@ -126,8 +127,7 @@ named.
 
 ## Proof
 
-The runs below played the plan with the flooded quarter still in it, and their step numbers are that plan's. The route
-without it is not yet live-checked.
+The runs below played the plan with the flooded quarter still in it, and their step numbers are that plan's.
 
 - **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
 - **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the

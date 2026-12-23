@@ -33116,19 +33116,18 @@ def test_the_drowned_city_core0143_heights_1222():
 
 def test_the_drowned_city_dry_route_1223():
     """The Drowned City (TBF #1265): the flooded quarter is left out. On core 0.1.43 its 18 creatures stand deep under
-    water and the party does not reach them reliably (live 2026-12-23: two pulls set aside, one in a retry loop). Leg 1
-    seq 29-45 go (the five pulls, the ramp and deck moves that only led to them, the old Offerings stand) and seq 46-51
-    become 29-31 and 33-35, with pull group 30 first (the walk from pull group 19 meets it) and one old move reused as the
-    via at seq 32, after 2026_12_22_01. Checks: header, every UPDATE creature-guarded, the rows before and after, no-op
-    where the spawns are at the old height, idempotency."""
+    water. Live 2026-12-23: two pulls set aside, one killed after a dive, and the swim move left the party in the water, so
+    the walk back to the ramp was refused. Leg 1 seq 37-43 go (the five pulls, the swim move, the deck landing that only
+    led to them) and seq 44-51 become 37-44, after 2026_12_22_01. Checks: header, every UPDATE creature-guarded, the rows
+    before and after, no-op where the spawns are at the old height, idempotency."""
     problems = []
     name = 'the_drowned_city'
     mig = TDC_DRY_MIG
     if not os.path.exists(mig):
         return [f'{os.path.basename(mig)} is missing']
     text = open(mig, encoding='utf-8').read()
-    if header_counts(mig, name) != (5, 150, 60, 216):
-        problems.append(f'header counts {header_counts(mig, name)}, want (5, 150, 60, 216)')
+    if header_counts(mig, name) != (5, 159, 60, 216):
+        problems.append(f'header counts {header_counts(mig, name)}, want (5, 159, 60, 216)')
     updates = [q for q in _split_sql_statements(text) if re.match(r"^UPDATE\b", q, re.I)]
     if any(not re.search(r"EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+`?creature`?\s+WHERE\s+", q, re.I) for q in updates):
         problems.append('an UPDATE has no creature-table guard')
@@ -33143,20 +33142,17 @@ def test_the_drowned_city_dry_route_1223():
         problems.append('the migration is not a no-op where the spawns are still at the old place')
 
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig))
-    if (len(got), sum(r['kind'] == 'pull' for r in got.values()), len(got_units)) != (150, 60, 216):
-        problems.append(f'{len(got)} steps, {len(got_units)} units after the migration, want 150 and 216 (60 pulls)')
-    # every kept row keeps its values; only leg 1 seq 46-51 change their number, and the via at seq 32 is new
-    order = {48: 29, 46: 30, 47: 31, 49: 33, 50: 34, 51: 35}
+    if (len(got), sum(r['kind'] == 'pull' for r in got.values()), len(got_units)) != (159, 60, 216):
+        problems.append(f'{len(got)} steps, {len(got_units)} units after the migration, want 159 and 216 (60 pulls)')
+    # every kept row keeps its values; only leg 1 seq 44-51 change their number
     def moved_key(leg, seq):
-        return (leg, order.get(seq, seq)) if leg == 1 else (leg, seq)
+        return (leg, seq - 7) if leg == 1 and seq >= 44 else (leg, seq)
     want = {moved_key(*k): dict(r, seq=moved_key(*k)[1]) for k, r in base_rows.items()
-            if not (k[0] == 1 and 29 <= k[1] <= 45)}
-    want[(1, 32)] = dict(base_rows[(1, 29)], seq=32, x=-13551.267, y=2792.383, z=-13.142,
-                         comment='via: the group 30 point again, the walked way to group 31')
+            if not (k[0] == 1 and 37 <= k[1] <= 43)}
     if got != want:
         problems.append(f'steps differ from the expected rows: {sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))[:8]}')
     want_units = [dict(u, seq=moved_key(int(u['leg']), int(u['seq']))[1]) for u in base_units
-                  if not (int(u['leg']) == 1 and 29 <= int(u['seq']) <= 45)]
+                  if not (int(u['leg']) == 1 and 37 <= int(u['seq']) <= 43)]
     if sorted(map(repr, got_units)) != sorted(map(repr, want_units)):
         problems.append('unit rows differ from the expected rows')
 
