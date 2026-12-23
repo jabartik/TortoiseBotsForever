@@ -8,6 +8,8 @@ using TortoiseBots::EngineKeptOnOtherMap;
 using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
+using TortoiseBots::HeldMovement;
+using TortoiseBots::StaysOutside;
 using TortoiseBots::PartyMemberOnMap;
 
 namespace
@@ -74,6 +76,34 @@ int main()
     Check(!FollowsThroughPortal(true, true, true, false, true, true, false, false, 3.0f), "in combat");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, true, false, 3.0f), "told to stay: stays outside");
     Check(!FollowsThroughPortal(true, true, true, false, true, false, false, true, 3.0f), "refused once for this copy: not asked every pass");
+
+    // The engine goes when the player's map changes, and the word it was told with it: every pass after the first asks what was held.
+    // Args of StaysOutside: the last host order, whether it still waits for the engine, what the engine holds or held.
+    for (char const* word : { "stay", "guard" })
+    {
+        HeldMovement held;
+        Check(StaysOutside("follow", false, word), "first pass: the engine knows the word");
+        held.Dropped(word, 0);
+        Check(StaysOutside("follow", false, held.movement), "second pass, no engine: it still stays outside");
+        Check(StaysOutside("follow", false, held.movement), "third pass: the same");
+        Check(held.Rebuilt(0) == word, "the player is back out: the new engine is told it again");
+        Check(held.movement.empty() && held.Rebuilt(0).empty(), "once");
+        held.Dropped("", 0);
+        Check(!StaysOutside("stay", false, held.movement), "a newer follow, then the engine goes: it walks in");
+        held.Dropped(word, 0);
+        Check(held.Rebuilt(389).empty() && held.movement.empty(), "on another map it follows again");
+    }
+    {
+        HeldMovement held;
+        held.Dropped("", 0);
+        Check(!StaysOutside("follow", false, "") && !StaysOutside("follow", false, held.movement), "a bot that follows walks in, on either pass");
+        held.Dropped("travel", 0);
+        Check(StaysOutside("follow", false, held.movement), "a bot on its way somewhere of its own is not taken in");
+        Check(held.Rebuilt(0).empty(), "the trip is no movement mode to give back");
+    }
+    Check(!StaysOutside("stay", false, ""), "an old host stay, then a chat follow: the engine's word counts");
+    Check(StaysOutside("stay", true, ""), "a stay the engine has not run yet");
+    Check(!StaysOutside("follow", true, "stay"), "a follow the engine has not run yet");
 
     // Two doors within reach (Scarlet Monastery's Library and Armory, 23 yd apart): the one whose far side is by the player, not the
     // one nearest the bot (args: bot's yards to the door, the player's yards from its far side, the best so far).

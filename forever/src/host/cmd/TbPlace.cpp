@@ -21,6 +21,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 
+#include "TbBotMgr.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"
@@ -624,6 +625,9 @@ void ReleaseRow(HoldRow const& row, Release how)
     Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
     if (!bot || !bot->IsInWorld())
         return;      // nothing to release
+    // A bot without its engine now (its player is on a loading screen) must not get the placement's stay back with the next one.
+    if (!NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))
+        BotMgr::Instance().ForgetHeld(bot->GetGUID());
     if (how == Release::Follow)
     {
         // A newer order (a higher number than the row's `come`) owns the bot now: its order decides, so this release sends nothing
