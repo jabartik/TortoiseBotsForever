@@ -7516,6 +7516,15 @@ inline void SuspendRoute(Run& r)
     r.routeSpotZ = r.leadLastZ;
 }
 
+// The lead bot read dead, on a running tick or a paused one. Run::routeDied is set only while the route still vouches
+// for the checkpoint, before SuspendRoute may drop it: a route a player's move already lost stays refused.
+inline void NoteRouteDeath(Run& r)
+{
+    if (r.routeKnown)
+        r.routeDied = true;
+    SuspendRoute(r);
+}
+
 // Whether the route checkpoint tells where the lead bot is (Run::checkpoint):
 // a point reached, nothing since that could move it off that stretch, and
 // before the current step (an event that failed sends the run back to an
@@ -48707,8 +48716,7 @@ inline void NoteLeadDeath(Run& r, const Facts& f)
     if (!f.leadAlive)
     {
         r.wanderHold = WanderHold{}; // the wander wait starts over with the lead bot back at the stand
-        SuspendRoute(r); // it comes back where it fell, or at the entrance
-        r.routeDied = true;
+        NoteRouteDeath(r); // it comes back where it fell, or at the entrance
     }
     if (f.leadAlive && r.routeCheck)
     {
@@ -55022,6 +55030,10 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         CountFullWipe(r, base);
         if (r.state == State::Paused)
             CountIncidentWipe(r, base); // a running tick counts it in NoteWipes, after the window's own count
+        // A death while paused reaches no NoteLeadDeath (TickBody stops first), and SelfRecover raises the lead bot at
+        // the entrance before it resumes (#1265).
+        if (r.state == State::Paused && !base.leadAlive)
+            NoteRouteDeath(r);
         // The revive after a full wipe starts the fight's clocks over (#937): the party that comes back walks into the
         // fight the dead party left, and the ceiling must not judge it on the time the dead stood there.
         if (PartyAllDead(base) || WipePartyCollapsed(base))

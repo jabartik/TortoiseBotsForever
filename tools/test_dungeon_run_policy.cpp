@@ -24609,41 +24609,108 @@ static void TestWipeReturnPassesACrossedDirectStep_1265()
 {
     DungeonPlan plan;
     for (int i = 0; i < 122; ++i)
-        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>(i) * 10.0f));
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>(i + 1) * 10.0f)); // 0 0 0 is no point
     plan.steps[41].kind = PlanStepKind::MoveDirect; // step 42
     plan.steps.push_back(PullStep(1270.0f, {1}));   // step 123
-    auto wiped = [](const DungeonPlan& route, std::size_t step, std::size_t checkpoint)
+    auto at = [](float x)
+    {
+        Facts f = Party(x);
+        f.seen = false;
+        return f;
+    };
+    // The run plays the route's rows from its start, the lead bot on each row's point, until it stands at `step`.
+    auto played = [](const DungeonPlan& route, std::size_t step)
     {
         Run r = Start(&route, 0);
-        r.step = step;
-        r.checkpoint = checkpoint;
-        r.routeKnown = true;
-        Facts alive = Party(1210);
-        alive.seen = false;
-        Tick(r, alive);
-        Facts dead = alive;
-        dead.dead = 5;
-        dead.alive = 0;
-        dead.leadAlive = false;
-        Tick(r, dead);
-        Facts up = Party(-500); // released: nowhere near the spot the lead bot died on
-        up.seen = false;
-        Tick(r, up);
+        for (int i = 0; i < 2000 && r.step < step; ++i)
+            Tick(r, Party(route.steps[r.step].x));
+        CHECK(r.step == step && r.state == State::Running && r.routeKnown && r.checkpoint == step - 1);
         return r;
     };
+    auto dead = [&at](float x)
+    {
+        Facts f = at(x);
+        f.dead = 5;
+        f.alive = 0;
+        f.leadAlive = false;
+        return f;
+    };
+    // The whole party dies where the lead bot stands, and is released: nowhere near that spot.
+    auto wipe = [&dead, &at](Run& r)
+    {
+        Tick(r, dead(r.leadLastX));
+        Tick(r, at(-500));
+    };
+    // A player pauses, walks the lead bot back to the route's first point and resumes: the resume keeps the checkpoint's
+    // number and no longer knows the route (StartWalkBack).
+    auto moved = [&at](Run& r)
+    {
+        PausePlayer(r, "paused by .bot run pause");
+        CHECK(Resume(r));
+        Tick(r, at(r.plan->steps.front().x));
+        CHECK(!r.routeKnown && r.checkpoint != static_cast<std::size_t>(-1));
+    };
+    auto refusedDirect = [](Run& r)
+    {
+        bool refused = false;
+        for (std::string const& why : TakeWipeReturnRefusals(r))
+            refused = refused || why == "wipe return refused: a direct step has not been crossed";
+        return refused;
+    };
 
-    Run r = wiped(plan, 122, 121);
+    Run r = played(plan, 122);
+    wipe(r);
     CHECK(!r.routeKnown && r.checkpoint == 121);
-    CHECK(TakeWipeReturnRefusals(r).empty());
+    CHECK(!refusedDirect(r));
     CHECK(r.state == State::Running && r.strandWipe && r.strandDue && r.strandIdx == 121);
 
-    for (std::size_t const cp : {static_cast<std::size_t>(40), static_cast<std::size_t>(-1)}) // step 42 still ahead
+    // A second wipe before any point is reached again: the checkpoint is still the one the lead bot walked to.
+    wipe(r);
+    CHECK(!refusedDirect(r));
+    CHECK(r.strandDue && r.strandIdx == 121);
+
+    // The party dies while the run is paused; the host raises it at the entrance and resumes.
+    Run p = played(plan, 122);
+    Pause(p, "a back-off");
+    Tick(p, dead(p.leadLastX));
+    CHECK(Resume(p, ResumeKind::Automatic));
+    for (int i = 0; i < 3; ++i)
+        Tick(p, at(-500));
+    CHECK(!refusedDirect(p));
+    CHECK(p.state == State::Running && p.strandWipe && p.strandDue && p.strandIdx == 121);
+
+    // A route lost without a death is not the return's to pass.
+    Run m = played(plan, 122);
+    SuspendRoute(m);
+    Tick(m, at(-500));
+    CHECK(!m.routeKnown);
+    CHECK(WipeReturnWhy(m, at(-500)).why == "a direct step has not been crossed");
+
+    // Moved by a player, dead before the next point: refused. The same after a raise where the party fell, which gave the
+    // checkpoint back.
+    for (bool const raised : {false, true})
     {
-        Run never = wiped(plan, 122, cp);
-        CHECK(!never.routeKnown && !never.strandDue);
-        std::vector<std::string> const refused = TakeWipeReturnRefusals(never);
-        CHECK(!refused.empty() && refused.back() == "wipe return refused: a direct step has not been crossed");
+        Run q = played(plan, 122);
+        if (raised)
+        {
+            Tick(q, dead(q.leadLastX));
+            Tick(q, at(q.leadLastX));
+            CHECK(q.routeKnown);
+        }
+        moved(q);
+        wipe(q);
+        CHECK(!q.strandWipe);
+        CHECK(refusedDirect(q));
     }
+
+    // A direct step still ahead of the checkpoint was never crossed.
+    DungeonPlan ahead = plan;
+    ahead.steps[121].kind = PlanStepKind::MoveDirect;
+    Run n = played(ahead, 121);
+    n.step = 122; // the row is left out: its point is never reached
+    wipe(n);
+    CHECK(!n.strandDue);
+    CHECK(refusedDirect(n));
 
     // The point reached last can be the direct step's own, past the hole; a return set back to a point before the hole
     // (the pack by the landing holds the direct step's point) still refuses.
@@ -24651,13 +24718,12 @@ static void TestWipeReturnPassesACrossedDirectStep_1265()
     {
         DungeonPlan hole;
         hole.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::MoveDirect, 100.0f), PullStep(packX, {1})};
-        Run b = wiped(hole, 2, 1);
-        std::vector<std::string> const refused = TakeWipeReturnRefusals(b);
+        Run b = played(hole, 2);
+        wipe(b);
         if (packX > 150.0f)
-            CHECK(refused.empty() && b.strandDue && b.strandIdx == 1);
+            CHECK(!refusedDirect(b) && b.strandDue && b.strandIdx == 1);
         else
-            CHECK(!b.strandDue && !refused.empty() &&
-                refused.back() == "wipe return refused: a direct step has not been crossed");
+            CHECK(!b.strandDue && refusedDirect(b));
     }
 }
 
