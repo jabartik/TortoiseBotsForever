@@ -127,13 +127,15 @@ inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now, int64_t startedAt
     return now - dismissedAt >= kDeletionHoldLimitSeconds && now - startedAt >= kDeletionHoldStartGraceSeconds;
 }
 
-// RecoverStaleHires runs a few seconds after the start and sees only what the previous run left: a ledger row whose hire
-// was claimed at or after this start belongs to a live hire of this run and is never touched by it. A hired_at more than
-// kRecoveryFutureLimitSeconds ahead of now is no claim of this run but a leftover (the clock was set back): it is stale,
-// or it would be skipped at every start. A live hire is protected by its in-memory record, whatever its row says.
-inline bool RecoveryLeavesRow(int64_t hiredAt, int64_t startedAt, int64_t now)
+// RecoverStaleHires runs a few seconds after the start and sees what the previous run left. It first skips the active
+// claims (the in-memory record: a live hire is protected by it, whatever its row says), then asks this about the rest.
+// A 'dismissed' row is over and is always taken, whatever its hired_at says: after a clock set back a leftover of the
+// previous run can look newer than this start and would keep its party slot until the next one. Only a row that is NOT
+// dismissed is left by time: claimed at or after this start it belongs to this run. A hired_at more than
+// kRecoveryFutureLimitSeconds ahead of now is no claim of this run but a leftover (the clock was set back).
+inline bool RecoveryLeavesRow(bool dismissed, int64_t hiredAt, int64_t startedAt, int64_t now)
 {
-    return hiredAt >= startedAt && hiredAt - now <= kRecoveryFutureLimitSeconds;
+    return !dismissed && hiredAt >= startedAt && hiredAt - now <= kRecoveryFutureLimitSeconds;
 }
 
 // The delete itself waits for the synchronous row read made right before it.

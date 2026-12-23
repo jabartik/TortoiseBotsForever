@@ -973,7 +973,7 @@ bool HireLifecycle::RecoverStaleHires()
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: the hire ledger tb_hire is missing; stale hires cannot be recovered (apply forever/sql/characters/2026_11_25_01_tb_hire.sql)");
         return false;
     }
-    QueryResult rows = HireQuery("SELECT `character_guid`, `character_account_id`, `hired_at` FROM `tb_hire`");
+    QueryResult rows = HireQuery("SELECT `character_guid`, `character_account_id`, `hired_at`, `state` FROM `tb_hire`");
     if (!rows)
     {
         // A null result is either "the ledger is empty" or a failed read; COUNT(*) tells them apart.
@@ -993,10 +993,12 @@ bool HireLifecycle::RecoverStaleHires()
         uint32_t const guidLow = fields[0].GetUInt32();
         uint32_t const accountId = fields[1].GetUInt32();
         int64_t const hiredAt = fields[2].GetInt64();
+        bool const dismissed = fields[3].GetString() == "dismissed";
         if (m_hired.find(guidLow) != m_hired.end())
             continue;
-        // Claimed after this start: a hire of this run (its character may still be in creation), never a leftover (#1314).
-        if (RecoveryLeavesRow(hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr))))
+        // Not dismissed and claimed after this start: a hire of this run (its character may still be in creation), never a
+        // leftover. A dismissed row is taken whatever its hired_at says (#1314).
+        if (RecoveryLeavesRow(dismissed, hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr))))
             continue;
         // After a start no old write is pending any more (the creation settle time does not apply): a ledger row whose
         // character does not exist is stale and goes at once, before the guid can be handed out again. COUNT(*) always
