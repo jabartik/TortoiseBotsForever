@@ -4833,8 +4833,10 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
             return false;
         if (!(distance > 0.0f))
             return HoldMeleeChaseRoute(chased);
-        // A ranged chase is stopped only by the retry cap's rest, and only where it would walk at all.
-        if ((bot->IsWithinDistInMap(chased, distance) && bot->IsWithinLOSInMap(chased)) ||
+        // A ranged chase is stopped only by the retry cap's rest, and only where it would walk at all. The rest is asked first: this runs on every
+        // chase tick, on every map, and the sight line and the route are read only while something rests.
+        if (!AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Resting(WorldTimer::getMSTime()) ||
+            (bot->IsWithinDistInMap(chased, distance) && bot->IsWithinLOSInMap(chased)) ||
             !MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ())))
             return false;
         ai->StopMoving();

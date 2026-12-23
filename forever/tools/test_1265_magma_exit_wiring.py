@@ -191,6 +191,13 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("MagmaRouteResting(route)", move)
         self.assertIn("!orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(", move)
 
+    def test_no_route_is_calculated_before_the_rest_is_asked(self):
+        for signature, route in (("bool MovementAction::HoldChaseOutOfMagma", "MagmaMeshRoute("),
+                                 ("bool MovementAction::MoveTo2(", "MagmaRouteResting(route)")):
+            text = self.body(signature)
+            self.assertIn("magmaTurnBacks.Resting(", text, signature)
+            self.assertLess(text.index("magmaTurnBacks.Resting("), text.index(route), signature)
+
     def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
         execute = self.body("bool LeaveMagmaAction::Execute")
         self.assertIn("if (next == 0)\n                leaveRejects.Clear();", execute)
