@@ -14394,7 +14394,7 @@ static void TestSkipOfALivingBossReturnsFirst()
         CHECK(r.step == 3 && r.state == State::Running);
         CHECK(BossSkipPlay(r, true));
         CHECK(r.state == State::Paused && r.step == 3);
-        CHECK(r.note.find("he stands 20.0 yd from step 5: kill him, or skip again to go on") != std::string::npos);
+        CHECK(r.note.find("he stands 0.0 yd from the way to step 5: kill him, or skip again to go on") != std::string::npos);
         // The second skip goes on without another pause.
         CHECK(Skip(r));
         CHECK(r.step == 4 && r.state == State::Running);
@@ -14404,7 +14404,10 @@ static void TestSkipOfALivingBossReturnsFirst()
     }
     // Alive, and no step before the next rest is within his reach: back first, then on without a pause.
     {
-        DungeonPlan const plan = BossSkipPlan(200.0f);
+        DungeonPlan plan = BossSkipPlan(40.0f);
+        plan.steps[4].y = 200.0f;
+        plan.steps[5].x = 100.0f;
+        plan.steps[5].y = 200.0f;
         Run r = BossSkipRun(plan, true);
         CHECK(Skip(r));
         CHECK(r.step == 3);
@@ -14414,7 +14417,10 @@ static void TestSkipOfALivingBossReturnsFirst()
     }
     // A step past the next rest within reach is no reason.
     {
-        DungeonPlan plan = BossSkipPlan(200.0f);
+        DungeonPlan plan = BossSkipPlan(40.0f);
+        plan.steps[4].y = 200.0f;
+        plan.steps[5].x = 100.0f;
+        plan.steps[5].y = 200.0f;
         plan.steps[6].x = 110.0f;
         Run r = BossSkipRun(plan, true);
         CHECK(Skip(r));
@@ -14479,6 +14485,98 @@ static void TestSkipOfALivingBossReturnsFirst()
         CHECK(Skip(q));
         CHECK(q.step == 4);
     }
+}
+
+// #1265: a skip of a living boss with two dead beside him and a living resurrector: the return it owes takes the entrance
+// way like a resume's, so no `revive party` raises the bodies where the boss stands. The raised stand at the entrance and
+// are not brought back to the lead bot beside him: the return itself takes the party to the clear point.
+static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
+{
+    DungeonPlan const plan = BossSkipPlan(120.0f);
+    Run r = BossSkipRun(plan, true);
+    CHECK(Skip(r));
+    float leadX = 80.0f;
+    std::map<std::string, std::uint32_t> upAt; // the raise lands late, one member long after the other
+    std::map<std::string, float> at = {{"Ann", 80.0f}, {"Bo", 80.0f}};
+    bool returned = false;
+    for (std::uint32_t ms = 0; ms <= 120000 && r.state == State::Running && r.step == 3; ms += kTickMs)
+    {
+        Facts f = BossSkipFacts(leadX, true);
+        f.reviveRouteReturn = true;
+        f.rezzer = true;
+        f.rezzerAlive = true;
+        f.members = {MemberAt("Cy", leadX, 0.0f, 0.0f, 3.0f), MemberAt("Di", leadX, 0.0f, 0.0f, 3.0f)};
+        for (auto const& one : at)
+            if (upAt.count(one.first) && ms >= upAt[one.first])
+                f.members.push_back(MemberAt(one.first, one.second, 0.0f, 0.0f, std::fabs(leadX - one.second)));
+            else
+                f.deadNames.push_back(one.first);
+        f.dead = static_cast<std::uint32_t>(f.deadNames.size());
+        f.alive = 5 - f.dead;
+        if (r.rescueScanWanted)
+            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        std::string const order = Tick(r, f);
+        CHECK(order != "revive party");
+        CHECK(order.compare(0, 6, "bring ") != 0);
+        for (std::string const& name : r.ghostRescues)
+            if (!upAt.count(name))
+            {
+                upAt[name] = ms + (name == "Ann" ? 2000u : 30000u);
+                at[name] = 0.0f; // the entrance
+            }
+        if (order.compare(0, 7, "rescue ") == 0)
+        {
+            returned = true;
+            for (auto& one : at)
+                if (order.find(one.first) != std::string::npos)
+                    one.second = 40.0f;
+            if (order.compare(0, 12, "rescue from ") == 0)
+                leadX = 40.0f;
+        }
+    }
+    CHECK(upAt.size() == 2 && returned && leadX == 40.0f && at["Ann"] == 40.0f && at["Bo"] == 40.0f);
+    CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
+}
+
+// #1265 (live Dire Maul North, Kromcrush): every later point is clear of him, the straight way to the next one is not: it
+// passes 9 yd from him. The skip pauses as it does for a point within his reach.
+static void TestSkipOfALivingBossMeasuresTheWay()
+{
+    auto at = [](PlanStepKind kind, float x, float y)
+    {
+        PlanStep s = Step(kind, x, y);
+        return s;
+    };
+    DungeonPlan plan;
+    PlanStep boss = at(PlanStepKind::Boss, 627.59f, 481.721f);
+    boss.entry = 14325;
+    boss.radius = 5.0f;
+    plan.steps = {at(PlanStepKind::Move, 500.0f, 483.58f), at(PlanStepKind::Rest, 537.61f, 483.58f), boss,
+        at(PlanStepKind::Move, 667.484f, 467.305f), at(PlanStepKind::Rest, 700.0f, 467.0f)};
+    auto facts = []()
+    {
+        Facts f = BossSkipFacts(537.61f, false);
+        f.leadY = 483.58f;
+        f.bossWakeRead = true;
+        f.bossWakeX = 627.59f;
+        f.bossWakeY = 481.721f;
+        f.bossWakeYd = 20.0f;
+        return f;
+    };
+    Run r = Start(&plan, 2);
+    Tick(r, facts());
+    Pause(r, "paused by the test");
+    CHECK(Skip(r));
+    for (int i = 0; i < 400 && r.state == State::Running && r.step == 2; ++i)
+    {
+        Facts f = facts();
+        if (r.rescueScanWanted)
+            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        Tick(r, f);
+    }
+    CHECK(r.state == State::Paused && r.step == 2);
+    CHECK(r.note.find("he stands 9.") != std::string::npos);
+    CHECK(r.note.find("yd from the way to step 4") != std::string::npos);
 }
 
 // #1265 (live Zul'Farrak step 81): the run paused with a full wipe's return still owed, and the resume sent `revive party`
@@ -120970,6 +121068,8 @@ int main()
     TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn();
     TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn();
     TestSkipOfALivingBossReturnsFirst();
+    TestSkipOfALivingBossWithDeadTakesTheEntranceWay();
+    TestSkipOfALivingBossMeasuresTheWay();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
     TestRezHoldStaysThroughTheStandRowReturn();

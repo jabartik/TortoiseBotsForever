@@ -74,6 +74,7 @@ struct RunRec
         uint32 instanceId = 0;
         float x = 0.0f, y = 0.0f, z = 0.0f;
         uint32 sentMs = 0;
+        std::string raise; // the dead-lead raise's spot (#1265): it is no part of an owed return; empty: the entrance recovery
     };
     std::map<ObjectGuid, GhostRescuePending> ghostRescuePending;
     // Review r8: the one entrance (world safe loc id) the whole party of this full wipe is teleported to, chosen from the lead
