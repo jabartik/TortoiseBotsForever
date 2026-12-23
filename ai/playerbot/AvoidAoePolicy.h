@@ -365,8 +365,11 @@ namespace ai
         return -1;
     }
 
-    // Where a walk towards a party member stops: the first point of `way` (every kAoePackSampleYd, each corner and the end) that
-    // `clear` takes. His own spot would put a healer in cleave range and bring a tank's mobs to the healer. False: none.
+    constexpr float kAoePackMemberKeepYd = 5.0f;
+
+    // Where a walk towards a party member (the end of `way`) stops: the first point of it (every kAoePackSampleYd, each corner)
+    // that `clear` takes, at least kAoePackMemberKeepYd from him. Nearer would put a healer in cleave range and bring a tank's
+    // mobs to the healer. False: none.
     template <class Clear>
     inline bool AoeFirstClearOnWay(std::vector<AoePoint> const& way, Clear clear, AoePoint& out)
     {
@@ -379,7 +382,8 @@ namespace ai
             {
                 float const t = float(k) / float(samples);
                 AoePoint const p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
-                if (clear(p))
+                AoePoint const& member = way.back();
+                if (AoePointDistance(p.x, p.y, p.z, member.x, member.y, member.z) >= kAoePackMemberKeepYd && clear(p))
                 {
                     out = p;
                     return true;

@@ -53,7 +53,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         # ordinary, ring, member and trail all walk through it
         self.assertEqual(STEP.count("guardedMove("), 4)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
-        self.assertEqual(dispatch.count("!launchGuard("), 2)
+        self.assertEqual(dispatch.count("!launchGuard("), 1)
         self.assertIn("!launchGuard && !movePath.GetPath().empty()", dispatch)
         land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
         self.assertLess(land.index("!(*launchGuard)(judged)"), land.index("bot->GetMotionMaster()->Add("))
@@ -62,6 +62,14 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         member = STEP[STEP.index("auto toMember = [&]()"):STEP.index("auto noMargin = [&]()")]
         self.assertIn("CollectDamagingTrapHazardsAt(ai, bot, m.pos.x, m.pos.y, m.pos.z,", member)
         self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, m.pos.x, m.pos.y, m.pos.z,", member)
+
+    def test_a_queued_single_point_move_is_no_launch_under_the_guard(self):
+        launch = STEP[STEP.index("auto guardedMove = ["):STEP.index("#1265 ledge hold: a landing")]
+        self.assertLess(launch.index("if (route.size() < 2)\n            return false;"), launch.index("MoveTo2("))
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        single = dispatch.index("if (!generatePath && launchGuard)")
+        self.assertLess(single, dispatch.index("mm.MovePoint(movePosition.GetMapId(),"))
+        self.assertIn("return false;", dispatch[single:single + 250])
 
     def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):
         move = body(MOVE, "bool MovementAction::MoveTo2(")

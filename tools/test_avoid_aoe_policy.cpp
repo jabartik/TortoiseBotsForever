@@ -336,6 +336,11 @@ static void TestPackLastResort()
     CHECK(stop.x >= 10.0f && stop.x <= 13.0f);
     CHECK(!ai::AoeFirstClearOnWay({from, AoePoint{3.0f, 0.0f, 0.0f}}, clearOfCloud, stop));
 
+    // Never onto the member himself: the only clear sample of a tank 6 yd off is his spot, so there is no stop at all.
+    CHECK(!ai::AoeFirstClearOnWay({from, AoePoint{6.0f, 0.0f, 0.0f}}, clearOfCloud, stop));
+    CHECK(!ai::AoeFirstClearOnWay({from, AoePoint{9.0f, 0.0f, 0.0f}}, clearOfCloud, stop)); // clear only from 5 yd: within 5 of him
+    CHECK(ai::AoeFirstClearOnWay({from, AoePoint{14.0f, 0.0f, 0.0f}}, clearOfCloud, stop) && 14.0f - stop.x >= 5.0f);
+
     // (b) The same ways without the 2 yd margin, still outside every real wake range.
     std::vector<ai::AoeSleeper> const sleeper{{16.0f, 0.0f, 0.0f, 9.0f}};
     std::vector<AoePoint> const band{from, AoePoint{6.0f, 0.0f, 0.0f}}; // 10 yd from it: in the margin

@@ -2184,9 +2184,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             dispatchMove.setPath(TravelPath());
             return false;
         }
-        if (!generatePath && launchGuard &&
-            !launchGuard({ { botPos.getX(), botPos.getY(), botPos.getZ() },
-                { movePosition.getX(), movePosition.getY(), movePosition.getZ() } }))
+        // A guarded walk is no queued MovePoint: nothing says it launched, and the cast is cut only for a launched walk.
+        if (!generatePath && launchGuard)
         {
             dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
             dispatchMove.setPath(TravelPath());
@@ -7777,6 +7776,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // the launch (end in no effect, read round the end itself; way past nobody). True only for a walk that was launched.
     auto guardedMove = [&](float x, float y, float z, std::vector<WorldPosition> const& route)
     {
+        if (route.size() < 2)
+            return false;
         bool launched = false;
         launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
         {
