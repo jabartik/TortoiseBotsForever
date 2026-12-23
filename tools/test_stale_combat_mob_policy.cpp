@@ -57,6 +57,43 @@ int main()
     CHECK(!StaleCombatMobCandidate(s) && !StaleCombatMobEvades(s));
     // Only for the scripted passive creature near the party: everything else is judged as before.
     s.scripted = false;           CHECK(StaleCombatMobEvades(s));
+
+    // The party's own attack keeps it too (a rift, a pylon, an egg, a raid object): the clock starts again while anybody hits it.
+    // The bot's clock as PlayerbotAI keeps it: it runs only while the mob is a candidate. When the mob goes home, 0 = it stays.
+    auto const play = [](StaleCombatMobFacts m, std::uint32_t hitMs, std::uint32_t totalMs)
+    {
+        std::uint32_t since = 0;
+        bool running = false;
+        for (std::uint32_t now = kStaleCombatCheckMs; now <= totalMs; now += kStaleCombatCheckMs)
+        {
+            m.partyAttacksIt = now <= hitMs;
+            if (!StaleCombatMobCandidate(m))
+            {
+                running = false;
+                continue;
+            }
+            if (!running)
+                since = now;
+            running = true;
+            m.msWithoutVictim = now - since;
+            if (StaleCombatMobEvades(m))
+                return now;
+        }
+        return std::uint32_t(0);
+    };
+    StaleCombatMobFacts rift;
+    rift.alive = true; rift.inCombat = true; rift.passive = true; rift.scripted = true; rift.partyNear = true;
+    CHECK(play(rift, 100000, 100000) == 0);                                                     // attacked for 100 s: it stays
+    CHECK(play(rift, 100000, 300000) == 100000 + kStaleCombatCheckMs + kStaleScriptedQuietMs);  // stopped 90 s ago: home
+    // 40 members and one of them attacks: it stays.
+    StaleCombatMobFacts raid = rift;
+    raid.msWithoutVictim = 600000;
+    for (int i = 0; i < 40; ++i)
+        StaleCombatMobNoteMember(raid, false, i == 31);
+    CHECK(raid.partyAttacksIt && !raid.partyAttacked);
+    CHECK(!StaleCombatMobCandidate(raid) && !StaleCombatMobEvades(raid));
+    // Only the scripted passive creature: an unscripted mob nobody can reach goes home however hard the party tries.
+    raid.scripted = false;        CHECK(StaleCombatMobEvades(raid));
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }

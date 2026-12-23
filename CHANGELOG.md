@@ -60,7 +60,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a quest-only chest that nobody in the party has the quest for is left at once, without asking every bot in turn (#1265)
 - `.tb plan <plan> check` and the loot-ahead pack check no longer read a pooled spawn that its pool has not spawned as alive (#1265)
 - Run: a `sneak` row waits out a potion cooldown, one a bot's own mana or healing potion started too, instead of pausing (#1265)
-- Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish; after 90 seconds in which nothing else attacks the party it is sent home, so the party is not held in combat for ever (#1265)
+- Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish; after 90 seconds in which nothing else attacks the party and nobody of the party attacks it, it is sent home, so the party is not held in combat for ever (#1265)
 - Run: the run status, events and report now count a full wipe even when the dead bots released and were up again before the run's next read (#1265)
 - The hire recruiters and the hire contract quests now write the player's name as it is spelled, not in capitals
 - New key `AiPlayerbot.AoeIgnoresLooseTrash` (default off): one loose non-elite enemy no longer keeps the bots from casting area spells on a pack (#1265)
