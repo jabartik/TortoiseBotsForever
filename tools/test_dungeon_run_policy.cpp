@@ -73052,7 +73052,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
     pack.reachYd = 0.5f;
     heldWay.rescueReach = {pack};
     CHECK(noteFor(heldWay) == "fight-back move clear: a pack holds the way to the firing stand of step 3 "
-        "(the party does not walk back into it)");
+        "(the party does not walk back into it); resume again to go on anyway");
 
     // A patrol holds the firing stand or its approach; no unit of the live read holds either.
     Facts heldByPatrol = makeFacts();
@@ -115117,12 +115117,14 @@ static void TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume()
     CHECK(r.state == base.state && r.step == base.step && r.note == base.note && r.phase == base.phase &&
         r.wipedPullStep == base.wipedPullStep && r.standFightBackStandStep == base.standFightBackStandStep &&
         r.wipeReturnOwed == base.wipeReturnOwed && r.wipeReturnDue == base.wipeReturnDue);
+    // The refusal names the way on (#1265): the player's resume of it goes past the pack once, the stand pull as a plain pull.
+    CHECK(Has(r.note, "; resume again to go on anyway"));
     CHECK(Resume(r));
     for (int i = 0; i < 8 && r.state == State::Running && !r.rescueScanWanted; ++i)
         Tick(r, atS2b);
-    CHECK(Tick(r, held).empty());
-    CHECK(r.state == State::Paused);
-    CHECK(r.note.rfind("fight-back move clear: the firing stand of step 3 is held by entry ", 0) == 0);
+    for (int i = 0; i < 8 && r.state == State::Running && r.standFightBackStandStep != static_cast<std::size_t>(-1); ++i)
+        Tick(r, held);
+    CHECK(r.state == State::Running && r.standFightBackStandStep == static_cast<std::size_t>(-1) && r.standPullNoWalkAsked);
     CHECK(r.wipedPullStep == static_cast<std::size_t>(-1));
 }
 
