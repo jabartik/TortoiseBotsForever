@@ -234,8 +234,7 @@ struct RunRec
     {
         uint32 item = 0;
         uint32 itemGuid = 0;
-        uint32 left = 0;    // a potion stack: how many of it are still the run's
-        uint32 held = 0;    // a potion stack: the bot's count of that potion at the last look
+        uint32 left = 0;    // how many of the stack are still the run's
     };
     std::map<ObjectGuid, std::vector<GivenItem>> given;
     bool giveRun = false;

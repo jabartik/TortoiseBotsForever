@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The auction house's startup finish of a sale deletes only the item rows that are still that sale's. Cuts
-DisposeJournalItems out of TbHostAhBot.cpp and compiles it against an in-memory database (run_give_world.py):
-calls g++.
+"""What the auction house's journal may delete after a restart. Cuts the journal's functions out of TbHostAhBot.cpp and
+compiles them against an in-memory database (run_give_world.py): calls g++.
 
 Run: python3 -m unittest forever/tools/test_ahbot_journal_items.py
 """
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -13,11 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_give_world  # noqa: E402
 
 SOURCE = run_give_world.ROOT / "forever" / "src" / "host" / "TbHostAhBot.cpp"
-SIGNATURE = "void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)\n{"
+# Every journal function a startup or a tick may delete through; the ones a build has are cut, in source order.
+FUNCTIONS = (
+    "CommitAndWait", "DisposeJournalItems", "AuctionIsTheSales", "FinishListedJournalSale", "WaitForPayouts",
+    "SettleLeftoverSale", "SettleLeftoverSales", "RecoverBuyouts",
+)
 
 
-def cut(source, signature):
-    start = source.index(signature)
+def braces_end(source, start):
     depth = 0
     for i in range(source.index("{", start), len(source)):
         if source[i] == "{":
@@ -25,15 +28,32 @@ def cut(source, signature):
         elif source[i] == "}":
             depth -= 1
             if depth == 0:
-                return source[start:i + 1] + "\n"
+                return i + 1
     raise AssertionError("unbalanced braces")
 
 
-class JournalItemCleanup(unittest.TestCase):
-    def test_only_the_sales_own_item_rows_are_deleted(self):
-        function = cut(SOURCE.read_text(), SIGNATURE)
-        code, output = run_give_world.run_scenarios("auction_scenarios.cpp", [],
-                                                    generated={"dispose_journal_items.inc": function})
+def journal_functions(source):
+    spans = []
+    for name in FUNCTIONS:
+        match = re.search(rf"^[\w:<>, ]+ {name}\(", source, re.M)
+        if match:
+            spans.append((match.start(), source[match.start():braces_end(source, match.start())] + "\n"))
+    enum = re.search(r"^enum class Leftover\n", source, re.M)
+    if enum:
+        spans.append((enum.start(), source[enum.start():braces_end(source, enum.start())] + ";\n"))
+    return "\n".join(text for _, text in sorted(spans))
+
+
+class JournalAfterARestart(unittest.TestCase):
+    def test_only_the_startup_deletes_and_only_the_sales_own(self):
+        source = SOURCE.read_text()
+        defines = []
+        if "void SettleLeftoverSales()" in source:
+            defines.append("HAS_LEFTOVER_SALES")
+        if "void RecoverBuyouts(State& state)" in source:
+            defines.append("HAS_TICK_RECOVERY")
+        code, output = run_give_world.run_scenarios("auction_scenarios.cpp", [], defines,
+                                                    generated={"journal_functions.inc": journal_functions(source)})
         self.assertEqual(code, 0, output)
 
 

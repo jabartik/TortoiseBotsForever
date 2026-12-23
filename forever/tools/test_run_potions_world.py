@@ -16,8 +16,14 @@ HOST_FILES = ["TbRunGiveItems.cpp", "TbRunPotions.cpp"]
 
 class RunPotionsInTheWorld(unittest.TestCase):
     def test_potions_are_given_counted_and_taken_back(self):
-        header = (run_give_world.RUN / "TbRunPotions.h").read_text()
-        defines = ["HAS_TAKE_BACK_TICK"] if "void TickRunPotionTakeBacks();" in header else []
+        potions = (run_give_world.RUN / "TbRunPotions.h").read_text()
+        ledger = (run_give_world.RUN / "TbRunGiveItems.h").read_text()
+        defines = [name for name, there in (
+            ("HAS_TAKE_BACK_TICK", "void TickRunPotionTakeBacks();" in potions),
+            ("HAS_ITEM_TICK", "void TickRunItemTakeBacks();" in ledger),
+            ("HAS_USE_HOOK", "void NoteRunItemUsed(" in ledger),
+            ("HAS_STARTUP_SETTLEMENT", "void SettleLeftoverRunItems();" in ledger),
+        ) if there]
         code, output = run_give_world.run_scenarios("potion_scenarios.cpp", HOST_FILES, defines)
         self.assertEqual(code, 0, output)
 

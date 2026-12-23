@@ -77,15 +77,11 @@ constexpr std::uint32_t kSettlementLogEveryFailures = 20;
 // Read-backs are synchronous round trips on the world thread: a burst of resolved commits is checked a few a
 // tick, and the rest wait for the next one.
 constexpr std::uint32_t kSettlementChecksPerTick = 4;
-// Journal rows a startup recovery finishes in one update: each is a few synchronous statements, and the rest wait
-// for the next tick (the rows stay in the table until they are done).
-constexpr std::uint32_t kJournalRecoveryPerTick = 8;
 // A payout mail that had to be sent again is checked after this long, not on the next world tick: the read is a
 // query, and a payout that cannot be written must not become one per tick.
 constexpr std::uint64_t kPayoutRetryMs = 1000;
-// A recovery pass that needs another tick (a mail to land, a row to read again) waits this long, so a settlement
-// that cannot be finished does not become a query per world tick.
-constexpr std::uint64_t kJournalRecoveryRetryMs = 5000;
+// A leftover sale owes at most a row delete or bid write and two mails; one more pass reads the end.
+constexpr std::uint32_t kLeftoverPasses = 4;
 
 struct ItemState
 {
@@ -198,9 +194,7 @@ struct State
     bool journalCreateTried = false;
     bool journalWarned = false;
     tbhost::ahbot::JournalProbeGate journalGate;  // with the buyer off the table is not looked for at all
-    bool buyoutsRecovered = false;  // the rows a previous run left unfinished were finished (or retried)
-    std::uint64_t recoveryRetryAtMs = 0;
-    std::uint32_t recoveryCursor = 0;  // the journal row the last recovery pass ended on; the next starts after it
+    bool buyoutsRecovered = false;  // the startup settlement has run (SettleLeftoverSales)
 
     std::uint64_t lastSliceUs = 0;
     std::uint64_t maxSliceUs = 0;
@@ -520,6 +514,16 @@ bool StepSellOne(State& state, CharacterDatabaseTransaction trans)
     return false;
 }
 
+// A journal table from before bids holds buyouts and one from before the stamp holds older starts' rows: each column
+// is added with the default that says so.
+void UpgradeBuyoutJournal()
+{
+    if (!TbCharStore::HasBuyoutJournalKind())
+        TbCharStore::AddBuyoutJournalKind();
+    if (!TbCharStore::HasBuyoutJournalStamp())
+        TbCharStore::AddBuyoutJournalStamp();
+}
+
 // The buyout journal. A settlement is only started when its row is in the characters database: the row is what
 // lets a split transaction (the core retries one statement on a new autocommit connection, so the delete can
 // commit while the payouts roll back) and a restart finish the payout from evidence. The table is created by the
@@ -544,11 +548,10 @@ bool EnsureBuyoutJournal(State& state)
         state.journalGate.Missed(NowMs());
         return false;
     }
-    // A table from before bids: its rows are buyouts, and the kind column is added where it is, so an existing
-    // journal is kept rather than abandoned.
-    if (TbCharStore::HasColumns(TbCharStore::kBuyoutTable, {}) && !TbCharStore::HasBuyoutJournalKind())
+    // An older table is upgraded where it is, so an existing journal is kept rather than abandoned.
+    if (TbCharStore::HasColumns(TbCharStore::kBuyoutTable, {}))
     {
-        TbCharStore::AddBuyoutJournalKind();
+        UpgradeBuyoutJournal();
         state.journalReady = TbCharStore::HasBuyoutJournal();
         if (state.journalReady)
         {
@@ -572,18 +575,6 @@ bool EnsureBuyoutJournal(State& state)
     if (!state.journalReady)
         state.journalGate.Missed(NowMs());
     return state.journalReady;
-}
-
-// Recovery reads the journal of an earlier run. With the buyer off the table is not even looked for: nothing writes a
-// row while it is off, and a characters database that does not answer would otherwise be asked on every world tick.
-// Rows left by a run with the buyer on are finished the next time the buyer is on (or as soon as it is enabled).
-bool JournalReady(State& state, std::uint64_t nowMs)
-{
-    if (state.journalReady)
-        return true;
-    if (!state.journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, nowMs))
-        return false;
-    return EnsureBuyoutJournal(state);
 }
 
 // What the journal stores about one buyout: every field a payout mail needs, so a mail a split rolled back can be
@@ -624,8 +615,8 @@ TbCharStore::BuyoutRecord MakeBuyoutRecord(std::uint32_t houseId, std::uint32_t 
 }
 
 // What the journal stores about one bid: the item data the refund mail's subject is built from, the outbid bidder
-// and his money, and the new bidder and amount. The item guids stay empty: a bid removes nothing, so the recovery
-// never disposes items for it. The outbid bidder is recorded even without a character cache entry; the caller only
+// and his money, and the new bidder and amount. The item guids tell the startup whether the auction under this id is
+// still this one; a bid removes nothing. The outbid bidder is recorded even without a character cache entry; the caller only
 // starts a bid whose outbid bidder can be paid.
 TbCharStore::BuyoutRecord MakeBidRecord(std::uint32_t houseId, std::uint32_t auctionId,
     AuctionPosting const& posting, ObjectGuid const& buyer, std::uint32_t amount)
@@ -637,7 +628,6 @@ TbCharStore::BuyoutRecord MakeBidRecord(std::uint32_t houseId, std::uint32_t auc
     record.deposit = 0;
     record.bidderGuid = posting.Bidder.GetCounter();
     record.refund = posting.BidAmount;
-    record.itemGuids.clear();
     return record;
 }
 
@@ -833,24 +823,35 @@ void LogUnpayablePayouts(TbCharStore::BuyoutRecord const& record, tbhost::ahbot:
             record.auctionId, record.houseId, record.bidderGuid, record.refund);
 }
 
-// The item rows of a sale whose in-memory settlement a restart lost: the guids come from the journal, and the
-// core's own delete removes each item's rows. A guid can have been handed out again since the journal was written
-// (the core starts from MAX(guid) + 1), so a guid is deleted only while its item_instance row is still this sale's:
-// the sale's item entry, owned by its seller. Safe to repeat. The item statements
-// exist on the asynchronous connection only (CONNECTION_ASYNC), so the commit is queued there; a direct commit
-// would run them on the synchronous connection and abort the world. `dropJournal` appends the journal row's own
-// delete to the same transaction, so the row leaves the journal together with its items.
-void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)
+// Commits and waits: the startup settlement's writes are in the database before the world goes on. The item statements
+// exist on the asynchronous connection only (CONNECTION_ASYNC), so a direct commit would abort the world.
+void CommitAndWait(CharacterDatabaseTransaction trans)
 {
-    if (record.itemGuids.empty() && !dropJournal)
-        return;
+    TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(trans);
+    commit.m_future.get();
+}
+
+// The item rows of a sale whose in-memory settlement a restart lost, for the startup settlement: the guids come from the
+// journal, and the core's own delete removes each item's rows. A row written starts ago may name a guid the core has
+// handed out again since, so an item goes only while it still has the sale's shape: the sale's entry, the seller's, and
+// orphaned (in no auction, mail, bag or guild bank). False: a read did not answer, so nothing is decided and the journal
+// row stays. `dropJournal` puts the journal row's delete in the same transaction.
+bool DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)
+{
     CharacterDatabaseTransaction cleanup = CharacterDatabase.BeginTransaction();
     for (std::uint64_t guid : record.itemGuids)
     {
-        std::string const still = "SELECT 1 FROM `item_instance` WHERE `guid` = " + std::to_string(guid) +
-            " AND `itemEntry` = " + std::to_string(record.itemEntry) +
-            " AND `owner_guid` = " + std::to_string(record.sellerGuid);
-        if (TbCharStore::Query(still))
+        QueryResult const orphan = TbCharStore::Query("SELECT COUNT(*) FROM `item_instance` i WHERE i.`guid` = " +
+            std::to_string(guid) + " AND i.`itemEntry` = " + std::to_string(record.itemEntry) +
+            " AND i.`owner_guid` = " + std::to_string(record.sellerGuid) +
+            " AND NOT EXISTS (SELECT 1 FROM `auction_items` ai JOIN `auctionhouse` a ON a.`id` = ai.`auctionId`"
+            " WHERE ai.`itemGuid` = i.`guid`)"
+            " AND NOT EXISTS (SELECT 1 FROM `mail_items` m WHERE m.`item_guid` = i.`guid`)"
+            " AND NOT EXISTS (SELECT 1 FROM `character_inventory` c WHERE c.`item` = i.`guid`)"
+            " AND NOT EXISTS (SELECT 1 FROM `guild_bank_item` g WHERE g.`item_guid` = i.`guid`)");
+        if (!orphan)
+            return false;
+        if (orphan->Fetch()[0].GetUInt64() != 0)
             Item::DeleteFromDB(cleanup, guid);
     }
     if (dropJournal)
@@ -858,7 +859,31 @@ void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJourn
         std::string const sql = "DELETE FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " + std::to_string(record.auctionId);
         cleanup->Append(sql.c_str());
     }
-    CharacterDatabase.CommitTransaction(cleanup);
+    CommitAndWait(cleanup);
+    return true;
+}
+
+// Whether the auction row under the journal's id is still the sale's own: an auction id is handed out again after a
+// restart, so the id alone names nothing. The seller owns it and it holds exactly the journal's items (an older bid row
+// names none: then items of the sale's entry). Empty: the database did not answer.
+std::optional<bool> AuctionIsTheSales(TbCharStore::BuyoutRecord const& record)
+{
+    std::string const id = std::to_string(record.auctionId);
+    std::string const theirs = record.itemGuids.empty()
+        ? "SELECT COUNT(*) FROM `auction_items` ai JOIN `item_instance` i ON i.`guid` = ai.`itemGuid` WHERE ai.`auctionId` = " +
+            id + " AND i.`itemEntry` = " + std::to_string(record.itemEntry)
+        : "SELECT COUNT(*) FROM `auction_items` WHERE `auctionId` = " + id + " AND `itemGuid` IN (" +
+            TbCharStore::GuidListSql(record.itemGuids) + ")";
+    QueryResult const result = TbCharStore::Query("SELECT (SELECT COUNT(*) FROM `auctionhouse` WHERE `id` = " + id +
+        " AND `owner` = " + std::to_string(record.sellerGuid) + "), (SELECT COUNT(*) FROM `auction_items` WHERE `auctionId` = " +
+        id + "), (" + theirs + ")");
+    if (!result)
+        return std::nullopt;
+    Field* fields = result->Fetch();
+    std::uint64_t const held = fields[1].GetUInt64();
+    std::uint64_t const matching = fields[2].GetUInt64();
+    return fields[0].GetUInt64() != 0 && held != 0 && matching == held &&
+        (record.itemGuids.empty() || matching == record.itemGuids.size());
 }
 
 // One bid the rule asked for: journal it, then write the outbid bidder's refund and the auctionhouse row in one
@@ -914,7 +939,7 @@ bool StartBid(State& state, AuctionHouseObject* house, std::uint32_t houseId, st
 bool StepBuyOne(State& state)
 {
     if (!state.buyoutsRecovered)
-        return false;  // a journal row may still describe a buyout of this run: nothing new starts until it is finished
+        return false;  // nothing is bought before the startup settled what an earlier start left
     if (state.buyBlocked)
         return false;  // a settlement the database has not answered for: buy nothing until it is resolved
     while (!state.pendingBuy.empty() &&
@@ -1295,8 +1320,9 @@ void ProcessSettlements(State& state, std::chrono::steady_clock::time_point cons
 
 // The loaded listing of a journal row whose sale already paid something: a split committed a payout and left the
 // delete behind. Undoing that sale would pay the same sale twice, so it is finished instead - the listing leaves
-// the house through the core's own removal and item lifecycle, and the missing payout is sent by the caller.
-void FinishListedJournalSale(TbCharStore::BuyoutRecord const& record)
+// the house through the core's own removal and item lifecycle, and the missing payout is sent by the caller. Only the
+// startup calls it, for an auction AuctionIsTheSales named. False: a read did not answer.
+bool FinishListedJournalSale(TbCharStore::BuyoutRecord const& record)
 {
     AuctionHouseObject* house = HouseById(record.houseId);
     AuctionPosting* auction = house ? house->GetAuction(record.auctionId) : nullptr;
@@ -1309,118 +1335,115 @@ void FinishListedJournalSale(TbCharStore::BuyoutRecord const& record)
             item->FSetState(ITEM_REMOVED);
             item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
         }
-        CharacterDatabase.CommitTransaction(trans);
-        return;
+        CommitAndWait(trans);
+        return true;
     }
     // The house does not hold the listing: its rows go by id, and a repeated delete finds nothing. The journal row
     // stays until the missing payout is durable.
     TbCharStore::DeleteAuctionRow(record.auctionId);
-    DisposeJournalItems(record, false);
+    return DisposeJournalItems(record, false);
 }
 
-// The journal rows a previous run left behind, finished from the database - buyouts and bids alike. The pass reads
-// one window of the ordered rows starting after the row the previous pass ended on, so a row that must wait for a
-// payout or a database answer cannot keep the rows behind it from ever being read. A listed buyout row with no
-// payout mail was never bought (the delete is the transaction's last statement), so it is dropped and the loaded
-// listing stays for sale; once a mail is there the sale is finished instead (see PlanSettlement). A bid row
-// follows PlanBidSettlement the same way, writing the row a paid refund already bought instead of paying it again.
-// A payout whose receiver no longer exists is left unpaid and the settlement finished, so the pass can always end.
-void RecoverBuyouts(State& state)
+// The payout and bid writes a settlement queued, waited for, so the next evidence read sees them.
+void WaitForPayouts(State& state)
 {
-    // A payout this pass re-sent is still queued: its mail would read as missing and be sent again. The pass
-    // resumes on the next tick, after the commit has answered.
-    if (PayoutsInFlight(state))
-        return;
+    for (std::future<bool>& commit : state.payoutCommits)
+        if (commit.valid())
+            commit.get();
+    state.payoutCommits.clear();
+}
 
-    std::optional<std::vector<TbCharStore::BuyoutRecord>> const rows = TbCharStore::LoadBuyouts();
-    if (!rows)
-        return;  // the database did not answer: ask again on the next update
-    if (rows->empty())
+enum class Leftover
+{
+    Done,       // the row is gone
+    Unread,     // a read did not answer: nothing is decided, the row stays as it was
+    Open,       // a payout is still owed: the row is kept, with no right to delete anything any more
+};
+
+// One journal row of an earlier start, settled at world startup from the database: the evidence and the plan of a
+// running settlement, each write waited for and read back. An auction and its items are deleted only here, and a row an
+// earlier startup kept open deletes nothing. A listed buyout with no payout mail was never bought (the delete is the
+// transaction's last statement), so its row is dropped and the loaded listing stays for sale; once a mail is there the
+// sale is finished (PlanSettlement). A bid row follows PlanBidSettlement, writing the bid a paid refund already bought
+// instead of paying it again. A payout whose receiver no longer exists is left unpaid and the settlement finished.
+Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord const& record)
+{
+    bool const open = record.stamp == TbCharStore::kOpenRow;
+    // Each pass reads, then makes at most one write of those a sale can owe.
+    for (std::uint32_t pass = 0; pass < kLeftoverPasses; ++pass)
     {
-        // The journal is empty, so every row an earlier run left is finished. Reading it again before the buy
-        // cycle starts matters: a delete the database refused silently leaves its row, and the next pass must
-        // find it rather than declare the recovery over.
-        state.buyoutsRecovered = true;
-        return;
-    }
-
-    std::vector<std::uint32_t> ids;
-    ids.reserve(rows->size());
-    for (TbCharStore::BuyoutRecord const& record : *rows)
-        ids.push_back(record.auctionId);
-    std::vector<std::size_t> const order =
-        tbhost::ahbot::RecoveryPass(ids, state.recoveryCursor, kJournalRecoveryPerTick);
-
-    for (std::size_t index : order)
-    {
-        TbCharStore::BuyoutRecord const& record = (*rows)[index];
-        state.recoveryCursor = record.auctionId;
+        std::optional<bool> const mine = AuctionIsTheSales(record);
+        if (!mine)
+            return Leftover::Unread;
         if (record.kind == TbCharStore::JournalKind::Bid)
         {
             std::optional<TbCharStore::BidEvidence> const evidence = EvidenceForBid(record);
             if (!evidence)
-                continue;  // the next pass asks again
-            tbhost::ahbot::BidSettlementFacts const facts = BidFacts(record, *evidence);
+                return Leftover::Unread;
+            tbhost::ahbot::BidSettlementFacts facts = BidFacts(record, *evidence);
+            facts.auctionListed = *mine;
             tbhost::ahbot::BidSettlementStep const step = tbhost::ahbot::PlanBidSettlement(facts);
+            if (step.restore || step.finish)
+            {
+                if (step.finish)
+                {
+                    if (facts.refundDue && !facts.refundMail && !facts.refundPayable)
+                        TC_LOG_ERROR("tortoisebots",
+                            "TortoiseBots: AhBot bid on auction {} in house {}: the outbid bidder character {} no longer exists, so its {} copper refund cannot be paid; the bid is finished without it",
+                            record.auctionId, record.houseId, record.bidderGuid, record.refund);
+                    ++state.bids;
+                    TC_LOG_INFO("tortoisebots",
+                        "TortoiseBots: AhBot bid on auction {} in house {} was finished at startup: {} copper bid by {}",
+                        record.auctionId, record.houseId, record.total, record.buyerGuid);
+                }
+                TbCharStore::DropLeftoverBuyout(record.auctionId);
+                return Leftover::Done;
+            }
+            if (step.applyBid)
+                PersistBid(state, record);  // the auction is this sale's: write the bid the refund already paid for
+            else if (step.sendRefund)
+                state.payoutCommits.push_back(SendRefundMail(record));
+        }
+        else
+        {
+            std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(record);
+            if (!evidence)
+                return Leftover::Unread;
+            tbhost::ahbot::SettlementFacts facts = PayoutFacts(record, *evidence);
+            facts.auctionListed = *mine;
+            tbhost::ahbot::SettlementStep const step = tbhost::ahbot::PlanSettlement(facts);
             if (step.restore)
             {
-                // Nothing was paid: the loaded posting already carries the row's previous bidder.
-                TbCharStore::DropBuyout(record.auctionId);
+                TbCharStore::DropLeftoverBuyout(record.auctionId);  // nothing was paid: the loaded listing stays for sale
+                return Leftover::Done;
             }
-            else if (step.applyBid)
+            if (step.deleteRow)
             {
-                // The refund committed and the row did not: finish the split by writing the bid to the database and
-                // the loaded posting, never by paying the refund again. The queued commit gates the next read.
-                PersistBid(state, record);
+                if (open)
+                    return Leftover::Open;
+                if (!FinishListedJournalSale(record))
+                    return Leftover::Unread;
             }
-            else if (step.sendRefund)
-            {
-                state.payoutCommits.push_back(SendRefundMail(record));
-            }
-            else if (step.finish)
-            {
-                if (facts.refundDue && !facts.refundMail && !facts.refundPayable)
-                    TC_LOG_ERROR("tortoisebots",
-                        "TortoiseBots: AhBot bid on auction {} in house {}: the outbid bidder character {} no longer exists, so its {} copper refund cannot be paid; the bid is finished without it",
-                        record.auctionId, record.houseId, record.bidderGuid, record.refund);
-                TbCharStore::DropBuyout(record.auctionId);
-                ++state.bids;
-                TC_LOG_INFO("tortoisebots",
-                    "TortoiseBots: AhBot bid on auction {} in house {} was finished at startup: {} copper bid by {}",
-                    record.auctionId, record.houseId, record.total, record.buyerGuid);
-            }
-            continue;
-        }
-
-        std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(record);
-        if (!evidence)
-            continue;  // the next pass asks again
-        tbhost::ahbot::SettlementFacts const facts = PayoutFacts(record, *evidence);
-        tbhost::ahbot::SettlementStep const step = tbhost::ahbot::PlanSettlement(facts);
-        if (step.restore)
-        {
-            TbCharStore::DropBuyout(record.auctionId);  // nothing was paid: the loaded listing stays for sale
-            continue;
-        }
-        if (step.deleteRow)
-            FinishListedJournalSale(record);
-        if (step.payout != tbhost::ahbot::PayoutAction::Done)
-        {
             if (step.payout == tbhost::ahbot::PayoutAction::SendSold)
                 state.payoutCommits.push_back(SendSoldMail(record));
-            else
+            else if (step.payout == tbhost::ahbot::PayoutAction::SendRefund)
                 state.payoutCommits.push_back(SendRefundMail(record));
-            continue;  // the next pass checks the mail landed, once the commit has answered
+            else if (!step.deleteRow)
+            {
+                LogUnpayablePayouts(record, facts);
+                if (open)
+                    TbCharStore::DropLeftoverBuyout(record.auctionId);
+                else if (!DisposeJournalItems(record, true))
+                    return Leftover::Unread;
+                TC_LOG_INFO("tortoisebots",
+                    "TortoiseBots: AhBot buyout of auction {} in house {} was finished at startup: {} copper paid",
+                    record.auctionId, record.houseId, record.total);
+                return Leftover::Done;
+            }
         }
-        if (step.deleteRow)
-            continue;  // the sale was just completed: the next pass proves the row is gone
-        LogUnpayablePayouts(record, facts);
-        DisposeJournalItems(record, true);
-        TC_LOG_INFO("tortoisebots",
-            "TortoiseBots: AhBot buyout of auction {} in house {} was finished at startup: {} copper paid, its items removed",
-            record.auctionId, record.houseId, record.total);
+        WaitForPayouts(state);
     }
-    state.recoveryRetryAtMs = NowMs() + kJournalRecoveryRetryMs;  // the next pass proves it, or reads the empty table
+    return Leftover::Open;
 }
 
 bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
@@ -1834,16 +1857,59 @@ bool CoreAhBotConfigured()
            sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.Enabled", false);
 }
 
+void SettleLeftoverSales()
+{
+    State& state = Get();
+    state.buyoutsRecovered = true;  // what stays in the journal waits for the next startup: no later step works it
+    if (!TbCharStore::HasBuyoutJournal())
+    {
+        bool answered = false;
+        if (!TbCharStore::HasColumns(TbCharStore::kBuyoutTable, {}, &answered))
+        {
+            if (!answered)
+                TC_LOG_WARN("tortoisebots", "TortoiseBots: the auction journal could not be read; its rows are kept for the next start");
+            return;     // answered: there is no journal
+        }
+        UpgradeBuyoutJournal();
+        if (!TbCharStore::HasBuyoutJournal())
+        {
+            TC_LOG_WARN("tortoisebots", "TortoiseBots: the auction journal could not be upgraded; its rows are kept for the next start");
+            return;
+        }
+    }
+    std::optional<std::vector<TbCharStore::BuyoutRecord>> const rows = TbCharStore::LoadBuyouts();
+    if (!rows)
+    {
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: the auction journal could not be read; its rows are kept for the next start");
+        return;
+    }
+    std::uint32_t unread = 0, open = 0;
+    for (TbCharStore::BuyoutRecord const& record : *rows)
+    {
+        if (record.stamp == TbCharStore::ProcessStamp())
+            continue;
+        switch (SettleLeftoverSale(state, record))
+        {
+            case Leftover::Unread:
+                ++unread;
+                break;
+            case Leftover::Open:
+                TbCharStore::MarkBuyoutOpen(record.auctionId);
+                ++open;
+                break;
+            case Leftover::Done:
+                break;
+        }
+    }
+    if (unread || open)
+        TC_LOG_WARN("tortoisebots",
+            "TortoiseBots: of the auction journal's rows of earlier starts, {} could not be checked and {} still owe a payout; both are tried again at the next start",
+            unread, open);
+}
+
 void Update(std::uint32_t diff)
 {
     State& state = Get();
-    // The journal rows of a previous run are finished whether the rest of the service is on or not, but only while
-    // the buyer is on: with it off the journal table is not looked for at all (the rows wait for the next time the
-    // buyer is enabled, and a database that does not answer costs no per-tick probe).
-    std::uint64_t const nowMs = NowMs();
-    if (!state.buyoutsRecovered && nowMs >= state.recoveryRetryAtMs && JournalReady(state, nowMs))
-        RecoverBuyouts(state);
-
     if (!Enabled())
         return;
 

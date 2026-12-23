@@ -1,7 +1,7 @@
--- TortoiseBots on ForeverCore: the run's potion stacks in ai_run_given_item (TortoiseBots.Run.StockPotions).
+-- TortoiseBots on ForeverCore: the items a dungeon run gives, in ai_run_given_item.
 --
--- `left_count` is how many potions of that stack are still the run's: loot of the same potion can join the stack, and
--- only the run's own, not yet drunk, are taken back. 0 (every other row) means the whole item is the run's.
+-- `left_count` is how many of the stack are still the run's: loot of the same item can join the stack, and only the
+-- run's own, not yet used, are taken back. 0 (a row from before this column) means the whole item is the run's.
 --
 -- Idempotent: the column is added once, asked from information_schema first
 -- (MySQL has no ADD COLUMN IF NOT EXISTS).

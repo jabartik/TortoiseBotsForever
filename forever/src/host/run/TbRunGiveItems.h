@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
@@ -41,12 +42,14 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
 // Runtime RunItemNeed::FillLegNeedFacts. `f.botKeysForPlayers` is set from the live key.
 void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 
-// Hands `orders` to the party's bots: one soulbound instance per (bot, item), recorded before it is stored. A bot that already
-// carries the item gets nothing.
+// Every item a run gives goes one way (needed items, potions, a sneak row's potion): a soulbound stack of its own,
+// its ledger row with how many are still the run's, a count of what the bot uses at the use itself, and at the end only
+// the run's share back.
+
+// Hands `orders` to the party's bots: one item per (bot, item), as above. A bot that already carries the item gets nothing.
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders);
 
-// Takes back exactly the instances the run created: for `bot` (or every bot when the guid is empty). A bot out of the world keeps
-// its ledger rows for its login cleanup; the run's record goes either way.
+// Takes back the run's share of what it gave: for `bot` (or every bot when the guid is empty), and drops those entries.
 void TakeGiven(RunRec& rec, ObjectGuid bot = ObjectGuid::Empty);
 
 // The per-tick give ledger (RunItemNeed::DecideGiveTick): a bot that left the party, a real player joining, the run ending, then a
@@ -55,17 +58,30 @@ void TakeGiven(RunRec& rec, ObjectGuid bot = ObjectGuid::Empty);
 // the caller pauses for it unless its own join pause does (TickRun).
 bool TickGiven(RunRec& rec, Player* lead, bool realPlayer);
 
-// The crash ledger's login cleanup: destroys the run-given instances `player` still holds and deletes their rows (this module's
+// Once at world startup, before any login and before this start hands out an item guid: the ledger rows earlier starts
+// left are settled in the database (the item while it is still the row's owner and entry, then the row).
+void SettleLeftoverRunItems();
+
+// The crash ledger's login cleanup, for this start's rows only: destroys the run-given instances `player` still holds and deletes their rows (this module's
 // PlayerScript::OnLogin calls it; a live run that still owns them keeps them).
 void CleanupGivenOnLogin(Player* player);
 
-// The run's potion stacks (TbRunPotions.cpp) use the same ledger, with `left_count` = how many of the stack are still
-// the run's. Every call writes the bot's inventory and the row in one transaction.
+// The shared path. Every write puts the bot's inventory and the row in one transaction.
 // GiveRunStack stores a stack of `count` in an empty slot of its own; 0 = nothing given (no table or column, no empty
-// slot, an unknown item). RecordRunStackLeft notes what was drunk. TakeRunStack takes the run's `left` out of the stack
-// (loot that joined it stays) and drops the row; a drunk-up stack only loses its rows.
+// slot, an unknown item). RecordRunStackLeft notes how many are still the run's. TakeRunStack takes the run's `left` out
+// of the stack (loot that joined it stays; 0 = none left, the stack stays the bot's) and drops the row; a used-up stack
+// only loses its rows. TakeBackRunStacks does that for a bot's stacks now, or keeps them while it teleports.
 uint32 GiveRunStack(Player* bot, uint32 item, uint32 count);
 void RecordRunStackLeft(Player* bot, uint32 itemGuidLow, uint32 left);
 void TakeRunStack(Player* bot, uint32 itemGuidLow, uint32 left);
+void TakeBackRunStacks(ObjectGuid bot, std::vector<RunRec::GivenItem> const& stacks);
+// The item-use hook (PlayerScript::OnSpellCast, before the core takes the item): a use that takes one of the run's
+// items counts against the run's share there and then.
+void NoteRunItemUsed(Player* bot, Item* item, uint32 spellId);
+// From the run host's update, with or without a run: writes the rows of what was used, and the take-backs that waited
+// for a bot to finish teleporting.
+void TickRunItemTakeBacks();
+// The bot's login cleanup takes its rows over: nothing kept in memory is taken back again.
+void ForgetRunItems(ObjectGuid bot);
 }
 }

@@ -12,9 +12,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <future>
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <regex>
 #include <set>
 #include <string>
@@ -60,6 +62,8 @@ struct DbItem
     uint32 count = 1;
     uint8 bag = INVENTORY_SLOT_BAG_0;
     uint8 slot = 0;
+    bool inBags = true;                  // has a character_inventory row
+    bool inMail = false;                 // has a mail_items row
 };
 
 struct LedgerRow
@@ -67,20 +71,55 @@ struct LedgerRow
     uint32 bot = 0;
     uint32 item = 0;
     uint32 count = 0;
+    uint64 stamp = 0;                    // 0 = an earlier start's
 };
+
+namespace TbCharStore
+{
+enum class JournalKind : uint8 { Buyout = 0, Bid = 1 };
+
+struct BuyoutRecord
+{
+    uint32 auctionId = 0;
+    uint32 houseId = 1;
+    JournalKind kind = JournalKind::Buyout;
+    uint64 sellerGuid = 0;
+    uint64 buyerGuid = 0;
+    uint64 bidderGuid = 0;
+    uint64 refund = 0;
+    uint64 total = 100;
+    uint64 buyoutPrice = 100;
+    uint64 deposit = 0;
+    uint32 itemEntry = 0;
+    uint32 itemCount = 1;
+    std::vector<uint64> itemGuids;
+    uint64 stamp = 0;
+    bool RefundDue() const { return bidderGuid != 0 && refund > 0; }
+};
+}
 
 struct FakeDb
 {
-    std::map<uint32, DbItem> items;      // item_instance with character_inventory, by item guid
+    std::map<uint32, DbItem> items;      // item_instance with its inventory and mail rows, by item guid
     std::map<uint32, LedgerRow> ledger;  // ai_run_given_item, by item guid
-    bool leftColumn = true;
+    bool countColumn = true;
+    bool stampColumn = true;
+    std::map<uint32, uint32> auctions;                    // auctionhouse: id -> owner
+    std::set<std::pair<uint32, uint32>> auctionItems;     // auction_items: (auction id, item guid)
+    std::set<std::string> mail;                           // the payout mails, by subject
+    std::map<uint32, TbCharStore::BuyoutRecord> journal;  // tortoise_bots_ahbot_buyout
 };
 inline FakeDb gDb;
 
+inline std::string gFail;               // a statement holding this text is not answered
+inline int gCommitsLeft = -1;           // after this many commits the server is dead: nothing more is written
+inline int gQueries = 0;                // row reads
+
 struct Field
 {
-    uint32 value = 0;
-    uint32 GetUInt32() const { return value; }
+    uint64 value = 0;
+    uint32 GetUInt32() const { return uint32(value); }
+    uint64 GetUInt64() const { return value; }
 };
 
 struct ResultSet
@@ -91,6 +130,15 @@ struct ResultSet
     bool NextRow() { return ++at < rows.size(); }
 };
 using QueryResult = std::shared_ptr<ResultSet>;
+
+inline QueryResult OneRow(std::vector<uint64> const& values)
+{
+    auto result = std::make_shared<ResultSet>();
+    result->rows.emplace_back();
+    for (uint64 value : values)
+        result->rows[0].push_back(Field{ value });
+    return result;
+}
 
 inline std::vector<std::string> SqlList(std::string const& text)
 {
@@ -107,63 +155,104 @@ inline std::vector<std::string> SqlList(std::string const& text)
     return out;
 }
 
-namespace TbCharStore
+inline uint64 LedgerColumn(uint32 guid, LedgerRow const& row, std::string const& name)
 {
-struct BuyoutRecord     // the fields the auction house journal's item cleanup reads
-{
-    uint32 auctionId = 0;
-    uint64 sellerGuid = 0;
-    uint32 itemEntry = 0;
-    std::vector<uint64> itemGuids;
-};
+    if (name == "item_guid") return guid;
+    if (name == "guid") return row.bot;
+    if (name == "item") return row.item;
+    if (name == "count" || name == "left_count") return row.count;
+    if (name == "stamp") return row.stamp;
+    std::fprintf(stderr, "unknown ledger column: %s\n", name.c_str());
+    std::exit(3);
 }
 
-inline std::set<uint32> gJournal;       // tortoise_bots_ahbot_buyout, by auction id
+// `col` = N and `col` <> N joined with AND.
+inline bool LedgerMatches(uint32 guid, LedgerRow const& row, std::string const& where)
+{
+    std::regex const part(R"(`(\w+)` (=|<>) (\d+))");
+    for (std::sregex_iterator it(where.begin(), where.end(), part), end; it != end; ++it)
+        if ((LedgerColumn(guid, row, (*it)[1]) == std::stoull((*it)[3])) != ((*it)[2] == "="))
+            return false;
+    return true;
+}
 
 inline bool gStatementFailed = false;   // a statement the database refused: its transaction is rolled back
 
 inline QueryResult RunSql(std::string const& sql)
 {
     std::smatch m;
+    if (!gFail.empty() && sql.find(gFail) != std::string::npos)
+        return nullptr;
     if (std::regex_match(sql, m, std::regex(R"((INSERT|REPLACE) INTO `ai_run_given_item` \(([^)]*)\) VALUES \(([^)]*)\))")))
     {
         std::vector<std::string> const names = SqlList(m[2]), values = SqlList(m[3]);
-        std::map<std::string, uint32> row;
+        std::map<std::string, uint64> row;
         for (std::size_t i = 0; i < names.size(); ++i)
-            row[names[i]] = uint32(std::stoul(values[i]));
-        if (m[1] == "INSERT" && gDb.ledger.count(row["item_guid"]))
+            row[names[i]] = std::stoull(values[i]);
+        uint32 const guid = uint32(row["item_guid"]);
+        if (m[1] == "INSERT" && gDb.ledger.count(guid))
         {
             gStatementFailed = true;    // the primary key is taken
             return nullptr;
         }
-        gDb.ledger[row["item_guid"]] = LedgerRow{ row["guid"], row["item"], row["left_count"] };
+        gDb.ledger[guid] = LedgerRow{ uint32(row["guid"]), uint32(row["item"]),
+            uint32(row.count("left_count") ? row["left_count"] : row["count"]), row["stamp"] };
         return nullptr;
     }
-    if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `ai_run_given_item` WHERE `item_guid` = (\d+))")))
+    if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `ai_run_given_item` WHERE (.*))")))
     {
-        gDb.ledger.erase(uint32(std::stoul(m[1])));
+        std::erase_if(gDb.ledger, [&](auto const& entry) { return LedgerMatches(entry.first, entry.second, m[1]); });
         return nullptr;
     }
-    if (std::regex_match(sql, m, std::regex(R"(UPDATE `ai_run_given_item` SET `left_count` = (\d+) WHERE `item_guid` = (\d+))")))
+    if (std::regex_match(sql, m, std::regex(R"(UPDATE `ai_run_given_item` SET `(\w+)` = (\d+) WHERE (.*))")))
     {
-        auto const it = gDb.ledger.find(uint32(std::stoul(m[2])));
-        if (it != gDb.ledger.end())
-            it->second.count = uint32(std::stoul(m[1]));
+        for (auto& [guid, row] : gDb.ledger)
+            if (LedgerMatches(guid, row, m[3]))
+                row.count = uint32(std::stoul(m[2]));
         return nullptr;
     }
-    if (std::regex_match(sql, m, std::regex(R"(SELECT (.*) FROM `ai_run_given_item` WHERE `guid` = (\d+))")))
+    if (std::regex_match(sql, m, std::regex(R"(SELECT (.*) FROM `ai_run_given_item`( WHERE (.*))?)")))
     {
-        std::vector<std::string> const names = SqlList(m[1]);
+        std::string const columns = m[1], where = m[3];
         auto result = std::make_shared<ResultSet>();
+        uint64 matching = 0;
         for (auto const& [guid, row] : gDb.ledger)
-            if (row.bot == uint32(std::stoul(m[2])))
+            if (LedgerMatches(guid, row, where))
             {
-                std::vector<Field> fields;
-                for (std::string const& name : names)
-                    fields.push_back(Field{ name == "item_guid" ? guid : name == "item" ? row.item : name == "left_count" ? row.count : row.bot });
-                result->rows.push_back(fields);
+                ++matching;
+                if (columns == "COUNT(*)")
+                    continue;
+                result->rows.emplace_back();
+                for (std::string const& name : SqlList(columns))
+                    result->rows.back().push_back(Field{ LedgerColumn(guid, row, name) });
             }
+        if (columns == "COUNT(*)")
+            return OneRow({ matching });
         return result->rows.empty() ? nullptr : result;
+    }
+    if (sql == "ALTER TABLE `ai_run_given_item` ADD COLUMN `stamp` bigint unsigned NOT NULL DEFAULT 0")
+    {
+        gDb.stampColumn = true;
+        return nullptr;
+    }
+    if (std::regex_match(sql, m, std::regex(R"(SELECT COUNT\(\*\), COALESCE\(MAX\(`itemEntry`\), 0\), COALESCE\(MAX\(`owner_guid`\), 0\)(, COALESCE\(MAX\(`count`\), 0\))? FROM `item_instance` WHERE `guid` = (\d+))")))
+    {
+        auto const it = gDb.items.find(uint32(std::stoul(m[2])));
+        if (it == gDb.items.end())
+            return OneRow({ 0, 0, 0, 0 });
+        return OneRow({ 1, it->second.entry, it->second.owner, it->second.count });
+    }
+    if (std::regex_match(sql, m, std::regex(R"(UPDATE `item_instance` SET `count` = `count` - (\d+) WHERE `guid` = (\d+))")))
+    {
+        auto const it = gDb.items.find(uint32(std::stoul(m[2])));
+        if (it != gDb.items.end())
+            it->second.count -= uint32(std::stoul(m[1]));
+        return nullptr;
+    }
+    if (sql == "ALTER TABLE `ai_run_given_item` ADD COLUMN `left_count` int unsigned NOT NULL DEFAULT 0")
+    {
+        gDb.countColumn = true;
+        return nullptr;
     }
     if (std::regex_match(sql, m, std::regex(
             R"(SELECT 1 FROM `item_instance` WHERE `guid` = (\d+) AND `itemEntry` = (\d+) AND `owner_guid` = (\d+))")))
@@ -171,13 +260,50 @@ inline QueryResult RunSql(std::string const& sql)
         auto const it = gDb.items.find(uint32(std::stoul(m[1])));
         if (it == gDb.items.end() || it->second.entry != std::stoul(m[2]) || it->second.owner != std::stoul(m[3]))
             return nullptr;
-        auto result = std::make_shared<ResultSet>();
-        result->rows.push_back({ Field{ 1 } });
-        return result;
+        return OneRow({ 1 });
+    }
+    // A sale's item that nothing holds; only the clauses the statement carries are judged.
+    if (std::regex_search(sql, m, std::regex(
+            R"(^SELECT COUNT\(\*\) FROM `item_instance` i WHERE i\.`guid` = (\d+) AND i\.`itemEntry` = (\d+) AND i\.`owner_guid` = (\d+))")))
+    {
+        uint32 const guid = uint32(std::stoul(m[1]));
+        auto const it = gDb.items.find(guid);
+        bool orphan = it != gDb.items.end() && it->second.entry == std::stoul(m[2]) && it->second.owner == std::stoul(m[3]);
+        if (orphan && sql.find("`auction_items`") != std::string::npos)
+            for (auto const& [auction, item] : gDb.auctionItems)
+                orphan = orphan && !(item == guid && gDb.auctions.count(auction));
+        if (orphan && sql.find("`mail_items`") != std::string::npos)
+            orphan = !it->second.inMail;
+        if (orphan && sql.find("`character_inventory`") != std::string::npos)
+            orphan = !it->second.inBags;
+        return OneRow({ orphan ? 1u : 0u });
+    }
+    // Whether an auction is a sale's own: (rows of the seller's under the id, its items, those of the sale).
+    if (std::regex_match(sql, m, std::regex(
+            R"(SELECT \(SELECT COUNT\(\*\) FROM `auctionhouse` WHERE `id` = (\d+) AND `owner` = (\d+)\), \(SELECT COUNT\(\*\) FROM `auction_items` WHERE `auctionId` = \d+\), \((.*)\))")))
+    {
+        uint32 const id = uint32(std::stoul(m[1]));
+        std::string const theirs = m[3];
+        std::smatch t;
+        std::set<uint32> named;
+        uint32 entry = 0;
+        if (std::regex_search(theirs, t, std::regex(R"(`itemGuid` IN \(([0-9,]+)\))")))
+            for (std::string const& guid : SqlList(t[1]))
+                named.insert(uint32(std::stoul(guid)));
+        else if (std::regex_search(theirs, t, std::regex(R"(i\.`itemEntry` = (\d+))")))
+            entry = uint32(std::stoul(t[1]));
+        uint64 held = 0, matching = 0;
+        for (auto const& [auction, item] : gDb.auctionItems)
+            if (auction == id)
+            {
+                ++held;
+                matching += entry ? gDb.items.count(item) && gDb.items[item].entry == entry : named.count(item);
+            }
+        return OneRow({ gDb.auctions.count(id) && gDb.auctions[id] == std::stoul(m[2]) ? 1u : 0u, held, matching });
     }
     if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = (\d+))")))
     {
-        gJournal.erase(uint32(std::stoul(m[1])));
+        gDb.journal.erase(uint32(std::stoul(m[1])));
         return nullptr;
     }
     std::fprintf(stderr, "unknown statement: %s\n", sql.c_str());
@@ -191,11 +317,20 @@ struct Transaction
 };
 using CharacterDatabaseTransaction = std::shared_ptr<Transaction>;
 
+struct TransactionCallback
+{
+    std::future<bool> m_future;
+};
+
 struct FakeCharacterDatabase
 {
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<Transaction>(); }
     void CommitTransaction(CharacterDatabaseTransaction const& trans)
     {
+        if (!gCommitsLeft)
+            return;
+        if (gCommitsLeft > 0)
+            --gCommitsLeft;
         FakeDb const before = gDb;
         gStatementFailed = false;
         for (auto const& op : trans->ops)
@@ -203,27 +338,56 @@ struct FakeCharacterDatabase
         if (gStatementFailed)
             gDb = before;
     }
-    QueryResult Query(char const* sql) { return RunSql(sql); }
-    void DirectExecute(char const* sql) { RunSql(sql); }
-    void Execute(char const* sql) { RunSql(sql); }
+    TransactionCallback AsyncCommitTransaction(CharacterDatabaseTransaction const& trans)
+    {
+        CommitTransaction(trans);
+        std::promise<bool> done;
+        done.set_value(true);
+        return TransactionCallback{ done.get_future() };
+    }
+    QueryResult Query(char const* sql) { ++gQueries; return RunSql(sql); }
+    void DirectExecute(char const* sql) { if (gCommitsLeft) RunSql(sql); }
+    void Execute(char const* sql) { DirectExecute(sql); }
 };
 inline FakeCharacterDatabase CharacterDatabase;
 
 namespace TbCharStore
 {
+inline uint64& ProcessStamp()
+{
+    static uint64 stamp = 0;
+    return stamp;
+}
+inline constexpr uint64 kOpenRow = 1;
+
 inline bool HasColumns(std::string const&, std::set<std::string> const& columns, bool* answered = nullptr)
 {
+    bool const failed = gFail == "information_schema";
     if (answered)
-        *answered = true;
-    return gDb.leftColumn || !columns.count("left_count");
+        *answered = !failed;
+    bool const half = gFail == "left_count probe" && columns.count("left_count");
+    if (answered && half)
+        *answered = false;
+    return !failed && !half && (gDb.countColumn || !columns.count("left_count")) && (gDb.stampColumn || !columns.count("stamp"));
 }
-inline QueryResult Query(std::string const& sql) { return RunSql(sql); }
-inline void Execute(std::string const& sql) { RunSql(sql); }
-inline void ExecuteAsync(std::string const& sql) { RunSql(sql); }
+inline QueryResult Query(std::string const& sql) { return CharacterDatabase.Query(sql.c_str()); }
+inline void Execute(std::string const& sql) { CharacterDatabase.DirectExecute(sql.c_str()); }
+inline void ExecuteAsync(std::string const& sql) { CharacterDatabase.Execute(sql.c_str()); }
 }
 
 // ---------------------------------------------------------------------------------------------------- items and players
 class Player;
+
+enum { ITEM_SPELLTRIGGER_ON_USE = 0 };
+inline constexpr uint32 kUseSpell = 1;
+
+struct ItemEffectEntry
+{
+    int32 TriggerType = ITEM_SPELLTRIGGER_ON_USE;
+    int32 Charges = -1;
+    int32 SpellID = int32(kUseSpell);
+};
+inline constexpr uint32 kKeyEntry = 5397;       // used without being used up
 
 class Item
 {
@@ -239,6 +403,18 @@ public:
     uint32 GetEntry() const { return entry; }
     uint32 GetCount() const { return count; }
     void SetBinding(bool value) { bound = value; }
+    std::vector<ItemEffectEntry const*> GetEffects() const
+    {
+        static ItemEffectEntry const spent{};
+        static ItemEffectEntry const kept{ ITEM_SPELLTRIGGER_ON_USE, 0, int32(kUseSpell) };
+        return { entry == kKeyEntry ? &kept : &spent };
+    }
+    int32 GetSpellCharges(ItemEffectEntry const* effect) const { return effect->Charges; }
+    void FSetState(int) {}
+    void SaveToDB(CharacterDatabaseTransaction const& trans)    // only ever called for a removed item here
+    {
+        DeleteFromDB(trans, guid.GetCounter());
+    }
     uint8 GetBagSlot() const { return bag; }
     uint8 GetSlot() const { return slot; }
 
@@ -638,8 +814,11 @@ inline Player* AddPlayer(uint32 id, bool bot = true)
 
 inline void ResetWorld()
 {
-    gDb.items.clear();
-    gDb.ledger.clear();
+    gDb = FakeDb();
+    gFail.clear();
+    gCommitsLeft = -1;
+    gQueries = 0;
+    TbCharStore::ProcessStamp() = 1000;     // this server start
     Players().clear();
     TortoiseBots::BotMgr::Instance().bots.clear();
     TortoiseBots::BotMgr::Instance().owned.clear();

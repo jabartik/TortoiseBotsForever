@@ -123,13 +123,15 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   the next tick. A bid reads the auctionhouse row's bidder and amount and the refund mail
   (`TbCharStore::BidEvidenceFor`): the bid is counted (`Bids=`) only when the row names the seller character and
   the refund is there; a row still on the previous bidder with no refund mail is put back untouched, and once
-  the refund landed the row is written to match it (`PersistBid`) instead of refunding the same bidder again. A
-  restart calls `RecoverBuyouts` before any buy: a buyout row whose auction row is still there is dropped, a row
-  whose row is gone gets its missing mail and its items removed by the stored guids; a bid row is finished the
-  same way, with the bid written where its refund already went out. Recovery runs only while the buyer is
-  enabled: with it off nothing reads or writes the journal, so the table is not probed at all (a characters
-  database that is down is not asked on every world tick) and rows a previous run left behind are finished the
-  next time the buyer is on. A read that does not
+  the refund landed the row is written to match it (`PersistBid`) instead of refunding the same bidder again.
+  What an earlier server start left in the journal is settled once, at world startup (`SettleLeftoverSales`,
+  whatever the buyer's switch), before any login and before the core hands out an auction id or item guid; no
+  later tick works such a row. An auction id and an item guid are handed out again after a restart, so the
+  auction is this sale's only while the seller owns it and it holds the journal's items, and an item is removed
+  only while it has the sale's entry and owner and lies in no auction, mail, bag or guild bank. A listed sale
+  with no payout mail stays for sale; a paid one is finished, its missing mail sent and waited for. A read that
+  does not answer keeps the row for the next start; a sale that still owes a payout is kept open: later starts
+  send the payout but delete nothing for it. During the run, a read that does not
   answer keeps the settlement (and its listing) held, stops new listings (logged on the first failure and every
   20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
   auction in the database but out of the live house, where its seller cannot cancel it. Every held auction is

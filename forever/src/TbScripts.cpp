@@ -52,6 +52,8 @@
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
 #include "host/TbHostAhBot.h"
+#include "host/TbCharStore.h"
+#include "GameTime.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostFishing.h"
@@ -435,6 +437,14 @@ public:
 
     void OnWorldInitialized() override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // What earlier starts left in the run's give ledger and in the auction journal is settled here and only here, first
+        // and synchronously: the world is loaded, the network is not open and no world tick has run, so nobody is logged in
+        // and nothing has taken a new item guid or auction id.
+        TbCharStore::ProcessStamp() = static_cast<uint64>(GameTime::GetStartTime());
+        TortoiseBots::run::SettleLeftoverRunItems();
+        tbhost::ahbot::SettleLeftoverSales();
+#endif
         BotMgr::Instance().LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::SetEnabled(BotMgr::Instance().Enabled());   // TBF-B1 finding 8 (see OnConfigLoad)
@@ -894,6 +904,11 @@ public:
     {
         TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
         TortoiseBots::arena::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A run item used up counts against the run's share here: the core takes it from the stack after this hook.
+        if (player && spell && spell->m_CastItem && BotMgr::Instance().IsBot(player->GetGUID()))
+            TortoiseBots::run::NoteRunItemUsed(player, spell->m_CastItem, spell->GetSpellInfo()->Id);
+#endif
         // A stance or form the core casts for the bot itself (Player::LearnSpell's Cast-When-Learned cast) never passes
         // PlayerbotAI::CastSpell, so count it here. A non-triggered cast is the engine's own and is counted there.
         if (player && spell && spell->IsTriggered())

@@ -1,5 +1,5 @@
-// The run's potions (TbRunPotions.cpp with the ledger of TbRunGiveItems.cpp) in the in-memory world: a tank with a mana
-// pool and a healer, both host bots of a run.
+// Everything a run gives (TbRunPotions.cpp and the needed items of TbRunGiveItems.cpp, the sneak row's potion among them)
+// in the in-memory world: a tank with a mana pool and a healer, both host bots of a run.
 
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunPotions.h"
@@ -50,8 +50,39 @@ uint32 StackOf(Player* bot, uint32 entry)
 // What the run host does between two ticks once no run has a tick of its own.
 void WorldTick()
 {
-#ifdef HAS_TAKE_BACK_TICK
+#ifdef HAS_ITEM_TICK
+    TickRunItemTakeBacks();
+#elif defined(HAS_TAKE_BACK_TICK)
     TickRunPotionTakeBacks();
+#endif
+}
+
+void Tick(Party* p)
+{
+    TickRunPotions(p->rec);
+    WorldTick();
+}
+
+// The bot uses items of a stack: the core's cast hook, then the core takes one.
+void Drink(Player* bot, uint32 stack, uint32 n = 1)
+{
+    for (uint32 i = 0; i < n; ++i)
+    {
+        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(stack));
+        if (!item)
+            return;
+#ifdef HAS_USE_HOOK
+        NoteRunItemUsed(bot, item, kUseSpell);
+#endif
+        uint32 one = 1;
+        bot->DestroyItemCount(item, one, true);
+    }
+}
+
+void Startup()
+{
+#ifdef HAS_STARTUP_SETTLEMENT
+    SettleLeftoverRunItems();
 #endif
 }
 
@@ -69,9 +100,9 @@ static void LootJoinedTheStackStaysWithTheBot()
     uint32 const stack = StackOf(p->healer, kMana);
     EXPECT(p->healer->GetItemCount(kMana) == 5, "the healer got no 5 mana potions");
     p->healer->Loot(kMana, 3);
-    TickRunPotions(p->rec);
-    p->healer->Drink(stack, 2);
-    TickRunPotions(p->rec);
+    Tick(p);
+    Drink(p->healer, stack, 2);
+    Tick(p);
     TakeRunPotions(p->rec);
     EXPECT(p->healer->GetItemCount(kMana) == 3, "the 3 looted potions are not all the healer has left");
 }
@@ -82,9 +113,9 @@ static void WhatWasDrunkFromAnOwnStackCountsAgainstTheRun()
     p->healer->Loot(kMana, 1);
     uint32 const own = StackOf(p->healer, kMana);
     StockRunPotions(p->rec, true);
-    TickRunPotions(p->rec);
-    p->healer->Drink(own, 1);
-    TickRunPotions(p->rec);
+    Tick(p);
+    Drink(p->healer, own, 1);
+    Tick(p);
     TakeRunPotions(p->rec);
     EXPECT(p->healer->GetItemCount(kMana) == 1, "in doubt the bot keeps one potion, not none");
 }
@@ -95,11 +126,13 @@ static void LootStaysAtTheLoginCleanupToo()
     StockRunPotions(p->rec, true);
     uint32 const stack = StackOf(p->healer, kMana);
     p->healer->Loot(kMana, 3);
-    TickRunPotions(p->rec);
-    p->healer->Drink(stack, 1);
-    TickRunPotions(p->rec);
+    Tick(p);
+    Drink(p->healer, stack, 1);
+    Tick(p);
     p->healer->Save();
     Records().clear();          // the server stopped: no run owns anything
+    TbCharStore::ProcessStamp() = 2000;
+    Startup();
     p->healer->Load();
     CleanupGivenOnLogin(p->healer);
     EXPECT(p->healer->GetItemCount(kMana) == 3, "the login cleanup did not leave the 3 looted potions");
@@ -121,8 +154,8 @@ static void ADrunkUpStackLeavesNothingBehind()
     StockRunPotions(p->rec, true);
     uint32 const stack = StackOf(p->healer, kMana);
     p->healer->Save();
-    p->healer->Drink(stack, 5);
-    TickRunPotions(p->rec);
+    Drink(p->healer, stack, 5);
+    Tick(p);
     EXPECT(gDb.ledger.count(stack) == 0, "the drunk-up stack's row stayed");
     EXPECT(gDb.items.count(stack) == 0, "the drunk-up stack stays in the database with no row: a crash loads it again");
 }
@@ -190,8 +223,104 @@ static void ALeftoverRowDoesNotCostTheGive()
     EXPECT(gDb.items.count(501) == 1, "the stack did not reach the database");
 }
 
+// A drink and a loot into the same stack with no tick between them.
+static void ADrinkAndALootBetweenTwoTicksCostNoLoot()
+{
+    Party* p = MakeParty();
+    StockRunPotions(p->rec, true);
+    uint32 const stack = StackOf(p->healer, kMana);
+    p->healer->Loot(kMana, 3);
+    Tick(p);
+    Drink(p->healer, stack, 1);
+    p->healer->Loot(kMana, 1);
+    Tick(p);
+    TakeRunPotions(p->rec);
+    EXPECT(p->healer->GetItemCount(kMana) == 4, "the 4 looted potions are not all left");
+}
+
+// The column probe does not answer at a login: nothing is decided about the bot's stacks.
+static void AnUnreadColumnProbeDefersTheLoginCleanup()
+{
+    ResetWorld();
+    Player* bot = AddPlayer(1);
+    gDb.items[200] = DbItem{ 1, kMana, 8, INVENTORY_SLOT_BAG_0, 23 };
+    gDb.ledger[200] = LedgerRow{ 1, kMana, 5, 1000 };
+    gFail = "left_count probe";
+    bot->Load();
+    CleanupGivenOnLogin(bot);
+    EXPECT(bot->GetItemCount(kMana) == 8, "the stack was destroyed on an unanswered probe");
+}
+
+static void AnEarlierStartsStackLosesOnlyTheRunsShare()
+{
+    ResetWorld();
+    gDb.items[201] = DbItem{ 1, kMana, 8, INVENTORY_SLOT_BAG_0, 23 };
+    gDb.ledger[201] = LedgerRow{ 1, kMana, 5, 111 };
+    Startup();
+    EXPECT(gDb.items.count(201) == 1 && gDb.items[201].count == 3, "the 3 of the bot's own are not what is left");
+    EXPECT(gDb.ledger.count(201) == 0, "the row stayed");
+}
+
+static constexpr uint32 kNeeded = 929;          // a needed item that stacks
+static constexpr uint32 kSneakPotion = 9172;    // a sneak row's potion, used up on use
+
+static void ANeededItemsTakeBackLeavesTheLootedCopies()
+{
+    Party* p = MakeParty();
+    GiveNeeded(p->rec, p->tank, { { p->healer->name, kNeeded } });
+    p->healer->Loot(kNeeded, 2);
+    TakeGiven(p->rec);
+    EXPECT(p->healer->GetItemCount(kNeeded) == 2, "the looted copies went with the run's one");
+}
+
+static void ANeededItemsTakeBackSurvivesATeleport()
+{
+    Party* p = MakeParty();
+    GiveNeeded(p->rec, p->tank, { { p->healer->name, kNeeded } });
+    p->healer->teleporting = true;
+    TakeGiven(p->rec);
+    Records().clear();
+    WorldTick();
+    p->healer->teleporting = false;
+    WorldTick();
+    EXPECT(p->healer->GetItemCount(kNeeded) == 0, "the needed item was never taken back");
+}
+
+static void AUsedUpSneakPotionLeavesTheBotsOwn()
+{
+    Party* p = MakeParty();
+    GiveNeeded(p->rec, p->tank, { { p->healer->name, kSneakPotion } });
+    uint32 const stack = StackOf(p->healer, kSneakPotion);
+    p->healer->Loot(kSneakPotion, 1);
+    Drink(p->healer, stack);
+    Tick(p);
+    EXPECT(gDb.ledger.count(stack) == 0, "the used potion's row stayed");
+    TakeGiven(p->rec);
+    EXPECT(p->healer->GetItemCount(kSneakPotion) == 1, "the bot's own looted potion went");
+}
+
+static void AKeysUseKeepsItTheRuns()
+{
+    Party* p = MakeParty();
+    GiveNeeded(p->rec, p->tank, { { p->healer->name, kKeyEntry } });
+    uint32 const key = StackOf(p->healer, kKeyEntry);
+#ifdef HAS_USE_HOOK
+    NoteRunItemUsed(p->healer, p->healer->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(key)), kUseSpell);
+#endif
+    Tick(p);
+    TakeGiven(p->rec);
+    EXPECT(p->healer->GetItemCount(kKeyEntry) == 0, "a used key was not taken back");
+}
+
 int main()
 {
+    AnUnreadColumnProbeDefersTheLoginCleanup();     // first: an answered probe is remembered for the process
+    ADrinkAndALootBetweenTwoTicksCostNoLoot();
+    AnEarlierStartsStackLosesOnlyTheRunsShare();
+    ANeededItemsTakeBackLeavesTheLootedCopies();
+    ANeededItemsTakeBackSurvivesATeleport();
+    AUsedUpSneakPotionLeavesTheBotsOwn();
+    AKeysUseKeepsItTheRuns();
     LootJoinedTheStackStaysWithTheBot();
     WhatWasDrunkFromAnOwnStackCountsAgainstTheRun();
     LootStaysAtTheLoginCleanupToo();

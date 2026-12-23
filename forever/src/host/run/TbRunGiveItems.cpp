@@ -8,7 +8,6 @@
 #include "TbBotMgr.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbCharStore.h"
-#include "host/run/TbRunPotions.h"
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
@@ -28,6 +27,8 @@
 
 #include <algorithm>
 #include <list>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -105,40 +106,12 @@ bool RunGivenTableReady()
     if (state == 0)
     {
         bool answered = false;
-        bool const there = TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item" }, &answered);
+        bool const there = TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item", "stamp", "left_count" }, &answered);
         if (answered)
             state = there ? 1 : -1;
         return there;
     }
     return state > 0;
-}
-
-// The potion stacks' column (characters migration 2026_12_23_00): without it the run gives no potions, the needed items
-// work as before. Asked like the table above.
-bool RunGivenLeftReady()
-{
-    static int state = 0;
-    if (state == 0)
-    {
-        bool answered = false;
-        bool const there = TbCharStore::HasColumns("ai_run_given_item", { "left_count" }, &answered);
-        if (answered)
-            state = there ? 1 : -1;
-        return there;
-    }
-    return state > 0;
-}
-
-// The crash ledger's row: the row is written before the item is stored, so a crash mid-give leaves it for the bot's
-// login cleanup. A failed statement is the pool's own error line (the item then sits without a row and a later restart
-// leaves it unclaimed).
-void RunGivenRowInsert(uint32 itemGuidLow, uint32 botGuidLow, uint32 item)
-{
-    if (!RunGivenTableReady())
-        return;
-    // REPLACE: a row left under this guid belongs to an item that is gone, and the new item needs its own row.
-    TbCharStore::Execute("REPLACE INTO `ai_run_given_item` (`item_guid`, `guid`, `item`) VALUES (" +
-        std::to_string(itemGuidLow) + ", " + std::to_string(botGuidLow) + ", " + std::to_string(item) + ")");
 }
 
 void RunGivenRowDelete(uint32 itemGuidLow)
@@ -247,6 +220,61 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
                     return true;
     return false;
 }
+using Stacks = std::vector<RunRec::GivenItem>;
+
+// Stacks to take back from a bot that was between two places at the time.
+std::map<ObjectGuid, Stacks>& Waiting()
+{
+    static std::map<ObjectGuid, Stacks> waiting;
+    return waiting;
+}
+
+// Stacks the bot used from since the last tick: their rows are written once the use has taken the item.
+std::map<ObjectGuid, std::set<uint32>>& Used()
+{
+    static std::map<ObjectGuid, std::set<uint32>> used;
+    return used;
+}
+
+// Every place a bot's run stacks are held: a run's needed items, its potions, and the take-backs still waiting.
+std::vector<Stacks*> StacksOf(ObjectGuid bot)
+{
+    std::vector<Stacks*> out;
+    for (RunRec* rec : All())
+    {
+        auto const given = rec->given.find(bot);
+        if (given != rec->given.end())
+            out.push_back(&given->second);
+        auto const potions = rec->potions.find(bot);
+        if (potions != rec->potions.end())
+            out.push_back(&potions->second);
+    }
+    auto const waiting = Waiting().find(bot);
+    if (waiting != Waiting().end())
+        out.push_back(&waiting->second);
+    return out;
+}
+
+RunRec::GivenItem* StackByGuid(ObjectGuid bot, uint32 itemGuidLow)
+{
+    for (Stacks* stacks : StacksOf(bot))
+        for (RunRec::GivenItem& stack : *stacks)
+            if (stack.itemGuid == itemGuidLow)
+                return &stack;
+    return nullptr;
+}
+
+// Whether this use takes one of the item (Spell::TakeCastItem): an expendable on-use effect on its last charge.
+bool UsesUp(Item* item, uint32 spellId)
+{
+    for (ItemEffectEntry const* effect : item->GetEffects())
+        if (effect->TriggerType == ITEM_SPELLTRIGGER_ON_USE && effect->Charges < 0 && uint32(effect->SpellID) == spellId)
+        {
+            int32 const charges = item->GetSpellCharges(effect);
+            return charges >= -1 && charges <= 1;
+        }
+    return false;
+}
 }
 
 NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fromStep)
@@ -329,13 +357,13 @@ void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> c
             continue;
         if (bot->HasItemCount(order.item, 1, false))
             continue;   // its own copy: nothing given, and the take-back never touches it (by item GUID)
-        ItemPosCountVec dest;
-        if (bot->CanStoreNewItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, order.item, 1) != EQUIP_ERR_OK)
+        uint32 const stack = GiveRunStack(bot, order.item, 1);
+        if (!stack)
         {
             if (rec.bagsFullLogged.insert(bot->GetGUID()).second)
             {
                 sLog.outString("TortoiseBots run: %s cannot give item %u to %s (no bag space): the leg gate / step pause covers it",
-                    rec.leaderName.c_str(), order.item, bot->GetName());
+                    rec.leaderName.c_str(), order.item, bot->GetName().c_str());
                 if (!rec.run.note.empty())
                     rec.run.note += " ";
                 rec.run.note += std::string(bot->GetName()) + "'s bags are full: item " + std::to_string(order.item) +
@@ -343,23 +371,7 @@ void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> c
             }
             continue;
         }
-        // The exact instance: created, bound (the core refuses trade, mail and auction of a soulbound item), written to the ledger,
-        // and only then stored in the bot's bags.
-        Item* given = Item::CreateItem(order.item, 1, ItemContext::NONE, bot);
-        if (!given)
-            continue;
-        given->SetBinding(true);
-        uint32 const itemGuidLow = given->GetGUID().GetCounter();
-        RunGivenRowInsert(itemGuidLow, bot->GetGUID().GetCounter(), order.item);
-        Item* stored = bot->StoreItem(dest, given, true);
-        if (!stored || stored->GetGUID().GetCounter() != itemGuidLow)
-        {
-            // Merged into a stack the bot had after all: no instance of the run's own stands in its bags.
-            RunGivenRowDelete(itemGuidLow);
-            continue;
-        }
-        RunGivenItems::Add(itemGuidLow);
-        rec.given[bot->GetGUID()].push_back(RunRec::GivenItem{order.item, itemGuidLow});
+        rec.given[bot->GetGUID()].push_back(RunRec::GivenItem{order.item, stack, 1});
     }
 }
 
@@ -372,14 +384,7 @@ void TakeGiven(RunRec& rec, ObjectGuid bot)
             ++it;
             continue;
         }
-        Player* player = ObjectAccessor::FindPlayer(it->first);
-        if (InWorldPlayer(player))
-            for (RunRec::GivenItem const& row : it->second)
-            {
-                if (Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(row.itemGuid)))
-                    player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-                DropGivenItem(row.itemGuid);
-            }
+        TakeBackRunStacks(it->first, it->second);
         it = rec.given.erase(it);
         if (!bot.IsEmpty())
             break;
@@ -433,25 +438,108 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
     return plan.takeAll && plan.pauseForPlayer;
 }
 
+void SettleLeftoverRunItems()
+{
+    char const* const unread_line = "TortoiseBots run: the given-item ledger could not be read; its rows are kept for the next start";
+    bool answered = false;
+    if (!TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item", "stamp", "left_count" }, &answered))
+    {
+        bool const old = answered && TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item" }, &answered);
+        if (answered && !old)
+            return;     // no ledger: nothing was ever given
+        // An older ledger's columns are added where it is; its rows are all an earlier start's, which 0 says.
+        bool const stamped = answered && TbCharStore::HasColumns("ai_run_given_item", { "stamp" }, &answered);
+        if (answered && !stamped)
+            TbCharStore::Execute("ALTER TABLE `ai_run_given_item` ADD COLUMN `stamp` bigint unsigned NOT NULL DEFAULT 0");
+        bool const counted = answered && TbCharStore::HasColumns("ai_run_given_item", { "left_count" }, &answered);
+        if (answered && !counted)
+            TbCharStore::Execute("ALTER TABLE `ai_run_given_item` ADD COLUMN `left_count` int unsigned NOT NULL DEFAULT 0");
+        if (!answered || !TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item", "stamp", "left_count" }))
+        {
+            sLog.outString(unread_line);
+            return;
+        }
+    }
+    std::string const older = " FROM `ai_run_given_item` WHERE `stamp` <> " + std::to_string(TbCharStore::ProcessStamp());
+    QueryResult const count = TbCharStore::Query("SELECT COUNT(*)" + older);
+    if (count && !count->Fetch()[0].GetUInt64())
+        return;
+    QueryResult rows = count ? TbCharStore::Query("SELECT `item_guid`, `guid`, `item`, `left_count`" + older) : nullptr;
+    if (!rows)
+    {
+        sLog.outString(unread_line);
+        return;
+    }
+    struct Row { uint32 itemGuid = 0, bot = 0, entry = 0, left = 0; };
+    std::vector<Row> leftover;
+    do
+    {
+        leftover.push_back(Row{ rows->Fetch()[0].GetUInt32(), rows->Fetch()[1].GetUInt32(), rows->Fetch()[2].GetUInt32(),
+            rows->Fetch()[3].GetUInt32() });
+    } while (rows->NextRow());
+    uint32 unread = 0;
+    for (Row const& row : leftover)
+    {
+        // Before this start hands out an item guid, a row's guid still names the item it was written for, or nothing
+        // (the bot never saved it). COUNT tells "no such item" from "no answer".
+        QueryResult const item = TbCharStore::Query("SELECT COUNT(*), COALESCE(MAX(`itemEntry`), 0), "
+            "COALESCE(MAX(`owner_guid`), 0), COALESCE(MAX(`count`), 0) FROM `item_instance` WHERE `guid` = " +
+            std::to_string(row.itemGuid));
+        if (!item)
+        {
+            ++unread;
+            continue;
+        }
+        // The item and its row go in one transaction, awaited: a crash leaves both or neither. Only the run's share of a
+        // stack goes (`left_count`, 0 = the whole item).
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        if (item->Fetch()[0].GetUInt64() && item->Fetch()[1].GetUInt64() == row.entry && item->Fetch()[2].GetUInt64() == row.bot)
+        {
+            if (row.left && item->Fetch()[3].GetUInt64() > row.left)
+            {
+                std::string const sql = "UPDATE `item_instance` SET `count` = `count` - " + std::to_string(row.left) +
+                    " WHERE `guid` = " + std::to_string(row.itemGuid);
+                trans->Append(sql.c_str());
+            }
+            else
+            {
+                Item::DeleteFromDB(trans, row.itemGuid);
+                Item::DeleteFromInventoryDB(trans, row.itemGuid);
+            }
+        }
+        std::string const sql = "DELETE FROM `ai_run_given_item` WHERE `item_guid` = " + std::to_string(row.itemGuid);
+        trans->Append(sql.c_str());
+        TransactionCallback commit = CharacterDatabase.AsyncCommitTransaction(trans);
+        commit.m_future.get();
+    }
+    if (unread)
+        sLog.outString("TortoiseBots run: %u given item(s) of an earlier start could not be checked; they are kept for the next start",
+            unread);
+}
+
 void CleanupGivenOnLogin(Player* player)
 {
     if (!InWorldPlayer(player))
         return;
     ObjectGuid const guid = player->GetGUID();
-    bool itemsOwned = false, potionsOwned = false;      // a live run still owns this bot's items, its potion stacks
-    for (RunRec* rec : All())
-        if (!Ended(*rec))
-        {
-            itemsOwned = itemsOwned || rec->given.count(guid) != 0;
-            potionsOwned = potionsOwned || rec->potions.count(guid) != 0;
-        }
+    // A probe that did not answer decides nothing: the rows wait for the next login.
     if (!RunGivenTableReady())
         return;
-    if (!potionsOwned)
-        ForgetRunPotions(guid);     // the rows speak for this bot now: a take-back still waiting would take its own
-    bool const counted = RunGivenLeftReady();
-    std::string const sql = std::string("SELECT `item_guid`, `item`") + (counted ? ", `left_count`" : "") +
-        " FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
+    std::set<uint32> owned;     // the stacks a live run still owns
+    for (RunRec* rec : All())
+        if (!Ended(*rec))
+            for (auto const* held : { &rec->given, &rec->potions })
+            {
+                auto const found = held->find(guid);
+                if (found != held->end())
+                    for (RunRec::GivenItem const& stack : found->second)
+                        owned.insert(stack.itemGuid);
+            }
+    ForgetRunItems(guid);       // the rows speak for this bot now: a take-back still waiting would take its own
+    // Only this start's rows: an earlier start's were settled before this one handed out an item guid, or wait for the
+    // next startup, and none of them deletes anything now.
+    std::string const sql = "SELECT `item_guid`, `item`, `left_count` FROM `ai_run_given_item` WHERE `guid` = " +
+        std::to_string(guid.GetCounter()) + " AND `stamp` = " + std::to_string(TbCharStore::ProcessStamp());
     QueryResult rows = TbCharStore::Query(sql);
     if (!rows)
         return;
@@ -459,36 +547,27 @@ void CleanupGivenOnLogin(Player* player)
     std::vector<Row> given;
     do
     {
-        given.push_back(Row{ rows->Fetch()[0].GetUInt32(), rows->Fetch()[1].GetUInt32(),
-            counted ? rows->Fetch()[2].GetUInt32() : 0 });
+        given.push_back(Row{ rows->Fetch()[0].GetUInt32(), rows->Fetch()[1].GetUInt32(), rows->Fetch()[2].GetUInt32() });
     } while (rows->NextRow());
     for (Row const& row : given)
     {
-        if (row.left ? potionsOwned : itemsOwned)
+        if (owned.count(row.itemGuid))
             continue;
         uint32 const itemGuidLow = row.itemGuid;
-        // The row is written at once, the item only at the bot's next save: after a crash the core hands that guid out
-        // again (MAX(guid) + 1), to anybody's item. Only an item this bot holds, of the row's entry, is the run's;
-        // for any other row the row alone goes.
+        // Only an item this bot holds, of the row's entry, is the run's; for any other row the row alone goes.
         Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow));
         if (!item || item->GetEntry() != row.entry)
         {
             RunGivenRowDelete(itemGuidLow);
             continue;
         }
-        if (row.left)
-        {
-            TakeRunShare(player, item, row.left);
-            continue;
-        }
-        player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-        DropGivenItem(itemGuidLow);
+        TakeRunShare(player, item, row.left);
     }
 }
 
 uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
 {
-    if (!InWorldPlayer(bot) || !count || !RunGivenTableReady() || !RunGivenLeftReady())
+    if (!InWorldPlayer(bot) || !count || !RunGivenTableReady())
         return 0;
     ItemPosCountVec dest;
     if (!EmptySlotFor(bot, item, count, dest))
@@ -505,9 +584,9 @@ uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
     // gone, and it must not take the bot's inventory save down with it.
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     bot->SaveInventoryAndGoldToDB(trans);
-    std::string const sql = "REPLACE INTO `ai_run_given_item` (`item_guid`, `guid`, `item`, `left_count`) VALUES (" +
+    std::string const sql = "REPLACE INTO `ai_run_given_item` (`item_guid`, `guid`, `item`, `stamp`, `left_count`) VALUES (" +
         std::to_string(itemGuidLow) + ", " + std::to_string(bot->GetGUID().GetCounter()) + ", " + std::to_string(item) +
-        ", " + std::to_string(count) + ")";
+        ", " + std::to_string(TbCharStore::ProcessStamp()) + ", " + std::to_string(count) + ")";
     trans->Append(sql.c_str());
     CharacterDatabase.CommitTransaction(trans);
     RunGivenItems::Add(itemGuidLow);
@@ -516,7 +595,7 @@ uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
 
 void RecordRunStackLeft(Player* bot, uint32 itemGuidLow, uint32 left)
 {
-    if (!InWorldPlayer(bot) || !RunGivenTableReady() || !RunGivenLeftReady())
+    if (!InWorldPlayer(bot) || !left || !RunGivenTableReady())
         return;
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     bot->SaveInventoryAndGoldToDB(trans);
@@ -532,11 +611,102 @@ void TakeRunStack(Player* bot, uint32 itemGuidLow, uint32 left)
         return;
     Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow));
     if (!item)
-        DropGivenItem(itemGuidLow, bot);        // drunk up: the guid is this process's own, not handed out again
+        DropGivenItem(itemGuidLow, bot);        // used up: the guid is this process's own, not handed out again
     else if (!left)
         DropRowKeepItem(itemGuidLow, bot);      // what is left in it is the bot's own loot
     else
         TakeRunShare(bot, item, left);
+}
+
+void TakeBackRunStacks(ObjectGuid guid, std::vector<RunRec::GivenItem> const& stacks)
+{
+    Player* bot = ObjectAccessor::FindPlayer(guid);
+    if (InWorldPlayer(bot))
+    {
+        for (RunRec::GivenItem const& stack : stacks)
+            TakeRunStack(bot, stack.itemGuid, stack.left);
+    }
+    else if (ObjectAccessor::FindConnectedPlayer(guid))
+    {
+        Stacks& later = Waiting()[guid];
+        later.insert(later.end(), stacks.begin(), stacks.end());
+    }
+    // logged out: the ledger rows are its login cleanup's
+}
+
+void NoteRunItemUsed(Player* bot, Item* item, uint32 spellId)
+{
+    if (!bot || !item || !UsesUp(item, spellId))
+        return;
+    ObjectGuid const guid = bot->GetGUID();
+    RunRec::GivenItem* stack = StackByGuid(guid, item->GetGUID().GetCounter());
+    if (!stack)     // its own stack while it holds the run's of the same item: count it too, so it keeps one more
+        for (Stacks* stacks : StacksOf(guid))
+        {
+            for (RunRec::GivenItem& held : *stacks)
+                if (held.item == item->GetEntry() && held.left)
+                {
+                    stack = &held;
+                    break;
+                }
+            if (stack)
+                break;
+        }
+    if (!stack || !stack->left)
+        return;
+    --stack->left;
+    Used()[guid].insert(stack->itemGuid);
+}
+
+void TickRunItemTakeBacks()
+{
+    // What was used: the use has taken the item by now, so the inventory and the row are written together.
+    for (auto it = Used().begin(); it != Used().end();)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(it->first);
+        if (InWorldPlayer(bot))
+        {
+            for (uint32 itemGuidLow : it->second)
+                if (RunRec::GivenItem* stack = StackByGuid(it->first, itemGuidLow))
+                {
+                    if (stack->left)
+                        RecordRunStackLeft(bot, itemGuidLow, stack->left);
+                    else
+                        TakeRunStack(bot, itemGuidLow, 0);
+                }
+            it = Used().erase(it);
+        }
+        else if (!ObjectAccessor::FindConnectedPlayer(it->first))
+            it = Used().erase(it);
+        else
+            ++it;
+    }
+    for (auto it = Waiting().begin(); it != Waiting().end();)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(it->first);
+        if (InWorldPlayer(bot))
+        {
+            for (RunRec::GivenItem const& stack : it->second)
+                TakeRunStack(bot, stack.itemGuid, stack.left);
+            it = Waiting().erase(it);
+        }
+        else if (!ObjectAccessor::FindConnectedPlayer(it->first))
+            it = Waiting().erase(it);
+        else
+            ++it;
+    }
+}
+
+void ForgetRunItems(ObjectGuid bot)
+{
+    Waiting().erase(bot);
+    Used().erase(bot);
+    for (RunRec* rec : All())
+        if (Ended(*rec))
+        {
+            rec->given.erase(bot);
+            rec->potions.erase(bot);
+        }
 }
 }
 }
@@ -547,7 +717,10 @@ namespace TortoiseBots
 {
 namespace run
 {
+void SettleLeftoverRunItems() {}
 void CleanupGivenOnLogin(Player*) {}
+void NoteRunItemUsed(Player*, Item*, uint32) {}
+void TickRunItemTakeBacks() {}
 }
 }
 

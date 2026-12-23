@@ -57,10 +57,15 @@ class GiveAndTakeBack(unittest.TestCase):
 
     def test_waiting_take_backs_are_driven_without_a_run(self):
         update = function_body(self.run, r"void Update\(uint32 diffMs\)\s*\{")
-        self.assertLess(update.index("TickRunPotionTakeBacks();"), update.index("if (Table().empty())"))
+        self.assertLess(update.index("TickRunItemTakeBacks();"), update.index("if (Table().empty())"))
 
 
 class DrinkAndKey(unittest.TestCase):
+    def test_a_bots_item_use_is_counted_at_the_cast_hook(self):
+        script = read("forever/src/TbScripts.cpp")
+        hook = function_body(script, r"void OnSpellCast\(Player\* player, Spell\* spell, bool /\*skipCheck\*/\) override\s*\{")
+        self.assertIn("TortoiseBots::run::NoteRunItemUsed(player, spell->m_CastItem, spell->GetSpellInfo()->Id);", hook)
+
     def test_the_run_tank_trigger_is_registered_and_drinks_a_healing_potion(self):
         strategy = read("ai/playerbot/strategy/generic/UsePotionsStrategy.cpp")
         self.assertRegex(strategy, r'"run tank potion",\s*NextAction::array\(0, new NextAction\("healing potion"')

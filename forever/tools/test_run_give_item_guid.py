@@ -14,8 +14,9 @@ import run_give_world  # noqa: E402
 
 class LoginCleanupAfterACrash(unittest.TestCase):
     def test_only_the_bots_own_ledger_item_is_deleted(self):
-        code, output = run_give_world.run_scenarios("cleanup_scenarios.cpp",
-                                                    ["TbRunGiveItems.cpp", "TbRunPotions.cpp"])
+        header = (run_give_world.RUN / "TbRunGiveItems.h").read_text()
+        defines = ["HAS_STARTUP_SETTLEMENT"] if "void SettleLeftoverRunItems();" in header else []
+        code, output = run_give_world.run_scenarios("cleanup_scenarios.cpp", ["TbRunGiveItems.cpp", "TbRunPotions.cpp"], defines)
         self.assertEqual(code, 0, output)
 
 

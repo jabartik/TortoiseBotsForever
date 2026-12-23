@@ -3672,9 +3672,9 @@ void Update(uint32 diffMs)
     // run leaving the table is exactly when a pending clear must still be driven.
     if (tick)
         RetryPendingCc();
-    // Potion take-backs a teleport put off, and what is drunk while a stopped run waits to release: also without a run.
+    // What the bots used of the run's items, and the take-backs a teleport put off: also without a run.
     if (tick)
-        TickRunPotionTakeBacks();
+        TickRunItemTakeBacks();
     // S9 (O9) + Commander P6: tasks (open, loot, use, gossip) tick every 250 ms even when no dungeon run is active.
     {
         perfguard::ScopedWork perfTasks("pass", "run", "tasks");

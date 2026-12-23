@@ -71,16 +71,19 @@ class CleanupIsOneTransaction(unittest.TestCase):
     def test_take_and_login_cleanup_use_the_transaction(self):
         give = text("run/TbRunGiveItems.cpp")
         take = function_body(give, r"void TakeGiven\(RunRec& rec, ObjectGuid bot\)\s*\{")
-        self.assertIn("DropGivenItem(row.itemGuid)", take)
-        self.assertNotIn("RunGivenRowDelete(row.itemGuid)", take)
+        self.assertIn("TakeBackRunStacks(it->first, it->second)", take)
+        stack = function_body(give, r"void TakeRunStack\(Player\* bot, uint32 itemGuidLow, uint32 left\)\s*\{")
+        self.assertIn("DropGivenItem(itemGuidLow, bot)", stack)
+        self.assertNotIn("RunGivenRowDelete(", stack)
+        share = function_body(give, r"void TakeRunShare\(Player\* holder, Item\* item, uint32 left\)\s*\{")
+        self.assertIn("DropGivenItem(itemGuidLow, holder)", share)
         cleanup = function_body(give, r"void CleanupGivenOnLogin\(Player\* player\)\s*\{")
-        self.assertIn("DropGivenItem(itemGuidLow)", cleanup)
         # the row alone goes only when this bot does not hold that guid as that entry: a guid is handed out again after a crash
         guard = cleanup.index("if (!item || item->GetEntry() != ")
         row_only = cleanup.index("RunGivenRowDelete(itemGuidLow)")
         self.assertLess(guard, row_only)
         self.assertLess(row_only, cleanup.index("continue;", guard))
-        self.assertLess(cleanup.index("continue;", guard), cleanup.index("DropGivenItem(itemGuidLow)"))
+        self.assertLess(cleanup.index("continue;", guard), cleanup.index("TakeRunShare(player, item, row.left)"))
 
 
 class RosterBoundsEveryGrant(unittest.TestCase):
@@ -91,9 +94,9 @@ class RosterBoundsEveryGrant(unittest.TestCase):
         self.assertIn("rec.bound.count(guid)", on_roster)
         body = function_body(give, r"void GiveNeeded\(RunRec& rec, Player\* lead, std::vector<RunItemNeed::GiveOrder> const& orders\)\s*\{")
         self.assertIn("OnRoster(rec, bot->GetGUID())", body)
-        self.assertLess(body.index("OnRoster(rec, bot->GetGUID())"), body.index("Item::CreateItem("))
+        self.assertLess(body.index("OnRoster(rec, bot->GetGUID())"), body.index("GiveRunStack(bot, order.item, 1)"))
         # ownership is still read right before the grant
-        self.assertLess(body.index("HasItemCount(order.item"), body.index("Item::CreateItem("))
+        self.assertLess(body.index("HasItemCount(order.item"), body.index("GiveRunStack(bot, order.item, 1)"))
 
     def test_reclaim_uses_the_roster(self):
         give = text("run/TbRunGiveItems.cpp")
