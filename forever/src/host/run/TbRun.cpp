@@ -753,6 +753,7 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
         t.inWorld = bot && bot->IsInWorld();
         t.owned = bot && GhostOwnedByRun(rec, lead, pending.guid);
         t.ghost = bot && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        t.bodyAllowed = rec.run.entranceWay; // #1265
         t.alive = bot && bot->IsAlive();
         t.teleporting = bot && bot->IsBeingTeleported();
         t.inRunInstance = bot && rec.run.plan &&
@@ -855,7 +856,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         t.teleporting = bot->IsBeingTeleported();
         t.inRunInstance = rec.run.plan && rec.instanceId &&
             ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId);
-        if (ghostrescue::DecideRequest(t, !farBody) != ghostrescue::Request::Teleport)
+        // #1265: the entrance way (a resume with the dead by mobs) takes a body to the door too, resurrected on arrival.
+        if (ghostrescue::DecideRequest(t, !farBody && !rec.run.entranceWay) != ghostrescue::Request::Teleport)
             continue;
         if (farBody)
         {
@@ -952,7 +954,7 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         }
         // Right before the teleport verify party membership, run ownership and released-ghost state by GUID.
         if (!GhostOwnedByRun(rec, lead, guid) || bot->GetGUID() != guid || !bot->IsInWorld() || bot->IsAlive() ||
-            bot->IsBeingTeleported() || !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            bot->IsBeingTeleported() || (!bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && !rec.run.entranceWay))
         {
             Note(rec, nowMs, "revive", int32(at),
                 name + ": still a ghost, its corpse kept (not a party ghost of this run any more for the full wipe's return)");
@@ -3100,7 +3102,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
                         break;
                     }
                 }
-            if (deadToRelease)
+            // #1265: with a full wipe's return owed nobody is released here: the resume below judges the bodies first.
+            if (deadToRelease && !(run.wipeReturnOwed && !run.wipeReturnStandRow))
             {
                 Issue(rec, "revive party", nowMs);
                 // The run's revive raised these members at the entrance: the policy's revive bring owns them from here

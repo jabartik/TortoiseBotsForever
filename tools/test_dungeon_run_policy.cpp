@@ -13796,6 +13796,13 @@ static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
             f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
         f.seen = false;
         f.pointLiquid = [](float, float, float) { return false; };
+        f.rezBodiesRead = true; // the bodies read clear: the resume keeps the return where it is
+        for (std::string const& name : f.deadNames)
+        {
+            RezBodyRead body;
+            body.name = name;
+            f.rezBodies.push_back(body);
+        }
         f.pointFloorZ = [](float, float, float z) { return z; };
         return f;
     };
@@ -14140,6 +14147,137 @@ static void TestSkipOfALivingBossReturnsFirst()
         Pause(q, "paused by the test");
         CHECK(Skip(q));
         CHECK(q.step == 4);
+    }
+}
+
+// #1265 (live Zul'Farrak step 81): the run paused with a full wipe's return still owed, and the resume sent `revive party`
+// while the dead lay among the mobs: two more wipes. Such a resume now takes the entrance way of the full wipe: nobody is
+// released where he lies, every dead member rises at the instance entrance (WipeGhostReturn), then the return goes on.
+static Facts ResumeOwedFacts(std::vector<std::string> const& dead, float x)
+{
+    Facts f = Party(x);
+    f.reviveRouteReturn = true;
+    f.seen = false;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.leadAlive = std::find(dead.begin(), dead.end(), "Tanky") == dead.end();
+    f.dead = static_cast<std::uint32_t>(dead.size());
+    f.alive = 5 - f.dead;
+    f.deadNames = dead;
+    for (char const* name : {"Ann", "Bo", "Cy", "Di"})
+        if (std::find(dead.begin(), dead.end(), name) == dead.end())
+            f.members.push_back(MemberAt(name, x, 0.0f, 0.0f, 0.0f));
+    return f;
+}
+
+// One tick with the glue's part played: the bodies' read when asked (`held` lie by a living mob) and the rescue read.
+static std::string ResumeOwedTick(Run& r, Facts& f, std::vector<std::string> const& held)
+{
+    f.rezBodiesRead = r.rezBodyScanWanted;
+    f.rezBodies.clear();
+    if (r.rezBodyScanWanted)
+        for (std::string const& name : f.deadNames)
+        {
+            RezBodyRead body;
+            body.name = name;
+            body.x = 100.0f;
+            if (std::find(held.begin(), held.end(), name) != held.end())
+            {
+                StandPackReach pack;
+                pack.entry = 7246;
+                pack.guid = 77;
+                pack.x = 102.0f;
+                pack.reachYd = 20.0f;
+                body.packs = {pack};
+            }
+            f.rezBodies.push_back(body);
+        }
+    if (r.rescueScanWanted)
+        RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+    return Tick(r, f, kTickMs);
+}
+
+// The night: a full wipe on the pull, the pause with its return owed, the resume.
+static Run ResumeOwedRun(const DungeonPlan& plan)
+{
+    Run r = Start(&plan, 3);
+    Facts down = ResumeOwedFacts({"Tanky", "Ann", "Bo", "Cy", "Di"}, 95.0f);
+    ResumeOwedTick(r, down, {});
+    CHECK(r.wipeReturnOwed);
+    Pause(r, "a back-off: 8 member deaths in the last 5 min");
+    CHECK(Resume(r));
+    return r;
+}
+
+static void TestResumeOwedWithABodyByMobsTakesTheEntranceWay()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 20.0f), Step(PlanStepKind::Move, 40.0f),
+        PullStep(100.0f, {7246})};
+    std::vector<std::string> const down = {"Tanky", "Ann", "Bo", "Cy"};
+    // The resume came in the middle of the fight: nothing is released then, and 10 quiet seconds after it the bodies are
+    // read; one lies by a mob, so every dead member goes to the entrance, one raise each, and nobody is released.
+    {
+        Run r = ResumeOwedRun(plan);
+        Facts fight = ResumeOwedFacts(down, 95.0f);
+        fight.anyInCombat = true;
+        for (int i = 0; i < 5; ++i)
+            CHECK(ResumeOwedTick(r, fight, {"Ann"}) != "revive party");
+        std::vector<std::string> dead = down;
+        float x = 95.0f;
+        std::set<std::string> raised;
+        std::uint32_t quiet = 0;
+        for (; quiet <= 60000 && !dead.empty() && r.state == State::Running; quiet += kTickMs)
+        {
+            Facts f = ResumeOwedFacts(dead, x);
+            CHECK(ResumeOwedTick(r, f, {"Ann"}) != "revive party");
+            if (!r.ghostRescues.empty())
+            {
+                CHECK(quiet + kTickMs >= kResumeBodyQuietMs);
+                for (std::string const& name : r.ghostRescues)
+                {
+                    raised.insert(name);
+                    dead.erase(std::remove(dead.begin(), dead.end(), name), dead.end());
+                }
+                x = 0.0f; // the entrance
+            }
+        }
+        CHECK(raised.size() == down.size() && dead.empty());
+        // Everybody up: the owed return walks as always.
+        bool rescued = false;
+        for (int i = 0; i < 300 && r.state == State::Running && (r.regroup || r.wipeReturnOwed || r.strandOn || r.strandDue); ++i)
+        {
+            Facts f = ResumeOwedFacts({}, x);
+            std::string const order = ResumeOwedTick(r, f, {});
+            rescued = rescued || order.compare(0, 7, "rescue ") == 0;
+            if (order.compare(0, 12, "rescue from ") == 0)
+                x = 40.0f;
+        }
+        CHECK(rescued && r.state == State::Running && !r.wipeReturnOwed);
+    }
+    // Every body clear: the revive as today, nobody raised by name.
+    {
+        Run r = ResumeOwedRun(plan);
+        std::string order;
+        for (int i = 0; i < 6 && order != "revive party"; ++i)
+        {
+            Facts f = ResumeOwedFacts(down, 95.0f);
+            order = ResumeOwedTick(r, f, {});
+            CHECK(r.ghostRescues.empty());
+        }
+        CHECK(order == "revive party");
+    }
+    // Bodies the glue could not read are no clear ones.
+    {
+        Run r = ResumeOwedRun(plan);
+        bool raised = false;
+        for (int i = 0; i < 6; ++i)
+        {
+            Facts f = ResumeOwedFacts(down, 95.0f);
+            CHECK(Tick(r, f, kTickMs) != "revive party");
+            raised = raised || !r.ghostRescues.empty();
+        }
+        CHECK(raised);
     }
 }
 
@@ -119200,6 +119338,7 @@ int main()
     TestMemberDeathLoopEdges();
     TestLiquidDeathRoundsPauseAtTheSecond();
     TestDeadLeadPausesOnTheRegroupsRevive();
+    TestResumeOwedWithABodyByMobsTakesTheEntranceWay();
     TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();

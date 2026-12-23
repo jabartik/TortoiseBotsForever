@@ -34,6 +34,22 @@ int main()
         CHECK(gr::DecideRequest(t, true) == gr::Request::Wait);
         CHECK(gr::DecideArrival(t) == gr::Arrival::Wait); // not arrived yet: no resurrect
     }
+    // #1265: the entrance way takes a body that was never released too: teleported, resurrected only on arrival.
+    {
+        gr::TargetFacts t = PartyGhost();
+        t.ghost = false;
+        t.bodyAllowed = true;
+        CHECK(gr::DecideRequest(t, false) == gr::Request::Teleport);
+        t.atEntrance = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+        t.atEntrance = true;
+        t.entranceClear = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+        t.entranceClear = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Resurrect);
+        t.alive = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+    }
     // Departed / not-owned / alive / not-released ghosts are dropped and never teleported.
     {
         gr::TargetFacts t = PartyGhost();
