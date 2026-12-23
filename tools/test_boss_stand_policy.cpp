@@ -1541,9 +1541,10 @@ int main()
     {
         CHECK(std::hypot(125.7f - 97.0f, 161.05f - 178.0f) > 30.0f);
         CHECK(std::hypot(135.18f - 97.0f, 154.91f - 178.0f) > 30.0f);
-        CHECK(StandLeashTakesSeat(true, false));
-        CHECK(!StandLeashTakesSeat(false, false));
-        CHECK(!StandLeashTakesSeat(true, true));
+        CHECK(StandLeashTakesSeat(true, false, false));
+        CHECK(!StandLeashTakesSeat(true, true, false));   // the leash released its members: the seat is theirs again
+        CHECK(!StandLeashTakesSeat(false, false, false));
+        CHECK(!StandLeashTakesSeat(true, false, true));
     }
 
     std::cout << "All boss stand policy tests passed.\n";

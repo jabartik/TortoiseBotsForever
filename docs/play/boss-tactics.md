@@ -49,7 +49,7 @@ fire no rule until their rows land.
   dropped at once when the boss it was for dies or changes entry. A seat is given up after three refused moves, and
   the bot falls back to its ordinary reach. After reaching its seat the bot attacks and casts from there; the hold
   only stops further movement. In a dungeon run a stand pull gives no seat from the pull order until the fight is
-  over: the party stays at the stand.
+  over: the party stays at the stand. Where the pull releases its members to follow the tank, the seats apply again.
 - **One mover at a time**: with any of `DungeonRunTankPost`, `DungeonRunTankPostHealers`, `DungeonRunSeekAura`,
   `DungeonRunBossSpread` or `DungeonRunAuraTactics` on, a bot obeys one boss mover per tick, in this order: survival
   (freeze, flee, avoid cast, step behind), tank post, post healer, gather (until the buff lands), the walk to its

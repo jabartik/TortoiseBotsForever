@@ -478,12 +478,12 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
 {
     if (!Ready(ai,bot)) { ForgetStandMemory(GuidKeyCompat(bot->GetGUID()));return {}; }
     std::uint64_t const self=GuidKeyCompat(bot->GetGUID());
-    // #1265: a stand pull holds the member from the pull order until the fight is over: no seat (StandLeashTakesSeat).
+    // #1265: a stand pull holds the member from the pull order until the fight is over or releases him: no seat meanwhile.
     StandPullLeash leash;
     bool tankFighting=false;
     std::uint64_t tankTarget=0;
     bool const armed=TortoiseBots::run::StandLeashOfMember(bot,leash,tankFighting,tankTarget);
-    if (StandLeashTakesSeat(armed,bot->GetMap()->IsRaid())) { ForgetStandMemory(self);return {}; }
+    if (StandLeashTakesSeat(armed,leash.membersSuspended,bot->GetMap()->IsRaid())) { ForgetStandMemory(self);return {}; }
     StandRole const role=StandRoleFor(ai,bot);
     std::uint32_t const mapId=bot->GetMapId();
     std::uint32_t const now=WorldTimer::getMSTime();

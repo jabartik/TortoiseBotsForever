@@ -47,7 +47,7 @@ class StandPoints(unittest.TestCase):
         # #1265: 'boss tactics stand' walked ranged members to seats 30-42 yd from the fight point of a stand pull's fight.
         find = body(SLICE, "BossStandTarget FindBossStand(")
         read = find.index("TortoiseBots::run::StandLeashOfMember(bot,leash,tankFighting,tankTarget)")
-        rule = find.index("if (StandLeashTakesSeat(armed,bot->GetMap()->IsRaid())) { ForgetStandMemory(self);return {}; }")
+        rule = find.index("if (StandLeashTakesSeat(armed,leash.membersSuspended,bot->GetMap()->IsRaid())) { ForgetStandMemory(self);return {}; }")
         self.assertLess(read, rule)
         self.assertLess(rule, find.index("ScanBossTactics(ai,bot)"))  # before any seat is looked for
 
