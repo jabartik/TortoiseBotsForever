@@ -7551,7 +7551,7 @@ inline void ResetRestCapExtend(Run& r)
     r.restWindowHealthPct = 0;
     r.restWindowHealerManaPct = 0;
     r.restWindowManaPct = 0;
-    r.restRising = false;
+    r.restRising = true; // no window judged yet is no stall: fights that restart the window must not end the row at 60 s
     r.restCapStops = 0;
     r.restQuiet = false; // the settle's own stretch starts over too; its spent wait is the row's (restSettleSpentMs)
     r.restQuietMs = 0;

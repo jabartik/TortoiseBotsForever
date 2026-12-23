@@ -2548,6 +2548,41 @@ static void TestRestEndNote()
     }
 }
 
+// #1265 (Maraudon Orange step 30): small mobs break the rest every 6 s, so no 10 s window is ever judged: the row's 60 s cap
+// is no stall, the row rests on until the mana is there or the 180 s hard cap.
+static void TestRestCapExtendWaitsForAJudgedWindow()
+{
+    DungeonPlan plan;
+    PlanStep rest;
+    rest.kind = PlanStepKind::Rest;
+    rest.flags = ai::kPlanFlagRestFull;
+    plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+    for (bool const manaComes : {true, false})
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.minHealthPct = 100;
+        f.minHealerManaPct = 40;
+        f.minManaPct = 27;
+        f.restHostileRead = true;
+        f.restCapExtend = true;
+        for (int t = 0; t < 400 && r.state == State::Running && r.step == 0; ++t)
+        {
+            f.anyInCombat = t % 8 >= 6;
+            if (manaComes && t == 100)
+                f.minHealerManaPct = f.minManaPct = 100;
+            Tick(r, f);
+        }
+        if (manaComes)
+            CHECK(r.state == State::Running && r.step == 1);
+        else
+        {
+            CHECK(r.state == State::Paused && r.restRowMs >= 3u * kRestCapMs);
+            CHECK(r.note.find("no reading the party was short of rose") == std::string::npos);
+        }
+    }
+}
+
 // TortoiseBots.Run.RestCapExtend: a full-flag rest row at its 60 s cap does not pause while nobody fights the party,
 // no hostile holds a member within its aggro reach, and every reading the party is short of rose since one window
 // ago (still drinking or regenerating); it waits on to a hard cap of 3 x kRestCapMs. A stalled party, a hostile
@@ -2607,7 +2642,9 @@ static void TestRestCapExtend()
         Facts f = Party(0);
         shortParty(f);
         CHECK(Tick(r, f) == "rest");
-        Tick(r, f, kRestCapMs);
+        Tick(r, f);
+        Tick(r, f, kRestCapExtendWindowMs); // one window judged: nothing rose
+        Tick(r, f, kRestCapMs - kRestCapExtendWindowMs - 1000);
         CHECK(r.phase != Phase::Rest);
         CHECK(r.state == State::Paused);
         CHECK(r.note.find("rest cap, the party still short") == 0);
@@ -2704,7 +2741,9 @@ static void TestRestCapExtend()
         hunter.manaPct = 100;
         f.members = {tank, healer, mage, hunter};
         CHECK(Tick(r, f) == "rest");
-        Tick(r, f, kRestCapMs);
+        Tick(r, f);
+        Tick(r, f, kRestCapExtendWindowMs); // one window judged: nothing rose
+        Tick(r, f, kRestCapMs - kRestCapExtendWindowMs - 1000);
         CHECK(r.state == State::Paused);
         CHECK(r.note.find("short now: Mage 33 % mana") != std::string::npos);
         CHECK(r.note.find("Tanky") == std::string::npos);
@@ -120752,6 +120791,7 @@ int main()
     TestRestFullHoldsAfterAFight();
     TestRestEndNote();
     TestRestCapExtend();
+    TestRestCapExtendWaitsForAJudgedWindow();
     TestRestSettle();
     TestRestFightLeavesTheLeadOffStay();
     TestRestFightFocusLeavesTheLeadOffStay();

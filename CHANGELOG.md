@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run: a full rest that small enemies keep interrupting is no longer given up as stalled after 60 s (#1265)
 - With `TortoiseBots.Run.HazardRest` on, a bot that has just stopped in a ground effect no longer waits for the others' walks out before its own (#1265)
 - Run: a plain crossing now waits for a follower left standing on the floor below the landing (#1265)
 - While the party waits after a pull, a bot whose first ways are blocked now looks round its whole side of the target for a spot (#1265)
