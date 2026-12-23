@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A bot left in the open world while you are on another map (inside a dungeon) now fights back when something attacks it, instead of standing in an endless fight that also blocked `.bot summon`
 - `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)
 - `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)

@@ -36,6 +36,9 @@ int main()
     // Open world, another map than the master: the host's catch-up teleport reunites them, the engine waits (no follow across maps).
     Check(!EngineKeptOnOtherMap(true, false, true), "alive, open world, party on the map: the engine goes");
     Check(!EngineKeptOnOtherMap(true, false, false), "alive, open world, no party: the engine goes");
+    Check(EngineKeptOnOtherMap(true, false, false, false, true), "alive, open world, attacked: the engine stays and fights");
+    Check(!EngineKeptOnOtherMap(true, true, false, false, true), "alive, alone in an instance, attacked: as before");
+    Check(!EngineKeptOnOtherMap(false, false, false, false, true), "dead and still flagged in combat: not this rule");
     // A body has its own dead-engine rule; this one never keeps an engine for a dead bot.
     Check(!EngineKeptOnOtherMap(false, true, true), "dead, in an instance with its party: not this rule");
 

@@ -11,9 +11,11 @@ namespace TortoiseBots
 // holds its movement: the transport's own dock end must run even though the bot crossed the map without its master. Elsewhere the engine goes: its follow
 // cannot path across maps, and the host's own catch-up teleport (open world only) is what reunites the bot with its master. A dead bot is not this rule's
 // (it has its own, dead-engine one).
-inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false)
+// A bot attacked in the open world keeps it too, until that fight ends: without its engine it never hits back and no stale-combat cure
+// runs, so catch-up and `.bot summon` are refused `in-combat` for as long as the enemy stays (live 12-23: a priest, over four minutes).
+inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false, bool inCombat = false)
 {
-    return alive && ((inInstance && partyHere) || rideHoldsMove);
+    return alive && ((inInstance && partyHere) || rideHoldsMove || (!inInstance && inCombat));
 }
 
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in
