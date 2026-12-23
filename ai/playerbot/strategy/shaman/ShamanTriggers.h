@@ -1,4 +1,5 @@
 #pragma once
+#include "Map.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/policy/class/ShamanStoneclawPolicy.h"
@@ -1166,8 +1167,11 @@ namespace ai
             uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
             if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
                 return false;
+            // Not IsDungeonBoss(): the core strips that flag from creature
+            // templates. The instance script knows when a boss fight runs.
+            InstanceMap* instance = bot->GetMap()->ToInstanceMap();
             Creature* creature = target->ToCreature();
-            bool boss = creature && (creature->IsDungeonBoss() || creature->isWorldBoss());
+            bool boss = (instance && instance->IsEncounterInProgress()) || (creature && creature->isWorldBoss());
             return ShamanRageOfTheFarseerFight(boss, target->IsPlayer(), AI_VALUE(uint8, "balance"));
         }
     };

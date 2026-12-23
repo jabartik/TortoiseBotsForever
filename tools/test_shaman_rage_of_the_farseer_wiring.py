@@ -32,9 +32,11 @@ class RageOfTheFarseerWiring(unittest.TestCase):
     def test_trigger_waits_for_a_fight_worth_it(self):
         start = TRIGGERS.index("class RageOfTheFarseerTrigger")
         body = TRIGGERS[start:TRIGGERS.index("\n    };", start)]
-        for needed in ("BuffTrigger::IsActive()", "IsWithinMeleeRange", "ai::BoostReady(", "IsDungeonBoss()",
+        for needed in ("BuffTrigger::IsActive()", "IsWithinMeleeRange", "ai::BoostReady(", "IsEncounterInProgress()",
                        "isWorldBoss()", 'AI_VALUE(uint8, "balance")', "ShamanRageOfTheFarseerFight("):
             self.assertIn(needed, body)
+        # the core strips the dungeon-boss flag from creature templates, so it is true for nobody
+        self.assertNotIn("->IsDungeonBoss()", body)
 
 
 if __name__ == "__main__":
