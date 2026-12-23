@@ -34,6 +34,7 @@
 #include "host/run/TbRunObservePure.h"
 #include "host/run/TbRunAmmo.h"
 #include "host/run/TbRunGiveItems.h"
+#include "host/run/TbRunPotions.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunPlayerLed.h"
@@ -2361,6 +2362,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     bool const pauseForPlayer = partyplayers::Waits(party);
     rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, pauseForPlayer, rec.pausedForPlayer);
     bool const itemsTaken = TickGiven(rec, lead, realPlayer);   // item-leg skip: a bot that left, a joined player, a give again
+    TickRunPotions(rec);                                        // potions: the same two take-backs
     // A server-owned run keeps its old note; a player-bound one names the member it waits for, kept current while the pause lasts.
     partyplayers::LeadCommander const commander = pauseForPlayer ? ReadLeadCommander(rec.leader) : partyplayers::LeadCommander();
     std::string const waitNote = !pauseForPlayer ? std::string()
@@ -2849,7 +2851,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     if (run.step != rec.seenStep ||
         (run.phase != rec.seenPhase &&
             (run.phase == Phase::Rest || rec.seenPhase == Phase::Rest)))
+    {
         RefillRunAmmo(rec, nowMs);
+        if (!facts.anyInCombat)
+            StockRunPotions(rec, false);
+    }
     Observe(rec, nowMs, &facts);
     if (run.state == State::Done)
         Finish(rec, nowMs, false, run.note);
@@ -3808,6 +3814,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
     RefillRunAmmo(*rec, nowMs);
+    StockRunPotions(*rec, true);
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
         LogRunRaid(leader, others);
@@ -4010,6 +4017,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     rec->seenStep = rec->run.step;
     Note(*rec, nowMs, "start", int32(fromStep), plan->name + " (player-led: " + rec->commanderName + ")");
     RefillRunAmmo(*rec, nowMs);
+    StockRunPotions(*rec, true);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");
     out.rec = rec;
