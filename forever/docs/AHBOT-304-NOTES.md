@@ -101,16 +101,24 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   purchase at a time. The listing leaves the live house, and one asynchronous read on the one database worker (so
   behind every transaction queued before it) takes its row, item links and item rows: auction house, owner,
   bidder, bid amount, minimum bid, buyout or unit price, deposit, end time, server flags, and each item's guid,
-  entry, count and owner. All equal: the transaction is written. Anything else, no row, or a read that failed:
-  nothing is written, the listing goes back as it was, one log line names the listing and the field, and the buyer
-  leaves it alone until the next server start. Both parties are asked about before the listing is held and again
-  before the write (a mailed party is offline and has a character); if that changed, the listing just goes back.
-  Nothing is written before the commit, so a crash in the check phase changes nothing.
-- **`.reload auctions` meanwhile.** The core's loader adds every listing through `AddAuction`, which tells the
-  module's `AuctionHouseScript`: a held listing is taken out again at once, before anything else runs. Its items
-  are then in no registry and are the buyer's to free. The loaded copy goes back after a refused check (it is the
-  newer reading), ours after a committed bid; the other is freed. A listing or item that is there already is never
-  added a second time.
+  entry, count and owner. All equal: the transaction is written. Both parties are asked about before the listing
+  is held and again before the write (a mailed party is offline and has a character), and a listing that ends
+  within 60 s is not written (the core expires it). Nothing is written before the commit, so a crash in the check
+  phase changes nothing.
+- **The transaction proves it too** (`GuardSql`). Its first statement reads the listing under a lock and selects
+  two rows into a variable unless the row (owner, bidder, bid amount, minimum bid, price, deposit, end time) and
+  the number of its item links, item rows and items are still as checked. That is MySQL error 1242: the core
+  neither aborts nor retries on it, it rolls the whole transaction back and reports it as not committed. It cannot
+  be told from a commit of unknown outcome, so the buyer stops.
+- **Back into the house only when proven:** the check passed and nothing was written (a party or the end time in
+  the way), or the bid was committed; and no `.reload auctions` touched the listing meanwhile. In every other case
+  (a difference, no row, a failed read, a reload, an unconfirmed commit) the listing stays out until the next
+  server start, which loads what the database has; one log line names the listing and the reason. The buyer goes
+  on, except after an unconfirmed commit.
+- **`.reload auctions`.** The core's loader adds every listing through `AddAuction`, which tells the module's
+  `AuctionHouseScript`: a listing that is held, or held out, is taken out again at once, before anything else
+  runs, and that copy's items are freed. A reload that could not read the items tells nobody; the guard above is
+  what stops a write for a listing it deleted.
 - **One purchase, one transaction,** the way the core's own `AuctionBotBuyer` writes its own. A buyout: the outbid bidder's refund (`SendAuctionOutbid`), the
   removal (`RemoveAuction`: auction, item-link and bidder rows), the seller's sold mail (`SendAuctionSold`) and the
   item rows (`FSetState(ITEM_REMOVED)`/`SaveToDB`, which destroys the objects). `SendAuctionWon` is not called: it
@@ -130,7 +138,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   twice. `CMakeLists.txt` looks for `_LostOpenTransaction`; without it, or with
   `CharacterDatabase.WorkerThreads` above 1 (a player's own bid and a purchase could then commit out of order),
   the buyer does not start and says why (`buyer-stopped=` in `.tb ahbot status`).
-- **While a listing is out** (the check and one commit; until restart after a no) its seller does not see it and
+- **While a listing is out** (the check and one commit; until restart when it is held out) its seller does not see it and
   cannot cancel it (the core answers a database error and logs a cheat line), a bid on it is "item not found", its
   bidders do not see it, and it does not expire.
 - **The old journal.** `tortoise_bots_ahbot_buyout` is renamed to `tortoise_bots_ahbot_buyout_old`
@@ -151,7 +159,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 | `forever/src/host/TbHostAhBot.h/.cpp` | the service: sell/expiry cycles, house ids and targets, core-AHBot guard, `.tb ahbot` |
 | `forever/src/host/TbHostAhBotPure.h` | pure houses/coexistence/commodity/guard rules; test `tools/test_ahbot_seller_policy.cpp` |
 | `forever/src/host/TbHostAhBotBuyerPure.h` | pure buyer candidate/price/verdict rules; test `forever/tools/test_ahbot_buyer_policy.cpp` |
-| `forever/src/host/TbHostAhBotPurchase.h` | one purchase in one transaction; test `forever/tools/test_ahbot_buyer_purchase.cpp` |
+| `forever/src/host/TbHostAhBotPurchase.h` | one purchase: check, guard, one transaction; tests `forever/tools/test_ahbot_buyer_purchase.cpp`, `test_ahbot_buyer_guard.py` |
 | `forever/src/host/TbHostAhBotPool.h/.cpp` | TB item pool fed from ForeverCore `ItemTemplate` + loot/vendor/quest/craft data |
 | `forever/src/host/TbHostAhBotPricing.h/.cpp` | TB pricing config from the `AiPlayerbot.AhBot.*` price keys |
 | `forever/src/host/TbHostAhBotSeller.h/.cpp` | seller account, characters, registry, mail purge |
@@ -173,6 +181,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 - `python3 -m unittest forever/tools/test_ahbot_seller_wiring.py` → OK; `--mutate` exits 1.
 - `python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py` → OK; `--mutate` exits 1.
 - `python3 -m unittest forever/tools/test_ahbot_buyer_purchase.py` (builds and runs the purchase test) → OK.
+- `TB_SCRATCH_MYSQL="..." python3 -m unittest forever/tools/test_ahbot_buyer_guard.py` (the guard statement on MySQL 8.0) → OK; skipped without a scratch database.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` → matches (707 keys, 528 wired; house targets 300).
 - `python3 tools/verify_config_defaults.py` and `tools/verify_command_docs.py` → OK (`.bot ah`/`ahbot` documented).
 - `cd tools/observability && go test ./internal/armory/` → ok.
@@ -213,5 +222,6 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 7. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
    buys nothing.
 8. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.
-9. `kill -9` the world server during buyouts and bids, and restart MySQL during them: after the next start every
+9. A listing changed by hand in the database: not bought, out of the house until the restart, nobody paid.
+10. `kill -9` the world server during buyouts and bids, and restart MySQL during them: after the next start every
    listing is either unsold with no mail, or sold with exactly one sold mail (and one refund) and no item rows left.

@@ -74,7 +74,6 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
 
     # One purchase at a time, through the one-transaction code, and none on a server that may not buy.
     require(step, "StepBuyOne", "if (!state.purchase.MayStart() || BuyerRefusal(state))",
-            "state.purchase.LeftAlone(auctionId)",
             "state.purchase.Bid(state.core, houseId, *house, *posting, buyer, eval.amount)",
             "state.purchase.Buyout(state.core, houseId, *house, *posting, buyer, total)",
             "BidStateBiddable(")
@@ -103,7 +102,8 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
             "TbCharStore::QueryAsync(", "read.query.InvokeIfReady()", "FROM (SELECT 1) AS `answered`",
             "LEFT JOIN `auction_items`", "LEFT JOIN `item_instance`", "a.`owner`", "a.`bidder`", "a.`bidAmount`",
             "a.`minBid`", "a.`buyoutOrUnitPrice`", "a.`deposit`", "a.`endTime`", "a.`serverFlags`",
-            "a.`auctionHouseId`", "ii.`itemEntry`", "ii.`count`", "ii.`owner_guid`")
+            "a.`auctionHouseId`", "ii.`itemEntry`", "ii.`count`", "ii.`owner_guid`",
+            "trans->Append(GuardSql(auctionId, checked).c_str());", "GameTime::GetSystemTime()")
     # Both parties can be paid and mailed, for a buyout as for a bid.
     ready = core[core.find("bool PartiesReady("):core.find("bool Registered(")]
     require(ready, "PartiesReady", "HasCharacterCacheEntry(posting.Bidder)", "HasCharacterCacheEntry(posting.Owner)",
@@ -118,18 +118,26 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     # brings it back. A stop is never lifted.
     start = purchase[purchase.find("bool Start("):purchase.find("PurchaseAnswer Check(")]
     check = purchase[purchase.find("PurchaseAnswer Check("):purchase.find("void Write(")]
-    write = purchase[purchase.find("void Write("):purchase.find("PurchaseAnswer GiveBack(")]
+    write = purchase[purchase.find("void Write("):purchase.find("Flight Take(")]
     for body, what, needles in (
-            (start, "a purchase's start", ("LeftAlone(posting.Id)", "env.PartiesReady(posting, bid)",
-                                           "house.RemoveAuction(", "env.StartRead(")),
-            (check, "the check", ("env.TakeRead(", "FirstDifference(", "GiveBack(", "env.PartiesReady(", "Write(env,")),
-            (write, "the write", ("house.SendAuctionOutbid(", "house.SendAuctionSold(", "env.DeleteItem(",
-                                  "env.Commit(trans)"))):
+            (start, "a purchase's start", ("HeldOut(posting.Id)", "env.PartiesReady(posting, bid)", "EndsTooSoon(",
+                                           "env.AppendGuard(removal,", "house.RemoveAuction(", "env.StartRead(")),
+            (check, "the check", ("env.TakeRead(", "kReloaded", "FirstDifference(", "HoldOut(", "EndsTooSoon(",
+                                  "env.PartiesReady(", "PutBack(", "Write(env,")),
+            (write, "the write", ("env.AppendGuard(trans,", "house.SendAuctionOutbid(", "house.SendAuctionSold(",
+                                  "env.DeleteItem(", "env.Commit(trans)"))):
         order = [body.find(n) for n in needles]
         if -1 in order or order != sorted(order):
             raise AssertionError(f"{what} must go {' then '.join(needles)}")
     if "env.Commit(" in code(start) or "env.Commit(" in code(check):
         raise AssertionError("nothing is written before the check has passed")
+    # Back into a house only from the two proven places; everything else stays out until the next start.
+    if code(purchase).count("AddAuction(") != 1:
+        raise AssertionError("only PutBack may add a listing to a house")
+    if code(purchase).count("PutBack(env, terms, flight.node)") != 2:
+        raise AssertionError("a listing goes back after a passed check with nothing written, or a committed bid")
+    if "_heldOut.erase" in purchase or "_heldOut.clear" in purchase:
+        raise AssertionError("a held-out listing stays out until the next start")
     if "SendAuctionWon(" in code(purchase) or "SendAuctionWon(" in code(service):
         raise AssertionError("bought items are deleted with the sale, not mailed to a seller character")
     if code(purchase).count("env.Commit(") != 1:
@@ -138,13 +146,15 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
         raise AssertionError("an unconfirmed commit stops the buyer until the next start: nothing clears it")
 
     # An unconfirmed commit is said once, with what a game master needs.
-    require(finish, "FinishPurchase", "state.purchase.Poll(state.core, terms, why)", "case PurchaseAnswer::Failed:",
-            "case PurchaseAnswer::Refused:", "TC_LOG_WARN", "why);",
+    require(finish, "FinishPurchase", "state.purchase.Poll(state.core, terms, why)", "PurchaseAnswer::Failed",
             "TC_LOG_ERROR", "terms.auctionId", "terms.houseId", "terms.seller.GetCounter()",
             "terms.buyer.GetCounter()", "terms.previousBidder.GetCounter()", "terms.previousAmount", "terms.amount",
-            "state.pendingBuy.clear()", "++state.bids", "++state.bought", "state.copperSpent += terms.amount")
-    if code(finish).count("TC_LOG_ERROR") != 1:
-        raise AssertionError("one ERROR line for an unconfirmed purchase")
+            "state.pendingBuy.clear()", "++state.bids", "++state.bought", "state.copperSpent += terms.amount",
+            "else if (why)", "TC_LOG_WARN")
+    if finish.count("back after the next") != 2:
+        raise AssertionError("the admin is told when a held-out listing is back")
+    if code(finish).count("TC_LOG_ERROR") != 1 or code(finish).count("TC_LOG_WARN") != 1:
+        raise AssertionError("one line for a listing that stays out")
 
     update_body = function_body(service, "void Update(")
     require(update_body, "Update", "FinishPurchase(state);", "BuyerRefusal(state);")
@@ -158,7 +168,6 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     require(service, "TbHostAhBot.cpp", "class BuyerAuctionScript : public AuctionHouseScript",
             "state.purchase.Reloaded(state.core, *house, *auction);", "new BuyerAuctionScript();")
     require(function_body(scripts, "void AddSC_tortoisebots()"), "AddSC_tortoisebots", "tbhost::ahbot::RegisterScripts();")
-    require(enqueue, "EnqueueBuyCycle", "state.purchase.LeftAlone(auctionId)")
 
     # The buyer starts only on a core that keeps a transaction whole, with one characters database worker.
     require(refusal, "BuyerRefusal", "#if defined(TB_CORE_WHOLE_TRANSACTIONS)", "BuyerStartRefusal(",
@@ -503,6 +512,25 @@ class TestCoreAtThePin(unittest.TestCase):
         self.assertIn("ASSERT_WITH_SIDE_EFFECTS(_itemsByGuid.emplace(item->GetGUID(), item).second);",
                       self.body(auctions, "void AuctionHouseMgr::AddAItem("))
         self.assertIn("sAuctionMgr->LoadAuctions();", self.file("src/server/scripts/Commands/cs_reload.cpp"))
+
+    def test_the_guard_error_only_fails_the_transaction(self):
+        # MySQL 1242 (a subquery returning two rows) is not among the errors the core aborts or reconnects on: the
+        # statement fails, the transaction is rolled back and reported as not committed.
+        connection = "src/server/database/Database/MySQLConnection.cpp"
+        handler = self.body(connection, "bool MySQLConnection::_HandleMySQLErrno(")
+        self.assertNotIn("ER_SUBQUERY_NO_1_ROW", handler)
+        self.assertIn("return false;", handler[handler.find("default:"):])
+        attempt = self.body(connection, "int MySQLConnection::TryExecuteTransaction(")
+        self.assertIn("RollbackTransaction();\n            return errorCode;", attempt)
+        task = self.body("src/server/database/Database/Transaction.cpp", "bool TransactionTask::Execute(")
+        self.assertIn("if (errorCode == ER_LOCK_DEADLOCK)", task)
+
+    def test_a_reload_without_item_rows_deletes_without_telling(self):
+        # Why the transaction proves the listing itself: the core's loader deletes a listing whose items it did not
+        # get, and no script is told.
+        load = self.body("src/server/game/AuctionHouse/AuctionHouseMgr.cpp", "void AuctionHouseMgr::LoadAuctions()")
+        gone = load[load.find("has no items"):]
+        self.assertLess(gone.find("CHAR_DEL_AUCTION"), gone.find("continue;"))
 
     def test_the_bid_row_is_the_core_s_own(self):
         statements = self.file("src/server/database/Database/Implementation/CharacterDatabase.cpp")

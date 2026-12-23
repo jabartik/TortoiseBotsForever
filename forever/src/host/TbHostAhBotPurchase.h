@@ -8,7 +8,12 @@
 //
 // The check is there because the live house and the database can differ. The read is queued on the one database
 // worker behind every player transaction queued before it, so it sees what became of them, and nobody can change a
-// listing that is not in the house. A stop before the commit, in the check too, changes nothing.
+// listing that is not in the house. A stop before the commit, in the check too, changes nothing. The transaction
+// proves it once more itself: its first statement fails unless the listing is still as checked (GuardSql).
+//
+// A held listing goes back into the house only when it is proven: the check passed and nothing was written, or our
+// bid was committed; and no reload touched it meanwhile. In every other case it stays out until the next server
+// start, which loads what the database says, and so does every copy a reload brings.
 //
 // It rests on two things the pinned core does: it runs a transaction whole or not at all, also after a lost connection
 // (MySQLConnection::_LostOpenTransaction), and it says what the COMMIT did
@@ -28,6 +33,7 @@
 #include <future>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -107,6 +113,36 @@ inline char const* FirstDifference(ListingFacts live, ListingFacts stored)
     return sameItems ? nullptr : "items";
 }
 
+// The first statement of a purchase's transaction. It reads the listing under a lock and, unless the row and its
+// items are still as checked, selects two rows into one variable: MySQL error 1242, which makes the core roll the
+// whole transaction back. It returns no result set and changes nothing. Core tables.
+inline std::string GuardSql(std::uint32_t auctionId, ListingFacts const& checked)
+{
+    std::uint64_t count = 0;
+    for (ItemFacts const& item : checked.items)
+        count += item.count;
+    std::string const items = std::to_string(checked.items.size());
+    std::string const links = "FROM `auction_items` AS `ai` WHERE `ai`.`auctionId` = `a`.`id`";
+    std::string const rows = "FROM `auction_items` AS `ai` JOIN `item_instance` AS `ii` ON `ii`.`guid` = `ai`.`itemGuid` "
+        "WHERE `ai`.`auctionId` = `a`.`id`";
+    return "SET @tb_ahbot_guard = (SELECT `two`.`n` FROM (SELECT 1 AS `n` UNION ALL SELECT 2) AS `two` WHERE NOT EXISTS ("
+        "SELECT 1 FROM `auctionhouse` AS `a` WHERE `a`.`id` = " + std::to_string(auctionId) +
+        " AND `a`.`owner` = " + std::to_string(checked.owner) +
+        " AND `a`.`bidder` = " + std::to_string(checked.bidder) +
+        " AND `a`.`bidAmount` = " + std::to_string(checked.bidAmount) +
+        " AND `a`.`minBid` = " + std::to_string(checked.minBid) +
+        " AND `a`.`buyoutOrUnitPrice` = " + std::to_string(checked.buyoutOrUnitPrice) +
+        " AND `a`.`deposit` = " + std::to_string(checked.deposit) +
+        " AND `a`.`endTime` = " + std::to_string(checked.endTime) +
+        " AND (SELECT COUNT(*) " + links + ") = " + items +
+        " AND (SELECT COUNT(*) " + rows + ") = " + items +
+        " AND (SELECT COALESCE(SUM(`ii`.`count`), 0) " + rows + ") = " + std::to_string(count) +
+        " FOR UPDATE))";
+}
+
+// Nothing is written for a listing that ends within this: the core expires listings ahead of their end.
+inline constexpr std::int64_t kWriteMarginSec = 60;
+
 enum class ReadAnswer : std::uint8_t
 {
     Waiting,
@@ -120,14 +156,15 @@ enum class PurchaseAnswer : std::uint8_t
     Nothing,  // no purchase is in flight
     Waiting,  // the database has not answered
     Done,     // committed: the sale or the bid is in the database
-    Failed,   // not committed, or unknown: the buyer is stopped until the next start
-    Refused,  // the database has the listing otherwise: it is back and left alone until the next start
-    NotNow    // a party came online or is gone before the write: it is back, and may be taken again
+    Failed,   // not committed, or unknown: the listing stays out and the buyer is stopped until the next start
+    HeldOut,  // nothing written: the listing stays out of the house until the next start
+    NotNow    // nothing written, a party or the end time stands in the way: it is back, and may be taken again
 };
 
 // The buyer's one purchase at a time. Env: the types House, Posting, Guid, Trans, Node, Read; Begin(), Commit(trans),
-// IsSeller(guid), HouseById(id), StartRead(id), TakeRead(read, facts), PartiesReady(posting, bid),
-// DeleteItem(item, trans), AppendBid(posting, trans), NotifyOwner(posting), Registered(item), FreeItem(item).
+// IsSeller(guid), HouseById(id), Now(), StartRead(id), TakeRead(read, facts), PartiesReady(posting, bid),
+// AppendGuard(trans, id, facts), DeleteItem(item, trans), AppendBid(posting, trans), NotifyOwner(posting),
+// Registered(item), FreeItem(item).
 template <class Env>
 class PurchaseSlot
 {
@@ -140,7 +177,7 @@ public:
     bool MayStart() const { return !_stopped && !_flight; }
     bool InFlight() const { return _flight.has_value(); }
     bool Stopped() const { return _stopped; }
-    bool LeftAlone(std::uint32_t auctionId) const { return _leftAlone.count(auctionId) != 0; }
+    bool HeldOut(std::uint32_t auctionId) const { return _heldOut.count(auctionId) != 0; }
 
     // The whole sale: the outbid bidder's refund, the removal (auction, item links and bidder rows), the seller's sold
     // mail and the item rows. The items are not mailed to the buyer: its characters have no use for them, so they are
@@ -155,14 +192,15 @@ public:
         return Start(env, true, houseId, house, posting, buyer, amount);
     }
 
-    // The next step when its answer is there: first the check, then the commit. `why` names what the database has
-    // otherwise. A commit's no is a transaction that did not apply or a connection lost during COMMIT, where it may
-    // have: the two cannot be told apart, and a read-back could run before the COMMIT has finished. So nothing is
-    // restored, retried or read: the listing stays out of the live house and no further purchase starts, and the next
-    // start loads what is true.
+    // The next step when its answer is there: first the check, then the commit. `why` is set when the listing stays
+    // out of the house (and for no other answer): what stands in the way. A commit's no is a transaction that did not
+    // apply (the guard among the reasons) or a connection lost during COMMIT, where it may have: the two cannot be
+    // told apart, and a read-back could run before the COMMIT has finished. So nothing is restored, retried or read,
+    // and no further purchase starts.
     PurchaseAnswer Poll(Env& env, Terms& terms, char const*& why)
     {
         why = nullptr;
+        _takenOut.clear();  // the reload that added them is over
         if (!_flight)
             return PurchaseAnswer::Nothing;
         if (_flight->read)
@@ -171,65 +209,80 @@ public:
             return PurchaseAnswer::Waiting;
 
         bool const committed = _flight->commit.get();
-        Flight flight = std::move(*_flight);
-        _flight.reset();
-        terms = flight.terms;
+        Flight flight = Take(terms);
         if (!committed)
         {
             _stopped = true;
-            FreeItems(env, flight.node);
-            FreeItems(env, flight.reloaded);
+            why = "the database did not confirm the purchase";
+            HoldOut(env, flight);
             return PurchaseAnswer::Failed;
         }
-        FreeItems(env, flight.reloaded);
         if (terms.bid)
         {
-            // Ours carries the committed bid; a copy a reload read may be from before it.
-            PutBack(env, terms, flight.node);
-            if (House* house = env.HouseById(terms.houseId))
-                if (Posting* posting = house->GetAuction(terms.auctionId))
-                    env.NotifyOwner(*posting);
+            if (flight.reloaded)
+            {
+                why = kReloaded;
+                HoldOut(env, flight);
+            }
+            else
+            {
+                PutBack(env, terms, flight.node);
+                if (House* house = env.HouseById(terms.houseId))
+                    if (Posting* posting = house->GetAuction(terms.auctionId))
+                        env.NotifyOwner(*posting);
+            }
         }
-        return PurchaseAnswer::Done;
+        return PurchaseAnswer::Done;  // a bought listing is gone, reloaded or not
     }
 
     // Call this for every listing added to a house. The core's `.reload auctions` loads a held listing again, and
-    // that copy goes straight out, before anything else runs: nobody acts on a listing whose purchase is under way.
-    // It is kept, because it is the newer reading of the database, and its items are nobody else's from here on.
+    // that copy goes straight out, before anything else runs: nobody acts on a listing that is held here or held out.
     void Reloaded(Env& env, House& house, Posting& added)
     {
-        if (!_flight || added.Id != _flight->terms.auctionId)
+        bool const held = _flight && added.Id == _flight->terms.auctionId;
+        if (!held && !HeldOut(added.Id))
             return;
-        FreeItems(env, _flight->reloaded);
+        if (held)
+            _flight->reloaded = true;
         auto neverCommitted = env.Begin();
-        _flight->reloaded = house.RemoveAuction(neverCommitted, &added);
+        _takenOut.push_back(house.RemoveAuction(neverCommitted, &added));
+        FreeItems(env, _takenOut.back());  // the node stays until the next Poll: others are told of this listing too
     }
 
 private:
+    static constexpr char const* kReloaded = "an auction reload during the purchase";
+
     struct Flight
     {
         Terms terms;
         ListingFacts live;                      // what the listing said when it left the house
         std::optional<typename Env::Read> read;  // set while the check is out
-        typename Env::Trans removal{};          // a buyout's: the removal it was taken out with
+        typename Env::Trans removal{};          // a buyout's: the guard and the removal it was taken out with
         std::future<bool> commit;
         typename Env::Node node;                // the listing while it is out of the house
-        typename Env::Node reloaded;            // a second copy a reload brought meanwhile
+        bool reloaded = false;                  // a reload brought a copy meanwhile
     };
+
+    bool EndsTooSoon(Env& env, std::int64_t endTime) const { return endTime <= env.Now() + kWriteMarginSec; }
 
     bool Start(Env& env, bool bid, std::uint32_t houseId, House& house, Posting& posting, Guid const& buyer,
         std::uint64_t amount)
     {
-        // Nothing is held unless both parties can be paid and mailed now; the same is asked again before the write.
-        if (!MayStart() || LeftAlone(posting.Id) || !env.PartiesReady(posting, bid))
+        // Nothing is held unless both parties can be paid and mailed now and the listing is not about to end; the
+        // same is asked again before the write.
+        if (!MayStart() || HeldOut(posting.Id) || !env.PartiesReady(posting, bid))
             return false;
         Flight flight;
         flight.terms = TermsOf(bid, houseId, posting, buyer, amount);
         flight.live = FactsOf(house, posting);
+        if (EndsTooSoon(env, flight.live.endTime))
+            return false;
 
         // The core has no other way to take a listing out than RemoveAuction, which queues the row's delete. A
-        // buyout writes that delete later; a bid never commits this transaction.
+        // buyout writes that delete later, behind the guard; a bid never commits this transaction.
         auto removal = env.Begin();
+        if (!bid)
+            env.AppendGuard(removal, flight.terms.auctionId, flight.live);
         flight.node = house.RemoveAuction(removal, &posting);
         if (!bid)
             flight.removal = removal;
@@ -245,30 +298,45 @@ private:
         if (answer == ReadAnswer::Waiting)
             return PurchaseAnswer::Waiting;
         _flight->read.reset();
-        if (answer == ReadAnswer::Failed)
+        if (_flight->reloaded)
+            why = kReloaded;
+        else if (answer == ReadAnswer::Failed)
             why = "the database did not answer the read";
         else if (answer == ReadAnswer::NoRow)
             why = "auction row";
         else
             why = FirstDifference(_flight->live, stored);
-        if (!why && Present(env, _flight->terms, _flight->node))
-            why = "a second copy is in the auction house";
         if (why)
-            return GiveBack(env, terms, PurchaseAnswer::Refused);
-        if (!env.PartiesReady(_flight->node.mapped(), _flight->terms.bid))
-            return GiveBack(env, terms, PurchaseAnswer::NotNow);
+        {
+            Flight flight = Take(terms);
+            HoldOut(env, flight);
+            return PurchaseAnswer::HeldOut;
+        }
+        if (EndsTooSoon(env, _flight->live.endTime) ||
+            !env.PartiesReady(_flight->node.mapped(), _flight->terms.bid))
+        {
+            Flight flight = Take(terms);
+            PutBack(env, terms, flight.node);  // proven, and nothing written
+            return PurchaseAnswer::NotNow;
+        }
         Write(env, *_flight);
         return PurchaseAnswer::Waiting;
     }
 
-    // The one transaction, from the held listing the database agrees with. A buyout destroys the item objects.
+    // The one transaction, from the held listing the database agrees with: the guard first. A buyout destroys the
+    // item objects.
     void Write(Env& env, Flight& flight)
     {
         House& house = *env.HouseById(flight.terms.houseId);
         auto& held = flight.node.mapped();
         Guid const buyer = flight.terms.buyer;
         std::uint64_t const amount = flight.terms.amount;
-        auto trans = flight.terms.bid ? env.Begin() : flight.removal;
+        auto trans = flight.removal;
+        if (flight.terms.bid)
+        {
+            trans = env.Begin();
+            env.AppendGuard(trans, flight.terms.auctionId, flight.live);
+        }
 
         if (!held.Bidder.IsEmpty() && !env.IsSeller(held.Bidder))
             house.SendAuctionOutbid(&held, buyer, amount, trans);  // reads the old bid, so it comes first
@@ -289,41 +357,33 @@ private:
         flight.commit = env.Commit(trans);
     }
 
-    // Back into the house as it left, without a row written.
-    PurchaseAnswer GiveBack(Env& env, Terms& terms, PurchaseAnswer answer)
+    // The flight is over. Taken before anything is added to a house: adding it back is not a reload.
+    Flight Take(Terms& terms)
     {
         Flight flight = std::move(*_flight);
-        _flight.reset();  // before the listing is added: adding it is not a reload
+        _flight.reset();
         terms = flight.terms;
-        if (answer == PurchaseAnswer::Refused)
-            _leftAlone.insert(terms.auctionId);
-        // A reload reads ahead of the queued transactions, so its copy may be older than ours. Where the check refused
-        // ours, the copy is the database's reading and goes back; after a passed check ours is the proven one.
-        bool const reloaded = answer == PurchaseAnswer::Refused && !flight.reloaded.empty();
-        FreeItems(env, reloaded ? flight.node : flight.reloaded);
-        PutBack(env, terms, reloaded ? flight.reloaded : flight.node);
-        return answer;
+        return flight;
     }
 
-    // Whether the house has the listing, or the auction manager one of its items, again.
-    static bool Present(Env& env, Terms const& terms, typename Env::Node& node)
+    // Out of the house until the next start: the id is kept for a reload, the held objects go.
+    void HoldOut(Env& env, Flight& flight)
     {
-        House* house = env.HouseById(terms.houseId);
-        if (!house || house->GetAuction(terms.auctionId))
-            return true;
-        for (auto* item : node.mapped().Items)
-            if (env.Registered(item))
-                return true;
-        return false;
+        _heldOut.insert(flight.terms.auctionId);
+        FreeItems(env, flight.node);
     }
 
-    // Never a second copy (the core asserts on one): then the one there stays and the held objects are freed.
+    // Never a second copy (the core asserts on one): were one there, it stays and the held objects are freed.
     void PutBack(Env& env, Terms const& terms, typename Env::Node& node)
     {
-        if (Present(env, terms, node))
+        House* house = env.HouseById(terms.houseId);
+        bool present = !house || house->GetAuction(terms.auctionId);
+        for (auto* item : node.mapped().Items)
+            present = present || env.Registered(item);
+        if (present)
             FreeItems(env, node);
         else
-            env.HouseById(terms.houseId)->AddAuction(typename Env::Trans(), std::move(node.mapped()));  // no rows
+            house->AddAuction(typename Env::Trans(), std::move(node.mapped()));  // no transaction: no rows
     }
 
     static void FreeItems(Env& env, typename Env::Node& node)
@@ -370,7 +430,8 @@ private:
     }
 
     std::optional<Flight> _flight;
-    std::set<std::uint32_t> _leftAlone;  // refused listings; auction numbers are not reused while the process runs
+    std::set<std::uint32_t> _heldOut;  // auction numbers are not reused while the process runs
+    std::vector<typename Env::Node> _takenOut;  // copies a reload brought, until the next Poll
     bool _stopped = false;  // set once, never cleared: only a new process may buy again
 };
 

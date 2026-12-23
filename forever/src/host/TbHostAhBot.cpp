@@ -182,6 +182,17 @@ struct CoreBuy
             (bid || !ObjectAccessor::FindConnectedPlayer(posting.Owner));
     }
 
+    // The clock the core expires listings by.
+    std::int64_t Now()
+    {
+        return static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(GameTime::GetSystemTime()));
+    }
+
+    void AppendGuard(Trans& trans, std::uint32_t auctionId, ListingFacts const& checked)
+    {
+        trans->Append(GuardSql(auctionId, checked).c_str());
+    }
+
     bool Registered(Item const* item) { return sAuctionMgr->GetAItem(item->GetGUID()) != nullptr; }
 
     // An object the auction manager does not know belongs to the listing held here and to nothing else.
@@ -625,37 +636,33 @@ void FinishPurchase(State& state)
 {
     PurchaseSlot<CoreBuy>::Terms terms;
     char const* why = nullptr;
-    switch (state.purchase.Poll(state.core, terms, why))
+    PurchaseAnswer const answer = state.purchase.Poll(state.core, terms, why);
+    if (answer == PurchaseAnswer::Done)
     {
-        case PurchaseAnswer::Done:
-            if (terms.bid)
-                ++state.bids;
-            else
-            {
-                ++state.bought;
-                state.copperSpent += terms.amount;
-            }
-            break;
-        case PurchaseAnswer::Refused:
-            TC_LOG_WARN("tortoisebots",
-                "TortoiseBots: AhBot did not take auction {} in house {} and leaves it alone until the next server start: "
-                "its check against the database failed ({})", terms.auctionId, terms.houseId, why);
-            break;
-        case PurchaseAnswer::Failed:
-            state.pendingBuy.clear();
-            state.buyCyclePending = false;
-            state.buyCycleActive = false;
-            TC_LOG_ERROR("tortoisebots",
-                "TortoiseBots: AhBot {} of auction {} in house {} was not confirmed by the characters database (seller {}, "
-                "buyer {}, bidder before {} with {} copper, amount {} copper). It may or may not have been applied: the "
-                "listing stays out of the auction house and the buyer is stopped until the next server start, which loads "
-                "what the database has.",
-                terms.bid ? "bid" : "buyout", terms.auctionId, terms.houseId, terms.seller.GetCounter(),
-                terms.buyer.GetCounter(), terms.previousBidder.GetCounter(), terms.previousAmount, terms.amount);
-            break;
-        default:
-            break;
+        if (terms.bid)
+            ++state.bids;
+        else
+        {
+            ++state.bought;
+            state.copperSpent += terms.amount;
+        }
     }
+    if (answer == PurchaseAnswer::Failed)
+    {
+        state.pendingBuy.clear();
+        state.buyCyclePending = false;
+        state.buyCycleActive = false;
+        TC_LOG_ERROR("tortoisebots",
+            "TortoiseBots: AhBot {} of auction {} in house {}: {} (seller {}, buyer {}, bidder before {} with {} copper, "
+            "amount {} copper). It may or may not have been applied: the listing is back after the next server start, "
+            "and the buyer is stopped until then.",
+            terms.bid ? "bid" : "buyout", terms.auctionId, terms.houseId, why, terms.seller.GetCounter(),
+            terms.buyer.GetCounter(), terms.previousBidder.GetCounter(), terms.previousAmount, terms.amount);
+    }
+    else if (why)  // nothing more is written, and the listing is not shown until the database is read again
+        TC_LOG_WARN("tortoisebots",
+            "TortoiseBots: AhBot keeps auction {} in house {} out of the auction house ({}); it is back after the next "
+            "server start", terms.auctionId, terms.houseId, why);
 }
 
 // One candidate from the current house's queue: re-check it on the live posting, price it with the TB rule and act
@@ -682,7 +689,7 @@ bool StepBuyOne(State& state)
         state.pendingBuy.pop_front();
 
     AuctionHouseObject* house = HouseById(houseId);
-    if (!house || state.purchase.LeftAlone(auctionId))
+    if (!house)
         return true;
 
     AuctionPosting* posting = house->GetAuction(auctionId);
@@ -1037,8 +1044,8 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
         }
 
         AuctionPosting* posting = house->GetAuction(auctionId);
-        if (!posting || state.purchase.LeftAlone(auctionId))
-            continue;  // removed since the index was read, or refused by the check
+        if (!posting)
+            continue;  // removed since the index was read
         BuyCandidateFacts const facts = CandidateFactsFor(state, *posting, now, bidAgainstPlayers);
         if (IsBuyerCandidate(facts, includeBotListings, minAge, bidAgainstPlayers))
             scan.candidates.push_back(auctionId);
@@ -1133,7 +1140,8 @@ void RunBudgetedSlice(State& state)
     state.maxSliceUs = std::max(state.maxSliceUs, state.lastSliceUs);
 }
 
-// Every listing added to a house, the ones `.reload auctions` loads included: a held one goes straight out again.
+// Every listing added to a house, the ones `.reload auctions` loads included: one that is held, or held out until the
+// next start, goes straight out again.
 class BuyerAuctionScript : public AuctionHouseScript
 {
 public:

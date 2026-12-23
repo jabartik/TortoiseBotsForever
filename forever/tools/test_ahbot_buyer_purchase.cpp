@@ -260,6 +260,7 @@ struct Env
     std::vector<std::uint32_t> notified;
     std::set<std::uint64_t> online;
     std::set<std::uint64_t> gone;                      // no character cache entry
+    std::int64_t now = kEnd - 3600;
     int destroyed = 0;
 
     explicit Env(Db const& db) { Load(db); }
@@ -301,6 +302,8 @@ struct Env
             posting.ServerFlags.value = std::uint8_t(row.flags);
             for (std::uint64_t guid : row.items)
             {
+                if (!db.items.count(guid))
+                    continue;  // the core loads no item without a row
                 ItemRow const& stored = db.items.at(guid);
                 ::Item* item = new ::Item{ guid, stored.entry, stored.count, stored.owner };
                 house.alive.insert(item);
@@ -309,7 +312,8 @@ struct Env
             for (auto const& [auction, bidder] : db.bidders)
                 if (auction == id)
                     posting.BidderHistory.insert(::Guid{ bidder });
-            house.AddAuction(nullptr, std::move(posting));
+            if (!posting.Items.empty())
+                house.AddAuction(nullptr, std::move(posting));
         }
     }
 
@@ -338,6 +342,41 @@ struct Env
             return ReadAnswer::NoRow;
         stored = read->facts;
         return ReadAnswer::Found;
+    }
+    std::int64_t Now() { return now; }
+    // What the guard's SQL asks (forever/tools/test_ahbot_buyer_guard.py runs that SQL on MySQL): the statement fails
+    // unless the database still has the listing as it was checked.
+    void AppendGuard(Trans& trans, std::uint32_t id, ListingFacts const& checked)
+    {
+        trans->push_back([id, checked](Db& db)
+        {
+            auto const row = db.auctions.find(id);
+            if (row == db.auctions.end())
+                return false;
+            Row const& r = row->second;
+            std::size_t rows = 0;
+            std::uint64_t counted = 0;
+            std::uint64_t expected = 0;
+            for (std::uint64_t guid : r.items)
+                if (db.items.count(guid))
+                {
+                    ++rows;
+                    counted += db.items.at(guid).count;
+                }
+            for (ItemFacts const& item : checked.items)
+                expected += item.count;
+            return r.owner == checked.owner && r.bidder == checked.bidder && r.amount == checked.bidAmount &&
+                r.minBid == checked.minBid && r.price == checked.buyoutOrUnitPrice && r.deposit == checked.deposit &&
+                r.end == checked.endTime && r.items.size() == checked.items.size() && rows == checked.items.size() &&
+                counted == expected;
+        });
+    }
+    // The database worker runs transaction n as it stands and says what came of it.
+    bool Work(std::size_t n, Db& db)
+    {
+        bool const applied = Run(db, *committed[n], committed[n]->size(), true);
+        answers[n].set_value(applied);
+        return applied;
     }
     bool PartiesReady(::Posting const& posting, bool bid)
     {
@@ -520,28 +559,34 @@ void CheckEveryStoppingPoint(std::vector<Statement> const& statements, bool bid)
     CHECK(db == once);
 }
 
-// A listing the database has otherwise: nothing is written, it goes back as it was and is left alone.
-void CheckRefused(bool bid, Env& env, Db const& db, char const* field, bool failRead = false)
+// Nothing but the listing 1 of the start's copy: gone from the live house, and no item object left over.
+bool OutAndClean(Env& env)
+{
+    return env.house.GetAuction(1) == nullptr && env.house.alive.size() == env.house.registry.size();
+}
+
+// A listing the database has otherwise: nothing is written and it stays out of the house until the next start. The
+// buyer goes on.
+void CheckHeldOut(bool bid, Env& env, Db const& db, char const* field, bool failRead = false)
 {
     Db const before = db;
-    Posting const live = *env.house.GetAuction(1);
     Slot slot;
+    Hook(slot, env);
     CHECK(Start(bid, slot, env));
-    CHECK(env.house.GetAuction(1) == nullptr);
     env.AnswerReads(db, failRead);
     std::string why;
-    CHECK(Poll(slot, env, &why) == PurchaseAnswer::Refused);
+    CHECK(Poll(slot, env, &why) == PurchaseAnswer::HeldOut);
     if (why != field)
         std::fprintf(stderr, "expected %s, got %s\n", field, why.c_str());
     CHECK(why == field);
     CHECK(env.committed.empty() && db == before && env.destroyed == 0 && env.notified.empty());
-    Posting* back = env.house.GetAuction(1);
-    CHECK(back && back->Items == live.Items && back->Bidder == live.Bidder && back->BidAmount == live.BidAmount);
-    CHECK(back->BidderHistory.size() == live.BidderHistory.size());
-    CHECK(slot.LeftAlone(1) && !slot.LeftAlone(2) && !slot.Stopped() && !slot.InFlight());
-    CHECK(!Start(bid, slot, env));  // not again in this process
-    CHECK(env.reads.size() == 1 && env.house.GetAuction(1) != nullptr);
-    CHECK(Buy(slot, env, 2, 50));   // the rest of the house is as before
+    CHECK(OutAndClean(env));
+    CHECK(slot.HeldOut(1) && !slot.HeldOut(2) && !slot.Stopped() && !slot.InFlight() && slot.MayStart());
+    env.Load(db);  // a reload brings it again: taken out again
+    CHECK(OutAndClean(env));
+    env.Load(db);
+    CHECK(OutAndClean(env));
+    CHECK(Buy(slot, env, 2, 50));  // the rest of the house is as before
 }
 } // namespace
 
@@ -575,7 +620,7 @@ int main()
         CHECK(terms.bid == bid && terms.auctionId == 1 && terms.houseId == kHouse && terms.amount == (bid ? 90u : 200u));
         CHECK(terms.seller == Guid{ kSeller } && terms.buyer == Guid{ kBuyer });
         CHECK(terms.previousBidder == Guid{ kBidder } && terms.previousAmount == 70);
-        CHECK(env.committed.size() == 1 && slot.MayStart() && !slot.LeftAlone(1));
+        CHECK(env.committed.size() == 1 && slot.MayStart() && !slot.HeldOut(1));
         Posting* back = env.house.GetAuction(1);
         if (bid)
         {
@@ -599,8 +644,8 @@ int main()
         CHECK(db.MailsTo(kBuyer) == 0 && db.MailsTo(kSeller) == 1);
     }
 
-    // The house names another bidder than the database: B over A in the house, A in the database. Nobody is paid and
-    // A's bid stays.
+    // The house names another bidder than the database: B over A in the house, A in the database. Nobody is paid,
+    // A's bid stays in the database, and the house's listing is out, so its expiry cannot award B either.
     for (bool bid : { false, true })
     {
         Db db = Market();
@@ -609,7 +654,7 @@ int main()
         live->Bidder = Guid{ kOther };
         live->BidAmount = 80;
         live->BidderHistory.insert(Guid{ kOther });
-        CheckRefused(bid, env, db, "bidder");
+        CheckHeldOut(bid, env, db, "bidder");
         CHECK(db.mail.empty() && db.auctions[1].bidder == kBidder && db.auctions[1].amount == 70);
     }
 
@@ -619,7 +664,7 @@ int main()
         Db db = Market();
         Env env(db);
         db.auctions.erase(1);
-        CheckRefused(bid, env, db, "auction row");
+        CheckHeldOut(bid, env, db, "auction row");
     }
 
     // A read the database did not answer.
@@ -627,7 +672,7 @@ int main()
     {
         Db db = Market();
         Env env(db);
-        CheckRefused(bid, env, db, "the database did not answer the read", true);
+        CheckHeldOut(bid, env, db, "the database did not answer the read", true);
     }
 
     // Everything the transaction writes or pays from is compared.
@@ -660,7 +705,7 @@ int main()
                 Db db = Market();
                 Env env(db);
                 c.change(db);
-                CheckRefused(bid, env, db, c.field);
+                CheckHeldOut(bid, env, db, c.field);
             }
     }
 
@@ -692,14 +737,61 @@ int main()
             (deleted ? env.gone : env.online).insert(party);
             env.AnswerReads(db);
             CHECK(Poll(slot, env) == PurchaseAnswer::NotNow);
-            CHECK(env.committed.empty() && env.house.GetAuction(1) != nullptr && !slot.LeftAlone(1));
+            CHECK(env.committed.empty() && env.house.GetAuction(1) != nullptr && !slot.HeldOut(1));
             env.gone.clear();
             env.online.clear();
             CHECK(Buy(slot, env, 1, 200));
         }
 
+    // The listing changes or goes in the database between the check and the write, unseen: the guard fails the whole
+    // transaction, nobody is paid, and the buyer stops (it cannot tell this from a commit of unknown outcome).
+    {
+        std::vector<std::function<void(Db&)>> const changes = {
+            [](Db& db) { db.auctions.erase(1); },  // e.g. a reload that could not read the items
+            [](Db& db) { db.auctions[1].bidder = kOther; db.auctions[1].amount = 80; },
+            [](Db& db) { db.items.erase(502); },
+            [](Db& db) { db.auctions[1].items = { 501 }; },
+            [](Db& db) { db.items[502].count = 7; },
+        };
+        for (auto const& change : changes)
+            for (bool bid : { false, true })
+            {
+                Db db = Market();
+                Env env(db);
+                Slot slot;
+                Hook(slot, env);
+                CHECK(Start(bid, slot, env));
+                PassCheck(slot, env, db);
+                change(db);
+                Db const changed = db;
+                CHECK(!env.Work(0, db));
+                CHECK(db == changed);
+                CHECK(Poll(slot, env) == PurchaseAnswer::Failed);
+                CHECK(slot.Stopped() && slot.HeldOut(1) && OutAndClean(env) && env.notified.empty());
+            }
+    }
+
+    // A check that stalls until the listing is about to end: nothing is written, the listing goes back (the core
+    // expires it). One that is about to end is not taken out at all.
+    for (bool bid : { false, true })
+    {
+        Db db = Market();
+        Env env(db);
+        Slot slot;
+        CHECK(Start(bid, slot, env));
+        env.now = kEnd - 60;
+        env.AnswerReads(db);
+        CHECK(Poll(slot, env) == PurchaseAnswer::NotNow);
+        CHECK(env.committed.empty() && env.house.GetAuction(1) != nullptr && !slot.HeldOut(1));
+        CHECK(!Start(bid, slot, env));
+        CHECK(env.reads.size() == 1 && env.house.GetAuction(1) != nullptr);
+        env.now = kEnd - 61;
+        CHECK(Start(bid, slot, env));
+    }
+
     // `.reload auctions` while a purchase is under way loads the held listing again: it goes straight out, before a
-    // player can act on it, and no listing or item is ever there twice.
+    // player can act on it. Seen during the check, nothing is written. After a bid it saw, the listing stays out
+    // until the next start. No listing or item is ever there twice.
     for (bool bid : { false, true })
         for (int when = 0; when < 3; ++when)  // check out; written, not applied; applied, not polled
         {
@@ -709,57 +801,43 @@ int main()
             Hook(slot, env);
             CHECK(Start(bid, slot, env));
             if (when == 0)
+            {
                 env.Load(db);
+                CHECK(env.house.GetAuction(1) == nullptr);
+                env.AnswerReads(db);
+                std::string why;
+                CHECK(Poll(slot, env, &why) == PurchaseAnswer::HeldOut);
+                CHECK(why == "an auction reload during the purchase");
+                CHECK(env.committed.empty() && db == Market() && OutAndClean(env) && slot.HeldOut(1));
+                continue;
+            }
             PassCheck(slot, env, db);
             if (when == 1)
                 env.Load(db);
-            env.Answer(0, db, true, true);
+            CHECK(env.Work(0, db));
             if (when == 2)
                 env.Load(db);
             CHECK(env.house.GetAuction(1) == nullptr && env.house.GetAuction(2) != nullptr);
-            CHECK(Poll(slot, env) == PurchaseAnswer::Done);
-            Posting* back = env.house.GetAuction(1);
-            CHECK((back != nullptr) == bid);
-            if (back)
-                CHECK(back->Bidder == Guid{ kBuyer } && back->BidAmount == 90 && back->Items.size() == 2);
-            CHECK(env.house.registry.size() == (bid ? 3u : 1u));
-            CHECK(env.house.alive.size() == env.house.registry.size());  // nothing held over
+            std::string why;
+            CHECK(Poll(slot, env, &why) == PurchaseAnswer::Done);
+            CHECK(why == (bid ? "an auction reload during the purchase" : ""));
+            CHECK(slot.HeldOut(1) == bid && env.notified.empty() && OutAndClean(env));
+            env.Load(db);
+            CHECK(env.house.GetAuction(1) == nullptr);  // sold, or held out
         }
 
-    // A refused listing that was reloaded meanwhile: the database's reading goes back, not the memory's.
+    // A party comes online while the check is out, and a reload has touched the listing: it stays out.
     {
         Db db = Market();
-        Env env(db);
-        Slot slot;
-        Hook(slot, env);
-        env.house.GetAuction(1)->BidAmount = 80;
-        CHECK(Buy(slot, env, 1, 200));
-        env.Load(db);
-        env.Load(db);  // twice
-        CHECK(env.house.GetAuction(1) == nullptr);
-        env.AnswerReads(db);
-        CHECK(Poll(slot, env) == PurchaseAnswer::Refused);
-        CHECK(env.house.GetAuction(1) && env.house.GetAuction(1)->BidAmount == 70);
-        CHECK(env.house.alive.size() == env.house.registry.size() && env.house.registry.size() == 3);
-    }
-
-    // A reload reads ahead of the queued transactions, so its copy may be older than the held one. After a passed
-    // check the held listing is the proven one: it goes back, not the reload's.
-    {
-        Db db = Market();
-        Db older = Market();
-        older.auctions[1].amount = 60;
         Env env(db);
         Slot slot;
         Hook(slot, env);
         CHECK(Buy(slot, env, 1, 200));
-        env.Load(older);
-        env.AnswerReads(db);
+        env.Load(db);
         env.online.insert(kSeller);
-        CHECK(Poll(slot, env) == PurchaseAnswer::NotNow);
-        CHECK(env.house.GetAuction(1) && env.house.GetAuction(1)->BidAmount == 70);
-        CHECK(env.house.alive.size() == env.house.registry.size() && env.house.registry.size() == 3);
-        CHECK(!slot.LeftAlone(1));
+        env.AnswerReads(db);
+        CHECK(Poll(slot, env) == PurchaseAnswer::HeldOut);
+        CHECK(env.committed.empty() && slot.HeldOut(1) && OutAndClean(env));
     }
 
     // Reloaded, then the commit is not confirmed: the listing stays out, and no item object is left over.
@@ -774,32 +852,17 @@ int main()
         env.Load(db);
         env.Answer(0, db, false, false);
         CHECK(Poll(slot, env) == PurchaseAnswer::Failed);
-        CHECK(env.house.GetAuction(1) == nullptr);
-        CHECK(env.house.alive.size() == env.house.registry.size());
+        CHECK(slot.HeldOut(1) && OutAndClean(env));
     }
 
-    // Were a reload's copy to stay (no hook): no second copy is added, and nothing is written over a listing that is
-    // back in the house.
-    {
-        Db db = Market();
-        Env env(db);
-        Slot slot;
-        CHECK(Buy(slot, env, 1, 200));
-        env.Load(db);
-        env.AnswerReads(db);
-        std::string why;
-        CHECK(Poll(slot, env, &why) == PurchaseAnswer::Refused);
-        CHECK(why == "a second copy is in the auction house");
-        CHECK(env.committed.empty() && env.house.GetAuction(1) != nullptr);
-        CHECK(env.house.alive.size() == env.house.registry.size() && env.house.registry.size() == 3);
-    }
+    // Were a reload's copy to stay (no hook), no second copy is added.
     {
         Db db = Market();
         Env env(db);
         Slot slot;
         CHECK(PlaceBid(slot, env, 1, 90));
         PassCheck(slot, env, db);
-        env.Answer(0, db, true, true);
+        CHECK(env.Work(0, db));
         env.Load(db);
         CHECK(Poll(slot, env) == PurchaseAnswer::Done);
         CHECK(env.house.GetAuction(1) && env.house.GetAuction(1)->BidAmount == 90);
@@ -823,7 +886,10 @@ int main()
             CHECK(env.house.GetAuction(1) == nullptr);  // not live: nobody can act on a state that may be wrong
             CHECK(env.notified.empty());
             CHECK(env.house.alive.size() == env.house.registry.size());
-            CHECK(slot.Stopped() && !slot.MayStart() && !slot.InFlight());
+            CHECK(slot.Stopped() && !slot.MayStart() && !slot.InFlight() && slot.HeldOut(1));
+            Hook(slot, env);
+            env.Load(db);  // a later reload: taken out again
+            CHECK(env.house.GetAuction(1) == nullptr && env.house.alive.size() == env.house.registry.size());
             CHECK(Poll(slot, env) == PurchaseAnswer::Nothing);  // said once
             CHECK(!Buy(slot, env, 2, 50));
             CHECK(!PlaceBid(slot, env, 2, 50));
