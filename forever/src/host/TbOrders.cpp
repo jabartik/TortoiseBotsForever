@@ -1801,6 +1801,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     // #1265: a player's explicit movement order (not the run's own) is not turned back by the leave-the-magma rule for ai::kLeaveMagmaPlayerOrderMs.
     if (!o.fromRun && (o.verb == "follow" || o.verb == "stay" || o.verb == "come" || o.verb == "move-direct"))
         ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().playerOrderMs = WorldTimer::getMSTime();
+    // A player's own order that moves the bot: a stay a run noted before it is not his any more.
+    if (!o.fromRun && (o.verb == "follow" || o.verb == "come" || o.verb == "move-direct" || o.verb == "flee" ||
+            o.verb == "guard" || o.verb == "freemove"))
+        ai->SetPlayerMovedSinceStay(true);
 
     // A sight pull's move that outlived its pull: reported as carried out (a late refusal would pause the run over an order only the sight
     // pull itself dropped), and it changes nothing.

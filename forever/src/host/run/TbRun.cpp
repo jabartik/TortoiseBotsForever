@@ -1092,7 +1092,7 @@ uint32 StayParty(RunRec const& rec, bool heldOnly)
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !ai->GetAiObjectContext() || (heldOnly && !ai->RunHoldActive()))
             continue;
-        bool const own = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0,
+        bool const own = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0 && !ai->PlayerMovedSinceStay(),
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !ai->RunHoldActive(), ai->HasPullWindow());
         bool const follows = playerLed || stoppolicy::EndFollows(own, rec.run.untilHit, MasterNear(rec, bot));
         if (ai->DoSpecificAction(follows ? "follow chat shortcut" : "stay chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
@@ -1515,7 +1515,10 @@ void NoteOwnStay(RunRec& rec, Player* bot)
 {
     PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
     if (ai && !ai->RunHoldActive() && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+    {
         rec.ownStay.insert(bot->GetGUID());
+        ai->SetPlayerMovedSinceStay(false);
+    }
 }
 
 // ---- the binding (decision D1): the tank is every other member's commander for the run; `.tb run stop` and the end of the run restore the old one ----
@@ -3757,9 +3760,17 @@ void OnBotLogout(ObjectGuid leader)
 
 bool KeepsOwnStay(ObjectGuid bot)
 {
+    Player* const player = ObjectAccessor::FindConnectedPlayer(bot);
+    PlayerbotAI* const ai = player ? PlayerbotAIStorage::Instance().GetAI(player) : nullptr;
     for (RunRec* rec : All())
         if (stoppolicy::RecordHoldsBots(Ended(*rec), rec->releasePending) && rec->ownStay.count(bot) && (rec->leader == bot || rec->bound.count(bot)))
-            return true;
+        {
+            // A newer movement order of the player's drops the noted stay: it must not come back after a relog.
+            if (ai && ai->PlayerMovedSinceStay())
+                rec->ownStay.erase(bot);
+            else
+                return true;
+        }
     return false;
 }
 

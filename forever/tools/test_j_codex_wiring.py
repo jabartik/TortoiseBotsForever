@@ -24,6 +24,16 @@ class Review(unittest.TestCase):
         self.assertIn("SetBotRole(bot, role, code, detail, !keepMovement);", orders)
         self.assertIn('if (follow)\n        ai->SetMovementStrategy("follow");', orders)
 
+    def test_a_newer_move_order_drops_the_noted_stay(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        self.assertIn("if (ai && ai->PlayerMovedSinceStay())\n                rec->ownStay.erase(bot);", run)
+        self.assertIn("rec.ownStay.count(guid) != 0 && !ai->PlayerMovedSinceStay(),", run)
+        self.assertIn("ai->SetPlayerMovedSinceStay(false);", run)
+        self.assertIn("ai->SetPlayerMovedSinceStay(true);", text("forever/src/host/TbOrders.cpp"))
+        chat = text("ai/playerbot/strategy/actions/ChatShortcutActions.cpp")
+        self.assertIn('if (source != "tb order" && source != "host summon")', chat)
+        self.assertEqual(chat.count("    NotePlayerMove(ai, event);\n"), 7)      # every shortcut that moves him, never stay
+
 
 if __name__ == "__main__":
     unittest.main()
