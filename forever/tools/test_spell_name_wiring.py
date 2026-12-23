@@ -35,6 +35,14 @@ class SpellNameWiringTest(unittest.TestCase):
                         'the 980/1014 name rule is gone')
         self.assertTrue(any('980' in b and 'Bane of Agony' in b and 'Curse of Agony' in b for b in self.blocks))
 
+    def test_all_six_ranks_of_curse_of_agony_are_renamed_back(self):
+        # The core's data names every rank "Bane of Agony". A rank left out is never found by the bot's "curse of agony":
+        # a warlock of level 28 or higher kept casting rank 2.
+        block = [b for b in self.blocks if 'Bane of Agony' in b]
+        self.assertEqual(len(block), 1)
+        for spell_id in (980, 1014, 6217, 11711, 11712, 11713):
+            self.assertRegex(block[0], r'info->Id == %d\b' % spell_id)
+
     def test_curse_of_doom_603_is_renamed_back(self):
         self.assertTrue(any('info->Id == 603' in b for b in self.blocks), 'no name rule for Curse of Doom 603')
         self.assertTrue(any('info->Id == 603' in b and 'Bane of Doom' in b and 'Curse of Doom' in b for b in self.blocks),
