@@ -44,6 +44,16 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         self.assertIn("if (!SendDeadRaise(rec, bot, anchor, point, where, nowMs))", raise_)
         self.assertEqual(raise_.count("DungeonRun::DeadLeadRaiseRefused(rec.run,"), 2)  # a raise that did not go out
 
+    def test_an_anchor_on_a_moving_platform_is_refused(self):
+        # its world coordinates can be over a shaft once it has moved; the policy goes on to the next spot
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        read = facts[facts.index("void ReadRaiseLandings("):facts.index("fx::Config ReadConfig()")]
+        self.assertIn('!spot.atPoint && anchor->GetTransport() ? spot.anchor + " is on a moving platform"', read)
+        glue = text("forever/src/host/run/TbRun.cpp")
+        body = glue[glue.index("void ApplyGhostRescues("):]
+        raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
+        self.assertIn("(!spot.atPoint && anchor->GetTransport()) ||", raise_)
+
     def test_a_late_acknowledgement_leaves_him_dead_until_he_has_landed(self):
         # This core raises a same-map mover where it stood before the teleport is acknowledged: the dead-lead raise
         # teleports him dead and the entrance recovery's pending state resurrects him once he has landed.

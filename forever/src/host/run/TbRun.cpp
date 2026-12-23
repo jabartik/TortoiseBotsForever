@@ -856,6 +856,7 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                 continue; // up, or on its way already
             if (!anchor || anchor == bot || !anchor->IsInWorld() || !anchor->IsAlive() || !rec.run.plan ||
                 anchor->GetMapId() != rec.run.plan->map || anchor->GetInstanceId() != rec.instanceId ||
+                (!spot.atPoint && anchor->GetTransport()) || // it boarded since the read
                 !GhostOwnedByRun(rec, lead, anchor->GetGUID()) || !GhostOwnedByRun(rec, lead, guid))
             {
                 DungeonRun::DeadLeadRaiseRefused(rec.run, "the raise of " + name + " did not go out: " + spot.anchor +
