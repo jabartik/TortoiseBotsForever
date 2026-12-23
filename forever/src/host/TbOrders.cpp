@@ -1399,7 +1399,9 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     run::RunRec* runRec = anyInCombat ? RunOf(bot) : nullptr;
     bool const isRunLead = runRec && runRec->leader == bot->GetGUID();
     // A stopped or finished record stays for status and events; it owns no new out-of-fight lead engagement.
-    bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped && runRec->run.state != DungeonRun::State::Done;
+    // A run in its end-fight still counts: its held tank goes for the party's attackers and gets no `follow`.
+    bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,
+        runRec->run.state == DungeonRun::State::Done, runRec->endFight);
     bool const leadOutOfFight = !leadInCombat && isRunLead && runLive;
     bool const mobOnPartyMember = leadInCombat ? MobsOnPartyMember(bot, ai) : leadOutOfFight && MobsOnPartyMemberOf(bot);
     // #858: a fight the party lets go (units it cannot attack only) is no reason to move the held bot; it holds until the flags drop.
@@ -1566,7 +1568,8 @@ void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)
     bool const leadIdle = !bot->GetVictim();
     bool const takenOver = ai->HasActiveMovementStrategy() || epoch != ai->MovementEpoch();
     run::RunRec* const runRec = (leadOutOfFight && anyInCombat) ? RunOf(bot) : nullptr;
-    bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped && runRec->run.state != DungeonRun::State::Done &&
+    bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,
+            runRec->run.state == DungeonRun::State::Done, runRec->endFight) &&
         runRec->leader == bot->GetGUID() &&
         run::RunLeadEngageLiftMatches(engageRunId, runRec->runId, engageStep, runRec->run.step);
     bool const retreatOn = runRec && runRec->run.retreatOn;
@@ -2812,7 +2815,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             // allow. The hold is the run's alone while it is active: an ended run's record (RunOf's fallback) or a paused one
             // keeps its last copy, and a body released by hand afterwards is nobody's to veto.
             run::RunRec* const heldRec = RunOf(bot);
-            bool const held = heldRec && heldRec->run.state == DungeonRun::State::Running &&
+            bool const held = heldRec && BotMgr::Instance().IsBot(offerer->GetGUID()) && // #1265: a player's raise is taken
+                heldRec->run.state == DungeonRun::State::Running &&
                 std::find(heldRec->rezBodyHeld.begin(), heldRec->rezBodyHeld.end(), bot->GetName()) != heldRec->rezBodyHeld.end();
             if (held)
             {

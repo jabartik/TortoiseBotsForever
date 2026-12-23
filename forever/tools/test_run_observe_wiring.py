@@ -50,7 +50,7 @@ class RunObserveWiring(unittest.TestCase):
     def test_tick_takes_the_cause_once_per_death(self):
         run = read("forever/src/host/run/TbRun.cpp")
         self.assertEqual(run.count("run::deathcause::Take(GuidKeyCompat(fallen->GetGUID()), nowMs, cause);"), 1)
-        self.assertEqual(run.count("NoteDeath(rec, nowMs, current, name);"), 1)
+        self.assertEqual(run.count("NoteDeath(rec, nowMs, current, name);"), 2)   # the tick, and the end's fight (an ended run has no tick)
         self.assertIn('NoteWithUnit(rec, nowMs, "death", step, unit,', run)
 
     def test_the_cause_table_is_guarded_for_map_threads(self):
