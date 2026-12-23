@@ -216,6 +216,7 @@ namespace ai
                 creators["hemorrhage"] = [](PlayerbotAI* ai) { return new SpellCanBeCastedTrigger(ai, "hemorrhage"); };
                 creators["mutilate"] = [](PlayerbotAI* ai) { return new MutilateTrigger(ai); };
                 creators["death mark"] = [](PlayerbotAI* ai) { return new DeathMarkTrigger(ai); };
+                creators["shank"] = [](PlayerbotAI* ai) { return new RogueShankTrigger(ai); };
                 creators["backstab"] = [](PlayerbotAI* ai) { return new BackstabTrigger(ai); };
                 creators["envenom"] = [](PlayerbotAI* ai) { return new EnvenomTrigger(ai); };
                 creators["shadow of death"] = [](PlayerbotAI* ai) { return new ShadowOfDeathTrigger(ai); };
@@ -255,6 +256,7 @@ namespace ai
                 creators["hemorrhage"] = [](PlayerbotAI* ai) { return new CastHemorrhageAction(ai); };
                 creators["mutilate"] = [](PlayerbotAI* ai) { return new CastMutilateAction(ai); };
                 creators["death mark"] = [](PlayerbotAI* ai) { return new CastDeathMarkAction(ai); };
+                creators["shank"] = [](PlayerbotAI* ai) { return new CastShankAction(ai); };
                 creators["ghostly strike"] = [](PlayerbotAI* ai) { return new CastGhostlyStrikeAction(ai); };
                 creators["gouge"] = [](PlayerbotAI* ai) { return new CastGougeAction(ai); };
                 creators["kidney shot"] = [](PlayerbotAI* ai) { return new CastKidneyShotAction(ai); };

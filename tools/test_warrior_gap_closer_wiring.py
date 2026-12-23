@@ -39,12 +39,12 @@ LEVELS = {"ACTION_IDLE": 1, "ACTION_NORMAL": 10, "ACTION_HIGH": 20, "ACTION_MOVE
 
 def relevance(expr):
     expr = expr.strip()
-    m = re.fullmatch(r"(ACTION_\w+)(?:\s*([+-])\s*(\d+))?", expr)
+    m = re.fullmatch(r"(ACTION_\w+)(?:\s*([+-])\s*([\d.]+)f?)?", expr)
     if not m:
         raise AssertionError("unparsed relevance %r" % expr)
     value = LEVELS[m.group(1)]
     if m.group(2):
-        value += int(m.group(3)) * (1 if m.group(2) == "+" else -1)
+        value += float(m.group(3)) * (1 if m.group(2) == "+" else -1)
     return value
 
 

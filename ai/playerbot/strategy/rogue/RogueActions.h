@@ -451,6 +451,14 @@ namespace ai
         CastDeathMarkAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "death mark") {}
     };
 
+    class CastShankAction : public CastMeleeSpellAction
+    {
+    public:
+        // Forever's off-hand strike (Shank, 1329283/1329549): generates energy
+        // and can trigger Venom and Boot Knife. Gated by RogueShankTrigger.
+        CastShankAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "shank") {}
+    };
+
     class CastMarkForDeathAction : public CastMeleeSpellAction
     {
     public:

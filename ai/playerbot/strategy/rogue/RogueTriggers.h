@@ -59,6 +59,16 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Opt-in (TortoiseBots.Run.RogueShank): Forever's off-hand energy strike,
+    // used in combat out of stealth at 5-80 energy with an off-hand weapon
+    // (runtime/policy/class/RogueShankPolicy.h).
+    class RogueShankTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        RogueShankTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "shank") {}
+        bool IsActive() override;
+    };
+
     class EnvenomTrigger : public NoBuffAndComboPointsAvailableTrigger
     {
     public:
