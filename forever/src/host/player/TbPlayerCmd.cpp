@@ -45,6 +45,7 @@
 #include "DatabaseEnv.h"
 #include "DB2Stores.h"
 #include "Define.h"
+#include "InstanceScript.h"
 #include "GitRevision.h"
 #include "Group.h"
 #include "Log.h"
@@ -934,7 +935,7 @@ void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
-// The facts of DecideLoneFight, read off the live party and the bot's own combat list.
+// The facts of DecideLoneFight, read off the live party, the instance and the bot's own combat list.
 LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
 {
     LoneFight f;
@@ -947,7 +948,9 @@ LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
                 if (Player* const member = ref.GetSource(); member && member != bot && member->IsInCombat())
                     f.otherInCombat = true;
     f.far = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
-    f.bossOrPlayer = bot->GetCombatManager().HasPvPCombat();
+    // A running encounter counts also when no boss is in the bot's own list (the party dead, the boss submerged, only adds left).
+    InstanceScript const* const script = bot->GetInstanceScript();
+    f.bossOrPlayer = bot->GetCombatManager().HasPvPCombat() || (script && script->IsEncounterInProgress());
     for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
         if (Unit* const other = ref ? ref->GetOther(bot) : nullptr)
             if (Creature* const creature = other->ToCreature(); creature && (creature->IsDungeonBoss() || creature->isWorldBoss()))

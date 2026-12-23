@@ -139,7 +139,8 @@ class Wiring(unittest.TestCase):
 
     def test_a_player_with_no_named_role_counts_by_his_talents(self):
         role = function_body(self.dungeon_cpp, r"std::uint8_t MemberRole\(Player\* member, Group\* group\)\s*\{")
-        self.assertIn("return dtele::MemberRoleBit(named, h3::BotNaturalRoles(member));", role)
+        # the talents alone: the engine's group role would make a retribution paladin player the substitute tank
+        self.assertIn("return dtele::MemberRoleBit(named, h3::TalentRole(member));", role)
         for named in ("lfgroles::LfgRole(", "group->GetLfgRoles(", "lfgroles::SoloRole("):
             self.assertIn(named, role)
         composition = function_body(self.dungeon_cpp, r"Composition CompositionOf\(Player\* player\)\s*\{")

@@ -190,7 +190,7 @@ std::uint8_t MemberRole(Player* member, Group* group)
             named = lfgfill::EngineRoleOfCore(group->GetLfgRoles(member->GetGUID()));
         if (!named)
             named = lfgroles::SoloRole(member->GetGUID());
-        return dtele::MemberRoleBit(named, h3::BotNaturalRoles(member));
+        return dtele::MemberRoleBit(named, h3::TalentRole(member));
     }
     if (std::uint8_t const core = group ? lfgfill::EngineRoleOfCore(group->GetLfgRoles(member->GetGUID())) : 0)
         return core;

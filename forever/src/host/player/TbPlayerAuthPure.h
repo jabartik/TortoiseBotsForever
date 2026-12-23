@@ -315,7 +315,10 @@ inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs,
         sinceMs = nowMs;
     std::uint64_t const waited = nowMs - sinceMs;
     if (waited >= kLoneFightWaitMs)
+    {
+        sinceMs = 0;   // used up: the next lone fight waits its own minute
         return LoneFightVerdict::Come;
+    }
     leftS = static_cast<std::uint32_t>((kLoneFightWaitMs - waited + 999) / 1000);
     return LoneFightVerdict::Wait;
 }

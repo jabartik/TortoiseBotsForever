@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
+- Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
 - `.bot hire` where chat hiring is off now says what to do: talk to a `<Mercenary Hire>` recruiter and choose there
 - `.bot summon` no longer answers `no-spot` in low places such as a dungeon entrance: the sight check beside you asked for twice your height of headroom

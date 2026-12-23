@@ -164,7 +164,7 @@ int main()
         std::uint32_t left = 0;
         CHECK(p::DecideLoneFight(lone, 1000, since, left) == p::LoneFightVerdict::Wait && left == 60);
         CHECK(p::DecideLoneFight(lone, 31000, since, left) == p::LoneFightVerdict::Wait && left == 30);
-        CHECK(p::DecideLoneFight(lone, 61000, since, left) == p::LoneFightVerdict::Come);
+        CHECK(p::DecideLoneFight(lone, 61000, since, left) == p::LoneFightVerdict::Come && since == 0);   // the ask is used up
         CHECK(p::DecideLoneFight(lone, 400000, since, left) == p::LoneFightVerdict::Wait);   // an old ask is forgotten
         for (bool p::LoneFight::*held : { &p::LoneFight::callerInCombat, &p::LoneFight::otherInCombat, &p::LoneFight::bossOrPlayer })
         {

@@ -20,8 +20,12 @@ class LoneFightSummonWiringTest(unittest.TestCase):
     def test_the_facts_cover_every_group_member_bosses_and_players(self):
         facts = CMD[CMD.index("LoneFight LoneFightOf("):CMD.index("void TeleportRefusal(")]
         for needle in ("{ player->GetGroup(), bot->GetGroup() }", "member != bot && member->IsInCombat()",
-                       "HasPvPCombat()", "IsDungeonBoss()", "isWorldBoss()", "kLoneFightFarYd"):
+                       "HasPvPCombat()", "script && script->IsEncounterInProgress()", "IsDungeonBoss()", "isWorldBoss()", "kLoneFightFarYd"):
             self.assertIn(needle, facts)
+
+    def test_a_summon_that_comes_uses_the_ask_up(self):
+        pure = (ROOT / "forever/src/host/player/TbPlayerAuthPure.h").read_text()
+        self.assertIn("sinceMs = 0;   // used up: the next lone fight waits its own minute", pure)
 
 
 if __name__ == "__main__":

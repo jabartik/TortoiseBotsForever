@@ -195,7 +195,7 @@ struct Composition
 };
 
 // One member's one role, from role bits (1 tank, 2 healer, 4 damage): what the player named (Group Finder tick, party role,
-// remembered), else what the character is built as (talents, stance). Tank, then healer, then damage.
+// remembered), else what the spent talents say. Tank, then healer, then damage.
 inline std::uint8_t MemberRoleBit(std::uint8_t named, std::uint8_t built)
 {
     std::uint8_t const mask = named ? named : built;
