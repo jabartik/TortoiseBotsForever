@@ -549,6 +549,28 @@ void TestNoClaimsAtAllStillResets()
     CHECK(HasStateRow("t-none"));
 }
 
+// The gear mode row goes with the character, also when the gear store never found its table earlier in this process.
+void TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_gear_mode"] = { "guid", "tier", "ilvl_cap", "updated" };
+    CharacterDatabase.moduleGearModeGuids = { 101 };
+    CharacterDatabase.failSchemaMatch = "TABLE_NAME = 'tortoise_bots_gear_mode'";
+    CharacterDatabase.failSchemaTimes = 100;
+    pool::Reset::PlanAtStartup("once:t-gear");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+
+    CharacterDatabase.failSchemaTimes = 0;
+    pool::Reset::Shutdown();
+    pool::Reset::PlanAtStartup("once:t-gear");
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 2);
+    CHECK(CharacterDatabase.moduleGearModeGuids.empty());
+}
+
 // The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
 void SeedGroup(uint32 group, std::initializer_list<uint64> members)
 {
@@ -1106,6 +1128,7 @@ int main()
     TestAFailedClaimsReadDeletesNothing();
     TestAnUnconfirmedEmptyClaimsReadDeletesNothing();
     TestNoClaimsAtAllStillResets();
+    TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing();
 
     if (g_fail)
     {

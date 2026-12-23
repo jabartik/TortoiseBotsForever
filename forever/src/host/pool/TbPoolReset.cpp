@@ -576,6 +576,8 @@ bool ModuleRowDeletes(std::uint64_t guid, std::vector<std::string>& statements)
         { "tortoise_bots_guild_order", "bot_guid" },
         { "tortoise_bots_guild_order_refund", "bot_guid" },
         { "tortoise_bots_guild_disenchant", "bot_guid" },
+        // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
+        { "tortoise_bots_gear_mode", "guid" },
     };
     statements.clear();
     for (Table const& table : tables)

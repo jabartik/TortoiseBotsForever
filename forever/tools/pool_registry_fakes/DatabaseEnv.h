@@ -211,6 +211,7 @@ public:
     std::vector<uint64> moduleDbStoreGuids;
     std::vector<uint64> moduleCustomStrategyOwners;
     std::vector<uint64> moduleCommanderGuids;
+    std::vector<uint64> moduleGearModeGuids;
     std::vector<uint64> claimedBotGuids;    // `tortoise_bots_claimed`
     bool failClaimSelect = false;
     bool failClaimCount = false;
@@ -788,6 +789,12 @@ public:
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "commander_guid").c_str(), nullptr, 10));
             fakePoolEvents.push_back("DELETE tb_commander_binding " + std::to_string(guid));
             moduleCommanderGuids.erase(std::remove(moduleCommanderGuids.begin(), moduleCommanderGuids.end(), guid), moduleCommanderGuids.end());
+            return true;
+        }
+        if (sql.rfind("DELETE FROM `tortoise_bots_gear_mode`", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
+            moduleGearModeGuids.erase(std::remove(moduleGearModeGuids.begin(), moduleGearModeGuids.end(), guid), moduleGearModeGuids.end());
             return true;
         }
         if (sql.rfind("DELETE FROM `tortoise_bots_guild_order`", 0) == 0)
