@@ -259,7 +259,7 @@ With this on, a pull that brings more bodies than `AiPlayerbot.DungeonRunAutoCcA
 
 The families are the mage's Polymorph, a priest's Shackle Undead, a warlock's Banish, a druid's Hibernate, a warlock's Seduction while its succubus lives, a paladin's Repentance, and, only with `AiPlayerbot.DungeonRunAutoCcRisky`, Fear and Scare Beast. A rogue's Sap needs a real player as its master, which a bot-led run does not have, so it is not ordered there. A hunter's Freezing Trap is never an automatic pick (a trap only freezes a mob that walks onto it); the hunter's class row still uses a mark a player or the plan set.
 
-Only elite units are candidates, plus any unit the plan lists in `cc_always`/`cc_priority`; a unit the plan lists in `cc_never` is never marked. The pull target, the tank's own target, the party's focus, a unit the boss tactics kill first (or must die together with) and a unit the party has dotted are left alone, as is a unit that already carries a hold or whose spawn comes back within a minute. A unit may be more than three levels over its bot's, in which case another bot is tried. The order names its family, so only that class row casts on the mark; the run records the icon and clears its own icons and the bots' marks when the run ends.
+Only elite units are candidates, plus any unit the plan lists in `cc_always`/`cc_priority`; a unit the plan lists in `cc_never` is never marked. The pull target, the tank's own target, the party's focus, a unit the boss tactics kill first (or must die together with) and a unit the party has dotted are left alone, as is a unit that already carries a hold or whose spawn comes back within a minute. On a plan row with the kill order flag (`32768`), a type the boss tactics kill first may have one of its units held while another of it stays free. A unit may be more than three levels over its bot's, in which case another bot is tried. The order names its family, so only that class row casts on the mark; the run records the icon and clears its own icons and the bots' marks when the run ends.
 
 Off: the run uses only the plan's own crowd-control rows, and no automatic mark is placed.
 
@@ -398,6 +398,7 @@ The Forever SQL creates the boss-tactic table but ships no rows for it, so on a 
 
 ### `AiPlayerbot.DungeonRunLowKillFirstPct`
 Health percent at or under which an engaged `kill_first` unit is focused ahead of every `kill_first` rank.
+(A plan's own `pull` or `boss` row can also set the kill order for one fight: flag `32768`, see the dungeon run leader guide.)
 **Default:** `0` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** needed
 
 <details>
