@@ -14289,10 +14289,10 @@ static DungeonPlan PitBringPlan()
     plan.map = 229;
     PlanStep rest = Step(PlanStepKind::Rest, -20, -352, 31.85f);
     rest.flags = 1048576;
-    PlanStep gate = Step(PlanStepKind::Portal, 57, -530, -4.3f);
+    PlanStep gate = Step(PlanStepKind::Portal, 57, -530, -5.88f);
     gate.flags = 268435456;
     gate.radius = 8;
-    plan.steps = {rest, gate, Step(PlanStepKind::Rest, 57, -530, -4.3f), Step(PlanStepKind::Move, 43, -530, -15.8f)};
+    plan.steps = {rest, gate, Step(PlanStepKind::Rest, 57, -530, -5.88f), Step(PlanStepKind::Move, 43, -530, -15.8f)};
     return plan;
 }
 
@@ -14317,7 +14317,7 @@ static void TestOpenBringRoute()
     PlanStep gate = plan.steps[1];
     CHECK(ai::NormalizePlanStep(gate) == ai::PlanStepRefusal::None);
     Facts const hall = PitBringParty(-20, -352, 31.85f);
-    Facts const pit = PitBringParty(57, -530, -4.3f);
+    Facts const pit = PitBringParty(57, -530, -5.88f);
     auto run = [](DungeonPlan const& p, Facts const& f, Run& r, int ticks, std::vector<std::string>& orders)
     {
         (void)p;
@@ -14331,7 +14331,7 @@ static void TestOpenBringRoute()
     CHECK(r.state == State::Running && r.portalMembers == std::vector<std::uint64_t>({11, 22, 33, 44, 55}));
     CHECK(Tick(r, pit).empty());
     CHECK(r.step == 2 && r.state == State::Running);
-    CHECK(r.checkpoint == 1 && r.routeKnown && r.anchorZ == -4.3f);
+    CHECK(r.checkpoint == 1 && r.routeKnown && r.anchorZ == -5.88f);
     CHECK(WipeReturnReached(r) == 1); // a wipe's return goes to the landing, not back into the hall
 
     // Landed means within 3 yd: 5 yd out is not there yet.
@@ -14443,6 +14443,15 @@ static void TestOpenBringRoute()
 }
 
 // The way back over the gap (#1265): a party of five with positions, driven by the run's own orders.
+// The floor probed round the landing, steep stairs: 57 -530 -5.88, 55 -530 -7.51, 59 -530 -4.24, 57 -528 -6.62 and
+// 57 -532 -5.13 (a plane through them); elsewhere the floor is where the point says.
+static float PitStairsFloor(float x, float y, float z)
+{
+    if (ai::PlanDistance(x, y, 0, 57, -530, 0) > 6)
+        return z;
+    return -5.88f + 0.8175f * (x - 57) - 0.3725f * (y + 530);
+}
+
 struct PitWorld
 {
     struct Man
@@ -14453,6 +14462,8 @@ struct PitWorld
     Man man[5];
     std::vector<std::string> orders;
     int bringsAstray = 0; // a bring order with a member neither at the start point nor within 5 yd of the landing
+    bool stairs = false;  // the landing stands on the probed stairs
+    int offFloor = 0;     // rescue orders whose floor is outside the executor's band of the ordered height
 
     void Put(int i, float x, float y, float z) { man[i].x = x; man[i].y = y; man[i].z = z; }
     void All(float x, float y, float z)
@@ -14478,7 +14489,10 @@ struct PitWorld
         f.leadAlive = man[0].alive;
         f.walkBackRescue = true;
         f.pointLiquid = [](float, float, float) { return false; };
-        f.pointFloorZ = [](float, float, float z) { return z; };
+        if (stairs)
+            f.pointFloorZ = PitStairsFloor;
+        else
+            f.pointFloorZ = [](float, float, float z) { return z; };
         char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
         f.alive = 0;
         for (int i = 0; i < 5; ++i)
@@ -14500,7 +14514,7 @@ struct PitWorld
             f.rescueRead = true;
             f.rescueReadX = r.rescueScanWanted ? r.rescueScanX : 57;
             f.rescueReadY = r.rescueScanWanted ? r.rescueScanY : -530;
-            f.rescueReadZ = r.rescueScanWanted ? r.rescueScanZ : -4.3f;
+            f.rescueReadZ = r.rescueScanWanted ? r.rescueScanZ : -5.88f;
         }
         return f;
     }
@@ -14520,13 +14534,13 @@ struct PitWorld
         if (o == "portal")
         {
             for (int i = 0; i < 5; ++i)
-                if (Yd(i, -20, -352, 31.85f) > 8 && Yd(i, 57, -530, -4.3f) > 5)
+                if (Yd(i, -20, -352, 31.85f) > 8 && Yd(i, 57, -530, -5.88f) > 5)
                 {
                     ++bringsAstray;
                     break;
                 }
             for (int i = 0; i < down; ++i)
-                Put(i, 57, -530, -4.3f);
+                Put(i, 57, -530, -5.88f);
         }
         else if (o.compare(0, 5, "move ") == 0 && std::sscanf(o.c_str(), "move %f %f %f", &x, &y, &z) == 3)
         {
@@ -14542,6 +14556,13 @@ struct PitWorld
             for (int i = 1; i < 5; ++i)
                 if (o.compare(7, std::string(names[i]).size(), names[i]) == 0)
                     who = i;
+            if (stairs) // the executor's floor band (RescueSpotJudge), then the bot stands on that floor
+            {
+                float const floor = PitStairsFloor(x, y, z);
+                if (floor < z - kSkipFloorBelowYd || floor > z + kSkipFloorAboveYd)
+                    ++offFloor;
+                z = floor;
+            }
             Put(who, x, y, z);
         }
         return o;
@@ -14750,11 +14771,11 @@ static void TestOpenBringByHand()
     // The bots alone brought down: the player is still missing, the row is not done.
     CHECK(Resume(r));
     for (int i = 0; i < 3 && r.state == State::Running; ++i)
-        CHECK(Tick(r, party(57, -530, -4.3f, false)).empty());
+        CHECK(Tick(r, party(57, -530, -5.88f, false)).empty());
     CHECK(r.state == State::Paused && r.step == 1);
     CHECK(Resume(r));
     for (int i = 0; i < 3 && r.step < 2; ++i)
-        CHECK(Tick(r, party(57, -530, -4.3f, true)) != "portal");
+        CHECK(Tick(r, party(57, -530, -5.88f, true)) != "portal");
     if (r.step != 2)
         std::cerr << "brought by hand: step " << r.step << ", " << r.note << "\n";
     CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
@@ -14765,7 +14786,7 @@ static void TestOpenBringFightAtTheRetry()
 {
     DungeonPlan const plan = PitBringPlan();
     Facts const hall = PitBringParty(-20, -352, 31.85f);
-    Facts seven = PitBringParty(57, -530, -4.3f);
+    Facts seven = PitBringParty(57, -530, -5.88f);
     seven.members[3].x = 57;
     seven.members[3].y = -537; // one bot 7 yd out
     Facts fight = seven;
@@ -14793,6 +14814,34 @@ static void TestOpenBringFightAtTheRetry()
     for (int i = 0; i < 3 && r.step < 2; ++i)
         CHECK(Tick(r, seven) != "portal");
     CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
+}
+
+// The landing is on steep stairs: members 2 yd off stand 1.6 yd higher or lower, and none of that counts as fallen.
+static void TestOpenBringStairs()
+{
+    DungeonPlan const plan = PitWayPlan();
+    // The bring's arrival with the five on the probed points round the landing.
+    Run r = Start(&plan);
+    PitWorld w;
+    w.stairs = true;
+    w.All(-22, -328, 31.7f);
+    for (int i = 0; i < 40 && std::find(w.orders.begin(), w.orders.end(), "portal") == w.orders.end(); ++i)
+        w.Step(r);
+    CHECK(r.step == 2);
+    float const spots[5][2] = {{57, -530}, {55, -530}, {59, -530}, {57, -528}, {57, -532}};
+    for (int i = 0; i < 5; ++i)
+        w.Put(i, spots[i][0], spots[i][1], PitStairsFloor(spots[i][0], spots[i][1], 0));
+    w.Step(r);
+    if (r.step != 3)
+        std::cerr << "stairs arrival: step " << r.step << ", " << r.note << "\n";
+    CHECK(r.state == State::Running && r.step == 3 && r.checkpoint == 2);
+    // A wipe's return to the landing: every member's spot passes the floor band (else the lead bot's own), and the run goes on.
+    w.Wipe();
+    for (int i = 0; i < 150 && r.state == State::Running && !(r.step >= 4 && w.man[0].alive); ++i)
+        w.Step(r);
+    if (r.state != State::Running || r.step < 4 || w.offFloor)
+        std::cerr << "stairs return: step " << r.step << ", off floor " << w.offFloor << ", " << r.note << "\n";
+    CHECK(r.state == State::Running && r.step >= 4 && w.offFloor == 0);
 }
 
 static void TestPortalLanding()
@@ -118845,6 +118894,7 @@ int main()
     TestOpenBringNoLoop();
     TestOpenBringByHand();
     TestOpenBringFightAtTheRetry();
+    TestOpenBringStairs();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();

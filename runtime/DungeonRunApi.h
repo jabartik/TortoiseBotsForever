@@ -30,8 +30,8 @@ struct BringRoute
 inline constexpr BringRoute kBringRoutes[] = {
     // Blackmaw Hold: Behemoth's room to the cave.
     {2974, 3479.572f, 2961.972f, 136.644f, 60, 3508, 3030, -60.687f, 8, 247207, 5, false},
-    // Lower Blackrock Spire: the hall past Omokk to the pit stairs.
-    {229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true},
+    // Lower Blackrock Spire: the hall past Omokk to the pit stairs (steep: the floor probed at 57 -530 is -5.88).
+    {229, -20, -352, 31.85f, 8, 57, -530, -5.88f, 8, 0, 0, true},
 };
 
 // ---- The rescue's landing: ONE value object ----
