@@ -538,8 +538,7 @@ void NoteHireMoneyChange(Player* bot, std::int64_t amount)
         return;
     std::uint64_t const spent = std::uint64_t(-amount);
     std::uint64_t const purse = bot->GetMoney() > spent ? bot->GetMoney() - spent : 0;
-    hiretrade::HireSpend const spend =
-        t_serviceCharge == bot ? hiretrade::HireSpend::ServerCharge : hiretrade::HireSpend::Purchase;
+    hiretrade::HireSpend const spend = hiretrade::SpendOf(t_serviceCharge == bot, bot->IsInFlight());
     life.SetStartMoney(bot->GetGUID(),
         hiretrade::StartMoneyAfter(spend, life.StartMoney(bot->GetGUID()), bot->GetMoney(), purse));
 }

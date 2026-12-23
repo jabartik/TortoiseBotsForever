@@ -43,6 +43,13 @@ enum class HireSpend : std::uint8_t
     Purchase,
 };
 
+// Which of the two a spend is. A flight's first fare is taken inside the order's service scope; the server takes the
+// later legs' fares in flight, where nothing is bought.
+inline HireSpend SpendOf(bool serviceScope, bool inFlight)
+{
+    return serviceScope || inFlight ? HireSpend::ServerCharge : HireSpend::Purchase;
+}
+
 // The start money the hire still has to keep after a spend took its purse from `before` to `after`. Only a server charge
 // lowers it, by the part of the charge that came out of the start money; nothing bought ever does.
 inline std::uint64_t StartMoneyAfter(HireSpend spend, std::uint64_t startMoney, std::uint64_t before, std::uint64_t after)

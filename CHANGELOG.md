@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Hired bots: flight costs are counted correctly
 - Hire: small gaps closed in what a hire may spend and hand back (#1314)
 - A pool reset or purge stops when the database gives no answer about guild bots.
 - Run: `.tb run status` no longer lists the next boss as dead the moment the boss before it dies (in Scholomance, Darkmaster Gandling read dead while he stood there).

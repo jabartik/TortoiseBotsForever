@@ -103,6 +103,15 @@ int main()
     CHECK(StartMoneyAfter(HireSpend::Purchase, 100, 100, 70) == 100);        // nothing bought lowers it
     CHECK(StartMoneyAfter(HireSpend::ServerCharge, kStartMoneyUnknown, 100, 40) == kStartMoneyUnknown);
 
+    // A two-leg flight: the first fare in the order's scope, the second taken by the server in flight.
+    {
+        std::uint64_t floor = 100;
+        floor = StartMoneyAfter(SpendOf(true, false), floor, 100, 70);
+        floor = StartMoneyAfter(SpendOf(false, true), floor, 70, 30);
+        CHECK(floor == 30);
+        CHECK(SpendOf(false, false) == HireSpend::Purchase);      // landed: a purchase again
+    }
+
     // At the auction house: a restocked stack (stock, unbound, never received) is not for sale, however much money the
     // hire has, and what a sale pays in is handed over only above the start money, like any other coin.
     {
