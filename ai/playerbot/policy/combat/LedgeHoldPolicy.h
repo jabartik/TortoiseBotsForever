@@ -152,7 +152,8 @@ namespace ai
     // walk, or the destination of a chase generator that has no spline yet. DIRECTION decides, not the start: a mover with a floor under
     // him who is less than kLedgeHoldRouteMarginYd (3 yd, the same margin as the route gate) past the line is stopped when any remaining
     // point lies kLedgeHoldNetPastYd or more farther OUT than where he stands, or than the line itself while he is on the safe side.
-    // A path that comes back in is recovery and is never stopped. Never a mover without floor (he is on the link: a stop ends it over the
+    // A path that comes back in is recovery and is never stopped; a member already past the line whose path ends inside may use it down to
+    // the -3 yd margin (the way in may dip out on the way). Never a mover without floor (he is on the link: a stop ends it over the
     // pit), one 3 yd or more past the line, or one in the pit. No path query: the points are the ones already launched.
     inline bool LedgeHoldNetStops(LedgeHold const& l, float moverX, float moverY, bool moverHasFloor, bool moverInPit,
         std::vector<LedgeHoldXY> const& remaining)
@@ -162,7 +163,12 @@ namespace ai
         float const here = LedgeHoldSignedYd(l, moverX, moverY);
         if (here <= -kLedgeHoldRouteMarginYd)
             return false;
-        float const farthest = std::min(here, 0.0f) - kLedgeHoldNetPastYd;
+        float farthest = std::min(here, 0.0f) - kLedgeHoldNetPastYd;
+        // A member already past the line whose path ENDS inside (not LedgeHoldBeyond) is walking back in, and the way in may dip out
+        // by a step on the way: it may use the strip down to the same margin the net ends at (kLedgeHoldRouteMarginYd), not only
+        // as far out as he stands now.
+        if (here < 0.0f && !remaining.empty() && !LedgeHoldBeyond(l, remaining.back().x, remaining.back().y))
+            farthest = std::min(farthest, -kLedgeHoldRouteMarginYd); // never stricter than the mover's own 0.5 yd allowance
         for (LedgeHoldXY const& p : remaining)
             if (LedgeHoldSignedYd(l, p.x, p.y) <= farthest)
                 return true;

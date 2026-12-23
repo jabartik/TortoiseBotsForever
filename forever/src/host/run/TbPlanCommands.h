@@ -11,8 +11,10 @@
 #pragma once
 
 #include "ChatCommand.h"
+#include "ai/playerbot/DungeonPlanMgr.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 class ChatHandler;
@@ -36,6 +38,9 @@ struct PlanSwap
     std::string why;
     uint32_t changes = 0;
 };
-PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string());
+// `planVeto`: asked with the new plan table before anything is installed; a non-empty answer refuses the swap with that reason. It is not asked on a
+// database without the unit table.
+PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string(),
+    std::function<std::string(ai::DungeonPlanTable const&)> const& planVeto = {});
 }
 }

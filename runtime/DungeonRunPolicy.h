@@ -1069,6 +1069,10 @@ constexpr std::uint32_t kFledHoldWaitMs = 30000;
 // 12-12..12-14: it never came back within 30 s, and the only answer was the resume). 60 s = kSpawnHoldMs, the other
 // bounded hold.
 constexpr std::uint32_t kFledUnreadLetGoMs = 60000;
+// The same let-go for an enemy of ANOTHER pack that joined the row's fight (not the pull's own pack, none of the row's spawns)
+// and ran out of the loaded area, once nobody fights and the row's own pack is dead: it is no part of what this row has to
+// clear, so it waits this long, not kFledUnreadLetGoMs (BRD 47: a joiner of the next pack held a finished pull open).
+constexpr std::uint32_t kJoinedUnreadLetGoMs = 10000;
 // A pull step is not done while a unit of its own entry stands this close to the pull point and not fled (the 2026-12-04
 // Gnomeregan wall: pull group 6 ended "cleared" with its Dark Iron Agent at 13 % and a Mechanized Guardian at 5 % left
 // 25-38 yd from the point; the agent then killed the party during the next step). The residue band (radius + the key)
@@ -2089,6 +2093,13 @@ struct LootCandFact
     // The party members with a navmesh path read that does not reach it (the glue asks each member's own path: a bot that can
     // walk there may loot it whatever the lead's path says; a member not named has a path or none was read).
     std::vector<std::string> unreachableFor;
+    // The party members who can take the row's item from this body (a loot slot of the item that is theirs to take: a quest
+    // item only a member with the quest, who does not carry it yet, is shown), read when the row has an item. lootersRead false:
+    // not read (no verdict).
+    bool lootersRead = false;
+    std::vector<std::string> looters;
+    bool questOnly = false;            // every copy of the row's item on this body drops only for members with its quest
+    std::vector<std::string> needers;  // the living party members whose quest still wants the row's item (they have not enough of it)
 };
 
 // One party member's read of the task row's step.item: the item's own guid and remaining lifetime, and whether the
@@ -3931,6 +3942,9 @@ struct Run
     // The unread runners the run let go by itself on this step (kFledUnreadLetGoMs): the clear note names them. A step
     // change clears it; a resume reset keeps it, as it keeps Run::fledPaused (the clear of a resumed row still names it).
     std::unordered_set<std::uint64_t> fledLetGo;
+    // The part of fledLetGo that went by kJoinedUnreadLetGoMs (an enemy of another pack that joined): the clear note names it
+    // with its own seconds. Cleared with fledLetGo.
+    std::unordered_set<std::uint64_t> fledLetGoJoined;
     // Where the fight a released runner ran from stood, kept past the step that released it: a runner the run let go
     // (or a resume went on past) is no pull from beyond that leash on the row that released it and on every later one
     // (Stratholme's rows name the same 10418 one after another), because a pull from there drags the pack it ran to. A
@@ -3943,6 +3957,10 @@ struct Run
         float z = 0.0f;
     };
     std::unordered_map<std::uint64_t, FledRelease> fledReleased;
+    // Where each record unit stood the first time this step's fight read it (an engaged read, else the record's own lookup):
+    // StepFightReleasedForeign judges another pack by this place, not by the DB spawn's home, which a script that moved the unit
+    // into the fight leaves behind. A step change starts it over with StepFightLast. A place at exactly the origin is no read.
+    std::unordered_map<std::uint64_t, FledRelease> stepFightFirstSeen;
     // What holds the current step out of combat this tick (StepHoldText, set at the start of the step's tick, empty:
     // nothing holds it) and the step it was computed for: the run's `hold` events start and end on its changes.
     std::string holdText;
@@ -5088,6 +5106,7 @@ struct Run
         std::uint32_t savedPulls = 0, savedFruitlessPulls = 0, savedFruitlessFights = 0, savedPackRepulls = 0, savedOpenAtLastPull = 0;
         std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
         std::unordered_set<std::uint64_t> savedPassed;
+        std::unordered_set<std::uint64_t> savedRespawnPassed; // the guards RespawnedPackTick put into `passed` (a respawn), kept with it
         std::unordered_map<std::uint32_t, std::uint32_t> savedDeadSpawns;
         std::uint64_t savedCapElapsedMs = 0;
         bool savedCapOn = false;
@@ -14831,6 +14850,7 @@ inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
     d.savedOpenAtLastPull = static_cast<std::uint32_t>(r.openAtLastPull);
     d.savedPullTries = r.pullTries;
     d.savedPassed = r.passed;
+    d.savedRespawnPassed = r.respawnPassed;
     d.savedDeadSpawns = r.stepDeadSpawnsStep == r.step ? r.stepDeadSpawns : std::unordered_map<std::uint32_t, std::uint32_t>();
     d.savedCapOn = r.pullCapStartMs != 0;
     d.savedCapElapsedMs = d.savedCapOn && r.runMs + 1 >= r.pullCapStartMs ? r.runMs + 1 - r.pullCapStartMs : 0;
@@ -14847,6 +14867,7 @@ inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
     r.openAtLastPull = d.savedOpenAtLastPull;
     r.pullTries = d.savedPullTries;
     r.passed = d.savedPassed;
+    r.respawnPassed = d.savedRespawnPassed;
     r.stepDeadSpawns = d.savedDeadSpawns;
     r.stepDeadSpawnsStep = r.step;
     r.pullCapStartMs = d.savedCapOn ? r.runMs + 1 - std::min<std::uint64_t>(d.savedCapElapsedMs, r.runMs) : 0;
@@ -18642,6 +18663,10 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     float const toLanding = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f);
     if (toLaunch < toLanding)
         return std::fabs(m.z - l.z) <= kLaunchSideDzYd ? HopSide::Launch : HopSide::Neither;
+    // A member falling past the landing (more than kCrossedFellBelowYd below its floor) is no one standing on it, whatever floor or
+    // path the reads find for him on the way down. A smaller drop may be a sloped landing area (below).
+    if (m.z < hop.groundZ - kCrossedFellBelowYd)
+        return HopSide::Neither;
     // Landing side: grounded means not falling (airborne above) and standing on the floor the glue reads under him
     // (Facts::pointFloorZ: at most kGroundedAboveFloorYd off it), and that floor is the landing's. Without a floor read he is
     // not known to be grounded.
@@ -22345,6 +22370,12 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         // step_off_yd is the TANK's allowance at its stand: a member is back at the fight point (or the stand) only inside the
         // live line's kHoldReturnYd, so a member knocked back to the firing stand is recalled however far the row lets the tank stand off.
         hitOffStand = hitFromStand2d > kHoldReturnYd || std::fabs(hitDz) > kStandHoldRecallDz;
+        // Back at the fight point means within kHoldReturnYd of it AND nearer to it than to the firing stand: where the stand
+        // lies closer than kHoldReturnYd to the fight point (Dire Maul North, 4 yd) a member knocked back to the stand is within
+        // the radius of both and would count as back.
+        if (!hitOffStand && anchor != st &&
+            std::hypot(hitMember->x - st->x, hitMember->y - st->y) < hitFromStand2d)
+            hitOffStand = true;
     }
     bool const recallMemberHit = recallKeyOn && memberHit && hitMember && r.standHoldRecallName == hitMember->name;
     if (recallMemberHit && !hitOffStand)
@@ -37460,19 +37491,29 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     // no home read, the body's place.
     if (u.spawnOfLaterRow)
         return true;
+    // Both places must be a later row's: the one it is judged by (its DB home, else its body) and, when the fight has read it, the
+    // one where it was first read. A script moves a unit off its home, a late first read sees it after it ran in: neither alone
+    // makes it another pack's.
+    auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
+    bool const seen = firstSeen != r.stepFightFirstSeen.end();
+    float const hx = u.homeRead ? u.homeX : u.x, hy = u.homeRead ? u.homeY : u.y, hz = u.homeRead ? u.homeZ : u.z;
     if (r.plan)
     {
-        float const px = u.homeRead ? u.homeX : u.x;
-        float const py = u.homeRead ? u.homeY : u.y;
-        float const pz = u.homeRead ? u.homeZ : u.z;
-        if (!ai::StepOwnsUnit(*s, u.entry, px, py, pz) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, px, py, pz, f.team))
+        auto const later = [&](float x, float y, float z)
+        { return !ai::StepOwnsUnit(*s, u.entry, x, y, z) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team); };
+        if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
             return true;
     }
-    // R3: read in no formation, its home beyond the assist radius of every own spawn's home.
-    if (u.spawnId && u.formationRead && !u.formation && u.homeRead && !f.stepPackSpawns.empty())
+    // R3: read in no formation, both its home and the place it was first read beyond the assist radius of every own spawn's home.
+    // A row with no matched enemy of its own has no spawn to measure against: a stranger of an entry the row does not list is
+    // released there.
+    if (u.spawnId && u.formationRead && !u.formation && u.homeRead)
     {
         float const reach = f.standAssistRadiusYd;
         if (reach <= 0.0f)
+            return false;
+        if (f.stepPackSpawns.empty() &&
+            (s->entry == u.entry || std::find(s->entries.begin(), s->entries.end(), u.entry) != s->entries.end()))
             return false;
         // Every own spawn id, with or without an exact PackSpawnFact, must have a read home.
         std::vector<std::uint32_t> ownIds;
@@ -37494,8 +37535,9 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
                 return false;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
-            float const dx = u.homeX - p.homeX, dy = u.homeY - p.homeY, dz = u.homeZ - p.homeZ;
-            if (std::sqrt(dx * dx + dy * dy + dz * dz) <= reach)
+            auto const near = [&](float x, float y, float z)
+            { float const dx = x - p.homeX, dy = y - p.homeY, dz = z - p.homeZ; return std::sqrt(dx * dx + dy * dy + dz * dz) <= reach; };
+            if (near(u.homeX, u.homeY, u.homeZ) || (seen && near(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
                 return false;
         }
         return true;
@@ -37954,7 +37996,9 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             if (last && list.size() < 200)
             {
                 std::string const why = r.fledLetGo.count(u.guid)
-                    ? "fled; let go after " + std::to_string(kFledUnreadLetGoMs / 1000) + " s: the map does not find it"
+                    ? "fled; let go after " +
+                        std::to_string((r.fledLetGoJoined.count(u.guid) ? kJoinedUnreadLetGoMs : kFledUnreadLetGoMs) / 1000) +
+                        " s: the map does not find it"
                     : "not found by the map";
                 list += (list.empty() ? "" : ", ") + std::to_string(last->entry) + " " + GuidArg(u.guid) + " last " +
                     std::to_string(last->health) + "% (" + why + ")";
@@ -37963,7 +38007,8 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
         }
         if (u.state != OwnUnitState::Alive || StepFightRecordHolds(r, f, u))
             continue;
-        std::string const why = StepFightLetGo(r, f, u)
+        std::string const why = StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u) ? "another pack's"
+            : StepFightLetGo(r, f, u)
             ? (r.fledLetGo.count(u.guid) ? "a runner the run let go" : "a runner the resume went on past")
             : !u.hostile ? "not hostile"
             : !u.attackable ? "not attackable"
@@ -37972,7 +38017,6 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
-            : StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u) ? "another pack's"
             : "left for the step";
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " +
@@ -38219,6 +38263,35 @@ inline void FledReleaseTick(Run& r, Facts const& f)
     }
 }
 
+// An unread record unit that joined the row's fight from ANOTHER pack: neither of the pack the pull took (Run::joinerPack,
+// when one was recorded; else only a counted joiner, Run::joinerAdds) nor a body row's, and by its last read none of the
+// row's own (StepFightProtectedOwn: an own spawn, the row's lists, an own formation).
+inline bool StepFightJoinedStranger(Run const& r, Facts const& f, OwnUnitFact const& u)
+{
+    OwnUnitFact const* const last = StepFightLastRead(r, u.guid);
+    if (!last || r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid))
+        return false;
+    if (!r.joinerAdds.count(u.guid) && r.joinerPack.empty())
+        return false;
+    // A unit of the row's own entries at its place is the row's pack, whatever the pull's own pack list was.
+    PlanStep const* const s = Current(r);
+    if (s && ai::StepOwnsUnit(*s, last->entry, last->x, last->y, last->z))
+        return false;
+    OwnUnitFact own = *last;
+    own.guid = u.guid;
+    return !StepFightProtectedOwn(r, f, own);
+}
+
+// Whether the row's own pack is gone: no record unit that holds it except the given unread strangers, and no spawn of the row
+// that still stands (or is waited for) beside them.
+inline bool StepFightOwnPackDead(Run const& r, Facts const& f)
+{
+    for (OwnUnitFact const& u : f.stepFightUnits)
+        if (StepFightRecordHolds(r, f, u) && !(StepFightUnreadHolds(r, u) && StepFightJoinedStranger(r, f, u)))
+            return false;
+    return StepPackSpawnsOpen(r, f) == 0 && !RequiredSourceUnreadHolds(r, f);
+}
+
 // The hold acts, bounded by AiPlayerbot.DungeonRunPackClearRepulls: a unit the step's own fight engaged and the glue
 // still sees alive out of every scan (a survivor that leashed home) is pulled again from its own place, as a residue
 // pull is, and at the cap the row pauses naming each survivor's entry, handle and health. A hold on the row's own
@@ -38247,20 +38320,26 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
         std::vector<std::uint64_t> letGo;
         bool anyOut = false;
         bool anyUnread = false;
+        bool const ownPackDead = !f.anyInCombat && StepFightOwnPackDead(r, f);
+        std::vector<std::uint64_t> letGoJoined;
         for (OwnUnitFact const& u : f.stepFightUnits)
             if (StepFightRecordHolds(r, f, u) && StepFightUnitOutOfReach(r, f, u))
             {
                 anyOut = true;
                 // A runner the map does not find never pauses the row: it is let go by itself once its own clock reaches
-                // kFledUnreadLetGoMs, and only while the party is out of combat (it keeps waiting past that in a fight).
+                // kFledUnreadLetGoMs, and only while the party is out of combat (it keeps waiting past that in a fight). An
+                // enemy of another pack that joined has the shorter kJoinedUnreadLetGoMs once the row's own pack is dead.
                 if (StepFightUnreadHolds(r, u))
                 {
                     anyUnread = true;
                     auto const was = r.fledUnreadMs.find(u.guid);
                     std::uint32_t const ms = (was == r.fledUnreadMs.end() ? 0u : was->second) + dt;
                     unreadClocks[u.guid] = ms;
-                    if (ms >= kFledUnreadLetGoMs && !f.anyInCombat)
+                    bool const joined = ownPackDead && StepFightJoinedStranger(r, f, u);
+                    if (ms >= (joined ? kJoinedUnreadLetGoMs : kFledUnreadLetGoMs) && !f.anyInCombat)
                     {
+                        if (joined)
+                            letGoJoined.push_back(u.guid);
                         letGo.push_back(u.guid);
                         if (letGoText.size() < 200)
                             letGoText += (letGoText.empty() ? "" : ", ") + StepFightHeldText(r, f, u);
@@ -38282,6 +38361,7 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
             // Let go as a resumed runner is (Run::fledPaused): no hold and no re-pull, and a unit that comes back is fought
             // as any. The row is re-judged next tick; the clear names Run::fledLetGo.
             r.fledLetGo.insert(letGo.begin(), letGo.end());
+            r.fledLetGoJoined.insert(letGoJoined.begin(), letGoJoined.end());
             r.fledPaused.insert(letGo.begin(), letGo.end());
             for (std::uint64_t guid : letGo)
             {
@@ -38293,7 +38373,8 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
             r.fledHoldMs = std::move(clocks);
             r.fledUnreadMs = std::move(unreadClocks);
             r.note = "let go: " + letGoText + " (fled; the map has not found it for " +
-                std::to_string(kFledUnreadLetGoMs / 1000) + " s; the run goes on without it)";
+                std::to_string((letGoJoined.size() == letGo.size() ? kJoinedUnreadLetGoMs : kFledUnreadLetGoMs) / 1000) +
+                " s; the run goes on without it)";
             return true;
         }
         r.fledHoldMs = std::move(clocks);
@@ -43167,6 +43248,53 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             NextStep(r, kind + ": " + (f.itemHolder.empty() ? f.carrier : f.itemHolder) + " already carries item " +
                 std::to_string(s.item));
             return;
+        }
+        // A loot row for a quest-only item (every corpse that holds it drops it only for members with its quest). When no living
+        // member's quest wants it and none is shown a slot of it, nobody has to walk to the body: the row is done, unless a later
+        // row needs the item. When somebody can take it, the bot asked is one who can walk to that body: the round-robin holder,
+        // else the carrier, else the first. Every other item (a group-loot item shows only to its round-robin holder, so no slot
+        // seen is no proof nobody can take it) goes the old way.
+        if (s.kind == PlanStepKind::Loot && s.item && r.lootRefusal.empty() && r.lootTried.empty() && f.lootCandsRead)
+        {
+            auto const lives = [&](const std::string& name)
+            {
+                for (const MemberFact& m : f.members)
+                    if (m.name == name && !m.frozen && m.yd < 1000.0f)
+                        return true;
+                return false;
+            };
+            bool anyWithItem = false, questOnly = true, wanted = false;
+            std::vector<std::string> takers;
+            for (const LootCandFact& c : f.lootCands)
+            {
+                if (!c.lootable || !c.hasItem)
+                    continue;
+                anyWithItem = true;
+                questOnly = questOnly && c.lootersRead && c.questOnly;
+                wanted = wanted || !c.needers.empty();
+                for (const std::string& name : c.looters)
+                {
+                    if (!lives(name))
+                        continue;
+                    wanted = true;
+                    if (std::find(c.unreachableFor.begin(), c.unreachableFor.end(), name) == c.unreachableFor.end())
+                        takers.push_back(name);
+                }
+            }
+            if (anyWithItem && questOnly)
+            {
+                if (!wanted && !LaterStepNeedsItem(r, s.item))
+                {
+                    NextStep(r, kind + " " + std::to_string(s.entry) + ": nobody needs item " + std::to_string(s.item));
+                    return;
+                }
+                auto const takes = [&](const std::string& name)
+                { return std::find(takers.begin(), takers.end(), name) != takers.end(); };
+                if (takes(f.lootTurn))
+                    r.taskBot = f.lootTurn;
+                else if (!takers.empty() && !takes(f.carrier))
+                    r.taskBot = takers.front();
+            }
         }
         // The torch chain row (#1265 step 843): a complete read that shows a holder credits the row; an unclean read is
         // retried once before the order goes out, then reported unreadable.
@@ -52820,6 +52948,8 @@ inline void StepFightRecordOwn(Run& r, std::uint64_t guid)
 // step's own pull took.
 inline bool StepFightRecordsOwn(Run& r, const Facts& f, const UnitFact& u)
 {
+    if (u.guid && (u.x != 0.0f || u.y != 0.0f || u.z != 0.0f))
+        r.stepFightFirstSeen.emplace(u.guid, Run::FledRelease{u.x, u.y, u.z});
     if (StepFightRecordForeign(r, u.guid))
         return false;
     if (StepOwnEngagedUnit(r, f, u))
@@ -56543,6 +56673,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightJudged.clear();
         r.stepFightForeign.clear();
         r.stepFightLast.clear();
+        r.stepFightFirstSeen.clear();
         r.stepDeadIgnored.clear();
         r.stepFightUnresolved.clear();
         r.stepFightReleased.clear();
@@ -56550,6 +56681,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.stepFightFled.clear();
         r.fledPaused.clear();
         r.fledLetGo.clear();
+        r.fledLetGoJoined.clear();
         r.fledHoldMs.clear();   // the step's clocks are its own; a runner's release (Run::fledReleased) outlives them
         r.fledUnreadMs.clear();
         r.stepFoughtStep = r.step;
@@ -56611,7 +56743,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             break;
     }
     r.runMs += dt;
-    r.phaseMs += dt;
+    // A fight a patrol starts while a walk step waits for the party to gather (the exact hop's gather, the direct step's) is the
+    // bots' own to fight: its time is not the wait's, so the gather's cap does not run out in the fight and pause the run after it.
+    if (!(f.anyInCombat && r.phase == Phase::Gather &&
+            (s->kind == PlanStepKind::Move || s->kind == PlanStepKind::MoveDirect)))
+        r.phaseMs += dt;
     StealthBaitClockTick(r, f, dt);
     if (PullStepCapTick(r, f, *s))
         return order;
@@ -57646,6 +57782,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             else if (u.state == OwnUnitState::Alive && r.stepOwnFought.count(u.guid))
             {
                 r.stepFightUnresolved.erase(u.guid);
+                if (u.x != 0.0f || u.y != 0.0f || u.z != 0.0f)
+                    r.stepFightFirstSeen.emplace(u.guid, Run::FledRelease{u.x, u.y, u.z});
                 std::uint32_t const spawnId = r.stepFightLast[u.guid].spawnId;
                 r.stepFightLast[u.guid] = u;
                 if (!r.stepFightLast[u.guid].spawnId)

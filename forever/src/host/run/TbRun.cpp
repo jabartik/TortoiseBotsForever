@@ -3827,7 +3827,8 @@ void ClearStartBags(RunRec& rec, uint32 nowMs, std::vector<Player*> const& party
 }
 
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
-                              DungeonRun::StartFrom from, std::string const& fromValue, DungeonRun::UntilArgs const& until)
+                              DungeonRun::StartFrom from, std::string const& fromValue, DungeonRun::UntilArgs const& until,
+                              ai::DungeonPlanTable const* rows)
 {
     StartPreflight out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -3858,7 +3859,7 @@ StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string 
             }
         }
     }
-    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+    ai::DungeonPlanTable const& table = rows ? *rows : ai::GetDungeonPlans();
     if (!table.Sealed())
         return refuse("not-loaded", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
     ai::DungeonPlan const* plan = FindPlan(table, planName);
@@ -3948,7 +3949,7 @@ ReplanPreflight PreflightReplan(RunRec* rec)
 }
 
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,
-    std::string const& untilText, size_t walkFrom)
+    std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing)
 {
     StartOutcome out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -3995,7 +3996,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     // A bot of this party whose login could not rejoin (the leader was fighting, inside an instance or in a run) is put back before the member checks
     // read the party.
-    RejoinRelogOnStart(leader, group, nowMs);
+    if (!dry)
+        RejoinRelogOnStart(leader, group, nowMs);
     // #351: a raid group may start a run of its own. The knob is read once, here: a conf reload mid-run changes nothing for a running run.
     raidrun::GroupObs kind;
     kind.knobOn = sPlayerbotAIConfig.dungeonRunRaid;
@@ -4029,7 +4031,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         case raidrun::Refusal::MixedFaction:
             return refuse("mixed-faction", verdict.detail);
     }
-    if (RunRec* old = Find(leader->GetGUID()); old && !Ended(*old))
+    if (RunRec* old = Find(leader->GetGUID()); old && !Ended(*old) && old != replacing)
         return refuse("already-running", name + " already has a run (.tb run status " + name + ")");
     if (leader->GetMapId() != plan->map)
         return refuse("wrong-map", name + " is not on map " + std::to_string(plan->map) + " (the plan's map)");
@@ -4079,6 +4081,13 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         std::vector<LiveRunHold> live;
         std::vector<std::string> liveNames;
         LiveHolds(live, liveNames);
+        // The run a replan replaces is stopped before the start: its hold of the party is no conflict.
+        for (std::size_t i = live.size(); replacing && i-- > 0;)
+            if (live[i].leader == GuidKeyCompat(replacing->leader))
+            {
+                live.erase(live.begin() + i);
+                liveNames.erase(liveNames.begin() + i);
+            }
         std::size_t const conflict = PartyConflict(live, party);
         if (conflict < live.size())
             return refuse("already-running", "the party is in a run already (.tb run status " + liveNames[conflict] + "): .tb run stop " +
@@ -4086,14 +4095,21 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     // A finished earlier run of this leader whose free-for-all detour was never put back leaves its saved method and
     // threshold with that record: restore them before the loot-method check reads the group.
+    // A dry run restores nothing; the stop or the start that follows does, so a detour's method is no refusal there.
+    bool lootDetour = false;
     if (RunRec* stale = Find(leader->GetGUID()); stale && stale->run.lootFfaLive)
-        tasks::RestoreLootMethod(*stale, nowMs);
+    {
+        if (dry)
+            lootDetour = true;
+        else
+            tasks::RestoreLootMethod(*stale, nowMs);
+    }
     // S9 (C9): the group's loot method is group loot or need-before-greed: the bots vote both, so any other method would leave rolls un-voted
     // (master loot) or items to chance (free-for-all, round robin), and personal loot is a method the policy does not know. A new group is created in
     // group loot (Group.cpp:300), so a refusal here means someone changed it.
     {
         std::string methodWhy;
-        if (!tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))
+        if (!lootDetour && !tasks::RunLootMethodOk(tasks::PolicyLootMethod(uint32(group->GetLootMethod())), methodWhy))
             return refuse("loot-method", name + ": " + methodWhy + " (a run needs group loot or need-before-greed)");
     }
     // Item-leg skip: the plan's needs from the start step against the party's bags, before anything changes. A bot-only party with
@@ -4121,6 +4137,20 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         return refuse("no-step", "the plan has no such step");
     if (std::string const bagWhy = CheckStartBags(bagParty, bagFacts); !bagWhy.empty())
         return refuse("bags", bagWhy);
+    if (dry)
+    {
+        // The two checks the start makes after its first change that can be asked now: the bag picks, and the executor's own question while
+        // the run a replan replaces still holds the roles and bindings the start will give again.
+        if (std::string const bagWhy = CheckStartBagPicks(bagParty, bagPicks, needs.items); !bagWhy.empty())
+            return refuse("bags", bagWhy);
+        if (replacing && !Ended(*replacing))
+        {
+            std::string code, message;
+            if (!StartCheck(leader->GetGUID(), code, message))
+                return refuse(code.empty() ? "not-bot" : code.c_str(), message);
+        }
+        return out;
+    }
     // Every check above only reads the world: nothing is changed before this line.
     {
         std::vector<std::uint64_t> party;
@@ -4220,6 +4250,12 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     CheckRunRecord(rec, "StartRun");
     out.rec = rec;
     return out;
+}
+
+StartOutcome WouldStart(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep, std::string const& untilText,
+    RunRec const* replacing)
+{
+    return StartRun(leader, plan, nowMs, fromStep, untilStep, untilText, size_t(-1), true, replacing);
 }
 
 StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep)

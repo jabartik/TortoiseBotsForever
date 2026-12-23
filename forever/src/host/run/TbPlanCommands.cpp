@@ -102,7 +102,7 @@ std::vector<uint32> EntriesOfRunsInProgress()
 }
 }
 
-PlanSwap ReloadPlansNow(std::string const& keepUnitsFor)
+PlanSwap ReloadPlansNow(std::string const& keepUnitsFor, std::function<std::string(ai::DungeonPlanTable const&)> const& planVeto)
 {
     // All or nothing: the plan tables, the boss tactics AND the unit rows are read and checked first (the unit rows against the NEW plan table); only when
     // every one passes are they installed together (and the check cache cleared by the unit install). Otherwise nothing changes and `why` says why.
@@ -111,6 +111,15 @@ PlanSwap ReloadPlansNow(std::string const& keepUnitsFor)
     if (!keepUnitsFor.empty())
         veto = [keepUnitsFor](std::unordered_map<std::string, std::vector<StepUnit>> const& staged) { return UnitsUnchangedFor(staged, keepUnitsFor); };
     FillUnitReloadHost(host, veto, EntriesOfRunsInProgress());
+    if (planVeto && host.prepare)
+    {
+        auto const units = host.prepare;
+        host.prepare = [units, planVeto](ai::DungeonPlanTable const& next, std::uint64_t& rowsRead) -> std::string
+        {
+            std::string const why = units(next, rowsRead);
+            return why.empty() ? planVeto(next) : why;
+        };
+    }
     ai::PlanReloadReport const report = ai::ReloadDungeonPlans(PlansInUse(), &host);
     PlanSwap out;
     out.swapped = report.outcome.swapped;

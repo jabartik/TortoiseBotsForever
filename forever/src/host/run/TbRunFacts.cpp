@@ -3844,6 +3844,45 @@ public:
                         if (step.item && item.itemid == step.item && !item.is_looted)
                             c.hasItem = true;
                 }
+            // Who can take the row's item from this body: a member who is allowed to loot it and is shown a slot of the item that is
+            // his to take (a quest item: only a member with the quest who does not carry it yet). A row nobody can take from needs
+            // no walk (the policy's "nobody needs" answer); the bot it does send is one of these.
+            if (step.item)
+            {
+                c.lootersRead = true;
+                bool anyCopy = false, everyCopyQuest = true;
+                for (Player* member : members)
+                {
+                    // A dead member still in the instance needs it too: the row waits for his revival instead of being skipped.
+                    if ((member->IsAlive() || member->FindMap() == _c.map) && member->HasQuestForItem(step.item))
+                        c.needers.push_back(std::string(member->GetName()));
+                    if (Loot* loot = body->GetLootForPlayer(member))
+                        for (LootItem const& lootItem : loot->items)
+                            if (lootItem.itemid == step.item && !lootItem.is_looted)
+                            {
+                                anyCopy = true;
+                                everyCopyQuest = everyCopyQuest && lootItem.needs_quest && !lootItem.follow_loot_rules;
+                            }
+                    if (!member->IsAlive() || !member->isAllowedToLoot(body))
+                        continue;
+                    Loot* loot = body->GetLootForPlayer(member);
+                    if (!loot || loot->isLooted())
+                        continue;
+                    for (LootItem const& lootItem : loot->items)
+                    {
+                        if (lootItem.itemid != step.item || lootItem.is_looted)
+                            continue;
+                        auto const ui = lootItem.GetUiTypeForPlayer(member, *loot);
+                        if (ui.has_value() && fx::LootAheadSlotEligible(*ui == LOOT_SLOT_TYPE_ALLOW_LOOT,
+                                *ui == LOOT_SLOT_TYPE_OWNER, *ui == LOOT_SLOT_TYPE_ROLL_ONGOING))
+                        {
+                            c.looters.push_back(std::string(member->GetName()));
+                            break;
+                        }
+                    }
+                }
+                c.questOnly = anyCopy && everyCopyQuest;
+            }
             // Each member's OWN path to the body: a bot that can walk there may loot it whatever the lead's path says. A member
             // whose path cannot be read (not in the world) is not named: unread is no verdict. This candidate list
             // still takes only a body gone from the map as gone (no estimate excludes a candidate); the loot-ahead's
