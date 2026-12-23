@@ -2842,6 +2842,7 @@ void AddSC_tortoisebots()
     TortoiseBots::tbplayer::AddScripts();   // #1292: PlayerScript::OnCommand -> the player-level `.tb` words (host/player/TbTbPlayerCmd.cpp)
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
+    tbhost::ahbot::RegisterScripts();         // #1385: the auction-house buyer sees what `.reload auctions` loads
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
     tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
     tbhost::mimic::RegisterScripts();                 // the master's item use -> the mimic consumable row
