@@ -1,5 +1,6 @@
 // The `trade` addon verb and headless trade-window driver (TBF #134 piece P134-C).
 #include "runtime/ClaimLifecycle.h"
+#include "host/TbPoolBags.h"
 #include "runtime/PoolBotTradePolicy.h"
 #include "host/TbAddonTrade.h"
 #include "host/TbAddonTradePure.h"
@@ -549,6 +550,10 @@ public:
                 continue;
 
             TradeData* hisTrade = trader ? trader->GetTradeData() : nullptr;
+            // What a player offers a hire in this window becomes the hire's own to give once the trade completes (#1314).
+            if (hisTrade)
+                for (std::uint8_t offered = 0; offered < TRADE_SLOT_TRADED_COUNT; ++offered)
+                    TortoiseBots::poolbags::NoteHireReceived(bot, hisTrade->GetItem(TradeSlots(offered)));
             player::Verdict const ownerVerdict = trader ? CheckOwnerVerdict(trader, bot) : player::Verdict::NotYours;
             bool const traderTrusted = ownerVerdict == player::Verdict::Allowed;
             // Only a real player's window is a stranger's to open: bot-to-bot
@@ -838,6 +843,11 @@ bool PlaceItemInOpenTrade(Player* requester, Player* bot, Item* item, std::uint8
     if (!trade)
     {
         addon::Err(requester, "item give", "busy", "Trade could not be opened (busy, too far, or in combat).");
+        return true;
+    }
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+    {
+        addon::Err(requester, "item give", "kit-item", "That is part of my kit, I can't give it away.");
         return true;
     }
 

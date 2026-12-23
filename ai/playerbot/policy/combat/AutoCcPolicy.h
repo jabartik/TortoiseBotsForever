@@ -358,58 +358,155 @@ namespace autocc
     // A mob below this health percentage is already being killed by the
     // damage dealers, so it is not worth a crowd control that could break.
     inline constexpr float AutoCcTargetHealthThresholdPct = 80.0f;
+    // A mob the bot already reserved is kept through stray hits down to here.
+    inline constexpr float AutoCcKeptHealthPct = 50.0f;
+    // Free enemies (not crowd-controlled, not reserved for another caster) it
+    // takes before one of them is worth a hold: a loose add with any other
+    // enemy up, a mob the tank already holds only in a real pack. With two
+    // mobs killing them is quicker.
+    inline constexpr std::uint32_t AutoCcMinEnemiesLoose = 2;
+    inline constexpr std::uint32_t AutoCcMinEnemiesTanked = 3;
+    // A mob with less health than this share of the caster's own (a pirate's
+    // parrot) dies before a hold pays off.
+    inline constexpr float AutoCcWeakHealthShare = 0.5f;
+    // A healer spends mana on a mob the tank holds only with the party healthy.
+    inline constexpr float AutoCcHealerManaPct = 60.0f;
+    inline constexpr float AutoCcHealerPartyHealthPct = 70.0f;
+
+    // Whether the spell takes a mob off the tank. A root leaves it hitting a
+    // tank in reach, a trap has to be laid in the middle of the pack, and
+    // Repentance is too short to be worth its cooldown: loose adds only.
+    inline bool SpellHoldsTankedMob(Spell spell)
+    {
+        switch (spell)
+        {
+            case Spell::Polymorph:
+            case Spell::Hibernate:
+            case Spell::ShackleUndead:
+            case Spell::Banish:
+            case Spell::Seduction:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    inline bool HealerMayHoldTanked(float manaPct, float lowestPartyHealthPct)
+    {
+        return manaPct >= AutoCcHealerManaPct && lowestPartyHealthPct >= AutoCcHealerPartyHealthPct;
+    }
 
     struct AutoCcCandidateFacts
     {
         bool inWorld = false;
         bool inGroup = false;
-        std::uint32_t liveEnemies = 0;
+        bool raid = false;                     // raids keep the loose-add rule
+        std::uint32_t liveEnemies = 0;         // free ones, the candidate included
+        bool boss = false;
+        bool weak = false;                     // a critter, or it dies faster than a hold is worth
         bool victimIsGroupMember = false;
         bool victimIsGroupPet = false;
         bool victimIsTank = false;
         bool tankAttackingOrTargeting = false;
+        bool playerFights = false;             // a human member's victim or target
+        bool ordered = false;                  // a bot has a player's order on it
+        bool killPick = false;                 // the boss plan or a kill_first row sends a bot at it
+        bool holdsTanked = false;              // SpellHoldsTankedMob
+        bool selfIsHealer = false;
+        bool healerSpared = false;             // HealerMayHoldTanked
         float healthPct = 100.0f;
         bool periodicDamage = false;
         bool marked = false;
         bool alreadyCrowdControlled = false;
         bool botAlreadyCcing = false;
         bool healerDefers = false;
+        bool reservedByOther = false;
+        bool kept = false;                     // this bot has it reserved
+        std::uint8_t breaks = 0;               // holds the party broke on it
+        std::uint8_t maxBreaks = 2;
     };
 
-    // The automatic candidate: an unmarked enemy in a group fight of at least
-    // two live attackers, hitting (or chewing on the pet of) any group member
-    // except a tank, that the tank is not attacking or targeting, healthy
-    // enough that the damage dealers are not already killing it, without
-    // periodic damage, not already held, and not a second target for a bot that
-    // already holds one. Other group members targeting or hitting the add do
-    // not block: the damage dealers leave it once the CC lands. A broken CC is
-    // rejected by the same guards: once broken the mob is hurt or dotted. The
-    // assigned CC mark is handled before this rule and always wins.
-    inline bool IsAutoCcTarget(AutoCcCandidateFacts const& facts)
+    // Why the mob is no automatic candidate, or null when it is: an unmarked
+    // enemy in a group fight, on a member or on the tank, that nobody means to
+    // kill now (the tank, a human, a player's order), healthy, without periodic
+    // damage, free, and not a second mob for this bot. Bots already hitting it
+    // do not block: they leave a reserved mob. The assigned CC mark is handled
+    // before this rule and always wins.
+    inline char const* AutoCcRefusal(AutoCcCandidateFacts const& facts)
     {
         if (!facts.inWorld || !facts.inGroup)
-            return false;
-        if (facts.liveEnemies < 2)
-            return false;
-        if (!facts.victimIsGroupMember && !facts.victimIsGroupPet)
-            return false;
-        if (facts.victimIsTank)
-            return false;
-        if (facts.tankAttackingOrTargeting)
-            return false;
-        if (facts.healthPct < AutoCcTargetHealthThresholdPct)
-            return false;
-        if (facts.periodicDamage)
-            return false;
+            return "no-group";
         if (facts.marked)
-            return false;
+            return "marked";
+        if (facts.boss)
+            return "boss";
+        if (facts.weak)
+            return "weak";
+        if (!facts.victimIsGroupMember && !facts.victimIsGroupPet)
+            return "no-victim";
+        if (facts.tankAttackingOrTargeting)
+            return "tank-target";
+        if (facts.playerFights)
+            return "player-target";
+        if (facts.ordered)
+            return "player-order";
+        if (facts.killPick)
+            return "kill-pick";
         if (facts.alreadyCrowdControlled)
-            return false;
+            return "held";
         if (facts.botAlreadyCcing)
-            return false;
+            return "busy";
+        if (facts.reservedByOther)
+            return "reserved";
+        if (facts.breaks >= facts.maxBreaks)
+            return "breaks";
         if (facts.healerDefers)
-            return false;
-        return true;
+            return "healer-defers";
+        if (facts.victimIsTank && (facts.raid || !facts.holdsTanked))
+            return "on-tank";
+        if (facts.victimIsTank && !facts.kept && facts.selfIsHealer && !facts.healerSpared)
+            return "healer-busy";
+        if (facts.liveEnemies < (facts.victimIsTank && !facts.kept ? AutoCcMinEnemiesTanked : AutoCcMinEnemiesLoose))
+            return "few-enemies";
+        if (facts.healthPct < (facts.kept ? AutoCcKeptHealthPct : AutoCcTargetHealthThresholdPct))
+            return "hurt";
+        if (facts.periodicDamage)
+            return "dotted";
+        return nullptr;
+    }
+
+    inline bool IsAutoCcTarget(AutoCcCandidateFacts const& facts)
+    {
+        return AutoCcRefusal(facts) == nullptr;
+    }
+
+    struct AutoCcRank
+    {
+        bool kept = false;
+        bool caster = false;
+        bool ranged = false;       // hits its victim from afar
+        bool loose = false;        // on somebody who is no tank
+        bool fought = false;       // a member is hitting it
+        float tankDistance = 0.0f; // yards from the group's tank
+    };
+
+    // The better of two candidates: the one already reserved, then a caster and
+    // a mob that shoots from afar (the tank cannot bring them to the pack, a
+    // loose melee mob he can), then a loose add, then one nobody hits yet, then
+    // the one farthest from the tank's area attacks.
+    inline bool AutoCcBetter(AutoCcRank const& a, AutoCcRank const& b)
+    {
+        if (a.kept != b.kept)
+            return a.kept;
+        if (a.caster != b.caster)
+            return a.caster;
+        if (a.ranged != b.ranged)
+            return a.ranged;
+        if (a.loose != b.loose)
+            return a.loose;
+        if (a.fought != b.fought)
+            return !a.fought;
+        return a.tankDistance > b.tankDistance;
     }
 }
 }

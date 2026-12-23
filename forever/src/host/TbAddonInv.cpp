@@ -10,6 +10,7 @@
 // which headless bots cannot see; the direct move is Forever's acceptance
 // path and i-trade owns the real trade window (`item <bot> trade`).
 #include "runtime/ClaimLifecycle.h"
+#include "host/TbPoolBags.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbAddonInv.h"
@@ -368,6 +369,11 @@ void HandleItemVerb(Player* requester, std::string_view args)
     if (equipped)
     {
         addon::Err(requester, parsed.intent, "equipped", "Unequip the item first.");
+        return;
+    }
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+    {
+        addon::Err(requester, parsed.intent, "kit-item", "That is part of my kit, I can't give it away.");
         return;
     }
     // TB's give rides an open trade window (i-trade answers there, no snapshot:

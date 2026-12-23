@@ -104,7 +104,7 @@ class AutoCcWiring(unittest.TestCase):
     def test_cc_target_uses_the_policy_and_widens_the_victim_set(self):
         source = CC_TARGET.read_text()
         self.assertIn('#include "playerbot/policy/combat/AutoCcPolicy.h"', source)
-        self.assertIn("autocc::IsAutoCcTarget(facts)", source)
+        self.assertIn("autocc::AutoCcRefusal(facts)", source)
         self.assertIn("autocc::AutoCcCandidateFacts facts", source)
         self.assertIn("autocc::HealerDefersToOther(", source)
         self.assertIn("autocc::SpellAllowedForAutoCc(", source)
@@ -114,9 +114,31 @@ class AutoCcWiring(unittest.TestCase):
         self.assertIn("victimIsTank = PlayerbotAI::IsTank(", source)
         self.assertNotIn("PlayerbotAI::IsHeal(victimPlayer)", source)
         self.assertNotIn("ai->IsRanged(victimPlayer)", source)
-        # One mob per bot and the nearest candidate.
+        # One mob per bot and the best-ranked candidate.
         self.assertIn("botAlreadyCcing", source)
-        self.assertIn("if (!result || distance < maxDistance)", source)
+        self.assertIn("if (!result || autocc::AutoCcBetter(rank, bestRank))", source)
+
+    def test_player_off_and_player_mark_beat_the_automatic_hold(self):
+        source = CC_TARGET.read_text()
+        self.assertIn('if (!assignedTarget && ai->HasStrategy("auto cc off", BotState::BOT_STATE_COMBAT))', source)
+        self.assertIn('strategy.MovesHoldTo(AI_VALUE(Unit*, "rti cc target"), ownHold)', source)
+        self.assertIn('pending == AI_VALUE(Unit*, "rti cc target")', TRIGGERS.read_text())
+
+    def test_the_area_guard_reads_the_radius_of_the_enemy_slot(self):
+        area = (ROOT / "ai/playerbot/strategy/actions/EnemyAreaSpell.h").read_text()
+        self.assertIn("!areaIsA && effects[i].TargetBRadiusEntry", area)
+
+    def test_the_picked_mob_is_reserved_and_the_party_leaves_it(self):
+        source = CC_TARGET.read_text()
+        self.assertIn("autocc::Reserve(bot, target)", source)
+        self.assertIn("autocc::ReservationLanded(bot, ownHold, OwnAuraLeftMs(ownHold))", source)
+        self.assertIn("TargetOrderedByPlayer(memberAi, player)", source)
+        self.assertIn("facts.playerFights = true", source)
+        targets = (ROOT / "ai/playerbot/strategy/values/TargetValue.cpp").read_text()
+        mark = targets[targets.index("bool FindNonCcTargetStrategy::IsCcMark("):]
+        self.assertIn("autocc::FindReservation(group, attacker, hold)", mark[:600])
+        held = targets[targets.index("bool FindNonCcTargetStrategy::IsCcProtected("):]
+        self.assertIn("hold.waitingSinceMs <= autocc::HoldLandMs", held[:1800])
 
     def test_cc_target_blocks_only_tank_on_and_hurt_adds(self):
         source = CC_TARGET.read_text()

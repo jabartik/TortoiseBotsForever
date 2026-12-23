@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // Hard safety rule for deleting a dismissed hired companion: a hire is
 // temporary and its character is wiped when the hire ends, but deleting a
 // character is irreversible, so the decision is a pure function of durable
@@ -18,6 +20,8 @@
 //    deleted.
 //
 // Anything else is refused and logged: the character stays.
+
+#include <cstdint>
 
 namespace TortoiseBots
 {
@@ -40,6 +44,124 @@ inline HireDeletionDecision DecideHireDeletion(bool hireLedgerRow, bool accountI
     if (!accountMatchesLedger)
         return HireDeletionDecision::RefusedAccountMismatch;
     return HireDeletionDecision::Allowed;
+}
+
+// Issue #1314: the end of a dismissed hire's character is ONE state machine, because the core's character deletion
+// (Player::DeleteFromDB) reads the `group_member` row synchronously while the party's own writes (the INSERT when he
+// joined, the DELETE when he left) are still in the ASYNC queue: a row it finds makes the core remove the character from
+// his party again, and a party that has too few linked members disbands under the others. So:
+//   Settle  - wait until he has been out of the live group for kDeletionSettleSeconds;
+//   Read    - read the row through the async queue (queued after the party's writes; with ONE database worker the queue
+//             is first in, first out, so the answer comes after them; with more workers a fixed wait follows the answer);
+//   Verify  - after the delete, read until the character row is gone; only then the ledger row goes.
+// Every "not now" is the same answer: keep the ledger row and try again (Wait soon, Hold in 30 s, Keep: next start).
+// The group mutations (RemoveFromGroup, DropStaleRow) and Delete run only after the ledger, managed-account and
+// ownership checks. Of a dismissed hire this is the only path to DeleteFromDB and to a RemoveMember; the others are
+// DeleteUnclaimed (a hire that never came up, TbHireProvision.cpp) and Dismiss / BotMgr::OnPlayerLogout (the party leave
+// at the logout, before any of this).
+constexpr int kDeletionSettleSeconds = 2;
+constexpr int kDeletionExtraWorkerWaitSeconds = 60; // a write queued on another worker is long done by then; costs nothing
+constexpr int kDeletionHoldRetrySeconds = 30;
+// A hold (the hire still sits in a party of others and taking him out could disband it) ends after this long counted from
+// dismissed_at, which the ledger keeps over a restart: after it he leaves the party as any member would.
+constexpr int kDeletionHoldLimitSeconds = 24 * 3600;
+
+enum class DeletionPhase : uint8_t { Settle, Read, Verify };
+enum class RowRead : uint8_t { None, Pending, Failed, Answered };
+enum class CharacterPresence : uint8_t { Present, Gone, Unknown };
+// The read made directly before the delete, synchronously (the cached answer can be older than a late INSERT when the
+// database has more than one worker): the row of a live party blocks the delete.
+enum class FinalRow : uint8_t { NotAsked, Failed, Clear, Blocks };
+
+enum class DeletionAction : uint8_t
+{
+    Wait,            // try again at the next quick check
+    Hold,            // removing him would disband a party of others: look again in kDeletionHoldRetrySeconds
+    StartRead,       // queue the async row read
+    RemoveFromGroup, // he is still a member of a live party and the removal is safe: leave it the normal way, settle again
+    DropStaleRow,    // the row names a live party he is not in: delete that one row, settle again
+    Delete,          // Player::DeleteFromDB
+    ReadRowNow,      // he would be deleted: read the `group_member` row once more, synchronously, right before
+    Resettle,        // that read found the row of a live party: no delete, settle and read again
+    Release,         // an active hire holds this guid now (a reused guid): the entry ends and touches nothing
+    DropLedger,      // the character is gone: the ledger row goes, the entry is done
+    Keep,            // give up for now: character and ledger row stay, the next start recovers it
+};
+
+struct DeletionFacts
+{
+    DeletionPhase phase = DeletionPhase::Settle;
+    bool settled = false;           // out of the live group for the settle time
+    RowRead read = RowRead::None;
+    bool rowPresent = false;        // the answered row exists
+    bool groupLive = false;         // the row's party exists in memory
+    bool stillMember = false;       // and still lists him
+    bool removalSafe = false;       // RemovalLeavesOthersGrouped
+    bool callbackWaitOver = true;   // more than one database worker: the fixed wait after the answer
+    bool abandonOver = false;       // the limit of this wait
+    CharacterPresence presence = CharacterPresence::Unknown;
+    FinalRow finalRow = FinalRow::NotAsked;
+    bool activeClaim = false;       // an active hire holds this guid (the guid was handed out again): it always wins
+    bool holdOver = false;          // kDeletionHoldLimitSeconds have passed since dismissed_at
+};
+
+// True once the hold limit has passed. The clock is the ledger's dismissed_at, so a restart keeps it; a missing or zero
+// time has no clock (the caller writes one at the first hold).
+inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now)
+{
+    return dismissedAt > 0 && now - dismissedAt >= kDeletionHoldLimitSeconds;
+}
+
+// The delete itself waits for the synchronous row read made right before it.
+inline DeletionAction DeleteAfterFinalRead(DeletionFacts const& f)
+{
+    switch (f.finalRow)
+    {
+        case FinalRow::NotAsked: return DeletionAction::ReadRowNow;
+        case FinalRow::Failed: return DeletionAction::Wait;
+        case FinalRow::Blocks: return DeletionAction::Resettle;
+        case FinalRow::Clear: break;
+    }
+    return DeletionAction::Delete;
+}
+
+inline DeletionAction DecideDeletionStep(DeletionFacts const& f)
+{
+    // A reused guid: the hire that holds it now is not the one this entry was queued for.
+    if (f.activeClaim)
+        return DeletionAction::Release;
+    switch (f.phase)
+    {
+        case DeletionPhase::Verify:
+            if (f.presence == CharacterPresence::Gone)
+                return DeletionAction::DropLedger;
+            return f.abandonOver ? DeletionAction::Keep : DeletionAction::Wait;
+        case DeletionPhase::Settle:
+            return f.settled ? DeletionAction::StartRead : DeletionAction::Wait;
+        case DeletionPhase::Read:
+            break;
+    }
+    if (f.read == RowRead::None)
+        return DeletionAction::StartRead;
+    if (f.read == RowRead::Pending)
+        return f.abandonOver ? DeletionAction::Keep : DeletionAction::Wait;
+    if (f.read == RowRead::Failed)
+        return f.abandonOver ? DeletionAction::Keep : DeletionAction::StartRead;
+    if (!f.callbackWaitOver)
+        return DeletionAction::Wait;
+    if (!f.rowPresent || !f.groupLive)
+        return DeleteAfterFinalRead(f);
+    if (f.stillMember)
+        return f.removalSafe || f.holdOver ? DeletionAction::RemoveFromGroup : DeletionAction::Hold;
+    return DeletionAction::DropStaleRow;
+}
+
+// Taking a member out of a live party disbands it when fewer than two members stay linked (the core's rule), and a
+// disband deletes the party for everybody: so a hire leaves a party only when at least two others are linked now, or
+// nobody but the hire's own player and hires is in it.
+inline bool RemovalLeavesOthersGrouped(unsigned othersLinked, bool onlyOwnerAndHires)
+{
+    return othersLinked >= 2 || onlyOwnerAndHires;
 }
 
 inline char const* HireDeletionDecisionName(HireDeletionDecision decision)
