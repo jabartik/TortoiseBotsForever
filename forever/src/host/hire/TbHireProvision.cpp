@@ -112,6 +112,8 @@ struct Pending
     uint8_t gearTier = 0;
     uint8_t level = 1;
     bool raidSlot = false;
+    uint32_t raidMap = 0;     // the raid of the job this hire is from; 0: none named
+    bool batchStopped = false; // that job stopped before this hire was charged: the character is removed, nothing is said
     uint32_t cost = 0;
     ObjectGuid botGuid;
     bool claimed = false;
@@ -301,18 +303,26 @@ void CollectCompanionAccess(Player* hirer, Pending& pending)
     }
 }
 
-void GrantCompanionAccess(Player* bot, Pending const& pending)
+// False when the companion does not hold everything afterwards (no room for a key item): the hire is then undone.
+bool GrantCompanionAccess(Player* bot, Pending const& pending)
 {
     for (uint32_t const quest : pending.grantQuests)
+    {
         if (!bot->GetQuestRewardStatus(quest))
             bot->SetRewardedQuest(quest);
+        if (!bot->GetQuestRewardStatus(quest))
+            return false;
+    }
     for (uint32_t const item : pending.grantItems)
-        if (!bot->HasItemCount(item) && !bot->AddItem(item, 1))
-            LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: no room for entry item {} on {}; an instance may turn it away",
-                item, bot->GetName());
+        if (!bot->HasItemCount(item) && (!bot->AddItem(item, 1) || !bot->HasItemCount(item)))
+        {
+            LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: entry item {} could not be given to {}", item, bot->GetName());
+            return false;
+        }
+    return true;
 }
 
-void Provision(Player* bot, Pending const& pending)
+bool Provision(Player* bot, Pending const& pending)
 {
     if (bot->GetLevel() != pending.level)
     {
@@ -354,13 +364,15 @@ void Provision(Player* bot, Pending const& pending)
     // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
-    GrantCompanionAccess(bot, pending);   // before the bind: the key item is as unsellable to the hirer as the rest
+    if (!GrantCompanionAccess(bot, pending))
+        return false;   // before the bind: the key item is as unsellable to the hirer as the rest
     poolbags::BindHireInventory(bot);   // everything it holds came from us: bound, whatever the bag key says
     HireLifecycle::Instance().SetStartMoney(bot->GetGUID(), bot->GetMoney());   // never handed back in a trade
     bot->SetFullHealth();
     if (bot->GetMaxPower(POWER_MANA) > 0)
         bot->SetFullPower(POWER_MANA);
     bot->SaveToDB();
+    return true;
 }
 
 void SendParty(Group* group, Player* speaker, std::string const& text)
@@ -410,9 +422,43 @@ bool StepCreate(Pending& pending)
     }
     pending.botGuid = guid;
 
+    if (pending.batchStopped)
+    {
+        DeleteUnclaimed(guid, pending.characterAccountId);
+        return true;
+    }
+
     Player* hirer = ObjectAccessor::FindPlayer(pending.master);
     if (!hirer || !hirer->IsInWorld())
         return false;   // wait for the hirer (the timeout undoes the hire)
+    // A raid job hires for minutes: the hirer may have banked the key item or changed since it was accepted.
+    if (pending.raidMap)
+    {
+        std::string const refusal = AttunementRefusal(hirer, pending.raidMap);
+        if (!refusal.empty())
+        {
+            uint32_t tanks = 0, healers = 0, dps = 0;
+            uint64_t fee = 0;
+            for (Pending& other : g_pending)
+                if (other.master == pending.master && other.raidMap == pending.raidMap && !other.claimed &&
+                    !other.batchStopped)
+                {
+                    other.batchStopped = true;
+                    if (other.role == kHireRoleTank)
+                        ++tanks;
+                    else if (other.role == kHireRoleHealer)
+                        ++healers;
+                    else
+                        ++dps;
+                    fee += other.cost;
+                }
+            DeleteUnclaimed(guid, pending.characterAccountId);
+            std::string const why = refusal + " No further companion of this raid hire is made or charged.";
+            if (!StopRaidBatch(pending.master, why, tanks, healers, dps, fee))
+                Notify(pending.master, "TortoiseBots: hire raid: stopped: " + why);
+            return true;
+        }
+    }
     if (pending.cost && hirer->GetMoney() < pending.cost)
     {
         DeleteUnclaimed(guid, pending.characterAccountId);
@@ -575,7 +621,11 @@ bool StepLogin(Pending& pending, uint32_t stepMs)
     }
     if (!pending.provisioned)
     {
-        Provision(bot, pending);
+        if (!Provision(bot, pending))
+        {
+            Abort(pending, "it could not be given what an instance entry asks of it");
+            return true;
+        }
         pending.provisioned = true;
     }
 
@@ -691,7 +741,7 @@ std::string AttunementRefusal(Player* hirer, uint32_t mapId)
     AccessRequirement const* const row = sObjectMgr->GetAccessRequirement(mapId, id);
     std::string const why = row && !row->questFailedText.empty() ? row->questFailedText
         : std::string("You cannot enter ") + entry->MapName[sWorld->GetDefaultDbcLocale()] + " yet.";
-    return why + " Companions could not follow you there, so none was hired and no gold was taken.";
+    return why + " Companions could not follow you there.";
 }
 
 Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
@@ -817,7 +867,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
         if (!refusal.empty())
         {
             outcome.status = Status::Failed;
-            outcome.message = refusal;
+            outcome.message = refusal + " None was hired and no gold was taken.";
             outcome.cost = cost;
             return outcome;
         }
@@ -869,6 +919,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     pending.gearTier = tier;
     pending.level = static_cast<uint8_t>(level);
     pending.raidSlot = selection.raidSlot;
+    pending.raidMap = selection.raidMap;
     pending.cost = cost;
     pending.started = time(nullptr);
     g_pending.push_back(pending);

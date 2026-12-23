@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "ObjectGuid.h"
+
 class Player;
 
 namespace TortoiseBots
@@ -28,6 +30,11 @@ std::vector<std::string> FeatureLines();
 // Empty when the hirer meets what the core asks at the entry of this instance map (`access_requirement`); else the
 // plain sentence a hire is refused with, before anything is created or charged.
 std::string AttunementRefusal(Player* hirer, std::uint32_t mapId);
+
+// A raid job stops because the hirer may no longer enter: `tanks`, `healers`, `dps` and `fee` are its queued hires that
+// will not be made or charged (the one that found it out included). False when the job has already reported, so the caller says it instead.
+bool StopRaidBatch(ObjectGuid master, std::string const& why, std::uint32_t tanks, std::uint32_t healers,
+    std::uint32_t dps, std::uint64_t fee);
 
 } // namespace hire
 } // namespace TortoiseBots

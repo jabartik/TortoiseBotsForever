@@ -45,11 +45,32 @@ class HireAccessWiring(unittest.TestCase):
     def test_companions_get_what_the_hirer_holds_and_the_hirer_nothing(self):
         create = between(self.provision, "bool StepCreate(Pending& pending)", "bool PlaceBesideHirer(")
         self.assertLess(create.index("CollectCompanionAccess(hirer, pending);"), create.index("hirer->ModifyMoney("))
-        provision = between(self.provision, "void Provision(Player* bot", "void SendParty(")
+        provision = between(self.provision, "bool Provision(Player* bot", "void SendParty(")
         self.assertLess(provision.index("GrantCompanionAccess(bot, pending);"),
                         provision.index("poolbags::BindHireInventory(bot);"))
         for write in ("hirer->SetRewardedQuest", "hirer->AddItem", "hirer->StoreNewItem"):
             self.assertNotIn(write, self.provision)
+
+    def test_a_companion_that_could_not_be_given_the_access_is_undone_and_refunded(self):
+        grant = between(self.provision, "bool GrantCompanionAccess(Player* bot", "bool Provision(Player* bot")
+        self.assertLess(grant.index("bot->AddItem(item, 1)"), grant.rindex("return false;"))
+        self.assertIn("!bot->HasItemCount(item)", grant)
+        self.assertIn("!bot->GetQuestRewardStatus(quest)", grant)
+        provision = between(self.provision, "bool Provision(Player* bot", "void SendParty(")
+        self.assertIn("if (!GrantCompanionAccess(bot, pending))\n        return false;", provision)
+        login = between(self.provision, "bool StepLogin(Pending& pending", "bool Step(Pending& pending")
+        abort = login.index("if (!Provision(bot, pending))")
+        self.assertIn("Abort(pending, ", login[abort:login.index("pending.provisioned = true;")])
+
+    def test_each_charge_of_a_raid_hire_rechecks_the_entry(self):
+        create = between(self.provision, "bool StepCreate(Pending& pending)", "bool PlaceBesideHirer(")
+        check = create.index("AttunementRefusal(hirer, pending.raidMap)")
+        for later in ("HireLifecycle::Instance().Claim(", "hirer->ModifyMoney("):
+            self.assertLess(check, create.index(later))
+        self.assertIn("StopRaidBatch(pending.master, ", create[check:create.index("hirer->ModifyMoney(")])
+        self.assertIn("pending.raidMap = selection.raidMap;", self.provision)
+        self.assertIn("job.map = raidMap;", self.raid)
+        self.assertIn("selection.raidMap = job.map;", self.raid)
 
     def test_the_requirements_are_the_core_s(self):
         self.assertIn("sObjectMgr->GetAccessRequirement(", self.provision)

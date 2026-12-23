@@ -29,6 +29,7 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -69,6 +70,8 @@ struct RaidJob
     uint32_t healers = 0;
     uint32_t dps = 0;
     uint64_t fee = 0;
+    uint32_t map = 0;       // the raid the job is for (0: none named); its entry rule is judged before each fee
+    std::string stopWhy;    // set by StopRaidBatch: the next step reports it and ends the job
 };
 
 std::vector<RaidJob> g_raidJobs;
@@ -171,6 +174,12 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
     }
     if (!master->IsInWorld() || master->IsBeingTeleportedFar())
         return;   // a loading screen pauses the sequence; the next tick resumes it
+    if (!job.stopWhy.empty())
+    {
+        stopped = job.stopWhy;
+        finished = true;
+        return;
+    }
 
     while (!finished && budget > 0 && job.cursor < job.roster.size())
     {
@@ -229,6 +238,7 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
         selection.gearTier = job.tier;
         selection.level = job.level;
         selection.raidSlot = true;
+        selection.raidMap = job.map;
         // The same role-only rule `.bot hire <class> <role>` uses: a druid tank is the bear row, a druid DPS the cat row
         // (DefaultHireSpecIndex); any other slot spends its first talents on one of its role's trees, picked by its guid.
         selection.roleGiven = true;
@@ -274,6 +284,23 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
 }
 
 } // namespace
+
+bool StopRaidBatch(ObjectGuid master, std::string const& why, uint32_t tanks, uint32_t healers, uint32_t dps,
+    uint64_t fee)
+{
+    for (RaidJob& job : g_raidJobs)
+        if (job.master == master && job.stopWhy.empty())
+        {
+            job.hired -= std::min(job.hired, tanks + healers + dps);
+            job.tanks -= std::min(job.tanks, tanks);
+            job.healers -= std::min(job.healers, healers);
+            job.dps -= std::min(job.dps, dps);
+            job.fee -= std::min<uint64_t>(job.fee, fee);
+            job.stopWhy = why;
+            return true;
+        }
+    return false;
+}
 
 RaidOutcome Raid(Player* hirer, std::string_view args)
 {
@@ -381,13 +408,14 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
     }
 
     // Refused before the party is converted or anything queued: companions could not enter the raid with the hirer.
-    if (uint32_t const raidMap = RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset))
+    uint32_t const raidMap = RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset);
+    if (raidMap)
     {
         std::string const refusal = AttunementRefusal(hirer, raidMap);
         if (!refusal.empty())
         {
             out.code = "attunement";
-            out.message = refusal;
+            out.message = refusal + " None was hired and no gold was taken.";
             return out;
         }
     }
@@ -400,6 +428,7 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
 
     RaidJob job;
     job.master = hirer->GetGUID();
+    job.map = raidMap;
     job.roster = plan.roster;
     job.level = static_cast<uint8_t>(level);
     job.tier = plan.tier;
