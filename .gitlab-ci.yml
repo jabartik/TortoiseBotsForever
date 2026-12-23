@@ -14,11 +14,11 @@ variables:
   NOTES_COMMAND: >-
     python3 tools/generate_changelog.py --write --out-notes "$$NOTES_FILE" --tag "$$TAG" --date "$$TAG ($$RELEASE_DATE)" &&
     echo "$$VERSION" > VERSION.txt &&
-    core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore commit $$core" >> "$$NOTES_FILE"
+    core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore commit $$core$${BUILD_CORE_REF:+ (override)}" >> "$$NOTES_FILE"
   COMMIT_FILES: CHANGELOG.md VERSION.txt
   # The core commit and the observability dashboard program, attached to every release.
   ASSETS_COMMAND: |
-    core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore $$core" > "$$ASSETS_DIR/core-commit.txt" || exit 1
+    core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore $$core$${BUILD_CORE_REF:+ (override)}" > "$$ASSETS_DIR/core-commit.txt" || exit 1
     apk add --no-cache go >/dev/null
     cd tools/observability
     go vet ./...
@@ -29,7 +29,7 @@ variables:
 
 # A dev -> main MR builds on Linux and Windows on GitHub (tortoisebots-ci/build-runner), against the ForeverCore commit
 # in forever/PINNED_CORE. The shared trigger sends no core ref and the workflow would then build the head of the core's
-# branch, so this job sends it itself. To try another core, set the CI variable BUILD_CORE_REF.
+# branch, so this job sends it itself. To try another core, set the CI variable BUILD_CORE_REF to its full commit id.
 build-on-github:
   extends: .tortoisebots-github-build
   variables:

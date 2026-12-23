@@ -117,10 +117,35 @@ class ReleaseCorePin(unittest.TestCase):
         self.assertEqual(sent["inputs"]["ref"], "dev")
         self.assertIn(self.pinned, result.stdout)
 
-    def test_explicit_input_overrides_and_is_sent_as_a_commit(self):
-        result, sent = self.dispatch(BUILD_CORE_REF="forever")
+    def test_explicit_full_commit_overrides_the_pin(self):
+        result, sent = self.dispatch(BUILD_CORE_REF=self.head)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sent["inputs"]["core_ref"], self.head)
+
+    def test_override_by_name_or_short_id_is_refused(self):
+        # a branch can move between the build job and the release job, and the release would name an untested core
+        self.git("tag", "v1", self.head)
+        for ref in ("forever", "v1", self.head[:10]):
+            result, sent = self.dispatch(BUILD_CORE_REF=ref)
+            self.assertNotEqual(result.returncode, 0, ref)
+            self.assertIsNone(sent)
+            self.assertIn("BUILD_CORE_REF", result.stderr)
+            self.assertIn("full 40-character commit id", result.stderr)
+
+    def test_release_marks_an_override(self):
+        assets = pathlib.Path(self.tmp.name) / "assets"
+        assets.mkdir()
+        notes = pathlib.Path(self.tmp.name) / "notes.md"
+        command = variable("NOTES_COMMAND")
+        asset_line = next(l for l in variable("ASSETS_COMMAND").splitlines() if "core_ref.sh" in l)
+        for extra, commit, marked in (({"BUILD_CORE_REF": self.head}, self.head, True), ({}, self.pinned, False)):
+            notes.write_text("notes\n")
+            for program in (command[command.index("core="):], asset_line):
+                result = self.run_shell(program, NOTES_FILE=str(notes), ASSETS_DIR=str(assets), **extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            for text in (notes.read_text(), (assets / "core-commit.txt").read_text()):
+                self.assertIn(commit, text)
+                self.assertEqual("(override)" in text, marked, text)
 
     def test_unfetchable_pin_stops_the_build_with_a_clear_line(self):
         self.pin("0" * 40)

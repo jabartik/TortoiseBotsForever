@@ -52,7 +52,7 @@ TortoiseBots targets the `forever` branch of
 is in `forever/PINNED_CORE`). Build and test integration changes against it.
 The release build (a `dev` to `main` merge request) and the release itself use exactly that commit and name it in the
 job log, the release notes and the `core-commit.txt` release file. To try another core, set the CI variable
-`BUILD_CORE_REF` (branch, tag or commit).
+`BUILD_CORE_REF` to its full 40-character commit id (a branch or tag name is refused).
 
 Pull requests for this repository target TortoiseBots' `dev` branch (or a
 feature branch, see above), never `main`.
