@@ -120615,6 +120615,17 @@ static void TestHazardFirmStandingMemberIsOrderedAgain()
         CHECK(Tick(r, in) == HazardWalk(in.members[1])); // and again while he is inside
         CHECK(CountEvents(r, "hazard-stuck") == 1);      // one line per case
     }
+    // Casting from the start: no first order, but he does not stand it out either.
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        in.members[1].busy = true;
+        in.members[1].hazardHold = HazardHold::Cast;
+        CHECK(Tick(r, in) != HazardWalk(in.members[1]));
+        CHECK(Tick(r, in) == HazardWalk(in.members[1]) && r.hazardWalkFirm);
+    }
     // The urgent heal finishes, a Spirit of Redemption cannot walk, a real player is never moved.
     for (HazardHold const hold : {HazardHold::UrgentHeal, HazardHold::Spirit, HazardHold::Player, HazardHold::Control})
     {

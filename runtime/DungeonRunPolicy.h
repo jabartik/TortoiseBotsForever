@@ -58614,6 +58614,14 @@ inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     std::uint32_t pickMs = 0;
     for (const MemberFact& m : f.members)
     {
+        // Casting inside one, he was never ordered ("he finishes first"): his clock runs from now all the same.
+        if (m.busy && m.hazard && m.hazardInside && !m.inCombat && !r.hazardFirm.count(m.name))
+        {
+            Run::HazardWatch& fresh = r.hazardFirm[m.name];
+            fresh.x = m.x;
+            fresh.y = m.y;
+            fresh.z = m.z;
+        }
         auto const it = r.hazardFirm.find(m.name);
         if (it == r.hazardFirm.end())
             continue;
