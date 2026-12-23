@@ -182,12 +182,17 @@ uint32 UseSpellOfEntry(uint32 itemEntry)
     return 0;
 }
 
-uint32 CooldownLeftMs(Player* bot, uint32 spellId)
+uint32 CooldownLeftMs(Player* bot, uint32 spellId, uint32 itemEntry)
 {
     SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (!info || !bot->GetSpellHistory() || !bot->GetSpellHistory()->HasCooldown(info))
+    if (!info || !bot->GetSpellHistory() || !bot->GetSpellHistory()->HasCooldown(info, itemEntry))
         return 0;
-    int64 const left = bot->GetSpellHistory()->GetRemainingCooldown(info).count();
+    // The item's category is not the spell's (potions share one): a mana potion keeps the invisibility potion from starting.
+    uint32 category = 0;
+    SpellHistory::GetCooldownDurations(info, itemEntry, nullptr, &category, nullptr);
+    int64 left = bot->GetSpellHistory()->GetRemainingCooldown(info).count();
+    if (category)
+        left = std::max<int64>(left, bot->GetSpellHistory()->GetRemainingCategoryCooldown(category).count());
     return left > 0 ? uint32(left) : 1u;   // on cooldown with nothing readable left: not ready
 }
 
@@ -362,7 +367,7 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
     // A second round (the resend, or a new try) leaves a member that is still invisible long enough alone: its potion is on cooldown by now.
     std::vector<Player*> drinkers;
     for (Player* bot : bots)
-        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId)))
+        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId, itemEntry)))
             drinkers.push_back(bot);
     for (Player* bot : drinkers)
     {
@@ -370,7 +375,7 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
             return Refused("unavailable", NameOf(bot) + " is dead, in flight or not in the world.");
         if (!bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory))
             return Refused("no-item", NameOf(bot) + " no longer carries item " + std::to_string(itemEntry) + ".");
-        if (uint32 const left = CooldownLeftMs(bot, spellId))
+        if (uint32 const left = CooldownLeftMs(bot, spellId, itemEntry))
             return Refused("cooldown", NameOf(bot) + "'s item " + std::to_string(itemEntry) + " has " + std::to_string((left + 999u) / 1000u) + " s of cooldown left.");
         if (!AiOf(bot) || !dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession()))
             return Refused("unavailable", NameOf(bot) + " has no module session.");
@@ -394,6 +399,8 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
             TortoiseBots::BotSession::EngineTickScope tick(session);
             used = tbhost::itemcast::CastItemSpell(ai, bot, spellId, itemEntry, 0, item, nullptr, nullptr, nullptr, false);
         }
+        if (!used.cast && CooldownLeftMs(bot, spellId, itemEntry))
+            return Refused("cooldown", NameOf(bot) + "'s item " + std::to_string(itemEntry) + " went on cooldown before its use.");
         if (!used.cast)
             return Refused("failed", NameOf(bot) + ": the core did not start the item's use.");
         ++out.bots;
@@ -575,7 +582,7 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         }
         if (spellId)
         {
-            m.sneakCdMs = CooldownLeftMs(bot, spellId);
+            m.sneakCdMs = CooldownLeftMs(bot, spellId, row.item);
             m.sneakAuraMs = AuraLeftMs(bot, spellId);
         }
     }
