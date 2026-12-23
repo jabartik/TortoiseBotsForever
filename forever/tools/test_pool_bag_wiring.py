@@ -148,6 +148,15 @@ class PoolBagWiring(unittest.TestCase):
         sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor", "if (!vendor)")
         self.assertIn("hireKitTold", sell)          # one line per order, not one per item
 
+    def test_both_auction_posts_ask_before_they_post(self):
+        # Single items and stacks have their own post function: each asks by itself, before the packet goes out.
+        auction = (ROOT / "forever/src/host/TbHostAuction.cpp").read_text()
+        for start, end, post in (("bool PostItem(Player* bot,", "bool PostCommodity(Player* bot,", "HandleAuctionSellItem(pkt)"),
+                                 ("bool PostCommodity(Player* bot,", "bool BuyItem(Player* bot,", "HandleAuctionSellCommodity(pkt)")):
+            text = body(auction, start, end)
+            self.assertIn("HireItemMayLeave(bot, item)", text, start)
+            self.assertLess(text.index("HireItemMayLeave(bot, item)"), text.index(post), start)
+
     def test_received_items_are_noted_at_loot_and_trade(self):
         self.assertIn("NoteHireReceived(player, item)", (ROOT / "forever/src/TbScripts.cpp").read_text())
         trade = (ROOT / "forever/src/host/TbAddonTrade.cpp").read_text()
