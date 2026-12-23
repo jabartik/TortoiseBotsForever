@@ -69,6 +69,7 @@
 #include "../ai/playerbot/policy/dungeon/NoMotionGuardPolicy.h"
 #include "../ai/playerbot/policy/dungeon/PartialRouteStallPolicy.h"
 #include "../ai/playerbot/policy/dungeon/ReturnHoldPolicy.h"
+#include "../ai/playerbot/policy/move/FloorLevelPolicy.h" // FloorHeightOnSameLevel: a player back on the lead bot's floor
 #include "CcOrderFamily.h"
 #include "DungeonRunTuning.h" // RunTuning: the numbers read at the point of use (TortoiseBots.Run.*)
 #include "RunCcTable.h"
@@ -13645,25 +13646,31 @@ TB_RUN_FN bool LeadBackWhilePaused(Run& r, bool leadBack, std::uint32_t dt)
     return true;
 }
 
-// The 5 min player hold's pause (O2, pip S2 Deadmines run 1 2026-10-25: the ghost was away 7.5 min, past the cap).
-inline void PausePlayerHold(Run& r, const std::string& why)
+// The 5 min player hold's pause (O2, pip S2 Deadmines run 1 2026-10-25: the ghost was away 7.5 min, past the cap). `awayOnly`: its one
+// reason is a player too far off or offline, none dead or a ghost: it ends by itself once he is back (PlayerHoldBackWhilePaused), once
+// per step. Any other such pause waits for the resume `manual` names.
+inline void PausePlayerHold(Run& r, const std::string& cause, const std::string& manual, bool awayOnly)
 {
-    Pause(r, why);
-    r.playerHoldPaused = true;
-    r.resumesByItself = true;
+    bool const selfEnds = awayOnly && r.playerHoldResumedStep != r.step;
+    Pause(r, cause + (selfEnds ? "; the run goes on by itself once you are within " + std::to_string(int(kGatherYd)) +
+        " yd of the lead bot, on its floor" : manual));
+    r.playerHoldPaused = selfEnds;
+    r.resumesByItself = selfEnds; // one that waits for a typed resume is not taken over by a later lead-off-map name
 }
-// The cause gone: every player of the party alive and back on the plan's map
-// within kGatherYd (the regroup's own gather line). Once per step; never a player's pause.
+// The cause gone, for kPlayerHoldBackSettleMs in a row: every player of the party up, online, within kGatherYd of the lead bot (the
+// regroup's own gather line) on its floor, and nobody fighting. Once per step; never a player's pause.
 inline bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (r.state != State::Paused || !r.playerHoldPaused || PausedByPlayer(r) || r.playerHoldResumedStep == r.step)
         return false;
+    bool back = !f.players.empty() && !f.anyInCombat && f.unreadMemberSlots == 0;
     for (const PlayerFact& p : f.players)
-        if (!p.alive || !p.onMap || p.yd > kGatherYd)
-        {
-            r.playerHoldBackMs = 0;
-            return false;
-        }
+        back = back && p.alive && p.online && p.onMap && !p.inCombat && p.yd <= kGatherYd && ai::FloorHeightOnSameLevel(f.leadZ, p.z);
+    if (!back)
+    {
+        r.playerHoldBackMs = 0;
+        return false;
+    }
     r.playerHoldBackMs += dt;
     if (r.playerHoldBackMs <= kPlayerHoldBackSettleMs)
         return false;
@@ -55860,8 +55867,8 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
-                PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min for " + why +
-                    ": a resurrection or a corpse run, then .bot run resume");
+                PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min for " + why,
+                    ": a resurrection or a corpse run, then .bot run resume", false);
                 return true;
             }
             r.note = "regroup: waiting for " + why + ": a resurrection in the party or a release first";
@@ -55882,7 +55889,7 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
     {
         r.playerGatherMs = 0;
         PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerGatherWaitMs / 1000) + " s for " + farthest->name + " (" +
-            Num(farthest->yd) + " yd from the lead bot): come to the party, then .bot run resume");
+            Num(farthest->yd) + " yd from the lead bot)", ": come to the party, then .bot run resume", true);
         return true;
     }
     r.note = "regroup: waiting for " + farthest->name + " (" + Num(farthest->yd) + " yd from the lead bot)";
@@ -61641,8 +61648,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
-                PausePlayerHold(r, "waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min: " + playerHold +
-                    "; .bot run resume once the party is together");
+                bool const awayOnly = std::all_of(f.players.begin(), f.players.end(), [](const PlayerFact& p) { return p.alive; });
+                PausePlayerHold(r, "waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min: " + playerHold,
+                    "; .bot run resume once the party is together", awayOnly);
                 return order;
             }
             r.note = playerHold;
