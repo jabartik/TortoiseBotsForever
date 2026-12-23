@@ -211,7 +211,7 @@ Runs travel destination searches as background work.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, the search over map partitions runs asynchronously instead of on the world thread. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+With this on, the search over map partitions runs asynchronously instead of on the world thread. Searches for quest givers, objectives and takers stay on the world thread either way, so a quest reload is safe. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
 
 </details>
 

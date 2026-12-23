@@ -115,7 +115,7 @@ void BalanceDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 
     // Hurricane is the balance pack cast: 3+ attackers in spell range.
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::hurricane",
         NextAction::array(0, new NextAction("hurricane", ACTION_HIGH), NULL)));
 }
 

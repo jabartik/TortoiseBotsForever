@@ -15,6 +15,7 @@
 #include "host/TbHostProfessionUpkeep.h"
 
 #include "host/TbHostCapitalErrands.h"
+#include "runtime/policy/hire/HireStockPolicy.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -60,7 +61,7 @@ using TortoiseBots::GuildOrders::EnchantEntry;
 constexpr uint32_t kSpellDisenchant = 13262;
 // The strongest rod: the enchanting totem requirement accepts its category,
 // so one rod covers every enchant the catalogue holds.
-constexpr uint32_t kArcaniteRod = 16207;
+constexpr uint32_t kArcaniteRod = TortoiseBots::hirestock::kArcaniteRodItemId;
 
 constexpr uint32_t kDisenchantCooldownMs = 5000;
 constexpr uint32_t kEnchantCooldownMs = 15000;

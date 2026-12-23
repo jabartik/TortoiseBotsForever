@@ -4,6 +4,7 @@
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/HunterAoePolicy.h"
 #include "playerbot/HunterKitePolicy.h"
+#include "playerbot/HunterFlarePolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
@@ -769,17 +770,64 @@ private:
         virtual bool IsActive() override;
     };
 
+    // A stealthed or invisible enemy that fights the group (or was seen in the last 10 s) within Flare's reach, and the
+    // ground where it was last seen (HunterFlarePolicy.h). The units are the attackers the bot already tracks plus the ones
+    // it remembered; nothing is searched for. With no such enemy the trigger is off and Flare is never cast.
     class StealthedNearbyTrigger : public Trigger
     {
     public:
         StealthedNearbyTrigger(PlayerbotAI* ai) : Trigger(ai, "stealthed nearby", 5) {}
         virtual bool IsActive() override
         {
+            HunterFlareState* state = GetHunterFlareState(ai);
+            if (!state)
+                return false;
+            state->memory.pending = false;
             if (!bot->HasSpell(1543))
                 return false;
 
-            Unit* target = AI_VALUE(Unit*, "nearest stealthed unit");
-            return target;
+            auto hidden = [](Unit* unit) { return unit->HasStealthAura() || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY); };
+            std::vector<FlareUnitView> views;
+            std::vector<ObjectGuid> guids;
+            auto add = [&](ObjectGuid const& guid, bool attacker)
+            {
+                Unit* unit = ai->GetUnit(guid);
+                if (!unit)
+                    return;
+                FlareUnitView view;
+                view.guid = GuidKeyCompat(guid);
+                view.attacker = attacker;
+                view.hostileAlive = unit->IsAlive() && sServerFacade.IsHostileTo(unit, bot);
+                view.hidden = hidden(unit);
+                view.x = unit->GetPositionX();
+                view.y = unit->GetPositionY();
+                view.z = unit->GetPositionZ();
+                views.push_back(view);
+                guids.push_back(guid);
+            };
+            std::list<ObjectGuid> const attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+            for (ObjectGuid const& guid : attackers)
+                add(guid, true);
+            size_t const attackerViews = views.size();
+            for (size_t i = 0; i < kFlareSightSlots; ++i)
+            {
+                FlareSighting const& slot = state->memory.slots[i];
+                if (slot.guid == 0)
+                    continue;
+                bool attackerNow = false;
+                for (size_t j = 0; j < attackerViews && !attackerNow; ++j)
+                    attackerNow = views[j].guid == slot.guid;
+                if (!attackerNow)
+                    add(state->guids[i], false);
+            }
+
+            FlarePass(state->memory, views.data(), views.size(), bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), WorldTimer::getMSTime());
+            // Remember which guid a slot holds, for the next pass's non-attacker views.
+            for (size_t i = 0; i < views.size(); ++i)
+                if (FlareSighting* slot = FlareSlotOf(state->memory, views[i].guid))
+                    state->guids[slot - state->memory.slots] = guids[i];
+            return state->memory.pending;
         }
     };
 }

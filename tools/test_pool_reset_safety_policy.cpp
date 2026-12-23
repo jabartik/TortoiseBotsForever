@@ -97,6 +97,29 @@ void TestTargetDecisions()
     inWorld.inWorld = true;
     CHECK(DecidePoolResetTarget(inWorld) == PoolResetTargetAction::Wait);
 
+    // A bot that sits in a party with a real player, or has a real master, is left out of the night's reset (not a
+    // stop, not a deletion), also while it is still a live bot: the next night looks again.
+    PoolResetTargetFacts grouped = ReadyFact();
+    grouped.groupedWithRealPlayer = true;
+    CHECK(DecidePoolResetTarget(grouped) == PoolResetTargetAction::LeaveOut);
+    grouped.inWorld = true;
+    grouped.botRegistered = true;
+    CHECK(DecidePoolResetTarget(grouped) == PoolResetTargetAction::LeaveOut);
+    PoolResetTargetFacts mastered = ReadyFact();
+    mastered.hasRealMaster = true;
+    CHECK(DecidePoolResetTarget(mastered) == PoolResetTargetAction::LeaveOut);
+    // Ownership and a human session are still final; an already deleted character is still just gone.
+    PoolResetTargetFacts groupedHuman = grouped;
+    groupedHuman.humanSession = true;
+    CHECK(DecidePoolResetTarget(groupedHuman) == PoolResetTargetAction::Refuse);
+    PoolResetTargetFacts groupedNotReady = grouped;
+    groupedNotReady.rowReady = false;
+    CHECK(DecidePoolResetTarget(groupedNotReady) == PoolResetTargetAction::Refuse);
+    PoolResetTargetFacts groupedGone = grouped;
+    groupedGone.guidExists = false;
+    CHECK(DecidePoolResetTarget(groupedGone) == PoolResetTargetAction::Gone);
+    CHECK(std::string(PoolResetTargetActionText(PoolResetTargetAction::LeaveOut)) == "leave-out");
+
     // The text is what a status or a log can print.
     CHECK(std::string(PoolResetTargetActionText(PoolResetTargetAction::Delete)) == "delete");
     CHECK(std::string(PoolResetTargetActionText(PoolResetTargetAction::Refuse)) == "refuse");

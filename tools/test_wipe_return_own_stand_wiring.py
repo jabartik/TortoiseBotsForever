@@ -4,7 +4,7 @@
 The behaviour is tested in C++ (tools/test_dungeon_run_policy.cpp TestWipeReturnOwnStand*); this file pins the glue
 and files that connect it: the key read by ReadConfig and copied by ApplyConfig, the shipped conf default, the docs
 row, the facts coverage row, the single Run marker and its one clear, the two refusal call sites, and that
-ScopeStandPullFacts and TbRun.cpp are unchanged from tbf/live/rolling.
+ScopeStandPullFacts and TbRun.cpp do not mention the exemption.
 
 No compiler is needed: `python3 -I tools/test_wipe_return_own_stand_wiring.py`
 """
@@ -37,31 +37,6 @@ def function_body(source, name):
                 return source[m.start():i + 1]
     raise AssertionError(f"{name} has no closing brace")
 
-
-def git_show(rel):
-    r = subprocess.run(["git", "-C", str(ROOT), "show", f"tbf/live/rolling:{rel}"],
-                       capture_output=True, text=True)
-    return r.stdout if r.returncode == 0 else None
-
-
-def without_ledge_hold_function(source):
-    i = source.find("bool LedgeHoldOfMember(")
-    if i < 0:
-        return source
-    start = source.index("{", i)
-    depth = 0
-    for j in range(start, len(source)):
-        if source[j] == "{":
-            depth += 1
-        elif source[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[:i].rstrip() + "\n\n" + source[j + 1:].lstrip()
-    raise AssertionError("LedgeHoldOfMember has no closing brace")
-
-
-def tb_run_equal(base, current):
-    return without_ledge_hold_function(base) == without_ledge_hold_function(current)
 
 
 class KeyIsReadAndDefaultsOff(unittest.TestCase):
@@ -161,29 +136,21 @@ class PolicyWiring(unittest.TestCase):
 
 
 class UnchangedSharedCode(unittest.TestCase):
-    def test_scope_stand_pull_facts_is_byte_equal_to_rolling(self):
+    """The rule itself: the own-stand exemption stays out of the stand-pull fact scoping and out of TbRun.cpp.
+
+    It is read from the files only (no branch, no ref): a clean dev gives the same answer as a feature branch.
+    """
+
+    def test_scope_stand_pull_facts_does_not_know_the_exemption(self):
         current = function_body(text("runtime/DungeonRunPolicy.h"), "ScopeStandPullFacts")
-        base_src = git_show("runtime/DungeonRunPolicy.h")
-        if base_src is None:
-            self.assertNotIn("wipeReturnOwnStand", current)
-            self.assertNotIn("wipedPullStep", current)
-        else:
-            self.assertEqual(function_body(base_src, "ScopeStandPullFacts"), current)
+        self.assertNotIn("wipeReturnOwnStand", current)
+        self.assertNotIn("wipedPullStep", current)
 
-    def test_tb_run_cpp_is_byte_equal_to_rolling(self):
+    def test_tb_run_cpp_does_not_know_the_exemption(self):
         current = text("forever/src/host/run/TbRun.cpp")
-        base = git_show("forever/src/host/run/TbRun.cpp")
-        if base is None:
-            self.assertNotIn("WipeReturnOwnStand", current)
-            self.assertNotIn("wipedPullStep", current)
-        else:
-            # Rolling may already contain another branch's own function (the ledge hold v2, #1265): normalize both sides,
-            # so everything else of TbRun.cpp stays byte-equal to rolling.
-            self.assertTrue(tb_run_equal(base, current))
-
-    def test_tb_run_comparison_normalizes_both_sides(self):
-        current = text("forever/src/host/run/TbRun.cpp")
-        self.assertTrue(tb_run_equal(current, current))
+        self.assertNotIn("WipeReturnOwnStand", current)
+        self.assertNotIn("wipeReturnOwnStand", current)
+        self.assertNotIn("wipedPullStep", current)
 
 
 class GeneratedHeadersAreCurrent(unittest.TestCase):

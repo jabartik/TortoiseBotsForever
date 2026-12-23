@@ -16,6 +16,7 @@
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -1260,6 +1261,10 @@ public:
     SpellCastResult GetLastCastCheckFail() const { return lastCastCheckFail; }
     void ClearLastCastCheckFail() { lastCastCheckFail = SPELL_CAST_OK; }
     void NoteCastCheckFail(SpellCastResult result) { lastCastCheckFail = result; }
+    // A channel a player ordered: noted after the order ran (`before` is the channel that was running before it, so the
+    // bot's own channel is never taken for the player's), and read by the channel checks' target count.
+    void NoteOrderedChannel(Spell const* before);
+    bool OrderedChannelSpared(Spell const* channel) const;
     ai::Event& GetLastEvent() { return lastEvent; }
 
 #ifdef BUILD_ELUNA
@@ -1402,6 +1407,7 @@ protected:
     std::vector<std::string> m_recordedMessages;
     ai::Event lastEvent;
     SpellCastResult lastCastCheckFail = SPELL_CAST_OK;
+    ai::OrderedChannel orderedChannel;
     LastKillerInfo lastKiller_;
     LastKillerInfo lastDamager_; // last non-self damager (UNITHOOK_ON_DAMAGE); fallback for a death with no killer
     // Self-defence damage memory (NoteDamager): the last few units that damaged

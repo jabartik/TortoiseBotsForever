@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 
 #include <algorithm>
 
@@ -63,30 +64,31 @@ namespace ai
         {
             uint32 const targetA = effects[i].TargetA.GetTarget();
             uint32 const targetB = effects[i].TargetB.GetTarget();
-            uint32 const enemyArea =
-                (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY ||
-                 targetA == TARGET_UNIT_CONE_ENEMY_24 || targetA == TARGET_DEST_DYNOBJ_ENEMY ||
-                 targetA == TARGET_DEST_CASTER_UNK_36) ? targetA :
+            bool const areaIsA = targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY ||
+                targetA == TARGET_UNIT_CONE_ENEMY_24 || targetA == TARGET_DEST_DYNOBJ_ENEMY ||
+                targetA == TARGET_DEST_CASTER_UNK_36;
+            uint32 const enemyArea = areaIsA ? targetA :
                 (targetB == TARGET_UNIT_SRC_AREA_ENEMY || targetB == TARGET_UNIT_DEST_AREA_ENEMY ||
                  targetB == TARGET_UNIT_CONE_ENEMY_24 || targetB == TARGET_DEST_DYNOBJ_ENEMY ||
                  targetB == TARGET_DEST_CASTER_UNK_36) ? targetB : 0;
-            float effectRadius = effects[i].TargetARadiusEntry ? effects[i].TargetARadiusEntry->Radius : 0.0f;
+            // Each target slot has its own radius (SpellEffectInfo::CalcRadius). A caster-centred area (Frost Nova,
+            // Thunder Clap) names the caster in A and the enemies in B, and only B carries the radius.
+            SpellRadiusEntry const* const radiusEntry = !areaIsA && effects[i].TargetBRadiusEntry
+                ? effects[i].TargetBRadiusEntry : effects[i].TargetARadiusEntry;
+            float effectRadius = radiusEntry ? radiusEntry->Radius : 0.0f;
             if (enemyArea)
             {
                 area = true;
                 // The pair goes together: the widest effect decides both the radius and where it is centred, so a
                 // spell with a destination area and a caster-centred one is judged at the right place.
-                bool const atDest = (enemyArea == TARGET_UNIT_DEST_AREA_ENEMY ||
-                    enemyArea == TARGET_DEST_DYNOBJ_ENEMY) && targetA != TARGET_SRC_CASTER &&
-                    targetA != TARGET_DEST_CASTER;
+                static_assert(TARGET_UNIT_DEST_AREA_ENEMY == ai::kTargetDestAreaEnemy &&
+                    TARGET_DEST_DYNOBJ_ENEMY == ai::kTargetDestDynobjEnemy && TARGET_DEST_CASTER == ai::kTargetDestCaster &&
+                    TARGET_SRC_CASTER == ai::kTargetSrcCaster, "AreaSpellSafetyPolicy.h: implicit target ids");
+                bool const atDest = ai::AreaEffectAtDest(enemyArea, targetA);
                 if (effectRadius <= 0.0f)
                     if (SpellRangeEntry const* rangeEntry = spellInfo->RangeEntry)
                         effectRadius = SpellRangeMax(rangeEntry);
-                if (effectRadius > radius)
-                {
-                    radius = effectRadius;
-                    atTarget = atDest;
-                }
+                ai::TakeWiderArea(effectRadius, atDest, radius, atTarget);
             }
             else if (targetA == TARGET_UNIT_TARGET_ENEMY && effects[i].ChainTargets > 1)
             {
@@ -101,5 +103,61 @@ namespace ai
             }
         }
         return area;
+    }
+
+    // Whether the spell spreads by jumping from its target (Chain Lightning, Multi-Shot, Cleave) and names no enemy area.
+    inline bool IsChainSpell(SpellInfo const* spellInfo)
+    {
+        bool chain = false;
+        if (spellInfo)
+            for (auto const& effect : spellInfo->GetEffects())
+            {
+                for (uint32 const target : { effect.TargetA.GetTarget(), effect.TargetB.GetTarget() })
+                    if (target == TARGET_UNIT_SRC_AREA_ENEMY || target == TARGET_UNIT_DEST_AREA_ENEMY ||
+                        target == TARGET_UNIT_CONE_ENEMY_24 || target == TARGET_DEST_DYNOBJ_ENEMY ||
+                        target == TARGET_DEST_CASTER_UNK_36)
+                        return false;
+                chain = chain || (effect.TargetA.GetTarget() == TARGET_UNIT_TARGET_ENEMY && effect.ChainTargets > 1);
+            }
+        return chain;
+    }
+
+    // The angle in degrees of a spell whose area is a cone before the caster (Cone of Cold: 60), 0 for any other.
+    inline float ConeDegreesOf(SpellInfo const* spellInfo)
+    {
+        if (!spellInfo)
+            return 0.0f;
+        for (auto const& effect : spellInfo->GetEffects())
+            if (effect.TargetA.GetTarget() == TARGET_UNIT_CONE_ENEMY_24 ||
+                effect.TargetB.GetTarget() == TARGET_UNIT_CONE_ENEMY_24)
+                return spellInfo->ConeAngle;
+        return 0.0f;
+    }
+
+    // The area every area-spell guard judges, one function for the cast-start checks (crowd control, uninvolved enemies)
+    // and the running channel's stop, so they never disagree about how far a blast reaches (a stop that read the 30-35 yd
+    // cast range while the start read 8 yd made mages start and cancel Blizzard over and over). `radius` is the blast's
+    // real radius (the table for the scripted ground areas, the data otherwise), `reach` that plus the 2 yd margin
+    // (ai::AreaGuardReach), `atTarget` whether the area stands at the cast's destination (else around the caster).
+    // False when the spell has no enemy area.
+    inline bool GuardedAreaOf(SpellInfo const* spellInfo, bool& atTarget, float& radius, float& reach)
+    {
+        // A spell that does no damage (Flare) has no area to guard.
+        if (!spellInfo || ai::AreaSpellHarmless(spellInfo->Id))
+            return false;
+        float dataRadius = 0.0f;
+        if (!EnemyAreaOf(spellInfo, atTarget, dataRadius) || dataRadius <= 0.0f)
+        {
+            // A known ground area whose effects the data does not describe as an enemy area (Blizzard and Volley carry
+            // their damage in a script) is still a ground blast of its known radius.
+            float const known = ai::AreaGuardRadius(spellInfo->Id, 0.0f);
+            if (known <= 0.0f)
+                return false;
+            atTarget = true;
+            dataRadius = known;
+        }
+        radius = ai::AreaGuardRadius(spellInfo->Id, dataRadius);
+        reach = ai::AreaGuardReach(spellInfo->Id, dataRadius);
+        return radius > 0.0f && reach > 0.0f;
     }
 }

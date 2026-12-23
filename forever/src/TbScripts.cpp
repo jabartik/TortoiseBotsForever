@@ -106,6 +106,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "Group.h"
 #include <algorithm>
 #include <bitset>
 #include <cctype>
@@ -606,6 +607,7 @@ public:
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::perfguard::Work("pass", "hire", "");
         TortoiseBots::HireLifecycle::Instance().Update(diff);
+        TortoiseBots::poolbags::TickMasterGives();   // the master-loot hand-overs of the last packets (#1314)
         // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
         TortoiseBots::perfguard::Work("pass", "altbots", "");
         tbhost::altbots::Update();
@@ -822,6 +824,11 @@ public:
     }
 };
 
+#ifdef TORTOISEBOTS_SLICE1
+// #1265 (ReviveFromCorpseAction.cpp): declared here, the engine's action header does not compile in this unit.
+namespace ai { void RepopDoorDropGroup(uint64 groupKey); }
+#endif
+
 // P2: the group events a commander binding ends on (the lead leaving, the group disbanding or losing its leader, another player joining). Called by the
 // core's Group methods, the same ones BotMgr uses to form a bot party, so robot groups fire them too.
 class tortoisebots_group : public GroupScript
@@ -854,6 +861,7 @@ public:
         TortoiseBots::HireLifecycle::Instance().OnGroupDisband(group);
         tbhost::altbots::QueueGroupDisband(group);
         tbhost::abandoned::NoteGroupDisband(group);
+        ai::RepopDoorDropGroup(group->GetGUID().GetCounter());   // #1265: a gone group leaves no fixed repop door behind
 #endif
         TortoiseBots::cmd::NoteGroupDisband(group);
         TortoiseBots::h3::ForgetLayout(group);
@@ -884,13 +892,32 @@ public:
     {
         TortoiseBots::Dashboard::OnQuestStatusChange(player, questId);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A quest reward is a hire's own (#1314).
+        if (player && player->GetQuestStatus(questId) == QUEST_STATUS_REWARDED)
+            if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
+            {
+                for (uint32 reward : quest->RewardItemId)
+                    TortoiseBots::poolbags::NoteHireReceivedEntry(player, reward);
+                for (uint32 reward : quest->RewardChoiceItemId)
+                    TortoiseBots::poolbags::NoteHireReceivedEntry(player, reward);
+            }
+#endif
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // An alt's away summary counts the quests it finished while it played on its own (TB OnPlayerCompleteQuest).
         if (player && player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
             tbhost::altbots::OnQuestCompleted(player);
 #endif
     }
-    void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
-    void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
+    void OnLootItem(Player* player, Item* item) override
+    {
+        TortoiseBots::poolbags::NoteHireReceived(player, item);   // what a hire loots is its own to give (#1314)
+        TortoiseBots::Dashboard::OnLootItem(player, item);
+    }
+    void OnMoneyChanged(Player* player, int64& amount) override
+    {
+        TortoiseBots::poolbags::NoteHireMoneyChange(player, amount);
+        TortoiseBots::Dashboard::OnMoneyChanged(player, amount);
+    }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {
         TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
@@ -1184,6 +1211,8 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
+        // #1314: a master looter's item handed to a hire is the hire's own to give (host/TbPoolBags.cpp).
+        TortoiseBots::poolbags::OnMasterLootPacket(session, packet);
         // The summon routes a real player's use of a summoning ritual / meeting stone starts (host/TbHostSummonFlow.h).
         tbhost::summon::OnPacket(session, packet);
         // #359: a charter offer names its sender only on the sending session (host/TbHostAltGuild.cpp).

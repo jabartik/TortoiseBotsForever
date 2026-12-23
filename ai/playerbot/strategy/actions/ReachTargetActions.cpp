@@ -2,6 +2,7 @@
 #include "ReachTargetActions.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
@@ -922,6 +923,32 @@ void ai::FormationEndSlotMove(Player* bot, Unit* leader, ai::FormationStationMem
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
     mm.MoveIdle();
+}
+
+// The party-wait walk's read (WaitStepPolicy.h): the same idle units, each with the height gap the core's aggro check allows
+// (CanStartAttack: GetDistanceZ, which subtracts both combat reaches; a flyer has no floor).
+namespace ai
+{
+void WaitStepIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<WaitStepPack>& out)
+{
+    if (!ai || !bot || !ai->GetAiObjectContext())
+        return;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+    {
+        float const radius = StandPullIdlePackRadius(ai, bot, guid);
+        if (radius <= 0.0f)
+            continue;
+        Unit* const unit = ai->GetUnit(guid);
+        Creature* const creature = unit && unit->IsInWorld() ? unit->ToCreature() : nullptr;
+        if (!creature)
+            continue;
+        float const floorYd = creature->CanFly() ? radius
+            : CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach();
+        out.push_back(WaitStepPack{
+            StandPullIdlePack{creature->GetPositionX(), creature->GetPositionY(), radius, creature->GetPositionZ()},
+            floorYd});
+    }
+}
 }
 
 // The plain keep-out check (no clear radius): the walks of a member no stand pull holds (the fight tether, any party walk outside a

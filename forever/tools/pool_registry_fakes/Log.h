@@ -1,10 +1,13 @@
 // The log surface the pool uses: ForeverCore's Log.h writes through the log singleton; the pool test only needs the calls to
-// compile, and the lines the pool writes while it works (the test counts none of them).
+// compile, and the lines the pool writes while it works. Only the info lines' format strings are kept, for a test that
+// asks whether the operator was told something.
 #pragma once
 
 #include <string>
+#include <vector>
 
 inline std::string fakeLastLog;
+inline std::vector<std::string> fakeInfoLogs;
 
 template <class... Args>
 inline void TC_LOG_ERROR(char const* /*filter*/, char const* /*format*/, Args const&...)
@@ -12,8 +15,9 @@ inline void TC_LOG_ERROR(char const* /*filter*/, char const* /*format*/, Args co
 }
 
 template <class... Args>
-inline void TC_LOG_INFO(char const* /*filter*/, char const* /*format*/, Args const&...)
+inline void TC_LOG_INFO(char const* /*filter*/, char const* format, Args const&...)
 {
+    fakeInfoLogs.emplace_back(format);
 }
 
 template <class... Args>

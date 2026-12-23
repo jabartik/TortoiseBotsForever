@@ -31,6 +31,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
@@ -41,6 +42,7 @@
 #include "playerbot/SchoolSwitchCast.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -66,34 +68,87 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
     if (!info || !spellTarget)
         return false;
 
+    // The reach the guard judges: the spell's real radius (a table for the known ground areas when the data only gives the
+    // spell range) plus 2 yd, not the 30-35 yd range. The running channel's stop reads the same function.
     bool atTarget = false;
     float radius = 0.0f;
-    if (!EnemyAreaOf(info, atTarget, radius) || radius <= 0.0f)
-    {
-        // A known ground area whose effects the data does not describe as an enemy area (Blizzard and Volley carry their damage
-        // in a script) is still a ground blast of its known radius.
-        float const known = ai::AreaGuardRadius(info->Id, 0.0f);
-        if (known <= 0.0f)
-            return false;
-        atTarget = true;
-        radius = known;
-    }
-
-    // The reach the guard judges: the spell's real radius (a table for the known ground areas when the data only gives the
-    // spell range) plus 2 yd, not the 30-35 yd range.
-    radius = ai::AreaGuardReach(info->Id, radius);
+    float reach = 0.0f;
+    if (!GuardedAreaOf(info, atTarget, radius, reach))
+        return false;
     CcGuard ccGuard(ai);
 
     // A ground area lands on the densest cluster, not at the target: judge the point the cast will use (the same
     // ai::AreaSpellGroundPoint the cast reads), so a sheep beside that cluster stops it and one next to a far target does not.
     float gx = 0.0f, gy = 0.0f, gz = 0.0f;
     if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
-        return ccGuard.AreaSpellBlockedAt(gx, gy, gz, radius, info);
+        return ccGuard.AreaSpellBlockedAt(gx, gy, gz, reach, info);
 
     // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
     // build 13 had the tank on the Moon mob inside its hold.
     WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
-    return ccGuard.AreaSpellBlocked(center, radius, info);
+    return ccGuard.AreaSpellBlocked(center, reach, info);
+}
+
+// Whether an enemy is hitting the bot in melee right now.
+bool HitInMelee(PlayerbotAI* ai, Player* bot)
+{
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
+    for (ObjectGuid const& guid : attackers)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->GetVictim() == bot && unit->IsWithinMeleeRange(bot))
+            return true;
+    }
+    return false;
+}
+
+// True when an enemy the group is not fighting yet (hostile or neutral, awake and idle) stands inside the blast's reach: the
+// damage would pull it. The reach and the aim point are the ones BreaksCcInArea judges. A tank is not judged for an area
+// around itself (ai::UninvolvedVetoApplies). Only the strategy path asks this
+// (CastSpellAction::isUseful): a player's chat order casts through CastCustomSpellAction and is carried out.
+bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
+{
+    if (!info || !spellTarget)
+        return false;
+
+    bool atTarget = false;
+    float radius = 0.0f;
+    float reach = 0.0f;
+    if (!GuardedAreaOf(info, atTarget, radius, reach))
+        return false;
+    bool const aroundCaster = ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE);
+    if (!ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot)))
+        return false;
+    CcGuard ccGuard(ai);
+    // Frost Nova or Psychic Scream while being hit in melee: a neutral creature does not hold the way out back.
+    bool const spareNeutral = ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot);
+    // A cone only reaches what stands in its angle, cast towards the spell's target.
+    float const cone = ConeDegreesOf(info);
+    float faceX = 0.0f, faceY = 0.0f;
+    if (cone != 0.0f)
+    {
+        if (spellTarget != bot)
+        {
+            faceX = spellTarget->GetPositionX() - bot->GetPositionX();
+            faceY = spellTarget->GetPositionY() - bot->GetPositionY();
+        }
+        else
+        {
+            faceX = std::cos(bot->GetOrientation());
+            faceY = std::sin(bot->GetOrientation());
+        }
+    }
+
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
+        return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
+
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    // A chain jumps from its target: the core measures it in 3D with both units' combat reach.
+    float const chainSourceReach = IsChainSpell(info) ? spellTarget->GetCombatReach() : -1.0f;
+    return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
+        spareNeutral, cone, faceX, faceY, chainSourceReach);
 }
 
 // The spell on a live cast bar (preparing or channeling), 0 when none. A
@@ -572,6 +627,13 @@ bool CastSpellAction::isUseful()
     // a sheeped/sapped mob, the caster's own CC mark (it sheeps that mob
     // next) or a held CC mark (being or about to be sheeped) is not cast.
     if (BreaksCcInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget))
+        return false;
+
+    // Never pull a pack nobody wanted: an enemy-area spell whose blast would reach an idle hostile or neutral creature the
+    // group is not fighting is not cast (AreaSpellSafetyPolicy.h).
+    // A player's order is carried out.
+    if (!playerOrder && ai::AreaSafetyVetoes(playerOrder,
+            UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)))
         return false;
 
     return true;

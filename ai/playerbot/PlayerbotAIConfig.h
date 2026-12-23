@@ -614,6 +614,10 @@ public:
     // Hired companions loot and roll by default. Unset: a hire never opens a
     // corpse and passes on every roll (pool bots and alts are unaffected).
     bool hireLoot = true;
+    // Hired companions get their bags once, at the hire, into empty slots
+    // only (no bag is ever replaced or upgraded later). 0: the old upkeep
+    // for hires.
+    bool hireBagsByLevel = true;
     // Issue #1125: the experimental 7.3 shaman tank build. 0 withholds it from
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
     bool shamanTankEnabled = false;

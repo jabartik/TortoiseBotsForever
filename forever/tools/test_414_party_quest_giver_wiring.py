@@ -280,7 +280,8 @@ struct Quest
     uint32 GetSrcSpell() const { return srcSpell; }
     uint32 GetSrcItemId() const { return 0; }
     uint32 GetSrcItemCount() const { return 0; }
-    uint32 GetClassicRequiredMoney() const { return 0; }
+    uint32 requiredMoney = 0;
+    uint32 GetClassicRequiredMoney() const { return requiredMoney; }
     uint32 GetRewChoiceItemsCount() const { return rewChoiceItemsCount; }
     int32 GetExpansion() const { return expansion; }
     std::string GetLogTitle() const { return {}; }
@@ -393,6 +394,9 @@ struct ObjectAccessor
 CPP_TEST = r"""
 #include "forever/src/host/TbQuestHelpers.h"
 #include <cassert>
+
+static bool g_hireMayPay = true;
+namespace TortoiseBots { namespace poolbags { bool HireMoneyMayLeave(Player*, std::uint64_t) { return g_hireMayPay; } } }
 
 int main()
 {
@@ -632,6 +636,15 @@ int main()
         assert(tbhost::quest::CanStoreReward(&bot, &q, 1, false));
         assert(tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
         assert(bot.rewardCalls == 1);
+
+        // A hand-in that costs money the hire may not spend does not happen.
+        q.requiredMoney = 50;
+        g_hireMayPay = false;
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
+        assert(bot.rewardCalls == 1);
+        g_hireMayPay = true;
+        assert(tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
+        assert(bot.rewardCalls == 2);
     }
 
     return 0;

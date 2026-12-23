@@ -2,7 +2,7 @@
 
 // The enemy-area scan both crowd-control area guards read: the cast-start guard
 // (GenericSpellActions.cpp BreaksCcInArea) and the running channel or ground
-// effect's cancel (CcGuard::CcInRunningArea). A crowd-controlled unit attacks
+// effect's cancel (CcGuard::AreaChannelStop). A crowd-controlled unit attacks
 // nobody, so it carries no threat on this bot and never enters "attackers":
 // a sheep placed before this bot touched the pack was invisible to the start
 // guard while the channel check found it, and the area spell was cast,
@@ -48,6 +48,9 @@ namespace ai
     // A radius from the spell data above this is the spell's cast range (30-35 yd), not an area.
     constexpr float kCcAreaRealRadiusMaxYd = 15.0f;
 
+    // Flare (hunter, its one rank): reveals every hidden enemy within 10 yd of the point it is thrown at.
+    constexpr float kFlareRadiusYd = 10.0f;
+
     // The four scripted ground areas: Blizzard, Volley, Rain of Fire and Hurricane (all ranks). Their damage is in a script,
     // so the spell data shows no enemy-area effect; they are ground blasts of 8 yd. 0 for any other spell.
     inline float ScriptedGroundAreaYd(std::uint32_t spellId)
@@ -65,7 +68,7 @@ namespace ai
     }
 
     // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above
-    // and Flamestrike (5 yd, all ranks); any other spell keeps what the data says.
+    // Flamestrike (5 yd, all ranks) and Flare (10 yd); any other spell keeps what the data says.
     inline float AreaGuardRadius(std::uint32_t spellId, float dataRadius)
     {
         if (dataRadius > 0.0f && dataRadius <= kCcAreaRealRadiusMaxYd)
@@ -76,6 +79,8 @@ namespace ai
         {
             case 2120: case 2121: case 8422: case 8423: case 10215: case 10216:    // Flamestrike
                 return 5.0f;
+            case 1543:                                                             // Flare
+                return kFlareRadiusYd;
             default:
                 return dataRadius;
         }

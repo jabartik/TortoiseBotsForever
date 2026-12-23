@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/strategy/values/TargetValue.h"
@@ -207,10 +208,11 @@ bool LacerateTrigger::IsActive()
 bool HurricaneChannelCheckTrigger::IsActive()
 {
     Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-    if (!spell || !spell->m_spellInfo || !IsEnemyAreaSpell(spell->m_spellInfo))
+    if (!spell || !spell->m_spellInfo ||
+        (!IsEnemyAreaSpell(spell->m_spellInfo) && ai::AreaGuardRadius(spell->m_spellInfo->Id, 0.0f) <= 0.0f))
         return false;
     CcGuard ccGuard(ai);
-    return ccGuard.CcInRunningArea(spell);
+    return ccGuard.AreaChannelStop(spell);
 }
 
 bool ShiftingPowerTrigger::IsActive()

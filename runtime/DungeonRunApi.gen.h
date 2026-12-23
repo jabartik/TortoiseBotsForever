@@ -156,6 +156,8 @@ bool MoveProbeHit(const MoveProbeCache& c, std::size_t step, float lx, float ly,
 void StoreMoveProbe(MoveProbeCache& c, std::size_t step, float lx, float ly, float tx, float ty, float tz,
     std::uint64_t nowMs, bool island, bool good);
 
+bool StepNeedsItem(const PlanStep& s, std::uint32_t item);
+
 bool WipeSkip(const Run& r);
 
 bool WipeSkip(const Run& r);

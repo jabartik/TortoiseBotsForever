@@ -2009,6 +2009,19 @@ void PlayerbotAI::WaitForSpellCast(Spell *spell)
     channelWaitSpellId = (spell && spell->m_spellInfo && spell->m_spellInfo->IsChanneled()) ? spell->m_spellInfo->Id : 0;
 }
 
+void PlayerbotAI::NoteOrderedChannel(Spell const* before)
+{
+    Spell const* const now = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (now && now != before && now->m_spellInfo)
+        orderedChannel = { now->m_spellInfo->Id, WorldTimer::getMSTime() };
+}
+
+bool PlayerbotAI::OrderedChannelSpared(Spell const* channel) const
+{
+    return channel && channel->m_spellInfo &&
+        ai::TargetCountSpared(orderedChannel, channel->m_spellInfo->Id, WorldTimer::getMSTime());
+}
+
 void PlayerbotAI::InterruptSpell(bool withMeleeAndAuto, const char* site, float movedYd)
 {
     for (int type = CURRENT_MELEE_SPELL; type < CURRENT_CHANNELED_SPELL; type++)

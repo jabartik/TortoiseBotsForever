@@ -775,7 +775,7 @@ class CoreData:
             for match in pattern.finditer(text, start, end):
                 map_id = int(match.group(3))
                 entry = int(match.group(2))
-                if map_id not in self.maps or entry not in self.boss_entries:
+                if map_id not in self.maps:
                     continue
                 fields, _ = parse_tuple(text, match.start(), end)
                 self._add_creature(map_id, entry, as_int(fields[0]))
@@ -784,7 +784,7 @@ class CoreData:
             map_id = self._field(fields, cols, "map", None)
             entry = self._field(fields, cols, "id", None)
             guid = self._field(fields, cols, "guid", 0)
-            if map_id is not None and map_id in self.maps and entry in self.boss_entries:
+            if map_id is not None and map_id in self.maps and entry is not None:
                 self._add_creature(map_id, entry, guid)
 
     def _add_creature(self, map_id, entry, guid):
@@ -803,6 +803,37 @@ class CoreData:
                 self.creature[key] = guids
             else:
                 del self.creature[key]
+
+    def _update_creature(self, assignments, where):
+        """`UPDATE creature SET id = N WHERE ...`: the spawns it matches now belong to the new creature id.
+
+        Every spawn on an instance map is kept under its entry (not only the entries the script names), so a spawn
+        a migration inserts under a placeholder id and renumbers later still counts for the final boss entry.
+        """
+        if "id" not in assignments:
+            return
+        try:
+            new_entry = int(unquote(assignments["id"]).strip("'"))
+        except ValueError:
+            return
+        matches = _where_predicate(where, strict=False)
+        moved = {}
+        for key in list(self.creature):
+            map_id, entry = key
+            if entry == new_entry:
+                continue
+            hit = {guid for guid in self.creature[key]
+                   if matches({"guid": guid, "id": entry, "map": map_id})}
+            if not hit:
+                continue
+            moved.setdefault(map_id, set()).update(hit)
+            rest = self.creature[key] - hit
+            if rest:
+                self.creature[key] = rest
+            else:
+                del self.creature[key]
+        for map_id, guids in moved.items():
+            self.creature.setdefault((map_id, new_entry), set()).update(guids)
 
     def _create_temp(self, name, body):
         """The guids a `CREATE TEMPORARY TABLE ... SELECT guid FROM creature WHERE ...` takes at this point."""
@@ -922,6 +953,8 @@ class CoreData:
             map_id = re.search(r"(?i)\bmap`?\s*=\s*'?(\d+)'?", where)
             if map_id and "script" in assignments:
                 self.instance_template[int(map_id.group(1))] = unquote(assignments["script"]).strip("'")
+        elif table == "creature":
+            self._update_creature(assignments, where)
         elif table == "creature_template":
             entries = _where_entries(where)
             if not entries:

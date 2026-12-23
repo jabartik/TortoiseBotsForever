@@ -127,6 +127,7 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 
 - **Draft plan.** The plan comment on dev still reads `plan v1, draft (not mapped, not live-checked)`; treat a stuck step as expected.
 - **The dev plan lacks the live fixes.** The Rocknot's Ale quest rows, the leg 2 stand design and the leg 8 refills are on a branch, not on dev, so a run of the dev plan differs from the recorded runs.
+- **The Emperor fight also kills Princess Moira.** The group finishes the throne room fight and kills her as well. A Horde player who needs the quest *The Royal Rescue* should not let the bots finish that fight; there is no option to spare her yet.
 - **Respawns can outlast a slow run.** The packs of this map respawn after two hours; a run that takes longer between the leg 1 kills and the bar can meet the same patrols again.
 - **The time cap matters.** A full run takes hours; keep `AiPlayerbot.DungeonRunMaxMinutes` at 720 or the run stops at the 180 shipped.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.

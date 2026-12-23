@@ -3,6 +3,7 @@
 // window and places the coins on the bot's side through the core's trade-gold handler. The rules
 // are host/TbHostMailPure.h; this file only reads the bot and reports the refusal.
 #include "host/TbHostMail.h"
+#include "host/TbPoolBags.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -133,9 +134,11 @@ bool SendThroughCore(Player* bot, ObjectGuid const& mailbox, std::string const& 
 {
     if (!bot || !bot->GetSession() || !bot->IsInWorld() || mailbox.IsEmpty())
         return false;
+    if (attachment && !poolbags::HireItemMayLeave(bot, attachment))
+        return false;
 
     std::uint64_t const postage = kPostage;
-    if (!bot->HasEnoughMoney(copper + postage))
+    if (!bot->HasEnoughMoney(copper + postage) || !poolbags::HireMoneyMayLeave(bot, copper + postage))
         return false;
 
     // The core resolves the recipient itself; the name is normalised here so the online test
@@ -218,10 +221,22 @@ void HandleSendMailWhisper(Player* bot, Player* sender, std::string_view args)
         }
     }
 
+    if (item && !poolbags::HireItemMayLeave(bot, item))
+    {
+        bot->Whisper("That is part of my kit, I can't give it away.", LANG_UNIVERSAL, sender);
+        return;
+    }
+
     MailPlan const plan = JudgeMail(parsed, facts);
     if (plan.refusal != Refusal::None)
     {
         bot->Whisper(RefusalText(plan.refusal), LANG_UNIVERSAL, sender);
+        return;
+    }
+
+    if (!poolbags::HireMoneyMayLeave(bot, plan.copper + kPostage))
+    {
+        bot->Whisper(hiretrade::kHireMoneyRefusal, LANG_UNIVERSAL, sender);
         return;
     }
 
