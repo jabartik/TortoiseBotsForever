@@ -209,6 +209,12 @@ inline bool LeadReadTick(LeadWatch& w, bool leadDead, uint32_t dtMs)
     return true;
 }
 
+// A resume by hand starts the watch over: a death counted before the pause must not shorten the next one's grace.
+inline void LeadWatchOnResume(LeadWatch& w)
+{
+    w = LeadWatch{};
+}
+
 // The pause note of the unreadable lead (a resume goes on, a stop ends the run).
 // #1265: in a player's party a lead bot dead for the binding's grace pauses the run (the binding stays while the run lives).
 inline bool DeadLeadPauseDue(bool playersParty, bool running, uint32_t deadMs, int64_t graceMs)

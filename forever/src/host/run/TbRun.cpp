@@ -4960,6 +4960,7 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
     std::string refusal;
     if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))
         return refuse("refused", refusal.empty() ? std::string("the run has no step to resume at") : refusal);
+    stoppolicy::LeadWatchOnResume(rec.leadWatch);
     rec.pausedForPlayer = false;
     rec.lastTickMs = nowMs;
     BaselineOrders(rec);

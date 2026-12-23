@@ -183,6 +183,17 @@ static void TestLeadDead()
 }
 
 // #1265: a player's run whose lead bot lies dead past the binding's grace pauses once; a bot-only party never does.
+static void TestResumeStartsTheLeadWatchOver()
+{
+    sp::LeadWatch w;
+    sp::LeadReadTick(w, true, 1000);
+    sp::LeadReadTick(w, true, 150000);
+    sp::LeadWatchOnResume(w);
+    sp::LeadReadTick(w, true, 1000);
+    CHECK(w.deadMs == 1000);
+    CHECK(!w.deadNoted);
+}
+
 static void TestDeadLeadPause()
 {
     CHECK(!sp::DeadLeadPauseDue(true, true, 179999, 180000));
@@ -319,6 +330,7 @@ static void TestEndFightDeaths()
 
 int main()
 {
+    TestResumeStartsTheLeadWatchOver();
     TestStop();
     TestEndInAFight();
     TestEndFightDeaths();

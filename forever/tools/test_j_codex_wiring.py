@@ -34,6 +34,11 @@ class Review(unittest.TestCase):
         self.assertIn('if (source != "tb order" && source != "host summon")', chat)
         self.assertEqual(chat.count("    NotePlayerMove(ai, event);\n"), 7)      # every shortcut that moves him, never stay
 
+    def test_a_resume_by_hand_restarts_the_death_watch(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        at = run.index("if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))")
+        self.assertIn("stoppolicy::LeadWatchOnResume(rec.leadWatch);", run[at:at + 300])
+
 
 if __name__ == "__main__":
     unittest.main()
