@@ -5979,6 +5979,7 @@ struct Run
     std::size_t checkpoint = static_cast<std::size_t>(-1);
     bool routeKnown = false;
     bool routeCheck = false;
+    bool routeDied = false; // the lead bot died since the checkpoint was reached (WipeReturnDirectUncrossed)
     float routeSpotX = 0.0f, routeSpotY = 0.0f, routeSpotZ = 0.0f;
     std::uint32_t walkBackRefusals = 0; // passing refusals of that point
     // The current direct step's one no-los walk back (DirectLosWalkBack): the step it was started for, its launch
@@ -7476,6 +7477,7 @@ inline void NoteCheckpoint(Run& r, std::size_t idx)
     r.checkpoint = idx;
     r.routeKnown = true;
     r.routeCheck = false;
+    r.routeDied = false;
 }
 
 // A walk to the point of plan step `idx` is done (WalkTo): its checkpoint,
@@ -31234,6 +31236,23 @@ inline std::vector<std::size_t> WipeReturnCandidates(const Run& r, const Facts& 
     return out;
 }
 
+// #1265 (live Uldaman): whether a direct step the lead bot never crossed stands against the wipe's return to `target`.
+// The return is a teleport, and the lead bot's death leaves only its present position unknown (Run::routeDied): a direct
+// step at or before Run::checkpoint was crossed, and passes when the target is its own point or a later one. A direct step
+// past the checkpoint (with no checkpoint any step) and one past the target (the party would be set back across it) still
+// refuse. A route lost without a death (a player moved the lead bot over a pause) keeps the refusal and walks.
+inline bool WipeReturnDirectUncrossed(const Run& r, std::size_t target)
+{
+    std::size_t const hole = FirstUncrossedDirect(r);
+    if (hole == static_cast<std::size_t>(-1) || !r.routeDied || r.checkpoint == static_cast<std::size_t>(-1))
+        return hole != static_cast<std::size_t>(-1);
+    std::size_t const end = WalkBackEnd(r);
+    for (std::size_t i = hole; r.plan && i < end && i < r.plan->steps.size(); ++i)
+        if (r.plan->steps[i].kind == PlanStepKind::MoveDirect && (i > r.checkpoint || i > target))
+            return true;
+    return false;
+}
+
 // Why the full wipe's return cannot go now, and whether a wait can clear it: every early return of
 // WipeReturnRescue is one of these, so a live run names the cause in its events.
 inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
@@ -31314,7 +31333,7 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
             RequestRescueScan(r, all[r.wipeReturnReadTurn++ % all.size()]);
         return out;
     }
-    if (FirstUncrossedDirect(r) != static_cast<std::size_t>(-1))
+    if (WipeReturnDirectUncrossed(r, out.target))
     {
         out.why = "a direct step has not been crossed";
         return out;
@@ -48633,6 +48652,7 @@ inline void NoteLeadDeath(Run& r, const Facts& f)
     {
         r.wanderHold = WanderHold{}; // the wander wait starts over with the lead bot back at the stand
         SuspendRoute(r); // it comes back where it fell, or at the entrance
+        r.routeDied = true;
     }
     if (f.leadAlive && r.routeCheck)
     {
@@ -48642,6 +48662,8 @@ inline void NoteLeadDeath(Run& r, const Facts& f)
         r.routeCheck = false;
         r.routeKnown = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.routeSpotX, r.routeSpotY, r.routeSpotZ) <=
             kRouteSpotYd;
+        if (r.routeKnown)
+            r.routeDied = false; // raised where it fell: the checkpoint tells where it is again
     }
     if (f.leadAlive)
     {

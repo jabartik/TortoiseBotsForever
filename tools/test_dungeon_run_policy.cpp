@@ -24601,6 +24601,66 @@ static void TestWipeReturnHostSequence()
     }
 }
 
+// #1265 (live Uldaman, step 42 a direct step, wipe at step 123): the lead bot's death leaves the route checkpoint's
+// position unknown, not its value. A direct step at or before the checkpoint was crossed, and the return is a teleport to
+// a point at or after it, so it goes. A direct step past the checkpoint was never crossed and still refuses, and so does a
+// return whose point lies before the hole.
+static void TestWipeReturnPassesACrossedDirectStep_1265()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 122; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>(i) * 10.0f));
+    plan.steps[41].kind = PlanStepKind::MoveDirect; // step 42
+    plan.steps.push_back(PullStep(1270.0f, {1}));   // step 123
+    auto wiped = [](const DungeonPlan& route, std::size_t step, std::size_t checkpoint)
+    {
+        Run r = Start(&route, 0);
+        r.step = step;
+        r.checkpoint = checkpoint;
+        r.routeKnown = true;
+        Facts alive = Party(1210);
+        alive.seen = false;
+        Tick(r, alive);
+        Facts dead = alive;
+        dead.dead = 5;
+        dead.alive = 0;
+        dead.leadAlive = false;
+        Tick(r, dead);
+        Facts up = Party(-500); // released: nowhere near the spot the lead bot died on
+        up.seen = false;
+        Tick(r, up);
+        return r;
+    };
+
+    Run r = wiped(plan, 122, 121);
+    CHECK(!r.routeKnown && r.checkpoint == 121);
+    CHECK(TakeWipeReturnRefusals(r).empty());
+    CHECK(r.state == State::Running && r.strandWipe && r.strandDue && r.strandIdx == 121);
+
+    for (std::size_t const cp : {static_cast<std::size_t>(40), static_cast<std::size_t>(-1)}) // step 42 still ahead
+    {
+        Run never = wiped(plan, 122, cp);
+        CHECK(!never.routeKnown && !never.strandDue);
+        std::vector<std::string> const refused = TakeWipeReturnRefusals(never);
+        CHECK(!refused.empty() && refused.back() == "wipe return refused: a direct step has not been crossed");
+    }
+
+    // The point reached last can be the direct step's own, past the hole; a return set back to a point before the hole
+    // (the pack by the landing holds the direct step's point) still refuses.
+    for (float const packX : {200.0f, 105.0f})
+    {
+        DungeonPlan hole;
+        hole.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::MoveDirect, 100.0f), PullStep(packX, {1})};
+        Run b = wiped(hole, 2, 1);
+        std::vector<std::string> const refused = TakeWipeReturnRefusals(b);
+        if (packX > 150.0f)
+            CHECK(refused.empty() && b.strandDue && b.strandIdx == 1);
+        else
+            CHECK(!b.strandDue && !refused.empty() &&
+                refused.back() == "wipe return refused: a direct step has not been crossed");
+    }
+}
+
 // The walk back here has the rescue teleport off (AiPlayerbot.DungeonRunWalkBackRescue): a full party's wipe returns by
 // the rescue when it is on (TestFullPartyWipeReturnsByTheRescue, #828).
 static void TestWipeRegroupsAndWalksBack()
@@ -117035,6 +117095,7 @@ int main()
     TestWipeReturnReplaysTheLiveGraveyardFight();
     TestWipeReturnFromAStepCountsItsOwnPoint();
     TestWipeReturnSaysWhyItRefused();
+    TestWipeReturnPassesACrossedDirectStep_1265();
     TestWipeReturnWaitsInsteadOfWalkingBack();
     TestWipeReturnStepsBackToAnEarlierClearPoint();
     TestWipeReturnSkipsABadLandingForAnEarlierPoint();
