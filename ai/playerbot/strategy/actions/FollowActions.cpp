@@ -133,6 +133,13 @@ bool FollowAction::Execute(Event& event)
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }
+            else if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
+            {
+                // No spot beside an exit: he stays where he is and no core follow goes on. Asked again each tick.
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                    ai->StopMoving();
+                moved = true;
+            }
         }
     }
     else

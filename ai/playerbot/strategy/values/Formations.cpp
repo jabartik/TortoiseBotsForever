@@ -71,6 +71,13 @@ bool ai::UsesRaidFollowWedge(PlayerbotAI* ai)
     return map && (map->IsDungeon() || map->IsRaid());
 }
 
+// Whether the unit would be inside an exit trigger of this instance at the point (no margin).
+static bool InExitShape(Player* bot, Map* map, float x, float y, float z)
+{
+    return bot && map && map->IsDungeon() &&
+        TortoiseBots::h4::InExitTrigger(map->GetId(), x, y, z, bot->GetCombatReach());
+}
+
 // One ground/LOS guard for every formation. The spot's floor is searched from
 // above the center's elevation (crypt stairs), a floor far below the center is
 // a ledge and refuses the spot, and the result is kept within the same window
@@ -144,7 +151,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     {
         return ai::SpotInExitTrigger(bot, map, x, y, height) ||
             (bot->GetMap() == map && ai::ExitWalkCrosses(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                x, y, height, [&](float sx, float sy, float sz) { return ai::SpotInExitTrigger(bot, map, sx, sy, sz); }));
+                x, y, height, [&](float sx, float sy, float sz) { return InExitShape(bot, map, sx, sy, sz); }));
     };
     if (!takes(spotX, spotY, z))
         return true;
@@ -163,18 +170,14 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
 
 bool ai::SpotInExitTrigger(Player* bot, Map* map, float x, float y, float z)
 {
-    if (!bot || !map || !map->IsDungeon())
-        return false;
-    float const reach = bot->GetCombatReach();
-    return TortoiseBots::h4::InExitTrigger(map->GetId(), x, y, z, reach);
+    return ai::ExitSpotHit(x, y, z, [&](float px, float py, float pz) { return InExitShape(bot, map, px, py, pz); });
 }
 
 bool ai::FollowNearExit(Player* bot, WorldObject* target, float radius)
 {
     if (!bot || !target || !target->IsInWorld() || target->GetMap() != bot->GetMap() || !bot->GetMap()->IsDungeon())
         return false;
-    return ai::ExitOnFollowRing(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), radius,
-        [&](float x, float y, float z) { return ai::SpotInExitTrigger(bot, bot->GetMap(), x, y, z); });
+    return TortoiseBots::h4::ExitTriggerWithin(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), radius);
 }
 
 bool IsSameLocation(WorldPosition const &a, WorldPosition const &b)

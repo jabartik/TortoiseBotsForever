@@ -648,15 +648,10 @@ namespace ai
                     return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
                         taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
                 });
-            // A replacement spot in an instance exit is none (the formation's own spot is already checked).
-            if (memory.slotRead == FormationSlotRead::Replaced &&
-                SpotInExitTrigger(bot, bot->GetMap(), memory.slotX, memory.slotY, memory.slotZ))
-            {
-                memory.slotRead = FormationSlotRead::NoSpot;
-                memory.walking = false;
-                memory.wantWalk = false;
-            }
-            if (FormationStationDropsSlot(before, memory.slotRead))
+            bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
+                return SpotInExitTrigger(bot, bot->GetMap(), x, y, z);
+            });
+            if (exitSlot || FormationStationDropsSlot(before, memory.slotRead))
                 FormationEndSlotMove(bot, followTarget, memory);
             if (!memory.wantWalk)
                 return false;

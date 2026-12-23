@@ -75,19 +75,14 @@ namespace ai
         return false;
     }
 
-    // Whether an exit lies on the ring of spots `radius` around the leader, where the core's own follow may take a bot.
-    template <class InExit>
-    bool ExitOnFollowRing(float leadX, float leadY, float leadZ, float radius, InExit const& inExit)
+    // A moving leader's core follow aims its spline this far ahead of the spot (FollowMovementGenerator).
+    constexpr float kExitFollowLeadYd = 7.0f;
+
+    // Whether an exit (its centre and the radius round its shape) reaches into the disc a core follow of `reach` round the
+    // leader can put a bot in.
+    inline bool ExitWithinFollow(float leadX, float leadY, float reach, float exitX, float exitY, float footprint)
     {
-        constexpr float kStep = 0.39269908f;
-        if (ExitSpotHit(leadX, leadY, leadZ, inExit))
-            return true;
-        for (int i = 0; i < 16; ++i)
-        {
-            float const angle = static_cast<float>(i) * kStep;
-            if (ExitSpotHit(leadX + std::cos(angle) * radius, leadY + std::sin(angle) * radius, leadZ, inExit))
-                return true;
-        }
-        return false;
+        float const dx = exitX - leadX, dy = exitY - leadY;
+        return std::sqrt(dx * dx + dy * dy) <= reach + kExitFollowLeadYd + kExitSpotMarginYd + footprint;
     }
 }

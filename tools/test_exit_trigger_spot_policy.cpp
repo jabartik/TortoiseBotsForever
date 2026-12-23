@@ -50,9 +50,11 @@ int main()
     assert(!ai::ExitWalkCrosses(-20.0f, 0.0f, 0.0f, 8.0f, 0.0f, 0.0f, inExit));
     assert(!ai::ExitWalkCrosses(4.0f, 0.0f, 0.0f, 8.0f, 0.0f, 0.0f, inExit));
 
-    // The core follow's ring: near the exit it is judged, away from it the follow is left alone.
-    assert(ai::ExitOnFollowRing(0.0f, 0.0f, 0.0f, 3.0f, inExit));
-    assert(!ai::ExitOnFollowRing(-20.0f, 0.0f, 0.0f, 3.0f, inExit));
+    // The whole disc a core follow can reach: a small exit 7 yd from the leader counts, well inside a 10 yd ring. Away from
+    // every exit (as anywhere outside an instance, where none is looked up) the follow is left alone.
+    assert(ai::ExitWithinFollow(0.0f, 0.0f, 7.0f, 7.0f, 0.0f, 1.5f));
+    assert(ai::ExitWithinFollow(0.0f, 0.0f, 7.0f, 16.0f, 0.0f, 1.5f)); // a moving leader's spline runs ahead
+    assert(!ai::ExitWithinFollow(0.0f, 0.0f, 7.0f, 17.0f, 0.0f, 1.5f));
 
     // City of Dalaran, the live numbers: the leader on the sewer landing, the exit trigger (world.areatrigger spawn 2959)
     // 7.1 yd beside him. Its radius is not known here: every size that leaves the leader clear is tried, with 1.5 yd of
@@ -68,7 +70,7 @@ int main()
             return dx * dx + dy * dy + dz * dz <= r * r;
         };
         assert(!ai::ExitSpotHit(leadX, leadY, z, exit));
-        assert(ai::ExitOnFollowRing(leadX, leadY, z, 4.5f, exit));
+        assert(ai::ExitWithinFollow(leadX, leadY, 4.5f, exitX, exitY, size + 1.5f));
         int moved = 0;
         for (float const distance : { 1.5f, 3.0f, 4.5f, 6.0f, 8.0f })
         {
