@@ -97,8 +97,8 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 ## The patrol waits of leg 2
 
 Run steps 104 and 106 now wait up to 180 seconds for their patrol, a whole lap, instead of 60. Steps 100 to 109 were
-played 3 times of 3 at level 60 on core 0.1.43 with these rows: 0 deaths, 0 wipes, 0 pauses. This is a segment proof; no
-full run has been played with these rows.
+played 3 times of 3 at level 60 on core 0.1.43 with these rows: 0 deaths, 0 wipes, 0 pauses. A full run on core 0.1.44 with these
+rows then finished 183 of 183 steps with all four bosses dead, 0 deaths, 0 wipes and 0 pauses.
 
 ## Known limits
 
