@@ -121,6 +121,7 @@ bool ClaimLifecycle::Claim(uint32_t botGuidLow, uint32_t ownerAccountId, uint32_
 
 bool ClaimLifecycle::Unclaim(uint32_t botGuidLow)
 {
+    claim::ReleaseStoredWhileUnknown(*this, "bot_guid", botGuidLow);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_claimedByBotGuid.count(botGuidLow))
@@ -209,6 +210,7 @@ void ClaimLifecycle::OnGuildDelMember(uint32_t botGuidLow)
 
 void ClaimLifecycle::OnGuildDisband(uint32_t guildId)
 {
+    claim::ReleaseStoredWhileUnknown(*this, "guild_id", guildId);
     std::vector<uint32_t> bots;
     {
         std::lock_guard<std::mutex> lock(m_mutex);

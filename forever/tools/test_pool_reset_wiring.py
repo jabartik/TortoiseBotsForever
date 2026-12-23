@@ -238,6 +238,15 @@ class PurgeWiring(unittest.TestCase):
         self.assertIn("PoolPurgeBlocksStart(", paused)
         self.assertNotIn("PauseLatchState", RESET)
 
+    def test_a_release_while_the_claims_are_unknown_goes_to_the_stored_row(self):
+        # pool_reset_check.cpp proves the shared step; this pins that both releases of the module take it first.
+        claims = (ROOT / "forever/src/host/claim/TbClaimLifecycle.cpp").read_text()
+        unclaim = func(claims, "bool ClaimLifecycle::Unclaim(")
+        self.assertLess(unclaim.index('claim::ReleaseStoredWhileUnknown(*this, "bot_guid", botGuidLow);'),
+                        unclaim.index("m_claimedByBotGuid.count(botGuidLow)"))
+        disband = func(claims, "void ClaimLifecycle::OnGuildDisband(")
+        self.assertIn('claim::ReleaseStoredWhileUnknown(*this, "guild_id", guildId);', disband)
+
     def test_the_chat_reply_is_capped(self):
         # A broken read on a big pool would otherwise send one chat line per target.
         purge = func(SCRIPTS, "bool HandlePoolPurge(")

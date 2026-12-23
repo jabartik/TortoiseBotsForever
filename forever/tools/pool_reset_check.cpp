@@ -571,6 +571,30 @@ void TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing()
     CHECK(CharacterDatabase.moduleGearModeGuids.empty());
 }
 
+// A bot released from its guild while the claims could not be read stays released once they are read.
+void TestAReleaseWhileTheClaimsAreUnknownStaysReleased()
+{
+    TortoiseBots::ClaimLifecycle& claims = TortoiseBots::ClaimLifecycle::Instance();
+    for (bool const disband : { false, true })
+    {
+        Reset();
+        CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+        CharacterDatabase.claimedBotGuids = { 101, 102 };
+        CharacterDatabase.failClaimSelect = true;
+        claims.Initialize();
+        CHECK(!claims.ClaimsKnown());
+        if (disband)
+            claims.OnGuildDisband(5);
+        else
+            claims.OnGuildDelMember(101);
+        CharacterDatabase.failClaimSelect = false;
+        claims.Initialize();
+        CHECK(claims.ClaimsKnown());
+        CHECK(!claims.IsClaimed(101));
+        CHECK(claims.IsClaimed(102) != disband);
+    }
+}
+
 // The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
 void SeedGroup(uint32 group, std::initializer_list<uint64> members)
 {
@@ -1129,6 +1153,7 @@ int main()
     TestAnUnconfirmedEmptyClaimsReadDeletesNothing();
     TestNoClaimsAtAllStillResets();
     TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing();
+    TestAReleaseWhileTheClaimsAreUnknownStaysReleased();
 
     if (g_fail)
     {

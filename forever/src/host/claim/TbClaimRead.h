@@ -4,6 +4,8 @@
 
 #include "host/TbCharStore.h"
 
+#include "StringFormat.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -51,6 +53,21 @@ inline bool ReadStoredClaims(std::vector<StoredClaim>& out)
             out.push_back(claim);
     } while (result->NextRow());
     return true;
+}
+
+// A release while the claims are not known: the cache cannot say whether a row is stored, so a later read would bring the
+// claim back. The read is tried first; without it the rows with `column` (`bot_guid` or `guild_id`) = `key` go from the
+// table itself, and only from a table the database says is there (the core aborts on any other).
+template <class Claims>
+inline void ReleaseStoredWhileUnknown(Claims& claims, char const* column, uint32_t key)
+{
+    if (claims.ClaimsKnown())
+        return;
+    claims.Initialize();
+    if (claims.ClaimsKnown() || !key)
+        return;
+    if (TbCharStore::HasColumns("tortoise_bots_claimed", { column }))
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `tortoise_bots_claimed` WHERE `{}` = {}", column, key));
 }
 } // namespace claim
 } // namespace TortoiseBots

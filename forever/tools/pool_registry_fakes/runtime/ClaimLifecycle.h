@@ -33,5 +33,12 @@ public:
     bool ClaimsKnown() const { return fakeClaimsKnown; }
     bool IsClaimed(uint32_t botGuidLow) const { return fakeClaimedBots.count(botGuidLow) != 0; }
     bool MayBeClaimed(uint32_t botGuidLow) const { return !ClaimsKnown() || IsClaimed(botGuidLow); }
+    // The releases as the module's own begin them (the same shared step), then the cache.
+    void OnGuildDelMember(uint32_t botGuidLow)
+    {
+        claim::ReleaseStoredWhileUnknown(*this, "bot_guid", botGuidLow);
+        fakeClaimedBots.erase(botGuidLow);
+    }
+    void OnGuildDisband(uint32_t guildId) { claim::ReleaseStoredWhileUnknown(*this, "guild_id", guildId); }
 };
 } // namespace TortoiseBots

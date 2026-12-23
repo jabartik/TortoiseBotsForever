@@ -791,6 +791,18 @@ public:
             moduleCommanderGuids.erase(std::remove(moduleCommanderGuids.begin(), moduleCommanderGuids.end(), guid), moduleCommanderGuids.end());
             return true;
         }
+        if (sql.rfind("DELETE FROM `tortoise_bots_claimed`", 0) == 0)
+        {
+            if (sql.find("`guild_id` = ") != std::string::npos)
+            {
+                if (WhereValue(sql, "guild_id") == "5")   // every seeded claim is guild 5's
+                    claimedBotGuids.clear();
+                return true;
+            }
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "bot_guid").c_str(), nullptr, 10));
+            claimedBotGuids.erase(std::remove(claimedBotGuids.begin(), claimedBotGuids.end(), guid), claimedBotGuids.end());
+            return true;
+        }
         if (sql.rfind("DELETE FROM `tortoise_bots_gear_mode`", 0) == 0)
         {
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
