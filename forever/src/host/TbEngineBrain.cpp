@@ -70,6 +70,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "host/run/TbRun.h"      // ForgetOwnStay
 #include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
@@ -599,6 +600,40 @@ bool ToldToStay(Player* bot)
 {
     PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
     return pai && (pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT));
+}
+
+std::string HeldMovement(Brain* brain)
+{
+    PlayerbotAI* pai = brain ? brain->ai : nullptr;
+    if (!pai || !pai->GetAiObjectContext())
+        return {};
+    ai::Value<ai::TravelTarget*>* travel = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
+    if (ai::TravelTarget* target = travel ? travel->Get() : nullptr; target && target->IsTbPinned())
+        return "travel";
+    ai::PositionMap& positions = pai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    auto const pullHold = positions.find("pull hold");
+    if (pai->RunHoldActive() || pai->SightHoldActive() || (pullHold != positions.end() && pullHold->second.isSet()))
+        return {};
+    for (char const* movement : { "stay", "guard" })
+        if (pai->HasStrategy(movement, BotState::BOT_STATE_NON_COMBAT))
+            return movement;
+    return {};
+}
+
+void ForgetMovedStay(Brain* brain)
+{
+    PlayerbotAI* pai = brain ? brain->ai : nullptr;
+    if (pai && pai->GetBot() && pai->PlayerMovedSinceStay())
+        run::ForgetOwnStay(pai->GetBot()->GetGUID());
+}
+
+void HoldMovement(Brain* brain, std::string const& movement)
+{
+    if (movement.empty() || !Usable(brain))
+        return;
+    // Always here: the point the database gave back can be an old one from anywhere on this map.
+    brain->ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[movement].Set(ai::WorldPosition(brain->bot));
+    brain->ai->SetMovementStrategy(movement);
 }
 
 TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, float z)
@@ -1544,6 +1579,9 @@ void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
 bool ToldToStay(Player*) { return false; }
+std::string HeldMovement(Brain*) { return {}; }
+void HoldMovement(Brain*, std::string const&) {}
+void ForgetMovedStay(Brain*) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
     return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };

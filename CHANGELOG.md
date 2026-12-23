@@ -51,7 +51,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - New key `AiPlayerbot.AoeIgnoresLooseTrash` (default off): one loose non-elite enemy no longer keeps the bots from casting area spells on a pack (#1265)
 - Run: when a bot-led dungeon run ends or is stopped, your bots follow you if you stand close by on the same floor; otherwise they wait where they are, and they follow again after their next login. A bot you had told to stay still stays. A run that stops at `until` waits there (#1265)
 - `.bot run status` now says what a player-led run waits for and why a run is paused; a player-led run says a wait of 20 s on you in chat once, and a pack a floor away is named `one floor down` or `up`
-- A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way)
+- A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way); one told to stay or guard stays outside, and still does when you come back out
 - `.bot stay` / `follow` / `attack` / `flee` refused because of a dungeon run now say why and what works (`.bot run pause` or `stop`)
 - `.bot run start` after bots were logged out and added again no longer answers `not-leader` for the old binding's lead: that binding is dropped and your party is bound anew
 - Docs: your own `.bot add` characters log out with you at once; only hired companions wait for you

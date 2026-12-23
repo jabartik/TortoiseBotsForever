@@ -239,6 +239,7 @@ AiPlayerbot.DungeonRunStandPullPetStay = 0
 AiPlayerbot.DungeonRunAutoCcAbove = 2
 
 # AiPlayerbot.DungeonRunLowKillFirstPct  (int, PlayerbotAIConfig.cpp:267)
+#   five-man runs only: a raid run keeps the plan's own kill order
 AiPlayerbot.DungeonRunLowKillFirstPct = 35
 
 # AiPlayerbot.DungeonRunAutoCcRisky  (bool, PlayerbotAIConfig.cpp:268)

@@ -277,7 +277,7 @@ std::vector<RunRec::RoleChange> CommitStartRoles(Player* tank, std::vector<Playe
 // during the run is somebody's newer decision, not the run's to undo. Otherwise the bot goes back to its own lasting role (roles::RunEndRole),
 // not to the role the start replaced, which may be another temporary holder's; so the role it plays after the run is the one its talents
 // follow. A bot that is offline (or has no engine yet) gets the role stored, and its kit follows at its next engine tick.
-void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
+void RestoreRoleChange(RunRec::RoleChange const& change, char const* when, bool keepMovement = false)
 {
     uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(change.guid);
     uint8 const lastingNow = PlayerbotAIStorage::Instance().GetPlayerLastingRole(change.guid);
@@ -289,14 +289,14 @@ void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
         return;
     }
     std::string how;
-    h3::RestoreBotRole(change.guid, target, how);
+    h3::RestoreBotRole(change.guid, target, how, keepMovement);
     sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", change.name.c_str(), unsigned(target), when, how.c_str());
 }
 
-void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when)
+void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when, bool keepMovement = false)
 {
     for (auto it = changes.rbegin(); it != changes.rend(); ++it)
-        RestoreRoleChange(*it, when);
+        RestoreRoleChange(*it, when, keepMovement);
     changes.clear();
 }
 
@@ -1092,7 +1092,7 @@ uint32 StayParty(RunRec const& rec, bool heldOnly)
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !ai->GetAiObjectContext() || (heldOnly && !ai->RunHoldActive()))
             continue;
-        bool const own = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0,
+        bool const own = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0 && !ai->PlayerMovedSinceStay(),
             ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !ai->RunHoldActive(), ai->HasPullWindow());
         bool const follows = playerLed || stoppolicy::EndFollows(own, rec.run.untilHit, MasterNear(rec, bot));
         if (ai->DoSpecificAction(follows ? "follow chat shortcut" : "stay chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
@@ -1515,7 +1515,10 @@ void NoteOwnStay(RunRec& rec, Player* bot)
 {
     PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
     if (ai && !ai->RunHoldActive() && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+    {
         rec.ownStay.insert(bot->GetGUID());
+        ai->SetPlayerMovedSinceStay(false);
+    }
 }
 
 // ---- the binding (decision D1): the tank is every other member's commander for the run; `.tb run stop` and the end of the run restore the old one ----
@@ -1990,7 +1993,8 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         it = dead.count(*it) ? std::next(it) : rec.killedByUnit.erase(it);   // alive again: its next death is a new one
     rec.seenAbsent = std::move(gone);
     // #809: a wipe is every member in the world dead at once, and at least one member in the world (TbRunObservePure.h).
-    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));
+    bool const playerAlive = std::any_of(f->players.begin(), f->players.end(), [](DungeonRun::PlayerFact const& p) { return p.alive; });
+    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);
     if (wipe && !rec.seenWipe)
     {
         ++rec.wipesSeen;
@@ -2077,7 +2081,8 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
     h3::HoldRunLead(rec.leader, false);
-    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the order below must come after it
+    // #331: the roles only. The end's order below says how the party moves; after a hand order, the ordered bots keep theirs.
+    RestoreStartRoles(rec.roleChanges, "run end", true);
     // skipStay: a hand order came in after the stop; only the bots still on the run's hold get the end's order, the ordered ones keep theirs.
     uint32 const stayed = StayParty(rec, skipStay);
     if (rec.run.focusIconClear)
@@ -3753,11 +3758,25 @@ void OnBotLogout(ObjectGuid leader)
         Remove(leader);
 }
 
-bool KeepsOwnStay(ObjectGuid bot)
+void ForgetOwnStay(ObjectGuid bot)
 {
     for (RunRec* rec : All())
+        rec->ownStay.erase(bot);
+}
+
+bool KeepsOwnStay(ObjectGuid bot)
+{
+    Player* const player = ObjectAccessor::FindConnectedPlayer(bot);
+    PlayerbotAI* const ai = player ? PlayerbotAIStorage::Instance().GetAI(player) : nullptr;
+    for (RunRec* rec : All())
         if (stoppolicy::RecordHoldsBots(Ended(*rec), rec->releasePending) && rec->ownStay.count(bot) && (rec->leader == bot || rec->bound.count(bot)))
-            return true;
+        {
+            // A newer movement order of the player's drops the noted stay: it must not come back after a relog.
+            if (ai && ai->PlayerMovedSinceStay())
+                rec->ownStay.erase(bot);
+            else
+                return true;
+        }
     return false;
 }
 
@@ -4947,6 +4966,7 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
     std::string refusal;
     if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))
         return refuse("refused", refusal.empty() ? std::string("the run has no step to resume at") : refusal);
+    stoppolicy::LeadWatchOnResume(rec.leadWatch);
     rec.pausedForPlayer = false;
     rec.lastTickMs = nowMs;
     BaselineOrders(rec);
