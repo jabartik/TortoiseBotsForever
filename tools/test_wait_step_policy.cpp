@@ -92,7 +92,7 @@ int main()
     // A path that crosses an idle pack's reach is refused, though its end point is clear.
     {
         std::vector<WaitStepPack> const packs{Pack(0.0f, 45.0f, 10.0f)};
-        StandPullWalkPoint const member{-8.0f, 0.0f, 0.0f};
+        StandPullWalkPoint const member{-12.0f, 0.0f, 0.0f};
         auto detourNorth = [&member](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
         {
             route = {member, StandPullWalkPoint{0.0f, 40.0f, 0.0f}, to};
@@ -116,7 +116,7 @@ int main()
             CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, throughTarget, out));
         }
         StandPullWalkPoint const rogue{-4.0f, 0.0f, 0.0f};
-        for (float viaX : {-2.0f, -3.7f})
+        for (float viaX : {-3.7f, -4.2f})
         {
             auto via = [&rogue, viaX](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
             {
@@ -124,7 +124,7 @@ int main()
                 return true;
             };
             StandPullWalkPoint out;
-            CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, via, out) == (viaX < -3.5f));
+            CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, via, out) == (viaX < -4.0f));
         }
     }
 
@@ -136,6 +136,16 @@ int main()
         CHECK(WaitStepRouteCrossesTarget({{-0.4f, 0.0f, 0.0f}, {25.0f, 0.0f, 0.0f}}, boss));
         CHECK(!WaitStepRouteCrossesTarget({{-0.4f, 0.0f, 0.0f}, {-25.0f, 0.0f, 0.0f}}, boss));
         CHECK(!WaitStepRouteCrossesTarget({{-0.4f, 0.0f, 0.0f}, {-0.4f, 0.0f, 0.0f}, {-0.4f, 25.0f, 0.0f}}, boss));
+        // No closer at all, however little: not past the centre into the front.
+        CHECK(WaitStepRouteCrossesTarget({{-0.8f, 0.0f, 0.0f}, {22.0f, 12.0f, 0.0f}}, boss));
+        CHECK(WaitStepRouteCrossesTarget({{-0.5f, 0.0f, 0.0f}, {25.0f, 0.0f, 0.0f}}, boss));
+        // Within 2 yd of the centre the way out is on the side the boss does not face; with no facing, any way out.
+        CHECK(WaitStepRouteCrossesTarget({{1.0f, 0.0f, 0.0f}, {25.0f, 0.0f, 0.0f}}, boss));
+        CHECK(WaitStepRouteCrossesTarget({{1.0f, 0.0f, 0.0f}, {1.0f, 25.0f, 0.0f}}, boss));
+        CHECK(!WaitStepRouteCrossesTarget({{-1.0f, 0.0f, 0.0f}, {-1.0f, 25.0f, 0.0f}}, boss));
+        CHECK(!WaitStepRouteCrossesTarget({{1.0f, 0.0f, 0.0f}, {25.0f, 0.0f, 0.0f}},
+            WaitStepTarget{boss.at, boss.meleeReachYd}));
+        CHECK(!WaitStepRouteCrossesTarget({{4.0f, 0.0f, 0.0f}, {25.0f, 0.0f, 0.0f}}, boss));
         // Out of the reach and then back into the front of it.
         CHECK(WaitStepRouteCrossesTarget(
             {{-4.0f, 0.0f, 0.0f}, {-12.0f, 0.0f, 0.0f}, {-12.0f, 5.0f, 0.0f}, {24.5f, 5.0f, 0.0f}}, boss));
