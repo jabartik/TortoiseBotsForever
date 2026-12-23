@@ -189,6 +189,13 @@ std::vector<PendingLedgeHoldNote>& PendingLedgeHoldNotes()
     return notes;
 }
 
+// The steps out of a ground effect (NoteCloudStep): queued like the ledge notes, under their mutex.
+std::vector<std::pair<ObjectGuid, std::string>>& PendingCloudStepNotes()
+{
+    static std::vector<std::pair<ObjectGuid, std::string>> notes;
+    return notes;
+}
+
 // The last `ledge-hold` event queued per member AND source ("<guid counter>:<source>" -> game time ms), under LedgeHoldNoteMutex.
 std::unordered_map<std::string, uint32>& LedgeHoldNoteLast()
 {
@@ -3704,6 +3711,30 @@ void DrainLedgeHoldNotes()
     }
 }
 
+// The world-tick half of NoteCloudStep, the `cloud-step` event.
+void DrainCloudStepNotes()
+{
+    std::vector<std::pair<ObjectGuid, std::string>> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingCloudStepNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (auto const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.first && !rec->bound.count(note.first)))
+                continue;
+            Note(*rec, nowMs, "cloud-step", int32(rec->run.step), note.second);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteStandPullHold: the report goes onto the tank's run here, on the thread that owns the table, and the
 // run's own tick decides it AFTER the policy refreshed the leash's clocks (ActOnStandPullHoldStall) with that tick's damage and
 // engaged units. Pausing here read the fight as it stood before the refresh, so a unit that came or was hurt in between paused the
@@ -3746,6 +3777,7 @@ void Update(uint32 diffMs)
         perfguard::ScopedWork perfDrainNotes("pass", "run", "drain-notes");
         DrainInterruptNotes();
         DrainLedgeHoldNotes();
+        DrainCloudStepNotes();
         DrainStandPullHoldNotes();
     }
     // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
@@ -5459,6 +5491,16 @@ void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker)
     note.target = target->GetGUID();
     note.blocker = blocker;
     notes.push_back(note);
+}
+
+void NoteCloudStep(Player* member, char const* why)
+{
+    if (!member || !why)
+        return;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::vector<std::pair<ObjectGuid, std::string>>& notes = PendingCloudStepNotes();
+    if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
+        notes.emplace_back(member->GetGUID(), why);
 }
 
 void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)

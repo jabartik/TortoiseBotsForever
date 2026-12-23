@@ -22,6 +22,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
+| [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
 | [`AiPlayerbot.BotAreaTriggers`](#aiplayerbotbotareatriggers) | *(empty)* | Allowlist of scripted area triggers a bot may start for its party. |
@@ -81,6 +82,27 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.RangedReachHoverTarget`](#aiplayerbotrangedreachhovertarget) | `0` | A ranged damage dealer closes under a hovering boss inside a dungeon. |
 
 ## Settings
+
+### `AiPlayerbot.AvoidAoePackGuard`
+A bot stepping out of a ground effect does not walk into another group of enemies.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+It applies to every bot, in and outside dungeon runs.
+
+- A step is taken only when its end and the whole way there stay farther from every enemy that is not fighting yet than the range at which it wakes on the bot, plus 2 yards. Sight is judged from the enemy to the point walked, so a group round a corner counts. Enemies already fighting are not counted. A bot already inside that margin may walk out of it, never nearer.
+- Among the free spots of the wider search, the one with the shortest way out of the effect is taken.
+- With no free heading in a fight, the bot walks towards a party member who stands clear of every effect (the tank first, within 30 yards) and stops where the effects end, at least 5 yards short of him; else it takes a free spot without the 2 yard margin, still outside every wake range; else it walks back along its own recent steps (at most 30 yards). Outside a fight its own steps come first. It never walks into another group, and a spot still inside an effect does not count.
+- With none of these it stays, goes on casting and healing, and looks again a second later.
+- Passive creatures and totems are not counted as enemies to avoid.
+- A run records each such step as a `cloud-step` event: who, the effect, from, to, how (`ordinary`, `ring`, `member`, `no-margin`, `trail` or `stays`) and the nearest idle enemy with its remaining room.
+- Land mines and the permanent creature auras of `AiPlayerbot.AvoidCreatureAuras` are stepped away from as before.
+
+Off: the step's end is held 22 yards from idle enemies only in its first search, and the wider search looks at no enemy at all.
+
+</details>
 
 ### `AiPlayerbot.AvoidCreatureAuras`
 Keeps bots out of the permanent damage aura of a few creatures.

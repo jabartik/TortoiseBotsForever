@@ -661,6 +661,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // not called while the core follow runs: a straggler needs the points from
     // before it fell behind, and a back-off needs the ground the group came from.
     UpdateLeadTrail();
+    UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
     UpdateOwnerSteps();
@@ -1341,6 +1342,24 @@ void PlayerbotAI::UpdateLeadTrail()
         return;
     if (!bot->IsInCombat() && !followTarget->IsInCombat())
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+}
+
+// The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
+// (AiPlayerbot.AvoidAoePackGuard). A leader records no lead trail, so his own is the only one. Nothing with the key off.
+void PlayerbotAI::UpdateOwnTrail()
+{
+    if (!sPlayerbotAIConfig.avoidAoePackGuard || !bot || !bot->FindMap() || !bot->IsAlive() || bot->GetTransport())
+    {
+        ownTrail.clear();
+        return;
+    }
+    if (ownTrailMap != bot->GetMapId() || ownTrailInstance != bot->GetInstanceId())
+    {
+        ownTrail.clear();
+        ownTrailMap = bot->GetMapId();
+        ownTrailInstance = bot->GetInstanceId();
+    }
+    FollowTrailRecord(ownTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
 // The player's way for the jumps a follower cannot walk (AiPlayerbot.FollowOwnerSteps) and the catch-up for a bot that still cannot

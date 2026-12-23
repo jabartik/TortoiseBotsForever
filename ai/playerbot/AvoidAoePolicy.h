@@ -18,10 +18,12 @@
 // the rules stay testable in tools/test_avoid_aoe_policy.cpp.
 // No core includes.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace ai
@@ -117,6 +119,7 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         std::size_t route = 0;      // the caller's index of the route scored for it (a mine's)
+        float exitYd = 0.0f;        // the walk to leave the effect (AvoidAoePackGuard); 0 for every landing without it
     };
 
     // A step-out's landing must clear every damaging circle, not only the one it
@@ -139,18 +142,22 @@ namespace ai
             out[i] = twoPi * float(i) / float(kAoeFallbackHeadings);
     }
 
-    // The widened search's pick: the first landing, in search order (nearest step
+    // The widened search's pick: the landing with the shortest exit (all equal
+    // without AvoidAoePackGuard), then the first in search order (nearest step
     // first, then heading), that clears every damaging circle and the circle
     // being stepped out of. -1 when every candidate stands in fire - the caller
     // then stays put; a landing in the next fire is not an escape from this one.
     inline int ChooseClearAoeLanding(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current,
         const AoeLanding* landings, int count)
     {
+        int best = -1;
         for (int i = 0; i < count; ++i)
-            if (!InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
+            // Shorter by half a yard, or not at all: the 6, 12 and 20 yd steps of one heading leave at the same yard.
+            if ((best < 0 || landings[i].exitYd + 0.5f < landings[best].exitYd) &&
+                !InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
                 !LandingInsideHazard(hazards, landings[i].x, landings[i].y, landings[i].z))
-                return i;
-        return -1;
+                best = i;
+        return best;
     }
 
     // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
@@ -207,6 +214,223 @@ namespace ai
         if (isWalkOut || targetIsSelf || !hasDestination)
             return false;
         return LandingInsideHazard(hazards, x, y, z);
+    }
+
+    // AiPlayerbot.AvoidAoePackGuard (#1265): the step out of a ground effect neither lands by nor walks past a pack nobody has
+    // pulled. Every distance is the sleeper's real wake range (AggroWakeRangeYd, read by the caller) plus the margin.
+    constexpr float kAoePackMarginYd = 2.0f;
+    constexpr float kAoePackFloorDzYd = 6.0f;    // a sleeper farther above or below is on another floor
+    constexpr float kAoePackSampleYd = 3.0f;     // the way is judged every this many yards
+    constexpr float kAoePackTrailBackYd = 30.0f; // how far back along its own trail a bot goes when no heading is free
+    constexpr unsigned kAoePackRetryMs = 1000;   // a search that found nothing is not repeated sooner
+
+    struct AoeSleeper
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float wakeYd = 0.0f; // 0: it never wakes by itself
+        float upYd = kAoePackFloorDzYd;
+    };
+
+    // Mines and creature keep-outs have their own picks, which the key does not change.
+    inline bool AoePackGuardOn(bool key, bool mine, bool keepout)
+    {
+        return key && !mine && !keepout;
+    }
+
+    inline float AoePointDistance(float ax, float ay, float az, float bx, float by, float bz)
+    {
+        float const dx = ax - bx, dy = ay - by, dz = az - bz;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // Whether standing at `p` wakes a sleeper the bot at `from` is not already as near to: a bot inside a margin may walk out
+    // of it, never deeper (half a yard of slack outside the wake range only, so that repeated steps cannot creep into it).
+    // `sees(index, p)` is the sleeper's sight of the point, asked only for one near enough.
+    template <class Sees>
+    inline bool AoePointWakes(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& p, Sees sees,
+        float marginYd)
+    {
+        for (std::size_t i = 0; i < sleepers.size(); ++i)
+        {
+            AoeSleeper const& s = sleepers[i];
+            if (s.wakeYd <= 0.0f || std::fabs(p.z - s.z) > s.upYd)
+                continue;
+            float const dist = AoePointDistance(p.x, p.y, p.z, s.x, s.y, s.z);
+            float const slack = dist >= s.wakeYd ? 0.5f : 0.01f;
+            if (dist >= s.wakeYd + marginYd || !sees(i, p))
+                continue;
+            // No nearer than the bot stands is no harm only from a mob that sees him there: round a corner it is news.
+            if (dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack && sees(i, from))
+                continue;
+            return true;
+        }
+        return false;
+    }
+
+    // `way`: the walk's points, the bot's own first. Every kAoePackSampleYd of it, each corner and the end are judged.
+    template <class Sees>
+    inline bool AoeWalkWakes(std::vector<AoeSleeper> const& sleepers, std::vector<AoePoint> const& way, Sees sees,
+        float marginYd = kAoePackMarginYd)
+    {
+        if (sleepers.empty())
+            return false;
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            AoePoint const& b = way[n];
+            int const samples = 1 + int(AoePointDistance(a.x, a.y, a.z, b.x, b.y, b.z) / kAoePackSampleYd);
+            for (int k = 1; k <= samples; ++k)
+            {
+                float const t = float(k) / float(samples);
+                AoePoint const p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+                if (AoePointWakes(sleepers, way.front(), p, sees, marginYd))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // How far a walk goes before it has left `current`; a walk that never leaves it ranks last.
+    inline float AoeExitYd(AoeHazardCircle const& current, std::vector<AoePoint> const& way)
+    {
+        float walked = 0.0f;
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            AoePoint const& b = way[n];
+            if (!InsideAoeHazard(current, a.x, a.y, a.z))
+                return walked;
+            float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+            float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!InsideAoeHazard(current, b.x, b.y, b.z) && length > 0.0f)
+            {
+                // Where the segment crosses the circle: |a + u * d - centre| = radius, the root ahead of a.
+                float const ox = a.x - current.x, oy = a.y - current.y, oz = a.z - current.z;
+                float const along = (ox * dx + oy * dy + oz * dz) / length;
+                float const outside = ox * ox + oy * oy + oz * oz - current.radius * current.radius;
+                return walked + std::sqrt(std::max(0.0f, along * along - outside)) - along;
+            }
+            walked += length;
+        }
+        return 1.0e6f;
+    }
+
+    // Back along the bot's own trail (oldest first): the newest point `passes` takes, at most kAoePackTrailBackYd of walking
+    // back from `bot`. -1: none.
+    template <class Point, class Passes>
+    inline int AoeTrailStep(std::vector<Point> const& trail, AoePoint const& bot, Passes passes)
+    {
+        float along = 0.0f;
+        AoePoint previous = bot;
+        for (std::size_t i = trail.size(); i > 0; --i)
+        {
+            Point const& point = trail[i - 1];
+            along += AoePointDistance(previous.x, previous.y, previous.z, point.x, point.y, point.z);
+            if (along > kAoePackTrailBackYd)
+                break;
+            previous = AoePoint{point.x, point.y, point.z};
+            if (passes(point))
+                return int(i - 1);
+        }
+        return -1;
+    }
+
+    // The last resort, when no landing and no way is free: a party member who stands outside every effect, within this reach.
+    constexpr float kAoePackMemberYd = 30.0f;
+
+    struct AoeMember
+    {
+        AoePoint pos;
+        bool tank = false;
+    };
+
+    // The member to walk to: the tank first, else the nearest, of those within kAoePackMemberYd that `passes`. -1: none.
+    template <class Passes>
+    inline int AoePickMember(std::vector<AoeMember> const& members, AoePoint const& bot, Passes passes)
+    {
+        std::vector<std::pair<float, int>> order;
+        for (std::size_t i = 0; i < members.size(); ++i)
+        {
+            AoePoint const& p = members[i].pos;
+            float const yd = AoePointDistance(bot.x, bot.y, bot.z, p.x, p.y, p.z);
+            if (yd <= kAoePackMemberYd)
+                order.emplace_back(members[i].tank ? yd - 1000.0f : yd, int(i));
+        }
+        std::sort(order.begin(), order.end());
+        for (auto const& candidate : order)
+            if (passes(members[std::size_t(candidate.second)]))
+                return candidate.second;
+        return -1;
+    }
+
+    constexpr float kAoePackMemberKeepYd = 5.0f;
+
+    // Where a walk towards a party member (the end of `way`) stops: the first point of it (every kAoePackSampleYd, each corner)
+    // that `clear` takes, at least kAoePackMemberKeepYd from him. Nearer would put a healer in cleave range and bring a tank's
+    // mobs to the healer. False: none.
+    template <class Clear>
+    inline bool AoeFirstClearOnWay(std::vector<AoePoint> const& way, Clear clear, AoePoint& out)
+    {
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            AoePoint const& b = way[n];
+            int const samples = 1 + int(AoePointDistance(a.x, a.y, a.z, b.x, b.y, b.z) / kAoePackSampleYd);
+            for (int k = 1; k <= samples; ++k)
+            {
+                float const t = float(k) / float(samples);
+                AoePoint const p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+                AoePoint const& member = way.back();
+                if (AoePointDistance(p.x, p.y, p.z, member.x, member.y, member.z) >= kAoePackMemberKeepYd && clear(p))
+                {
+                    out = p;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // In a fight the party (a member, then the ways without the margin) comes before the bot's own trail; out of one the trail
+    // is first. Stays: none of them, and nothing is walked.
+    enum class AoeLastResort { Member, NoMargin, Trail, Stays };
+
+    template <class ToMember, class NoMargin, class Trail>
+    inline AoeLastResort AoeLastResortRun(bool inFight, ToMember member, NoMargin noMargin, Trail trail)
+    {
+        if (!inFight && trail())
+            return AoeLastResort::Trail;
+        if (member())
+            return AoeLastResort::Member;
+        if (noMargin())
+            return AoeLastResort::NoMargin;
+        if (inFight && trail())
+            return AoeLastResort::Trail;
+        return AoeLastResort::Stays;
+    }
+
+    constexpr float kAoePackReadYd = 70.0f;
+    constexpr unsigned kAoePackReadMs = 1000;
+
+    // The guard reads the enemies itself: a shared value list is refreshed on one clock per bot and may hand back an old or an
+    // empty one. `lastMs` 0: never read.
+    inline bool AoeEnemyReadDue(std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !lastMs || std::uint32_t(nowMs - lastMs) >= kAoePackReadMs;
+    }
+
+    // What is really launched, judged right before it: the core starts at the mover, so the first vertex is replaced by his
+    // spot. `endHurts(end)`: the end lies in an effect (the destination's own read); `wakes(way)`: the pack test.
+    template <class EndHurts, class Wakes>
+    inline bool AoeLaunchAllowed(AoePoint const& mover, std::vector<AoePoint> const& vertices, EndHurts endHurts, Wakes wakes)
+    {
+        if (vertices.empty())
+            return false;
+        std::vector<AoePoint> way{ mover };
+        way.insert(way.end(), vertices.size() > 1 ? vertices.begin() + 1 : vertices.begin(), vertices.end());
+        return !endHurts(way.back()) && !wakes(way);
     }
 
     // Radius gate shared by all three sensor cases.
