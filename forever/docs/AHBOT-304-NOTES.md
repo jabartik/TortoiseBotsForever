@@ -94,10 +94,8 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   switch and is counted `SkippedBid=` only while it is off; a bid verdict on a buyout listing that the price
   refuses is counted `SkippedPrice=`, so `SkippedBid=` counts configuration exclusions only. The core has no
   public offline `PlaceBid`, so the module writes the auctionhouse row and the bidder-history row itself (the
-  columns the core's own `CHAR_UPD_AUCTION_BID` writes, plus `INSERT IGNORE` into `auction_bidders`). `_playerBidderAuctions` is left without the
-  seller character on purpose: its only reader is a connected player's own bid list, and the buyer's characters
-  never log in; a restart rebuilds the in-memory set from `auction_bidders`, and removing an auction erases an
-  absent id as a no-op. A listing a seller character already bids on is never bid on again (`bidderIsSeller`).
+  columns the core's own `CHAR_UPD_AUCTION_BID` writes, plus `INSERT IGNORE` into `auction_bidders`). A listing a seller
+  character already bids on is never bid on again (`bidderIsSeller`).
 - **One purchase, one transaction** (`TbHostAhBotPurchase.h`, TBF #1385), one purchase at a time, the way the
   core's own `AuctionBotBuyer` writes its own. A buyout: the outbid bidder's refund (`SendAuctionOutbid`), the
   removal (`RemoveAuction`: auction, item-link and bidder rows), the seller's sold mail (`SendAuctionSold`) and the
