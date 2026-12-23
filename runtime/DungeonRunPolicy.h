@@ -1164,6 +1164,16 @@ inline RestLines RowRestLines(const PlanStep& s, RestLines base)
     }
     return base;
 }
+// The rows whose rest must hold before it counts as met (TortoiseBots.Run.RestSettleMs): the full-flag rest row, and a
+// pull or boss row's own mana demand (rest_mana_pct), while that row is still ahead.
+inline bool RestRowSettles(const PlanStep& s, bool stepOver)
+{
+    if (!Tuning().restSettleMs)
+        return false;
+    if (s.kind == PlanStepKind::Rest)
+        return (s.flags & ai::kPlanFlagRestFull) != 0;
+    return !stepOver && s.restManaPct && (s.kind == PlanStepKind::Pull || s.kind == PlanStepKind::Boss);
+}
 // ZF r12-19z29: the engage order sent the tank alone down the stairs while the four ranged stood on their
 // places 36-60 yd off, and the freed crew died to the trolls with only the tank beside them. The Uldaman
 // Keepers and Archaedas holds send the tank 15-20 yd after a keeper while the ranged keep their places
@@ -57469,9 +57479,8 @@ inline bool HazardRestTick(Run& r, const Facts& f, const RestLines& lines, std::
             bool const ours = Tuning().hazardRest && s && r.state == State::Running && r.phase == Phase::Begin &&
                 r.step == r.hazardRestResumeStep && !f.anyInCombat && HazardRestHolder(r, f) == 0;
             r.hazardRestResume = false;
-            // A settling full-flag row goes back to its rest even when its lines are met: the rest tick ends it.
-            bool const toSettle = s && s->kind == PlanStepKind::Rest && (s->flags & ai::kPlanFlagRestFull) &&
-                Tuning().restSettleMs;
+            // A settling row goes back to its rest even when its lines are met: the rest tick ends it.
+            bool const toSettle = s && RestRowSettles(*s, false);
             if (ours && (!Rested(f, r.hazardRestEnd) || toSettle))
             {
                 EnterPhase(r, Phase::Rest);
@@ -59828,6 +59837,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.restDue = !fleeLive && (!skirmishEnd || r.skirmishRestMs < kRestCapMs || f.minHealthPct < kWalkFloorHealthPct);
         r.eatWaitMs = 0;
         r.restForPullMana = false; // a fight ended the hold's rest: the rest due now is an ordinary rest, not the mana line's
+        r.restRowMs -= std::min(r.restRowMs, r.restSettleSpentMs);
+        r.restSettling = false;
+        r.restSettleSpentMs = 0;
         r.pullGuid = 0;
         r.pullLosFailedGuid = 0;
         DropFocus(r);
@@ -60053,6 +60065,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // the gate decides again) would find the party over the light end lines (75 % health) and finish the row un-rested
     // (the Gnomeregan wall rest ended in 2-3 s in the 2026-12-04 live runs).
     bool const lightAheadRow = lightAhead && !fullRestRow;
+    bool const settles = RestRowSettles(*s, stepOver);
     // A party whose whole fight is with units the group cannot attack has no rest to gain (CombatLetGo): the bots
     // cannot sit, so the rest would spend its cap without a point of health or mana. The rest gate stands down and a
     // running rest ends; the rest stays due and the step waits for the queued combat drop, then rests before its pull.
@@ -60148,7 +60161,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         }
         // A light rest ends at the light lines; a meal wait under them as soon as the lead bot is not seated.
         // A meal wait whose lead bot is still seated goes on (no Rest/Begin flip-flop: the Opus review of 0d9957be).
-        bool const lightDone = !fullRestRow && r.restLight && Rested(f, light) && (!r.restForEating || !f.leadResting);
+        bool const lightDone = !fullRestRow && !settles && r.restLight && Rested(f, light) && (!r.restForEating || !f.leadResting);
         // The event's NPC walks on or its key NPC fights: the rest is cut short and owed again (his next stand, the fight's end).
         bool const eventHolds = EventRestHolds(r, f);
         // The pull's healer mana gate rests only until its line, not to the full rest lines: the next pull needs that much.
@@ -60157,12 +60170,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         bool const pullManaWaitDone = r.restForPullMana && r.pullManaHoldMs >= f.pullHealerWaitMs;
         // The hold's rest ends on its own line (or its clock), never on the ordinary rest lines: a pull line set above
         // them would end and restart the rest every tick, sending `rest` at every tick instead of the resend cadence.
-        bool const rested = Rested(f, gate) && !r.restForPullMana;
-        // TortoiseBots.Run.RestSettleMs: a full-flag row is met only once its lines have held that long with nobody
-        // casting or drinking. The buffs a bot casts when it stands up again cost mana (Krol'dok: met at 94 %, 65-72 %
+        // (A settling row's light stint is met on its light lines: it ends the same way, through the wait below.)
+        bool const rested = Rested(f, settles && r.restLight ? light : gate) && !r.restForPullMana;
+        // TortoiseBots.Run.RestSettleMs: a settling row (RestRowSettles) is met only once its lines have held that long
+        // with nobody casting or drinking. The buffs a bot casts when it stands up again cost mana (Krol'dok: met at 94 %, 65-72 %
         // at the pull): under the lines again the rest goes on, and the drink goes out at once.
         bool settled = rested;
-        if (fullRestRow && Tuning().restSettleMs)
+        if (settles)
         {
             if (r.restSettling)
                 r.restSettleSpentMs += dt;
@@ -60188,7 +60202,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.note = "rest skipped: the party is in combat with units it cannot attack only";
         }
         else if (eventHolds || settled || lightDone || pullManaDone || pullManaWaitDone || capHit ||
-            (r.restForEating && (f.eating == 0 || r.eatWaitMs >= Tuning().restCapMs)))
+            (r.restForEating && ((f.eating == 0 && !settles) || r.eatWaitMs >= Tuning().restCapMs)))
         {
             if (rested)
                 restEndNote = "rested (" + partyReadings() + ")";
@@ -60315,7 +60329,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         bool const wipeRest = (r.wipeFullRestDue ||
             (r.stepWipeRounds > 0 && (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss))) && !InEvent(r);
         bool const lightRest = !forced && !wipeRest && lightAheadRow;
-        bool const restWanted = forced || (wipeRest ? !Rested(f, lines) : NeedsRest(f, lightRest ? light : gate));
+        // A row's mana demand is met only once it has held: a party that meets it now still waits the quiet stretch.
+        bool const restWanted = forced || (settles && !restRow) ||
+            (wipeRest ? !Rested(f, lines) : NeedsRest(f, lightRest ? light : gate));
         // A rest due while the run lets the fight go stays pending: the queued combat drop clears the flags a tick
         // later, and the same step then rests before its pull instead of going out at the fight's health. The
         // step's own idle ceiling bounds the wait if the drop never clears them.

@@ -1902,8 +1902,9 @@ TortoiseBots.Run.PullShotStop = 0
 
 #
 #    TortoiseBots.Run.RestSettleMs
-#        Description: A plan rest row with flag 1048576 (rest to full) is met only once its lines have held this many
-#                     milliseconds with no member casting or drinking: buffs are cast after the meal, and their mana is
+#        Description: A plan rest row with flag 1048576 (rest to full), and the mana demand of a pull or boss row with
+#                     its own rest_mana_pct, is met only once its lines have held this many milliseconds with no member
+#                     casting or drinking: buffs are cast after the meal, and their mana is
 #                     drunk back before the pull. The wait adds 30 s per row at most, the rest cap and its pause stay as
 #                     they are (at most 30000; 4000 is the suggested value). 0 ends the row the moment the lines are met.
 #                     Re-read on .reload config; a running run uses the new value on its next tick.

@@ -1955,6 +1955,105 @@ static void TestRestSettle()
         Tick(r, f);
         CHECK(r.phase != Phase::Rest);
     }
+    // Krol'dok step 132: no rest row, a boss row that demands 95 % mana. The demand is met only once it has held: the
+    // party drinks, stands up full, three instant buffs 1.5 s apart take the mana to 65 %, and no pull goes out until it
+    // is back over 95 % and stays there.
+    {
+        setSettle(4000);
+        DungeonPlan boss;
+        boss.steps = {BossStep(0, 4850), Step(PlanStepKind::Move, 90)};
+        boss.steps[0].restHpPct = 90;
+        boss.steps[0].restManaPct = 95;
+        Run r = Start(&boss);
+        Facts f = Party(0);
+        f.seen = false; // before the pull is read: the rest-before-pull tick
+        f.lightRest = false;
+        readings(f, 50);
+        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest);
+        readings(f, 96);
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+        for (std::uint32_t const mana : {85u, 75u, 65u})
+        {
+            readings(f, mana);
+            std::string const order = Tick(r, f, 1500);
+            CHECK(r.phase == Phase::Rest && (order.empty() || order == "rest"));
+        }
+        readings(f, 90);
+        CHECK(Tick(r, f).empty() || r.phase == Phase::Rest);
+        readings(f, 96);
+        for (int i = 0; i < 4; ++i)
+        {
+            Tick(r, f);
+            CHECK(r.phase == Phase::Rest);
+        }
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+        CHECK(r.state == State::Running);
+    }
+    // A demand row the party already meets waits its quiet stretch too (the buffs come after the check); at 0 it does not.
+    for (std::uint32_t const ms : {4000u, 0u})
+    {
+        setSettle(ms);
+        DungeonPlan pull;
+        pull.steps = {PullStep(40, {4851}), Step(PlanStepKind::Move, 90)};
+        pull.steps[0].restManaPct = 95;
+        Run r = Start(&pull);
+        Facts f = Party(0);
+        f.seen = false;
+        f.lightRest = false;
+        readings(f, 100);
+        Tick(r, f);
+        CHECK((r.phase == Phase::Rest) == (ms != 0));
+    }
+    // A healer who stays under the demand for good: the existing cap ends the rest, with the same line as at 0.
+    {
+        std::vector<std::string> ends;
+        for (std::uint32_t const ms : {0u, 4000u})
+        {
+            setSettle(ms);
+            DungeonPlan boss;
+            boss.steps = {BossStep(0, 4850), Step(PlanStepKind::Move, 90)};
+            boss.steps[0].restManaPct = 95;
+            Run r = Start(&boss);
+            Facts f = Party(0);
+            f.seen = false;
+            f.lightRest = false;
+            readings(f, 50);
+            CHECK(Tick(r, f) == "rest");
+            for (int i = 0; i < 40; ++i)
+                Tick(r, f);
+            CHECK(r.phase == Phase::Rest);
+            Tick(r, f, kRestCapMs);
+            CHECK(r.phase != Phase::Rest);
+            ends.push_back(r.note + " / " + std::to_string(static_cast<int>(r.state)));
+        }
+        CHECK(ends[0] == ends[1]);
+    }
+    // A fight in the wait takes the met lines with it: the rest after it runs to the lines again, and caps and pauses as
+    // without the key.
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        readings(f, 96);
+        Tick(r, f);
+        Tick(r, f);
+        UnitFact u = Unit(0x9001, 6234, 12.0f);
+        u.hostile = true;
+        u.attackable = true;
+        f.anyInCombat = true;
+        f.engagedUnits = {u};
+        Tick(r, f);
+        f.anyInCombat = false;
+        f.engagedUnits.clear();
+        readings(f, 10);
+        for (int i = 0; i < 40; ++i)
+            Tick(r, f);
+        CHECK(r.phase == Phase::Rest && r.step == 0);
+        Tick(r, f, kRestCapMs);
+        CHECK(r.state == State::Paused);
+    }
     {
         setSettle(4000);
         DungeonPlan plain;
