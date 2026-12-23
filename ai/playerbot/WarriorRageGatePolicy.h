@@ -153,4 +153,12 @@ namespace ai
     {
         return !isTank && isArms && grouped && !pvpOrBg;
     }
+    // Arms Slam is a cast: only standing, at 20 % target health or more (below it Execute spends the rage), and over (cast
+    // or global cooldown, `busyMs`) before Mortal Strike is ready again.
+    inline bool ShouldSlam(bool moving, std::uint8_t targetHealth, bool knowsMortalStrike, std::uint32_t mortalStrikeLeftMs,
+                           std::uint32_t busyMs)
+    {
+        return !moving && targetHealth >= 20 && (!knowsMortalStrike || mortalStrikeLeftMs >= busyMs);
+    }
+
 } // namespace ai

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Arms warrior bots now use Slam between Mortal Strikes while standing still; before, they never cast it.
 - Warrior tank bots now use Last Stand at low health and keep Shield Wall for critical health; each covers for the other, never both at once.
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)

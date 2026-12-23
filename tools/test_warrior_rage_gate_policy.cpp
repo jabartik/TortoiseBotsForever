@@ -135,6 +135,16 @@ int main()
     CHECK(!ShouldSkipThunderClapForArms(false, true, false, true)); // solo PvP: allowed
     std::cout << "  [PASS] thunder clap skips grouped pve arms only\n";
 
+    // Arms Slam: standing, target at 20 % or more, and over before Mortal Strike is ready again.
+    CHECK(ShouldSlam(false, 100, true, 6000, 1500));
+    CHECK(ShouldSlam(false, 20, true, 1500, 1500));
+    CHECK(!ShouldSlam(true, 100, true, 6000, 1500)); // moving
+    CHECK(!ShouldSlam(false, 19, true, 6000, 1500)); // Execute's range
+    CHECK(!ShouldSlam(false, 100, true, 1499, 1500)); // would delay Mortal Strike
+    CHECK(!ShouldSlam(false, 100, true, 0, 1500)); // Mortal Strike is ready
+    CHECK(ShouldSlam(false, 100, false, 0, 1500)); // no Mortal Strike yet
+    std::cout << "  [PASS] slam fits between mortal strikes\n";
+
     // Vanilla cost constants are pinned so a tuning change cannot silently
     // desync the trigger gates from the spell data.
     CHECK(WARRIOR_DISARM_RAGE_COST == 20);
