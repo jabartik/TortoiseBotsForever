@@ -40682,8 +40682,8 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
         r.rescueScanWanted = false;
         return true;
     }
-    const std::vector<StandPackReach>* const read = RescueLiveReachFull(f, s.x, s.y, s.z);
-    bool const centeredRead = read && ai::PlanDistance(s.x, s.y, s.z, f.rescueReadX, f.rescueReadY, f.rescueReadZ) <= arriveYd;
+    const std::vector<StandPackReach>* const full = RescueLiveReachFull(f, s.x, s.y, s.z);
+    bool const centeredRead = full && ai::PlanDistance(s.x, s.y, s.z, f.rescueReadX, f.rescueReadY, f.rescueReadZ) <= arriveYd;
     if (!centeredRead)
     {
         if (!r.rescueScanWanted ||
@@ -40702,21 +40702,27 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
             " for live hostiles before walking to it";
         return true;
     }
-    float returnPathYd = -1.0f;
-    bool returnNearPath = false;
-    bool const exempt = WipeOwnStandExempt(r, f, r.standFightBackStandStep);
-    std::vector<StandPackReach> standRead;
-    const StandPackReach* leftOut = nullptr; // a standing unit the margin below would have counted: the note names it
-    for (const StandPackReach& u : *read)
+    // #1265: the read without the units that only stand far enough away (StandingUnitHoldsNothing).
+    std::vector<StandPackReach> counted;
+    const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
+    for (const StandPackReach& u : *full)
     {
-        if (exempt && OwnPullUnit(f, pull, u))
-            continue;
         if (!StandingUnitHoldsNothing(f, pull, s, u))
-            standRead.push_back(u);
+            counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
             leftOut = &u;
     }
-    if (exempt ? OwnStandStillHeld(f, pull, s, standRead) : LiveHostileNearPoint(standRead, s.x, s.y, s.z))
+    const std::vector<StandPackReach>* const read = &counted;
+    float returnPathYd = -1.0f;
+    bool returnNearPath = false;
+    bool const exempt = WipeOwnStandExempt(r, f, r.standFightBackStandStep);
+    std::vector<StandPackReach> standOthers;
+    if (exempt)
+        for (const StandPackReach& u : *read)
+            if (!OwnPullUnit(f, pull, u))
+                standOthers.push_back(u);
+    std::vector<StandPackReach> const& standRead = exempt ? standOthers : *read;
+    if (exempt ? OwnStandStillHeld(f, pull, s, *read) : LiveHostileNearPoint(*read, s.x, s.y, s.z))
     {
         const StandPackReach* blocker = nullptr;
         const StandPackReach* directBlocker = nullptr;
