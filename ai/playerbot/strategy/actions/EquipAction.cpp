@@ -22,6 +22,7 @@
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/GearEffectiveLevelPolicy.h"
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
+#include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
 #include "host/TbCommandedEquipHost.h"
 #include "host/TbHostMoved.h"
@@ -818,6 +819,11 @@ bool EquipUpgradesAction::Execute(Event& event)
         // moves the old bag's contents (ammo, shards, items) out first.
         if (proto->GetClass() == ITEM_CLASS_CONTAINER || proto->GetClass() == ITEM_CLASS_QUIVER)
         {
+            // #1314: with AiPlayerbot.HireBagsByLevel on, the audit never swaps a hire's bag or quiver on its own; an
+            // explicit order of the player to equip one (the packet path above) still works.
+            if (!TortoiseBots::hirebags::AuditMaySwapBag(sPlayerbotAIConfig.hireBagsByLevel,
+                    TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
+                continue;
             EquipItem(ai, GetMaster(), item);
             equippedBags = true;
             continue;

@@ -16,6 +16,8 @@
 
 #include "host/hire/TbHireAccounts.h"   // P1: a hire account with room for one more character
 #include "host/TbFieldKit.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbPoolBags.h"
 #include "host/gear/TbGearGen.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbTalents.h"
@@ -39,6 +41,7 @@
 #include "ChatPackets.h"
 #include "DB2Stores.h"
 #include "DatabaseEnv.h"
+#include "Bag.h"
 #include "Group.h"
 #include "Log.h"
 #include "Mail.h"
@@ -251,6 +254,10 @@ void Provision(Player* bot, Pending const& pending)
     // The forced tab (or the role tree) was stored before the login, so the level's own talent sync already spent the
     // points on it; this pass is the idempotent catch-up.
     talents::Sync(bot, "hire");
+    // Bags first, at the level just set: the kit, the gear and the field kit then find the slots (#1314). Given once,
+    // into empty bag slots only; with the key off the hire's bags are today's login/level upkeep.
+    if (sPlayerbotAIConfig.hireBagsByLevel)
+        poolbags::Sync(bot, "hire");
     std::string const specArg = GearSpecWord(bot->GetClass(), pending.specTab, pending.role);
     // A just-created character has no player history behind it: the outfit it arrived in and the levelled kit this
     // pass generates are both throwaway, so the tier kit below does not file them in its bags.
@@ -267,9 +274,13 @@ void Provision(Player* bot, Pending const& pending)
         LogAt("tortoisebots", LOG_LEVEL_INFO, "hire: no tier {} set for {} ({}); the levelled kit stays",
             pending.gearTier, bot->GetName(), specArg.empty() ? "auto" : specArg);
     gear::RememberGearMode(uint32(bot->GetGUID().GetCounter()), GearMode{ pending.gearTier, 0 });
+    // A hunter's last bag slot takes the quiver or pouch for the weapon the gear just gave him (#1314).
+    if (sPlayerbotAIConfig.hireBagsByLevel)
+        poolbags::Sync(bot, "hire-ammo");
     // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
+    poolbags::BindHireInventory(bot);   // everything it holds came from us: bound, whatever the bag key says
     bot->SetFullHealth();
     if (bot->GetMaxPower(POWER_MANA) > 0)
         bot->SetFullPower(POWER_MANA);

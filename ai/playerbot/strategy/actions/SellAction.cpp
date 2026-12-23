@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "SellAction.h"
 #include "ServiceNpcsInReach.h"
 #include "host/TbTownHelpers.h"
@@ -75,6 +76,7 @@ private:
 
 bool SellAction::Execute(Event& event)
 {
+    hireKitTold = false;
     static uint32 minAutoSellItems = 5;
     static uint8 minAutoSellPercentageOfBag = 20;
     static uint8 maxAutoSellPercentageOfBag = 80;
@@ -482,6 +484,15 @@ bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 ma
     // A dungeon run's given item is never sold: the run takes it back.
     if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
         return false;
+    // A hire sells only what it received (#1314); one line of answer per order, not one per item.
+    if (item && !TortoiseBots::poolbags::HireItemMayLeave(ai->GetBot(), item))
+    {
+        if (!hireKitTold && requester && requester->GetSession() && !requester->GetSession()->IsBot())
+            ai->TellPlayer(requester, "That is part of my kit, I can't give it away.",
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+        hireKitTold = true;
+        return false;
+    }
     // A guild order's protected items are never sold: quality and vendor
     // filters bypass usage, so the check repeats the keep set here.
     if (item && ai->GetBot()->GetGuildId() && GuildOrderConsumesItem(ai->GetBot(), item->GetEntry()))

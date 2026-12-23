@@ -1,4 +1,5 @@
 #include "host/TbHostGuild.h"
+#include "host/TbPoolBags.h"
 #include "host/TbCharStore.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildPure.h"
@@ -562,6 +563,8 @@ bool DepositItem(Player* bot, ObjectGuid const& bankerGuid, uint8_t tabId, Item*
         return SetFail(failReason, "not-in-guild");
     if (!item)
         return SetFail(failReason, "null-item");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        return SetFail(failReason, "kit-item");
     if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
         return SetFail(failReason, "cannot-interact-bank");
 
@@ -764,6 +767,9 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
         return SetFail(failReason, "not-in-world");
     if (targetName.empty())
         return SetFail(failReason, "empty-target");
+    for (ObjectGuid const& attachment : attachmentGuids)
+        if (!TortoiseBots::poolbags::HireItemMayLeave(sender, sender->GetItemByGuid(attachment)))
+            return SetFail(failReason, "kit-item");
     if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)
         return SetFail(failReason, "too-many-attachments");
 
@@ -822,6 +828,9 @@ bool SendMailNow(Player* sender, std::string const& targetName, std::string cons
         return SetFail(failReason, "not-in-world");
     if (targetName.empty())
         return SetFail(failReason, "empty-target");
+    for (ObjectGuid const& attachment : attachmentGuids)
+        if (!TortoiseBots::poolbags::HireItemMayLeave(sender, sender->GetItemByGuid(attachment)))
+            return SetFail(failReason, "kit-item");
     if (attachmentGuids.empty())
         return SetFail(failReason, "no-items");
     if (attachmentGuids.size() > MAX_CLIENT_MAIL_ITEMS)

@@ -1,4 +1,6 @@
 #include "host/TbHostTown.h"
+#include "host/TbPoolBags.h"
+#include "runtime/policy/hire/HireBagPolicy.h"
 #include "host/TbAutoProfs.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbPetHelpers.h"
@@ -78,6 +80,13 @@ bool SellItem(Player* bot, Creature* vendor, Item* item, uint32_t count, std::st
     {
         if (failReason)
             *failReason = "invalid-arg";
+        return false;
+    }
+
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+    {
+        if (failReason)
+            *failReason = "kit-item";
         return false;
     }
 
@@ -686,11 +695,19 @@ bool TakeMailItem(Player* bot, ObjectGuid const& mailboxGuid, uint64_t mailId, u
     uint32_t const itemEntry = it ? it->GetEntry() : 0;
     uint32_t const beforeCount = itemEntry ? bot->GetItemCount(itemEntry, false) : 0;
     uint64_t const before = bot->GetMoney();
+    // An item from a PLAYER's mail is the hire's own to give (the hirer mails it); not system, auction or own mail (#1314).
+    Mail const* const mail = it ? bot->GetMail(mailId) : nullptr;
+    ObjectGuid const itemGuid = it ? it->GetGUID() : ObjectGuid::Empty;
+    bool const fromPlayer = mail && TortoiseBots::hirebags::MailItemReceived(mail->messageType == MAIL_NORMAL,
+        mail->stationery == MAIL_STATIONERY_GM, mail->stationery == MAIL_STATIONERY_AUCTION,
+        mail->sender == bot->GetGUID().GetCounter());
     WorldPackets::Mail::MailTakeItem packet{ WorldPacket(CMSG_MAIL_TAKE_ITEM) };
     packet.Mailbox = mailboxGuid;
     packet.MailID = mailId;
     packet.AttachID = attachId;
     bot->GetSession()->HandleMailTakeItem(packet);
+    if (fromPlayer)
+        TortoiseBots::poolbags::NoteHireReceived(bot, bot->GetItemByGuid(itemGuid));
     uint32_t const afterCount = itemEntry ? bot->GetItemCount(itemEntry, false) : 0;
     bool const ok = ai::MailTakeItemConfirmed(itemEntry, beforeCount, afterCount);
     LogErrand("mail", bot, nullptr, before, bot->GetMoney(),
