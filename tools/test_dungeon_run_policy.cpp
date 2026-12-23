@@ -1835,6 +1835,224 @@ static void TestRestFightLeavesTheLeadOffStay()
     CHECK(!LeadStayDueWhileResting(back, false, false, false, false, false));
 }
 
+// TortoiseBots.Run.MoveHealerGather (#1265, Razorfen Kraul rows 284-292: the tank walked into packs with the priest 115-450
+// yd behind): a plain move row does not start with every bot healer far behind, the step cap waits for a route return's
+// own walking time, and the cap's pause names who is behind (that one also with the key off).
+static void TestMoveHealerGather()
+{
+    RunTuning const saved = Tuning();
+    auto key = [&saved](bool on)
+    {
+        RunTuning tuned = saved;
+        tuned.moveHealerGather = on;
+        SetTuning(tuned);
+    };
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 100), Step(PlanStepKind::Move, 130)};
+    auto healer = [](const std::string& name, float yd)
+    {
+        MemberFact m = Mem(name, yd);
+        m.healer = true;
+        return m;
+    };
+    auto party = [](std::vector<MemberFact> members)
+    {
+        Facts f = Party(0);
+        f.members = std::move(members);
+        for (const MemberFact& m : f.members)
+            f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+        return f;
+    };
+    auto started = [&plan]()
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        return r;
+    };
+    std::string const walk = "move 100.0 0.0 0.0";
+    // Key 0: the move goes out past a healer 115 yd behind, as before.
+    key(false);
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 115)})) == walk);
+    }
+    key(true);
+    // Held in a gather until a healer is within 20 yd (30 yd is not enough once gathering).
+    {
+        Run r = started();
+        Facts f = party({Mem("Tanky", 0), healer("Healy", 115)});
+        CHECK(Tick(r, f) == "move 0.0 0.0 0.0");
+        CHECK(r.phase == Phase::Gather && r.step == 0);
+        f = party({Mem("Tanky", 0), healer("Healy", 30)});
+        CHECK(Tick(r, f) != walk && r.phase == Phase::Gather);
+        f = party({Mem("Tanky", 0), healer("Healy", 15)});
+        CHECK(Tick(r, f) == walk);
+    }
+    // 35 yd starts the walk; a walk under way is never stopped for the healer.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 35)})) == walk);
+        Tick(r, party({Mem("Tanky", 0), healer("Healy", 115)}));
+        CHECK(r.phase == Phase::Walk);
+    }
+    // Two healers: one within 40 yd is enough; none holds.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 115), healer("Second", 30)})) == walk);
+        Run w = started();
+        CHECK(Tick(w, party({Mem("Tanky", 0), healer("Healy", 115), healer("Second", 60)})) != walk);
+        CHECK(w.phase == Phase::Gather);
+    }
+    // A dead healer is no member, nor is a real player: the move goes out.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), Mem("Rogue", 115)})) == walk);
+        Run p = started();
+        Facts f = party({Mem("Tanky", 0), Mem("Rogue", 115)});
+        PlayerFact human;
+        human.name = "Human";
+        human.alive = human.onMap = human.online = true;
+        human.yd = 115;
+        f.players = {human};
+        CHECK(Tick(p, f) == walk);
+    }
+    // The rows that are not the gather's: a raid, a fight, a regroup, a wipe's return, a detour, an event, a waived
+    // gather, a healer on another map or held.
+    {
+        Run r = started();
+        Facts const far = party({Mem("Tanky", 0), healer("Healy", 115)});
+        CHECK(MoveWaitsForHealer(r, far));
+        Facts f = far;
+        f.raid.on = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        f = far;
+        f.anyInCombat = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        f = far;
+        f.members[1].offPlanMap = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        f = far;
+        f.members[1].held = true;
+        CHECK(!MoveWaitsForHealer(r, f));
+        Run e = r;
+        e.eventOn = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.regroup = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.wipeReturnOwed = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.detour = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.gatherWaived = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.escortTracked = true;
+        CHECK(!MoveWaitsForHealer(e, far));
+    }
+    // A member on a started route return: the step cap waits for the route's walking time plus 30 s, 600 s at most.
+    // One way of `wayYd` yd back to the lead bot (0: no route); the run and the step stand at `ms` on the judged tick.
+    auto capAt = [&](float wayYd, std::uint32_t ms)
+    {
+        float const far = wayYd > 0.0f ? wayYd : 100.0f;
+        DungeonPlan way;
+        way.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, far), PullStep(far, {1})};
+        Run r = Start(&way);
+        r.step = 2;
+        r.restDue = false;
+        if (wayYd > 0.0f)
+            r.summonRouteDue.insert("Healy");
+        Facts f = party({Mem("Tanky", 0), healer("Healy", 327)});
+        f.leadX = far;
+        f.members[1].x = 0;
+        f.reviveRouteReturn = true;
+        if (wayYd > 0.0f)
+        {
+            Tick(r, f); // the route starts, at runMs kTickMs
+            CHECK(r.routeReturn.count("Healy") == 1u && r.farBringDue.empty()); // walked, no teleport
+            r.routeReturn["Healy"].ms = r.routeReturn["Healy"].sentMs = ms;
+        }
+        r.runMs = r.stepIdleMs = ms;
+        Tick(r, f);
+        return r;
+    };
+    auto paused = [](const Run& r)
+    {
+        return r.state == State::Paused && r.routeCapDueMs == 0 &&
+            r.note.find("took more than 300 s out of combat") != std::string::npos &&
+            r.note.find("Healy is 327.0 yd from the lead bot") != std::string::npos;
+    };
+    CHECK(!paused(capAt(2289, 300000)));  // 327 s of walking
+    CHECK(!paused(capAt(2289, 356000)));
+    CHECK(paused(capAt(2289, 357000)));
+    CHECK(!paused(capAt(6300, 599000)));  // 900 s of walking
+    CHECK(paused(capAt(6300, 600000)));
+    CHECK(paused(capAt(0, 300000)));      // no route
+    // A route under way on a move row: a fight spends none of its allowance, a route that ends keeps only the margin,
+    // and a new step starts without it.
+    DungeonPlan back;
+    back.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 420), Step(PlanStepKind::Move, 600)};
+    Facts away = party({Mem("Tanky", 0), healer("Healy", 327)});
+    away.leadX = 420;
+    away.members[1].x = 0;
+    away.reviveRouteReturn = true;
+    auto walking = [&]()
+    {
+        Run r = Start(&back);
+        r.step = 2;
+        r.restDue = false;
+        r.summonRouteDue.insert("Healy");
+        Tick(r, away); // 420 yd: due 90 s after this tick
+        CHECK(r.routeReturn.count("Healy") == 1u);
+        return r;
+    };
+    auto stateAt = [&](Run r, const Facts& f, std::uint32_t ms)
+    {
+        r.runMs = ms;
+        r.stepIdleMs = 300000;
+        if (r.routeReturn.count("Healy"))
+            r.routeReturn["Healy"].ms = r.routeReturn["Healy"].sentMs = ms;
+        Tick(r, f);
+        return r.state;
+    };
+    {
+        Run r = walking();
+        Facts fight = away;
+        fight.anyInCombat = true;
+        Tick(r, fight, 45000);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(stateAt(r, away, 105000) == State::Running); // 60 s of walking and the 45 s fight
+        CHECK(stateAt(r, away, 135000) == State::Paused);
+    }
+    {
+        Run r = walking();
+        Facts gone = party({Mem("Tanky", 0)});
+        gone.leadX = 420;
+        gone.reviveRouteReturn = true;
+        Tick(r, gone); // the route is cancelled ...
+        Tick(r, gone); // ... and the next tick finds none left
+        CHECK(r.routeReturn.empty() && r.state == State::Running);
+        CHECK(stateAt(r, gone, 20000) == State::Running);
+        CHECK(stateAt(r, gone, 40000) == State::Paused); // the margin is over
+        ResetStep(r); // an unrelated step: its ordinary cap
+        CHECK(r.routeCapDueMs == 0 && stateAt(r, gone, 5000) == State::Paused);
+    }
+    key(false);
+    CHECK(paused(capAt(2289, 300000)));
+    // The step cap's pause names who is far behind.
+    {
+        Run r = started();
+        r.stepIdleMs = StepIdleCapMs(plan.steps[0]);
+        Tick(r, party({Mem("Tanky", 0), healer("Healy", 327)}));
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("out of combat; Healy is 327.0 yd from the lead bot") != std::string::npos);
+    }
+    SetTuning(saved);
+}
+
 // TortoiseBots.Run.RestSettleMs: a full-flag rest row is met only once its lines have held that long with nobody
 // casting or drinking, so the buffs cast after the meal and the mana they cost are rested too (Krol'dok step 132: 94 %
 // met, the priest buffed, 65-72 % at the pull). The wait adds 30 s at most; 0 and a plain rest row end as before.
@@ -73346,6 +73564,61 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
 
 // The fight-back move clear gate names what blocks the walk onto the firing stand: a live unit still at the
 // stand, a pack along the way, or a patrol covering the stand or its approach.
+// TortoiseBots.Run.MoveHealerGather: the gather runs before the firing stand's clear gate, so a patrol that reaches the
+// stand while the party waits for the healer still holds the walk.
+static void TestHealerGatherKeepsTheFiringStandGate()
+{
+    DungeonPlan plan;
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.radius = 10.0f;
+    entryMove.leg = rest.leg = stand.leg = pull.leg = 0;
+    plan.steps = {entryMove, rest, stand, pull};
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.moveHealerGather = true;
+    SetTuning(tuned);
+
+    Facts f = DmnEdgeFacts();
+    f.leadX = kDmnS2bX;
+    f.leadY = kDmnS2bY;
+    f.leadZ = kDmnS2bZ;
+    f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX - 1.0f, kDmnS2bY)};
+    f.members[1].healer = true;
+    f.members[1].yd = f.maxMemberYd = 115.0f;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.rescueRead = true;
+    f.rescueReadX = kDmnTX;
+    f.rescueReadY = kDmnTY;
+    f.rescueReadZ = kDmnTZ;
+    f.rescueReach.clear();
+    f.standPatrols.clear();
+    Run r = Start(&plan, 2);
+    r.restDue = false;
+    r.standFightBackStandStep = 3;
+    Tick(r, f);
+    CHECK(r.phase == Phase::Gather && r.standFightBackStandStep == 3);
+
+    StandPackReach unit;
+    unit.entry = 11368;
+    unit.guid = 20;
+    unit.x = kDmnTX;
+    unit.y = kDmnTY;
+    unit.z = kDmnTZ;
+    unit.reachYd = 18.0f;
+    f.rescueReach = {unit};
+    f.members[1].yd = f.maxMemberYd = 1.0f;
+    std::string const order = Tick(r, f);
+    CHECK(order.rfind("move 393.3 320.0 9.9", 0) != 0);
+    CHECK(r.state == State::Paused && r.note.find("is held by entry 11368") != std::string::npos);
+    SetTuning(saved);
+}
+
 static void TestStandFightBackMoveClearGateNamesItsBlocker()
 {
     DungeonPlan plan;
@@ -121324,6 +121597,7 @@ int main()
     TestRestCapExtendWaitsForAJudgedWindow();
     TestRestCapExtendNotForAPartyOverTheOrdinaryLines();
     TestRestSettle();
+    TestMoveHealerGather();
     TestRestFightLeavesTheLeadOffStay();
     TestRestFightFocusLeavesTheLeadOffStay();
     TestRestStaleCombatStillHoldsTheLead();
@@ -122736,6 +123010,7 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
+    TestHealerGatherKeepsTheFiringStandGate();
     TestSecondResumeLiftsTheResumeGate();
     TestSecondResumeLiftsTheFightBackGate();
     TestStandFightBackLeavesOutAnotherFloor();

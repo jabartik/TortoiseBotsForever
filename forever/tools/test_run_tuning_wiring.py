@@ -60,6 +60,7 @@ DEFAULTS = {
     "PullStepCapSec": "0",
     "PullShotStop": "0",
     "RestSettleMs": "0",
+    "MoveHealerGather": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",
