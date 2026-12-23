@@ -7551,7 +7551,7 @@ inline void ResetRestCapExtend(Run& r)
     r.restWindowHealthPct = 0;
     r.restWindowHealerManaPct = 0;
     r.restWindowManaPct = 0;
-    r.restRising = false;
+    r.restRising = true; // no window judged yet is no stall: fights that restart the window must not end the row at 60 s
     r.restCapStops = 0;
     r.restQuiet = false; // the settle's own stretch starts over too; its spent wait is the row's (restSettleSpentMs)
     r.restQuietMs = 0;
@@ -58568,7 +58568,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // TortoiseBots.Run.HazardRest: a member standing in a hostile ground effect is walked out of it, in every phase.
     HazardRestSuspend(r, f, lines);
     if (HazardWalkOutTick(r, f, dt, order))
+    {
+        UpdateStill(r, f, dt); // the tick ends here: the stand-still watch the next walk-out order asks is still fed
         return order;
+    }
     // The corpse regroup is a fight rule (LeadCorpseTick): out of combat its read is not asked for any more, and no
     // request may outlive the fight that armed it.
     if (!f.anyInCombat)
@@ -61061,7 +61064,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // party member within its aggro reach, and every reading the party is short of rose since one window ago,
         // to a hard cap of 3 x the cap. A stalled party (drinking blocked) or a hostile near pauses at the old cap.
         bool const capExtend = fullRestRow && capNow && f.restCapExtend && r.restRowMs < 3u * Tuning().restCapMs &&
-            !f.anyInCombat && f.restHostileRead && !f.restHostileNear && r.restRising;
+            !f.anyInCombat && f.restHostileRead && !f.restHostileNear && r.restRising &&
+            !Rested(f, lines); // over the ordinary lines the row ends at its cap as before, judged window or not
         bool const capHit = capNow && !capExtend;
         // Why the row's cap fired, for the pause's own clause: the key off, the hard cap, or the reads that kept it
         // from waiting on. Kept on the run, since a player hold can pause the row on a later tick.
