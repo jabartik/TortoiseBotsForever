@@ -226,6 +226,33 @@ class RunReplanWiring(unittest.TestCase):
         self.assertLess(body.index("refusalOn(ai::GetDungeonPlans())"), body.index("StopRun("))
         self.assertIn("ai::DungeonPlanTable const& table = rows ? *rows : ai::GetDungeonPlans();", text("forever/src/host/run/TbRun.cpp"))
 
+    def test_the_dry_run_judges_the_waiting_relogged_bots_as_members_and_invites_nobody(self):
+        # A member relogged mid-run waits outside the party with full bags: the dry run must see him, else the stop lets him join and the real
+        # start refuses 'bags' with the run already gone. One function lists the waiting bots for the start and for the dry run.
+        run = text("forever/src/host/run/TbRun.cpp")
+        listing = run[run.index("std::vector<Player*> RelogCandidates("):run.index("void RejoinRelogOnStart(")]
+        self.assertNotIn("GroupWith(", listing)
+        self.assertIn("if (drop)", listing)
+        rejoin = run[run.index("void RejoinRelogOnStart("):run.index("void OnBotLogout(")]
+        self.assertIn("for (Player* bot : RelogCandidates(leader, group, nowMs, true))", rejoin)
+        start = run[run.index("StartOutcome StartRun(Player* leader"):run.index("StartOutcome WouldStart(")]
+        self.assertIn("std::vector<Player*> const waiting = dry ? RelogCandidates(leader, group, nowMs, false) : std::vector<Player*>();", start)
+        self.assertIn("kind.members = uint32(group->GetMembersCount() + waiting.size());", start)
+        self.assertIn("seats.push_back({ bot->GetGUID(), bot->GetName(), true });", start)
+        self.assertLess(start.index("seats.push_back({ bot->GetGUID()"), start.index("for (Seat const& slot : seats)"))
+        self.assertLess(start.index("for (Seat const& slot : seats)"), start.index("CheckStartBags(bagParty, bagFacts)"))
+        self.assertNotIn("GroupWith(", start)
+
+    def test_the_dry_run_does_not_count_what_the_replaced_run_handed_out(self):
+        # The stop takes the handed-out items back, so a need only they meet is no need met: read the party without the ledger's instances.
+        run = text("forever/src/host/run/TbRun.cpp")
+        dry = run[run.index("NeedStart DryStartNeeds("):run.index("StartOutcome StartRun(Player* leader")]
+        self.assertIn("replacing->given.find(guid)", dry)
+        self.assertIn("member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(row.itemGuid))", dry)
+        self.assertIn("RunItemNeed::PlanStart(plan, fromStep, party,", dry)
+        self.assertIn("add(bot->GetGUID(), bot->GetName(), bot);", dry)
+        self.assertIn("dry ? DryStartNeeds(leader, *plan, fromStep, replacing, waiting) : CheckStartNeeds(leader, *plan, fromStep);", run)
+
     def test_would_start_is_start_run_asking_and_every_refusal_is_asked(self):
         # StartRun's refusals are asked by WouldStart because WouldStart IS StartRun in dry mode, returning before the first change. A refusal
         # written after that return is not asked: it must be listed here with the reason, else this test fails.
