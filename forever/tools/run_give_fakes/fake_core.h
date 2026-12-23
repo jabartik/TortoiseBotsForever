@@ -109,6 +109,20 @@ struct FakeSpellMgr
 inline FakeSpellMgr gSpellMgr;
 inline FakeSpellMgr* const sSpellMgr = &gSpellMgr;
 
+enum { QUEST_OBJECTIVE_MONSTER = 0, QUEST_OBJECTIVE_ITEM = 1 };
+struct QuestObjective
+{
+    uint8 Type = 0;
+    int32 ObjectID = 0;
+};
+struct Quest
+{
+    std::vector<QuestObjective> Objectives;
+    uint32 sourceItem = 0;
+    uint32 GetSrcItemId() const { return sourceItem; }
+    std::vector<QuestObjective> const& GetObjectives() const { return Objectives; }
+};
+
 struct ItemTemplate
 {
     uint32 maxStack = 20;
@@ -510,6 +524,20 @@ public:
         return StoreAt(bag, slot, dest, item->entry, item->count, item);
     }
     WorldSession* GetSession();
+    // Player::DestroyItemCount by entry: from the stacks in slot order, whoever's they are.
+    uint32 DestroyItemCount(uint32 entry, uint32 count, bool update, bool /*unequipCheck*/ = false)
+    {
+        uint32 left = count;
+        std::vector<Item*> stacks;
+        for (auto const& [pos, item] : slots)
+            if (item->entry == entry)
+                stacks.push_back(item);
+        for (Item* stack : stacks)
+            if (left)
+                DestroyItemCount(stack, left, update);
+        return count - left;
+    }
+    bool StoreNewItemInBestSlots(uint32 entry, uint32 n, ItemContext) { return Loot(entry, n) != nullptr; }
     // A potion drunk (Spell::TakeCastItem), or an item consumed.
     void DestroyItemCount(Item* item, uint32& count, bool update)
     {

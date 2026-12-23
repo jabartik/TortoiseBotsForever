@@ -5,6 +5,7 @@
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"
 #include "UseItemAction.h"
+#include "host/TbRunLent.h"
 #include "UseItemNamePolicy.h"
 #include "host/TbBehaviourStats.h"
 #include "host/text/TbBotTexts.h"
@@ -647,7 +648,7 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (bot->CanCompleteQuest(quest->GetQuestId()))
         bot->CompleteQuest(quest->GetQuestId());
 
-    bot->DestroyItemCount(proto->GetId(), 1, true);
+    TortoiseBots::DestroyOwnItems(bot, proto->GetId(), 1);
 
     if (verbose)
     {

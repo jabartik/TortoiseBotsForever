@@ -23,6 +23,8 @@ struct BotState
 static bool ProtectedItem(Player*, uint32) { return false; }
 
 #include "find_disenchant.inc"
+static constexpr uint32_t kMaxRationStack = 20;
+#include "stock_item.inc"
 
 static Player* Bot()
 {
@@ -64,8 +66,42 @@ static void NoCastSpendsALentItem()
 }
 #endif
 
+static constexpr uint32 kWater = 1179;       // the rations' current tier
+static constexpr uint32 kOldWater = 159;     // the tier below, thrown out when the current one is stocked
+
+static void StaleRationsGoButNeverALentStack()
+{
+    Player* bot = Bot();
+    uint64 const lentGuid = GiveRunItem(bot, kOldWater, 3, 1, RunGivenItems::Kind::Needed);
+    bot->Loot(kOldWater, 4);
+    StockItem(bot, kWater, { kOldWater });
+    Item* lent = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lentGuid));
+    EXPECT(lent && lent->count == 3, "the lent water was thrown out with the stale rations");
+    EXPECT(bot->GetItemCount(kOldWater) == 3, "the bot's own stale water stayed");
+    EXPECT(bot->GetItemCount(kWater) == 20, "the current tier was not stocked");
+}
+
+#ifdef HAS_RUN_LENT
+// Five lent potions, all drunk: the record of the stack is still there, the bot's own potion is its to use.
+static void ADrunkUpLoanRefusesNothing()
+{
+    Player* bot = Bot();
+    gSpellMgr.spells.clear();
+    gSpellMgr.spells[1].Reagent[0] = kPotion;
+    uint64 const lent = GiveRunItem(bot, kPotion, 5, 1, RunGivenItems::Kind::Potion);
+    bot->Loot(kPotion, 1);
+    bot->Drink(lent, 5);
+    SweepRunItems();
+    EXPECT(!SpendsLentItem(bot, 1, nullptr), "a loan that is drunk up still refused the bot's own potion");
+}
+#endif
+
 int main()
 {
+    StaleRationsGoButNeverALentStack();
+#ifdef HAS_RUN_LENT
+    ADrunkUpLoanRefusesNothing();
+#endif
     ALentItemIsNotChosenForDisenchanting();
 #ifdef HAS_RUN_LENT
     NoCastSpendsALentItem();
