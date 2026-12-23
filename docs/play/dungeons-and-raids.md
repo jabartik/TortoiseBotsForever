@@ -53,6 +53,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Following and catching up
 
+- When you walk through a dungeon portal, a bot of your party that stands within 40 yd of it walks in after you, into your copy of the dungeon; one the dungeon does not take (its level, another instance lock) stays outside and you are told why. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it. A bot is never teleported into an instance to catch up.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
 - Standing beside an instance exit that takes whoever stands in it, you do not lose your bots: they keep their follow and formation spots outside it, and follow you out when you leave.
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
@@ -112,7 +113,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Uldaman](dungeons/uldaman.md): the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 47.
 - [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, run to the end at level 54.
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.
-- [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 107 pulls and six bosses, proven at level 30.
+- [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 108 pulls and six bosses, proven at level 30.
 - [Zul'Farrak](dungeons/zulfarrak.md): the ten areas, seven bosses and the pyramid event, proven at level 48.
 - [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 60.
 - [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): the six legs, 63 pulls and six bosses, proven at level 45.

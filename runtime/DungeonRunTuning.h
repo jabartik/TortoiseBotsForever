@@ -143,6 +143,7 @@ struct RunTuning
     std::uint32_t restSettleMs = 4000;                   // TortoiseBots.Run.RestSettleMs (0: a full-flag rest row ends the moment its lines are met)
     bool ledgeLetGo = false;                             // TortoiseBots.Run.LedgeLetGo (off: a run's bots chase a fleeing enemy over a drop)
     bool moveHealerGather = false;                       // TortoiseBots.Run.MoveHealerGather (off: a plain move row does not wait for a bot healer)
+    bool holdUnreachableLead = false;                    // TortoiseBots.Run.HoldUnreachableLead (off: a member walks a route that stops short of its fighting lead and leads away)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -174,7 +175,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
         a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs && a.ledgeLetGo == b.ledgeLetGo &&
-        a.moveHealerGather == b.moveHealerGather;
+        a.moveHealerGather == b.moveHealerGather &&
+        a.holdUnreachableLead == b.holdUnreachableLead;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

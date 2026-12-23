@@ -109,7 +109,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
     def test_a_refused_kill_pick_does_not_claim(self):
         pick = body(SLICE, "bool KillPickOutOfSeatReach(")
         self.assertIn("CollectDamagingDynObjHazards(ai,bot,rings,true);", pick)
-        self.assertIn("InsideAoeHazard(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ())", pick)
+        self.assertIn("InsideAoeEffect(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ())", pick)
         self.assertIn("bool const targetListed=target && KillFirstListed(fight,target) && !refused(target);", pick)
         self.assertIn("bool const pickPending=pick && pick!=target && !refused(pick);", pick)
 

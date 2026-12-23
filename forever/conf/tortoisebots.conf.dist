@@ -86,7 +86,7 @@ TortoiseBots.Raid.Enable = 0
 #    TortoiseBots.Slice.MasterGraceSeconds
 #        Description: How long a bot waits when its master logs out. The bot stays in the world and in its party, stops acting, and follows
 #                     again when the master is back in the world within this time; after it the bot logs out. 0 = the bots log out with
-#                     their master at once. Capped at 3600.
+#                     their master at once. Capped at 3600. The owner's own `.bot add` characters never wait: they log out with him.
 #        Default:     300 (the hire lifecycle's own default: AiPlayerbot.HireDisconnectGracePeriod)
 #
 
@@ -1980,6 +1980,21 @@ TortoiseBots.Run.RestSettleMs = 4000
 #
 
 TortoiseBots.Run.MoveHealerGather = 0
+
+#
+#    TortoiseBots.Run.HoldUnreachableLead
+#        Description: In a bot-led dungeon run, while the lead bot fights, a member's follow or "reach leader" walk is
+#                     not made when its route stops more than 10 yd short of its goal and leads more than 40 yd farther
+#                     from the lead bot than the member stands (a gallery or ledge with no walking way down). The
+#                     member stands there and fights what comes to it, and for 30 s after that fight, so that the run
+#                     can fetch it; then it walks as before. A route that reaches its goal is walked, however far round
+#                     it goes, and so is one that ends within spell distance of the lead bot on its floor. A player's
+#                     order is obeyed.
+#                     0 keeps the walk as before. Re-read on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldUnreachableLead = 0
 
 #
 #    TortoiseBots.Run.IgnoreUnattackable

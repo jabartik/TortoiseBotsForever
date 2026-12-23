@@ -3645,6 +3645,14 @@ inline bool PointDamagingLiquid(const Facts* f, float x, float y, float z)
     return PointInLiquid(f, x, y, z) && !PointSwimWater(f, x, y, z);
 }
 
+// Whether the lead bot's own spot takes a teleport to it (a bring copies its coordinates): alive, on a floor that was read
+// (unread is no verdict: leadOffFloor is false then because nothing judged it), not falling, in no damaging liquid.
+inline bool LeadLandingSafe(const Facts& f)
+{
+    return f.leadAlive && !f.leadFloorUnread && !f.leadOffFloor && !f.leadFalling &&
+        !PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
+}
+
 // The skip's landing in the swim mode (AiPlayerbot.DungeonRunSwim): a stand on its floor that is water may be landed in, so a
 // pull approach to a pack standing in a pool ends at a wet stand instead of the water's edge. Magma, dark water and a damaging liquid are
 // no landing (PointSwimWater is false there), and the landing height the teleport puts the lead bot on is judged the same way.
@@ -16573,6 +16581,16 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
     if (sent == "sneak end" || sent == "sneak quiet off")
     {
         r.note = "sneak: the host could not give everything back (" + FirstSentence(answer) + ")";
+        return;
+    }
+    // #1265: a cooldown is no fault (Scholomance 171: a mana potion shares the invisibility potion's): the row goes back to
+    // waiting for it, whenever it started.
+    if (sent.compare(0, 12, "sneak drink ") == 0 && answer.compare(0, 9, "cooldown:") == 0)
+    {
+        r.sneakState.phase = sneak::Phase::Ready;
+        r.sneakState.phaseMs = 0;
+        r.sneakState.drinkSent = r.sneakState.resent = false;
+        r.note = "sneak: " + FirstSentence(answer) + ": waiting";
         return;
     }
     Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
@@ -41511,7 +41529,8 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
 }
 
 // TortoiseBots.Run.MoveHealerGather (#1265): a plain move row does not start while every living bot healer is more than
-// kSummonYd from the lead bot; once gathering, it waits for one within kGatherYd. A real player's and a dead healer are
+// kSummonYd from the lead bot, on another floor or still walking a route back; once gathering, it waits for one within
+// kGatherYd that also has the lead bot in sight (unread: not yet), inside the gather's own cap. A real player's and a dead healer are
 // no member here; wipe returns, regroups, events and fights keep their own rules. A meal can end the gather (Rest, then
 // Begin): the next check asks kSummonYd again, which is good enough.
 inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
@@ -41520,17 +41539,31 @@ inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
         r.gatherWaived || r.phase == Phase::Walk || WipeReturnDecided(r) || WipeReturnSettleRow(r) || InEvent(r) ||
         EscortEventOn(r))
         return false;
-    float const nearYd = r.phase == Phase::Gather ? kGatherYd : kSummonYd;
+    bool const gathering = r.phase == Phase::Gather;
+    float const nearYd = gathering ? kGatherYd : kSummonYd;
     bool away = false;
     for (const MemberFact& m : f.members)
     {
         if (!m.healer || m.name.empty() || m.name == f.carrier || m.frozen || m.held || m.offPlanMap || m.otherCopy)
             continue;
-        if (m.yd <= nearYd)
+        // Near is no cover on a winding route: the healer straight below is a few yards off and a long way away.
+        if (m.yd <= nearYd && std::fabs(m.dz) <= kStragglerDzYd && !r.routeReturn.count(m.name) &&
+            !r.summonRouteDue.count(m.name) && (!gathering || m.healerSight))
             return false;
         away = true;
     }
     return away;
+}
+
+// The near healer that lacks only the sight line (MoveWaitsForHealer): he is not out of the gather, so no order of the
+// gather reaches him.
+inline const MemberFact* MoveHealerNoSight(const Run& r, const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.healer && !m.name.empty() && m.name != f.carrier && !m.frozen && !m.held && !m.offPlanMap && !m.otherCopy &&
+            !OutOfGather(m) && !m.healerSight && !r.routeReturn.count(m.name) && !r.summonRouteDue.count(m.name))
+            return &m;
+    return nullptr;
 }
 
 inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
@@ -41582,9 +41615,27 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
             EnterPhase(r, Phase::Gather);
             note("gathering before a move: the healer is far behind");
             SendGather(r, f, order);
+            r.healerSightWalkMs = 0;
+            r.healerSightWalks = 0;
         }
         else if (StragglerLadderTick(r, f, order))
         {
+        }
+        else if (const MemberFact* blind = MoveHealerNoSight(r, f))
+        {
+            // The pull gate's sight walk: the follow cannot get round a corner, the healer's own path can.
+            r.healerSightWalkMs += dt;
+            if (r.healerSightWalks < kHealerSightWalkMax &&
+                r.healerSightWalkMs >= kHealerSightWalkMs + r.healerSightWalks * kHealerSightWalkRepeatMs)
+            {
+                ++r.healerSightWalks;
+                order = WalkOrder(blind->name, f.leadX, f.leadY, f.leadZ);
+                note("gathering before a move: walking " + blind->name + " into the tank's sight (" +
+                    std::to_string(r.healerSightWalks) + " of " + std::to_string(kHealerSightWalkMax) + ")");
+            }
+            else if (r.healerSightWalkMs >= kGatherCapMs)
+                Pause(r, "the healer " + blind->name + " has no line of sight to the tank after " +
+                    std::to_string(kGatherCapMs / 1000) + " s before a move (bring him into sight, then .bot run resume)");
         }
         else if (r.phaseMs >= kGatherCapMs)
         {
@@ -44400,6 +44451,16 @@ inline bool TorchChainRow(PlanStep const& s)
     return s.kind == PlanStepKind::Loot && s.entry == 9956 && s.item == 11885;
 }
 
+// TortoiseBots.Run.DeferredOpenAnyStep: a torch row with no later and no deferred brazier: nothing needs the torch. TaskStep
+// passes it with no order; the host asks the same before its full-bags check.
+TB_RUN_FN bool TorchRowNotNeeded(const Run& r, const PlanStep& s)
+{
+    return !r.orderSent && Tuning().deferredOpenAnyStep && TorchChainRow(s) && !LaterStepNeedsItem(r, s.item) &&
+        !(r.deferredOpen.active && r.deferredOpen.item == s.item) &&
+        std::none_of(r.deferredMore.begin(), r.deferredMore.end(),
+            [&](Run::DeferredOpen const& d) { return d.item == s.item; });
+}
+
 // A party bot that carries the row's item NOW: a complete read for this row that shows a holder. A historic hold
 // (Run::heldItems, the last sighting, a corpse seen) never counts.
 inline bool CurrentVerifiedHolder(Run const& r, Facts const& f, PlanStep const& s, std::string& holder)
@@ -44691,12 +44752,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         NextStep(r, "loot " + std::to_string(s.entry) + ": torch already looted here and used at the brazier");
         return;
     }
-    // TortoiseBots.Run.DeferredOpenAnyStep: the last torch row, with no later and no deferred brazier: nothing needs the
-    // torch, so a missing body is no reason to pause.
-    if (!r.orderSent && Tuning().deferredOpenAnyStep && TorchChainRow(s) && !LaterStepNeedsItem(r, s.item) &&
-        !(r.deferredOpen.active && r.deferredOpen.item == s.item) &&
-        std::none_of(r.deferredMore.begin(), r.deferredMore.end(),
-            [&](Run::DeferredOpen const& d) { return d.item == s.item; }))
+    // The last torch row with nothing left that needs the torch: a missing body is no reason to pause.
+    if (TorchRowNotNeeded(r, s))
     {
         NextStep(r, "loot " + std::to_string(s.entry) + ": no brazier still needs it");
         return;
@@ -50605,7 +50662,7 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         }
         // The teleport's own gates (DoBring and the glue's teleport refuse the rest). The lead bot's own rules deal
         // with a dead or off-the-floor lead bot meanwhile.
-        if (!f.leadAlive || f.leadOffFloor || EngagedPlanBoss(r, f) || m->frozen || m->held)
+        if (!LeadLandingSafe(f) || EngagedPlanBoss(r, f) || m->frozen || m->held)
         {
             r.note = "revived away from the lead: " + name + " waits where it stands (" + ReviveWhere(*m) + ")";
             if (!m->held)
@@ -51238,12 +51295,13 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                     std::to_string(f.routeReturnStallMs / 1000) + " s (" + Num(yd) + " yd from it)";
                 // The lead bot hangs off the floor (a ledge, mid-air: the glue's feet probe): no teleport lands a bot there,
                 // and the walk goes on. The budget is spent, so a lead bot that stays off the floor ends at the gather.
-                if (f.leadOffFloor)
+                if (!LeadLandingSafe(f))
                 {
                     ++it->second.brings;
                     it->second.ms = r.runMs;
                     it->second.sentMs = 0;
-                    r.note = "route return: " + reason + ": the lead bot is off the floor, no teleport lands on it";
+                    r.note = "route return: " + reason + (f.leadOffFloor ? ": the lead bot is off the floor, no teleport lands on it"
+                                                                        : ": no safe landing beside the lead bot, no teleport");
                     return true;
                 }
                 // A real player in the party (or a member slot still loading) would see the teleport: the gather's own follow
@@ -51363,7 +51421,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             // (kRouteReturnBringTries), when a bot-only party may be teleported at all (no real player, no unread member
             // slot) and no walk reaches the member (within one walk's reach the gather's own follow gets its try first, as
             // before).
-            if (f.players.empty() && f.unreadMemberSlots == 0 && !f.leadOffFloor && it->second.brings < kRouteReturnBringTries &&
+            if (f.players.empty() && f.unreadMemberSlots == 0 && LeadLandingSafe(f) && it->second.brings < kRouteReturnBringTries &&
                 f.moveReachYd > 0.0f && m->yd > f.moveReachYd)
             {
                 if (FarBringStepLimit(r, who))
@@ -51503,8 +51561,7 @@ inline bool FarBringMemberPending(const Run& r, const Facts& f, const std::strin
         return false;
     if (!f.reviveRouteReturn && !r.farBringSwim.count(name))
         return false;
-    if (!f.players.empty() || f.unreadMemberSlots != 0 || !f.leadAlive || f.leadOffFloor || f.leadInCombat ||
-        EngagedPlanBoss(r, f) || PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ) || f.leadFalling)
+    if (!f.players.empty() || f.unreadMemberSlots != 0 || !LeadLandingSafe(f) || f.leadInCombat || EngagedPlanBoss(r, f))
         return false;
     if (r.reviveBring.count(name))
         return false; // the revive bring owns it (with its own cap)
@@ -51655,7 +51712,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
     bool const leadInDamagingLiquid = PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
     // A lead bot that is falling is no landing either: the bring copies its coordinates, so the rescued member would follow
     // it into the fall (Codex follow-up, high).
-    bool const dispatchOpen = dispatchBase && !leadInDamagingLiquid && !f.leadFalling;
+    bool const dispatchOpen = dispatchBase && LeadLandingSafe(f);
     // A floor-fall entry's window is observation, never elapsed run time: a tick adds to it only when the tick itself would
     // let the teleport go out AND sees the member below the lead bot's floor on the depth rescue's evidence (FellDeepBelow).
     // Any other tick -- a lead bot in a fight, a member slot unread, the member in a fight, held, frozen, owned by another
@@ -51793,9 +51850,8 @@ inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order)
     if (!order.empty() || !f.reviveRouteReturn || r.playerLed)
         return false;
     // An unread floor is no verdict (leadOffFloor is false then because nothing judged it): no teleport onto it.
-    if (!f.leadAlive || f.leadFloorUnread || f.leadOffFloor || f.leadFalling || f.leadInCombat || f.anyInCombat ||
-        LeadInOtherPart(r, f) || FarBringPartyHeld(r, f) || EngagedPlanBoss(r, f) ||
-        PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ))
+    if (!LeadLandingSafe(f) || f.leadInCombat || f.anyInCombat || LeadInOtherPart(r, f) || FarBringPartyHeld(r, f) ||
+        EngagedPlanBoss(r, f))
         return false;
     const MemberFact* pick = nullptr;
     std::size_t out = 0, with = 0; // the lead bot's own fact is one of those with it
@@ -59420,6 +59476,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.summonFallPendingMs.clear();
         r.gatherWaived = false;
         r.gatherRefusals = 0;
+        auto const fallen = r.waitFor;
         r.waitFor.clear(); // everyone alive and gathered: the fallen are back
         r.leadDied = false;
         r.holdDue = false;
@@ -59481,6 +59538,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         {
             r.wipeReturnDue = true; // the next tick reads it again (the window keeps running)
             r.regroup = true;
+            if (returnFetches)
+                r.waitFor = fallen; // nobody gathered yet: still the return's, not the far bring's (NearWipeSurvivorBring)
             r.note = std::string(r.wipeReturnStandRow ? "the return to the stand waits: " : "the full wipe's return waits: ") +
                 r.wipeReturnRefused + " (it is tried again until " + std::to_string(kWipeReturnStartMs / 1000) +
                 " s of the party being up)";

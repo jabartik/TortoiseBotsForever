@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <vector>
 
 int main()
 {
@@ -49,6 +50,39 @@ int main()
     assert(!ai::ExitWalkCrosses(0.0f, 0.0f, 0.0f, 0.0f, 8.0f, 0.0f, inExit));
     assert(!ai::ExitWalkCrosses(-20.0f, 0.0f, 0.0f, 8.0f, 0.0f, 0.0f, inExit));
     assert(!ai::ExitWalkCrosses(4.0f, 0.0f, 0.0f, 8.0f, 0.0f, 0.0f, inExit));
+
+    // A running follow beside an exit: the leader's back 3 yd from the exit's centre, the bot in front of him. The spot behind
+    // him lies in it, the moved slot and both straight ways are clear, yet the follow keeps its angle: nearness alone decides.
+    {
+        float x = 3.0f, y = 0.0f; // the raw slot behind the leader
+        assert(ai::ExitSpotHit(x, y, 0.0f, inExit));
+        assert(ai::SpotOutsideExit(0.0f, 0.0f, x, y, [&](float cx, float cy)
+        {
+            if (!free(cx, cy))
+                return false;
+            x = cx;
+            y = cy;
+            return true;
+        }));
+        assert(!ai::ExitLineCrosses(-8.0f, 0.0f, 0.0f, x, y, 0.0f, inExit));
+        assert(!ai::ExitLineCrosses(-8.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, inExit));
+        assert(ai::ExitWithinFollow(0.0f, 0.0f, 3.0f, 4.0f, 0.0f, 2.0f, 1.5f));
+    }
+
+    // The path a bot is about to walk is judged whole: a long line through the exit, and a detour whose ends lie clear.
+    {
+        struct P
+        {
+            float x, y, z;
+        };
+        std::vector<P> const through{ { 28.0f, 0.0f, 0.0f } };
+        assert(ai::ExitPathCrosses(-20.0f, 0.0f, 0.0f, through, inExit));
+        std::vector<P> const detour{ { 0.0f, 8.0f, 0.0f }, { 4.0f, 8.0f, 0.0f }, { 4.0f, -8.0f, 0.0f } };
+        assert(ai::ExitPathCrosses(0.0f, 0.0f, 0.0f, detour, inExit));
+        std::vector<P> const past{ { 0.0f, 8.0f, 0.0f }, { 20.0f, 8.0f, 0.0f } };
+        assert(!ai::ExitPathCrosses(0.0f, 0.0f, 0.0f, past, inExit));
+        assert(!ai::ExitPathCrosses(4.0f, 0.0f, 0.0f, through, inExit)); // already inside: the core's to take
+    }
 
     // The whole disc a core follow can reach: a small exit 7 yd from the leader counts, well inside a 10 yd ring. Away from
     // every exit (as anywhere outside an instance, where none is looked up) the follow is left alone.

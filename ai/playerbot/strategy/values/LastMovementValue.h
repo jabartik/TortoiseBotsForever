@@ -10,6 +10,7 @@
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
@@ -42,6 +43,7 @@ namespace ai
         MOVE_FAIL_SUPPORT_WALK_PACK = 16, // DispatchMovement: the member's route crosses an idle pack during a stand pull (StandPullLeashPolicy.h)
         MOVE_FAIL_STAND_LEASH = 17,   // MoveTo2: the stand-leash policy holds this move (StandLeashJudgeMove)
         MOVE_FAIL_EXIT_LATCH = 18,    // MoveTo2/DispatchMovement: the way out of a damaging liquid is under way and is not replaced (ExitLatch)
+        MOVE_FAIL_LEAD_UNREACHABLE = 19, // MoveTo2: the route to the fighting run lead stops short and leads away (LeadRoutePolicy.h)
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -66,6 +68,7 @@ namespace ai
             case MOVE_FAIL_SUPPORT_WALK_PACK: return "support-walk-pack";
             case MOVE_FAIL_STAND_LEASH: return "stand-leash";
             case MOVE_FAIL_EXIT_LATCH: return "exit-latch";
+            case MOVE_FAIL_LEAD_UNREACHABLE: return "lead-unreachable";
             default: return "none";
         }
     }
@@ -133,6 +136,7 @@ namespace ai
             breathSeenLogMs = other.breathSeenLogMs;
             routeReplayLogAt = other.routeReplayLogAt;
             magmaRefusal = other.magmaRefusal;
+            leadRoute = other.leadRoute;
             shaftRefusal = other.shaftRefusal;
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
@@ -329,6 +333,9 @@ namespace ai
         // MoveTo2 refuses it again from memory, without terrain queries, for
         // kMagmaRefusalSeconds. clear() leaves it alone too.
         MagmaRefusal magmaRefusal;
+        // TortoiseBots.Run.HoldUnreachableLead: the walk to the run lead refused last (LeadRoutePolicy.h). clear() leaves it alone:
+        // the refusal's own StopMoving must not forget it.
+        LeadRouteRefusal leadRoute;
         // The destination refused at a shaft (RouteReplayPolicy.h): MoveTo2
         // backs off from the same origin->destination cell for kShaftRefusalMs.
         // clear() leaves it alone so StopMoving cannot erase the back-off.

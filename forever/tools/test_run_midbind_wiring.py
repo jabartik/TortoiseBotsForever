@@ -85,14 +85,14 @@ class MidBindWiring(unittest.TestCase):
         run = text("forever/src/host/run/TbRun.cpp")
         start = func(run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         self.assertIn("StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,", start)
-        self.assertIn("std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing)", start)
+        self.assertIn("std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing, bool playerSteps)", start)
         self.assertIn("size_t const distanceStep = walkFrom != size_t(-1) ? walkFrom : fromStep;", start)
         self.assertIn("StartDistanceStep(*plan, distanceStep,", start)
         self.assertLess(start.index("StartDistanceStep(*plan, distanceStep"), start.index("Group* group = leader->GetGroup();"))
         self.assertIn("rec->run.startStep = walkFrom;", start)
         self.assertIn("DungeonRun::ArmPlacedReplay(rec->run, walkFrom);", start)
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
-        self.assertIn("run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom)", cmd)
+        self.assertIn("run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom, false, nullptr, true)", cmd)
 
 
 if __name__ == "__main__":

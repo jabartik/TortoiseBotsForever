@@ -29,6 +29,7 @@ struct TargetFacts
     bool teleporting = false;
     bool inRunInstance = false; // the intended run map and instance copy
     bool bodyAllowed = false; // #1265: the entrance way also takes a body that was never released
+    bool anyLanding = false; // #1265: the far body's raise: the confirmed landing is enough, hostiles near or not
     bool atEntrance = false;    // within kEntranceArriveYd of the entrance point
     bool entranceClear = false; // live read answered, no hostile holding the entrance
     std::uint32_t sinceSentMs = 0; // elapsed since the entrance teleport was sent
@@ -91,7 +92,7 @@ inline Arrival DecideArrival(TargetFacts const& t)
         return Arrival::Wait;
     if (!t.inRunInstance || !t.atEntrance)
         return Arrival::Drop; // completed teleport missed the instance/entrance: retire it for the next try
-    if (!t.entranceClear)
+    if (!t.entranceClear && !t.anyLanding)
         return Arrival::Wait;
     return Arrival::Resurrect;
 }

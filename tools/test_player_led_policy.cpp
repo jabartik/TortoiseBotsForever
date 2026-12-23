@@ -461,6 +461,24 @@ static void TestIdleNamesTheNextPack()
     CHECK(Walks(walked));
 }
 
+// A spot a floor above or below him is said so: the yards and the compass alone read as the same floor.
+static void TestIdleSaysTheFloor()
+{
+    for (auto const& [dz, word] : std::vector<std::pair<float, std::string>>{ { -9.0f, "one floor down" }, { 9.0f, "one floor up" }, { -3.0f, "" } })
+    {
+        DungeonPlan plan = Route();
+        for (PlanStep& s : plan.steps)
+            s.z = dz;
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        CHECK(PL::Tick(r, pl, Seen({}), Player(-10)).empty());
+        if (word.empty())
+            CHECK(r.note.find("floor") == std::string::npos);
+        else
+            CHECK(r.note.find(" yd N, " + word + " (the run does it") != std::string::npos);
+    }
+}
+
 // Within pullYd and still for 2 s with the bots near him: the tank pulls.
 static void TestPullWhenNearAndStill()
 {
@@ -1868,6 +1886,7 @@ int main()
     TestOtherTeamDoesNotHoldTheEnd();
     TestMovedSince();
     TestIdleNamesTheNextPack();
+    TestIdleSaysTheFloor();
     TestPullWhenNearAndStill();
     TestNoPullWhileHeWalks();
     TestGatherIsOnThePlayer();

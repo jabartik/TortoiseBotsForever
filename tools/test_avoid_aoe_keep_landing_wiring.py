@@ -57,6 +57,28 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn("AoeWalkWakes(", ends)
         self.assertNotIn("GetCreatureListWithEntryInGrid", ends)
 
+    def test_every_ground_effect_circle_carries_the_bots_reach_under_the_key(self):
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        key = "AoeCircleRadius(radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding)"
+        cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
+        self.assertIn("hazard.radius = " + key + ";", cloud)
+        self.assertLess(cloud.index("DynObjIsHostileHazard("), cloud.index(key))  # the dodge cap reads the effect's own
+        ring = near[near.index("void PushAreaTriggerHazard("):]
+        self.assertIn("AoeCircleRadius(info.radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding)", ring)
+        spin = body("bool AvoidAoeAction::AvoidTriggerNpc(")
+        self.assertIn(key + "};", spin)
+        self.assertIn("outRadius = circle.radius;", spin)
+
+    def test_a_targets_place_is_read_without_the_bots_reach(self):
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        self.assertIn("hazard.effectRadius = radius;", near)
+        self.assertIn("hazard.effectRadius = hazardRadius;", near)
+        reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
+        self.assertIn("if (InsideAoeHazard(ring, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))", reach)
+        self.assertIn("if (InsideAoeEffect(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),", reach)
+        tactics = (ROOT / "forever/src/slice/SliceBossTactics.cpp").read_text()
+        self.assertIn("InsideAoeEffect(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ()))", tactics)
+
     def test_without_a_target_every_direction_is_tried(self):
         step = body("bool AvoidAoeAction::StrafeToSafety(")
         self.assertIn("if (sPlayerbotAIConfig.avoidAoeKeepLanding)", step)

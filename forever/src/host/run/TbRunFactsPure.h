@@ -1164,9 +1164,11 @@ inline void FillPackSpawnSlot(DungeonRun::PackSpawnFact& fact, SpawnSlotRead con
 // `.tb run start <leader> <plan> from step N | from leg L` (a placed start): the plan index the run begins at. `N` of `from step` is the number
 // `.tb run status` shows as `step=` (the plan index, counted from 0); the policy's resolver (the Turtle `from step`) counts from 1, so it is
 // asked for N + 1. A leg is resolved as the Turtle does. A start inside a scripted event moves back to the step that starts it.
-inline DungeonRun::FromResult ResolvePlacedStart(ai::DungeonPlan const& plan, DungeonRun::StartFrom from, std::string value, std::size_t& step)
+// `fromOne`: the player's `.bot run start`, whose N is the `step N/M` every `.bot run` answer says, so it is asked as typed.
+inline DungeonRun::FromResult ResolvePlacedStart(ai::DungeonPlan const& plan, DungeonRun::StartFrom from, std::string value, std::size_t& step,
+    bool fromOne = false)
 {
-    if (from == DungeonRun::StartFrom::Step && DungeonRun::AllDigits(value))
+    if (!fromOne && from == DungeonRun::StartFrom::Step && DungeonRun::AllDigits(value))
         value = std::to_string(std::strtoul(value.c_str(), nullptr, 10) + 1);
     return DungeonRun::ResolveStartStep(plan, from, value, step);
 }

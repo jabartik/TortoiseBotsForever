@@ -595,6 +595,12 @@ bool HasPinnedTravelTarget(Player* bot)
     return target && target->IsTbPinned();
 }
 
+bool ToldToStay(Player* bot)
+{
+    PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return pai && (pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT));
+}
+
 TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, float z)
 {
     ai::TbTravelStartInputs in;
@@ -1537,6 +1543,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
+bool ToldToStay(Player*) { return false; }
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
     return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };

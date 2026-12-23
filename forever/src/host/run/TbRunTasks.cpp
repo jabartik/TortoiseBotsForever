@@ -171,11 +171,16 @@ bool NobodyCanUseQuestChest(GameObject* go, Player* lead)
 {
     if (!go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || !sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || !lead || !lead->GetGroup())
         return false;
+    std::vector<QuestChestMember> members;
     for (auto const& slot : lead->GetGroup()->GetMemberSlots())
-        if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
-            if (member->IsAlive() && go->ActivateToQuest(member))
-                return false;
-    return true;
+    {
+        QuestChestMember m;
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (member && member->GetMap() == go->GetMap())
+            m = { true, member->IsAlive(), go->ActivateToQuest(member) };
+        members.push_back(m);
+    }
+    return QuestChestNobodyCanUse(uint32(go->getLootState()), members);
 }
 
 bool LeadGroupLoot(Player* lead, std::string& why)

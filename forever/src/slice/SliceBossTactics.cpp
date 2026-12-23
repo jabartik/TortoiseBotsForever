@@ -2605,7 +2605,7 @@ bool KillPickOutOfSeatReach(PlayerbotAI* ai,Player* bot,BossTacticsFight const& 
     auto refused=[&](Unit* unit){
         for (AoeHazardCircle const& ring:rings)
             if (InsideAoeHazard(ring,bot->GetPositionX(),bot->GetPositionY(),bot->GetPositionZ()) ||
-                InsideAoeHazard(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ()))
+                InsideAoeEffect(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ()))
                 return true;
         return false;
     };

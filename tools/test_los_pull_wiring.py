@@ -346,7 +346,7 @@ class LosPullWiringTest(unittest.TestCase):
         # give the follow back. Only an order that takes the movement (its stay gone, a mode back, the claim gone) ends it, as NewerMovementOrder.
         run = body(ORDERS, "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
         self.assertIn("(ai->RunHoldActive() || ai->SightHoldActive() || sightHeld->second.lifted);", run)   # a deferred hold still belongs to the pull
-        self.assertIn("if (!holdOrder && !sightOwned)", run)              # an ordinary hold's claim still ends before the order
+        self.assertIn("if (!holdOrder && !sightOwned && !keepsRunStay)", run)              # an ordinary hold's claim still ends before the order
         self.assertIn("std::string const result = RunOrderDispatch(o.verb,", run)
         settle = run.index("if (sightOwned && !holdOrder)")
         self.assertIn("DungeonRun::SightHoldExit::NewerMovementOrder", run[settle:])
@@ -540,7 +540,7 @@ class SightHoldOverlayTest(unittest.TestCase):
 
     def test_settings_save_leaves_the_hold_out_and_writes_the_replaced_mode(self):
         save = body(SLICE, "void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)")
-        collect = save[save.index("auto collect = [ai](BotState state)"):]
+        collect = save[save.index("auto collect = [ai, ownStay](BotState state)"):]
         self.assertIn("ai->SightHoldSnapshot(state, out);", collect)
         self.assertLess(collect.index("ai->SightHoldSnapshot(state, out);"), collect.index("return FormatStrategies(out);"))
         snap = body(AI_CPP, "void PlayerbotAI::SightHoldSnapshot(BotState type, std::vector<std::string>& names) const")
@@ -569,7 +569,7 @@ class SightHoldOverlayTest(unittest.TestCase):
         table = [
             ("combat-only, non-combat and reaction edit", AI_CPP, "bool const yieldsHold = namesMovementMode && !sightHoldWriting_"),
             ("another movement order (chat shortcut, .tb order)", ORDERS, "ai->SightHoldActive() ? true : after->second.lifted"),
-            ("an order that leaves the movement alone", ORDERS, "if (!holdOrder && !sightOwned)"),
+            ("an order that leaves the movement alone", ORDERS, "if (!holdOrder && !sightOwned && !keepsRunStay)"),
             ("settings reload", AI_CPP, "DropSightHold();"),
             ("strategy reset", AI_CPP, "// #1248: the rebuild is a wipe the sight hold does not outlive"),
             ("settings save", SLICE, "ai->SightHoldSnapshot(state, out);"),
