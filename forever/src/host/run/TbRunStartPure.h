@@ -40,7 +40,8 @@ inline std::string Yd(float value)
     return buf;
 }
 
-// `stepNumber` is the number `.tb run start ... from step` takes (the zero-based plan index, the number `run status` shows as `step=`);
+// `stepNumber` is the number the caller's own `from step` takes: the zero-based plan index for `.tb run` (the `step=` of its status), the
+// `step N/M` from 1 for the player's `.bot run`;
 // `planName` names the plan in the refusal.
 inline Verdict CheckStartDistance(PointObs const& o, std::string const& leaderName, std::string const& planName,
     std::size_t stepNumber)

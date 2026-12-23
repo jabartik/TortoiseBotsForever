@@ -266,6 +266,17 @@ static void TestStartStep()
     CHECK(resolve(4, step));   // the move out of the event is not a hold's start
     CHECK(step == 4);
     CHECK(!resolve(5, step));  // past the plan: the provider refuses no-step
+
+    // The player's `.bot run start ... from step N` (fromOne): N is the `step N/M` every `.bot run` answer says, from 1.
+    auto const player = [&plan](char const* typed, std::size_t& at)
+    {
+        return fs::ResolvePlacedStart(plan, DR::StartFrom::Step, typed, at, true) == DR::FromResult::Ok;
+    };
+    CHECK(player("5", step) && step == 4);
+    CHECK(player("1", step) && step == 0);
+    CHECK(player("4", step) && step == 1);   // the hold: back to the ritual, as `.tb run` does
+    CHECK(!player("0", step));
+    CHECK(!player("6", step));
 }
 
 // `.tb run pause` pauses and `.tb run resume` resumes: the route picks the operation, and the operation runs the policy's own state change

@@ -216,6 +216,15 @@ inline char const* CodeOf(Verdict verdict)
     return "";
 }
 
+// What a refused order says. A run's refusal names what works instead: the run walks the bot until it is paused or stopped.
+inline std::string OrderRefusalText(Verdict verdict, std::string const& bot)
+{
+    if (verdict != Verdict::InRun)
+        return "you may not order that bot";
+    return bot + " is in a running dungeon run, which walks it: .bot run pause first (then order it, .bot run resume goes on), or "
+        ".bot run stop. A player-led run pulls nothing while you keep walking or stand away from the packs.";
+}
+
 // D-1: the entry claims the command text only when its first word is `bot`, case-insensitively, followed by the end or a space.
 // `rest` is the text after that word (leading blanks dropped, the tail as typed).
 inline bool ClaimsCommand(std::string_view text, std::string_view& rest)

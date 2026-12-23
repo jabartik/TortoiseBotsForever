@@ -983,6 +983,14 @@ inline std::string NotReadyNote(const DungeonRun::Run& r, const State& pl, const
     return std::string();
 }
 
+constexpr float kFloorWordDz = 7.0f;          // a spot this far above or below him is said to be a floor up or down
+
+inline std::string FloorWord(const Anchor& a, float z)
+{
+    float const dz = z - a.z;
+    return std::fabs(dz) < kFloorWordDz ? std::string() : dz < 0.0f ? ", one floor down" : ", one floor up";
+}
+
 // The note while no step is picked: the next open pack or boss, how far and which way.
 inline std::string IdleNote(const DungeonRun::Run& r, const State& pl, const Anchor& a)
 {
@@ -1014,7 +1022,7 @@ inline std::string IdleNote(const DungeonRun::Run& r, const State& pl, const Anc
         return "waiting: no open step for your team";
     float x = 0.0f, y = 0.0f, z = 0.0f;
     StepSpot(r, best, x, y, z);
-    std::string note = "next: " + StepName(r, best) + ", " + DungeonRun::Num(bestYd) + " yd " + Compass(a, x, y) +
+    std::string note = "next: " + StepName(r, best) + ", " + DungeonRun::Num(bestYd) + " yd " + Compass(a, x, y) + FloorWord(a, z) +
         " (the run does it when you stand within " + DungeonRun::Num(pl.pullYd) + " yd of it)";
     // A door, lever or event between him and the packs: say so (the next packs may lie behind it).
     if (!IsFight(r.plan->steps[best]) && pack != kNone && pack > best)

@@ -59,6 +59,7 @@
 #include "slice/SliceHybridPolicy.h"
 
 #include "Bag.h"
+#include "Chat.h"
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureGroups.h"
@@ -1488,8 +1489,8 @@ void CountEndFight(RunRec& rec, uint32 nowMs)
     }
     if (look.wiped && !rec.seenWipe)
     {
-        ++rec.wipesSeen;
-        ++rec.wipes;
+        rec.wipesSeen = rec.wipes + 1;     // one more than the report has, whoever counted the earlier ones
+        rec.wipes = rec.wipesSeen;
         Note(rec, nowMs, "wipe", current);
     }
     rec.seenWipe = look.wiped;
@@ -3164,6 +3165,14 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
+    // A player-led run that waits on its player says so once per wait, after playerwait::kSayAfterMs.
+    if (playerLed)
+    {
+        bool const waits = run.state == State::Running && !PartyFighting(rec);
+        if (playerwait::SayDue(rec.playerWait, waits ? playerwait::WaitsForPlayerOn(run.note) : std::string(), dt))
+            if (Player* const player = InWorld(rec.commander))
+                ChatHandler(player->GetSession()).SendSysMessage(("TortoiseBots: run " + rec.leaderName + ": " + run.note).c_str());
+    }
     // #1265: the stays of an exact hop row that ended on this tick, lifted before the tick's own order goes out.
     ReleaseHopStaysOf(rec, run.hopStayLift);
     // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold
@@ -4087,7 +4096,7 @@ void ClearStartBags(RunRec& rec, uint32 nowMs, std::vector<Player*> const& party
 
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
                               DungeonRun::StartFrom from, std::string const& fromValue, DungeonRun::UntilArgs const& until,
-                              ai::DungeonPlanTable const* rows)
+                              ai::DungeonPlanTable const* rows, bool playerSteps)
 {
     StartPreflight out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -4124,7 +4133,7 @@ StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string 
     ai::DungeonPlan const* plan = FindPlan(table, planName);
     if (!plan)
         return refuse("no-plan", planName + " is not a loaded dungeon plan (.tb plan list)");
-    if (from != DungeonRun::StartFrom::Beginning && facts::ResolvePlacedStart(*plan, from, fromValue, out.fromStep) != DungeonRun::FromResult::Ok)
+    if (from != DungeonRun::StartFrom::Beginning && facts::ResolvePlacedStart(*plan, from, fromValue, out.fromStep, playerSteps) != DungeonRun::FromResult::Ok)
         return refuse("no-step", fromValue + " is not a step or leg of " + plan->name + " (.tb plan " + plan->name + " check)");
     // The stop the run ends before (`.tb run start ... until boss|step N|leg L`), resolved from the step it starts at, with the same
     // boss lookup the plan table gives (an ai_dungeon_boss row or a boss step's own entry).
@@ -4266,7 +4275,7 @@ NeedStart DryStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t from
 }
 
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,
-    std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing)
+    std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing, bool playerSteps)
 {
     StartOutcome out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -4296,7 +4305,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         place.y = step.y;
         place.z = step.z;
         place.maxYd = sPlayerbotAIConfig.reactDistance;
-        startcheck::Verdict const far = startcheck::CheckStartDistance(place, leader->GetName(), plan->name, fromStep);
+        startcheck::Verdict const far = startcheck::CheckStartDistance(place, leader->GetName(),
+            plan->name, fromStep + (playerSteps ? 1 : 0));
         if (far.refuse)
             return refuse("too-far", far.detail);
     }
