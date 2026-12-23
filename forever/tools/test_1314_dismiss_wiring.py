@@ -57,6 +57,24 @@ class LogoutAnswersWhatHappened(unittest.TestCase):
         self.assertNotIn("its character is deleted", logout)
 
 
+class AHireWithNoLedgerRowIsNoHire(unittest.TestCase):
+    """A failed read and a missing row both answer no row, so the row is counted: a count of 0 is a missing row, no
+    answer is a failed read. Only the first ends the hire; the logout then goes on as for any bot."""
+
+    def test_a_counted_missing_row_ends_the_hire_in_the_lifecycle(self):
+        self.assertIn("SELECT COUNT(*) FROM `tb_hire` WHERE `character_guid` = ", LIFECYCLE,
+                      "a missing ledger row is not told apart from a failed read")
+        drop = body(LIFECYCLE, "bool HireLifecycle::DropUnrecorded(")
+        self.assertIn("if (!count || count->Fetch()[0].GetUInt64() != 0)", drop)
+        self.assertLess(drop.index("GetUInt64() != 0"), drop.index("Forget(botGuid)"))
+
+    def test_the_logout_says_so_and_goes_on(self):
+        logout = body(CMD, "bool HandleLogout(")
+        self.assertIn("DropUnrecorded(", logout, "`.bot logout` of a hire with no ledger row never ends")
+        self.assertLess(logout.index("DropUnrecorded("), logout.index("IsHired("))
+        self.assertIn("HireLogoutOutcome::NoRecord", logout)
+
+
 DOC = read("docs/play/commands/roster-and-hiring.md")
 REPLY = read("forever/src/host/player/TbLogoutHireReplyPure.h")
 
