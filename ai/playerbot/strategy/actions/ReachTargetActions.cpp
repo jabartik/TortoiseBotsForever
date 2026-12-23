@@ -1957,10 +1957,169 @@ bool ai::LedgeHoldKeepsWalk(Player* bot)
     return LedgeHoldMemberOnNoFloor(bot);
 }
 
+namespace
+{
+// TortoiseBots.Run.HoldClearOfIdle: what the member is held by in a released stand fight. False with the key off (at once),
+// outside that fight, with no idle pack, or with no safe spot for the party: then the old behaviour, logged once a fight.
+struct IdleClearRead
+{
+    std::uint64_t fight = 0;
+    std::vector<ai::StandPullIdlePack> packs;
+    ai::StandPullWalkPoint safe;    // the nearest tank's last safe spot, else the row's fight point
+};
+
+ai::StandPullWalkPoint IdleClearSpotOf(Unit const* unit)
+{
+    return ai::StandPullWalkPoint{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()};
+}
+
+bool IdleClearReadOf(PlayerbotAI* ai, Player* bot, IdleClearRead& read)
+{
+    ai::StandPullWalkPoint point;
+    if (!TortoiseBots::run::IdleClearOfMember(bot, read.fight, point.x, point.y, point.z) ||
+        !StandLeashIdlePacksOf(ai, bot, read.packs) || read.packs.empty())
+        return false;
+    ai::IdleClearMemory& own = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear;
+    if (own.fight != read.fight)
+    {
+        own = ai::IdleClearMemory();
+        own.fight = read.fight;
+    }
+    bool const tank = PlayerbotAI::IsTank(bot, true);
+    if (tank && ai::IdleClearSpotSafe(IdleClearSpotOf(bot), read.packs))
+    {
+        own.safe = IdleClearSpotOf(bot);
+        own.safeKnown = true;
+    }
+    Group* const group = bot->GetGroup();
+    float nearest = -1.0f;
+    if (group)
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || !member->IsInWorld() || member->GetMap() != bot->GetMap() || !PlayerbotAI::IsTank(member, true))
+                continue;
+            PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+            if (!memberAi || !memberAi->GetAiObjectContext())
+                continue;
+            ai::IdleClearMemory const& mem = memberAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear;
+            if (mem.fight != read.fight || !mem.safeKnown || !ai::IdleClearSpotSafe(mem.safe, read.packs))
+                continue;
+            float const yd = bot->GetDistance(mem.safe.x, mem.safe.y, mem.safe.z);
+            if (nearest < 0.0f || yd < nearest)
+            {
+                nearest = yd;
+                read.safe = mem.safe;
+            }
+        }
+    if (nearest >= 0.0f)
+        return true;
+    read.safe = point;
+    if (ai::IdleClearSpotSafe(point, read.packs))
+        return true;
+    if (tank && own.loggedFight != read.fight)
+    {
+        own.loggedFight = read.fight;
+        sLog.outString("TortoiseBots: hold-clear-of-idle: no safe spot near the fight point %.1f %.1f %.1f: %s fights as before",
+            point.x, point.y, point.z, bot->GetName().c_str());
+    }
+    return false;
+}
+
+// Whether `target` has a healer of the party as its victim (the healer comes first).
+bool IdleClearHurtsHealer(Player* bot, Unit* target)
+{
+    Unit* const victim = target ? target->GetVictim() : nullptr;
+    Player* const owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    return owner && bot->IsInSameRaidWith(owner) && PlayerbotAI::IsHeal(owner, true);
+}
+
+// A healer with somebody of the party below the critical health is neither stopped nor called back.
+bool IdleClearCriticalPatient(Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    if (!group || !PlayerbotAI::IsHeal(bot, true))
+        return false;
+    for (Player* member : LiveGroupMembers(group))
+        if (member && member->IsAlive() && member->IsInWorld() && member->GetMap() == bot->GetMap() &&
+            member->GetHealthPct() < sPlayerbotAIConfig.criticalHealth)
+            return true;
+    return false;
+}
+}
+
+bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    IdleClearRead read;
+    if (!ai || !bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
+        sServerFacade.IsFriendlyTo(bot, target) || !IdleClearReadOf(ai, bot, read))
+        return false;
+    ai::StandPullWalkPoint const from = IdleClearSpotOf(bot);
+    float const stopYd = ai->IsRanged(bot) ? ai->GetRange("spell") : bot->GetMeleeRange(target);
+    return ai::IdleClearRouteHeld({from, ai::IdleClearWalkEnd(from, IdleClearSpotOf(target), stopYd)}, read.packs,
+        IdleClearHurtsHealer(bot, target), StandPullPlayerOrdered(ai, target));
+}
+
+bool ai::IdleClearCallBack(PlayerbotAI* ai, Player* bot, float& x, float& y, float& z)
+{
+    IdleClearRead read;
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld() || !IdleClearReadOf(ai, bot, read) || !ai->CanMove())
+        return false;
+    ai::IdleClearMemory& mem = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear;
+    Unit* const target = bot->GetVictim();
+    uint32 const now = WorldTimer::getMSTime();
+    ai::IdleClearCall call;
+    call.inside = !ai::IdleClearSpotSafe(IdleClearSpotOf(bot), read.packs);
+    call.casting = bot->IsNonMeleeSpellCast(false, false, true);
+    call.healer = PlayerbotAI::IsHeal(bot, true);
+    call.criticalPatient = IdleClearCriticalPatient(bot);
+    call.hurtsHealer = IdleClearHurtsHealer(bot, target);
+    call.playerOrdered = target && StandPullPlayerOrdered(ai, target);
+    call.called = mem.called;
+    call.sinceCallMs = now - mem.callMs;
+    if (!ai::IdleClearCallsBack(call))
+        return false;
+    mem.called = true;
+    mem.callMs = now;
+    // The walk's own route: it may leave the range he stands in, never enter another one.
+    std::vector<ai::StandPullWalkPoint> route{IdleClearSpotOf(bot)};
+    for (WorldPosition const& p : WorldPosition(bot).GetPathTo(WorldPosition(bot->GetMapId(), read.safe.x, read.safe.y, read.safe.z), bot))
+        route.push_back(ai::StandPullWalkPoint{p.getX(), p.getY(), p.getZ()});
+    route.push_back(read.safe);
+    if (ai::IdleClearRouteHeld(route, read.packs, false, false))
+        return false;
+    x = read.safe.x;
+    y = read.safe.y;
+    z = read.safe.z;
+    sLog.outString("TortoiseBots: hold-clear-of-idle: %s stands in an idle pack's range: back to %.1f %.1f %.1f",
+        bot->GetName().c_str(), x, y, z);
+    return true;
+}
+
+bool ai::IdleClearEngageDue(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsAlive() || !PlayerbotAI::IsTank(bot, true))
+        return false;
+    Unit* target = bot->GetVictim();
+    if (!target)
+        target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+    if (!target || bot->IsWithinMeleeRange(target) || !IdleClearReachHeld(ai, bot, target))
+        return false;
+    uint32& last = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear.engageMs;
+    uint32 const now = WorldTimer::getMSTime();
+    if (last && now - last < 1000)
+        return false;
+    last = now;
+    return true;
+}
+
 bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!LedgeHoldReachBlocked(ai, bot, target, source))
-        return false;
+    {
+        // TortoiseBots.Run.HoldClearOfIdle: the same walk or chase into an idle pack is not taken either.
+        if (!IdleClearReachHeld(ai, bot, target))
+            return false;
+    }
     // A member with no floor within a few yards below him stands on the link over the pit: the chase is refused but his walk is
     // never cut short there (a stop ends it over the pit); he finishes it.
     if (LedgeHoldMemberOnNoFloor(bot))
@@ -2001,7 +2160,8 @@ bool LedgeHoldUnitHasFloor(Unit* unit)
 
 // The net's read of one mover's motion: the launched spline's remaining points; with none live, the target spot of a chase or follow
 // generator. `name` is the generator's name for the event; false when there is no motion to read.
-bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::LedgeHoldXY>& remaining, float& endX, float& endY, float& endZ)
+bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::LedgeHoldXY>& remaining, float& endX, float& endY, float& endZ,
+    std::vector<ai::StandPullWalkPoint>* walk = nullptr)
 {
     MotionMaster* const mm = mover->GetMotionMaster();
     if (!mm)
@@ -2018,6 +2178,8 @@ bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::Ledge
         {
             G3D::Vector3 const& p = spline.getPoint(i);
             remaining.push_back(ai::LedgeHoldXY{p.x, p.y});
+            if (walk)
+                walk->push_back(ai::StandPullWalkPoint{p.x, p.y, p.z});
             endX = p.x;
             endY = p.y;
             endZ = p.z;
@@ -2105,13 +2267,16 @@ void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
     ai::LedgeHold hold;
     bool const onRow = TortoiseBots::run::LedgeHoldRowOfMember(bot, hold);
     ai::LedgeHold petHold = hold;
-    if (!onRow && !TortoiseBots::run::LedgeHoldPetRowOfMember(bot, petHold))
+    bool const petRow = onRow || TortoiseBots::run::LedgeHoldPetRowOfMember(bot, petHold);
+    IdleClearRead idle;   // TortoiseBots.Run.HoldClearOfIdle: the same motion is read against the idle packs
+    bool const onIdle = IdleClearReadOf(ai, bot, idle);
+    if (!petRow && !onIdle)
         return;
     // The member. Out of the net's contract: a charge, an effect motion (Blink, a knockback), a flight, a movement the guard exempted
     // (a hazard step-out, a player's ordered walk and the exact routes the dispatch sends unchanged) and the chase of a player's target.
     MotionMaster& mm = *bot->GetMotionMaster();
     uint32 const type = mm.GetCurrentMovementGeneratorType();
-    bool member = onRow && bot->IsAlive() && !bot->HasUnitState(UNIT_STATE_CHARGING) && type != EFFECT_MOTION_TYPE && !bot->IsFlying() &&
+    bool member = (onRow || onIdle) && bot->IsAlive() && !bot->HasUnitState(UNIT_STATE_CHARGING) && type != EFFECT_MOTION_TYPE && !bot->IsFlying() &&
         !bot->IsInFlight();
     if (member)
     {
@@ -2131,17 +2296,26 @@ void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
     char const* name = "spline";
     std::vector<ai::LedgeHoldXY> remaining;
     float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
-    if (member && LedgeHoldNetRemaining(bot, name, remaining, endX, endY, endZ) &&
-        ai::LedgeHoldNetStops(hold, bot->GetPositionX(), bot->GetPositionY(), LedgeHoldUnitHasFloor(bot),
-            ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()), remaining))
+    std::vector<ai::StandPullWalkPoint> walk{IdleClearSpotOf(bot)};
+    if (member && LedgeHoldNetRemaining(bot, name, remaining, endX, endY, endZ, &walk))
     {
-        mm.Clear();
-        mm.Clear(MOTION_SLOT_DEFAULT);
-        mm.MoveIdle();
-        bot->StopMoving();
-        std::string const source = std::string("net:") + name;
-        TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
+        bool const ledge = onRow && ai::LedgeHoldNetStops(hold, bot->GetPositionX(), bot->GetPositionY(), LedgeHoldUnitHasFloor(bot),
+            ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()), remaining);
+        Unit* const fought = type == CHASE_MOTION_TYPE ? sServerFacade.GetChaseTarget(bot) : bot->GetVictim();
+        if (ledge || (onIdle && !IdleClearCriticalPatient(bot) && ai::IdleClearRouteHeld(walk, idle.packs,
+                IdleClearHurtsHealer(bot, fought), fought && StandPullPlayerOrdered(ai, fought))))
+        {
+            mm.Clear();
+            mm.Clear(MOTION_SLOT_DEFAULT);
+            mm.MoveIdle();
+            bot->StopMoving();
+            std::string const source = std::string("net:") + name;
+            if (ledge)
+                TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
+        }
     }
+    if (!petRow)
+        return;
     // Every pet and guardian of his, the same way and whatever ordered it (the owner's pet order, the core's pet AI, the bot's own
     // action). A totem does not walk; a possessed unit is the player's own to steer.
     std::vector<Unit*> const controlled(bot->m_Controlled.begin(), bot->m_Controlled.end());

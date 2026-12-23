@@ -27,6 +27,14 @@ namespace ai
     // FightTetherReachHeld). Return true.
     bool LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source = "reach");
 
+    // TortoiseBots.Run.HoldClearOfIdle (IdleClearPolicy.h; asked by LedgeHoldReachHeld and LedgeHoldNet): whether the walk to
+    // fight `target` enters an idle pack's range after the run's stand hold let the tank go.
+    bool IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target);
+    // A member inside such a range: true with the tank's safe spot when he is to be walked there now.
+    bool IdleClearCallBack(PlayerbotAI* ai, Player* bot, float& x, float& y, float& z);
+    // A tank whose walk is held and who has nothing in reach: true (once a second) when he is to take an enemy in reach.
+    bool IdleClearEngageDue(PlayerbotAI* ai, Player* bot);
+
     // The `ledge-hold` event (#1265): the member, what was refused (`source`), the target's entry and the point the refused
     // move would have ended at (the target's own spot). At most one per member per ai::kLedgeHoldEventThrottleMs. Queued
     // for the run's next tick; nothing happens when the member is in no run.

@@ -1309,6 +1309,20 @@ TortoiseBots.Run.RecallWalkFirst = 0
 TortoiseBots.Run.StandHoldWalkFirst = 0
 
 #
+#    TortoiseBots.Run.HoldClearOfIdle
+#        Description: After a plan's stand pull hold lets the tank go, and until the fight ends, the step changes or the lead
+#                     bot dies, the bots do not walk or chase into the waking range (plus 2 yards) of a pack nobody has pulled. Not held: a range
+#                     the bot already stands inside, a target that is hitting a healer, a player's order. A tank whose walk is
+#                     held takes an enemy in melee reach, a bot standing inside a range is walked to the tank's last safe spot
+#                     (at most once in 5 s; not mid-cast, never a healer while somebody is below the critical health). With no
+#                     safe spot the fight goes on as before, with one log line. Pets are not held. Off in raids. 0 keeps
+#                     today's behaviour. Read at load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldClearOfIdle = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around

@@ -4669,6 +4669,7 @@ struct Run
     // StandTankHoldTick): the run's own engage, pick-up and focus leave him on the walk (StandHoldOwnsTankNow).
     bool standHoldOwnsTank = false;
     bool standHoldReleased = false;
+    bool standIdleClear = false;           // TortoiseBots.Run.HoldClearOfIdle: the key, outside a raid (StandIdleClearPoint)
     bool standHoldInterceptOn = false;      // Maraudon 286: the tank's meeting point with a ringed pack (latched for the fight)
     float standHoldInterceptX = 0.0f, standHoldInterceptY = 0.0f, standHoldInterceptZ = 0.0f;
     bool standHoldEmergency = false;       // dmn-r12: the release was an emergency (tank hurt, a member hit or hurt), not the timeout, the distance or spent walks
@@ -22723,6 +22724,13 @@ TB_RUN_FN bool StandHoldOwnsTankNow(const Run& r)
     return r.standHoldOwnsTank && StandTankHoldKeeps(r);
 }
 
+// TortoiseBots.Run.HoldClearOfIdle: from the stand hold's release until the hold goes (the fight's end, the step's change) the
+// stand's fight stays clear of idle packs. The row's fight point then, else nullptr.
+TB_RUN_FN const PlanStep* StandIdleClearPoint(const Run& r)
+{
+    return r.standIdleClear && r.standHoldReleased && r.standHoldStep == r.step ? StandPullFightAnchor(r) : nullptr;
+}
+
 inline void ClearStandTankHold(Run& r)
 {
     r.standHoldStep = static_cast<std::size_t>(-1);
@@ -22949,6 +22957,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         r.runEvents.push_back(event);
     }
     r.standHoldFightMs += dt;
+    r.standIdleClear = Tuning().holdClearOfIdle && !f.raid.on; // a raid's holds release at once: its own key later
     if (!f.standPullLeash || r.standHoldReleased || !StandHoldPackEngaged(r, f))
         return;
     // Another rule owns the tank's movement (#957's sight pull): no walk, no kept hold, no clock.
