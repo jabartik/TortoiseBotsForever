@@ -214,6 +214,20 @@ uint32 AuraLeftMs(Player* bot, uint32 spellId)
     return ms > 0 ? uint32(ms) : 1u;       // a permanent or unread duration still counts as there
 }
 
+// Why the core would refuse this use right now (nullptr: it would not): a cast or channel under way, a stun, confuse,
+// fear or charm, or the global cooldown. Asked of every drinker before the first one drinks.
+char const* BusyWhy(Player* bot, uint32 spellId)
+{
+    if (bot->IsNonMeleeSpellCast(false, false, true))
+        return "is casting";
+    if (bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING) || bot->IsCharmed())
+        return "is stunned, confused, feared or charmed";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (info && bot->GetSpellHistory()->HasGlobalCooldown(info))
+        return "is on the global cooldown";
+    return nullptr;
+}
+
 Answer Refused(char const* code, std::string const& text)
 {
     Answer a;
@@ -391,6 +405,8 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
             return Refused("cooldown", NameOf(bot) + "'s item " + std::to_string(itemEntry) + " has " + std::to_string((left + 999u) / 1000u) + " s of cooldown left.");
         if (!AiOf(bot) || !dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession()))
             return Refused("unavailable", NameOf(bot) + " has no module session.");
+        if (char const* const why = BusyWhy(bot, spellId))
+            return Refused("busy", NameOf(bot) + " " + why + ".");
     }
     Answer out;
     // Everybody is quiet, the ones that keep their invisibility too.
