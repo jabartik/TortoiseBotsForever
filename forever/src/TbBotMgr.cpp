@@ -81,7 +81,7 @@
 #include "host/TbPoolHelpers.h"
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
-#include "playerbot/CorpseEntrancePolicy.h"
+#include "ai/playerbot/CorpseEntrancePolicy.h"   // the full path: also in a build without the engine
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
