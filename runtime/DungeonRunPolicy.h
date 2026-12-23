@@ -59420,6 +59420,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.summonFallPendingMs.clear();
         r.gatherWaived = false;
         r.gatherRefusals = 0;
+        auto const fallen = r.waitFor;
         r.waitFor.clear(); // everyone alive and gathered: the fallen are back
         r.leadDied = false;
         r.holdDue = false;
@@ -59481,6 +59482,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         {
             r.wipeReturnDue = true; // the next tick reads it again (the window keeps running)
             r.regroup = true;
+            if (returnFetches)
+                r.waitFor = fallen; // nobody gathered yet: still the return's, not the far bring's (NearWipeSurvivorBring)
             r.note = std::string(r.wipeReturnStandRow ? "the return to the stand waits: " : "the full wipe's return waits: ") +
                 r.wipeReturnRefused + " (it is tried again until " + std::to_string(kWipeReturnStartMs / 1000) +
                 " s of the party being up)";
