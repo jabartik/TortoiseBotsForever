@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Hire: small gaps closed in what a hire may spend and hand back (#1314)
 - A pool reset or purge stops when the database gives no answer about guild bots.
 - Run: `.tb run status` no longer lists the next boss as dead the moment the boss before it dies (in Scholomance, Darkmaster Gandling read dead while he stood there).
 - Pool: a database question without an answer is no longer read as "no": a reset or purge stops instead of deleting on it, and an unanswered pause check keeps the pool paused.

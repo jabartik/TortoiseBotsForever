@@ -82,6 +82,26 @@ inline std::vector<std::uint64_t> NewItemGuids(std::vector<std::uint64_t> const&
     return fresh;
 }
 
+// One held stack of an item entry.
+struct HeldStack
+{
+    std::uint64_t guid = 0;
+    std::uint32_t count = 0;
+};
+
+// The stacks that hold more than before (a stack not held before grew from nothing): where a bought-back stack went.
+inline std::vector<std::uint64_t> GrownStacks(std::vector<HeldStack> const& before, std::vector<HeldStack> const& after)
+{
+    std::vector<std::uint64_t> grown;
+    for (HeldStack const& now : after)
+    {
+        auto const was = std::find_if(before.begin(), before.end(), [&](HeldStack const& held) { return held.guid == now.guid; });
+        if (was == before.end() || now.count > was->count)
+            grown.push_back(now.guid);
+    }
+    return grown;
+}
+
 inline bool MasterGivesAreReceived(bool stockEntry, std::size_t slotsTaken, std::size_t newGuids)
 {
     return !stockEntry && slotsTaken > 0 && newGuids == slotsTaken;

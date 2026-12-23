@@ -213,6 +213,15 @@ int main()
         CHECK(!MasterGivesAreReceived(false, 0, 0));
     }
 
+    // A buyback that merged: only the stacks that grew are the hire's own purchase.
+    {
+        std::vector<HeldStack> const before = {{10, 5}, {11, 20}};
+        CHECK(GrownStacks(before, {{10, 5}, {11, 20}}).empty());
+        CHECK(GrownStacks(before, {{10, 8}, {11, 20}}) == std::vector<std::uint64_t>{10});
+        CHECK((GrownStacks(before, {{10, 20}, {11, 20}, {12, 3}}) == std::vector<std::uint64_t>{10, 12}));
+        CHECK(GrownStacks(before, {{10, 4}}).empty());     // used up in between: nothing was added to it
+    }
+
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));
     CHECK(!HireUpkeepRuns(false, true, true, 0));    // key off: today's upkeep

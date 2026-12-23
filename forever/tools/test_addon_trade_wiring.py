@@ -61,7 +61,10 @@ def check(mutate: bool = False) -> None:
     actions = ROOT / "ai/playerbot/strategy/actions"
     for path, token, count in (
         (HOST / "TbHostTown.cpp", "poolbags::HireMoneyMayLeave(bot,", 3),        # vendor buy, buyback, cash on delivery
-        (HOST / "TbHostTown.cpp", "poolbags::NoteHireBoughtBack(bot, itemGuid, entry)", 1),
+        (HOST / "TbHostTown.cpp", "auto const held = TortoiseBots::poolbags::HeldStacks(bot, entry);", 1),   # before it
+        (HOST / "TbHostTown.cpp", "poolbags::NoteHireBoughtBack(bot, itemGuid, entry, held)", 1),
+        (HOST / "TbHostTaxi.cpp", "poolbags::HireServiceCharge const service(bot);", 1),     # ordered flight
+        (actions / "TradeAction.cpp", "poolbags::HireMoneyMayLeave(bot, copper)", 1),        # gold into the window
         (HOST / "TbHostTown.cpp", "bool const fromPlayer = mail && !mail->COD &&", 1),
         (HOST / "TbHostTown.cpp", "poolbags::HireServiceCharge const service(bot);", 2),   # repair, training
         (actions / "TaxiAction.cpp", "poolbags::HireServiceCharge const service(bot);", 2),  # flight
