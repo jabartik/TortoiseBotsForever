@@ -13044,6 +13044,8 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
         return false;
     }
     r.bossSkipPaused = false; // #1265: a resume of the skip's question takes him on
+    if (kind == ResumeKind::Player)
+        r.bossSkipRow = static_cast<std::size_t>(-1); // ... and so does one of a return that was refused
     // A run holding in escort mode (Run::escortWait, EscortWaitDue) has no row of its own: the wait goes on where it
     // stands (EscortWaitTick), the party at the event's NPC, with no step to reset and no route to regroup (the plan's
     // last point would walk it away from him). Every other pause needs its row.
@@ -49892,14 +49894,14 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
 // raise-and-teleport (Run::ghostRescues, Run::ghostRescueAt), with its tries and spacing. The landing is read by the
 // party landing's own check (Run::raiseSpots, Facts::raiseLandings): the first waiting member that stands clear, else
 // the last clear point; neither: no raise, and the 240 s pause names why (Run::raiseWhy). Bot-only, never a raid; a
-// full wipe's return owns its own dead. A real player is never teleported.
+// full wipe's return owns its own dead (a near wipe's return to the stand does not). A real player is never teleported.
 inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (f.leadAlive || f.dead == 0)
         r.raiseWhy.clear();
     bool quiet = f.reviveRouteReturn && f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on &&
-        r.state == State::Running && r.plan && !f.leadAlive && !f.anyInCombat && !f.leadInCombat && !r.wipeReturnOwed &&
-        !r.wipeReturnDue && !r.reviveBring.empty() && !EngagedPlanBoss(r, f);
+        r.state == State::Running && r.plan && !f.leadAlive && !f.anyInCombat && !f.leadInCombat &&
+        !WipeReturnRaisesAtEntrance(r) && !r.reviveBring.empty() && !EngagedPlanBoss(r, f);
     for (MemberFact const& m : f.members)
         if (m.inCombat || m.attackers > 0)
             quiet = false;
@@ -58184,7 +58186,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     (!r.ghostRescueTries.empty() ||
                         (f.ghosts > 0 && (f.ghosts == f.dead ||
                             r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)));
-                if ((wipeReturnReleases || ghostOnly) && WipeGhostReturn(r, f))
+                // #1265: while the dead-lead raise has the dead (deadLeadMs), this return's ghost raise, to a lead bot
+                // that lies dead, stands aside: the two never act together.
+                if ((wipeReturnReleases || ghostOnly) && !r.deadLeadMs && WipeGhostReturn(r, f))
                 {
                     // A member lying as a body still releases (the group revive); a ghost is left to its own run back.
                     if (f.dead > f.ghosts && !f.rezInProgress && (!r.reviveSent || r.regroupMs % 60000 < dt))
@@ -58214,8 +58218,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             for (auto const& entry : r.reviveBring)
                 names += (names.empty() ? "" : ", ") + entry.first + " (revived away from the lead, brought to the lead bot)";
             r.note = "regroup: waiting for " + names;
-            // #1265: the 240 s "still dead" pause counts while a bring is owed too.
-            if ((f.dead > 0 || !f.leadAlive) && r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)
+            // #1265: the 240 s "still dead" pause counts while a bring is owed too; a raise just sent gets its time to land.
+            bool const raising = std::any_of(r.ghostRescuedAt.begin(), r.ghostRescuedAt.end(),
+                [&](auto const& sent) { return r.runMs < sent.second + kReviveSummonWaitMs; });
+            if (!r.reviveBring.empty() && !raising && (f.dead > 0 || !f.leadAlive) &&
+                r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)
             {
                 Pause(r, RegroupStillDeadText(r, f));
                 return order;

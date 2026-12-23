@@ -679,7 +679,9 @@ constexpr float kBossWakeSearchYd = 150.0f;
 void ReadStepBossWake(Ctx& c, std::uint32_t entry, DungeonRun::Facts& f)
 {
     Creature* const boss = c.lead->FindNearestCreature(entry, kBossWakeSearchYd, true);
-    if (!boss)
+    // A friendly or script-held NPC of the row's entry wakes on nobody.
+    if (!boss || c.lead->IsFriendlyTo(boss) || boss->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE_2 | UNIT_FLAG_IMMUNE_TO_PC) ||
+        boss->HasUnitFlag(UNIT_FLAG_NOT_ATTACKABLE_1))
         return;
     float reach = 0.0f;
     for (Player* bot : c.bots)
