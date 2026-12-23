@@ -72250,11 +72250,11 @@ static void TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint()
 }
 
 // 1a2. Fight-back row with step_off_yd set: step_off_yd is the TANK's allowance at its stand. The Dire Maul edge stand is 4 yd
-// from its fight point, so a hit member is "back" only within half that (2 yd), whatever the row's step_off_yd: one 12 yd or
-// 6 yd off is recalled, one 1.5 yd off is back.
+// from its fight point, so a hit member is "back" by the run's arrival rule (fight-point side, within 6 yd), whatever the
+// row's step_off_yd: one 12 yd or 7 yd off is recalled, one 6 yd off to the side is back.
 static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
 {
-    for (float const offYd : {12.0f, 6.0f, 1.5f})
+    for (float const offYd : {12.0f, 7.0f, 6.0f})
     {
         RecallTuningGuard guard;
         SetStandHoldRecallSec(6);
@@ -72276,7 +72276,7 @@ static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
         std::string const order = Tick(r, fight);
         std::string const walk = WithStayRange(WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ),
             StandFightBackArriveYd(plan.steps[1], plan.steps[0]));
-        if (offYd > 2.0f)
+        if (offYd > 6.0f)
             CHECK(order == walk && CountEvents(r, "stand-pull-member-recall") == 1);
         else
             CHECK(order != walk && CountEvents(r, "stand-pull-member-recall") == 0);
@@ -72284,7 +72284,7 @@ static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
 }
 
 // 1a4. Stand 4 yd from the fight point, the mage hit ON the firing stand (within 8 yd of the fight point): it is recalled, stays
-// recalled 3 yd from the point, and is back 1.5 yd from it.
+// recalled 3 yd from the point toward the stand, and is back 1.5 yd from it (past the midpoint).
 static void TestStandHoldRecallOnAStandFourYardsFromTheFightPoint()
 {
     RecallTuningGuard guard;
@@ -72314,6 +72314,87 @@ static void TestStandHoldRecallOnAStandFourYardsFromTheFightPoint()
     near.members[2].y = kDmnS2bY - 1.5f;
     Tick(r, near);
     CHECK(r.standHoldRecallName.empty() && !r.standHoldReleased);
+}
+
+// 1a6. A short gap uses one rule for "arrived" and "off the stand": a member 3 yd out on the firing stand's side is recalled; a
+// healer 5 yd out on the other side, casting, is left alone (no walk breaks the cast, the release is the plain one at 3 s).
+static void TestStandHoldRecallShortGapFollowsTheArrivalRule()
+{
+    for (bool const wrongSide : {true, false})
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRecallSec(6);
+        DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+        Run r = Start(&plan, 2);
+        Facts calm = DmnEdgeFacts();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+        fight.members[1] = DmnMember("Prist", kDmnS2bX, wrongSide ? kDmnS2bY : kDmnS2bY + 5.0f);
+        fight.members[1].healer = true;
+        fight.members[1].inCombat = true;
+        if (wrongSide)
+        {
+            MemberFact mage = DmnMember("Magee", kDmnS2bX, kDmnS2bY - 3.0f);
+            mage.inCombat = true;
+            mage.attackers = 1;
+            fight.members.push_back(mage);
+        }
+        else
+        {
+            fight.members[1].attackers = 1;
+            fight.members[1].actedMs = 0; // a spell cast running now
+        }
+        std::uint32_t walks = 0;
+        for (int i = 0; i < 4; ++i)
+            if (Tick(r, fight).compare(0, 10, "walk Prist") == 0)
+                ++walks;
+        if (wrongSide)
+            CHECK(CountEvents(r, "stand-pull-member-recall") == 1 && !r.standHoldReleased);
+        else
+        {
+            CHECK(walks == 0 && CountEvents(r, "stand-pull-member-recall") == 0);
+            std::string lifted;
+            for (const Run::EventNote& e : r.runEvents)
+                if (e.name == "stand-pull-tank-hold-lifted")
+                    lifted = e.why;
+            CHECK(lifted == "stand pull: the tank is let go of the stand: Prist has had attackers for 3 s");
+        }
+    }
+}
+
+// 1a7. The 12 s cap counts for the party: two members hit in turn share it, and the second is let go of at 12 s from the first
+// hit although its own recall is only 5 s old.
+static void TestStandHoldRecallCapCountsForTheParty()
+{
+    RecallTuningGuard guard;
+    SetStandHoldRecallSec(6);
+    DungeonPlan plan = ScholoStandPlan();
+    Run r = Start(&plan, 1);
+    Facts calm = ScholoStandCalm();
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts fight = ScholoStandFight();
+    fight.members.push_back(ScholoMemberAt("Garog", kScholoMageX, kScholoMageY, kScholoMageZ));
+    fight.members[3].inCombat = true;
+    fight.members[2].attackers = 1;
+    for (int i = 1; i <= 11; ++i)
+    {
+        if (i == 7)
+        {
+            fight.members[2].attackers = 0;
+            fight.members[3].attackers = 1;
+        }
+        Tick(r, fight);
+        CHECK(!r.standHoldReleased);
+    }
+    CHECK(r.standHoldRecallName == "Garog" && CountEvents(r, "stand-pull-member-recall") >= 2);
+    Tick(r, fight);
+    CHECK(r.standHoldReleased);
+    std::string lifted;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-tank-hold-lifted")
+            lifted = e.why;
+    CHECK(lifted == "stand pull: the tank is let go of the stand: Garog has had attackers for 12 s off the stand "
+        "(recalled, did not come back)");
 }
 
 // 1a5. Blackrock Depths pull group 2, third live try: stand 640.5 136.0, fight point 636.7 122.3, the mage hit at 639.9 133.7 while
@@ -117202,6 +117283,8 @@ int main()
     TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd();
     TestStandHoldRecallOnAStandFourYardsFromTheFightPoint();
     TestStandHoldRecallNumbersOfTheStarvedLiveTry();
+    TestStandHoldRecallShortGapFollowsTheArrivalRule();
+    TestStandHoldRecallCapCountsForTheParty();
     TestStandPullGateGoesOnWhenTheReturnWalkIsArrived();
     TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();

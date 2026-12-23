@@ -22107,10 +22107,9 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
     float hitFromStand2d = 0.0f;
     float hitDz = 0.0f;
     // A firing stand itself within kHoldReturnYd of the fight point (Dire Maul North, 4 yd) would call a member standing on it
-    // back: there the limit is half the gap.
+    // back: there "back" is the run's own arrival rule at the fight point (StandFightBackAtFightPoint).
     float const standGap = std::hypot(st->x - anchor->x, st->y - anchor->y);
     bool const closeStand = anchor != st && standGap <= kHoldReturnYd;
-    float const backYd = closeStand ? standGap * 0.5f : kHoldReturnYd;
     if (memberHit && hitMember)
     {
         // The fight's anchor (the fight point on a kPlanFlagStandPullFightBack row, else the stand): a member at the fight point is
@@ -22118,8 +22117,9 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         hitFromStand2d = std::hypot(hitMember->x - anchor->x, hitMember->y - anchor->y);
         hitDz = hitMember->z - anchor->z;
         // step_off_yd is the TANK's allowance at its stand: a member is back at the fight point (or the stand) only inside the
-        // live line's kHoldReturnYd (backYd), so a member knocked back to the firing stand is recalled however far the row lets the tank stand off.
-        hitOffStand = hitFromStand2d > backYd || std::fabs(hitDz) > kStandHoldRecallDz;
+        // live line's kHoldReturnYd, so a member knocked back to the firing stand is recalled however far the row lets the tank stand off.
+        bool const offPoint = closeStand ? !StandFightBackAtFightPoint(*hitMember, *st, *anchor) : hitFromStand2d > kHoldReturnYd;
+        hitOffStand = offPoint || std::fabs(hitDz) > kStandHoldRecallDz;
     }
     bool const recallMemberHit = recallKeyOn && memberHit && hitMember && r.standHoldRecallName == hitMember->name;
     if (recallMemberHit && !hitOffStand)
@@ -22187,7 +22187,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
                 if (buildWalk)
                 {
                     r.standHoldRecallOrder = WalkOrder(hitMember->name, anchor->x, anchor->y, anchor->z);
-                    // Under half a short gap: the executor's own follow range would call the member arrived short of it.
+                    // A tight arrival: the executor's own follow range would call a member still on the firing side arrived.
                     if (closeStand)
                         r.standHoldRecallOrder = WithStayRange(r.standHoldRecallOrder, StandFightBackArriveYd(*st, *anchor));
                     r.standHoldRecallAwayYd = awayYd;
