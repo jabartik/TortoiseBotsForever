@@ -9,6 +9,7 @@
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
 #include "host/TbFieldKit.h"
+#include "host/TbPoolBags.h"
 #include "host/TbHostGroupQuestPure.h"
 #include "host/TbRaidGroupsPure.h"
 #include "host/TbRaidLayout.h"
@@ -3342,6 +3343,13 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 
 void BotMgr::Think(Bot& bot, Player* me)
 {
+    // A level gained since the last turn (NoteLevelUp): the new tier's rations and the bag pass.
+    if (bot.levelSync)
+    {
+        bot.levelSync = false;
+        autofood::Sync(me, "level");
+        poolbags::Sync(me, "level");
+    }
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
@@ -3792,6 +3800,13 @@ void BotMgr::NoteKill(ObjectGuid characterGuid)
     auto itr = _bots.find(characterGuid);
     if (itr != _bots.end() && itr->second.free)
         ++itr->second.kills;
+}
+
+void BotMgr::NoteLevelUp(ObjectGuid characterGuid)
+{
+    auto itr = _bots.find(characterGuid);
+    if (itr != _bots.end())
+        itr->second.levelSync = true;
 }
 
 void BotMgr::NoteReviveKind(ObjectGuid characterGuid, int kind)

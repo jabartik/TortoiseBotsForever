@@ -79,6 +79,7 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "../../runtime/RunGivenItemRegistry.h"
+#include "host/TbAutoFood.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
     // Follow-first (owner report 2026-11-01): seated bots stand when the
     // master pulls away, instead of finishing the meal.
@@ -2206,19 +2207,16 @@ void PlayerbotAI::RefillPoolRations()
         {
             ItemTemplate const* foodTpl = foodItem ? foodItem->GetTemplate() : nullptr;
             if (!foodTpl || foodItem->GetEntry() == wantId ||
-                TortoiseBots::RunGivenItems::Has(foodItem->GetGUID().GetCounter()))   // a run's loan stays
+                (TortoiseBots::RunGivenItems::Has(foodItem->GetGUID().GetCounter()) &&   // a run's loan stays
+                    !TortoiseBots::RunGivenItems::IsRation(foodItem->GetGUID().GetCounter())))
                 continue;
             if (foodTpl->GetBaseItemLevel() < wantTpl->GetBaseItemLevel())
+            {
+                TortoiseBots::RunGivenItems::All().erase(foodItem->GetGUID().GetCounter());
                 bot->DestroyItem(foodItem->GetBagSlot(), foodItem->GetSlot(), true);
+            }
         }
-        uint32 have = bot->GetItemCount(wantId);
-        uint32 want = tbhost::GetItemStackable(wantTpl);
-        if (have >= want)
-            continue;
-        ItemPosCountVec dest;
-        if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, wantId, want - have) != EQUIP_ERR_OK)
-            continue;
-        bot->StoreNewItem(dest, wantId, true, 0);
+        TortoiseBots::autofood::GiveRation(bot, wantId, tbhost::GetItemStackable(wantTpl));
     }
 }
 

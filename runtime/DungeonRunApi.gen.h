@@ -350,6 +350,8 @@ const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t forma
 
 bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
+float StandPullClearYd(const PlanStep& s);
+
 std::size_t FactStepIndex(const Run& r);
 
 BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t factStep);

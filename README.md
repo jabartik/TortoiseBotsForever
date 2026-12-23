@@ -57,6 +57,7 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 | Guide / Reference | Description |
 | :--- | :--- |
 | **[Getting Started](docs/play/getting-started.md)** | **Start here:** client setup, `/tbfm` addon, your own characters as bots, first party |
+| [First Questions](docs/play/first-questions.md) | Short answers for new players and server owners |
 | [What Bots Can Do](docs/play/features.md) | Feature catalog, defaults, and configuration flags |
 | [Known Limitations](docs/play/known-limitations.md) | What is not on WoW Forever yet, and timers you will notice |
 | [Documentation Start Page](docs/README.md) | Central switchboard, quick task finder, and audience directory |
