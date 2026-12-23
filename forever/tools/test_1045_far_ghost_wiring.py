@@ -74,12 +74,14 @@ class FarGhostWiring(unittest.TestCase):
         self.assertIn("h3::CommanderGuid(guid) == rec.leader", owner)
         self.assertIn("GhostOwnedByRun(rec, lead, guid)", requests)
         self.assertIn("HasPlayerFlag(PLAYER_FLAGS_GHOST)", requests)
-        # the far ghost is raised BY the teleport (a refused teleport leaves ghost and corpse), not marked as a practice revive
+        # the far ghost is teleported dead and raised once it has landed (#1265); a refused teleport leaves ghost and corpse
         far = requests[requests.index("bool const farBody ="):requests.index("bool const runCopy =")]
         self.assertIn("        if (farBody)\n        {", far)
         self.assertIn("!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue", far)
-        self.assertIn("h4::TeleportBotNextTo(bot, lead, true, line, nullptr, false, false, true, false, false)", far)
-        self.assertNotIn("TeleportBotNextTo(bot, lead, false", far)
+        # a late acknowledgement leaves it dead: no revive with the teleport, the pending state raises it on arrival
+        self.assertNotIn("TeleportBotNextTo", far)
+        self.assertIn('if (lead->GetTransport() || !SendDeadRaise(rec, bot, lead, lead->GetWorldLocation(), "to the lead bot", nowMs))', far)
+        self.assertNotIn("h4::TeleportBotNextTo(bot, lead, true", glue)
         # the full wipe's ghost: the run map and copy, the validated corpse-door selection and entrance fallback
         # checked against the run's wing, a clear live read, then the ghost teleport; missing, unread, held or
         # refused keeps ghost and corpse
