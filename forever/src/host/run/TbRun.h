@@ -333,7 +333,12 @@ struct StartOutcome
 // `fromStep` (`.tb run start <leader> <plan> from step N|leg L`): a placed start; the run begins at that plan index and a walk back never goes before it.
 // `untilStep`/`untilText` (`.tb run start ... until boss|step N|leg L`, resolved by PreflightStart): the step the run stops before.
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0, size_t untilStep = size_t(-1),
-    std::string const& untilText = {}, size_t walkFrom = size_t(-1));
+    std::string const& untilText = {}, size_t walkFrom = size_t(-1), bool dry = false, RunRec const* replacing = nullptr);
+// Everything StartRun can refuse, asked without changing anything: StartRun itself in its dry mode, so a new refusal there is asked here too.
+// `plan` may be a plan table that is not installed yet. `replacing`: the run the start will replace (`.tb run replan` stops it first), which
+// is no "already running".
+StartOutcome WouldStart(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep, std::string const& untilText,
+    RunRec const* replacing);
 
 // Issue #139: the opt-in player-led start. `commander` is the player who typed `lead=player` (he leads the party), `tank` the bot named on the command.
 // Nothing is bound (every bot of the party is commanded by the player already, `not-commanded` otherwise); nothing changes when a code is returned.
