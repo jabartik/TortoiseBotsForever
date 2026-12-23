@@ -131,10 +131,16 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         # a recorded entrance wins: the pick is only for an instance without one
         self.assertLess(fallback.index("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))"),
                         fallback.index("SeveralDoors(map->GetId())"))
-        for part in ("TortoiseBots::run::PlanStartFor(", "g_arrivals.find(", "UnrecordedDoorRef(", "FindEntranceTriggerByRules("):
+        for part in ("TortoiseBots::run::PlanStartFor(", "g_arrivals.Find(", "UnrecordedDoorRef(", "FindEntranceTriggerByRules("):
             self.assertIn(part, fallback)
         ensure = func(MGR, "void BotMgr::EnsureEntrance(")
         self.assertLess(ensure.index("ai::NoteDungeonArrival(me);"), ensure.index("IsCommandedHere("))
+        # both memos die with their map: the core gives a freed instance id to the next instance
+        self.assertIn("PerInstance<Trinity::unique_weak_ptr<Map>, DoorRef> g_arrivals;", ACTION)
+        self.assertIn("g_arrivals.Set(map->GetId(), bot->GetInstanceId(), map->GetWeakPtr(),", ACTION)
+        self.assertIn("PerInstance<Trinity::unique_weak_ptr<Map>, uint32> s_entryTriggers;", MGR)
+        self.assertIn("s_entryTriggers.Set(me->GetMapId(), instanceId, me->GetMap()->GetWeakPtr(), e.triggerId);", MGR)
+        self.assertNotIn("_entryTriggerByInstance", MGR)
         # the recorded entry trigger is still written; only a guess on such a map is not
         self.assertIn("if (!usedByEntry && ai::SeveralDoors(mapId))", ensure)
         self.assertLess(ensure.index("usedByEntry = used->ID;"), ensure.index("ai::SeveralDoors(mapId)"))

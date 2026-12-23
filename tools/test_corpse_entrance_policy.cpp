@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -413,6 +414,18 @@ static void TestUnrecordedDoor()
         for (CorpseEntranceCandidate const& door : *doors)
             CHECK(pick(*doors, ai::UnrecordedDoorRef(none, { true, door.destX, door.destY, door.destZ }, dmw),
                 doors == &dm ? 429 : 189, doors == &dm ? 1 : 0) == door.triggerId);
+    // The core gives a destroyed instance's id to the next one: what was kept for a West party is not a North party's.
+    ai::PerInstance<std::weak_ptr<int>, DoorRef> kept;
+    std::shared_ptr<int> map = std::make_shared<int>(0);
+    kept.Set(429, 5, map, dmw);
+    CHECK(kept.Find(429, 5) && pick(dm, *kept.Find(429, 5), 429, 1) == 3186);
+    CHECK(!kept.Find(429, 6) && !kept.Find(189, 5));
+    map.reset(); // destroyed: the id is free again
+    CHECK(!kept.Find(429, 5));
+    map = std::make_shared<int>(0);
+    CHECK(!kept.Find(429, 5));
+    kept.Set(429, 5, map, dmn);
+    CHECK(kept.Find(429, 5) && pick(dm, *kept.Find(429, 5), 429, 1) == 3189);
     for (std::uint32_t map : {429u, 189u, 329u, 349u, 229u})
         CHECK(ai::SeveralDoors(map));
     for (std::uint32_t map : {36u, 33u, 43u, 389u, 70u, 2994u})

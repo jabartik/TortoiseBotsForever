@@ -112,6 +112,9 @@ namespace TortoiseBots
 {
 namespace
 {
+// (map, instance) -> the area trigger the last entry into it used; gone with that map (its id is given out again).
+ai::PerInstance<Trinity::unique_weak_ptr<Map>, uint32> s_entryTriggers;
+
 constexpr uint32 ThinkIntervalMs = 500;
 // The core waits 30 s for a bot to leave when its owner logs in to the same character. A normal character load is
 // well under this, so a real session that is still loading after this long is waiting for us.
@@ -1743,9 +1746,8 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         uint32 const instanceId = me->GetInstanceId();
         // N1: keyed by (map, instance); the entry that opened a fresh instance (entrance still 0) names the trigger, an older entry's name is kept otherwise.
         InstanceScript const* const landedScript = me->GetMap() && me->GetMap()->ToInstanceMap() ? me->GetMap()->ToInstanceMap()->GetInstanceScript() : nullptr;
-        std::pair<uint32, uint32> const landedKey{ me->GetMapId(), instanceId };
-        if (e.triggerId && instanceId && (!_entryTriggerByInstance.count(landedKey) || (landedScript && landedScript->GetEntranceLocation() == 0)))
-            _entryTriggerByInstance[landedKey] = e.triggerId;
+        if (e.triggerId && instanceId && (!s_entryTriggers.Find(me->GetMapId(), instanceId) || (landedScript && landedScript->GetEntranceLocation() == 0)))
+            s_entryTriggers.Set(me->GetMapId(), instanceId, me->GetMap()->GetWeakPtr(), e.triggerId);
         TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) via {} (trigger {})", me->GetName(), e.targetMap, instanceId, bot.entered, e.triggerId);
         bot.entry = Entry();
         return;
@@ -2122,8 +2124,8 @@ void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
         return;
     }
     uint32 usedByEntry = 0;
-    if (auto const itr = _entryTriggerByInstance.find(key); itr != _entryTriggerByInstance.end())
-        if (AreaTriggerTeleport const* used = sObjectMgr->GetAreaTrigger(itr->second); used && used->Loc.GetMapId() == mapId)
+    if (uint32 const* const trigger = s_entryTriggers.Find(mapId, instanceId))
+        if (AreaTriggerTeleport const* used = sObjectMgr->GetAreaTrigger(*trigger); used && used->Loc.GetMapId() == mapId)
             usedByEntry = used->ID;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // #1265: several doors and none recorded: no guess is written, every release asks for its own wing's door.

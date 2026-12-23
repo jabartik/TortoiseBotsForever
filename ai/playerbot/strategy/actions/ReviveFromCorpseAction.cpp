@@ -30,7 +30,6 @@
 #endif
 
 #include <algorithm>
-#include <map>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -753,7 +752,7 @@ uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, fl
 
 // #1265: where the first managed bot stood in each instance (map, instance) of a map with several doors.
 static std::mutex g_arrivalMutex;
-static std::map<std::pair<uint32, uint32>, DoorRef> g_arrivals;
+static PerInstance<Trinity::unique_weak_ptr<Map>, DoorRef> g_arrivals;
 
 void ai::NoteDungeonArrival(Player* bot)
 {
@@ -761,8 +760,9 @@ void ai::NoteDungeonArrival(Player* bot)
     if (!map || !SeveralDoors(map->GetId()))
         return;
     std::lock_guard<std::mutex> lock(g_arrivalMutex);
-    g_arrivals.try_emplace({ map->GetId(), bot->GetInstanceId() },
-        DoorRef{ true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
+    if (!g_arrivals.Find(map->GetId(), bot->GetInstanceId()))
+        g_arrivals.Set(map->GetId(), bot->GetInstanceId(), map->GetWeakPtr(),
+            DoorRef{ true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
 }
 
 uint32 ai::MapEntranceFallbackDoor(Player* bot)
@@ -783,8 +783,8 @@ uint32 ai::MapEntranceFallbackDoor(Player* bot)
 #endif
         {
             std::lock_guard<std::mutex> lock(g_arrivalMutex);
-            if (auto const it = g_arrivals.find({ map->GetId(), bot->GetInstanceId() }); it != g_arrivals.end())
-                arrived = it->second;
+            if (DoorRef const* const kept = g_arrivals.Find(map->GetId(), bot->GetInstanceId()))
+                arrived = *kept;
         }
         DoorRef const ref = UnrecordedDoorRef(planStart, arrived,
             DoorRef{ true, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
