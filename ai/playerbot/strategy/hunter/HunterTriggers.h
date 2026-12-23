@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ai/playerbot/RangedUpgradePolicy.h"
 #include "Unit.h"
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/HunterAoePolicy.h"
@@ -216,7 +217,7 @@ namespace ai
         bool IsActive() override;
     };
 
-    // A grouped hunter's carried ammo under 100 rounds (and not empty): the say row warns the party before the last
+    // A grouped hunter's carried ammo under kRangedAmmoEnough (100) rounds (and not empty): the say row warns the party before the last
     // stack runs out. It never fires for a pool bot with the item cheat, whose ammo stack is refilled each tick.
     class HunterLowAmmoTrigger : public AmmoCountTrigger
     {
@@ -224,7 +225,7 @@ namespace ai
         HunterLowAmmoTrigger(PlayerbotAI* ai) : AmmoCountTrigger(ai, "ammo", 1, 30) {}
         virtual bool IsActive() override
         {
-            return bot->GetGroup() && (AI_VALUE2(uint32, "item count", "ammo") < 100) &&
+            return bot->GetGroup() && (AI_VALUE2(uint32, "item count", "ammo") < kRangedAmmoEnough) &&
                    (AI_VALUE2(uint32, "item count", "ammo") > 0);
         }
     };

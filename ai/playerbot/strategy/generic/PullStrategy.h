@@ -15,6 +15,9 @@ namespace ai
 
         static PullStrategy* Get(PlayerbotAI* ai);
         static uint8 GetMaxPullTime() { return 15; }
+        // The weapon skill and the shoot spell for this weapon (Untrained, NoSpell or None): GetRangedBlocker's own read,
+        // also the ranged swap judgement's (RangedUpgradePolicy.h).
+        static PullRangedBlocker GetWeaponBlocker(PlayerbotAI* ai, ItemTemplate const* proto);
         const time_t& GetPullStartTime() const { return pullStartTime; }
 
         bool CanDoPullAction(Unit* target);
