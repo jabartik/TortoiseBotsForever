@@ -59,14 +59,14 @@ The plan's first step stands at 467.846 -14.689 -68.216.
 | Key | Recorded value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0`. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the runs. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | `0` | Turned on for the runs. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `180` | The runs used 720 (one earlier run used 420). The progress notes put a full run at about five hours. |
-| `TortoiseBots.Run.TetherIdleGuard` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.LootAheadOnDeath` | `1` | `0` | Turned on for the runs (the torch loot of leg 8). |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `0` | Every recorded run used `0`; nothing to set. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | Shipped at this value since 1.0. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The runs used 720 (one earlier run used 420). The progress notes put a full run at about five hours. |
+| `TortoiseBots.Run.TetherIdleGuard` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.LootAheadOnDeath` | `1` | `1` | Turned on for the runs (the torch loot of leg 8). |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
+`AiPlayerbot.DungeonRunAutoCc` ships as `0`, as every recorded run used it. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -108,7 +108,7 @@ The shipped boss-tactic SQL carries no row for the bosses of this map: a boss st
 Leg 1 now fights pull group 14 on a point away from a patrol's lap after a full rest, and rests before the arena packs.
 Leg 8 opens brazier 174745 straight after 174744 with the same torch, which lives 300 seconds; the old rows between
 them stay behind as the fallback when the torch is missing, and the walk north after the braziers is gone. This order
-needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (it ships as `0`).
+needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (the shipped default since 1.0).
 
 The braziers and Magmus are proven in three tries of 3 at level 60 (both braziers lit, Magmus dead, 0 wipes, 0 pauses;
 the healer died twice in the third). The arena and group 14 rows were played twice each with 0 deaths, 0 wipes and

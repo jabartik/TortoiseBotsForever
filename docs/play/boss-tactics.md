@@ -187,7 +187,7 @@ The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
 `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
-opt-in keys, off by default: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window),
+keys, off by default except the first (on since 1.0): `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window),
 `AiPlayerbot.DungeonRunTankSwap` (the swap itself), `AiPlayerbot.DungeonRunTankPost` (the posts; `DungeonRunTankPostHoldSpot` enables dragging a held subject back to its post),
 `AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunLinkedDeath`, `AiPlayerbot.DungeonRunSeekAura` and
 `AiPlayerbot.RaidReactions` (the ground-cloud dodge). Kill-first, behind and the stand seats need only `DungeonTactics`.

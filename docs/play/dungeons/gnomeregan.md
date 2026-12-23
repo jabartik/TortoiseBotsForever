@@ -81,7 +81,7 @@ listed trash unit when it joins a pull.
 
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   The two Gnomeregan trash interrupt rows (the Irradiated Pillager's Radiation Bolt and the Holdout Medic's Heal) need
-  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it is off by default and was off in the proof, so a kick is then only
+  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it was off in the proof (on by default since 1.0), so a kick is then only
   the class AI's own.
 - **The land mines are the real hazard.** A Dark Iron Agent summons a Dark Iron Land Mine (8035) at its feet; it arms
   for about 11 seconds, then blows up on anyone within 10 yards. Every bot but a tank in combat steps out of its

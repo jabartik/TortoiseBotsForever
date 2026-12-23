@@ -48,21 +48,21 @@ The plan's first step stands at 190.819 126.329 137.227.
 | Key | Recorded value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0`. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the runs. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | `0` | Turned on for the runs. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `180` | The cap the runs used. |
-| `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | `0` | A kill-first unit at or below 35% health gets priority. |
-| `TortoiseBots.Run.StandHoldRecallSec` | `6` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.StandPullAdoptArrival` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.StandPullBodyAfterLap` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.PostClearTetherYd` | `12` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.BodyPullFloorFilter` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.FightBackRangedFollow` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.PatrolGateDirection` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.ChasePathCache` | `1` | `0` | Turned on for the runs. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `0` | Every recorded run used `0`; nothing to set. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | Shipped at this value since 1.0. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The cap the runs used. |
+| `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | `35` | A kill-first unit at or below 35% health gets priority. |
+| `TortoiseBots.Run.StandHoldRecallSec` | `6` | `6` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.StandPullAdoptArrival` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.StandPullBodyAfterLap` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.PostClearTetherYd` | `12` | `12` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.BodyPullFloorFilter` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.FightBackRangedFollow` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.PatrolGateDirection` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.ChasePathCache` | `1` | `1` | Shipped at this value since 1.0. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
+`AiPlayerbot.DungeonRunAutoCc` ships as `0`, as every recorded run used it. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -124,7 +124,7 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 
 - **Draft plan and fixes off dev.** The Polkelt room design, the hall patroller fixes and most of the run's changes are on a branch, not on dev; the dev plan is the older, shorter one and will stop where those runs stopped.
 - **Legs 5 to 10 are unwalked in the recorded notes.** Rattlegore, Vectus, Ras Frostwhisper, Doctor Theolen Krastinov, Lord Alexei Barov and Darkmaster Gandling have boss rows but no recorded kill on the current plan.
-- **The stand-pull keys were all on.** The eight `TortoiseBots.Run.*` keys above and `DungeonRunLosPull` shipped off; the dev plan relies on them.
+- **The stand-pull keys were all on.** The eight `TortoiseBots.Run.*` keys above and `DungeonRunLosPull` shipped off then and are on by default since 1.0; the dev plan relies on them.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
 See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

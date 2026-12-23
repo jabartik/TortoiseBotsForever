@@ -54,11 +54,11 @@ The plan's first step stands at 3372.760 3810.514 308.379. It needs no key and n
 | Key | Proof value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0` (see the note below). |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the proof. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | `180` | The cap the proof used; the run took 82 min. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `0` | Every recorded run used `0`; nothing to set. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | `720` | The cap the proof used; the run took 82 min. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
+`AiPlayerbot.DungeonRunAutoCc` ships as `0`, as every recorded run used it. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
