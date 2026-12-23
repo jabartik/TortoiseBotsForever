@@ -37355,6 +37355,48 @@ def test_stratholme_live_group26_stand_range_1312():
     return problems
 
 
+def test_lbrs_omokk_bring_1223():
+    """LBRS past Omokk (#1265): leg 0 seq 87-99 become the seven rows that passed live (82-92) plus the portal row that
+    brings the party to the pit stairs (not proven). 422 steps, 111 pull groups, 335 unit rows; other legs stay. Red without
+    the migration: no portal row at seq 93."""
+    name = '2026_12_23_01_tortoisebots_plan_lower_blackrock_spire_omokk_bring.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    text = open(path, encoding='utf-8').read()
+    before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
+    rows, units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
+    problems = []
+    if header_counts(path, 'lower_blackrock_spire') != (8, 422, 111, 335):
+        problems.append(f'header counts are {header_counts(path, "lower_blackrock_spire")}, not (8, 422, 111, 335)')
+    got = (len(rows), sum(1 for r in rows.values() if r['kind'] == 'pull'), len(units))
+    if got != (422, 111, 335):
+        problems.append(f'steps, pull groups, units are {got}, not (422, 111, 335)')
+    kinds = [rows.get((0, s), {}).get('kind') for s in range(87, 95)]
+    if kinds != ['rest', 'rest', 'move', 'pull', 'boss', 'rest', 'portal', None]:
+        problems.append(f'leg 0 seq 87-94 are {kinds}')
+    gate, hall, pull = rows.get((0, 93)) or {}, rows.get((0, 92)) or {}, rows.get((0, 90)) or {}
+    # The two points and the radius are the second route of kBringRoutes (runtime/DungeonRunApi.h).
+    if not (_lbrs_at(gate, 57, -530, -4.3) and int(gate.get('flags', 0)) == 268435456 and float(gate.get('radius', 0)) == 3
+            and _lbrs_at(hall, -20, -352, 31.85)):
+        problems.append(f'the portal row or the row before it is not on the listed route: {hall!r} {gate!r}')
+    route = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunApi.h'), encoding='utf-8').read()
+    if '{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 3, 0, 0, true}' not in route:
+        problems.append('kBringRoutes does not list the route of this row')
+    if str(pull.get('entries')) != '9198,9201' or int(pull.get('flags', 0)) != 67117056:
+        problems.append(f'seq 90 is not the stand pull of the two adds: {pull!r}')
+    if sorted((int(u['seq']), int(u['entry'])) for u in units if int(u['leg']) == 0 and int(u['seq']) >= 87) != \
+            [(90, 9198), (90, 9201), (91, 9196)]:
+        problems.append('leg 0 from seq 87 does not hold exactly the units 9198, 9201 (seq 90) and Omokk (seq 91)')
+    for key, row in before.items():
+        if not (key[0] == 0 and key[1] >= 87) and rows.get(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} changed')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or len(again_units) != len(units):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -38585,6 +38627,7 @@ def main():
                       ('blackrock_depths brdscout500 step 620 pull order 1222', test_blackrock_depths_brdscout500_s620_pull_order_1222),
                       ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
                       ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
+                      ('lower_blackrock_spire Omokk bring 1223', test_lbrs_omokk_bring_1223),
                       ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
