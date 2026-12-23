@@ -2536,7 +2536,12 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (sightOwned)
         sightSerial = sightHeld->second.losSerial;
     bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";
-    if (!holdOrder && !sightOwned)
+    // #1265: the run's own rest, hold and release leave its stay standing, so the mark stays too: without it the end takes the stay for the player's.
+    bool const keepsRunStay = o.fromRun && (o.verb == "rest" || o.verb == "hold" || o.verb == "release") && ai->RunHoldActive();
+    // Any other order's claim ends here too; one that turns out to edit no movement mode gets the mark back below.
+    bool const runStay = !holdOrder && ai->RunHoldActive();
+    uint32 const movement = ai->MovementEpoch();
+    if (!holdOrder && !sightOwned && !keepsRunStay)
     {
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
@@ -2548,6 +2553,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         [&] { bot->SetStandState(UNIT_STAND_STATE_STAND); },
         [&] { ai->ClearActionClock(); },
         [&](uint32 sleepMs) { ai->SetActionDuration(sleepMs); });
+    // keepsRunStay: the run's `hold` adds `+passive`, which names a movement mode and drops the mark.
+    if (keepsRunStay || run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))
+        ai->SetRunHoldActive(true);
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.
