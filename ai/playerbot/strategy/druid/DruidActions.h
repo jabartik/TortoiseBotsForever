@@ -291,7 +291,7 @@ namespace ai
         {
             // Forever's 22812 has no "not shapeshifted" attribute: the bear uses it
             // for the damage reduction. The cat and Tree of Life keep refusing.
-            if (ai->HasAura("cat form", bot) || ai->HasAura("tree of life form", bot))
+            if (ai->HasAura("cat form", bot))
                 return false;
             return CastBuffSpellAction::isUseful();
         }
