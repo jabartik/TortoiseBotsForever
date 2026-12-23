@@ -2115,6 +2115,17 @@ TortoiseBots.Run.GossipWaitCountsFight = 0
 TortoiseBots.Run.QuestLootTooFarNext = 0
 
 #
+#    TortoiseBots.Run.RogueShank
+#        Description: The rogue rotation casts Shank (Forever's off-hand strike that generates energy and can trigger
+#                     the Venom and Boot Knife talents) while in combat, out of stealth, with a weapon in the off hand,
+#                     a live target in range and 5-80 energy (5-65 with Flash of Steel). Read on every check, so
+#                     `.reload config` reaches logged-in bots.
+#        Default:     0
+#
+
+TortoiseBots.Run.RogueShank = 0
+
+#
 #    --- BG (BATTLEGROUNDS-SPEC.md, round BG1) ---
 #
 #    TortoiseBots.Run.LedgeHold
