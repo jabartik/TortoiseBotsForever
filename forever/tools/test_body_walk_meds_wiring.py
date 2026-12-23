@@ -14,6 +14,12 @@ class BodyWalk(unittest.TestCase):
         for line in ("WriteStay(ai,", 'ai->SetMovementStrategy("stay");', "ai->SetRunHoldActive(true);", "RememberLeadStand(bot);"):
             self.assertIn(line, block)
 
+    def test_a_stored_leg_cannot_replace_the_checked_walk(self):
+        code = (HOST / "run" / "TbRunOrders.cpp").read_text(encoding="utf-8")
+        clear = code.index('->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();')
+        self.assertLess(code.index("od::BodyWalkRoutePackVeto(route, packs,"), clear)
+        self.assertLess(clear, code.index('batch.Add(bot, "come", true, true);', clear - 200))
+
 
 if __name__ == "__main__":
     unittest.main()
