@@ -1569,6 +1569,12 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
+            if (InWorldPlayer(bot))
+            {
+                p.x = bot->GetPositionX();   // #1265: a sneak row's real player is judged on where he stands
+                p.y = bot->GetPositionY();
+                p.z = bot->GetPositionZ();
+            }
             if (crossing)
             {
                 p.portalGuid = GuidKeyCompat(order[i]);

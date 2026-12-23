@@ -69,6 +69,10 @@ namespace ai
         if (plan.steps.front().leg != 0 || plan.steps.front().seq != 0)
             return "the first step is not leg 0 seq 0";
 
+        // A sneak row's line starts at the row before it: it cannot be the first row.
+        if (plan.steps.front().kind == PlanStepKind::Sneak)
+            return PlanCheckPoint(plan.steps.front(), "a sneak row as the first row (its line starts at the row before it)");
+
         for (const PlanStep& step : plan.steps)
         {
             if (!PlanPointFinite(step.x, step.y, step.z))
@@ -159,6 +163,10 @@ namespace ai
                 case PlanStepKind::MoveDirect:
                     if (step.entry && !world.hasAreaTrigger(step.entry))
                         return PlanCheckPoint(step, "area trigger " + std::to_string(step.entry) + " does not exist");
+                    break;
+                case PlanStepKind::Sneak:
+                    if (!step.item || !world.hasItem(step.item))
+                        return PlanCheckPoint(step, "sneak item " + std::to_string(step.item) + " does not exist");
                     break;
                 case PlanStepKind::Lua:
                     break; // the hook name is a script entry point, not a world id

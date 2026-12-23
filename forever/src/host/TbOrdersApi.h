@@ -75,6 +75,10 @@ struct OrderSpec
     // come: the tighter stay range this walk's order asked for (DungeonRun::WithStayRange; 0 = the follow range). The bot's stay walk judges arrival
     // by it for this order's stay point only (TortoiseBots::StayWalkSetRange).
     float stayRangeYd = 0.0f;
+    // come: a bot that holds `passive` when the order runs keeps it through the walk. The `stay` movement mode takes `passive` off in all
+    // three states, which would end a sneak row's quiet the moment the walk starts. A bot without it gets none, so a walk that runs after the
+    // quiet was given back never turns anybody passive again.
+    bool keepPassive = false;
     uint32 losSerial = 0;       // the line-of-sight pull's move number (DungeonRun::Run::losMoveSerial): the hold this order places carries it
 };
 

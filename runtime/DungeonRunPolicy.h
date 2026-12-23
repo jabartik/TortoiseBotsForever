@@ -80,6 +80,7 @@
 #include "RaidLayoutPolicy.h"
 #include "RezHoldPolicy.h"
 #include "StayArrivalPolicy.h" // StayPointReached: the executor's own stay range
+#include "SneakRowPolicy.h" // #1265: the `sneak` row's state machine (plain data in, a verdict out)
 #include "../ai/playerbot/SwimPathPolicy.h" // kSwimSampleYd: the dry walk's water samples
 
 #include <algorithm>
@@ -2296,6 +2297,12 @@ struct MemberFact
     bool busy = false;             // casting, channelling, using an object or looting (read with the hazard): it finishes first
     bool hazardOutPending = false; // no point yet, the glue is still reading its walks (one a tick): the rest is held, no walk goes out
     float hazardOutX = 0.0f, hazardOutY = 0.0f, hazardOutZ = 0.0f;
+    // #1265 (a `sneak` row, Facts::sneakRead): whether the bot holds the row's item, what is left of the item's or its category's
+    // cooldown in ms, and what is left of the invisibility aura the item's spell gives in ms (0: none). Unread: no item.
+    bool sneakHasItem = false;
+    std::uint32_t sneakCdMs = 0;
+    std::uint32_t sneakAuraMs = 0;
+    bool sneakBagsFull = false;   // no item and no room for one
 };
 
 // An instance door: where an area trigger into the plan's map puts a player
@@ -2326,6 +2333,7 @@ struct PlayerFact
     bool inCombat = false;       // a living player in a fight: the party is in it too (ApplyPlayerFacts)
     bool gm = false;             // a GameMaster account (IsBotAdministrator): the core keeps his hp at 1, he does not die
     float yd = 0.0f;             // from the lead bot (1000 off its map)
+    float x = 0.0f, y = 0.0f, z = 0.0f; // where he stands (a `sneak` row's arrival check; unread on another map)
     std::uint32_t healthPct = 100;
     std::uint64_t portalGuid = 0;
     bool portalPending = false; // connected player awaiting teleport acknowledgement
@@ -3188,6 +3196,10 @@ struct Facts
     std::vector<HostileSpot> clearUnits; // wait_clear: the living hostiles within the 2D radius of the step's
                                          // point, with z and whether engaged with the party; the wait counts every
                                          // one, and only the timeout boundary drops the ones that do not fight the party.
+    // #1265 (a `sneak` row): the host read the creatures of the row's entries near the line's start this tick (sneakNear living ones
+    // within sneak::kClearYd of it), and the bags, cooldowns and auras of the members (MemberFact::sneak*).
+    bool sneakRead = false;
+    std::uint32_t sneakNear = 0;
     std::string carrier;                // the bot that does object and item steps (the lead bot)
     // open / use_item: the step's inputs (its item, and `param` when set) are
     // split between bots, none carries them all: who holds what (PickItemCarrier).
@@ -3685,6 +3697,7 @@ struct Run
     std::vector<std::uint32_t> firedTriggers;
     State state = State::Running;
     Phase phase = Phase::Begin;
+    sneak::State sneakState; // #1265: the current `sneak` row's state (SneakRowPolicy.h)
     std::string note;        // what it does now, or why it paused
     AdjustAsk adjustAsk;     // the pause's own remedy (AskAdjust sets it after Pause; Pause clears it first)
     // The last health bracket of the linked_death note (the highest living member's hp in 5 % steps; -1 none read):
@@ -7765,6 +7778,7 @@ inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
     r.adjustAsk = AdjustAsk{};
+    r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
     ClearStrandSwimWait(r);
     DropFocus(r); // a pause leaves nobody's target skull-marked: a resume picks a focus again as usual
@@ -8001,6 +8015,7 @@ inline void NotePullCapStart(Run& r)
 
 TB_RUN_FN void ResetStep(Run& r)
 {
+    r.sneakState.ResetRow(); // #1265: a `sneak` row entered again starts over (it gives back what the host still holds first)
     // The stealth bait is the step's own: a fresh step, a resume or a skip starts its walk and clock over (StealthBaitClear).
     r.baitStep = static_cast<std::size_t>(-1);
     r.baitArrivedMs = 0;
@@ -16158,11 +16173,34 @@ TB_RUN_FN bool IsLiquidExitOrder(const Run& r, const std::string& order)
     return !r.liquidExitOrder.empty() && WithoutStayRange(order) == WithoutStayRange(r.liquidExitOrder);
 }
 
+// #1265: the orders of the `sneak` row, all aggregate (one order, the host carries it out for every member; DungeonRun::Tick sends at most one a tick):
+//   sneak pets away | sneak drink <item> <x> <y> <z> <radius> | sneak walk <x> <y> <z> <radius> | sneak quiet off | sneak end
+inline bool IsSneakOrder(const std::string& order)
+{
+    return order.compare(0, 6, "sneak ") == 0;
+}
+
+// A refused sneak order: the row pauses with the host's answer (the host gives quiet and pets back on a pause).
+inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string& answer)
+{
+    if (sent == "sneak end" || sent == "sneak quiet off")
+    {
+        r.note = "sneak: the host could not give everything back (" + FirstSentence(answer) + ")";
+        return;
+    }
+    Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
+}
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
+    if (IsSneakOrder(order))
+    {
+        SneakOrderRefused(r, order, answer);
+        return;
+    }
     RevokePlayerLedWalkRefused(r, order);
     // An opportunistic fresh torch pickup refused (loot rules, unreachable, gone): the extra is skipped and the old
     // torch still carried ends the row next tick; it never blocks the chain.
@@ -50062,7 +50100,8 @@ inline std::uint32_t StepIdleCapMs(const PlanStep& s)
     // A stealth bait row (kPlanFlagStealthBait) waits for its timeout_s at its point: the same minute to get there.
     bool const bait = s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagStealthBait);
     std::uint32_t const own = (wait || bait) ? s.timeoutS * 1000 + 60000
-        : s.kind == PlanStepKind::Boss ? BossAwayWaitMs(s) + 60000 : 0;
+        : s.kind == PlanStepKind::Boss ? BossAwayWaitMs(s) + 60000
+        : s.kind == PlanStepKind::Sneak ? sneak::kGatherCapMs + sneak::kReadyCapMs + (s.timeoutS ? s.timeoutS : sneak::kDefaultWalkS) * 1000 + 60000 : 0;
     return own > kStepIdleCapMs ? own : kStepIdleCapMs;
 }
 
@@ -54429,6 +54468,186 @@ inline void StealthPassedDeadTick(Run& r, const Facts& f)
     }
 }
 
+// ---- #1265: the `sneak` row (runtime/SneakRowPolicy.h is the state machine; this is its glue) ----
+inline std::string SneakItemName(const PlanStep& s)
+{
+    return "item " + std::to_string(s.item);
+}
+
+// The state machine's inputs from this tick's facts and the row's plan data. The line starts at the row before it.
+inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
+{
+    sneak::In in;
+    in.row = r.step;
+    in.nearRead = f.sneakRead;
+    in.nearCount = f.sneakNear;
+    in.startX = f.leadX;
+    in.startY = f.leadY;
+    in.startZ = f.leadZ;
+    if (r.plan && r.step > 0 && r.step - 1 < r.plan->steps.size())
+    {
+        const PlanStep& prev = r.plan->steps[r.step - 1];
+        in.startX = prev.x;
+        in.startY = prev.y;
+        in.startZ = prev.z;
+    }
+    in.endX = s.x;
+    in.endY = s.y;
+    in.endZ = s.z;
+    in.radiusYd = s.radius;
+    in.timeoutS = s.timeoutDefaulted ? 0 : s.timeoutS; // the loader's 60 s default is no authored limit: the row's own is 16 s
+    in.item = s.item;
+    in.itemName = SneakItemName(s);
+    in.leadX = f.leadX;
+    in.leadY = f.leadY;
+    in.leadZ = f.leadZ;
+    in.leadAlive = f.leadAlive;
+    in.dead = f.dead;
+    in.deadNames = f.deadNames;
+    for (const MemberFact& m : f.members)
+    {
+        sneak::Member sm;
+        sm.name = m.name;
+        sm.inCombat = m.inCombat;
+        sm.onMap = !m.offPlanMap && !m.otherCopy;
+        sm.yd = m.yd;
+        sm.x = m.x;
+        sm.y = m.y;
+        sm.z = m.z;
+        sm.hasItem = m.sneakHasItem;
+        sm.cooldownMs = m.sneakCdMs;
+        sm.auraLeftMs = m.sneakAuraMs;
+        sm.bagsFull = m.sneakBagsFull;
+        in.members.push_back(sm);
+    }
+    for (const PlayerFact& p : f.players)
+    {
+        sneak::Member sm;
+        sm.name = p.name;
+        sm.player = true;
+        sm.inCombat = p.inCombat && p.alive;
+        sm.onMap = p.onMap && p.alive;
+        sm.yd = p.yd;
+        sm.x = p.x;
+        sm.y = p.y;
+        sm.z = p.z;
+        if (p.alive)
+            in.members.push_back(sm);
+        else
+            in.deadNames.push_back(p.name);
+    }
+    in.realPlayer = !f.players.empty();
+    return in;
+}
+
+// The end of the walk as the drink and walk orders carry it: the point and the arrival radius (the host leaves a bot already there alone).
+inline std::string SneakEndText(const PlanStep& s)
+{
+    return Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + " " + Num(s.radius > 0.0f ? s.radius : sneak::kArriveYd);
+}
+
+inline std::string SneakOrderText(const sneak::Act act, const PlanStep& s)
+{
+    switch (act)
+    {
+        case sneak::Act::PetsAway:
+            return "sneak pets away";
+        case sneak::Act::Drink:
+            return "sneak drink " + std::to_string(s.item) + " " + SneakEndText(s);
+        case sneak::Act::Walk:
+            return "sneak walk " + SneakEndText(s);
+        case sneak::Act::End:
+            return "sneak end";
+        case sneak::Act::QuietOff:
+            return "sneak quiet off";
+        default:
+            return std::string();
+    }
+}
+
+// The combat watch of the row, first in the tick body: a member in combat while quiet or the pets are away gives them back at
+// once (the same tick), and a row that is no longer the current step gives them back too. True: this tick's order is set.
+inline bool SneakGuardTick(Run& r, const Facts& f, std::string& order)
+{
+    if (!r.sneakState.Active())
+        return false;
+    const PlanStep* s = Current(r);
+    bool const current = s && s->kind == PlanStepKind::Sneak && r.sneakState.row == r.step;
+    sneak::In in;
+    if (s && s->kind == PlanStepKind::Sneak)
+        in = SneakInput(r, f, *s);
+    else
+    {
+        for (const MemberFact& m : f.members)
+        {
+            sneak::Member sm;
+            sm.name = m.name;
+            sm.inCombat = m.inCombat;
+            in.members.push_back(sm);
+        }
+    }
+    sneak::Out out;
+    if (!sneak::Guard(r.sneakState, in, current, out))
+        return false;
+    order = SneakOrderText(out.act, s ? *s : PlanStep());
+    if (order.empty())
+        order = "sneak end";
+    r.note = out.note;
+    return true;
+}
+
+// The row: the verdict of the state machine as the one order of the tick, a walk, a pause or the end of the step.
+inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
+{
+    sneak::In const in = SneakInput(r, f, s);
+    sneak::Out const out = sneak::Tick(r.sneakState, in, dt);
+    bool const walking = out.act == sneak::Act::GoEnd || out.act == sneak::Act::GoStart;
+    if (!walking && r.phase != Phase::Wait)
+        EnterPhase(r, Phase::Wait); // the row's own wait: no pull, rest or walk phase of the plain steps applies
+    // The row's waits and its walk are the step's work, not idling.
+    r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
+    if (out.pause)
+    {
+        Pause(r, out.text);
+        return;
+    }
+    if (out.act == sneak::Act::GoEnd)
+    {
+        r.note = out.note;
+        if (WalkTo(r, f, s.x, s.y, s.z, false, dt, order, in.radiusYd > 0.0f ? in.radiusYd : sneak::kArriveYd))
+        {
+            NoteReached(r, f, r.step);
+            NextStep(r, "sneak: no creature near the start, the party walked to " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + " without the item");
+        }
+        else if (!out.note.empty() && r.note.empty())
+            r.note = out.note;
+        return;
+    }
+    if (out.act == sneak::Act::GoStart)
+    {
+        r.note = out.note;
+        if (r.plan && r.step > 0)
+        {
+            const PlanStep& prev = r.plan->steps[r.step - 1];
+            std::string const said = r.note;
+            WalkTo(r, f, prev.x, prev.y, prev.z, false, dt, order);
+            if (r.state == State::Running && r.note.empty())
+                r.note = said;
+        }
+        return;
+    }
+    if (out.act != sneak::Act::None)
+        order = SneakOrderText(out.act, s);
+    if (!out.note.empty())
+        r.note = out.note;
+    if (out.done)
+    {
+        r.sneakState.Reset();
+        NoteReached(r, f, r.step);
+        NextStep(r, out.text);
+    }
+}
+
 // `lua` rows: one named Tortulua hook event through the run event ring, then `param` seconds of settle wait. The
 // tick's common gates keep it out of combat and with the party gathered; it sends no bot order and never moves the
 // party. Without Tortulua (or an engine with run hooks) the row pauses, or skips when flagged (kPlanFlagSkipUnreachable).
@@ -56350,6 +56569,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     RunnerCcClearTick(r, order);
     if (!order.empty())
         return order;
+    // #1265: a `sneak` row's quiet and pets come back the tick a member is in combat (or the row is left), before any fight rule.
+    if (SneakGuardTick(r, f, order))
+        return order;
     // What holds this step (the run's `hold` events start and end on its changes).
     r.holdText = StepHoldText(r, f);
     r.holdStep = r.step;
@@ -56367,6 +56589,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         case PlanStepKind::UseOn:
         case PlanStepKind::Quest:
         case PlanStepKind::Lua:
+        case PlanStepKind::Sneak:
         case PlanStepKind::WaitObject:
             if (!ai::StepForTeam(*s, f.team))
             {
@@ -59460,6 +59683,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             break;
         case PlanStepKind::Lua:
             LuaStep(r, f, *s);
+            break;
+        case PlanStepKind::Sneak:
+            SneakStep(r, f, *s, dt, order);
             break;
         case PlanStepKind::Hold:
             HoldStep(r, f, *s, dt, order);

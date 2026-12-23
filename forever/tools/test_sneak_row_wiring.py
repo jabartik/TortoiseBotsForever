@@ -1,0 +1,128 @@
+"""No-build source checks for the sneak row's host wiring (#1265).
+
+The state machine and the order grammar run in tools/test_sneak_row_policy.cpp and forever/tools/test_run_orders.cpp; this
+checks what only a server can run: the executor's dispatch, that everything a sneak row lent a bot is given back on every
+way out, and the give / facts glue.
+"""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+RUN = ROOT / 'forever/src/host/run'
+
+
+def read(name):
+    return (RUN / name).read_text()
+
+
+def function(text, name):
+    start = text.index('{', text.index(name))
+    level = 1
+    pos = start + 1
+    while level:
+        level += (text[pos] == '{') - (text[pos] == '}')
+        pos += 1
+    return text[start:pos]
+
+
+class SneakWiring(unittest.TestCase):
+    def test_dispatch_is_the_run_leaders_own(self):
+        orders = read('TbRunOrders.cpp')
+        self.assertIn('case od::Verb::Sneak:\n            return DoSneak(', orders)
+        body = function(orders, 'OrderAnswer DoSneak(')
+        self.assertIn('!ctx.fromRun || !ctx.runRec', body)
+        for call in ('sneakrow::PetsAway', 'sneakrow::Drink', 'sneakrow::QuietOff', 'sneakrow::End'):
+            self.assertIn(call, body)
+
+    def test_walk_is_one_own_come_per_bot_without_the_pack_clearance(self):
+        body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        walk = body[body.index('static float const kSideYd'):]
+        self.assertIn('batch.Add(bot, "come", true, true)', walk)
+        self.assertNotIn('follow', walk)
+        self.assertNotIn('ReadRunnerPacks', walk)
+        self.assertNotIn('BodyWalkRoutePackVeto', walk)
+
+    def test_drink_checks_everybody_before_anybody_drinks(self):
+        body = function(read('TbRunSneak.cpp'), 'Answer Drink(')
+        first_cast = body.index('CastItemSpell')
+        for guard in ('"no-item"', '"cooldown"', '"unavailable"'):
+            self.assertLess(body.index(guard), first_cast, guard)
+
+    def test_everything_lent_is_given_back_on_every_way_out(self):
+        run = read('TbRun.cpp')
+        cancel = function(run, 'void CancelRunWork(')
+        self.assertIn('sneakrow::Restore(rec.leader)', cancel)     # pause, stop, release, skip, command pause
+        self.assertIn('sneakrow::RestoreBot(rec.leader, guid)', run)  # a member leaves the roster
+        sneak = read('TbRunSneak.cpp')
+        restore = function(sneak, 'void Restore(')
+        self.assertIn('entry.second.duePassive = entry.second.duePet = true;', restore)
+        give_back = function(sneak, 'void GiveBack(')
+        self.assertIn('SetPassive(ai, false)', give_back)
+        self.assertIn('ResummonPetTemporaryUnSummonedIfAny', give_back)
+
+    def test_a_bot_that_was_passive_keeps_its_own(self):
+        drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
+        self.assertIn('if (!PassiveOn(ai))\n            {\n                SetPassive(ai, true);\n                lent.passive = true;', drink)
+
+    def test_the_walk_keeps_the_quiet(self):
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('batch.Back().keepPassive = true', walk)
+        orders = (ROOT / 'forever/src/host/TbOrders.cpp').read_text()
+        self.assertIn('order.keepPassive = spec.keepPassive;', orders)
+        held = orders.index('bool const keptPassive = o.keepPassive')
+        stay = orders.index('ai->SetMovementStrategy("stay");', held)
+        again = orders.index('if (keptPassive)', stay)
+        self.assertLess(held, orders.index('if (come.reset)', held))       # read before anything changes a strategy
+        self.assertLess(again - stay, 120)                                  # set again right after the call that took it off
+        self.assertIn('"+passive", BotState::BOT_STATE_COMBAT', orders[again:again + 400])
+
+    def test_the_walk_arrives_at_the_point(self):
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('batch.Back().stayRangeYd = 1.0f;', walk)
+
+    def test_clear_reads_the_whole_walking_line(self):
+        sneak = read('TbRunSneak.cpp')
+        line = function(sneak, 'bool ReadLine(')
+        for part in ('PathCalculateCompat(path, from, to, false)', 'LineSamples(way)', 'ReadRunnerPacks(lead', 'return false',
+                     'LineNear(way, all)'):
+            self.assertIn(part, line)
+        facts = function(sneak, 'void ReadFacts(')
+        self.assertIn('ReadLine(lead, start, row, near)', facts)
+        self.assertNotIn('kClearYd', sneak)
+
+    def test_a_second_round_leaves_the_invisible_alone(self):
+        drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
+        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId))', drink)
+        self.assertLess(drink.index('NeedsDrink('), drink.index('"cooldown"'))
+
+    def test_drink_and_walk_leave_the_bots_at_the_end_alone(self):
+        body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('sneak::AtPoint(bot->GetPositionX()', body)
+        self.assertIn('sneakrow::Drink(leader, left, p.item)', body)
+        walk = body[body.index('static float const kSideYd'):]
+        self.assertIn('for (Player* bot : left)', walk)
+        self.assertNotIn('for (Player* bot : living)', walk)
+
+    def test_what_is_due_back_is_retried(self):
+        self.assertIn('sneakrow::Retry();', function(read('TbRun.cpp'), 'void Update('))
+        sneak = read('TbRunSneak.cpp')
+        self.assertNotIn('Ledger().erase', function(sneak, 'void Restore('))
+        give_back = function(sneak, 'void GiveBack(')
+        self.assertIn('GetTemporaryUnsummonedPetNumber() == 0', give_back)
+        self.assertIn('if (!PassiveOn(ai))', give_back)
+
+    def test_facts_and_give_glue(self):
+        run = read('TbRun.cpp')
+        self.assertIn('sneakrow::ReadFacts(rec, lead, facts)', run)
+        give = read('TbRunGiveItems.cpp')
+        self.assertIn('RunItemNeed::SneakGiveOrders(', give)
+        self.assertIn('PlanStepKind::Sneak', give)
+
+    def test_status_names_the_phase_only_on_a_sneak_row(self):
+        run = read('TbRun.cpp')
+        self.assertRegex(run, r'kind == ai::PlanStepKind::Sneak && rec\.run\.sneakState\.Active\(\)\)\s*\n\s*out\.S\("sneak"')
+
+
+if __name__ == '__main__':
+    unittest.main()
