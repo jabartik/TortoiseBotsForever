@@ -290,6 +290,11 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.fightBackRangedFollow = found->b;
     if (const MiniJson::Value* found = tune.Find("standHoldOwnsTank"); found && found->kind == MiniJson::Value::Bool)
         tuning.standHoldOwnsTank = found->b;
+    tuning.restSettleMs = TuneU32(tune, "restSettleMs", tuning.restSettleMs);
+    tuning.patrolGateEndPull = TuneBool(tune, "patrolGateEndPull", tuning.patrolGateEndPull);
+    tuning.stockPotions = TuneBool(tune, "stockPotions", tuning.stockPotions);
+    tuning.pullShotStop = TuneBool(tune, "pullShotStop", tuning.pullShotStop);
+    tuning.packMopUp = TuneBool(tune, "packMopUp", tuning.packMopUp);
     return tuning;
 }
 

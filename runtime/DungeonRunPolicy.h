@@ -7552,6 +7552,22 @@ inline void ResetRestCapExtend(Run& r)
     r.restMet = false;
 }
 
+// Nobody eats, drinks or casts: the quiet a settling rest waits for.
+inline bool RestPartyQuiet(const Facts& f)
+{
+    return f.eating == 0 && std::none_of(f.members.begin(), f.members.end(), [](const MemberFact& m) { return m.casting; });
+}
+
+// A settling rest starts (RestRowSettles): what its entry tick reads counts, so a row entered with its lines met has met
+// them, and a buff before the next tick is drunk back at once, inside the wait's 30 s.
+inline void StartSettle(Run& r, const Facts& f, bool met)
+{
+    r.restMet = met;
+    r.restSettling = r.restSettling || met;
+    r.restQuiet = met && RestPartyQuiet(f);
+    r.restQuietMs = 0;
+}
+
 // The pull stand's state of one step (HoldForShot).
 inline void ResetShotStand(Run& r)
 {
@@ -60583,6 +60599,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.restRowMs -= std::min(r.restRowMs, r.restSettleSpentMs);
         r.restSettling = false;
         r.restSettleSpentMs = 0;
+        // A full-flag row the fight interrupted is due again, its lines met or not: it waits its own quiet stretch (a
+        // buff may be on the way).
+        if (const PlanStep* const due = Current(r); due && due->kind == PlanStepKind::Rest && RestRowSettles(*due, false))
+            r.stepRested = false;
         r.pullGuid = 0;
         r.pullLosFailedGuid = 0;
         DropFocus(r);
@@ -60925,8 +60945,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.restSettling)
                 r.restSettleSpentMs += dt;
             r.restSettling = r.restSettling || rested;
-            bool const quiet = rested && f.eating == 0 &&
-                std::none_of(f.members.begin(), f.members.end(), [](const MemberFact& m) { return m.casting; });
+            bool const quiet = rested && RestPartyQuiet(f);
             r.restQuietMs = quiet && r.restQuiet ? r.restQuietMs + dt : 0;
             r.restQuiet = quiet;
             if (r.restMet && !rested)
@@ -61110,6 +61129,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 r.restForJoiners = false;
                 r.restForPullMana = false; // an ordinary rest: only the healer mana gate's own rest ends on the mana line
                 r.restRepeatMs = 0;
+                if (settles)
+                    StartSettle(r, f, Rested(f, lightRest ? light : gate));
                 r.note = wipeRest ? "resting to full after wipe" : "resting";
                 order = "rest";
                 return order;
