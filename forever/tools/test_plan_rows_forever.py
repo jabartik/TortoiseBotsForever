@@ -17129,8 +17129,8 @@ def test_uldaman_corner_stand_lane_steward():
     if not os.path.exists(ULD_CORNER):
         return [f'{os.path.basename(ULD_CORNER)} is missing']
     text = open(ULD_CORNER, encoding='utf-8').read()
-    rows, units = final_plan('uldaman')
-    base, base_units = final_plan('uldaman', skip='corner_stand_lane_steward')
+    rows, units = final_plan('uldaman', upto=ULD_CORNER)   # a later migration adds a step of its own
+    base, base_units = final_plan('uldaman', skip='corner_stand_lane_steward', upto=ULD_CORNER)
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
     # 5. idempotent: a second run of the same file writes the same rows
     again, again_units = apply_migration(rows, units, text, 'uldaman', source=os.path.basename(ULD_CORNER))
@@ -17344,7 +17344,7 @@ def test_uldaman_keepers_door_split():
             problems.append(f'spawn {s["guid"]} (entry {s["entry"]}, {s["x"]:g} {s["y"]:g}) is unowned by any leg 9 pull row')
     # 4. the header's counts are the plan this file writes (a later uldaman migration adds a step of its own)
     counts = re.search(r'^-- uldaman: map 70, (\d+) legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text, re.M)
-    at_file, at_file_units = final_plan('uldaman', skip='corner_stand_lane_steward')
+    at_file, at_file_units = final_plan('uldaman', skip=('corner_stand_lane_steward', 'plan_uldaman_core0143'))
     want = (len({k[0] for k in at_file}), len(at_file), sum(1 for r in at_file.values() if r['kind'] == 'pull'), len(at_file_units))
     if not counts:
         problems.append('the header line "-- uldaman: map 70, N legs, N steps, N pull groups, N unit rows" is missing')
@@ -37565,6 +37565,26 @@ def test_gnomeregan_core0143():
     return problems
 
 
+def test_uldaman_core0143():
+    """#1265: a full rest row comes before the Stone Keeper ritual (leg 10 seq 5, the ritual at 6): 140 -> 141 steps,
+    the unit rows and every other row unchanged, a second run writes nothing."""
+    m = '2026_12_23_05_tortoisebots_plan_uldaman_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('uldaman', skip=m, upto=path)
+    rows, units = final_plan('uldaman', upto=path)
+    problems = []
+    changed = sorted(k for k in set(old) | set(rows) if old.get(k) != rows.get(k))
+    if (len(old), len(rows), changed, units == old_units) != (140, 141, [(10, 5), (10, 6)], True):
+        problems.append(f'{len(old)} -> {len(rows)} steps, changed rows {changed}, units unchanged: {units == old_units}')
+    rest, ritual = rows[(10, 5)], rows.get((10, 6), {})
+    if (rest['kind'], int(rest['flags'])) != ('rest', 1048576) or ritual != dict(old[(10, 5)], seq=ritual.get('seq')):
+        problems.append('leg 10 seq 5/6 are not the full rest and then the unchanged ritual')
+    again, again_units = apply_migration(rows, units, _sql_text(path), 'uldaman', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37651,6 +37671,12 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_uldaman_core0143()
+    print('uldaman core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_gnomeregan_core0143()
     print('gnomeregan core 0143 rows:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
