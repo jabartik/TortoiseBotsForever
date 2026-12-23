@@ -10,6 +10,7 @@
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
@@ -135,6 +136,7 @@ namespace ai
             breathSeenLogMs = other.breathSeenLogMs;
             routeReplayLogAt = other.routeReplayLogAt;
             magmaRefusal = other.magmaRefusal;
+            leadRoute = other.leadRoute;
             shaftRefusal = other.shaftRefusal;
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
@@ -331,6 +333,9 @@ namespace ai
         // MoveTo2 refuses it again from memory, without terrain queries, for
         // kMagmaRefusalSeconds. clear() leaves it alone too.
         MagmaRefusal magmaRefusal;
+        // TortoiseBots.Run.HoldUnreachableLead: the walk to the run lead refused last (LeadRoutePolicy.h). clear() leaves it alone:
+        // the refusal's own StopMoving must not forget it.
+        LeadRouteRefusal leadRoute;
         // The destination refused at a shaft (RouteReplayPolicy.h): MoveTo2
         // backs off from the same origin->destination cell for kShaftRefusalMs.
         // clear() leaves it alone so StopMoving cannot erase the back-off.

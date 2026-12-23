@@ -1,16 +1,24 @@
 // TortoiseBots.Run.HoldUnreachableLead (#1265): whether a member's walk to a fighting run lead goes the wrong way round. Where the
 // walking data has a break between them (Blackrock Depths 649: a gallery over the tank, no link) the search ends short of him and
 // its route leads away: 1039 yd to a point 62 yd under him, through live packs. A route that reaches its goal is never refused,
-// however far round it goes (a spiral stair). Pure: no core types (tools/test_lead_route_policy.cpp).
+// however far round it goes (a spiral stair), nor one that ends in spell reach of the lead on his floor. Pure: no core types
+// (tools/test_lead_route_policy.cpp).
 #pragma once
 
+#include "FloorLevelPolicy.h"
+
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace ai
 {
     constexpr float kLeadRouteEndYd = 10.0f;     // a route that ends within this of its goal reaches it
     constexpr float kLeadRouteAwayYd = 40.0f;    // a route point this much farther from the lead than the member stands leads away
+    constexpr float kLeadRouteGoalYd = 40.0f;    // a goal farther than this from the lead is no walk to him
+    constexpr float kLeadRouteMovedYd = 5.0f;    // a remembered refusal is read again once the lead or the member moved this far
+    constexpr std::uint32_t kLeadRouteRetryMs = 2000;         // else after this long: the search is not run on every turn
+    constexpr std::uint32_t kLeadRouteAfterFightMs = 30000;   // held this long after the fight: the run's gather finds him standing
 
     struct LeadRoutePoint
     {
@@ -24,14 +32,46 @@ namespace ai
     }
 
     inline bool LeadRouteLeadsAway(std::vector<LeadRoutePoint> const& route, LeadRoutePoint const& goal, LeadRoutePoint const& lead,
-        LeadRoutePoint const& member)
+        LeadRoutePoint const& member, float reachYd)
     {
-        if (route.empty() || LeadRouteYd(route.back(), goal) <= kLeadRouteEndYd)
+        if (route.empty() || LeadRouteYd(route.back(), goal) <= kLeadRouteEndYd || LeadRouteYd(goal, lead) > kLeadRouteGoalYd ||
+            (LeadRouteYd(route.back(), lead) <= reachYd && FloorHeightOnSameLevel(lead.z, route.back().z)))
             return false;
         float const limit = LeadRouteYd(member, lead) + kLeadRouteAwayYd;
         for (LeadRoutePoint const& point : route)
             if (LeadRouteYd(point, lead) > limit)
                 return true;
         return false;
+    }
+
+    // A member's last refused walk. LastMovement keeps it; a walk judged good empties it.
+    struct LeadRouteRefusal
+    {
+        bool set = false;
+        std::uint32_t mapId = 0;
+        std::uint32_t readMs = 0;     // when the route was last read and refused
+        std::uint32_t fightMs = 0;    // when the lead was last seen fighting under this refusal
+        LeadRoutePoint lead{};
+        LeadRoutePoint member{};
+    };
+
+    // Whether walks are judged at all now: the lead fights, or his fight refused one a moment ago.
+    inline bool LeadRouteHoldApplies(LeadRouteRefusal const& r, bool leadFights, std::uint32_t mapId, std::uint32_t nowMs)
+    {
+        return leadFights || (r.set && r.mapId == mapId && nowMs - r.fightMs < kLeadRouteAfterFightMs);
+    }
+
+    inline bool LeadRouteRefusedAgain(LeadRouteRefusal const& r, std::uint32_t mapId, LeadRoutePoint const& lead,
+        LeadRoutePoint const& member, std::uint32_t nowMs)
+    {
+        return r.set && r.mapId == mapId && nowMs - r.readMs < kLeadRouteRetryMs && LeadRouteYd(r.lead, lead) <= kLeadRouteMovedYd &&
+            LeadRouteYd(r.member, member) <= kLeadRouteMovedYd;
+    }
+
+    inline void LeadRouteRefuse(LeadRouteRefusal& r, std::uint32_t mapId, LeadRoutePoint const& lead, LeadRoutePoint const& member,
+        bool leadFights, std::uint32_t nowMs)
+    {
+        std::uint32_t const fightMs = leadFights ? nowMs : r.fightMs;
+        r = { true, mapId, nowMs, fightMs, lead, member };
     }
 }
