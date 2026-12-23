@@ -38871,7 +38871,7 @@ static void TestHopGatherWalksTheContentMemberToTheLaunch()
     for (int i = 0; i < 4 && !IsDirectOrder(order); ++i)
         order = Tick(r, f);
     CHECK(order == "move 14.0 1.0 5.0 direct");
-    CHECK(r.hopGatherWalks.empty() && r.state == State::Running && r.hopStayWho.empty()); // the hop's party order released the stays
+    CHECK(r.hopGatherWalks.empty() && r.state == State::Running); // an order sent is not an order accepted: the stay entries wait for the row's end
 }
 
 static void TestHopGatherTwoMembersFarthestFirstOnePerTick()
@@ -39562,6 +39562,110 @@ static void TestHopCrossedLeadBelowTheLandingNeedsAPath()
     f.members[0].landPathLenYd = 20.0f;
     Tick(r, f);
     CHECK(r.hopCrossed.count("Tanky") == 1);
+}
+
+// Issue #1265 round 8: the row is done only when the lead bot passes the same landing test as everybody. All followers landed, the
+// lead bot stands on the ground 2.4 yd straight below the ramp with no path up (inside the walk's 3 yd arrival radius): not done.
+static void TestHopLeadBelowTheRampDoesNotEndTheRow()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 14.5f, 1, 5, 0.5f)});
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact lead = MemberAt("Tanky", 14.0f, 1, 2.6f, 0);
+    lead.landPathRead = true;
+    lead.landPathReaches = false;
+    f.leadZ = 2.6f;
+    f.members[0] = lead;
+    std::size_t const row = r.step;
+    for (int i = 0; i < 40 && r.state == State::Running; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.step == row);
+    }
+    CHECK(r.state == State::Paused && r.note.find("the lead bot Tanky") != std::string::npos);
+}
+
+// Only the lead bot has crossed; a fight starts before the arrival is on record and takes it 5 yd past the landing. After the fight
+// it is never ordered back to the launch: it walks back to the landing point, the members get their own crossings, the row is done.
+// Variant 1: one member had landed and one bounced back to the launch: a resend, not a 'split' pause.
+static void TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack()
+{
+    for (int variant = 0; variant < 2; ++variant)
+    {
+        DungeonPlan plan = HopPlan(14, 1, 5);
+        Facts f;
+        Run r = HopLanded(plan, f, {MemberAt("Mage", 0.5f, 1, 5, 14.0f), MemberAt("Priest", 0.5f, 1, 5, 14.0f)});
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        std::size_t const row = r.step;
+        MemberFact const mage = variant == 0 ? MemberAt("Mage", 0.5f, 1, 5, 18.5f) : MemberAt("Mage", 13.5f, 1, 5, 5.5f);
+        f.leadX = 19.0f;
+        f.members = {MemberAt("Tanky", 19.0f, 1, 5, 0), mage, MemberAt("Priest", 0.5f, 1, 5, 18.5f)};
+        HopFight(f, true);
+        Tick(r, f);
+        HopFight(f, false);
+        EnterPhase(r, Phase::Begin); // the fight stopped the walk
+        bool leadWalkedBack = false, priestJumps = false;
+        for (int i = 0; i < 14 && r.state == State::Running && !priestJumps; ++i)
+        {
+            std::string const order = Tick(r, f);
+            CHECK(order.find(" 0.0 1.0 5.0") == std::string::npos); // nobody is ordered to the launch: everyone there stands on it
+            if (order.compare(0, 11, "walk Tanky ") == 0)
+            {
+                leadWalkedBack = true;
+                f.leadX = 14.0f;
+                f.members[0] = MemberAt("Tanky", 14, 1, 5, 0);
+            }
+            priestJumps = priestJumps || order == "walk Priest 14.0 1.0 5.0 direct";
+        }
+        CHECK(r.state == State::Running && r.step == row && leadWalkedBack && priestJumps);
+        f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 14.5f, 1, 5, 0.5f)};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step != row);
+    }
+}
+
+// A straggler walked back to the launch holds a stay. Its entry is kept when the crossing order goes out (the host may still refuse
+// it); every end of the row hands the stay to the host to lift: done, a wipe; a pause keeps it for the host's release.
+static void TestHopStaysEndWithTheRowNotWithAnOrderSent()
+{
+    for (int variant = 0; variant < 3; ++variant)
+    {
+        DungeonPlan plan = HopPlan(14, 1, 5);
+        Facts f;
+        Run r = HopLanded(plan, f, {MemberAt("Lsrog", -5.0f, 1, 5, 19.0f)});
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        std::string order;
+        for (int i = 0; i < 8 && order.empty(); ++i)
+            order = Tick(r, f);
+        CHECK(order.compare(0, 24, "walk Lsrog 0.0 1.0 5.0 r") == 0 && r.hopStayWho.count("Lsrog") == 1);
+        f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 0.5f, 1, 5, 13.5f)};
+        order.clear();
+        for (int i = 0; i < 8 && order.empty(); ++i)
+            order = Tick(r, f);
+        CHECK(order == "walk Lsrog 14.0 1.0 5.0 direct");
+        OrderRefused(r, order, "no-los: blocked sight", &f);
+        CHECK(r.hopStayWho.count("Lsrog") == 1); // refused: the stay is still his, and still to be lifted
+        if (variant == 0)
+        {
+            f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 14.0f, 1, 5, 0.0f)};
+            Tick(r, f); // the row is done
+            CHECK(r.hopStayWho.empty() && r.hopStayLift.count("Lsrog") == 1);
+        }
+        else if (variant == 1)
+        {
+            f.leadAlive = false;
+            f.members.clear();
+            Tick(r, f);
+            CHECK(r.hopStayWho.empty() && r.hopStayLift.count("Lsrog") == 1);
+        }
+        else
+        {
+            for (int i = 0; i < 30 && r.state == State::Running; ++i)
+                Tick(r, f);
+            CHECK(r.state == State::Paused && r.hopStayWho.count("Lsrog") == 1); // the host releases it at the pause
+        }
+    }
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -114617,6 +114721,9 @@ int main()
     TestHopCrossedLeadLandsBetweenTicksAndStandsOffAfterTheFight();
     TestHopCrossedBeforeTheOrderOnlyTheLandingRingCounts();
     TestHopCrossedLeadBelowTheLandingNeedsAPath();
+    TestHopLeadBelowTheRampDoesNotEndTheRow();
+    TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack();
+    TestHopStaysEndWithTheRowNotWithAnOrderSent();
     TestHopCrossedFightOnTheLandingRowDoneAtOnce();
     TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();

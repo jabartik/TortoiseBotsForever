@@ -36,6 +36,12 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         release_party = body(RUN, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)", "uint32 const stayed")
         self.assertIn("ReleaseHopStays(rec);", release_party)
 
+    def test_the_stays_of_a_finished_row_are_lifted_after_the_tick(self):
+        after = body(RUN, 'CheckRunRecord(&rec, "TickRun.afterPolicy");', "rec.repullShared.empty()")
+        self.assertIn("ReleaseHopStaysOf(rec, run.hopStayLift);", after)
+        release = body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot")
+        self.assertIn("ReleaseHopStaysOf(rec, rec.run.hopStayLift);", release)
+
     def test_the_release_is_a_follow_and_forgets_the_remembered_hold(self):
         self.assertIn("bool ReleaseHopStay(Player* bot, Player* owner);", ORDERS_API)
         release = body(ORDERS, "bool ReleaseHopStay(Player* bot, Player* owner)", "// ---- O6: the queue as a call")
