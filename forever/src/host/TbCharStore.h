@@ -55,6 +55,7 @@ struct BuyoutRecord
     std::vector<std::int32_t> bonusIds;
     std::vector<std::uint64_t> itemGuids;
     std::uint64_t stamp = 0;    // as loaded: the start that wrote the row, or kOpenRow / kHeldRow
+    std::uint8_t paid = 0;      // the payouts proven so far (kPaidSeller, kPaidBidder)
 
     bool RefundDue() const { return bidderGuid != 0 && refund > 0; }
 };
@@ -194,12 +195,15 @@ inline std::uint64_t& ProcessStamp()
 // Held: it could not be read, and it is never paid automatically.
 inline constexpr std::uint64_t kOpenRow = 1;
 inline constexpr std::uint64_t kHeldRow = 2;
+// The payouts a row records as proven, so no later read or start makes them again.
+inline constexpr std::uint8_t kPaidSeller = 1;
+inline constexpr std::uint8_t kPaidBidder = 2;
 
 inline bool HasBuyoutJournal(bool* answered = nullptr)
 {
     return HasColumns(kBuyoutTable, { "auction_id", "house_id", "kind", "seller_guid", "buyer_guid", "bidder_guid",
         "refund", "total", "buyout_price", "deposit", "item_entry", "item_count", "pet_species", "item_context",
-        "bonus_ids", "item_guids", "stamp" }, answered);
+        "bonus_ids", "item_guids", "stamp", "paid" }, answered);
 }
 
 // A journal table from before bids: rows are buyouts, and the column the bid settlement reads is added in place.
@@ -224,6 +228,16 @@ inline void AddBuyoutJournalStamp()
     Execute("ALTER TABLE `tortoise_bots_ahbot_buyout` ADD COLUMN `stamp` bigint unsigned NOT NULL DEFAULT 0");
 }
 
+inline bool HasBuyoutJournalPaid()
+{
+    return HasColumns(kBuyoutTable, { "paid" });
+}
+
+inline void AddBuyoutJournalPaid()
+{
+    Execute("ALTER TABLE `tortoise_bots_ahbot_buyout` ADD COLUMN `paid` tinyint unsigned NOT NULL DEFAULT 0");
+}
+
 inline void CreateBuyoutJournal()
 {
     Execute("CREATE TABLE IF NOT EXISTS `tortoise_bots_ahbot_buyout` ("
@@ -245,6 +259,7 @@ inline void CreateBuyoutJournal()
         "`item_guids` text NOT NULL,"
         "`created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,"
         "`stamp` bigint unsigned NOT NULL DEFAULT 0,"
+        "`paid` tinyint unsigned NOT NULL DEFAULT 0,"
         "PRIMARY KEY (`auction_id`)"
         ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
@@ -386,6 +401,16 @@ inline bool DropBuyout(std::uint32_t auctionId)
     return true;
 }
 
+// Records payouts the database showed and reads the record back; false while it has not confirmed them.
+inline bool RecordPaid(std::uint32_t auctionId, std::uint8_t paid)
+{
+    std::string const id = std::to_string(auctionId), bits = std::to_string(static_cast<std::uint32_t>(paid));
+    Execute("UPDATE `tortoise_bots_ahbot_buyout` SET `paid` = `paid` | " + bits + " WHERE `auction_id` = " + id);
+    QueryResult result = Query("SELECT COUNT(*) FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " + id +
+        " AND (`paid` & " + bits + ") = " + bits);
+    return result && result->Fetch()[0].GetUInt64() != 0;
+}
+
 // The startup's two writes on an earlier start's row: it is finished, or it is marked (kOpenRow, kHeldRow).
 inline void DropLeftoverBuyout(std::uint32_t auctionId)
 {
@@ -441,7 +466,7 @@ inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
 
     QueryResult result = Query("SELECT `auction_id`, `house_id`, `kind`, `seller_guid`, `buyer_guid`, `bidder_guid`, "
         "`refund`, `total`, `buyout_price`, `deposit`, `item_entry`, `item_count`, `pet_species`, `item_context`, "
-        "`bonus_ids`, `item_guids`, `stamp` FROM `tortoise_bots_ahbot_buyout` ORDER BY `auction_id`");
+        "`bonus_ids`, `item_guids`, `stamp`, `paid` FROM `tortoise_bots_ahbot_buyout` ORDER BY `auction_id`");
     if (!result)
         return std::nullopt;
     std::vector<BuyoutRecord> rows;
@@ -467,6 +492,7 @@ inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
         record.bonusIds = SplitBonusIds(fields[14].GetString());
         record.itemGuids = SplitGuids(fields[15].GetString());
         record.stamp = fields[16].GetUInt64();
+        record.paid = fields[17].GetUInt8();
         rows.push_back(std::move(record));
     } while (result->NextRow());
     return rows;

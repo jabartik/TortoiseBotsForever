@@ -105,10 +105,16 @@ inline tbhost::ahbot::BidSettlementFacts BidFacts(TbCharStore::BuyoutRecord cons
     return {};
 }
 inline void PersistBid(State&, TbCharStore::BuyoutRecord const&) {}
+inline std::map<std::string, int> gSent;    // the payout mails that reached the database, by subject
+inline bool gRefundFails = false;           // the refund mail's commit fails
+
 inline std::future<bool> SendMail(std::string const& subject)
 {
-    if (gCommitsLeft)
+    if (gCommitsLeft && !(gRefundFails && subject.starts_with("refund:")))
+    {
         gDb.mail.insert(subject);
+        ++gSent[subject];
+    }
     std::promise<bool> done;
     done.set_value(true);
     return done.get_future();

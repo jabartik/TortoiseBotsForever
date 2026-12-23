@@ -16,7 +16,7 @@ SOURCE = run_give_world.ROOT / "forever" / "src" / "host" / "TbHostAhBot.cpp"
 # Every journal function a startup or a tick may delete through; the ones a build has are cut, in source order.
 FUNCTIONS = (
     "UpgradeBuyoutJournal", "CommitAndWait", "DisposeJournalItems", "AuctionIsTheSales", "FinishListedJournalSale", "WaitForPayouts",
-    "SettleLeftoverSale", "OlderRowBlocks", "HoldOlderRows", "RetryHold", "SettleLeftoverSales", "RecoverBuyouts",
+    "NotePaid", "LogHeldRow", "SettleLeftoverSale", "OlderRowBlocks", "HoldOlderRows", "RetryHold", "SettleLeftoverSales", "RecoverBuyouts",
 )
 
 

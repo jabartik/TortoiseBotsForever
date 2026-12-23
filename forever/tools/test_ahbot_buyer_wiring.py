@@ -334,6 +334,9 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     update_body = function_body(service, "void Update(")
     if "ProcessSettlements(" in update_body:
         raise AssertionError("settlement reads must run inside the budgeted slice, not at the top of Update")
+    require(settle, "ProcessSettlements", "NotePaid(settlement.record, evidence->soldMail, evidence->refundMail)",
+            "NotePaid(settlement.record, false, evidence->refundMail)")
+    require(recover, "SettleLeftoverSale", "NotePaid(record, evidence->soldMail, evidence->refundMail)")
     require(update_body, "Update", "RetryHold(state, NowMs())")
     require(start_bid, "StartBid", "if (OlderRowBlocks(state, auctionId))")
     require(step, "StepBuyOne", "if (OlderRowBlocks(state, auctionId))")

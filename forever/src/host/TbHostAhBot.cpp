@@ -535,6 +535,8 @@ void UpgradeBuyoutJournal()
         TbCharStore::AddBuyoutJournalKind();
     if (!TbCharStore::HasBuyoutJournalStamp())
         TbCharStore::AddBuyoutJournalStamp();
+    if (!TbCharStore::HasBuyoutJournalPaid())
+        TbCharStore::AddBuyoutJournalPaid();
 }
 
 // The buyout journal. A settlement is only started when its row is in the characters database: the row is what
@@ -1193,6 +1195,20 @@ void SendMissingPayout(State& state, PendingSettlement& settlement, tbhost::ahbo
     settlement.retryAtMs = nowMs + kPayoutRetryMs;
 }
 
+// Records on the row each payout the database just showed, so no later read or start makes it again, even when the mail
+// is gone by then. False while the database has not confirmed the record.
+bool NotePaid(TbCharStore::BuyoutRecord& record, bool soldMail, bool refundMail)
+{
+    std::uint8_t const shown = static_cast<std::uint8_t>((soldMail ? TbCharStore::kPaidSeller : 0) |
+        (refundMail ? TbCharStore::kPaidBidder : 0));
+    if (!(shown & ~record.paid))
+        return true;
+    if (!TbCharStore::RecordPaid(record.auctionId, shown))
+        return false;
+    record.paid |= shown;
+    return true;
+}
+
 // The held settlements, one budgeted step each: the commit answer, then one evidence read (the auction row and
 // both payout mails) and what that read says to do. Restore only when the row is there and no payout mail is:
 // the delete is the transaction's last statement, so then nothing was paid. Otherwise the sale is finished - the
@@ -1264,7 +1280,9 @@ void ProcessSettlements(State& state, std::chrono::steady_clock::time_point cons
                     continue;
                 }
 
-                tbhost::ahbot::BidSettlementFacts const facts = BidFacts(settlement.record, *evidence);
+                NotePaid(settlement.record, false, evidence->refundMail);  // asked again next pass while unconfirmed
+                tbhost::ahbot::BidSettlementFacts facts = BidFacts(settlement.record, *evidence);
+                facts.refundMail = facts.refundMail || (settlement.record.paid & TbCharStore::kPaidBidder) != 0;
                 tbhost::ahbot::BidSettlementStep const step = tbhost::ahbot::PlanBidSettlement(facts);
                 if (step.restore)
                 {
@@ -1309,7 +1327,10 @@ void ProcessSettlements(State& state, std::chrono::steady_clock::time_point cons
                 continue;
             }
 
-            tbhost::ahbot::SettlementFacts const facts = PayoutFacts(settlement.record, *evidence);
+            NotePaid(settlement.record, evidence->soldMail, evidence->refundMail);
+            tbhost::ahbot::SettlementFacts facts = PayoutFacts(settlement.record, *evidence);
+            facts.soldMail = facts.soldMail || (settlement.record.paid & TbCharStore::kPaidSeller) != 0;
+            facts.refundMail = facts.refundMail || (settlement.record.paid & TbCharStore::kPaidBidder) != 0;
             tbhost::ahbot::SettlementStep const step = tbhost::ahbot::PlanSettlement(facts);
             if (step.restore)
             {
@@ -1397,12 +1418,14 @@ enum class Leftover
 // transaction's last statement), so its row is dropped and the loaded listing stays for sale; once a mail is there the
 // sale is finished (PlanSettlement). A bid row follows PlanBidSettlement, writing the bid a paid refund already bought
 // instead of paying it again. A payout whose receiver no longer exists is left unpaid and the settlement finished.
-Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord const& record)
+Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord record)
 {
     bool const open = record.stamp == TbCharStore::kOpenRow;
-    // Each pass reads, then makes at most one write of those a sale can owe.
+    // Each pass reads, records what is proven, then makes at most one write of those a sale can owe. The last pass only
+    // reads, so a payout it cannot read back is never left unrecorded behind it.
     for (std::uint32_t pass = 0; pass < kLeftoverPasses; ++pass)
     {
+        bool const last = pass + 1 == kLeftoverPasses;
         std::optional<bool> const mine = AuctionIsTheSales(record);
         if (!mine)
             return Leftover::Unread;
@@ -1411,8 +1434,11 @@ Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord const& recor
             std::optional<TbCharStore::BidEvidence> const evidence = EvidenceForBid(record);
             if (!evidence)
                 return Leftover::Unread;
+            if (!NotePaid(record, false, evidence->refundMail))
+                return Leftover::Unread;
             tbhost::ahbot::BidSettlementFacts facts = BidFacts(record, *evidence);
             facts.auctionListed = *mine;
+            facts.refundMail = facts.refundMail || (record.paid & TbCharStore::kPaidBidder) != 0;
             tbhost::ahbot::BidSettlementStep const step = tbhost::ahbot::PlanBidSettlement(facts);
             if (step.restore || step.finish)
             {
@@ -1430,6 +1456,8 @@ Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord const& recor
                 TbCharStore::DropLeftoverBuyout(record.auctionId);
                 return Leftover::Done;
             }
+            if (last)
+                return Leftover::Open;
             if (step.applyBid)
                 PersistBid(state, record);  // the auction is this sale's: write the bid the refund already paid for
             else if (step.sendRefund)
@@ -1440,8 +1468,12 @@ Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord const& recor
             std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(record);
             if (!evidence)
                 return Leftover::Unread;
+            if (!NotePaid(record, evidence->soldMail, evidence->refundMail))
+                return Leftover::Unread;
             tbhost::ahbot::SettlementFacts facts = PayoutFacts(record, *evidence);
             facts.auctionListed = *mine;
+            facts.soldMail = facts.soldMail || (record.paid & TbCharStore::kPaidSeller) != 0;
+            facts.refundMail = facts.refundMail || (record.paid & TbCharStore::kPaidBidder) != 0;
             tbhost::ahbot::SettlementStep const step = tbhost::ahbot::PlanSettlement(facts);
             if (step.restore)
             {
@@ -1455,6 +1487,8 @@ Leftover SettleLeftoverSale(State& state, TbCharStore::BuyoutRecord const& recor
                 if (!FinishListedJournalSale(record))
                     return Leftover::Unread;
             }
+            if (last && step.payout != tbhost::ahbot::PayoutAction::Done)
+                return Leftover::Open;
             if (step.payout == tbhost::ahbot::PayoutAction::SendSold)
                 state.payoutCommits.push_back(SendSoldMail(record));
             else if (step.payout == tbhost::ahbot::PayoutAction::SendRefund)
@@ -1890,6 +1924,19 @@ bool CoreAhBotConfigured()
 
 namespace
 {
+// A held row, with everything a person needs to settle it by hand.
+void LogHeldRow(TbCharStore::BuyoutRecord const& record)
+{
+    TC_LOG_ERROR("tortoisebots",
+        "TortoiseBots: held, never paid automatically: {} of auction {} in house {}: seller character {} ({} copper, deposit {}, {}), outbid bidder character {} (refund {} copper, {})",
+        record.kind == TbCharStore::JournalKind::Bid ? "bid" : "buyout", record.auctionId, record.houseId, record.sellerGuid,
+        record.total, record.deposit, record.paid & TbCharStore::kPaidSeller ? "paid" : "not proven paid", record.bidderGuid,
+        record.refund, record.paid & TbCharStore::kPaidBidder ? "paid" : "not proven paid");
+}
+}  // namespace
+
+namespace
+{
 // Marks the rows the startup could not check as never paid automatically, and reads the mark back. False: the database
 // did not confirm it yet.
 bool HoldOlderRows(State& state)
@@ -1977,12 +2024,14 @@ void SettleLeftoverSales()
             if (record.stamp == TbCharStore::kHeldRow)
             {
                 ++held;
+                LogHeldRow(record);
                 continue;
             }
             if (giveUp)
             {
                 state.holdIds.push_back(record.auctionId);
                 ++untried;
+                LogHeldRow(record);
                 continue;
             }
             // A read that does not answer is asked again now: by the next start the seller may have emptied his mail or
@@ -1998,9 +2047,7 @@ void SettleLeftoverSales()
                 case Leftover::Unread:
                     giveUp = true;
                     state.holdIds.push_back(record.auctionId);
-                    TC_LOG_ERROR("tortoisebots",
-                        "TortoiseBots: the journal row of auction {} in house {} (seller character {}, {} copper) could not be checked at startup; it is kept and never paid automatically",
-                        record.auctionId, record.houseId, record.sellerGuid, record.total);
+                    LogHeldRow(record);
                     break;
                 case Leftover::Open:
                     TbCharStore::MarkBuyout(record.auctionId, TbCharStore::kOpenRow);

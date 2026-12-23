@@ -82,7 +82,7 @@ struct FakeDb
         { "ai_run_given_item", { "item_guid", "guid", "item", "count", "left_count", "stamp" } },
         { "tortoise_bots_ahbot_buyout", { "auction_id", "house_id", "kind", "seller_guid", "buyer_guid", "bidder_guid",
             "refund", "total", "buyout_price", "deposit", "item_entry", "item_count", "pet_species", "item_context",
-            "bonus_ids", "item_guids", "stamp" } },
+            "bonus_ids", "item_guids", "stamp", "paid" } },
     };
     std::map<uint32, uint32> auctions;                    // auctionhouse: id -> owner
     std::set<std::pair<uint32, uint32>> auctionItems;     // auction_items: (auction id, item guid)
@@ -253,6 +253,20 @@ inline std::optional<QueryResult> RunStoreSql(std::string const& sql)
     {
         std::erase_if(gDb.journal, [&](auto const& entry) { return JournalMatches(entry.second, m[1]); });
         return QueryResult();
+    }
+    if (std::regex_match(sql, m, std::regex(R"(UPDATE `tortoise_bots_ahbot_buyout` SET `paid` = `paid` \| (\d+) WHERE `auction_id` = (\d+))")))
+    {
+        auto const row = gDb.journal.find(std::stoull(m[2]));
+        if (row != gDb.journal.end())
+            row->second["paid"] = std::to_string((row->second["paid"].empty() ? 0 : std::stoull(row->second["paid"])) | std::stoull(m[1]));
+        return QueryResult();
+    }
+    if (std::regex_match(sql, m, std::regex(R"(SELECT COUNT\(\*\) FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = (\d+) AND \(`paid` & (\d+)\) = \d+)")))
+    {
+        auto const row = gDb.journal.find(std::stoull(m[1]));
+        uint64 const bits = std::stoull(m[2]);
+        bool const there = row != gDb.journal.end() && !row->second["paid"].empty() && (std::stoull(row->second["paid"]) & bits) == bits;
+        return QueryResult(OneRow({ there ? 1u : 0u }));
     }
     if (std::regex_match(sql, m, std::regex(R"(UPDATE `tortoise_bots_ahbot_buyout` SET `stamp` = (\d+) WHERE (.*))")))
     {

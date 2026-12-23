@@ -12,6 +12,8 @@ static void Reset()
 {
     ResetWorld();
     Get() = State();
+    gSent.clear();
+    gRefundFails = false;
 }
 
 // The world tick's retry of a held mark, at time `nowMs`.
@@ -259,6 +261,29 @@ static void AfterOneExhaustedRowTheRestIsHeldUntried()
 }
 #endif
 
+// The seller is paid, the refund keeps failing, and he empties his mail: later starts pay only what is not recorded.
+static void EachPayoutIsMadeOnceAcrossStarts()
+{
+    Reset();
+    Journal(7, 10);
+    gDb.journal[7]["bidder_guid"] = "6";
+    gDb.journal[7]["refund"] = "50";
+    gDb.items[10] = SellersItem(false);
+    gRefundFails = true;
+    Startup();
+    gDb.mail.erase("sold:7");
+    TbCharStore::ProcessStamp() = 2000;
+    Get() = State();
+    Startup();
+    gRefundFails = false;
+    TbCharStore::ProcessStamp() = 3000;
+    Get() = State();
+    Startup();
+    EXPECT(gSent["sold:7"] == 1, "the seller was not paid exactly once");
+    EXPECT(gSent["refund:7"] == 1, "the bidder was not paid exactly once");
+    EXPECT(gDb.journal.count(7) == 0, "the row stayed");
+}
+
 static void NoRowsCostOneRead()
 {
     Reset();
@@ -284,6 +309,7 @@ int main()
     AnUnreadRowIsNeverPaidAutomatically();
     AReadThatAnswersOnTheRetryIsSettled();
     AnOlderRowUnderTheNumberIsNeverReplaced();
+    EachPayoutIsMadeOnceAcrossStarts();
     NoRowsCostOneRead();
 #endif
     std::printf("auction scenarios: %d failed\n", gFailed);
