@@ -22,6 +22,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a quest-only chest that nobody in the party has the quest for is left at once, without asking every bot in turn (#1265)
 - `.tb plan <plan> check` and the loot-ahead pack check no longer read a pooled spawn that its pool has not spawned as alive (#1265)
 - Run: a `sneak` row waits out a potion cooldown, one a bot's own mana or healing potion started too, instead of pausing (#1265)
+- Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish (#1265)
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
