@@ -441,15 +441,16 @@ bool CurseOfTheElementsForCastersTrigger::IsActive()
     if (!DebuffTrigger::IsActive())
         return false;
     Unit* target = GetTarget();
-    Creature* creature = target ? target->ToCreature() : nullptr;
     Group* group = bot->GetGroup();
-    if (!creature || !group)
+    if (!target || !group)
         return false;
 
     TortoiseBots::WarlockElementsInputs inputs;
-    inputs.eliteTarget = creature->IsElite() || creature->isWorldBoss();
-    if (!inputs.eliteTarget)
+    inputs.bossTarget = warlock::WarlockBossTarget(ai, target);
+    if (!inputs.bossTarget)
         return false;
+    inputs.targetHealthPct = target->GetHealthPct();
+    inputs.ownManaPct = AI_VALUE2(uint8, "mana", "self target");
     std::string const ordered = OrderedCurseFor(ai);
     inputs.curseSlotChosen = !ordered.empty() && !TortoiseBots::WarlockCurseIsBane(ordered);
     static char const* const curseSlot[] = { "curse of the elements", "curse of weakness",
@@ -462,7 +463,8 @@ bool CurseOfTheElementsForCastersTrigger::IsActive()
         if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId() ||
             member->GetDistance(target) > sPlayerbotAIConfig.sightDistance)
             continue;
-        if (TortoiseBots::WarlockElementsProfits(member->GetClass(), ai->IsRanged(member), PlayerbotAI::IsHeal(member)))
+        if (TortoiseBots::WarlockElementsProfits(member->GetClass(), ai->IsRanged(member), PlayerbotAI::IsHeal(member),
+                bot->GetLevel()))
         {
             inputs.casterInParty = true;
             break;

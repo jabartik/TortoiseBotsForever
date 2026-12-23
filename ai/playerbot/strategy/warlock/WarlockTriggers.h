@@ -80,7 +80,7 @@ namespace ai
         bool IsActive() override;
     };
 
-    // Affliction's own Curse of the Elements on elites, for the party's casters
+    // Affliction's own Curse of the Elements on bosses, for the party's casters
     // (runtime/policy/class/WarlockElementsPolicy.h). DebuffTrigger keeps it
     // off a target that any warlock has already cursed with it.
     class CurseOfTheElementsForCastersTrigger : public DebuffTrigger

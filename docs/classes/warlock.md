@@ -26,7 +26,7 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 
 ### Affliction
 - Applies and maintains *Curse of Agony*, *Siphon Life*, and *Immolate* on primary targets. *Corruption* upkeep runs through the shared warlock rotation.
-- Adds *Curse of the Elements* beside *Curse of Agony* on an elite when another party member deals magic damage, no warlock has cursed it with Elements yet and no curse was chosen with `.bot choice` or a curse row.
+- Adds *Curse of the Elements* beside *Curse of Agony* on a boss above 60 % health when the warlock is above 30 % mana and another party member deals magic damage (below level 30 only a mage counts), no warlock has cursed it with Elements yet and no curse was chosen with `.bot choice` or a curse row.
 - Spreads *Corruption*, *Siphon Life*, and *Immolate* across secondary attackers under the AoE strategy.
 - Channels *Wrack* between DoT refreshes; while it channels, *Corruption*, *Siphon Life* and *Bane of Agony* tick faster.
 - Uses *Life Tap* (own health) to replenish mana.
