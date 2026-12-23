@@ -19,7 +19,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <mutex>
 #include <set>
 #include <string>
 #include <utility>
@@ -177,8 +176,6 @@ public:
     bool IsInTrade() const { return false; }
     std::optional<uint32> GetDisenchantLootId() const;
     std::optional<uint16> GetDisenchantSkillRequired() const { return uint16(0); }
-    uint16 GetPos() const { return pos; }
-    bool IsBag() const { return false; }
     ItemUpdateState GetState() const { return uState; }
     ItemTemplate const* GetTemplate() const;
     void FSetState(ItemUpdateState state) { uState = state; }
@@ -438,8 +435,6 @@ public:
             if (visit(item) == ItemSearchCallbackResult::Stop)
                 return;
     }
-
-    // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
     {
         return StoreAt(bag, slot, dest, item->entry, item->count, item);
