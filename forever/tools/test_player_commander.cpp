@@ -10,6 +10,7 @@
 // (in-party bind and orders), the Remote shape refuses it `fill-in-party`, and another player's or an already released fill
 // bot stays `not-yours`.
 #include "host/player/TbPlayerCommanderPure.h"
+#include "host/run/TbRunPlayerWaitPure.h"
 
 #include <cstdio>
 #include <utility>
@@ -1395,6 +1396,45 @@ int main()
                  "for the loot row at step 8", "12.0 yd from step 3 (2 walk-backs at this step)", "step 3 (pull)",
                  "died as an add", "before step ", "stand pull step ", "the bag read was for step 5, not this step" })
             CHECK(p(same) == same);
+    }
+
+    // case: run_status_says_why -- a stop's reason, a pause's reason with the verbs, a player-led run's wait note.
+    {
+        CHECK(c::RunStatusWhy("stopped", false, "by .bot run stop", "old note") == "by .bot run stop");
+        CHECK(c::RunStatusWhy("running", true, "", "pull ready: x, stand still to pull") == "pull ready: x, stand still to pull");
+        CHECK(c::RunStatusWhy("running", false, "", "walking to the lever").empty());
+        CHECK(c::RunStatusWhy("done", true, "", "old note").empty());
+        CHECK(c::RunStatusWhy("paused", false, "", "two death rounds") ==
+              "two death rounds (.bot run resume goes on, .bot run skip leaves this step out)");
+        CHECK(c::RunStatusWhy("paused", true, "", "") == "(.bot run resume goes on, .bot run skip leaves this step out)");
+    }
+
+    // case: player_wait_line -- one line per wait on the player, after 20 s.
+    {
+        namespace w = TortoiseBots::run::playerwait;
+        std::string const pack = "pack (step 6, leg targorr_the_dread)";
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", stand still to pull") == pack);
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", the tank does not see it yet: come closer") == pack);
+        CHECK(w::WaitsForPlayerOn("holding " + pack + ": your bots stay (follow to go on)") == pack);
+        CHECK(w::WaitsForPlayerOn("next: " + pack + ", 18.1 yd NE (the run does it when you stand within 40.0 yd of it)") == pack);
+        CHECK(w::WaitsForPlayerOn("next: " + pack + ", 9.0 yd S, one floor down (the run does it when you stand within 40.0 yd of it)"
+              "; the packs of later steps may lie behind it") == pack);
+        CHECK(w::WaitsForPlayerOn("pull ready: " + pack + ", waiting for the bots to come within 20.0 yd of you").empty());
+        CHECK(w::WaitsForPlayerOn("waiting for Flppri (30.0 yd away)").empty());
+        CHECK(w::WaitsForPlayerOn("").empty());
+
+        w::Wait wait;
+        CHECK(!w::SayDue(wait, pack, 500));                 // the wait starts
+        CHECK(!w::SayDue(wait, pack, w::kSayAfterMs - 1));
+        CHECK(w::SayDue(wait, pack, 1));
+        CHECK(!w::SayDue(wait, pack, 60000));               // once
+        CHECK(!w::SayDue(wait, "", 500));                   // the bots are behind, then the same wait again
+        CHECK(!w::SayDue(wait, pack, 60000));
+        CHECK(!w::SayDue(wait, "another pack", 500));       // a new wait is said again
+        CHECK(!w::SayDue(wait, "another pack", 15000));
+        CHECK(!w::SayDue(wait, "", 500));                   // a break starts the 20 s over
+        CHECK(!w::SayDue(wait, "another pack", 15000));
+        CHECK(w::SayDue(wait, "another pack", 5000));
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- `.bot run status` now says what a player-led run waits for and why a run is paused; a player-led run says a wait of 20 s on you in chat once, and a pack a floor away is named `one floor down` or `up`
 - Docs: your own `.bot add` characters log out with you at once; only hired companions wait for you
 - `.bot run`: `from step N` now takes the step number the status line shows (it started one step later and skipped that step), and its `too-far` refusal, notes and events count from 1 too; `.tb run` is unchanged
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)

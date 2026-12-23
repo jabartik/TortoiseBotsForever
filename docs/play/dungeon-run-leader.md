@@ -713,6 +713,7 @@ A bot-led run of a player's own binding may carry real players in its party: sta
 Player-led runs (`AiPlayerbot.DungeonRunPlayerLed = 1`, the default) sit on top of `AiPlayerbot.DungeonSelfClear = 1`.
 The leading player starts the run with `.tb run start <tank> <plan> lead=player`; this is a GameMaster command typed in game by the player who leads. The start requires a party of at most five, never a raid, led by the starter, with at least one bot, every bot commanded by the starter, and the named tank a bot of that party that can lead a run as its tank (a warrior, a bear druid or a protection paladin); it commits that tank's role first, like the bot-led start.
 The player walks and the run leader pulls near him (within `AiPlayerbot.DungeonRunPlayerLedPullYd`, default 40).
+The status line says what the run waits for (`pull ready: ..., stand still to pull`; `next: ..., <n> yd <way>`, with `one floor down` or `one floor up` for a pack 7 yd or more below or above him), and after 20 s of waiting on the player the run says that line in his chat, once per wait.
 Player orders never pause the run (only pause and stop do).
 Staying away from the dungeon instance for over `AiPlayerbot.DungeonRunPlayerLedAwayMinutes` (default 10) stops the run.
 - Orders are move, fight, or control; the step is the adopted fight else the nearest pull within 40 yd on the same floor and team; object steps gate on their leg order.

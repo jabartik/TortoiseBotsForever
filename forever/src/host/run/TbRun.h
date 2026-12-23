@@ -13,6 +13,7 @@
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlayerWaitPure.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
@@ -96,6 +97,7 @@ struct RunRec
     ObjectGuid commander;
     std::string commanderName;
     PlayerLed::State pl;
+    playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
     // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core
     // turned back into a party mid-run reads the party rules again (the facts test the group, not this flag alone).
     bool raid = false;

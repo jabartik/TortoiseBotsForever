@@ -102,7 +102,7 @@ std::string RunText(run::RunRec const& rec)
     std::string const until = DungeonRun::UntilLabel(rec.run);
     if (!until.empty())
         line += "; " + until;
-    std::string const why = state == "stopped" ? rec.stopReason : state == "paused" ? rec.run.note : std::string();
+    std::string const why = RunStatusWhy(state, run::IsPlayerLed(rec), rec.stopReason, rec.run.note);
     if (!why.empty())
         line += " - " + PlayerStepNumbers(why);
     return PlayerWords(std::move(line));

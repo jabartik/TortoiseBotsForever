@@ -57,6 +57,7 @@
 #include "slice/SliceHybridPolicy.h"
 
 #include "Bag.h"
+#include "Chat.h"
 #include "Corpse.h"
 #include "Creature.h"
 #include "CreatureGroups.h"
@@ -3042,6 +3043,14 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
+    // A player-led run that waits on its player says so once per wait, after playerwait::kSayAfterMs.
+    if (playerLed)
+    {
+        bool const waits = run.state == State::Running && !PartyFighting(rec);
+        if (playerwait::SayDue(rec.playerWait, waits ? playerwait::WaitsForPlayerOn(run.note) : std::string(), dt))
+            if (Player* const player = InWorld(rec.commander))
+                ChatHandler(player->GetSession()).SendSysMessage(("TortoiseBots: run " + rec.leaderName + ": " + run.note).c_str());
+    }
     // #1265: the stays of an exact hop row that ended on this tick, lifted before the tick's own order goes out.
     ReleaseHopStaysOf(rec, run.hopStayLift);
     // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold

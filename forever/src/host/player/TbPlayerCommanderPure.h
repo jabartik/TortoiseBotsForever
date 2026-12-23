@@ -426,6 +426,16 @@ inline std::string PlayerStepNumbers(std::string text)
     return text;
 }
 
+// What a status line says after the step: why a run stopped; why it is paused and what to type; what a player-led run waits for.
+inline std::string RunStatusWhy(std::string const& state, bool playerLed, std::string const& stopReason, std::string const& note)
+{
+    if (state == "stopped")
+        return stopReason;
+    if (state == "paused")
+        return (note.empty() ? std::string() : note + " ") + "(.bot run resume goes on, .bot run skip leaves this step out)";
+    return state == "running" && playerLed ? note : std::string();
+}
+
 inline std::vector<std::string> const& PlayerCmdVerbs()
 {
     static std::vector<std::string> const kVerbs = {
