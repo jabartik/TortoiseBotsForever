@@ -1192,10 +1192,11 @@ namespace ai
 
     // Whether the per-tick supervision reads a member (never the tank): in combat, and out of combat too while the party's
     // pull is under way (tankFighting, StandPullTankHolds). #1265: a ranged member walked past the edge before the fight
-    // reached him, and nothing walked him back until it did.
-    inline bool StandPullSupervisesMember(bool inCombat, bool tankFighting)
+    // reached him, and nothing walked him back until it did. busy: at his food or drink, or at a loot window; out of
+    // combat he is not walked off it.
+    inline bool StandPullSupervisesMember(bool inCombat, bool tankFighting, bool busy)
     {
-        return inCombat || tankFighting;
+        return inCombat || (tankFighting && !busy);
     }
 
     // A member past its edge whose target is in range never calls its reach (nothing out of range to walk to): nobody

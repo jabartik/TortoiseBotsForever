@@ -541,8 +541,10 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
     uint64_t tankTarget = 0;
     if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.reach.tankFighting, tankTarget))
         return false;
-    // #1265: a member not in combat himself is read too while the party's pull is under way.
-    if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting))
+    // #1265: a member not in combat himself is read too while the party's pull is under way, unless he eats, drinks or loots.
+    bool const busy = ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false) || bot->HasUnitFlag(UNIT_FLAG_LOOTING) ||
+        !bot->GetLootGUID().IsEmpty();
+    if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting, busy))
         return false;
     leash.on = true;
     StandPullReachFacts& reach = facts.reach;

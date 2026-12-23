@@ -34,17 +34,21 @@ int main()
     facts.reach.by = 162.6f;
 
     // Not in combat, the pull under way: read, and walked back inside the hold.
-    CHECK(StandPullSupervisesMember(false, true));
+    CHECK(StandPullSupervisesMember(false, true, false));
     float x = 0.0f, y = 0.0f, z = 0.0f;
     CHECK(StandPullLeashWalkBack(leash, facts, x, y, z));
     CHECK(StandPullLeashDistance(x, y, z, leash.x, leash.y, leash.z) <= leash.holdYd);
 
     // In combat he is read as before.
-    CHECK(StandPullSupervisesMember(true, true));
-    CHECK(StandPullSupervisesMember(true, false));
+    CHECK(StandPullSupervisesMember(true, true, false));
+    CHECK(StandPullSupervisesMember(true, false, false));
+
+    // A member at his food or drink, or with a loot window open, is left to it until he is in combat.
+    CHECK(!StandPullSupervisesMember(false, true, true));
+    CHECK(StandPullSupervisesMember(true, true, true));
 
     // Neither in combat nor a pull under way (the tank dead, or out of its fight): left alone.
-    CHECK(!StandPullSupervisesMember(false, false));
+    CHECK(!StandPullSupervisesMember(false, false, false));
 
     std::printf("All stand leash walk back tests passed.\n");
     return 0;
