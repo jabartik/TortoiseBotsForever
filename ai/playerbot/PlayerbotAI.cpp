@@ -5165,7 +5165,9 @@ void PlayerbotAI::SightHoldSnapshot(BotState type, std::vector<std::string>& nam
 {
     if (type != BotState::BOT_STATE_NON_COMBAT && type != BotState::BOT_STATE_REACTION)
         return;
-    ai::SightHoldPersistable(names, sightHold_ == SightHoldState::Installed, sightHold_ != SightHoldState::None,
+    bool const installed = sightHold_ == SightHoldState::Installed;
+    ai::SightHoldPersistable(names, installed,
+        ai::SightHoldDebtStands(installed, sightHold_ == SightHoldState::Owed, sightHoldOwedEpoch_, sightHoldEdits_),
         sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);
 }
 

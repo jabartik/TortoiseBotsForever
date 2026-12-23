@@ -1857,8 +1857,8 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 #
 #    TortoiseBots.Run.PatrolGateDirection
 #        Description: A stand-pull pull row's other patrol that stands past the clearance but within 20 yd beyond it, on the
-#                     lead bot's floor, still holds the pull unless it is seen walking away (its next point farther from the
-#                     lead bot and not nearer the pull's way); a patrol whose walk cannot be read (standing at a node) holds
+#                     lead bot's floor, still holds the pull unless it is seen walking away (the next 20 yd of its walk come
+#                     no 1 yd nearer the lead bot, and the walk's end is farther from it and not nearer the pull's way); a patrol whose walk cannot be read (standing at a node) holds
 #                     too. Off keeps today's clearance by distance only. Re-read on .reload config; a running run uses the
 #                     new value on its next tick.
 #        Default:     1

@@ -53,6 +53,8 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -1298,6 +1300,11 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
+    // The body walk is dispatched by its end point alone: a stored leg to nearly the same point must not stand in for the
+    // route just checked against the roam bound and the packs.
+    if (bodyWalk)
+        if (PlayerbotAI* const walkAi = AiOf(bot))
+            walkAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);

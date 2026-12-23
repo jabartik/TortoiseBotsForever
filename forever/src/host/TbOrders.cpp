@@ -2988,6 +2988,15 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         if (!staleSightMove && !staleHoldWalk && !staleRetreat && !staleStandReturn && order.verb != "ride")
             tbhost::ride::CancelOrderErrand(bot);
         std::string result = staleSightMove || staleRetreat || staleStandReturn ? "ok" : staleHoldWalk ? "fail:cancelled" : expired ? "fail:expired" : Run(bot, ai, order);
+        // A body-pull walk cancelled while a fight had lifted its hold: its replay runs nothing and the lift took the stay, so
+        // the tank is held where it stands, as a hold of the run (its next order or its end takes it).
+        if (staleStandReturn && order.fromRun && order.verb == "come" && !ai->HasActiveMovementStrategy())
+        {
+            WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+            ai->SetMovementStrategy("stay");
+            ai->SetRunHoldActive(true);
+            RememberLeadStand(bot);
+        }
         auto const afterRun = Recs().find(guid);
         BotRec* const live = afterRun == Recs().end() ? nullptr : &afterRun->second;
         if (live && (result == "ok" || result.compare(0, 7, "pending") == 0))
