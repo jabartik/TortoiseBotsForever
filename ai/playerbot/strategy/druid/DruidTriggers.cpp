@@ -205,6 +205,16 @@ bool LacerateTrigger::IsActive()
     return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs);
 }
 
+bool DemoralizingRoarOnEliteTrigger::IsActive()
+{
+    if (!DebuffTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    Creature* creature = target ? target->ToCreature() : nullptr;
+    return creature && creature->IsElite();
+}
+
 bool HurricaneChannelCheckTrigger::IsActive()
 {
     Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);

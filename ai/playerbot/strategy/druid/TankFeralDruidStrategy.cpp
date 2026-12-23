@@ -80,6 +80,10 @@ void TankFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
         "faerie fire",
         NextAction::array(0, new NextAction("faerie fire", ACTION_HIGH), NULL)));
 
+    triggers.push_back(new TriggerNode(
+        "demoralizing roar on elite",
+        NextAction::array(0, new NextAction("demoralizing roar", ACTION_HIGH + 2), NULL)));
+
     // Lacerate first: the stacking bleed is the bear's steady threat and
     // damage, and it is cheaper than the bite. Primal Bite follows as the
     // high-threat rage dump on its 6 s cooldown.

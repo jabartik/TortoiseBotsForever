@@ -231,6 +231,7 @@ namespace ai
                 creators["faerie fire (feral)"] = [](PlayerbotAI* ai) { return new FaerieFireFeralTrigger(ai); };
                 creators["faerie fire"] = [](PlayerbotAI* ai) { return new FaerieFireTrigger(ai); };
                 creators["faerie fire on boss"] = [](PlayerbotAI* ai) { return new FaerieFireRaidTrigger(ai); };
+                creators["demoralizing roar on elite"] = [](PlayerbotAI* ai) { return new DemoralizingRoarOnEliteTrigger(ai); };
                 creators["rejuvenation spread"] = [](PlayerbotAI* ai) { return new RejuvenationSpreadTrigger(ai); };
                 creators["insect swarm"] = [](PlayerbotAI* ai) { return new InsectSwarmTrigger(ai); };
                 creators["moonfire"] = [](PlayerbotAI* ai) { return new MoonfireTrigger(ai); };

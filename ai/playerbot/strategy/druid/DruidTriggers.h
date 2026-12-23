@@ -177,6 +177,15 @@ namespace ai
         bool IsActive() override;
     };
 
+    // One elite or boss without the roar: the case the bear's three-mob pack row does not reach.
+    class DemoralizingRoarOnEliteTrigger : public DebuffTrigger
+    {
+    public:
+        DemoralizingRoarOnEliteTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "demoralizing roar") {}
+        std::string getName() override { return "demoralizing roar on elite"; }
+        bool IsActive() override;
+    };
+
     class FaerieFireFeralTrigger : public DebuffTrigger
     {
     public:
