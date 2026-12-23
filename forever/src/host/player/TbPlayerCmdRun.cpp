@@ -741,11 +741,20 @@ bool HandleRunCommand(Player* player, std::string_view tail)
         run::RunRec const* const held = own ? run::Find(lead) : nullptr;
         bool const theseBots = own && own->IsMember(lead) &&
             std::all_of(members.begin(), members.end(), [own](ObjectGuid const& guid) { return own->IsMember(guid); });
-        if (own && StaleStartBinding(own->IsLeader(player->GetGUID()), theseBots, run::LeadsRunParty(own, lead),
-                held && !run::Ended(*held), AutoBindsParty(verb, false, true, facts.gates)) && !ReleaseAutoBind(player).empty())
+        // A run of his own keyed by another tank holds the binding too.
+        std::vector<run::RunRec*> const runs = run::All();
+        bool const liveRun = (held && !run::Ended(*held)) || std::any_of(runs.begin(), runs.end(),
+            [player](run::RunRec const* rec) { return rec->commander == player->GetGUID() && !run::Ended(*rec); });
+        if (own && StaleStartBinding(own->IsLeader(player->GetGUID()), theseBots, run::LeadsRunParty(own, lead), liveRun,
+                AutoBindsParty(verb, false, true, facts.gates)))
         {
-            Say(player, "TortoiseBots: commander: your old binding no longer matched your party and is dropped");
-            facts.bound = false;
+            if (!CheckStartWords(player, args.w))
+                return true;                                     // a typo keeps his binding
+            if (!ReleaseAutoBind(player).empty())
+            {
+                Say(player, "TortoiseBots: commander: your old binding no longer matched your party and is dropped");
+                facts.bound = false;
+            }
         }
         DriveStart(facts, player->GetGroup() != nullptr, ops);
         return true;

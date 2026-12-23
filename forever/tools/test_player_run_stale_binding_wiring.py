@@ -21,6 +21,9 @@ class StaleBindingAtAStart(unittest.TestCase):
         block = handle[drop:handle.index("DriveStart(facts, ")]
         self.assertIn("ReleaseAutoBind(player)", block)     # no order goes to any bot
         self.assertIn("facts.bound = false;", block)
+        # A typo in the start's words keeps the binding, and a run of the player's own keyed by another tank holds it.
+        self.assertLess(block.index("CheckStartWords(player, args.w)"), block.index("ReleaseAutoBind(player)"))
+        self.assertIn("rec->commander == player->GetGUID() && !run::Ended(*rec)", handle[:drop])
 
 
 if __name__ == "__main__":
