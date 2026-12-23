@@ -59,6 +59,8 @@
 #include "host/TbHostTransport.h"
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/policy/move/LeadRoutePolicy.h"
+#include "../../../../runtime/DungeonRunTuning.h" // TortoiseBots.Run.HoldUnreachableLead
 #include "playerbot/policy/move/PathTurnSmoothingPolicy.h"
 #include "SpellAuraDefines.h"
 #include "playerbot/MoveFailNotePolicy.h"
@@ -246,6 +248,33 @@ namespace
         if (!unit || !unit->IsPlayer() || !unit->IsInWorld() || unit == bot)
             return nullptr;
         return unit->ToPlayer();
+    }
+
+    // TortoiseBots.Run.HoldUnreachableLead (LeadRoutePolicy.h): the run lead this `follow` / `reach leader` walk is held against: a
+    // fighting one, or one whose fight refused the walk a moment ago.
+    Player* LeadHoldingWalk(Player* bot, PlayerbotAI* ai, std::string const& action, ai::LeadRouteRefusal const& refusal, std::uint32_t nowMs)
+    {
+        if (!TortoiseBots::DungeonRun::Tuning().holdUnreachableLead || (action != "follow" && action != "reach leader"))
+            return nullptr;
+        Player* const lead = RunLeadOf(bot, ai);
+        if (!lead || lead->FindMap() != bot->FindMap() || !ai::LeadRouteHoldApplies(refusal, lead->IsInCombat(), bot->GetMapId(), nowMs))
+            return nullptr;
+        return lead;
+    }
+
+    ai::LeadRoutePoint LeadRoutePointOf(Player const* player)
+    {
+        return { player->GetPositionX(), player->GetPositionY(), player->GetPositionZ() };
+    }
+
+    // Judged by the route's own points: a node route leaves no path type.
+    bool RouteLeadsAwayFrom(Player* bot, Player* lead, TravelPath& route, WorldPosition const& goal)
+    {
+        std::vector<ai::LeadRoutePoint> points;
+        for (PathNodePoint const& p : route.getPath())
+            points.push_back({ p.point.getX(), p.point.getY(), p.point.getZ() });
+        return ai::LeadRouteLeadsAway(points, { goal.getX(), goal.getY(), goal.getZ() }, LeadRoutePointOf(lead), LeadRoutePointOf(bot),
+            sPlayerbotAIConfig.spellDistance);
     }
 
     // The map's own height with the bot's retry of a vmap miss at the full search distance.
@@ -3481,6 +3510,19 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     // last path to a nearby landing, and the shortcut, the clip and the hazard
     // rewrite can all bend or cut the route back into what it was cleared of.
     bool const exactPath = exactRoute && exactRoute->size() >= 2;
+    // #1265: HoldUnreachableLead. While the run's lead fights, and for a while after a fight that refused the walk (the run's own gather
+    // then finds the member standing), the wrong way round to him is not walked. A refusal just read is not searched again.
+    bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
+        static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
+    std::uint32_t const holdNowMs = WorldTimer::getMSTime();
+    Player* const heldBy = exactPath || orderedNow ? nullptr : LeadHoldingWalk(bot, ai, getName(), lastMove.leadRoute, holdNowMs);
+    if (heldBy && ai::LeadRouteRefusedAgain(lastMove.leadRoute, bot->GetMapId(), LeadRoutePointOf(heldBy), LeadRoutePointOf(bot), holdNowMs))
+    {
+        if (heldBy->IsInCombat())
+            lastMove.leadRoute.fightMs = holdNowMs;
+        lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+        return false;
+    }
     WorldPosition::LastPathStepType() = 0;
     TravelPath movePath;
     if (exactPath)
@@ -3499,6 +3541,17 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         }
         lastMove.movePathType = WorldPosition::LastPathStepType();
     }
+
+    if (heldBy && RouteLeadsAwayFrom(bot, heldBy, movePath, endPos))
+    {
+        ai::LeadRouteRefuse(lastMove.leadRoute, bot->GetMapId(), LeadRoutePointOf(heldBy), LeadRoutePointOf(bot), heldBy->IsInCombat(), holdNowMs);
+        lastMove.setPath(TravelPath()); // not reused: the next search reads the route afresh
+        ai->StopMoving();
+        lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+        return false;
+    }
+    if (heldBy)
+        lastMove.leadRoute = {}; // a good way: the hold is over
 
     lastMove.setPath(movePath);
 
@@ -3602,8 +3655,6 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
 
     // #1265: a resting place (three turn-backs) takes no MoveTo either, on any map. A player's order and the exit's own walk pass.
-    bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
-        static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
     if (!movePath.empty() && !orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(WorldTimer::getMSTime()))
     {
         std::vector<ai::MagmaPoint> route;
