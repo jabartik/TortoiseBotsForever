@@ -113,11 +113,11 @@ bool FerociousBiteTimeTrigger::IsActive()
     if (AI_VALUE2(uint8, "combo", "current target") < 5)
         return false;
 
-    // At 5 CP bite only when Rip is absent or healthy (>10 s left), so
-    // bite never clips a Rip refresh. (Donor also checks savage roar —
-    // no such spell in 1.18.1.)
+    // At 5 CP bite when Rip is absent, or has 4 s or more left and the energy
+    // is there: the points are back before Rip needs them again. Rip lasts
+    // 12 s, so a longer wait meant the bite practically never came.
     Aura* rip = ai->GetAura("rip", target, true);
-    return !rip || rip->GetDuration() > 10000;
+    return !rip || (rip->GetDuration() >= 4000 && AI_VALUE2(uint8, "energy", "self target") >= 60);
 }
 
 bool OocRebirthTrigger::IsTargetValid(Unit* target)
