@@ -1348,6 +1348,8 @@ bool BindMember(RunRec& rec, Player* bot, Player* tank)
 
 void ReleaseMember(RunRec& rec, ObjectGuid guid)
 {
+    // #1265: what a sneak row lent the member goes back first, while he still is the run's (kick, leave, run end).
+    sneakrow::RestoreBot(rec.leader, guid);
     auto const it = rec.bound.find(guid);
     if (it == rec.bound.end())
         return;
@@ -1431,7 +1433,12 @@ void SyncBinding(RunRec& rec, Group* group, Player* lead)
             continue;
         }
         if (boundByRun)
+        {
+            // #1265: a member a player took over keeps nothing a sneak row lent him.
+            if (BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader) == BindingEntry::Other)
+                sneakrow::RestoreBot(rec.leader, slot.guid);
             continue;
+        }
         // A roster transfer into the party is not the run's to take when another live run already holds the bot: that run's orders and
         // the role it set stay its own, and binding here would put two runs over one bot.
         if (Player* bot = InWorld(slot.guid))
@@ -3459,6 +3466,8 @@ void RejoinRelogOnStart(Player* leader, Group* group, uint32 nowMs)
 
 void OnBotLogout(ObjectGuid leader)
 {
+    // #1265: a bot leaving the world gets back what a sneak row lent it while it is still there (`leader` is whoever logs out).
+    sneakrow::RestoreLeaving(leader);
     // TBF-B1 review finding 7: an ended record of a bot that just left the world goes too (Remove flushes its unread events
     // first). A live run is the tick's: its own rule stops it when the lead is off the plan's map.
     RunRec* rec = Find(leader);

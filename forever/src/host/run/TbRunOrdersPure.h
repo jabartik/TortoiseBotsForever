@@ -393,7 +393,7 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
     if (verb == "sneak")
     {
         // #1265 the sneak row's aggregate orders, the run's own (a `.tb cmd` is refused by the executor): every member gets the same act in one tick.
-        std::string const usage = "sneak pets away | drink <item> <x> <y> <z> <radius> | walk <x> <y> <z> <radius> | quiet off | end";
+        std::string const usage = "sneak pets away | drink <item> <x> <y> <z> <radius> | walk <x> <y> <z> <radius> [<bot>] | quiet off | end";
         if (args.empty())
             return invalid(usage);
         out.verb = Verb::Sneak;
@@ -406,7 +406,7 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
             return true;
         // drink <item> <x> <y> <z> <radius> and walk <x> <y> <z> <radius>: the end of the walk, so the executor leaves a bot already there alone.
         bool const drink = args[0] == "drink" && args.size() == 6;
-        if (drink || (args[0] == "walk" && args.size() == 5))
+        if (drink || (args[0] == "walk" && (args.size() == 5 || args.size() == 6)))
         {
             std::size_t const at = drink ? 2 : 1;
             if (drink)
@@ -427,6 +427,8 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
             out.y = point.y;
             out.z = point.z;
             out.radiusYd = radius;
+            if (!drink && args.size() == 6)
+                out.bot = args[5];      // one walker only (the way back after it lost the invisibility)
             return true;
         }
         return invalid(usage);

@@ -292,18 +292,27 @@ void TestWalkAndArrival()
     CHECK(!r.sneakState.Active());
 }
 
-// The aura shorter than the walk needs is only a log line: the walk goes out.
-void TestShortAuraIsAnote()
+// The walk starts only when every walker's invisibility lasts for the walk from where he stands: 71 yd at 7 yd/s and 1 s.
+void TestShortAuraDoesNotWalk()
 {
     DungeonPlan plan = Plan();
     Run r = Start(&plan, 1);
     World w;
     ToDrink(r, w);
-    Everyone(w, 3000);
-    std::string const order = T(r, w);
-    CHECK(order == "sneak walk 92.0 155.0 109.5 3.0");
-    CHECK(r.state == State::Running);
-    CHECK(Has(r.note, "aura left"));
+    Everyone(w, 18000);
+    w.auraMs[2] = 11000;             // 11.1 s are needed
+    for (int i = 0; i < 4; ++i)
+    {
+        std::string const order = T(r, w);
+        CHECK(order.compare(0, 10, "sneak walk") != 0);
+    }
+    CHECK(r.sneakState.failures == 1);
+    Run r2 = Start(&plan, 1);
+    World enough;
+    ToDrink(r2, enough);
+    Everyone(enough, 18000);
+    enough.auraMs[2] = 11200;
+    CHECK(T(r2, enough) == "sneak walk 92.0 155.0 109.5 3.0");
 }
 
 // A walk that does not arrive within timeout_s pauses naming the member and its place.
@@ -617,6 +626,50 @@ void TestShortOfTheLandingWalksNobodyBack()
     CHECK(order == kDrink);
 }
 
+// ---- 7j. on the way: a death or another map ends the quiet on that very tick, nobody in combat ----
+void TestDeathOrMapOnTheWayEndsQuiet()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToWalk(r, w);
+    w.x = 130.0f;
+    Everyone(w, 9000);
+    w.dead = 1;
+    CHECK(T(r, w) == "sneak end");
+    CHECK(!r.sneakState.quiet && !r.sneakState.petsAway);
+    // ... and a member read on another map.
+    Run r2 = Start(&plan, 1);
+    World w2;
+    ToWalk(r2, w2);
+    Everyone(w2, 9000);
+    Facts f = Read(w2);
+    f.members[3].otherCopy = true;
+    CHECK(Tick(r2, f) == "sneak end");
+}
+
+// ---- 7k. a walker who loses the invisibility with nobody in combat goes on to the nearer end ----
+void TestLostOnTheWayGoesToTheNearerEnd()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToWalk(r, w);
+    w.x = 150.0f;                    // 13 yd from the start, 58 from the end
+    Everyone(w, 9000);
+    w.auraMs[3] = 0;
+    CHECK(T(r, w) == "sneak walk 163.0 154.0 109.5 3.0 Rogue");
+    CHECK(r.sneakState.quiet);       // the party stays quiet
+    CHECK(T(r, w).empty());          // once
+    Run r2 = Start(&plan, 1);
+    World w2;
+    ToWalk(r2, w2);
+    w2.x = 110.0f;                   // nearer the landing: the walk he has goes there
+    Everyone(w2, 9000);
+    w2.auraMs[3] = 0;
+    CHECK(T(r2, w2).empty());
+}
+
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
 void TestClearIsTheWholeLine()
 {
@@ -757,7 +810,7 @@ int main()
     RUN(TestNoItemWaitsThenPauses);
     RUN(TestMissingAuraNobodyWalks);
     RUN(TestWalkAndArrival);
-    RUN(TestShortAuraIsAnote);
+    RUN(TestShortAuraDoesNotWalk);
     RUN(TestWalkTimeoutPauses);
     RUN(TestSeenInTheMiddleEndsQuietAtOnce);
     RUN(TestSeenThenBackToStart);
@@ -775,6 +828,8 @@ int main()
     RUN(TestPartlyAcrossLeadLeftBehind);
     RUN(TestFailedRoundWaitsOutTheCooldown);
     RUN(TestShortOfTheLandingWalksNobodyBack);
+    RUN(TestDeathOrMapOnTheWayEndsQuiet);
+    RUN(TestLostOnTheWayGoesToTheNearerEnd);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);

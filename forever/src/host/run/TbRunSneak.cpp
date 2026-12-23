@@ -323,6 +323,16 @@ void RestoreBot(ObjectGuid leader, ObjectGuid bot)
     Settle(found);
 }
 
+void RestoreLeaving(ObjectGuid bot)
+{
+    for (auto it = Ledger().begin(); it != Ledger().end();)
+    {
+        auto const leader = it++;       // RestoreBot may drop the leader's map
+        if (leader->second.count(bot))
+            RestoreBot(leader->first, bot);
+    }
+}
+
 void Retry()
 {
     for (auto it = Ledger().begin(); it != Ledger().end();)
@@ -401,6 +411,7 @@ Answer QuietOff(ObjectGuid) { return Answer(); }
 Answer End(ObjectGuid) { return Answer(); }
 void Restore(ObjectGuid) {}
 void Retry() {}
+void RestoreLeaving(ObjectGuid) {}
 void RestoreBot(ObjectGuid, ObjectGuid) {}
 void ReadFacts(RunRec&, Player*, DungeonRun::Facts&) {}
 bool Holds(ObjectGuid) { return false; }

@@ -175,6 +175,10 @@ static void TestParse()
     CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "drink" && p.item == 9172 && p.x == 92.0f && p.z == 109.5f && p.radiusYd == 3.0f);
     p = Parse("sneak walk 92.0 155.0 109.5 4.0");
     CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.x == 92.0f && p.y == 155.0f && p.z == 109.5f && p.radiusYd == 4.0f);
+    CHECK(p.bot.empty());
+    p = Parse("sneak walk 163.0 154.0 109.5 3.0 Mheal");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.bot == "Mheal" && p.x == 163.0f);
+    CHECK(CodeOf("sneak drink 9172 1 2 3 3 Mheal") == "invalid");
     p = Parse("sneak quiet off");
     CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "quiet");
     p = Parse("sneak end");
