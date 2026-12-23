@@ -21756,6 +21756,7 @@ constexpr std::uint32_t kStandHoldWalkMax = 6;           // walk-back orders per
 constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than the tank with attackers this long in a row: the party is not holding, let the tank go
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
+constexpr std::uint32_t kStandHoldRecallCapMs = 12000;   // a recalled (or never recalled) member hit this long in a row: let the tank go
 static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
 static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off");
 static_assert(RunTuning{}.standPullWanderWaitMs == 0, "TortoiseBots.Run.StandPullWanderWaitSec default is 0 (off)");
@@ -22015,6 +22016,7 @@ inline bool StandHoldTargetPoint(Run& r, const Facts& f, const PlanStep& st, flo
 
 inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
 {
+    bool const keptLastTick = r.standHoldKeeps; // why a recall walk built last tick could not go out
     r.standHoldKeeps = false;
     r.standHoldWalkOrder.clear();
     r.standHoldWalkWhy.clear();
@@ -22144,25 +22146,29 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         {
             if (r.standHoldRecallName.empty())
             {
-                // The first deferral starts the clock at zero: this tick's dt is not yet time off the stand.
+                // The clock stays at zero until this member's walk has gone out (standHoldRecallWalkMs).
                 r.standHoldRecallName = hitMember->name;
                 r.standHoldRecallMs = 0;
                 r.standHoldRecallWalkMs = 0;
                 r.standHoldRecallAwayYd = 0.0f;
             }
-            else
+            else if (r.standHoldRecallWalkMs != 0)
                 r.standHoldRecallMs += dt;
+            bool const sent = r.standHoldRecallWalkMs != 0;
             bool const recallExpired = r.standHoldRecallMs >= Tuning().standHoldRecallMs;
             bool const recallsSpent = r.standHoldRecallCount >= kStandHoldWalkMax;
-            if (recallExpired || recallsSpent)
-                why = hitName + " has had attackers for " + std::to_string(r.standHoldMemberHitMs / 1000) +
-                    " s off the stand (recalled, did not come back)";
+            if (recallExpired || recallsSpent || r.standHoldMemberHitMs >= kStandHoldRecallCapMs)
+                why = hitName + " has had attackers for " + std::to_string(r.standHoldMemberHitMs / 1000) + " s off the stand (" +
+                    (sent ? "recalled, did not come back"
+                          : recallsSpent ? "never recalled: the recall walks of this fight are spent"
+                          : keptLastTick ? "never recalled: other orders took the order slot"
+                                         : "never recalled: the tank's hold had not started") + ")";
             else
             {
                 deferred = true;
                 float const awayYd = ai::PlanDistance(hitMember->x, hitMember->y, hitMember->z, anchor->x, anchor->y, anchor->z);
                 bool buildWalk = true;
-                if (r.standHoldRecallCount > 0)
+                if (r.standHoldRecallWalkMs != 0)
                 {
                     if (r.runMs - r.standHoldRecallWalkMs < kRunWalkStallMs)
                         buildWalk = false;
