@@ -338,6 +338,14 @@ namespace ai
 	    // (live H8: vetoed on the ticks the mage needed it most). Same
 	    // precedent as CastBuffSpellAction's threat-None self casts.
 	    virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+	    // #1747: hits push the channel back. Impossible (not useless) while
+	    // attacked, so the row's "mana potion" alternative runs instead.
+	    bool isPossible() override
+	    {
+	        if (!CastSpellAction::isPossible())
+	            return false;
+	        return playerOrder || AI_VALUE(uint8, "my attacker count") == 0;
+	    }
 	};
 
     class CastCounterspellOnEnemyHealerAction : public CastSpellOnEnemyHealerAction
