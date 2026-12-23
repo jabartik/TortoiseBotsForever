@@ -2,6 +2,7 @@
 #include "CastCustomSpellAction.h"
 
 #include "playerbot/CastRequestPolicy.h"
+#include "playerbot/HunterHawkPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/item/MissingReagentPolicy.h"
 #include "playerbot/strategy/ItemVisitors.h"
@@ -113,6 +114,14 @@ bool CastCustomSpellAction::Execute(Event& event)
 
     if (!bot->IsAlive())
         return false;
+
+    // A spell the server cannot take yet: the one who asked is told, nothing is cast.
+    if (HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+    {
+        if (Player* requester = event.GetOwner() ? event.GetOwner() : ai->GetMaster())
+            ai->TellPlayerNoFacing(requester, kHunterHawkHeldText, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+        return false;
+    }
 
     Unit* target = nullptr;
     if (!castreq::CastsOnSelf(event.getSource()))

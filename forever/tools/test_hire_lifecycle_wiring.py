@@ -168,6 +168,18 @@ def main():
     # The party is Group.cpp's: dismissing is leaving, said once at the logout path and in the guide.
     check("Dismissing is leaving (#1314)" in botmgr, "the logout path says that dismissing is leaving")
     check("Sending a hire away is leaving the party" in read("docs/server/settings/hiring.md"), "the hire guide says it too")
+    # The rule is the same whichever real player is offline, the hirer included, and for a raid.
+    check("a party or a raid when a member leaves and fewer than two of those who remain are online"
+          in read("docs/server/settings/hiring.md")
+          and "ends when the last hire leaves while you or the friend is offline" in read("docs/server/settings/hiring.md"),
+          "the hire guide says when a leaving hire ends the party, also with the hirer offline")
+    check("also when the one offline is you" in read("docs/play/commands/roster-and-hiring.md"),
+          "the hire command page says it for an offline hirer")
+    # The one left online is told by the core: a hire leaves as a member, never by a disband of ours (which could hide it).
+    logout = botmgr.split("void BotMgr::OnPlayerLogout", 1)[1].split("\n}", 1)[0]
+    check("->Disband(" not in lifecycle and "->Disband(" not in logout
+          and "player->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);" in logout,
+          "a hire leaves the party as a member does, so the core's own disband message reaches whoever is left")
     for gone in ["DecideHireOnDisband", "DrainRegroups", "QueueRegroup", "IsRegroupPending", "PendingRegroup"]:
         check(gone not in lifecycle and gone not in header, "no re-invite is left: " + gone)
     check("ShouldDismissHireOnDisband(record.commandState)" in

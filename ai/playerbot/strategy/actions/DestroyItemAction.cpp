@@ -7,6 +7,7 @@
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "../../../../runtime/AltBotService.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 
 using namespace ai;
 
@@ -61,6 +62,9 @@ bool DestroyItemAction::DestroyItem(FindItemVisitor* visitor, Player* requester)
 	for (std::list<Item*>::iterator i = items.begin(); i != items.end(); ++i)
     {
 		Item* item = *i;
+        // A dungeon run's lent item is the run's to take back.
+        if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+            continue;
         // Never destroy order stock on an explicit id call.
         if (item && bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
         {
@@ -259,7 +263,7 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
                 {
                     if (ItemTemplate const* proto = pItem->GetTemplate())
                     {
-                        if (proto->GetQuality() == ITEM_QUALITY_POOR)
+                        if (proto->GetQuality() == ITEM_QUALITY_POOR && !TortoiseBots::RunGivenItems::Has(pItem->GetGUID().GetCounter()))
                         {
                             std::ostringstream out; out << ai->GetChatHelper()->formatItem(proto) << " destroyed";
                             sLog.outDetail("%s via DestroyAllGrayItemsAction", out.str().c_str());
@@ -280,7 +284,7 @@ bool DestroyAllGrayItemsAction::Execute(Event& event)
         {
             if (ItemTemplate const* proto = pItem->GetTemplate())
             {
-                if (proto->GetQuality() == ITEM_QUALITY_POOR)
+                if (proto->GetQuality() == ITEM_QUALITY_POOR && !TortoiseBots::RunGivenItems::Has(pItem->GetGUID().GetCounter()))
                 {
                     std::ostringstream out; out << ai->GetChatHelper()->formatItem(proto) << " destroyed";
                     sLog.outDetail("%s via DestroyAllGrayItemsAction", out.str().c_str());

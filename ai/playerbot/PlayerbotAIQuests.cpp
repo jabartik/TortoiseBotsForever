@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "PlayerbotAI.h"
+#include "host/TbRunLent.h"
 
 using namespace ai;
 
@@ -22,6 +23,9 @@ void PlayerbotAI::DropQuest(uint32 questIdToDrop)
 
         if (questId == questIdToDrop)
         {
+            // Dropping the quest takes its items by entry: it waits while a dungeon run's loan is one of them.
+            if (TortoiseBots::HandsInLent(bot, sObjectMgr->GetQuestTemplate(questIdToDrop)))
+                return;
             if (Quest const* q = sObjectMgr->GetQuestTemplate(questIdToDrop))
                 sPlayerbotAIConfig.logEvent(this, "QuestDropped", QuestTitleCompat(q), std::to_string(questIdToDrop));
 

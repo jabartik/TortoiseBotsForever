@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Bots ignore creatures and objects whose data is missing instead of stopping the server.
+- Docs: the hire guide says when a hire leaving disbands the party: the game does it as for any member, whichever of the owner and a friend is offline (#1314)
+- Hunter bots do not use Summon Hawk for now: a fault in the server core could stop the server.
 - Hire: `.bot logout` on a hire with no ledger row no longer asks to try again for ever; it says there is no hire record, keeps the character and logs it out like any bot (#1314)
 - Pool: a startup reset no longer drops the lineage history of the bots it leaves in place, and the server log says when a `once:` token is already used and that the next reset needs a new one (#1314)
 - Mage: a direct `do blizzard` order is no longer answered `useless` in the first 10 seconds of a fight or outside one (Part of #1265)
@@ -18,6 +21,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
+- Offline auction-house buyer: each buyout and bid is one database transaction now, as in the core's own auction bot. The buyer's journal, its read-backs and its repair of mails after a crash are gone. A purchase the database does not confirm stops the buyer until the next server start. The buyer does not start with `CharacterDatabase.WorkerThreads` above 1 or on a core older than ForeverCore 0.1.41. The buyer compares a listing with the database before it buys. The buyer bids where a player may bid: not on stackable listings, and not on listings without a minimum bid. The old table is renamed to `tortoise_bots_ahbot_buyout_old` and never read; a game master can see what an older version left unfinished with `SELECT * FROM tortoise_bots_ahbot_buyout_old ORDER BY created_at;` (#1385)
+- Run: the items a dungeon run gives its bots (keys and other plan items, potions) live in memory only: never saved, never merged with the bot's own, gone by themselves after a crash or a logout. The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`) and no longer read. A bag upgrade leaves lent items where they are (#1385)
+- Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (default off; #1265)
 - Dungeon plans: The Drowned City leaves the flooded quarter out. On ForeverCore 0.1.43 its creatures stand deep under water; the plan now has 159 steps and 60 pulls (#1265)
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)

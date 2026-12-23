@@ -58,6 +58,7 @@
 #include "host/TbHostRaidTactics.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/BotActionLog.h"
+#include "ai/playerbot/HunterHawkPolicy.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
@@ -1005,9 +1006,8 @@ public:
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // The item-leg skip's crash ledger: an instance a run gave this bot before the server stopped is destroyed before the
-            // bot can use it (a live run that still owns it keeps it).
-            TortoiseBots::run::CleanupGivenOnLogin(player);
+            // What a run gave this character's earlier Player object is gone with it (memory only).
+            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             // #815: a bot that logged out of a bot-led run's party goes back into it (once, at this login).
             TortoiseBots::run::RestoreRelogOnLogin(player);
 #endif
@@ -2589,6 +2589,15 @@ public:
         else
             target = bot->GetVictim() ? bot->GetVictim() : bot;
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // Held for the same reason as the bot's own casts (HunterHawkPolicy.h).
+        if (ai::HunterHawkHeldByConfig(spellId))
+        {
+            handler->PSendSysMessage("TortoiseBots: %s", ai::kHunterHawkHeldText);
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+#endif
         SpellCastResult const result = bot->CastSpell(target, spellId);
         handler->PSendSysMessage("TortoiseBots: %s casts %u on %s: result %u (0 = ok).", name.c_str(), spellId,
             target->GetName().c_str(), uint32(result));
@@ -2842,6 +2851,7 @@ void AddSC_tortoisebots()
     TortoiseBots::tbplayer::AddScripts();   // #1292: PlayerScript::OnCommand -> the player-level `.tb` words (host/player/TbTbPlayerCmd.cpp)
 #ifdef TORTOISEBOTS_SLICE1
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
+    tbhost::ahbot::RegisterScripts();         // #1385: the auction-house buyer sees what `.reload auctions` loads
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
     tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
     tbhost::mimic::RegisterScripts();                 // the master's item use -> the mimic consumable row

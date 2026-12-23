@@ -28,6 +28,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "host/TbRunLent.h"
 
 using namespace ai;
 
@@ -131,7 +132,7 @@ namespace
     void TakeBackMadeItem(Player* bot)
     {
         if (uint32 const itemId = sCampMgr.TakeMadeItem(GuidKey(bot)))
-            bot->DestroyItemCount(itemId, 1, true);
+            TortoiseBots::DestroyOwnItems(bot, itemId, 1);
     }
 
     void StandUp(Player* bot)
