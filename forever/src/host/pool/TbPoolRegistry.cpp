@@ -440,10 +440,10 @@ void LoadConfig()
     State& s = Get();
     bool const reload = s.configured;
     s.configured = true;
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.Enable", true);
-    s.createPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30), 0, 600));
-    s.maxCharacters = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters)), 0, 100000));
-    s.censusComposition = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.CensusComposition", true);
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.Enable", true, true);
+    s.createPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.CreatePerMinute", 30, true), 0, 600));
+    s.maxCharacters = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.MaxCharacters", int32(world::DefaultMaxPoolCharacters), true), 0, 100000));
+    s.censusComposition = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.CensusComposition", true, true);
     if (!reload)
         return;
     // A config reload re-reads everything: the keys, the two tables and the rows. A server started with the key off and turned on

@@ -4,6 +4,7 @@
 //
 // The claim runs on the world thread from chatin::Resolve before the inbox push, so an answered line never reaches the engine. A
 // line this file leaves alone (a bare party `use`, an item the engine knows, another bot's name) is unchanged for the engine.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbHostObjectUse.h"
 
@@ -58,7 +59,7 @@ constexpr char const* kRitualSpellName = "ritual of summoning";
 
 bool Enabled()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", false, true);
+    return tbhost::livekeys::Get().objectUseCommands;
 }
 
 void Tell(Player* bot, Player* to, std::string const& text)

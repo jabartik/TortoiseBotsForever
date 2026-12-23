@@ -1347,9 +1347,9 @@ bool ReadTradedBox(Player* bot, TradedBox& out)
 
 void LoadConfig()
 {
-    g_pickpocket.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Pickpocket", true), std::memory_order_release);
-    g_lockboxes.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Lockboxes", true), std::memory_order_release);
-    g_lockboxMail.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.LockboxMail", true), std::memory_order_release);
+    g_pickpocket.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Pickpocket", true, true), std::memory_order_release);
+    g_lockboxes.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.Lockboxes", true, true), std::memory_order_release);
+    g_lockboxMail.store(sConfigMgr->GetBoolDefault("TortoiseBots.World.LockboxMail", true, true), std::memory_order_release);
 }
 
 bool PickpocketEnabled() { return g_pickpocket.load(std::memory_order_acquire); }

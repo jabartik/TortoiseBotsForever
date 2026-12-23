@@ -1,3 +1,4 @@
+#include "playerbot/policy/PerTurnPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/CastCancelLog.h"
@@ -6971,6 +6972,23 @@ void PlayerbotAI::LiftRunHold(bool restoreDefault)
         RestoreRunHoldMovement(std::string());
 }
 
+void PlayerbotAI::NoteActionTextAsked()
+{
+    // A new ask of a bot that writes nothing right now: what its engines still hold is from an old group or an old ask
+    // (an engine that has not run since never dropped it itself).
+    if (!ActionTextAsked() && sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+        for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; i++)
+            if (engines[i])
+                engines[i]->ClearLastAction();
+    actionTextAsked = true;
+    actionTextAskedMs = WorldTimer::getMSTime();
+}
+
+bool PlayerbotAI::ActionTextAsked() const
+{
+    return ai::ActionTextAskedRecently(actionTextAsked, actionTextAskedMs, WorldTimer::getMSTime());
+}
+
 std::string PlayerbotAI::HandleRemoteCommand(std::string command)
 {
     if (command == "state")
@@ -7074,6 +7092,7 @@ std::string PlayerbotAI::HandleRemoteCommand(std::string command)
     }
     else if (command == "action")
     {
+        NoteActionTextAsked();
         return currentEngine->GetLastAction();
     }
     else if (command == "values")

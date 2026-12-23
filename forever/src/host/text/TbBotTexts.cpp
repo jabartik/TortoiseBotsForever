@@ -43,7 +43,7 @@ bool Enabled()
 void Load()
 {
     s_table.clear();
-    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.BotTexts.Enable", false);
+    s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.BotTexts.Enable", false, true);
     if (!s_enabled)
         return;
 

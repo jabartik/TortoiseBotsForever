@@ -227,7 +227,7 @@ class Wiring(unittest.TestCase):
     def test_switch_and_feed(self):
         """The key is read on the reload path, the block rides SERVER_INFO, nothing else moves."""
         dashboard = read(DASHBOARD)
-        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Behaviour", true)', dashboard)
+        self.assertIn('GetBoolDefault("TortoiseBots.Dashboard.Behaviour", true, true)', dashboard)
         self.assertIn('\\"behaviour\\":', dashboard)
         start = dashboard.index("void SendServerInfo()")
         self.assertLess(start, dashboard.index('\\"behaviour\\":'))

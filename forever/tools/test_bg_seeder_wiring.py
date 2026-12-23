@@ -90,7 +90,7 @@ class AutonomousSeederWiring(unittest.TestCase):
         self.assertIn("bool botOnlySeeded = false", self.join)
 
     def test_own_instance_budget(self):
-        self.assertIn('GetIntDefault("TortoiseBots.Bg.AutonomousMaxInstances", 1)', self.host)
+        self.assertIn('GetIntDefault("TortoiseBots.Bg.AutonomousMaxInstances", 1, true)', self.host)
         self.assertIn("BgSeedInstances(S().maxInstances, S().autonomousMaxInstances)", self.host)
         self.assertIn("TortoiseBots.Bg.AutonomousMaxInstances = 1", self.conf)
         self.assertIn("must stay below TortoiseBots.Bg.MaxInstancesWithBots", self.host,
@@ -166,7 +166,7 @@ class AutonomousSeederWiring(unittest.TestCase):
         self.assertIn("if (!facts.autonomous || facts.humanWaiting || !facts.mapPlayed || !facts.minimum)", self.policy)
         self.assertIn("if (facts.held[side] + facts.available[side] < facts.minimum)", self.policy)
         self.assertIn("!facts.caps.ownBucketCounted && !facts.caps.ownBucketRunning", self.policy)
-        self.assertIn('GetIntDefault("TortoiseBots.Bg.Autonomous", 0)', self.host)
+        self.assertIn('GetIntDefault("TortoiseBots.Bg.Autonomous", 0, true)', self.host)
         self.assertIn("TortoiseBots.Bg.Autonomous = 0", self.conf)
 
     def test_candidate_count_uses_the_same_predicate(self):

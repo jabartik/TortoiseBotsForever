@@ -18,7 +18,7 @@ def text(rel):
 class RestCapWiring(unittest.TestCase):
     def test_option_on_by_default(self):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestCapExtend", true)', facts)
+        self.assertIn('tbhost::livekeys::Get().restCapExtend', facts)
         conf = text("forever/conf/tortoisebots.conf.dist")
         self.assertIn("TortoiseBots.Run.RestCapExtend = 1", conf)
 

@@ -116,7 +116,7 @@ def check(botmgr, botmgr_h, join, host_guild, request_pure_h, invite_pure_h, con
     # ---- MinLevel config, accessor, template and docs ----
     code_botmgr = code_only(botmgr)
     if not re.search(
-        r'std::clamp<int32>\(\s*sConfigMgr->GetIntDefault\(\s*"TortoiseBots\.World\.GuildAcceptPlayers\.MinLevel"\s*,\s*10\s*\)\s*,\s*1\s*,\s*255\s*\)',
+        r'std::clamp<int32>\(\s*sConfigMgr->GetIntDefault\(\s*"TortoiseBots\.World\.GuildAcceptPlayers\.MinLevel"\s*,\s*10\s*,\s*true\s*\)\s*,\s*1\s*,\s*255\s*\)',
         code_botmgr,
     ):
         raise AssertionError("BotMgr::LoadConfig must read TortoiseBots.World.GuildAcceptPlayers.MinLevel with fallback 10 clamped 1..255")
@@ -180,7 +180,7 @@ class GuildRequestR2Wiring(unittest.TestCase):
             # drop askerLevel fill
             (2, JOIN.replace("facts.askerLevel = asker->GetLevel();", "")),
             # MinLevel fallback 10 -> 1
-            (0, BOTMGR.replace('GetIntDefault("TortoiseBots.World.GuildAcceptPlayers.MinLevel", 10)',
+            (0, BOTMGR.replace('GetIntDefault("TortoiseBots.World.GuildAcceptPlayers.MinLevel", 10, true)',
                                'GetIntDefault("TortoiseBots.World.GuildAcceptPlayers.MinLevel", 1)')),
             # template 10 -> 1
             (6, CONF.replace("TortoiseBots.World.GuildAcceptPlayers.MinLevel = 10",

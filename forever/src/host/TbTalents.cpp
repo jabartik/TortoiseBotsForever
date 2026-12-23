@@ -496,8 +496,8 @@ std::vector<SpentTalent> ReadSpentTalents(Player* bot)
 
 void LoadConfig()
 {
-    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.AutoTalentsOnLevel", true), std::memory_order_relaxed);
-    g_censusSpec.store(sConfigMgr->GetBoolDefault("TortoiseBots.Pool.CensusSpec", true), std::memory_order_relaxed);
+    g_enabled.store(sConfigMgr->GetBoolDefault("TortoiseBots.AutoTalentsOnLevel", true, true), std::memory_order_relaxed);
+    g_censusSpec.store(sConfigMgr->GetBoolDefault("TortoiseBots.Pool.CensusSpec", true, true), std::memory_order_relaxed);
 }
 
 void LogStartupSelfCheck()

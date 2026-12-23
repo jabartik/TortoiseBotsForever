@@ -1,3 +1,4 @@
+#include "host/TbLiveKeys.h"
 #include "host/TbHostAuction.h"
 #include "host/TbPoolBags.h"
 #include "playerbot/policy/ah/AhListingPolicy.h"
@@ -125,7 +126,7 @@ void AppendItemsFromResult(Player const* bot, AuctionHouseObject* house,
 bool IsWorldAuctionEnabled()
 {
     // On: a fresh server ships the living auction house; the key turns it off.
-    return sConfigMgr->GetBoolDefault("TortoiseBots.World.Auction", true);
+    return tbhost::livekeys::Get().worldAuction;
 }
 
 uint32_t FactionHouseId(Creature const* auctioneer)

@@ -32,7 +32,7 @@ def read(rel):
 def botmgr_text():
     text = read(BOTMGR)
     if MUTATE:
-        text = text.replace('GetBoolDefault("TortoiseBots.World.Disenchant", true)',
+        text = text.replace('GetBoolDefault("TortoiseBots.World.Disenchant", true, true)',
                             'GetBoolDefault("TortoiseBots.World.Disenchant", false)')
     return text
 
@@ -50,8 +50,8 @@ class TestEnchantUpkeepWiring(unittest.TestCase):
 
     def test_switches_default_to_the_ported_behaviour(self):
         text = botmgr_text()
-        self.assertIn('GetBoolDefault("TortoiseBots.World.Disenchant", true)', text)
-        self.assertIn('GetBoolDefault("TortoiseBots.World.EnchantGear", true)', text)
+        self.assertIn('GetBoolDefault("TortoiseBots.World.Disenchant", true, true)', text)
+        self.assertIn('GetBoolDefault("TortoiseBots.World.EnchantGear", true, true)', text)
         self.assertIn("_disenchantUpkeepEnabled", text)
         self.assertIn("_enchantGearEnabled", text)
         conf = read("forever/conf/tortoisebots.conf.dist")

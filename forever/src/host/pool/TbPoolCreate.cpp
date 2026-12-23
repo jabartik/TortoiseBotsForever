@@ -7,6 +7,7 @@
 // the claim's name on the claim's account - so a crash, a failed write or a restart never leaves an unmanaged account or
 // character, and reconciliation only ever removes what the claim proves the pool made.
 #include "host/pool/TbPoolCreate.h"
+#include "host/TbLiveKeys.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -388,7 +389,7 @@ Step MakeOne(State& s)
 
     world::PoolComposition composition;
     std::uint8_t gender = 0;
-    bool const clientPairs = sConfigMgr->GetBoolDefault("TortoiseBots.Pool.ClientPairs", false);
+    bool const clientPairs = tbhost::livekeys::Get().poolClientPairs;
     if (s.lineageJob)
     {
         // The lineage's class and faction are fixed; the race is one this faction can make the class with, rolled again on
@@ -565,7 +566,7 @@ Step MakeOne(State& s)
     }
 
     std::string surname;
-    if (sConfigMgr->GetBoolDefault("TortoiseBots.Names.Surnames", true) && CharacterCache::AreSurnamesEnabled())
+    if (tbhost::livekeys::Get().surnames && CharacterCache::AreSurnamesEnabled())
         surname = PickBotCharacterSurname(composition.race);
     std::string const error = BotMgr::Instance().CreateCharacter(chosen.id, name, composition.race, composition.klass, gender, surname);
     if (!error.empty())
@@ -771,7 +772,7 @@ void BackfillSurnames()
 {
     if (!Enabled())
         return;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Names.Surnames", true) || !CharacterCache::AreSurnamesEnabled())
+    if (!tbhost::livekeys::Get().surnames || !CharacterCache::AreSurnamesEnabled())
         return;
 
     std::vector<Character> const& chars = Characters();
@@ -1014,7 +1015,7 @@ CreateStart RefillAtStartup(std::uint32_t targetOnline)
     if (Creating())
         return start;                       // nothing can run this early, but a job is never stacked
     std::string failure;
-    if (sConfigMgr->GetBoolDefault("TortoiseBots.Pool.RecoverMissingRegistry", true) && !RecoverMissingRegistry(failure))
+    if (sConfigMgr->GetBoolDefault("TortoiseBots.Pool.RecoverMissingRegistry", true, true) && !RecoverMissingRegistry(failure))
     {
         start.message = std::move(failure);
         return start;

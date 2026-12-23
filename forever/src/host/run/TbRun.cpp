@@ -1,4 +1,5 @@
 // Slice 5, host package H5: see TbRun.h. Built with TORTOISEBOTS_SLICE1 only.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRun.h"
@@ -3054,7 +3055,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // no GM revive, no summon; the order goes out from the run, so it is not an outside order.
     if (run.state == State::Paused && recover::IsRegroupsDidNotHoldPause(run.note))
     {
-        bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SelfRecover", true);
+        bool const optionOn = tbhost::livekeys::Get().selfRecover;
         recover::Decision const verdict = recover::Decide(rec.recover, run.step, run.note, facts.maxMemberYd, optionOn);
         int32 const at = run.step < plan->steps.size() ? int32(run.step) : -1;
         if (verdict.recover)
@@ -5256,15 +5257,11 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
         if (!run::facts::FightTetherRead(limit, facts, rec->run, facts.leadAlive, lead->GetPositionX(), lead->GetPositionY(),
                 lead->GetPositionZ(), sPlayerbotAIConfig.dungeonRunStandPullLeash, out))
             return false;
-        // TortoiseBots.Run.TetherIdleGuard (default 0): a walk back that wakes an idle pack is refused or moved (FightTetherSupervise). Read
-        // with the tether's own read (cached per member), so a conf reload counts on the next read. Existing installations retain
-        // their live config without this new key: only the first read is non-quiet (one missing-key warning), all later reads are quiet.
-        static std::atomic<bool> idleGuardQuiet{false};
-        bool const quiet = idleGuardQuiet.exchange(true, std::memory_order_relaxed);
-        out.idleGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherIdleGuard", false, quiet);
+        // TortoiseBots.Run.TetherIdleGuard (default 0): a walk back that wakes an idle pack is refused or moved (FightTetherSupervise).
+        out.idleGuard = tbhost::livekeys::Get().tetherIdleGuard;
         // TortoiseBots.Run.TetherHoldAfterChecks (default 0): the target hold is stamped only after the host's walk checks pass
-        // (SuperviseFightTether, FightTetherHoldCurrentTarget). Read with the tether's own read, so a conf reload counts on the next read.
-        out.holdAfterChecks = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherHoldAfterChecks", false);
+        // (SuperviseFightTether, FightTetherHoldCurrentTarget).
+        out.holdAfterChecks = tbhost::livekeys::Get().tetherHoldAfterChecks;
         return true;
     }
     return false;

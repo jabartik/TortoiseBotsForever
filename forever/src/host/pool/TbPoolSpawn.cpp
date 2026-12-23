@@ -160,7 +160,7 @@ SpawnState Resolve(Player* bot)
 
 void LoadConfig()
 {
-    s_seedEnabled = sConfigMgr->GetBoolDefault(kKeySeed, true);
+    s_seedEnabled = sConfigMgr->GetBoolDefault(kKeySeed, true, true);
 }
 
 void LoadAtStartup()

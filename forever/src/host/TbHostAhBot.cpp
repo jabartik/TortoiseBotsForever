@@ -5,6 +5,7 @@
 // (runtime/policy/ah/AhBotItemPoolPolicy.h, AhBotPricingPolicy.h) choose what it lists and for how much. See
 // TbHostAhBot.h for the rules, TbHostAhBotPure.h for the coexistence caps and TbHostAhBotBuyerPure.h for what
 // the buyer may take.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbHostAhBot.h"
 
@@ -1183,8 +1184,7 @@ bool Enabled()
 
 bool CoreAhBotConfigured()
 {
-    return sConfigMgr->GetBoolDefault("AuctionHouseBot.Seller.Enabled", false) ||
-           sConfigMgr->GetBoolDefault("AuctionHouseBot.Buyer.Enabled", false);
+    return tbhost::livekeys::Get().coreAhBot;
 }
 
 void Update(std::uint32_t diff)

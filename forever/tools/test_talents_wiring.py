@@ -64,8 +64,8 @@ def check(files):
 
     pin("TraitMgr::ValidateConfigForCommit" in t, "TbTalents.cpp must validate each step via TraitMgr::ValidateConfigForCommit")
     pin("UpdateTraitConfig" in t, "TbTalents.cpp must commit via Player::UpdateTraitConfig")
-    pin('GetBoolDefault("TortoiseBots.AutoTalentsOnLevel", true)' in t, "TbTalents.cpp must read TortoiseBots.AutoTalentsOnLevel default true")
-    pin('GetBoolDefault("TortoiseBots.Pool.CensusSpec", true)' in t, "TbTalents.cpp must read TortoiseBots.Pool.CensusSpec default true")
+    pin('GetBoolDefault("TortoiseBots.AutoTalentsOnLevel", true, true)' in t, "TbTalents.cpp must read TortoiseBots.AutoTalentsOnLevel default true")
+    pin('GetBoolDefault("TortoiseBots.Pool.CensusSpec", true, true)' in t, "TbTalents.cpp must read TortoiseBots.Pool.CensusSpec default true")
     pin("BotMgr::Instance().IsPoolBot(bot->GetGUID())" in t, "TbTalents.cpp must apply the census spec roll to pool bots only")
     pin("BotMgr::Instance().IsBot" in t, "TbTalents.cpp must check BotMgr::Instance().IsBot")
 

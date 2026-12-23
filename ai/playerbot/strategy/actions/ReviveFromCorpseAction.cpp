@@ -24,6 +24,7 @@
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbGridHelpers.h"
 
 #include <algorithm>
@@ -59,7 +60,7 @@ namespace
         // Bots run to their body by default and take the healer only when the
         // body is out of reach or among the mobs that killed them: the sickness
         // on top only sent them back into a fight at a quarter of their stats.
-        if (!sConfigMgr->GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false))
+        if (!tbhost::livekeys::Get().botResurrectionSickness)
             bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS);
         return true;
     }

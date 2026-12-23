@@ -63,7 +63,7 @@ ENGINE_H = read("forever/src/host/TbEngineBrain.h")
 ENGINE_CPP = read("forever/src/host/TbEngineBrain.cpp")
 UNIT = read("forever/tools/test_alt_level_zone_pure.cpp")
 
-KEY = 'sConfigMgr->GetBoolDefault("TortoiseBots.AltBots.LevelZone", true)'
+KEY = 'sConfigMgr->GetBoolDefault("TortoiseBots.AltBots.LevelZone", true, true)'
 
 ORDER = [
     "if (!g_enabled)",

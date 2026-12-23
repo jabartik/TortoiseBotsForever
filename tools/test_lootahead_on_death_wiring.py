@@ -41,7 +41,7 @@ def function_body(source, signature_regex):
 class KeyIsReadAndDefaultsOff(unittest.TestCase):
     def test_glue_reads_the_key_with_default_false(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn(f'c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("{KEY}", false);', glue)
+        self.assertIn("c.lootAheadOnDeath = tbhost::livekeys::Get().lootAheadOnDeath;", glue)
 
     def test_pure_config_copies_the_key_into_facts(self):
         pure = text("forever/src/host/run/TbRunFactsPure.h")
@@ -58,7 +58,7 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
 
     def test_in_combat_key_is_read_copied_shipped_and_documented(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn(f'c.lootAheadInCombat = sConfigMgr->GetBoolDefault("{KEY_IN_COMBAT}", false);', glue)
+        self.assertIn("c.lootAheadInCombat = tbhost::livekeys::Get().lootAheadInCombat;", glue)
         pure = text("forever/src/host/run/TbRunFactsPure.h")
         self.assertIn("bool lootAheadInCombat = false;", pure)
         self.assertIn("f.lootAheadInCombat = c.lootAheadInCombat;", pure)
