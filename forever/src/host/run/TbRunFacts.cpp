@@ -1888,6 +1888,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // so a ramp or stairs it can walk are no fall (DungeonRun::FellThroughNoWalk).
         if (sameMap && !e.isLead && m.dz < -DungeonRun::kFellDeepDzYd)
             ReadMemberWayBack(c, bot, lead, m);
+        // TortoiseBots.Run.MemberFloorRescue asks the same read for a member above the lead bot, or less deep.
+        else if (sameMap && !e.isLead && std::fabs(m.dz) > TortoiseBots::run::offlevel::kDzYd &&
+            sConfigMgr->GetBoolDefault("TortoiseBots.Run.MemberFloorRescue", false, true))
+            ReadMemberWayBack(c, bot, lead, m);
         {
             // Issue #1265: an exact hop's row under way reads each member's walk to the landing point (the policy's cue).
             float landX = 0.0f, landY = 0.0f, landZ = 0.0f;
