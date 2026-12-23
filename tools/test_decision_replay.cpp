@@ -607,7 +607,7 @@ void TestLaterRunKeysTuningRoundTrips()
     CHECK(read.pullShotStop);
     CHECK(read.packMopUp);
     DungeonRun::RunTuning const older = DecodeTuning(ParseText("{}"));
-    CHECK(older.restSettleMs == 0 && !older.patrolGateEndPull && !older.stockPotions && !older.pullShotStop);
+    CHECK(older.restSettleMs == 4000 && older.patrolGateEndPull && older.stockPotions && !older.pullShotStop); // shipped since 1.0
     CHECK(older.packMopUp == DungeonRun::RunTuning().packMopUp); // a key a capture lacks takes the current default
 }
 
