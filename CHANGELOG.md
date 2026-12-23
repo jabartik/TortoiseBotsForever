@@ -4,10 +4,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Run: in Shadowfang Keep a fight that reaches Deathstalker Vincent, who cannot die, no longer holds the run on its step (#1265)
+- Dungeon runs: in Shadowfang Keep the party no longer gets stuck when a fight reaches Deathstalker Vincent, who cannot die.
 - Dungeon plans on ForeverCore 0.1.44: Blackfathom Deeps gets rows for the places that failed on core 0.1.44; proven by a full run (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Scarlet Cathedral pulls its nave and door packs from stands, one group at a time; proven by a full run (#1265)
-- Dungeon plans on ForeverCore 0.1.44: in Alcaz Prison pull group 3 is shot from a stand that sees it, proven by a full run (#1265)
+- Dungeon runs: in Alcaz Prison the party now shoots one group of guards from a spot where it can see them.
 - With `AiPlayerbot.AvoidAoeKeepLanding = 1` a bot stepping out of a fire or cloud walks to the spot it chose instead of picking a new one every moment, and no longer stands still between two clouds; off by default (#1265)
 - A hunter fighting more than eight enemies no longer forgets where the stealthed one was, so Flare still goes there.
 - A warrior tank no longer replaces another warrior's stronger or equal Battle Shout with his threat shout, unless a loose enemy has no other answer.
@@ -21,24 +21,21 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather = 1` the tank no longer walks on while the bot healer is more than 40 yd behind, and the step's time cap waits for a member walking the run's route back, at most 10 min (default off); the pause after a step that took too long now names who is far behind (#1265)
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)
-- Run leader: a pause because a pack holds a resume (`would walk into a live pack`, `a pack holds the way to the firing stand`) now says `resume again to go on anyway`; a second resume lifts that gate once for the step, a stand pull then going as a plain pull (#1265)
-- Bots: with `AiPlayerbot.SharedEnemyScan = 1` (default off) bots see enemies around them without delay: all of a bot's enemy lists are filled from one shared search, where all but the one that searched could be many seconds old. With `AiPlayerbot.PerfMonEnabled`, `.tb perf` shows the searches and the age of each list
-- Run: in dungeon runs the tank now finishes the walk back to the fight point before attacking again (a mob on a healer is still taken at once); off by default, `TortoiseBots.Run.StandHoldOwnsTank = 1` turns it on (#1265)
-- Dungeon runs: with `TortoiseBots.Run.RestSettleMs` a full rest waits until the healer's buffs are cast and his mana is back (default off) (#1265)
-- Dungeon runs: a plain weapon-shot pull (not a pull spell) can stop the walking tank for his shot instead of walking on into the pack, on plan `pull` rows with flag `1048576`, or on every such pull that is not a player's own with `TortoiseBots.Run.PullShotStop = 1` (default off) (#1265)
-- Run: a fish that joined a fight and hurts nobody is no longer chased into the water, waited for or a reason to refuse the wipe return (#1265)
-- Run: a loot step walks the looter into the loot code's own range of a chest before opening it, and a chest refused as too far is walked to once more before the run pauses (#1265)
-- Run leader: a plan `pull` or `boss` row can set a kill order (flag `32768`, five-man parties): the skull then follows the pull row's own `entries` order, or on a boss row the `kill_first` boss-tactic priorities, instead of going to a mana user first, and crowd control may still hold one mob of such a type while another stays free. Rows without the flag play as before (#1265)
-- Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows (where the server refills its ammunition, outside a dungeon run, it still changes kinds); a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
+- Dungeon runs: if `resume` stops again because enemies are in the way, `resume` a second time to go on anyway.
+- Bots: new setting `AiPlayerbot.SharedEnemyScan` (off): bots notice enemies around them sooner, because they look once and use the result for everything.
+- Dungeon runs: with `TortoiseBots.Run.StandHoldOwnsTank = 1` (off) the tank walks all the way back after pulling before he attacks; he still helps a healer at once.
+- Dungeon runs: with `TortoiseBots.Run.RestSettleMs` (off) a rest also waits until the healer has buffed the party and has mana again, at most 30 seconds longer.
+- Dungeon runs: the tank can stop walking to fire his pulling shot, instead of walking into the enemies (`TortoiseBots.Run.PullShotStop`, off).
+- Dungeon runs: harmless fish no longer draw the party into water or hold up a run.
+- Dungeon runs: a bot steps closer to a chest before opening it, and tries once more if it was too far.
+- For plan authors: a dungeon plan can now say which enemy the party kills first (flag `32768`). Other plans play as before.
+- Bots no longer swap to a bow or gun they have no ammunition for. Your own equip orders work as before.
 - Hired bots: flight costs are counted correctly
 - Hire: small gaps closed in what a hire may spend and hand back (#1314)
-- A pool reset or purge stops when the database gives no answer about guild bots.
-- Run: `.tb run status` no longer lists the next boss as dead the moment the boss before it dies (in Scholomance, Darkmaster Gandling read dead while he stood there).
-- Pool: a database question without an answer is no longer read as "no": a reset or purge stops instead of deleting on it, and an unanswered pause check keeps the pool paused.
-- Quests: a bot that cannot drop a quest, because of an item lent for a dungeon run or because the game refuses, says so (`.tb quest drop` answers `refused`) instead of reporting it removed (#1385)
-- Run: a plan's quest step now checks for the run's lent items like the other quest hand-ins (#1385)
+- A pool reset or purge now stops, and changes nothing, when the database gives no answer.
+- Dungeon runs: the status command no longer shows the next boss as dead while it is alive.
+- Quests: gap closed.
 - Follow: a bot's follow, formation and step-aside spot no longer lies in an exit of the instance that takes whoever stands in it, so bots do not walk out while you stand at the entrance (City of Dalaran)
-- Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows; a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)
@@ -92,7 +89,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a quest-only chest asks the next bot nearest its point after a too-far refusal and pauses at the end naming the bots it tried, behind `TortoiseBots.Run.QuestLootTooFarNext` (default off)
 - Run: a pull step whose only living pack unit stands out of combat 40 yd out is pulled once by the tank before the pause, behind `TortoiseBots.Run.PackMopUp` (default off; Blackrock Depths step 480)
 - Run: a stand-pull body pull arms after one lap out of sight behind `TortoiseBots.Run.StandPullBodyAfterLap` (default off); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walker the stand sees now but not at its stand-side ahead sample caches the step-off point and starts the same lap
-- Run: a stand-pull patrol wait that ends without a clear way holds once more with a 20 yd clearance, then counts the patrol into the pull up to the row's `item` (4 without one) instead of pausing, behind `TortoiseBots.Run.PatrolGateEndPull` (default off; #1265)
+- Dungeon runs: with `TortoiseBots.Run.PatrolGateEndPull` (off) the party pulls a wandering patrol along with the group instead of stopping.
 - Run: the stand-pull patrol gate holds a patrol that turns back toward the stand behind `TortoiseBots.Run.PatrolGateDirection` (default off)
 - Run: a stand pull of a walker shoots only when the stand's sight holds at the walker's position about 2 s ahead, and a pull cast that fails on line of sight ends at once, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
 - Run: a stand pull of a walker shoots only when sight holds at its path positions 0.5-2.0 s ahead (from the stand and the tank), and a pull cast that fails on line of sight is latched and ends the pull at once with `stand-pull-shot-los-failed`, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
