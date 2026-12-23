@@ -277,6 +277,13 @@ struct Config
     std::uint32_t returnWalkBackTries = 3;
 };
 
+// The kill-first threshold (AiPlayerbot.DungeonRunLowKillFirstPct) of a run: a raid keeps the plan's own kill order (the
+// default was proven in five-man runs only).
+inline std::uint32_t LowKillFirstPct(std::uint32_t set, bool raid)
+{
+    return raid ? 0 : set;
+}
+
 // Copies what the glue implements and FORCES the rest to its OFF value, whatever the conf says (a feature whose reader is not ported must not
 // run on facts it never gets): the firing stand, the pull-aggro estimate, totem focus, the aura-gated skip, the respawn nest, the straggler
 // pull, the rez hold, loot free-for-all, the dry walk, the rescue and return teleports (GM powers: walk-back rescue, teleport return,

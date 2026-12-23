@@ -39,6 +39,11 @@ class Review(unittest.TestCase):
         at = run.index("if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))")
         self.assertIn("stoppolicy::LeadWatchOnResume(rec.leadWatch);", run[at:at + 300])
 
+    def test_a_raid_run_keeps_its_kill_order(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("f.lowKillFirstPct = fx::LowKillFirstPct(f.lowKillFirstPct, rec.raid);", facts)
+        self.assertLess(facts.index("fx::ApplyConfig(f, cfg);"), facts.index("fx::LowKillFirstPct(f.lowKillFirstPct"))
+
 
 if __name__ == "__main__":
     unittest.main()
