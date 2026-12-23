@@ -18,11 +18,13 @@ constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 
 // Who gets the guide, asked only of the player who leads his own party and types the start: he names himself as tank, or
 // names nobody, no bot can tank and he is a tank by role or talents. Everything else starts, or is refused, as before.
-inline bool Wanted(bool keyOn, bool namesSelf, bool namesOther, bool botCanTank, bool classCanTank, bool playerIsTank)
+inline bool Wanted(bool keyOn, bool leadsParty, bool ownBinding, bool namesSelf, bool namesOther, bool botCanTank,
+    bool classCanTank, bool playerIsTank)
 {
-    if (!keyOn || !classCanTank || namesOther)
+    // leadsParty: a party he stands in and leads. ownBinding: he commanded it before this start, so only his name asks.
+    if (!keyOn || !leadsParty || !classCanTank || namesOther)
         return false;
-    return namesSelf || (!botCanTank && playerIsTank);
+    return namesSelf || (!ownBinding && !botCanTank && playerIsTank);
 }
 
 // One plan step as the world reads this tick.
@@ -32,6 +34,7 @@ struct Sight
     bool fight = false;  // a pack or boss
     bool needed = false; // a door, lever or key something later needs: never passed by a kill
     bool done = false;
+    bool named = false;  // a boss or an object: said by name when a kill passes it
 };
 
 enum class Mark : std::uint8_t { Open, Done, Passed, Skipped };
@@ -41,9 +44,8 @@ struct State
     std::vector<Mark> mark;
     std::size_t current = kNone;
     bool read = false;
-    // The host's: what it has said once, and the door it last asked a bot to open.
+    // The host's: what it has said once.
     bool saidDead = false, saidSkip = false;
-    std::uint32_t openTries = 0, openAtMs = 0;
     std::string line; // the named step's chat line, the status note between waits
 };
 
@@ -52,6 +54,7 @@ struct News
     std::size_t current = kNone; // the first open step
     bool changed = false;        // ... it is not the one of the last read
     std::size_t passed = 0;      // steps this read closed because he killed past them
+    std::vector<std::size_t> named; // ... of them, the bosses and objects
     bool finished = false;
 };
 
@@ -85,6 +88,8 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
             {
                 s.mark[i] = Mark::Passed;
                 ++n.passed;
+                if (steps[i].named)
+                    n.named.push_back(i);
             }
     for (std::size_t i = 0; i < steps.size() && n.current == kNone; ++i)
         if (steps[i].shown && s.mark[i] == Mark::Open)
@@ -125,6 +130,17 @@ inline char const* EndReason(bool keyOn, bool playerHere, bool leadsHisParty, bo
     if (!botInParty)
         return "the bot the run was started with left the party";
     return nullptr;
+}
+
+// What a kill passed, by name: at most three, then how many more.
+inline std::string PassedLine(std::vector<std::string> const& names)
+{
+    std::string out = "TortoiseBots: passed: ";
+    for (std::size_t i = 0; i < names.size() && i < 3; ++i)
+        out += (i ? ", " : "") + names[i];
+    if (names.size() > 3)
+        out += " and " + std::to_string(names.size() - 3) + " more";
+    return out + ".";
 }
 
 // The one chat line of a step. `where` is "30 yd NE", `count` the units of a pack (0: an object), `todo` what he has to do.

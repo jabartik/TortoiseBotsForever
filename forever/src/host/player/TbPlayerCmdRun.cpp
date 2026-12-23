@@ -313,19 +313,21 @@ bool ReadFromWords(ai::DungeonPlan const& plan, std::vector<std::string> const& 
 }
 
 // The player-tank guide for this start (run::guide::Wanted): he leads his party and is its tank.
-bool WantsGuide(Player* player, std::vector<std::string> const& words)
+bool WantsGuide(Player* player, std::vector<std::string> const& words, bool ownBinding = false)
 {
     bool namesOther = false;
     for (std::size_t i = 1; i + 1 < words.size(); ++i)
         if (LowerWord(words[i]) == "tank" && LowerWord(words[i + 1]) != LowerWord(player->GetName()))
             namesOther = true;
     bool botCanTank = false;
-    if (Group* const group = player->GetGroup())
+    Group* const group = player->GetGroup();
+    bool const leads = group && group->GetLeaderGUID() == player->GetGUID();
+    if (group)
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && BotMgr::Instance().IsBot(slot.guid))
                 botCanTank = botCanTank || (slice::hybrid::CanLeadRun(unsigned(member->GetClass())) && run::IsTankMember(member));
-    return run::guide::Wanted(run::PlayerTankGuideOn(), NamesSelfAsTank(words, player->GetName()), namesOther, botCanTank,
-        slice::hybrid::CanLeadRun(unsigned(player->GetClass())), PlayerbotAI::IsTank(player));
+    return run::guide::Wanted(run::PlayerTankGuideOn(), leads, ownBinding, NamesSelfAsTank(words, player->GetName()), namesOther,
+        botCanTank, slice::hybrid::CanLeadRun(unsigned(player->GetClass())), PlayerbotAI::IsTank(player));
 }
 
 // The bot a guide run is filed under: any bot of the party, a healer last.
@@ -413,7 +415,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
 {
     if (RefuseSelfAsTank(player, words))
         return false;
-    bool const guided = WantsGuide(player, words);
+    bool const guided = WantsGuide(player, words, !autoBound);
     StartWords const start = ReadStartWords(words, autoBound || guided);
     if (!start.ok)
     {

@@ -374,19 +374,40 @@ namespace gd = TortoiseBots::run::guide;
 
 gd::Sight Pack(bool done = false) { return gd::Sight{ true, true, false, done }; }
 gd::Sight Door(bool done = false) { return gd::Sight{ true, false, true, done }; }
-gd::Sight Lever(bool done = false) { return gd::Sight{ true, false, false, done }; }
+gd::Sight Lever(bool done = false) { return gd::Sight{ true, false, false, done, true }; }
+gd::Sight Boss(bool done = false) { return gd::Sight{ true, true, false, done, true }; }
 gd::Sight NotShown() { return gd::Sight{}; }
 
 void TestGuideIsOnlyForAPlayerWhoTanks()
 {
-    // keyOn, namesSelf, namesOther, botCanTank, classCanTank, playerIsTank
-    CHECK(gd::Wanted(true, true, false, true, true, false));    // `tank <own name>`, a bot could tank too
-    CHECK(gd::Wanted(true, false, false, false, true, true));   // no word, no bot can tank, he is a tank
-    CHECK(!gd::Wanted(false, true, false, false, true, true));  // the key off: today's refusals
-    CHECK(!gd::Wanted(true, false, false, true, true, true));   // a bot can tank: the bot-led run, as ever
-    CHECK(!gd::Wanted(true, false, true, false, true, true));   // he names a bot
-    CHECK(!gd::Wanted(true, false, false, false, true, false)); // he is no tank
-    CHECK(!gd::Wanted(true, true, false, false, false, true));  // his class cannot tank
+    // keyOn, leadsParty, ownBinding, namesSelf, namesOther, botCanTank, classCanTank, playerIsTank
+    CHECK(gd::Wanted(true, true, false, true, false, true, true, false));    // `tank <own name>`, a bot could tank too
+    CHECK(gd::Wanted(true, true, false, false, false, false, true, true));   // no word, no bot can tank, he is a tank
+    CHECK(gd::Wanted(true, true, true, true, false, false, true, true));     // on his own binding he names himself
+    CHECK(!gd::Wanted(false, true, false, true, false, false, true, true));  // the key off: today's refusals
+    // he commands a party he does not stand in or lead: its bot-led start, as ever
+    CHECK(!gd::Wanted(true, false, false, false, false, false, true, true));
+    CHECK(!gd::Wanted(true, false, true, true, false, false, true, true));
+    CHECK(!gd::Wanted(true, true, true, false, false, false, true, true));   // a binding he has: only his own name
+    CHECK(!gd::Wanted(true, true, false, false, false, true, true, true));   // a bot can tank: the bot-led run
+    CHECK(!gd::Wanted(true, true, false, false, true, false, true, true));   // he names a bot
+    CHECK(!gd::Wanted(true, true, false, false, false, false, true, false)); // he is no tank
+    CHECK(!gd::Wanted(true, true, false, true, false, false, false, true));  // his class cannot tank
+}
+
+// A kill that passes a boss or an object step names it; packs need no line.
+void TestGuideNamesWhatAKillPasses()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ Pack(), Boss(), Lever(), Pack() };
+    CHECK(gd::Update(s, steps, false).named.empty());
+    steps[3].done = true;
+    gd::News const n = gd::Update(s, steps, false);
+    CHECK(n.passed == 3 && n.named == std::vector<std::size_t>({ 1, 2 }));
+    CHECK(gd::Update(s, steps, false).named.empty()); // once
+    CHECK(gd::PassedLine({ "boss Herod" }) == "TortoiseBots: passed: boss Herod.");
+    CHECK(gd::PassedLine({ "a", "b", "c" }) == "TortoiseBots: passed: a, b, c.");
+    CHECK(gd::PassedLine({ "a", "b", "c", "d", "e" }) == "TortoiseBots: passed: a, b, c and 2 more.");
 }
 
 void TestGuideStepsAndPassing()
@@ -475,6 +496,7 @@ int main()
     TestHeldWhenHeIsAway();
     TestGuideIsOnlyForAPlayerWhoTanks();
     TestGuideStepsAndPassing();
+    TestGuideNamesWhatAKillPasses();
     TestGuideStandsStillWhileSomebodyIsDead();
     TestGuideSkip();
     TestGuideEveryEnd();

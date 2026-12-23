@@ -53,6 +53,9 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertEqual(cmd.count("run::StartGuideRun("), 1)
         self.assertIn("if (guided)\n        return StartGuide(player, lead, plan, start);", cmd)
         self.assertIn("run::guide::Wanted(run::PlayerTankGuideOn()", cmd)
+        wants = func(cmd, "bool WantsGuide(")
+        self.assertIn("group && group->GetLeaderGUID() == player->GetGUID()", wants)    # only a party he leads and stands in
+        self.assertIn("WantsGuide(player, words, !autoBound)", cmd)                    # a binding he has: only his own name
 
     def test_the_guide_has_its_own_tick_before_any_order_of_the_run(self):
         tick = func(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
@@ -60,13 +63,13 @@ class PlayerTankGuide(unittest.TestCase):
         for later in ("SyncBinding(", "TeleportStuckRevived(", "ReadFacts(", "Issue("):
             self.assertLess(branch, tick.index(later))
         guide = func(RUN_CPP, "void GuideRunTick(")
-        self.assertEqual(guide.count("Issue("), 1)          # the door's `open`, to a bot
-        self.assertIn('Issue(rec, "open entry:', guide)
-        for never in ("Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack"):
+        for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack"):
             self.assertNotIn(never, guide)
 
     def test_the_bots_do_not_see_the_run(self):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
+        # ... nor in the run role: a guide's bots keep their own steps and catch-up
+        self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "ai::OwnerRunRole RunRoleOf(Player* member)"))
 
     def test_every_end_gives_both_roles_back_and_leaves_the_bots_alone(self):
         guide = func(RUN_CPP, "void GuideRunTick(")

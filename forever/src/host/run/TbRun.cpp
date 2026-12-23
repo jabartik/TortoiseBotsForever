@@ -2842,9 +2842,7 @@ std::string GuideLine(RunRec const& rec, Player* player, std::size_t i)
         DungeonRun::Num(player->GetDistance(step.x, step.y, step.z)) + " yd " + PlayerLed::Compass(at, step.x, step.y) +
         PlayerLed::FloorWord(at, step.z);
     std::string todo;
-    if (step.kind == ai::PlanStepKind::Open && !step.item)
-        todo = "stand at it and a bot opens it";
-    else if (!PlayerLed::IsFight(step))
+    if (!PlayerLed::IsFight(step))
         todo = "yours to do" + (step.item ? " (needs item " + std::to_string(step.item) + ")" : std::string()) +
             "; .bot run skip once done";
     return guide::Line(MidBindStepName(step), i, count, where, todo);
@@ -2870,15 +2868,9 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     }
     auto const say = [player](std::string const& line) { ChatHandler(player->GetSession()).SendSysMessage(line.c_str()); };
     std::string dead;
-    bool fighting = false;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        if (Player* const member = InWorld(slot.guid))
-        {
-            if (!member->IsAlive())
-                dead += (dead.empty() ? "" : ", ") + std::string(member->GetName());
-            else
-                fighting = fighting || member->IsInCombat();
-        }
+        if (Player* const member = InWorld(slot.guid); member && !member->IsAlive())
+            dead += (dead.empty() ? "" : ", ") + std::string(member->GetName());
     std::vector<midbind::StepObs> const obs = ReadMidBindSteps(player->GetMap(), *run.plan, player, group);
     std::vector<guide::Sight> sights(run.plan->steps.size());
     for (std::size_t i = 0; i < sights.size() && i < obs.size(); ++i)
@@ -2890,6 +2882,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
         s.needed = !s.fight && (step.door || step.kind == ai::PlanStepKind::Open ||
             step.kind == ai::PlanStepKind::WaitObject || step.kind == ai::PlanStepKind::Loot);
         s.done = obs[i].state == midbind::StepState::Done;
+        s.named = !s.fight || step.kind == ai::PlanStepKind::Boss;
     }
     guide::State& g = rec.tankGuide;
     guide::News const news = guide::Update(g, sights, !dead.empty());
@@ -2903,6 +2896,13 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
         return;
     }
     g.saidDead = false;
+    if (!news.named.empty())
+    {
+        std::vector<std::string> names;
+        for (std::size_t const i : news.named)
+            names.push_back(MidBindStepName(run.plan->steps[i]));
+        say(guide::PassedLine(names));
+    }
     if (news.passed && !g.saidSkip)
     {
         g.saidSkip = true;
@@ -2923,20 +2923,8 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     {
         g.line = GuideLine(rec, player, news.current);
         say(g.line);
-        g.openTries = 0;
     }
     run.note = g.line.substr(g.line.find(' ') + 1);    // back from a wait: the same step, not said twice
-    // A door with no key: the run's own `open` order, once he stands at it and nobody fights (three tries, 30 s apart).
-    ai::PlanStep const& step = run.plan->steps[news.current];
-    if (step.kind == ai::PlanStepKind::Open && !step.item && !fighting && g.openTries < 3 &&
-        (!g.openTries || nowMs - g.openAtMs >= 30000u) && player->GetDistance(step.x, step.y, step.z) <= 20.0f)
-        if (Player* const opener = InWorld(rec.leader))
-        {
-            Issue(rec, "open entry:" + std::to_string(step.entry) + "@" + DungeonRun::Num(step.x) + "," + DungeonRun::Num(step.y) +
-                "," + DungeonRun::Num(step.z) + " " + std::string(opener->GetName()), nowMs);
-            ++g.openTries;
-            g.openAtMs = nowMs;
-        }
 }
 
 void TickRun(RunRec& rec, uint32 nowMs)
@@ -5482,7 +5470,7 @@ ai::OwnerRunRole RunRoleOf(Player* member)
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (!rec || Ended(*rec))
+        if (!rec || Ended(*rec) || rec->pl.guide)    // a guide's bots follow as without a run
             continue;
         if (rec->leader != guid && !rec->bound.count(guid))
             continue;
