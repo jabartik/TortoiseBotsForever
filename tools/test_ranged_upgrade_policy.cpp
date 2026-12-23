@@ -60,6 +60,9 @@ int main()
     suppliedThrown.trained = false;
     CHECK("the refill teaches no weapon skill", !ShootsAfterRangedSwap(suppliedThrown));
 
+    CHECK("with no arrows at all a crossbow is no 'same ammunition' upgrade", !ShootsAfterRangedSwap(Facts(bow, xbow, 0, 0)));
+    CHECK("nor a bow over a crossbow", !ShootsAfterRangedSwap(Facts(xbow, bow, 0, 400)));
+
     CHECK("a bow with arrows shoots now", RangedShootsNow(Facts(none, bow, 1, 0)));
     CHECK("a gun with only arrows does not", !RangedShootsNow(Facts(none, gun, 400, 0)));
     CHECK("a thrown weapon does", RangedShootsNow(Facts(none, thrown, 0, 0)));

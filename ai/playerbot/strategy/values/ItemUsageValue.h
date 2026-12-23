@@ -76,7 +76,8 @@ namespace ai
         static ItemUsage QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade = nullptr);
         // RangedUpgradePolicy.h on the bot's own gear, bags, skills and spells: may an automatic path swap the ranged
         // slot to `proto` (true for anything that is no pull weapon), and could the bot open a pull with `proto` now.
-        static bool ShootsAfterRangedSwap(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto);
+        // fromBags: `proto` lies in the bags, so the worn weapon takes its slot; else the worn one needs one of its own.
+        static bool ShootsAfterRangedSwap(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto, bool fromBags = false);
         static bool RangedShootsNow(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto);
         // Gear the bot can use once it levels up (within kFutureUpgradeLevels)
         // and that would then beat what it wears: kept, and NEEDed in rolls.

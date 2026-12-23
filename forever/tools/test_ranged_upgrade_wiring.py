@@ -24,7 +24,7 @@ class RangedUpgradeWiring(unittest.TestCase):
     def test_item_usage_judges_every_bag_weapon(self):
         usage = read("ai/playerbot/strategy/values/ItemUsageValue.cpp")
         query = body(usage, "ItemUsage ItemUsageValue::QueryItemUsageForEquip(")
-        self.assertIn("!ShootsAfterRangedSwap(bot, ai, itemProto)", query)
+        self.assertIn("!ShootsAfterRangedSwap(bot, ai, itemProto, bot->HasItemCount(", query)
         self.assertLess(query.index(ASK), query.index("GetPreferredEquipSlot("))
         # What a player traded or mailed to the bot stays the player's order.
         self.assertIn("PlayerGivenItems::Has(", query)
@@ -54,6 +54,11 @@ class RangedUpgradeWiring(unittest.TestCase):
         equip = read("ai/playerbot/strategy/actions/EquipAction.cpp")
         upgrades = body(equip, "bool EquipUpgradesAction::Execute(")
         self.assertIn('AI_VALUE2(ItemUsage, "item usage"', upgrades)
+        # The run's own mark (never a player's): skipped only while the bot cannot shoot it.
+        mark = upgrades.index("tbhost::hostmoved::IsRunTaken(")
+        self.assertIn("!ItemUsageValue::RangedShootsNow(", upgrades[mark:upgrades.index("continue;", mark)])
+        restore = body(read("forever/src/host/run/TbRunFacts.cpp"), "void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)")
+        self.assertNotIn("hostmoved::Note(", restore)
 
     def test_gear_passes_ask_it(self):
         self.assertIn("ai::ItemUsageValue::" + ASK, read("forever/src/host/TbAutogear.cpp"))

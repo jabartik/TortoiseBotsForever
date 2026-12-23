@@ -290,8 +290,9 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
 }
 
 // The lead's ranged opener is gone (a gun over the tank's bow, arrows only) although a weapon he can shoot lies in his
-// bags: out of combat he puts it back on, so the stand pull does not pause for want of one. The weapon he takes off is
-// marked as moved by hand, so the gear audit leaves it in the bags. A player's pins hold: a worn weapon ordered with
+// bags: out of combat he puts it back on, so the stand pull does not pause for want of one. The weapon he takes off
+// carries the run's own mark, not a player's: the gear audit leaves it in the bags while he cannot shoot it, and this
+// puts it back on once it is the one that shoots. A player's pins hold: a worn weapon ordered with
 // `.bot equip` stays on, and one kept for the bags stays there.
 void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
 {
@@ -332,7 +333,7 @@ void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
     lead->SwapItem(best->GetPos(), std::uint16_t((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED));
     if (lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) != best)
         return;
-    tbhost::hostmoved::Note(lead->GetGUID(), taken);
+    tbhost::hostmoved::NoteRunTaken(lead->GetGUID(), taken);
     // The selected ammunition may still be the other weapon's: take a stack of this one's (a thrown weapon has none).
     uint32 const kind = best->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN ? ITEM_SUBCLASS_BULLET : ITEM_SUBCLASS_ARROW;
     if (best->GetTemplate()->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)

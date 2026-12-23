@@ -48,7 +48,8 @@ namespace ai
     }
 
     // May the bot swap its ranged slot to the new weapon by itself? Only the pull's weapons are judged (a wand or a
-    // relic always passes), and the same kind as the worn one changes nothing. Another kind needs the skill, the shoot
+    // relic always passes), and the same kind as the worn one changes nothing; a bow and a crossbow share their arrows
+    // while there are some in the bags. Another kind needs the skill, the shoot
     // spell and its ammunition: refilled by the server after the swap, or a supply already in the bags; where the worn
     // weapon cannot shoot either, a few rounds are enough, and a bot with an empty slot and no ammunition at all has
     // nothing to lose (a new bot before its ammunition).
@@ -60,7 +61,7 @@ namespace ai
             return false;
         if (f.ammoSupplied)
             return true;
-        bool const sameAmmunition = RangedSubUsesArrows(f.newSubClass) && RangedSubUsesArrows(f.wornSubClass);
+        bool const sameAmmunition = RangedSubUsesArrows(f.newSubClass) && RangedSubUsesArrows(f.wornSubClass) && f.arrows > 0;
         uint32_t const rounds = RangedRounds(f, f.newSubClass);
         if (sameAmmunition || rounds >= kRangedAmmoEnough)
             return true;
