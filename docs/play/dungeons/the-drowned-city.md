@@ -52,21 +52,10 @@ The run leader is a GameMaster tool. Bind the party to its tank first, then star
 (`.tb tele party <LeadBot> 2970 -13282.3 2243.9 -49.5`). The plan has no door, object, loot or event rows and needs no
 player key.
 
-**Run keys.** The proof runs used these `aiplayerbot.conf` lines (the full run's own note reads
-`KEYS (conf lines 2006-2010): DungeonRunStallGuards = 1; DungeonRunAutoCc = 0; DungeonRunStandPullPreCc = 0;
-DungeonRunMaxMinutes = 240`):
-
-```text
-AiPlayerbot.DungeonSelfClear = 1
-AiPlayerbot.DungeonRunStallGuards = 1
-AiPlayerbot.DungeonRunAutoCc = 0
-AiPlayerbot.DungeonRunStandPullPreCc = 0
-AiPlayerbot.DungeonRunMaxMinutes = 240
-```
-
-The segment proof used the same four `AiPlayerbot.DungeonRun...` keys. `AiPlayerbot.DungeonSelfClear` must be on (default `1`).
-`DungeonRunStallGuards` was already `1`; `DungeonRunAutoCc`, `DungeonRunStandPullPreCc` and `DungeonRunMaxMinutes` were
-absent before the runs (their defaults) and were added for them, then removed again.
+**Run keys.** Nothing to set. The proof runs had `AiPlayerbot.DungeonRunStallGuards = 1` and
+`AiPlayerbot.DungeonRunAutoCc = 0` (both the defaults since 1.0), `AiPlayerbot.DungeonRunStandPullPreCc = 0` and
+`AiPlayerbot.DungeonRunMaxMinutes = 240` (the default is `720` now). `AiPlayerbot.DungeonSelfClear` must be on
+(default `1`).
 
 **Supplies.** The proofs gave the casters and the hunter drink (Moonberry Juice at level 40, water at level 60) and the
 tank and the hunter 200 arrows or more. Keep 12 free bag slots per member: a run refuses to start with fewer.

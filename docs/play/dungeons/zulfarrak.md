@@ -34,8 +34,7 @@ altar) the party waits at a fixed spot and pulls the pack to it, so it no longer
 was tried twice on its own, with no death at those two pulls, and one creature of a later pack came along every time. A
 group of four creatures north of the altar, which belonged to no pull, now has a pull of its own from a spot up the
 slope; that was tried twice on its own without a death. A full rest was added before the Hydromancer's step, where a
-later full run lost its tank and healer to a second pack; this rest has not been played. There is no finished full run
-of the 292-step plan.
+later full run lost its tank and healer to a second pack; this rest has not been played. The full run of the 292-step plan on core 0.1.44 is described at the end of this page.
 
 - **Recommended level:** 48 (44-50 range). The proof ran a level-48 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
@@ -109,7 +108,12 @@ The event is the one part a player must not improvise:
 On core 0.1.43 the fight of run step 81 drew twelve creatures one after another and wiped the party. It is now four small
 pulls, each from a stand: both patrols first, the lone Shadowhunter, pull group 4 with its Witch Doctor first, then pull
 group 5 with its patrol. Every later step number is one higher. Steps 74 until 94 were played 4 times of 4 at level 48:
-0 deaths, 0 wipes, 0 pauses. This is a segment proof; no full run has been played with these rows.
+0 deaths, 0 wipes, 0 pauses. A full run on core 0.1.44 followed; see the section below.
+
+## Rows for core 0.1.44
+
+Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge. With these rows and the four small pulls of leg 7 a full run on core 0.1.44 at level 48
+finished 292 of 292 steps in 88 minutes with 0 wipes, 0 pauses, 0 helps and one death (the tank at step 265).
 
 ## Known limits
 
@@ -149,5 +153,5 @@ group 5 with its patrol. Every later step number is one higher. Steps 74 until 9
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

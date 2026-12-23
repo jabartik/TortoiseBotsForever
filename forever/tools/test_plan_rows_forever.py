@@ -37950,6 +37950,7 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
+    ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),
 )
 
 

@@ -84,7 +84,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
 
     def test_the_hold_follows_the_owner(self):
         hold = body(SLICE, "float BossTacticsSeekHoldMultiplier::GetValue(")
-        self.assertLess(hold.index("if (OwnershipOn())"), hold.index("return BossSeeking(ai,bot)"))
+        self.assertLess(hold.index("if (OwnershipOn(bot))"), hold.index("return BossSeeking(ai,bot)"))
         self.assertIn("dynamic_cast<BossTacticsStepBehindAction*>(action)", hold)
         self.assertIn("BossMoverHoldsAction(BossMovementOwnerOf(ai,bot),dynamic_cast<MovementAction*>(action)!=nullptr,seek,", hold)
         self.assertIn("bool const targetPick=dynamic_cast<AttackAction*>(action)!=nullptr;", hold)
@@ -144,7 +144,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertNotIn("FindBossStand(ai, bot).valid", spell)
         self.assertIn("bool BossSeatVetoesReach(PlayerbotAI* ai, Player* bot);", STAND_H)
         veto = body(SLICE, "bool BossSeatVetoesReach(")
-        self.assertIn("if (!seatValid || !OwnershipOn()) return seatValid;", veto)  # rule off: the seat alone
+        self.assertIn("if (!seatValid || !OwnershipOn(bot)) return seatValid;", veto)  # rule off: the seat alone
         self.assertIn("SeatVetoesReach(seatValid,BossMovementOwnerOf(ai,bot))", veto)
         # The heal reach keeps the plain seat veto (a walk to a patient is no kill pick), except for a post healer (#537).
         heal = REACH[REACH.index("class ReachPartyMemberToHealAction"):]
@@ -153,13 +153,25 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertNotIn("strategy/actions/BossTacticsActions.h", REACH)  # include cycle via ChangeStrategyAction.h
 
     def test_off_keys_leave_every_mover_unchanged(self):
-        on = body(SLICE, "bool OwnershipOn()")
+        on = body(SLICE, "bool OwnershipOn(Player const* bot)")
         for key in ("dungeonRunTankPost,", "dungeonRunTankPostHealers", "dungeonRunSeekAura", "dungeonRunBossSpread",
-                    "dungeonRunAuraTactics"):
+                    "AuraTactics(bot)"):
             self.assertIn(key, on)
         owner = body(SLICE, "BossMover BossMovementOwnerOf(PlayerbotAI* ai,Player* bot)\n{")
-        self.assertIn("if (!ai || !bot || !OwnershipOn() || !Ready(ai,bot)) return BossMover::None;", owner)
+        self.assertIn("if (!ai || !bot || !OwnershipOn(bot) || !Ready(ai,bot)) return BossMover::None;", owner)
         self.assertIn("return tankPost || tankPostHealers || seekAura || bossSpread || auraTactics;", POLICY)
+
+    def test_aura_tactics_in_raids_need_their_own_key(self):
+        # 1.0: aura tactics are on by default in five-man dungeons; a raid map needs DungeonRunRaidAuraTactics too.
+        gate = body(SLICE, "bool AuraTactics(Player const* bot)")
+        self.assertIn("AuraTacticsOnMap(bot->GetMapId(),sPlayerbotAIConfig.dungeonRunAuraTactics,"
+                      "sPlayerbotAIConfig.dungeonRunRaidAuraTactics)", gate)
+        self.assertEqual(SLICE.count("sPlayerbotAIConfig.dungeonRunAuraTactics"), 1)  # every slice read asks the map
+        for path in ("ai/playerbot/strategy/values/PartyMemberToDispel.cpp", "forever/src/host/TbHostBossPlanFight.cpp"):
+            text = (ROOT / path).read_text()
+            self.assertEqual(text.count("sPlayerbotAIConfig.dungeonRunAuraTactics"), 1, path)
+            self.assertIn("AuraTacticsOnMap(bot->GetMapId(), sPlayerbotAIConfig.dungeonRunAuraTactics, "
+                          "sPlayerbotAIConfig.dungeonRunRaidAuraTactics)", text, path)
 
     def test_owner_is_read_once_per_tick(self):
         owner = body(SLICE, "BossMover BossMovementOwnerOf(PlayerbotAI* ai,Player* bot)\n{")
@@ -190,7 +202,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
         self.assertLess(useful.index("BossOwnerHoldsCasterReach(ai, bot, GetTarget())"), useful.index("ReachTargetAction::isUseful()"))
         self.assertLess(execute.index("BossOwnerHoldsCasterReach(ai, bot, GetTarget())"), execute.index("ReachTargetAction::Execute(event)"))
         hold = body(SLICE, "bool BossOwnerHoldsCasterReach(")
-        self.assertIn("if (!ai || !bot || !OwnershipOn()) return false;", hold)  # keys off: the reach as before
+        self.assertIn("if (!ai || !bot || !OwnershipOn(bot)) return false;", hold)  # keys off: the reach as before
         self.assertIn("FindBossKillFirst(ai,bot,fight)==target || KillFirstListed(fight,target)", hold)
         self.assertIn("return CasterReachHeld(owner,targetIsKillPick);", hold)
         self.assertIn("bool BossOwnerHoldsCasterReach(PlayerbotAI* ai, Player* bot, Unit* target);", STAND_H)
@@ -203,7 +215,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
         useful = heal[heal.index("virtual bool isUseful() override"):]
         self.assertLess(useful.index("BossOwnerHoldsHealReach(ai, bot, GetTarget())"), useful.index("ReachTargetAction::isUseful()"))
         hold = body(SLICE, "bool BossOwnerHoldsHealReach(")
-        self.assertIn("if (!ai || !bot || !OwnershipOn()) return false;", hold)
+        self.assertIn("if (!ai || !bot || !OwnershipOn(bot)) return false;", hold)
         self.assertIn("target==duty.holder || (duty.unit && target==duty.unit)", hold)
         self.assertIn("return HealReachHeld(owner,targetIsDutyFocus);", hold)
 
@@ -223,7 +235,7 @@ class BossMovementOwnerWiring(unittest.TestCase):
         useful = melee[melee.index("bool isUseful() override"):]
         self.assertLess(useful.index("BossOwnerHoldsMeleeReach(ai, bot, target)"), useful.index("ReachTargetAction::isUseful()"))
         hold = body(SLICE, "bool BossOwnerHoldsMeleeReach(")
-        self.assertIn("if (!ai || !bot || !OwnershipOn()) return false;", hold)
+        self.assertIn("if (!ai || !bot || !OwnershipOn(bot)) return false;", hold)
         self.assertIn("return MeleeReachHeld(owner,targetIsKillPick);", hold)
         # The post tank and the seated bot keep the melee reach (#727 extra review of 664ed4c74: a melee seat is not a
         # melee spot; behaviour in tools/test_boss_movement_owner.cpp ASeatedMeleeStillClosesIn).

@@ -48,27 +48,16 @@ bind the party to its tank, then start the plan:
 The plan's first step starts at the instance entrance (3392.800 -3364.400 143.000). Enter the instance before starting
 and wait for the party to land.
 
-**Run keys.** The proof run used these `aiplayerbot.conf` lines:
-
-```text
-AiPlayerbot.DungeonSelfClear = 1
-AiPlayerbot.DungeonRunAutoCc = 0
-AiPlayerbot.DungeonRunStallGuards = 1
-AiPlayerbot.DungeonRunLosPull = 1
-AiPlayerbot.DungeonRunMaxMinutes = 720
-```
-
-and these `tortoisebots.conf` lines:
+**Run keys.** The proof switched on two keys that are off by default. Set them in `tortoisebots.conf`:
 
 ```text
 TortoiseBots.Run.PatrollerShotGate = 1
 TortoiseBots.Run.StandPullShotLosAhead = 1
-TortoiseBots.Run.StandPullBodyAfterLap = 1
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). `DungeonRunStallGuards`, `DungeonRunLosPull`,
-`PatrollerShotGate`, `StandPullShotLosAhead` and `StandPullBodyAfterLap` were turned on for the proof;
-`DungeonRunMaxMinutes = 720` is the run cap the proof used. `DungeonRunAutoCc` was set to `0` for the run.
+The other values it used (stall guards, sight pull, body pull after a lap, a 720-minute cap, automatic crowd control
+off) are the defaults since 1.0. `AiPlayerbot.DungeonSelfClear` must be on (default `1`).
+
 Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 ## The route

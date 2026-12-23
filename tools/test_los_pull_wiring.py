@@ -26,9 +26,9 @@ def body(text, start, end="\n}\n"):
 
 
 class LosPullWiringTest(unittest.TestCase):
-    def test_key_is_off_by_default_everywhere(self):
-        self.assertIn('dungeonRunLosPull = config.GetBoolDefault("AiPlayerbot.DungeonRunLosPull", false);', CONFIG)
-        self.assertRegex(CONF_DIST, r"(?m)^AiPlayerbot\.DungeonRunLosPull = 0$")
+    def test_key_is_on_by_default_everywhere(self):
+        self.assertIn('dungeonRunLosPull = config.GetBoolDefault("AiPlayerbot.DungeonRunLosPull", true);', CONFIG)
+        self.assertRegex(CONF_DIST, r"(?m)^AiPlayerbot\.DungeonRunLosPull = 1$")
         self.assertIn("bool losPull = false;", FACTS_PURE)
 
     def test_key_reaches_the_facts_every_tick(self):

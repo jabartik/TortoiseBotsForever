@@ -38,6 +38,31 @@ using namespace TortoiseBots::DungeonRun;
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
+
+// The tuning most tests were written on: what 1.0 switched on by default, off again. A test of one of these settings turns
+// it on itself; TestRunTuningDefaults reads the shipped defaults (RunTuning{}).
+static RunTuning BeforeOnePointOh()
+{
+    RunTuning tuning;
+    tuning.ledgeHold = false;
+    tuning.hazardRest = false;
+    tuning.standHoldRecallMs = 0;
+    tuning.standPullWanderWaitMs = 0;
+    tuning.bodyPullAfterLap = false;
+    tuning.repullSharedSpawns = false;
+    tuning.standPullAdoptArrival = false;
+    tuning.postClearTetherYd = 0.0f;
+    tuning.bodyPullFloorFilter = false;
+    tuning.fightBackRangedFollow = false;
+    tuning.patrolGateDirection = false;
+    tuning.deferredOpenAnyStep = false;
+    tuning.stockPotions = false;
+    tuning.packMopUp = false;
+    tuning.patrolGateEndPull = false;
+    tuning.standHoldOwnsTank = false;
+    tuning.restSettleMs = 0;
+    return tuning;
+}
 namespace RemoteCommander = TortoiseBots::RemoteCommander;
 
 static PlanStep Step(PlanStepKind kind, float x = 0, float y = 0, float z = 0)
@@ -10390,7 +10415,7 @@ static void TestLootQuestOnlyTooFarBotIsSkipped()
             tuned.questLootTooFarNext = on;
             SetTuning(tuned);
         }
-        ~TooFarTuningGuard() { SetTuning(RunTuning()); }
+        ~TooFarTuningGuard() { SetTuning(BeforeOnePointOh()); }
     };
 
     // Off (today): after Tanky's quest-only answer the nearest bot Near is asked; the host's too-far refusal pauses the row.
@@ -39601,7 +39626,7 @@ static void TestRaidHeldSummons()
 // The run's own time limit and the stop note: the 3 h cap used to read as a plain stop.
 static void TestRunTimeLimitAndStopNote()
 {
-    CHECK(kRunMaxMinutesDefault == 180);
+    CHECK(kRunMaxMinutesDefault == 720);
     CHECK(!RunTimeLimitReached(0, 180));
     CHECK(!RunTimeLimitReached(180ull * 60000ull - 1, 180));
     CHECK(RunTimeLimitReached(180ull * 60000ull, 180));
@@ -55166,7 +55191,7 @@ struct MopUpTuningGuard
         tuned.packMopUp = on;
         SetTuning(tuned);
     }
-    ~MopUpTuningGuard() { SetTuning(RunTuning()); }
+    ~MopUpTuningGuard() { SetTuning(BeforeOnePointOh()); }
 };
 
 static void TestPackMopUpPullsTheFarStragglerBeforeThePause()
@@ -62686,7 +62711,7 @@ static void TestPatrolWaitsTwoLapsBeforeThePause()
         CHECK(lapWait(0, 2, 0) == kPatrolPullCycleMs);               // no authored timeout: unchanged
         CHECK(lapWait(0, 2, 600000) == kPatrolPullCycleMs);          // a longer timeout leaves the wait alone
         CHECK(lapWait(248000, 2, 30000) == 30000);                   // a read lap still honours it
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
     }
     auto facts = [](bool fallback)
     {
@@ -62919,7 +62944,7 @@ static void TestAwayWaitTwoLapsBeforeThePause()
         CHECK(r.state == State::Paused && r.step == 1);
         CHECK(ms >= 30000 && ms <= 30000 + 2 * kTickMs);
         CHECK(r.note.find("never came into shot after 30 s") != std::string::npos);
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
     }
     // (d) The key on with a plain row keeps one lap (308 s) and pulls the known unit where it walks, as before.
     {
@@ -71617,7 +71642,7 @@ static void TestFightBackRangedFollowWalksRangedAfterRelease()
     std::string const again = Tick(r, fight);
     CHECK(again.find("walk Magee") == std::string::npos);
     CHECK(again.find("walk Roguey") == std::string::npos);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: a ranged member within 15 yd on the fight side, a held member, a tank still on
@@ -71692,7 +71717,7 @@ static void TestFightBackRangedFollowLeavesNearAndHeldMembers()
         fight.members[1].inCombat = true;
         CHECK(Tick(r, fight) == "walk Magee 393.3 340.0 8.2" + FightRange(plan));
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: the post-release follow walk is a combat-safe placement order, with the
@@ -71746,7 +71771,7 @@ static void TestFightBackRangedFollowWalkIsCombatSafeAfterRelease()
     Run paused = r;
     PausePlayer(paused, "the player paused the run");
     CHECK(!StandFightBackRetreatLive(paused, paused.step, token));
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: post-release follow walks own their own generation, so a pre-release retreat
@@ -71783,7 +71808,7 @@ static void TestFightBackRangedFollowOwnsOnlyTheFollowWalk()
     std::string const walk = Tick(r, ranged);
     CHECK(walk.find("walk Magee") != std::string::npos);
     CHECK(StandFightBackRetreatToken(r) == follow);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: a released tank past the fight point's roam reach or back on the firing
@@ -71836,7 +71861,7 @@ static void TestFightBackRangedFollowAnchorLossCancelsTheWalk()
     CHECK(!StandFightBackRangedFollowActive(r));
     CHECK(!StandFightBackRetreatLive(r, r.step, fresh));
     CHECK(StandFightBackRetreatToken(r) == 0);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: a released tank's fight tether is tank-relative again, so a healer follows the
@@ -71867,7 +71892,7 @@ static void TestFightBackRangedFollowHealerKeepsTheTankTether()
     Facts seen = tank;
     seen.members[1].healPointSight = true;
     CHECK(Tick(r, seen) == "walk Prist 393.3 340.0 8.2" + FightRange(plan));
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: the follow walk waits for this row's own hold release, not merely for the
@@ -71901,7 +71926,7 @@ static void TestFightBackRangedFollowNeedsTheHoldRelease()
     r.standHoldReleased = true;
     r.standHoldEmergency = true;
     CHECK(StandFightBackRangedFollowTick(r, fight, order) && order == "walk Magee 393.3 340.0 8.2" + FightRange(plan));
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // TortoiseBots.Run.FightBackRangedFollow: once the released tank carries the fight past the fight point's roam edge
@@ -71935,7 +71960,7 @@ static void TestFightBackRangedFollowStopsWhenTheFightLeavesTheAnchor()
     back.members[1].inCombat = true;
     back.members[1].healPointSight = true;
     CHECK(StandFightBackRangedFollowTick(r, back, order) && order.find("walk Prist") != std::string::npos);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 static void TestStandPullFightBackOffKeepsTheStand()
@@ -96995,7 +97020,7 @@ static void TestRestRowFightPackCountsTwoFightingUnits()
     } restore;
     // Default off: one fighting unit of the row engages its pack, as before.
     {
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
         Run r = Start(&plan);
         Facts f = RestFightParty();
         CHECK(Tick(r, f) == "rest");
@@ -105866,8 +105891,8 @@ namespace
 // Puts the shipped tuning back when a test leaves, whatever it changed.
 struct TuningGuard
 {
-    TuningGuard() { SetTuning(RunTuning()); }
-    ~TuningGuard() { SetTuning(RunTuning()); }
+    TuningGuard() { SetTuning(BeforeOnePointOh()); }
+    ~TuningGuard() { SetTuning(BeforeOnePointOh()); }
 };
 } // namespace
 
@@ -105894,9 +105919,16 @@ static void TestRunTuningDefaults()
     CHECK(tuning.patrollerShotGate == false);
     // Any one field makes the tuning custom, and the store hands the changed value to every reader.
     CHECK(tuning.standPullAwayLocate == false);
+    // What 1.0 ships switched on (the conf file says the same).
+    CHECK(tuning.ledgeHold && tuning.hazardRest && tuning.bodyPullAfterLap && tuning.repullSharedSpawns &&
+        tuning.standPullAdoptArrival && tuning.bodyPullFloorFilter && tuning.fightBackRangedFollow &&
+        tuning.patrolGateDirection && tuning.deferredOpenAnyStep && tuning.stockPotions && tuning.packMopUp &&
+        tuning.patrolGateEndPull && tuning.standHoldOwnsTank);
+    CHECK(tuning.standHoldRecallMs == 6000 && tuning.standPullWanderWaitMs == 20000 && tuning.restSettleMs == 4000 &&
+        tuning.postClearTetherYd == 12.0f);
     TuningGuard guard;
     RunTuning floorFilter = tuning;
-    floorFilter.bodyPullFloorFilter = true;
+    floorFilter.bodyPullFloorFilter = false;
     CHECK(floorFilter != tuning);
     CHECK(!IsDefault(floorFilter));
     RunTuning custom = tuning;
@@ -105973,7 +106005,7 @@ static void TestRunTuningReviveStandRead()
         CHECK(Tick(r, clear) == "move 40.0 0.0 0.0");
         CHECK(r.approachHops == 1);
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // TortoiseBots.Run.IgnoreUnattackable: while the run walks, a member held in combat only by units the group cannot
@@ -106149,7 +106181,7 @@ static void TestWalkDropsCombatWithUnattackableOnly()
         CHECK(cancelled.summonWalks.count("Tanky") == 0);
         Run offKey = Start(&plan);
         offKey.summonWalks["Tanky"] = Run::SummonWalk{0, 30};
-        SetTuning(RunTuning());
+        SetTuning(BeforeOnePointOh());
         UpdateSummonWalks(offKey, sf2, kTickMs);
         CHECK(offKey.summonWalks.count("Tanky") == 0);
         SetTuning(tuned);
@@ -106224,7 +106256,7 @@ static void TestWalkDropsCombatWithUnattackableOnly()
         CHECK(WalkOrderMovesMember("summon Tanky", "Tanky"));
         CHECK(!WalkOrderMovesMember("attack 1", "Tanky"));
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // TortoiseBots.Run.IgnoreUnattackable: route returns cover only a walk actually sent, an outstanding liquid-exit
@@ -106338,7 +106370,7 @@ static void TestWalkCoverRequiresSentMovementAndKeepsLiquidExit()
         WalkUnattackableDropTick(stale, stf, "");
         CHECK(stale.walkCover == Run::WalkCover::None && stale.combatDrops.empty());
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // TortoiseBots.Run.StandPullAwayLocate: an own formation alive out of sight at its wait's end is located by its body
@@ -106574,7 +106606,7 @@ static void TestStandPullAwayLocateFixes()
         Facts base = makeFacts(90.0f);
         toRequest(plan, r, base);
         CHECK(r.standPullAwayLocateWanted == 100);
-        SetTuning(RunTuning());
+        SetTuning(BeforeOnePointOh());
         Tick(r, base);
         CHECK(r.standPullAwayLocateWanted == 0);
     }
@@ -106982,7 +107014,7 @@ static void TestStandPullAwayLocateReview()
         r.step = 2;
         CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // the kept own list belongs to another step
         r.step = 1;
-        SetTuning(RunTuning());
+        SetTuning(BeforeOnePointOh());
         CHECK(!StandPullAwayOwnUnitFor(r, 4477, 0)); // key off
     }
 }
@@ -107017,7 +107049,7 @@ static void TestRunTuningRestStartHealth()
         CHECK(Tick(r, f) == "rest");
         CHECK(r.phase == Phase::Rest);
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // Lua hook rows (PlanStepKind::Lua): one `hook` run event with the hook name in `why`, then the settle wait; no order
@@ -107206,7 +107238,7 @@ static void TestRunTuningPatrolWait()
         SetTuning(tuned);
         WaitOut(0, 30);
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
     WaitOut(0, 60); // the next run reads the restored default
 }
 
@@ -107250,7 +107282,7 @@ static void TestRunTuningPatrolWaitCeiling()
         CHECK(r.step == 1 && r.state == State::Running);
         CHECK(r.note == "pack cleared; the patroller 4860 0x0000000000006b51 did not come within 30 s");
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // The stand-pull gate's ceiling is the gate's 600 s or the step's raised lap wait, never past PatrolWaitCapSec: a
@@ -107270,7 +107302,7 @@ static void TestStandPullCeilingFollowsTheTuning()
         r.standPullCapMs = 0;
         CHECK(StandPullCapMs(r) == 60000); // the gate's own 600 s is bounded too
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
     r.standPullCapMs = 900000;
     CHECK(StandPullCapMs(r) == 900000); // the shipped ceiling gives the step its own deadline back
 
@@ -107299,7 +107331,7 @@ static void TestStandPullCeilingFollowsTheTuning()
         CHECK(q.state == State::Paused);
         CHECK(Has(q.note, "the gate's wait of 60 s ended with it not shot"));
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // The rest lines' text: six integers, read signed so a negative clamps to 1 and never wraps to 100.
@@ -107340,10 +107372,10 @@ static void TestRunTuningDeepUnit()
         tuned.deepUnitYd = 8.0f;
         SetTuning(tuned);
         CHECK(!UnitDeepUnderWater(f, u));
-        SetTuning(RunTuning());
+        SetTuning(BeforeOnePointOh());
         CHECK(UnitDeepUnderWater(f, u));
     }
-    CHECK(IsDefault(Tuning()));
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 }
 
 // Codex r2 12-12: leadOffFloor false also comes from a floor that could not be read (no navmesh, or the height query failed): an
@@ -108571,8 +108603,8 @@ static void TestLootPathCache()
 // (the static_asserts beside them); the tables below change one key and check the decision moves.
 static void TestRunTuningReachesDecisions()
 {
-    SetTuning(RunTuning{});
-    CHECK(IsDefault(Tuning()));
+    SetTuning(BeforeOnePointOh());
+    CHECK(Tuning() == BeforeOnePointOh()); // restored
 
     // RestLines: the bot-led Tick's own default lines are the live tuning, not RestLines().
     {
@@ -108596,7 +108628,7 @@ static void TestRunTuningReachesDecisions()
         CHECK(Tick(r, f) != "rest");
         CHECK(r.phase != Phase::Rest);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // LightRestLines: the gate before a small pull reads the tuned light lines.
     {
@@ -108615,7 +108647,7 @@ static void TestRunTuningReachesDecisions()
         Run r = Start(&plan);
         CHECK(Tick(r, f) == "rest");
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // WalkFloorHealthPct: under the floor a move rests first; a lower floor walks on.
     {
@@ -108633,7 +108665,7 @@ static void TestRunTuningReachesDecisions()
         r.restDue = false;
         CHECK(Tick(r, f).rfind("move", 0) == 0);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // RestCapSec: a running rest ends at a cap reloaded below its clock.
     {
@@ -108653,7 +108685,7 @@ static void TestRunTuningReachesDecisions()
         Tick(r, f);
         CHECK(r.phase != Phase::Rest);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolWaitSec: the patroller wait's cap is the tuned value.
     {
@@ -108689,12 +108721,12 @@ static void TestRunTuningReachesDecisions()
         CHECK(!WaitForPatroller(r, f, s, kTickMs, order, timedOut));
         CHECK(!timedOut.empty());
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolWaitSec defaults: with no keys changed the ordinary wait keeps the old 60 s bound: a normalized row without
     // its own timeout_s waits to 60 s, an authored shorter timeout_s caps it, and an authored longer one is still held at 60 s.
     {
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
         DungeonPlan plan;
         plan.steps = {PullStep(20.0f, {11368})};
         Facts f = Party(0);
@@ -108724,7 +108756,7 @@ static void TestRunTuningReachesDecisions()
         CHECK(waits(longer, 59000));
         CHECK(!waits(longer, 60000));
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolWaitSec 120 on a normalized zero-timeout row waits at 70 s; lowering PatrolWaitCapSec to 60 s ends the same wait.
     {
@@ -108754,7 +108786,7 @@ static void TestRunTuningReachesDecisions()
         CHECK(!WaitForPatroller(capped, f, *Current(capped), kTickMs, order, timedOut));
         CHECK(!timedOut.empty());
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolLapSec: a lap the glue could not read is the tuned loop.
     {
@@ -108765,7 +108797,7 @@ static void TestRunTuningReachesDecisions()
         SetTuning(tuned);
         CHECK(PatrolCycleWaitMs(unread) == 30000);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolWaitCapSec: the hard lap ceiling, and a running stand-pull wait lowered by a reload.
     {
@@ -108775,7 +108807,7 @@ static void TestRunTuningReachesDecisions()
         SetTuning(tuned);
         CHECK(PatrolLapWaitMs(1900000) == 900000);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PullStallSec and IdleStallSec: the two out-of-combat clocks.
     {
@@ -108790,7 +108822,7 @@ static void TestRunTuningReachesDecisions()
         SetTuning(tuned);
         CHECK(PullRoundStalled(0, 1, 50000, 0, false, false));
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // DeepUnitYd: how far under the lead bot a unit stops being reachable.
     {
@@ -108804,7 +108836,7 @@ static void TestRunTuningReachesDecisions()
         SetTuning(tuned);
         CHECK(BelowPartyReach(f, u, 10.0f));
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolWaitCapSec mid-wait: a stand pull already holding for a 1,800 s lap pauses on the next tick after the ceiling
     // is reloaded down to the key's 60 s floor (the example: the ceiling reaches a wait already running).
@@ -108834,12 +108866,12 @@ static void TestRunTuningReachesDecisions()
         CHECK(Tick(r, f).empty());
         CHECK(r.state == State::Paused);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrolWaitCapSec lowered mid unseen stand-pull wait with a listed pullable patrol: the wait pauses on the next tick
     // instead of approaching; raising the ceiling after the pause and resuming does not reopen the spent gate.
     {
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
         DungeonPlan p = PatrolPullPlan();
         Run r = Start(&p, 1);
         Facts f = PatrolPullFacts(60.0f, false);
@@ -108874,12 +108906,12 @@ static void TestRunTuningReachesDecisions()
         CHECK(r.standPullMs == spentMs);
         CHECK(order.find("stand pull") == std::string::npos);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 
     // PatrollerShotGate: a walking patroller in shot is shot on the first tick off, and waits for the patrol gate on.
     {
         DungeonPlan plan = PatrolPullPlan();
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
         Run off = Start(&plan, 1);
         Facts f = WalkingPatrollerFacts(22.0f);
         CHECK(Tick(off, f) == "pullback 9");
@@ -108891,14 +108923,14 @@ static void TestRunTuningReachesDecisions()
         CHECK(Tick(on, g).empty());
         CHECK(Has(on.note, "waiting for the patroller 14750"));
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // A listed patroller keeps a live own formation in the read, so no away formation exists: at the ceiling the gate is spent
 // and the row goes on to its approach instead of holding at the stand for ever.
 static void TestRunTuningCeilingOnListedFormation()
 {
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     DungeonPlan p = PatrolPullPlan();
     Run r = Start(&p, 1);
     Facts f = PatrolPullFacts(60.0f, false);
@@ -108921,14 +108953,14 @@ static void TestRunTuningCeilingOnListedFormation()
     CHECK(r.note.find("waiting at the stand for the pack to come into shot") == std::string::npos);
     CHECK(Has(r.note, "approaching the pack") || Has(r.note, "no walkable path toward the pack") ||
         Has(r.note, "approach: looking for a stand"));
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // A long wait before the first fight is no out-of-combat time after a fight-end cycle: the configured pull stall grace
 // starts at the cycle's end.
 static void TestRunTuningPullStallStartsAtFightEnd()
 {
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     RunTuning tuned;
     tuned.pullStallMs = 30000;
     SetTuning(tuned);
@@ -108963,14 +108995,14 @@ static void TestRunTuningPullStallStartsAtFightEnd()
         Tick(r, f);
     CHECK(r.state == State::Running && r.step == 1);
     CHECK(after >= 27 && after <= 33);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // Bounded patrol waits and the moving walk (WalkMovingCapSec) are the step's work: the 300 s step idle cap must not
 // pause them before their own configured limits.
 static void TestRunTuningLongWaitsOutlastStepIdle()
 {
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     {
         RunTuning tuned;
         tuned.patrolWaitMs = 600000;
@@ -108988,7 +109020,7 @@ static void TestRunTuningLongWaitsOutlastStepIdle()
         CHECK(Has(r.note, "did not come within 600 s"));
     }
     {
-        SetTuning(RunTuning{});
+        SetTuning(BeforeOnePointOh());
         RunTuning tuned;
         tuned.walkMovingCapMs = 600000;
         SetTuning(tuned);
@@ -109007,14 +109039,14 @@ static void TestRunTuningLongWaitsOutlastStepIdle()
         CHECK(ticks * kTickMs > kStepIdleCapMs);
         CHECK(r.walkMovingMs > kStepIdleCapMs);
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // A resumed unlocated formation wait is bounded by the live hard ceiling: lowering PatrolWaitCapSec below its elapsed
 // extra wait ends it on the next tick.
 static void TestRunTuningResumedAwayWaitHonoursCeiling()
 {
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     DungeonPlan p = PatrolPullPlan();
     Run r = Start(&p, 1);
     Facts f = PatrolPullFacts(22.0f);
@@ -109044,13 +109076,13 @@ static void TestRunTuningResumedAwayWaitHonoursCeiling()
     CHECK(r.state == State::Running && r.step == 1);
     CHECK(r.standPullAwayExtraMs == 70000);
     CHECK(r.note.find("waiting at the stand for it to come round") == std::string::npos);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // PatrolWaitCapSec above its 1800 s default reaches the decision: a known lap's wait runs to its own 2410 s.
 static void TestRunTuningPatrolCeilingAboveDefault()
 {
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     RunTuning tuned;
     tuned.patrolLapMaxWaitMs = 3600000;
     SetTuning(tuned);
@@ -109081,14 +109113,14 @@ static void TestRunTuningPatrolCeilingAboveDefault()
     CHECK(order.empty() && r.state == State::Paused && r.step == 1);
     CHECK(ms >= 2410000 && ms <= 2410000 + 2 * kTickMs);
     CHECK(r.note.find("never came into shot after 2410 s") != std::string::npos);
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // An unread patrol lap's wait follows the selected lap count in both stand-pull gates: one loop when the plain-pull key
 // sends the row on, two when the wait ends in a pause (and one on a no-walk resume); an unlocated formation keeps two.
 static void TestRunTuningUnreadPatrolLapsFollowLaps()
 {
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     RunTuning tuned;
     tuned.patrolPullCycleMs = 30000;
     SetTuning(tuned);
@@ -109212,7 +109244,7 @@ static void TestRunTuningUnreadPatrolLapsFollowLaps()
         CHECK(r.standPullAwayExtraMs == kTickMs);
         CHECK(Has(r.note, "at most 60 s more"));
     }
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
 }
 
 // Entering the quest door wait while the run is already in Phase::Wait still resets the door-wait timer to zero.
@@ -112269,7 +112301,7 @@ static void TestBodyPullScanFloorFilter()
         return f;
     };
     // Default off: the unit 14 yd below vetoes as today, whether or not a path reaches it.
-    SetTuning(RunTuning{});
+    SetTuning(BeforeOnePointOh());
     {
         Run r = Start(&plan, 2);
         Facts f = factsWith(-14.0f, false);
@@ -116962,7 +116994,7 @@ struct LedgeHoldTuningGuard
         tuned.ledgeHold = on;
         SetTuning(tuned);
     }
-    ~LedgeHoldTuningGuard() { SetTuning(RunTuning()); }
+    ~LedgeHoldTuningGuard() { SetTuning(BeforeOnePointOh()); }
 };
 
 // The stand-pull row of PatrolPullPlan (its pull row is step 1, the stand at x -12250) with a ledge line on it: the near side is
@@ -119702,10 +119734,10 @@ static void TestLastTorchRowPassedWhenNoBrazierNeedsIt()
 }
 
 // The four keys are one table: defaults, and every default is the old behaviour.
-static void TestBrdLyceumKeysDefaultOff()
+static void TestBrdLyceumKeyDefaults() // DeferredOpenAnyStep is on since 1.0, the other three off
 {
     RunTuning const t{};
-    CHECK(IsDefault(t) && !t.deferredOpenAnyStep && t.torchBodyMarginYd == kLiveHostileMarginYd && !t.respawnedPackClears &&
+    CHECK(IsDefault(t) && t.deferredOpenAnyStep && t.torchBodyMarginYd == kLiveHostileMarginYd && !t.respawnedPackClears &&
         t.pullStepCapMs == 0);
     RunTuning c = t;
     c.pullStepCapMs = 1000;
@@ -119714,7 +119746,7 @@ static void TestBrdLyceumKeysDefaultOff()
     c.torchBodyMarginYd = 2.0f;
     CHECK(!IsDefault(c));
     c = t;
-    c.deferredOpenAnyStep = true;
+    c.deferredOpenAnyStep = false;
     CHECK(!IsDefault(c));
     c = t;
     c.respawnedPackClears = true;
@@ -121250,8 +121282,90 @@ static void TestIdleFishReadViewKeepsAWetLandingAndADeepWalker()
     CHECK(left(false, 45.0f, 0.0f, true, -1.0f, true) == 1);    // it bites
 }
 
+// The values 1.0 ships, tried together: the rest of this suite runs on BeforeOnePointOh(). Each scenario here runs a whole
+// flow with RunTuning{} and no key set by hand (#1244).
+static void TestShippedTuningRestWaitsForTheBuffs()
+{
+    DungeonPlan plan;
+    PlanStep rest;
+    rest.kind = PlanStepKind::Rest;
+    rest.flags = ai::kPlanFlagRestFull;
+    plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+    Facts f = Party(0);
+    f.members.resize(2);
+    f.members[0].name = "Tanky";
+    f.members[1].name = "Healy";
+    f.minHealthPct = 100;
+    f.minHealerManaPct = f.minManaPct = 50;
+    Run r = Start(&plan);
+    CHECK(Tick(r, f) == "rest");
+    f.minHealerManaPct = f.minManaPct = 96;
+    for (int i = 0; i < 4; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest); // the lines are met, the settle time is not over
+    }
+    Tick(r, f);
+    CHECK(r.phase != Phase::Rest);
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running);
+}
+
+static void TestShippedTuningWanderWait()
+{
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("stand pull: waiting up to 20 s") == 0);
+    f.units.front().distLead = 27.4f;
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+static void TestShippedTuningArrivalStand()
+{
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Facts fight = ArrivalFight();
+    Tick(r, fight);
+    CHECK(r.standLeashOn && r.standLeashStep == 1 && r.standLeashFought);
+    CHECK(r.standHoldStep == 1 && r.pulls == 1);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1);
+}
+
+static void TestShippedTuningLedgeHold()
+{
+    DungeonPlan plan = LedgeV3Plan(true);
+    Run r = LedgeV3Armed(&plan);
+    Facts fight = LedgeV3Fight(r, 100);
+    for (std::uint32_t ms = 0; ms < ai::kStandPullTankGiveUpMs + 4 * kTickMs; ms += kTickMs)
+        StandLeashTick(r, fight, kTickMs);
+    ai::StandPullLeash const l = StandLeashFor(r);
+    CHECK(l.on && !l.tankReleased && !l.membersSuspended && !l.suspendedByRelease);
+}
+
+static void TestShippedTuningScenarios()
+{
+    SetTuning(RunTuning{});
+    CHECK(IsDefault(Tuning()));
+    // Pull with line of sight.
+    TestLosPullPicksTheNearestHiddenPoint();
+    TestLosPullHoldEndsWhenTheShooterComesIn();
+    // Mid-dungeon start.
+    TestMidBindArmedReplayWalksPlanPoints();
+    CHECK(IsDefault(Tuning())); // none of the three above touches the tuning
+    TestShippedTuningRestWaitsForTheBuffs();
+    TestShippedTuningWanderWait();
+    TestShippedTuningArrivalStand();
+    TestShippedTuningLedgeHold();
+    SetTuning(BeforeOnePointOh());
+}
+
 int main()
 {
+    SetTuning(BeforeOnePointOh());
+    TestShippedTuningScenarios();
     TestIdleFishHoldsNoRowAndIsNotPulled();
     TestBitingFishIsFoughtAsBefore();
     TestIdleFishHoldsNoStand();
@@ -123774,7 +123888,7 @@ int main()
     TestHazardRestSlowTicksAreNoGap();
     TestHazardRestAnUnreadLastCheckWaitsOneTick();
     TestHazardRestOwedReadsAreServedInOrder();
-    TestBrdLyceumKeysDefaultOff();
+    TestBrdLyceumKeyDefaults();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
     TestBrdLyceumTwoDeferredOpensBothOpen();
