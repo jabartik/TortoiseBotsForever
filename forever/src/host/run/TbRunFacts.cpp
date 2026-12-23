@@ -100,8 +100,6 @@ namespace TortoiseBots
 {
 namespace run
 {
-// Defined with the point reads below (TortoiseBots.Run.BodyPullFloorFilter).
-bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 namespace
 {
 using DungeonRun::Facts;
@@ -411,6 +409,8 @@ fx::HoldSpot CreatureHoldSpot(Creature const* creature)
     return fx::RescueHoldSpot(creature->IsInEvadeMode(), now, home);
 }
 
+// Defined with the path reads below.
+fx::PathObs QueryPath(Ctx& c, Player* who, float x, float y, float z);
 // Defined beside WalksWaypointPath.
 std::uint64_t FormationOf(Ctx& c, Creature* creature);
 bool StandsStill(Creature* creature);
@@ -501,6 +501,17 @@ void ReadRescueFacts(Ctx& c, float x, float y, float z, DungeonRun::Facts& f, bo
     // or wipe-return landing) counts every aggressive unit. Critters and passive units left out above stay left out on both.
     if (loneTrashGate)
         DropLoneTrash(found, lowest, c.rec ? c.rec->run.plan : nullptr);
+    // #1265: whether this read is the fight-back return's own (the move row before a fight-back stand pull asks for its stand),
+    // with the floor filter on: only then is another floor judged.
+    ai::DungeonPlan const* const plan = c.rec ? c.rec->run.plan : nullptr;
+    ai::PlanStep const* stand = nullptr;
+    if (DungeonRun::Tuning().bodyPullFloorFilter && !loneTrashGate && plan && !c.rec->run.walkBack &&
+        c.rec->run.standFightBackStandStep == c.rec->run.step + 1 && c.rec->run.step < plan->steps.size())
+    {
+        ai::PlanStep const& row = plan->steps[c.rec->run.step];
+        if (row.x == x && row.y == y && row.z == z)
+            stand = &row;
+    }
     for (Creature* creature : found)
     {
         ai::AggroMob mob;
@@ -517,14 +528,18 @@ void ReadRescueFacts(Ctx& c, float x, float y, float z, DungeonRun::Facts& f, bo
         reach.standing = StandsStill(creature);
         reach.formation = FormationOf(c, creature);
         reach.aquatic = creature->IsAquatic();
-        // #1265: the fight-back return's read judges another floor as the body scan does (the same helper, limit and key): a
-        // sight line from the point or the lead bot, or a navmesh route from the lead bot.
-        if (!loneTrashGate && DungeonRun::Tuning().bodyPullFloorFilter && c.rec &&
-            c.rec->run.standFightBackStandStep != static_cast<std::size_t>(-1) &&
-            std::fabs(reach.z - z) > DungeonRun::kBodyPullFloorDz)
-            reach.reachable = BodyPullPackReachable(c.lead, x, y, z, reach.x, reach.y, reach.z) ||
-                IsInLineOfSightCompat(map, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() + 2.0f,
-                    reach.x, reach.y, reach.z + 2.0f);
+        // #1265: for a unit off the way's heights by the floor limit and near enough to the stand or the way to hold it: both sight
+        // lines first, the route last (the policy drops it only when none reaches).
+        if (stand)
+        {
+            float const lx = lead->GetPositionX(), ly = lead->GetPositionY(), lz = lead->GetPositionZ();
+            if (std::fabs(reach.z - std::clamp(reach.z, std::min(lz, z), std::max(lz, z))) > DungeonRun::kBodyPullFloorDz &&
+                DungeonRun::StandClearSegmentYd(lx, ly, lz, x, y, z, reach.x, reach.y, reach.z) <=
+                    reach.reachYd + DungeonRun::kLiveHostileMarginYd)
+                reach.reachable = IsInLineOfSightCompat(map, x, y, z + 2.0f, reach.x, reach.y, reach.z + 2.0f) ||
+                    IsInLineOfSightCompat(map, lx, ly, lz + 2.0f, reach.x, reach.y, reach.z + 2.0f) ||
+                    fx::FloorPathReaches(QueryPath(c, c.lead, reach.x, reach.y, reach.z), reach.x, reach.y, reach.z);
+        }
         f.rescueReach.push_back(reach);
     }
     f.rescueRead = true;

@@ -1310,6 +1310,14 @@ struct PathObs
     float lengthYd = 0.0f;
 };
 
+// #1265: whether a path read leaves a unit of another floor counted in the fight-back return. A way that could not be read (no
+// query, no result, an incomplete one) counts as reaching, as an unread fact does elsewhere.
+inline bool FloorPathReaches(PathObs const& p, float x, float y, float z)
+{
+    return !p.valid || !p.calculated || p.incomplete ||
+        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
+}
+
 // The off-lap body's way from the lead bot (TortoiseBots.Run.StandPullAwayLocate): complete, and no other live pack's
 // reach plus kLiveHostileMarginYd lies along it.
 struct AwayRouteObs

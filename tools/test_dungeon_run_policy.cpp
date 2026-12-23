@@ -73535,7 +73535,7 @@ static void TestStandFightBackLeavesOutAnotherFloor()
         ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
     pull.radius = 10.0f;
     plan.steps = {entryMove, rest, stand, pull};
-    auto const play = [&](bool key, float z, bool reachable)
+    auto const play = [&](bool key, float z, bool reachable, float leadZ = 18.7f)
     {
         RunTuning const saved = Tuning();
         RunTuning tuned = saved;
@@ -73543,8 +73543,8 @@ static void TestStandFightBackLeavesOutAnotherFloor()
         SetTuning(tuned);
         Facts f = Party(-8796.0f);
         f.leadY = 2943.0f;
-        f.leadZ = 18.7f;
-        f.members = {MemberAt("Tanky", -8796.0f, 2943.0f, 18.7f, 0), MemberAt("Prist", -8795.0f, 2943.0f, 18.7f, 1)};
+        f.leadZ = leadZ;
+        f.members = {MemberAt("Tanky", -8796.0f, 2943.0f, leadZ, 0), MemberAt("Prist", -8795.0f, 2943.0f, leadZ, 1)};
         f.pointLiquid = [](float, float, float) { return false; };
         f.pointFloorZ = [](float, float, float pz) { return pz; };
         f.rescueRead = true;
@@ -73573,6 +73573,19 @@ static void TestStandFightBackLeavesOutAnotherFloor()
     CHECK(Has(play(true, 5.86f, true), "is held by entry 260386"));   // in sight, or a way up
     CHECK(Has(play(false, 5.86f, false), "is held by entry 260386")); // the key off: as before
     CHECK(Has(play(true, 17.4f, false), "is held by entry 260386"));  // the stand's own floor
+    // A rising return: the party stands below, level with the unit: the unit is within the way's heights and holds.
+    CHECK(Has(play(true, 5.86f, false, 5.86f), "is held by entry 260386"));
+    // A way that could not be read counts as reaching: no query, a failed or an incomplete one; a read "no path" does not.
+    namespace fx = TortoiseBots::run::facts;
+    fx::PathObs way;
+    way.valid = true;
+    CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f)); // the query gave no result
+    way.calculated = true;
+    way.incomplete = true;
+    CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
+    way.incomplete = false;
+    way.noPath = true;
+    CHECK(!fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
 }
 
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
