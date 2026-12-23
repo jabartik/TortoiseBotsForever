@@ -152,6 +152,8 @@ bool QueueRekit(Player* bot, std::string& code, uint32* seq = nullptr);
 // refused (empty string = done, else the refusal code and detail, as `.tb role`). Its role is one held for a while: the bot's
 // lasting role (the talent build's) is left as it is. World thread only.
 uint8 BotNaturalRoles(Player* bot);
+// The role the spent talents alone say (the class's default tree with none spent): no stance, no group, no substitute tank.
+uint8 TalentRole(Player* player);
 bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail);
 
 // One role and/or spec write, the same one `.tb role` and `.tb spec` make. `roleSet` false leaves the stored role and the role map

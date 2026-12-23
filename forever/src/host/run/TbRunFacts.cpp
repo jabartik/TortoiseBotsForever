@@ -60,6 +60,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include "PathGenerator.h"
 #include "SmartScriptMgr.h"
 #include "Unit.h"
@@ -1758,7 +1759,8 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             p.onMap = InWorldPlayer(bot) && plan && bot->GetMapId() == plan->map;
             p.otherCopy = p.onMap && bot->GetMap() != lead->GetMap();
-            p.online = bot->IsInWorld();
+            // A linkdead character stands in the world for a minute: no pull is sent out meanwhile.
+            p.online = bot->IsInWorld() && !bot->GetSession()->PlayerDisconnected();
             p.inCombat = bot->IsInCombat();
             p.canResurrect = h3::MemberKnowsOocResurrection(bot);
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;

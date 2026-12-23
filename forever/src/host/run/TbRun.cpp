@@ -78,6 +78,7 @@
 #include "host/TbGuidKey.h"
 #include "Pet.h"
 #include "Player.h"
+#include "WorldSession.h"
 
 #include "TbBotMgr.h"
 #include "playerbot/BossTacticsStand.h"
@@ -1176,7 +1177,7 @@ void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
         {
             bool const here = member->IsInWorld() && !member->IsBeingTeleported() && member->GetMap() == lead->GetMap();
             p.alive = member->IsAlive();
-            p.online = member->IsInWorld();
+            p.online = member->IsInWorld() && !member->GetSession()->PlayerDisconnected();
             p.onMap = here;
             p.inCombat = member->IsInCombat();
             p.yd = here ? member->GetDistance(lead) : 1000.0f;
@@ -4426,6 +4427,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         place.y = step.y;
         place.z = step.z;
         place.maxYd = sPlayerbotAIConfig.reactDistance;
+        place.otherMap = leader->GetMapId() != plan->map;
         startcheck::Verdict const far = startcheck::CheckStartDistance(place, leader->GetName(),
             plan->name, fromStep + (playerSteps ? 1 : 0));
         if (far.refuse)

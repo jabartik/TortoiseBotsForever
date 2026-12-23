@@ -3627,6 +3627,16 @@ uint8 BotNaturalRoles(Player* bot)
     return bot ? uint8(AiFactory::GetPlayerRoles(bot)) : uint8(0);
 }
 
+uint8 TalentRole(Player* player)
+{
+    if (!player)
+        return 0;
+    std::map<uint32, int32> const tabs = AiFactory::GetPlayerSpecTabs(player);
+    unsigned const classId = unsigned(player->GetClass());
+    return TortoiseBots::slice::spec::DefaultSpecRole(classId, player->GetLevel(),
+        TortoiseBots::slice::spec::PickSpecTab(classId, player->GetLevel(), -1, tabs.at(0), tabs.at(1), tabs.at(2)));
+}
+
 bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std::string& code, std::string& detail)
 {
     engineNow = false;

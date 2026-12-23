@@ -156,6 +156,32 @@ int main()
         CHECK(p::SummonRight{}.verdict == p::Verdict::NotYours && !p::SummonRight{}.ownRights);   // fail closed
     }
 
+    // A bot fighting alone far from its owner comes on a second ask a minute later, and never out of a real fight.
+    {
+        p::LoneFight lone;
+        lone.ownRights = lone.botInCombat = lone.far = true;
+        std::uint64_t since = 0;
+        std::uint32_t left = 0;
+        CHECK(p::DecideLoneFight(lone, 1000, since, left) == p::LoneFightVerdict::Wait && left == 60);
+        CHECK(p::DecideLoneFight(lone, 31000, since, left) == p::LoneFightVerdict::Wait && left == 30);
+        CHECK(p::DecideLoneFight(lone, 61000, since, left) == p::LoneFightVerdict::Come && since == 0);   // the ask is used up
+        CHECK(p::DecideLoneFight(lone, 400000, since, left) == p::LoneFightVerdict::Wait);   // an old ask is forgotten
+        for (bool p::LoneFight::*held : { &p::LoneFight::callerInCombat, &p::LoneFight::otherInCombat, &p::LoneFight::bossOrPlayer })
+        {
+            p::LoneFight real = lone;
+            real.*held = true;
+            since = 1;
+            CHECK(p::DecideLoneFight(real, 900000, since, left) == p::LoneFightVerdict::No && since == 0);
+        }
+        for (bool p::LoneFight::*needed : { &p::LoneFight::ownRights, &p::LoneFight::botInCombat, &p::LoneFight::far })
+        {
+            p::LoneFight other = lone;
+            other.*needed = false;
+            since = 1;
+            CHECK(p::DecideLoneFight(other, 900000, since, left) == p::LoneFightVerdict::No && since == 0);
+        }
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
