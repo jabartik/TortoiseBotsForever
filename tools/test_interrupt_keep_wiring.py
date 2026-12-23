@@ -54,9 +54,12 @@ class InterruptKeepWiring(unittest.TestCase):
 
     def test_a_held_caster_is_skipped_and_all_ask_about_the_same_one(self):
         held = body(TARGET, "bool ai::InterruptKeptBack(")
-        for check in ("UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED", "HasBreakableByDamageCrowdControlAura()",
-                      "IsHeldCcMark(other)", "ReserveCaster(casters)"):
+        for check in ("HasUnitState(UNIT_STATE_CONFUSED)", "HasBreakableByDamageCrowdControlAura()",
+                      "IsHeldCcMark(other)", "FightReserve(casters, "):
             self.assertIn(check, held)
+
+    def test_a_short_stun_on_the_caster_does_not_lift_the_hold(self):
+        self.assertNotIn("UNIT_STATE_STUNNED", body(TARGET, "bool ai::InterruptKeptBack("))
 
     def test_stuns_make_no_reserve_while_they_are_not_allowed(self):
         held = body(TARGET, "bool ai::InterruptKeptBack(")

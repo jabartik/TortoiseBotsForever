@@ -208,15 +208,17 @@ bool ai::InterruptKeptBack(PlayerbotAI* ai, std::string const& interruptSpell, U
         if (!handRowForCaster)
             continue;
         uint64 const key = tbhost::GuidKey(other->GetGUID());
-        casters.push_back({ key, other->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED) ||
+        // Held by crowd control, not by a short stun: he casts again within seconds of that.
+        casters.push_back({ key, other->HasUnitState(UNIT_STATE_CONFUSED) ||
             other->HasBreakableByDamageCrowdControlAura() || ccGuard.IsHeldCcMark(other) });
         units[key] = other;
     }
-    uint64 const caster = ReserveCaster(casters);
-    if (!caster)
-        return false;
-    return InterruptKeptForListed(false, true, tbhost::GuidKey(bot->GetGUID()), InterruptReserveKicker(
-        BuildKickers(bot, interruptSpell.c_str(), units[caster], sPlayerbotAIConfig.interruptAllowStun)));
+    uint64 const reserve = FightReserve(casters, [&](uint64 caster)
+    {
+        return InterruptReserveKicker(
+            BuildKickers(bot, interruptSpell.c_str(), units[caster], sPlayerbotAIConfig.interruptAllowStun));
+    });
+    return reserve && InterruptKeptForListed(false, true, tbhost::GuidKey(bot->GetGUID()), reserve);
 }
 
 Unit* InterruptTargetValue::Calculate()

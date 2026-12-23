@@ -156,15 +156,11 @@ namespace ai
         return 0;
     }
 
-    // AiPlayerbot.InterruptKeepForListed. The kicker that keeps its interrupt while a listed caster is in the fight:
-    // the best ready one for that caster, in the rotation's rank; 0 when nobody is ready.
+    // AiPlayerbot.InterruptKeepForListed. The kicker that keeps its interrupt for one listed caster: the best one that
+    // is ready and reaches him, in the rotation's rank; 0 when nobody does (he is immune, or out of everybody's reach).
     inline std::uint64_t InterruptReserveKicker(std::vector<InterruptKicker> const& kickers)
     {
-        for (std::uint64_t guid : RankInterruptKickers(kickers))
-            for (InterruptKicker const& k : kickers)
-                if (k.guid == guid && k.ready)
-                    return guid;
-        return 0;
+        return InterruptRotationPick(RankInterruptKickers(kickers), kickers);
     }
 
     // Whether `self` keeps its interrupt instead of spending it on a cast nobody lists: only the reserve does. With
@@ -182,14 +178,18 @@ namespace ai
         bool controlled = false;
     };
 
-    // The listed caster every bot asks the reserve about: the lowest guid of the free ones, 0 when there is none.
-    inline std::uint64_t ReserveCaster(std::vector<ListedCaster> const& casters)
+    // The fight's reserve: of the free listed casters, by guid so that every bot walks them alike, the first that has
+    // one (`reserveOf(guid)` is InterruptReserveKicker for that caster). 0 when none has.
+    template <class ReserveOf>
+    std::uint64_t FightReserve(std::vector<ListedCaster> casters, ReserveOf reserveOf)
     {
-        std::uint64_t best = 0;
+        std::sort(casters.begin(), casters.end(),
+            [](ListedCaster const& a, ListedCaster const& b) { return a.guid < b.guid; });
         for (ListedCaster const& caster : casters)
-            if (!caster.controlled && (!best || caster.guid < best))
-                best = caster.guid;
-        return best;
+            if (!caster.controlled)
+                if (std::uint64_t const reserve = reserveOf(caster.guid))
+                    return reserve;
+        return 0;
     }
 
     // Shared by every bot in the process, keyed by group guid. One order per
