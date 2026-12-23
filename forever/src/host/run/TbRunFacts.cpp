@@ -911,6 +911,24 @@ struct HazardScan
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
 
+// At most this many walks are read in one world tick, for the whole party.
+constexpr uint32 kHazardReadsPerTick = 12;
+uint32 sHazardReadStampMs = 0;
+uint32 sHazardReads = 0;
+
+bool TakeHazardRead(uint32 now)
+{
+    if (sHazardReadStampMs != now)
+    {
+        sHazardReadStampMs = now;
+        sHazardReads = 0;
+    }
+    if (sHazardReads >= kHazardReadsPerTick)
+        return false;
+    ++sHazardReads;
+    return true;
+}
+
 // The idle hostiles near one effect, read once per tick for the whole party (every flagged member of one cloud shares it): the
 // unpulled, living creatures within 45 yd of the effect's centre. Pointers are valid within the tick only.
 struct HazardIdle { Creature* unit; float x, y, z; };
@@ -1046,6 +1064,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     m.hazard = true;
     m.hazardSpell = closest->spellId;
     m.hazardDistYd = nearDist;
+    m.hazardCx = closest->x;
+    m.hazardCy = closest->y;
     bool const inside = nearDist < closest->radius;
     m.hazardInside = inside;
     uint32 const now = GameTime::GetGameTimeMS();
@@ -1113,6 +1133,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         DungeonRun::HazardRestCandidate& c = scan.points[scan.next];
         if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd)
             continue;
+        if (!TakeHazardRead(now))
+            break; // the rest of the points next tick
         ReadHazardWalk(bot, from, c, idle);
         scan.readMs[scan.next] = now;
         ++reads;
@@ -1121,7 +1143,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     bool const pending = !clean && scan.next < scan.points.size();
     int pick = DungeonRun::HazardRestChoosePoint(scan.points, inside);
     // The idle hostiles move: the point about to be ordered has its slack and its walk read anew (twice at most).
-    for (int again = 0; again < 2 && pick >= 0 && scan.readMs[size_t(pick)] != now; ++again)
+    for (int again = 0; again < 2 && pick >= 0 && scan.readMs[size_t(pick)] != now && TakeHazardRead(now); ++again)
     {
         DungeonRun::HazardRestCandidate& c = scan.points[size_t(pick)];
         c.hostileSlackYd = 1000.0f;

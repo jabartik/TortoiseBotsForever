@@ -115119,6 +115119,7 @@ static void TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain()
     for (int i = 0; i < 4; ++i)
         Tick(r, clear);
     CHECK(!r.hazardRestGaveUp && r.hazardRestMs == 0); // nobody stood in an effect for 3 s: the clocks start over
+    in.members[1].hazardCx = 20.0f; // another cloud (the same one, unhurt, is not walked out of again for 10 s)
     std::string const order = Tick(r, in);
     CHECK(order == HazardWalk(in.members[1])); // the next cloud in the same step is walked out of again
     SetTuning(saved);
@@ -115163,76 +115164,6 @@ static void TestHazardRestNoWalkOutForABusyOrPullingMember()
     SetTuning(saved);
 }
 
-static DungeonPlan HazardPullPlan()
-{
-    DungeonPlan plan;
-    plan.steps = {PullStep(40, {4851, 4852})};
-    return plan;
-}
-
-static void TestHazardRestPullWaitsForAMemberInTheCloud()
-{
-    DungeonPlan plan = HazardPullPlan();
-    RunTuning const saved = Tuning();
-    HazardRestOn(true);
-    Run r = Start(&plan);
-    Facts f = Party(0);
-    f.seen = true;
-    f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
-    f.maxMemberYd = 5;
-    f.members = {Mem("Tanky", 0), HazardMember("Mage", 3, true, false)};
-    f.members[1].hazardInside = true;
-    f.hazardClouds = {{3.0f, 0.0f, 0.0f, 5.0f}};
-    for (int i = 0; i < 10; ++i)
-    {
-        std::string const order = Tick(r, f);
-        CHECK(order.compare(0, 9, "pullback ") != 0);
-    }
-    bool pulled = false;
-    for (int i = 0; i < 40 && !pulled; ++i)
-        pulled = Tick(r, f).compare(0, 9, "pullback ") == 0;
-    CHECK(pulled); // 30 s at most, then as before
-    SetTuning(saved);
-}
-
-static void TestHazardRestNobodyIsSentIntoACloud()
-{
-    DungeonPlan plan = HazardPullPlan();
-    RunTuning const saved = Tuning();
-    HazardRestOn(true);
-    Run r = Start(&plan);
-    Facts f = Party(0);
-    f.seen = true;
-    f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
-    f.maxMemberYd = 35; // a scattered party: the gather is ordered to the lead, who stands in the cloud
-    f.hazardClouds = {{0.0f, 0.0f, 0.0f, 5.0f}};
-    std::string const order = Tick(r, f);
-    CHECK(order.compare(0, 5, "move ") != 0);
-    CHECK(r.phase == Phase::Gather); // only the order is left out: the tick is not rolled back
-    CHECK(HazardSendBlocked(r, f, "walk Mage 0.0 0.0 0.0"));
-    CHECK(!HazardSendBlocked(r, f, "cc 11 Mage") && !HazardSendBlocked(r, f, "attack 11 Tanky"));
-    f.anyInCombat = true;
-    CHECK(!HazardSendBlocked(r, f, "walk Mage 0.0 0.0 0.0")); // a fight's orders always go
-    SetTuning(saved);
-}
-
-static void TestHazardRestMemberJustOutsideACoveredStandIsInPlace()
-{
-    DungeonPlan plan = HazardRestPlan();
-    RunTuning const saved = Tuning();
-    HazardRestOn(true);
-    Run r = Start(&plan);
-    PlanStep const stand = Step(PlanStepKind::Move, 0);
-    Facts f = Party(0);
-    f.members = {Mem("Mage", 10)};
-    CHECK(StandPullFarthestOut(r, f, stand) != nullptr); // 10 yd off the stand: out
-    f.hazardClouds = {{0.0f, 0.0f, 0.0f, 5.0f}};
-    CHECK(StandPullFarthestOut(r, f, stand) == nullptr); // the stand is covered, 5 yd outside the effect: in place
-    f.members = {Mem("Mage", 18)};
-    CHECK(StandPullFarthestOut(r, f, stand) != nullptr); // 13 yd outside it: still out
-    SetTuning(saved);
-}
-
 static void TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick()
 {
     // Two overlapping clouds, 350 damage a second each, a mage with 1530 health: two seconds. Every way bends past an idle pack.
@@ -115250,29 +115181,6 @@ static void TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick()
     CHECK(order == HazardWalk(in.members[1]));
     SetTuning(saved);
 }
-static void TestHazardRestEachCloudGetsItsOwnPullWait()
-{
-    DungeonPlan plan = HazardPullPlan();
-    RunTuning const saved = Tuning();
-    HazardRestOn(true);
-    Run r = Start(&plan);
-    Facts f = Party(0);
-    f.seen = true;
-    f.units = {Unit(11, 4851, 45), Unit(12, 4852, 38)};
-    f.maxMemberYd = 5;
-    f.members = {Mem("Tanky", 0), HazardMember("Mage", 3, true, false)};
-    f.members[1].hazardInside = true;
-    f.hazardClouds = {{3.0f, 0.0f, 0.0f, 5.0f}};
-    for (int i = 0; i < 20; ++i)
-        Tick(r, f);
-    CHECK(r.hazardSendWaitMs > 0);
-    f.members = {Mem("Tanky", 0), Mem("Mage", 3)};
-    f.hazardClouds.clear(); // the cloud is gone
-    Tick(r, f);
-    CHECK(r.hazardSendWaitMs == 0); // the next cloud waits its own 30 s
-    SetTuning(saved);
-}
-
 static void TestHazardRestExemptMemberDoesNotStopThePartysRest()
 {
     DungeonPlan plan = HazardRestPlan();
@@ -115287,6 +115195,82 @@ static void TestHazardRestExemptMemberDoesNotStopThePartysRest()
     CHECK(order == "rest" && r.phase == Phase::Rest); // the others rest outside
     SetTuning(saved);
 }
+// #1265 round 8: no order of the run is held back, dropped or changed because of an effect. The lead's move into a cloud goes out, he walks
+// out of the cloud he ends in, and the run goes on.
+static void TestHazardRestMoveIntoACloudGoesOutAndTheRunGoesOn()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 9), Step(PlanStepKind::Move, 40)};
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.members = {Mem("Tanky", 0)};
+    f.hazardClouds = {{9.0f, 0.0f, 0.0f, 5.0f}};
+    std::string order = Tick(r, f);
+    CHECK(order.compare(0, 5, "move ") == 0); // the point lies in the cloud: the order goes out all the same
+    f.leadX = 9.0f; // he got there, and stands in it
+    f.members = {HazardMember("Tanky", 9, true)};
+    f.members[0].hazardInside = true;
+    bool walked = false;
+    for (int i = 0; i < 3 && !walked; ++i)
+        walked = Tick(r, f) == HazardWalk(f.members[0]);
+    CHECK(walked);
+    f.hazardClouds.clear();
+    f.members = {Mem("Tanky", 9)};
+    for (int i = 0; i < 5; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step >= 1);
+    SetTuning(saved);
+}
+
+// The pull waits only for a covered stand, 30 s per cloud.
+static void TestHazardRestPullWaitsForACoveredStandOnly()
+{
+    DungeonPlan plan = StandPullPlan(false);
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    r.step = 1; // the stand-pull row
+    Facts f = Party(0);
+    f.members = {Mem("Tanky", 0), HazardMember("Mage", 3, true)};
+    f.members[1].hazardInside = true;
+    f.hazardClouds = {{3.0f, 0.0f, 0.0f, 5.0f}}; // a member in a cloud away from the stand
+    CHECK(!HazardPullBlocked(r, f));
+    f.hazardClouds = {{-5842.0f, -3807.0f, 200.7f, 5.0f}};
+    CHECK(HazardPullBlocked(r, f));
+    r.hazardSendWaitMs = 20000;
+    f.hazardClouds.clear();
+    f.members = {Mem("Tanky", 0), Mem("Mage", 3)};
+    Tick(r, f);
+    CHECK(r.hazardSendWaitMs == 0); // the next cloud waits its own 30 s
+    SetTuning(saved);
+}
+
+// Out of an effect, a member sent back into the same one is not walked out again for 10 s unless it loses health there.
+static void TestHazardRestNoWalkOutAndInAndOut()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    HazardIdle(r);
+    Facts in = HazardRestFacts(true);
+    in.members[1].hazardInside = true;
+    in.members[1].healthPct = 80;
+    CHECK(Tick(r, in) == HazardWalk(in.members[1]));
+    Facts clear = HazardRestFacts(false);
+    clear.members[1].healthPct = 70;
+    for (int i = 0; i < 3; ++i)
+        Tick(r, clear);
+    in.members[1].healthPct = 70;
+    for (int i = 0; i < 4; ++i)
+        CHECK(Tick(r, in) != HazardWalk(in.members[1])); // the same effect, no health lost: not walked again
+    in.members[1].healthPct = 60;
+    CHECK(Tick(r, in) == HazardWalk(in.members[1])); // it hurts: out again
+    SetTuning(saved);
+}
+
 // ROUND6-TESTS-END
 
 int main()
@@ -117710,12 +117694,11 @@ int main()
     TestHazardRestInsideMemberInEveryPhaseNobodySitsAndIsWalkedOut();
     TestHazardRestThirdCloudInTheSameStepIsWalkedOutOfAgain();
     TestHazardRestNoWalkOutForABusyOrPullingMember();
-    TestHazardRestPullWaitsForAMemberInTheCloud();
-    TestHazardRestNobodyIsSentIntoACloud();
-    TestHazardRestMemberJustOutsideACoveredStandIsInPlace();
     TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick();
-    TestHazardRestEachCloudGetsItsOwnPullWait();
     TestHazardRestExemptMemberDoesNotStopThePartysRest();
+    TestHazardRestMoveIntoACloudGoesOutAndTheRunGoesOn();
+    TestHazardRestPullWaitsForACoveredStandOnly();
+    TestHazardRestNoWalkOutAndInAndOut();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
