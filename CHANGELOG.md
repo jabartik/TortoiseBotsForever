@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)
 - `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
 - Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
