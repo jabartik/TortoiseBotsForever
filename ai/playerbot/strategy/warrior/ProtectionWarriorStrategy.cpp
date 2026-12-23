@@ -174,7 +174,7 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     triggers.push_back(new TriggerNode(
         "revenge",
-        NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 3), NULL)));
+        NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 5.5f), NULL)));
 
     // An assigned Patchwerk tank builds its threat lead with Shield Slam
     // whenever it can cast it, next to the generic affordable-rage row.
