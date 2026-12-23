@@ -114,6 +114,12 @@ MAP_OPTIONS = {
         'neutral': (263055, 263061, 263064),
         'pool_twins_only': True,
     },
+    # Blackrock Depths: ForeverCore 0.1.44 stands four Anvilrage Patrols on guids above the pool range (real spawns). The
+    # friendly Rugged Traveler (222530) and Ragged Traveler (222531) of the same ledge are in no fight.
+    230: {
+        'neutral': (222530, 222531),
+        'pool_twins_only': True,
+    },
 }
 DEFAULT_DZ = 8.0
 # Stacked-floor plans whose geometry needs more than the default one-storey band: Scholomance's first-room patrol lane runs

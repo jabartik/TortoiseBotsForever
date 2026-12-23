@@ -938,11 +938,33 @@ class Tbf1061(unittest.TestCase):
     def test_map_2970_spawns_keep_their_guids(self):
         import plan_rows_forever as P
         spawns, paths = P.read_spawns(2970)
-        sp = next(s for s in spawns if s['entry'] == 263229)
+        sp = next(s for s in spawns if s['entry'] == 258792)     # Risen Sentry: a hostile that stands, on a high guid
+        self.assertGreaterEqual(sp['guid'], PC.POOL_GUID)
         steps = {(0, 0): row('move', sp['x'] - 30.0, sp['y'], z=sp['z']),
                  (0, 1): row('move', sp['x'], sp['y'], z=sp['z'])}
         errs = PC.clearance_errors(steps, [], 2970, spawn_data=(spawns, paths), **PC.MAP_OPTIONS.get(2970, {}))
-        self.assertTrue(any(f'living 263229 {sp["guid"]}' in e for e in errs), errs)
+        self.assertTrue(any(f'living 258792 {sp["guid"]}' in e for e in errs), errs)
+
+    def test_map_2970_drowned_spirits_are_summoned_not_standing(self):
+        # ForeverCore 0.1.44: Drowned Spirit (263229) rises from dying trash, it has no standing spawn any more. The check
+        # reads standing spawns only, so it can neither warn about one nor count one as a pull's pack.
+        import plan_rows_forever as P
+        spawns, _paths = P.read_spawns(2970)
+        self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
+
+    def test_map_230_patrols_on_high_guids_are_kept_and_the_travellers_are_not_hostile(self):
+        # ForeverCore 0.1.44 adds four standing Anvilrage Patrols (222525) and two friendly travellers to Blackrock Depths,
+        # all on guids above the pool range, with no low-guid twin: they are real spawns.
+        import plan_rows_forever as P
+        spawns, paths = P.read_spawns(230)
+        added = [s for s in spawns if s['guid'] >= PC.POOL_GUID]
+        self.assertEqual(sorted(s['entry'] for s in added), [222525] * 4 + [222530, 222531])
+        for spawn in added:
+            steps = {(0, 0): row('move', spawn['x'] - 1.0, spawn['y'], z=spawn['z']),
+                     (0, 1): row('move', spawn['x'] + 1.0, spawn['y'], z=spawn['z'])}
+            errs = PC.clearance_errors(steps, [], 230, spawn_data=(spawns, paths), **PC.MAP_OPTIONS.get(230, {}))
+            named = any(f'living {spawn["entry"]} {spawn["guid"]}' in e for e in errs)
+            self.assertEqual(named, spawn['entry'] == 222525, (spawn['guid'], errs))
 
     def test_clearance_findings_api(self):
         lane = {7: [(50.0, -30.0, 0.0), (50.0, 30.0, 0.0)]}
