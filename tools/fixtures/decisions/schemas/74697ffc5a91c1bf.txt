@@ -143,6 +143,12 @@ struct Facts
   corpseReach: std::vector<StandPackReach>
   rezBodiesRead: bool
   rezBodies: std::vector<RezBodyRead>
+  raiseLandings: std::vector<RaiseLanding>
+  bossWakeRead: bool
+  bossWakeX: float
+  bossWakeY: float
+  bossWakeZ: float
+  bossWakeYd: float
   fetchSpots: std::vector<ApproachPoint>
   fightForward: bool
   lightRest: bool
@@ -183,12 +189,13 @@ struct Facts
   units: std::vector<UnitFact>
   patrollers: std::vector<UnitFact>
   standPatrols: std::vector<UnitFact>
+  standPartyLevel: std::uint32_t
+  standPatrolsCut: bool
   standPullOwnRead: std::vector<std::uint64_t>
   standPullOwnAlive: std::vector<std::uint64_t>
   standPullOwnStealthed: std::vector<std::uint64_t>
   standPullOwnBodies: std::vector<StandPullOwnBody>
   standAssistRadiusYd: float
-  standAssistByHandle: std::unordered_map<std::uint64_t, StandAssistRead>
   standPullAwayLocateRead: bool
   standPullAwayLocateFor: std::uint64_t
   standPullAwayLocatePathOk: bool
@@ -541,6 +548,7 @@ struct MemberFact
   landPathLenYd: float
   landPathAgeMs: std::uint32_t
   resting: bool
+  casting: bool
   held: bool
   frozen: bool
   attackers: std::uint32_t
@@ -617,6 +625,7 @@ struct OwnUnitFact
   fleeing: bool
   evading: bool
   summon: bool
+  aquatic: bool
   corpseRemainSec: std::int32_t
 struct PackSpawnFact
   spawnId: std::uint32_t
@@ -698,6 +707,19 @@ struct RaidFacts
 struct RaidTankFact
   alive: bool
   charmed: bool
+struct RaiseLanding
+  anchor: std::string
+  x: float
+  y: float
+  z: float
+  hostile: std::string
+struct RaiseSpot
+  anchor: std::string
+  atPoint: bool
+  x: float
+  y: float
+  z: float
+  step: std::size_t
 struct RestLines
   startHealth: std::uint32_t
   startHealerMana: std::uint32_t
@@ -715,6 +737,9 @@ struct Run
   plan: const DungeonPlan*
   step: std::size_t
   stepPass: std::uint32_t
+  orderPass: std::uint32_t
+  orderRow: std::size_t
+  orderFirstNo: std::uint32_t
   triggerScan: std::size_t
   armedTriggers: std::vector<std::uint32_t>
   firedTriggers: std::vector<std::uint32_t>
@@ -745,6 +770,12 @@ struct Run
   regroupDead: int
   eatWaitMs: std::uint32_t
   restRowMs: std::uint32_t
+  restQuiet: bool
+  restQuietMs: std::uint32_t
+  restMet: bool
+  restSettling: bool
+  restSettleSpentMs: std::uint32_t
+  restSettleStintMs: std::uint32_t
   restWindowMs: std::uint32_t
   restWindowRead: bool
   restWindowHealthPct: std::uint32_t
@@ -1050,6 +1081,8 @@ struct Run
   standPullBlockerGuid: std::uint64_t
   standPullBlockerMs: std::uint32_t
   standPullPathMs: std::uint32_t
+  standPullEndStage: std::uint8_t
+  standPullCounted: std::unordered_set<std::uint64_t>
   standPullEvadeMs: std::uint32_t
   standPullHeldTarget: std::uint64_t
   standPullHeldGuid: std::uint64_t
@@ -1063,14 +1096,6 @@ struct Run
   standPullPlainArmed: bool
   standPullShotGuid: std::uint64_t
   standPullAheadBlockedMs: std::unordered_map<std::uint64_t, std::uint64_t>
-  assistBlockedMs: std::uint32_t
-  assistHoldActive: bool
-  assistHoldTick: bool
-  assistTargetGuid: std::uint64_t
-  assistTargetEntry: std::uint32_t
-  assistTargetSpawn: std::uint32_t
-  assistLastEventMs: std::uint64_t
-  assistBlockedAtMs: std::uint64_t
   holdAheadStep: std::size_t
   holdAheadMs: std::uint32_t
   holdAheadDone: bool
@@ -1132,6 +1157,7 @@ struct Run
   standHoldFightMs: std::uint32_t
   standHoldEngagedMs: std::uint32_t
   standHoldKeeps: bool
+  standHoldOwnsTank: bool
   standHoldReleased: bool
   standHoldInterceptOn: bool
   standHoldInterceptX: float
@@ -1450,6 +1476,12 @@ struct Run
   fetchGaveUp: std::set<std::string>
   fetchOn: bool
   fetchReadWanted: bool
+  gateHold: std::uint8_t
+  gateHoldStep: std::size_t
+  gateHoldPoint: std::size_t
+  gateHoldX: float
+  gateHoldY: float
+  gateHoldZ: float
   resumeGateOn: bool
   resumeGateMs: std::uint32_t
   resumeGateHeldMs: std::uint32_t
@@ -1607,6 +1639,9 @@ struct Run
   ccIconPrev: std::unordered_map<int, std::uint64_t>
   focusGuid: std::uint64_t
   focusSentMs: std::uint64_t
+  focusEngagedMs: std::uint64_t
+  focusPriority: int
+  focusPriorityMs: std::uint64_t
   focusRefused: std::unordered_map<std::uint64_t, std::uint64_t>
   focusUnstayed: bool
   focusIconGuid: std::uint64_t
@@ -1677,6 +1712,23 @@ struct Run
   ghostRescues: std::vector<std::string>
   ghostRescuedAt: std::unordered_map<std::string, std::uint64_t>
   ghostRescueTries: std::unordered_map<std::string, std::uint32_t>
+  ghostRescueAt: RaiseSpot
+  deadLeadMs: std::uint32_t
+  raiseSpots: std::vector<RaiseSpot>
+  raiseAskAtMs: std::uint64_t
+  raiseWhy: std::string
+  entranceWay: bool
+  raiseSent: bool
+  raiseRefused: bool
+  bossAliveRow: std::size_t
+  bossAliveX: float
+  bossAliveY: float
+  bossAliveZ: float
+  bossAliveYd: float
+  bossSkipRow: std::size_t
+  bossSkipArmed: bool
+  bossSkipAskedRow: std::size_t
+  bossSkipPaused: bool
   walkBack: bool
   walkBackDirect: bool
   walkBackStart: std::size_t
@@ -2351,19 +2403,6 @@ struct Run::WaterRelease
 struct Run::WipeMark
   runMs: std::uint64_t
   step: std::size_t
-struct StandAssistBlocker
-  handle: std::uint64_t
-  spawnId: std::uint32_t
-  entry: std::uint32_t
-  x: float
-  y: float
-  z: float
-  dist: float
-  aheadMs: std::uint32_t
-struct StandAssistRead
-  read: bool
-  count: std::uint32_t
-  blockers: std::vector<StandAssistBlocker>
 struct StandOther
   entry: std::uint32_t
   guid: std::uint64_t
@@ -2384,6 +2423,9 @@ struct StandPackReach
   reachYd: float
   reachable: bool
   spawnId: std::uint32_t
+  standing: bool
+  formation: std::uint64_t
+  aquatic: bool
 struct StandPullOwnBody
   formation: std::uint64_t
   guid: std::uint64_t
@@ -2400,6 +2442,7 @@ struct UnitFact
   guid: std::uint64_t
   entry: std::uint32_t
   formOf: std::uint32_t
+  aquatic: bool
   distLead: float
   x: float
   y: float
@@ -2497,11 +2540,9 @@ struct UnitFact
   nextX: float
   nextY: float
   nextZ: float
+  coreBoss: bool
   charmedByEntry: std::uint32_t
   charmedAllyName: std::string
-  assistRead: bool
-  assistCount: std::uint32_t
-  assistBlockers: std::vector<StandAssistBlocker>
 struct WaitSight
   entry: std::uint32_t
   x: float
