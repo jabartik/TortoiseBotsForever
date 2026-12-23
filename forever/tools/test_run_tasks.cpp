@@ -545,6 +545,43 @@ static void TestLoot()
     CHECK(s.what == tk::Do::Fail);
 }
 
+// #1265, live on Uldaman's Baelog chest: the retry after a fight was refused too-far 11 yd out. Every try is a task of its own, so it starts
+// with the walk; a too-far act on a loot object or corpse is answered by one more walk, and a second one is the answer the run pauses on.
+static void TestLootTooFarWalksOnce()
+{
+    tk::Obs away = Walking(11.2f);
+    away.inRange = false;
+    tk::Obs at = Walking(3.0f);
+    at.inRange = true;
+    // the first try is cut by the fight on the way; the next one is a fresh task: it walks and loots
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 11.2f);
+    CHECK(tk::Advance(r, away, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+    tk::Obs fight = away;
+    fight.inCombat = true;
+    tk::Step s = tk::Advance(r, fight, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeInCombat);
+    r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 11.2f);
+    CHECK(tk::Advance(r, away, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    tk::NoteActStart(r, true, false, "", "");
+    tk::Obs done = at;
+    done.watchFound = done.windowFinished = true;
+    done.itemsTaken = 1;
+    CHECK(tk::Advance(r, done, RC::kTaskTickMs).what == tk::Do::Succeed);
+    // the act refused too-far with the bot out of reach: one walk, then the act again
+    r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    tk::NoteActStart(r, false, false, RC::kCodeTooFar, "The bot is not close enough to open it.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::OrderWalk && r.state.stage == RC::TaskStage::Walk);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    // still too far after that walk: the refusal stands
+    tk::NoteActStart(r, false, false, RC::kCodeTooFar, "The bot is not close enough to open it.");
+    s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeTooFar);
+    CHECK(r.rewalks == 1);
+}
+
 static void TestChestCastBudget()
 {
     // A locked chest's Opening cast runs inside the act stage: its 5 s are added on top of the 8 s window wait, so the stage does not time out while
@@ -1122,6 +1159,7 @@ int main()
     TestGoober();
     TestUseItem();
     TestLoot();
+    TestLootTooFarWalksOnce();
     TestLootRefusalText();
     TestChestCastBudget();
     TestLootTimeoutEvidence();

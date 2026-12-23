@@ -740,10 +740,12 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
     {
         if (r.actTries >= RC::kActTries)
             return Failed(r.lastCode.empty() ? RC::kCodeFailed : r.lastCode.c_str(), r.lastMessage);
-        if (!o.inRange && r.state.walks && r.lastCode == RC::kCodeUnreachable &&
-            (r.kind == Kind::Buy || r.kind == Kind::Quest || r.kind == Kind::Gossip))
+        // A loot object or corpse refused too-far is walked to once more (#1265); still too far after that, the refusal is the answer.
+        bool const lootTooFar = r.lootLike && r.lastCode == RC::kCodeTooFar;
+        if (!o.inRange && r.state.walks && (lootTooFar || (r.lastCode == RC::kCodeUnreachable &&
+            (r.kind == Kind::Buy || r.kind == Kind::Quest || r.kind == Kind::Gossip))))
         {
-            if (r.rewalks < kActRewalks)
+            if (r.rewalks < (lootTooFar ? 1u : kActRewalks))
             {
                 r.state.stage = RC::TaskStage::Walk;
                 r.sinceWalkOrderMs = kWalkReorderMs;
