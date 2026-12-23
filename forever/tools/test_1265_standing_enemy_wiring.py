@@ -23,6 +23,8 @@ def main():
     read = body(text, "void ReadRescueFacts(Ctx& c, float x, float y, float z")
     if "reach.standing = StandsStill(creature);" not in read:
         bad.append("the rescue read does not say which units only stand")
+    if "reach.formation = FormationOf(c, creature);" not in read:
+        bad.append("the rescue read does not say which formation a unit walks in")
     stands = body(text, "bool StandsStill(Creature* creature)\n{")
     for need in ("IsInCombat()", "GetVictim()", "IsInEvadeMode()", "isMoving()", "RANDOM_MOTION_TYPE",
                  "WalksWaypointPath(creature)", "WalksWaypointPath(leader)", "leader->isMoving()",

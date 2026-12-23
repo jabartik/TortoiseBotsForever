@@ -410,6 +410,7 @@ fx::HoldSpot CreatureHoldSpot(Creature const* creature)
 }
 
 // Defined beside WalksWaypointPath.
+std::uint64_t FormationOf(Ctx& c, Creature* creature);
 bool StandsStill(Creature* creature);
 
 // The rescue teleport's read of a plan point (Run::rescueScanWanted, DungeonRunPolicy.h StrandedTeleportTick): the living creatures
@@ -512,6 +513,7 @@ void ReadRescueFacts(Ctx& c, float x, float y, float z, DungeonRun::Facts& f, bo
         reach.z = at.z;
         reach.reachYd = ai::AggroRadius(mob, lowest, rate);
         reach.standing = StandsStill(creature);
+        reach.formation = FormationOf(c, creature);
         f.rescueReach.push_back(reach);
     }
     f.rescueRead = true;
