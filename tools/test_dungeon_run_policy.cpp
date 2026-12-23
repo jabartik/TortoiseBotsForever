@@ -109063,6 +109063,103 @@ static void TestBodyPullAfterLapBlockedAheadNeedsQualifier()
     }
 }
 
+// #1265 (live Dire Maul North step 102): the lap's walker died in the row's own fight while its lap ran. A proven death
+// drops the lap and its walk; a walker that is only out of sight keeps them.
+static void TestBodyPullAfterLapDropsADeadWalker_1265()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    // The row's other unit walks a patrol out of the stand's sight and has no step-off point: the row waits at the stand
+    // for it, for longer than the walker's lap.
+    auto other = []()
+    {
+        UnitFact u = PatrolUnit(10, 11368, 30.0f, 200, false);
+        u.losStandKnown = true;
+        u.losStand = false;
+        u.x = kBodyStandX + 30.0f;
+        u.y = kBodyStandY;
+        u.z = kBodyStandZ;
+        return u;
+    };
+    auto killed = [](Facts& f, std::uint64_t guid, std::uint32_t entry)
+    {
+        f.units.erase(std::remove_if(f.units.begin(), f.units.end(),
+                          [guid](const UnitFact& u) { return u.guid == guid; }),
+            f.units.end());
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(guid, entry, 0, OwnUnitState::Dead)};
+    };
+    auto lapRunsOut = [](Run& r, const Facts& f)
+    {
+        std::vector<std::string> orders;
+        for (std::uint32_t ms = 0; ms <= 77000 + 5000 && r.state == State::Running && r.step == 2; ms += kTickMs)
+        {
+            std::string const o = Tick(r, f);
+            if (o.compare(0, 11, "walk Tanky ") == 0) // the followers' own placement walks are not the lap's
+                orders.push_back(o);
+        }
+        return orders;
+    };
+
+    // (a) the walker is dead, the row's other unit lives: no lap, no walk, and the row goes on waiting for that unit.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        CHECK(Tick(r, f).empty());
+        CHECK(r.bodyLapGuid == 9);
+        f.units.push_back(other());
+        killed(f, 9, 14750);
+        CHECK(lapRunsOut(r, f).empty());
+        CHECK(CountEvents(r, "body-lap-arm") == 0);
+        CHECK(r.bodyLapGuid == 0 && !r.bodyLapArmed && r.bodyScanGuid == 0 && r.bodyWalkGuid == 0);
+        CHECK(r.state == State::Running && r.step == 2 && r.note.find("11368") != std::string::npos);
+    }
+    // The same after the lap ran out, with the walk under way: the walk goes too.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+            (void)Tick(r, f);
+        BodyPullLapFollowerAtFightPoint(f);
+        f.bodyPullReachFor = 9;
+        (void)BodyPullTick(r, f);
+        CHECK(r.bodyWalkGuid == 9);
+        f.units.push_back(other());
+        killed(f, 9, 14750);
+        (void)Tick(r, f);
+        CHECK(r.bodyWalkGuid == 0 && r.bodyLapGuid == 0 && !r.bodyLapArmed);
+        CHECK(lapRunsOut(r, f).empty());
+        CHECK(r.note.find("body pull: 14750") == std::string::npos);
+    }
+    // Every unit of the row dead: the row is done, no walk.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        CHECK(Tick(r, f).empty());
+        killed(f, 9, 14750);
+        CHECK(lapRunsOut(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 3 && CountEvents(r, "body-lap-arm") == 0);
+    }
+    // (b) the walker only out of sight, (c) another unit of the row dead: the lap arms as before.
+    for (bool const otherDies : {false, true})
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        CHECK(Tick(r, f).empty());
+        f.units.push_back(other());
+        if (otherDies)
+            killed(f, 10, 11368);
+        else
+            f.units.erase(f.units.begin());
+        (void)lapRunsOut(r, f);
+        CHECK(r.bodyLapGuid == 9 && CountEvents(r, "body-lap-arm") == 1);
+    }
+}
+
 static void TestBodyPullAfterLapWaitsForPlacementAndPauses()
 {
     PatrollerShotGateGuard guard;
@@ -118669,6 +118766,7 @@ int main()
     TestBodyPullLapArmedGateHeldPatrollerKeepsScan();
     TestBodyPullAfterLapArmsOutsideBand();
     TestBodyPullAfterLapWaitsForPlacementAndPauses();
+    TestBodyPullAfterLapDropsADeadWalker_1265();
     TestBodyPullAfterLapOffKeepsOldWait();
     TestBodyPullAfterLapScanNotRetiredByPatrollerWait();
     TestBodyPullNeverOrdersThePartyToMove();

@@ -26591,6 +26591,41 @@ inline bool BodyPullJoinPauseTick(Run& r, const Facts& f)
     return true;
 }
 
+inline bool StepFightDeathProven(const Run& r, const Facts& f, std::uint64_t guid); // defined below
+
+// #1265 (live Dire Maul North step 102): the body lap's walker is dead. Its lap goes, and with it the walk, the way scan
+// and the pending pull that are its own; the row goes on with its living units.
+inline void DropDeadBodyLap(Run& r, const Facts& f)
+{
+    std::uint64_t const dead = r.bodyLapGuid;
+    PushBodyLapEvent(r, "body-lap-retire", "body pull: " + BodyPullUnitText(f, dead) + " is dead: its lap is dropped");
+    r.bodyLapStep = static_cast<std::size_t>(-1);
+    r.bodyLapGuid = 0;
+    r.bodyLapX = r.bodyLapY = r.bodyLapZ = 0.0f;
+    r.bodyLapMs = 0;
+    r.bodyLapSeenMs = 0;
+    r.bodyLapArmed = false;
+    if (r.bodyScanGuid == dead)
+    {
+        r.bodyScanGuid = 0;
+        r.bodyScanX = r.bodyScanY = r.bodyScanZ = 0.0f;
+        r.bodyScanMs = 0;
+    }
+    if (r.bodyWalkGuid == dead)
+    {
+        if (BodyPullWalkActive(r) && r.phase == Phase::Walk)
+            EnterPhase(r, Phase::Begin);
+        r.bodyWalkGuid = 0;
+        r.bodyWalkMs = 0;
+        r.bodyRescan = false;
+        r.bodyWalkOrder.clear();
+        r.bodyWalkX = r.bodyWalkY = r.bodyWalkZ = 0.0f;
+        r.bodyOpenAtWalk = 0;
+    }
+    if (r.bodyPendingGuid == dead)
+        r.bodyPendingGuid = 0;
+}
+
 // kPlanFlagStandPullBody: a fight-back stand pull whose tank walks alone to the step-off point for the sight of a unit
 // the stand cannot see. The walk's clock: a fight during it (before the pull went out) is adopted as this row's pull;
 // with no fight 20 s recalls the tank, and the second walk with no fight pauses. A joiner outside the row pauses once the
@@ -26621,6 +26656,10 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
     }
     if (BodyPullJoinPauseTick(r, f))
         return true;
+    // Only a proven death (a walker out of sight keeps its lap). In a fight the adoption below ends the walk, so this
+    // waits for the fight to be over.
+    if (!f.anyInCombat && r.bodyLapStep == r.step && r.bodyLapGuid && StepFightDeathProven(r, f, r.bodyLapGuid))
+        DropDeadBodyLap(r, f);
     if (Tuning().bodyPullAfterLap && r.state == State::Running && r.bodyLapStep == r.step && !r.bodyLapArmed &&
         r.bodyLapGuid && r.bodyScanGuid == 0 && !BodyPullWalkActive(r) && !r.standPullNoWalkAsked &&
         !f.anyInCombat && r.runMs >= r.bodyLapSeenMs + r.bodyLapMs)
