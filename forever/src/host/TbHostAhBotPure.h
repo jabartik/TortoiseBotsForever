@@ -6,7 +6,7 @@
 // tools/test_ahbot_seller_policy.cpp builds this header on its own.
 //
 // ForeverCore's AuctionHouseMgr maps its houses by id: 1 neutral, 2 alliance, 6 horde, 7 goblin
-// (AuctionHouseMgr.cpp:388-437). The core's own AHBot fills 1, 2 and 6 the same way, so the seller
+// (AuctionHouseMgr.cpp:394-443). The core's own AHBot fills 1, 2 and 6 the same way, so the seller
 // does too; house 7 is left to nobody, as before.
 
 #include <algorithm>

@@ -9,6 +9,15 @@ namespace ai
     // validated maps only). 0: no answer, the core keeps its own entrance.
     uint32 PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ);
 
+    // #1265: the group's fixed repop door goes when the wipe is over (a member calm again in the instance) or the group is gone.
+    void RepopDoorDrop(uint32 instanceId, uint64 groupKey);
+    void RepopDoorDropGroup(uint64 groupKey);
+
+    // The map's first entrance trigger (areatrigger_teleport into the bot's dungeon map) as a world_safe_locs id, when the
+    // instance script has no entrance of its own (a fresh instance: Map.cpp only restores one from a saved lock). 0 when the
+    // instance has its own entrance, has no script, or no trigger leads in (#1272).
+    uint32 MapEntranceFallbackDoor(Player* bot);
+
 	class ReviveFromCorpseAction : public MovementAction
     {
 	public:

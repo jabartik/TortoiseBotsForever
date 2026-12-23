@@ -171,7 +171,7 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // engine falls through to this only when Call Pet is impossible
     // (unknown, on cooldown). Instant call strictly dominates the 20s tame.
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("tame beast", ACTION_NORMAL), NULL)));
 }
 
@@ -194,7 +194,7 @@ void HunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
     // PET-5: same last-resort demotion as the combat node above — the
     // HunterPetStrategy "call pet" (NORMAL+2) node wins wherever castable.
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("tame beast", ACTION_NORMAL), NULL)));
 }
 
@@ -291,7 +291,7 @@ void HunterAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::volley",
         NextAction::array(0, new NextAction("volley", ACTION_HIGH + 3), NULL)));
 
     // Volley is a channel: stop it once the pack is gone (warlock Rain of Fire model).
@@ -687,7 +687,7 @@ void HunterPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // whenever petless; Revive is a 10s channel so it only fires with no
     // attackers on the bot (checked inside the trigger).
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("call pet", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -698,8 +698,12 @@ void HunterPetStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 void HunterPetStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     triggers.push_back(new TriggerNode(
-        "no pet",
+        "hunter no pet",
         NextAction::array(0, new NextAction("call pet", ACTION_NORMAL + 2), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "lone wolf pet out",
+        NextAction::array(0, new NextAction("dismiss pet", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
         "pet not happy",

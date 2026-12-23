@@ -1,5 +1,8 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/values/AoeValues.h"
+#include "Config.h"
+#include "Pet.h"
 #include "HunterTriggers.h"
 #include "playerbot/GroupMembers.h"
 #include "../../../runtime/PetRevivePolicy.h"
@@ -12,6 +15,36 @@
 #include "playerbot/HunterAoePolicy.h"
 
 using namespace ai;
+
+static bool HunterPetFightsHostile(Player* bot)
+{
+    if (!bot || sServerFacade.IsInCombat(bot))
+        return false;
+
+    Pet* pet = bot->GetPet();
+    if (!pet || !pet->IsAlive())
+        return false;
+
+    Unit* target = pet->GetVictim();
+    TortoiseBots::PetFightRejoinInputs rejoin;
+    rejoin.ownerInCombat = false;
+    rejoin.petAlive = true;
+    rejoin.petVictimAlive = target && target->IsAlive() && target->IsInWorld() && target->IsCreature();
+    rejoin.victimHostile = target && bot->IsHostileTo(target);
+    rejoin.withinSight = target && target->GetMapId() == bot->GetMapId() &&
+        sServerFacade.GetDistance2d(bot, target) <= sPlayerbotAIConfig.sightDistance;
+    return TortoiseBots::ShouldOwnerRejoinPetFight(rejoin);
+}
+
+static bool HunterLoneWolfKeepsPetAway(PlayerbotAI* ai, Player* bot)
+{
+    if (!bot || bot->GetClass() != CLASS_HUNTER)
+        return false;
+    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true);
+    bool const playerOrdered = ai && (ai->PlayerPetCallOrdered() ||
+        (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID())));
+    return TortoiseBots::HunterLoneWolfKeepsPetAway(optionOn, bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered);
+}
 
 // A player-given "aspect <x>" strategy (HunterManualAspectStrategy) in either
 // engine, or the saved `.bot choice` order: an explicit order beats the Viper
@@ -210,6 +243,10 @@ bool HuntersPetDeadTrigger::IsActive()
     // "pet dead" is false even for a dead pet, so do not read that as alive.
     if (!petDead && !mounted)
         SET_AI_VALUE2(int32, "manual int", kPetReviveAttemptValue, 0);
+    // Lone Wolf never revives a stored pet; a dead body already out is revived
+    // once only so the out-of-combat dismiss row can clear the active pet.
+    if (petDead && !mounted && HunterLoneWolfKeepsPetAway(ai, bot) && !bot->GetPet())
+        return false;
     return petDead && !mounted;
 }
 
@@ -235,7 +272,16 @@ bool HunterNoPet::IsActive()
     call.slotNamesMinion = !slot.IsEmpty() && !slot.IsPet();
     call.mounted = AI_VALUE2(bool, "mounted", "self target");
     call.slotAgeMs = nowMs - m_slotSinceMs;
+    call.loneWolfKeepsPetAway = HunterLoneWolfKeepsPetAway(ai, bot);
     return TortoiseBots::ShouldCallPet(call);
+}
+
+bool HunterLoneWolfPetOutTrigger::IsActive()
+{
+    bool const keepsPetAway = HunterLoneWolfKeepsPetAway(ai, bot);
+    Pet* pet = bot ? bot->GetPet() : nullptr;
+    return TortoiseBots::ShouldDismissPetForLoneWolf(keepsPetAway, pet && pet->IsAlive(),
+        sServerFacade.IsInCombat(bot), HunterPetFightsHostile(bot));
 }
 
 // PET-5: dead pet plus nobody hitting the bot — the 10s Revive channel only
@@ -251,6 +297,7 @@ bool SafeToRevivePetTrigger::IsActive()
     if (gate.attackerCount > 0)
         return false;
     gate.mounted = AI_VALUE2(bool, "mounted", "self target");
+    gate.loneWolfKeepsPetAway = HunterLoneWolfKeepsPetAway(ai, bot);
     return TortoiseBots::CanRevivePetNow(gate);
 }
 
@@ -298,22 +345,7 @@ bool PetHasAggroTrigger::IsActive()
 // combat read, then the pet read.
 bool PetFightingTrigger::IsActive()
 {
-    if (sServerFacade.IsInCombat(bot))
-        return false;
-
-    Unit* pet = AI_VALUE(Unit*, "pet target");
-    if (!pet || !pet->IsAlive())
-        return false;
-
-    Unit* target = pet->GetVictim();
-    TortoiseBots::PetFightRejoinInputs rejoin;
-    rejoin.ownerInCombat = false;
-    rejoin.petAlive = true;
-    rejoin.petVictimAlive = target && target->IsAlive() && target->IsInWorld() && target->IsCreature();
-    rejoin.victimHostile = target && bot->IsHostileTo(target);
-    rejoin.withinSight = target && target->GetMapId() == bot->GetMapId() &&
-        sServerFacade.GetDistance2d(bot, target) <= sPlayerbotAIConfig.sightDistance;
-    return TortoiseBots::ShouldOwnerRejoinPetFight(rejoin);
+    return HunterPetFightsHostile(bot);
 }
 
 // PET-4 (donor GenericHunterStrategy.cpp:72-73): the medium band below
@@ -384,11 +416,14 @@ bool VolleyChannelCheckTrigger::IsActive()
             if (id == 1510 || id == 14294 || id == 14295)
             {
                 // A unit under our crowd control inside the volley breaks the
-                // hold on its next tick: stop the channel at once.
+                // hold on its next tick, and a volley over no fighting enemy
+                // is wasted: both are looked at every 500 ms
+                // (CcGuard::AreaChannelStop). Immune units do not count.
                 CcGuard ccGuard(ai);
-                if (ccGuard.CcInRunningArea(spell))
+                if (ccGuard.AreaChannelStop(spell))
                     return true;
-                return AI_VALUE(uint8, "aoe count") < 2;
+                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
+                return !ai->OrderedChannelSpared(spell) && AoeCountValue::CountFor(bot, spell->m_spellInfo) < 2;
             }
         }
     }

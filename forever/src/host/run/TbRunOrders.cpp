@@ -3,6 +3,7 @@
 // ONE path for every order the run leader emits: parse (TbRunOrdersPure.h) -> read the party -> judge with the facts of the core -> pre-flight every bot's
 // queue (h3::PreflightOrder, TbOrders.cpp) -> queue (h3::QueueOrder) -> answer. Nothing is queued unless the whole order passed, so a refusal changes no bot.
 #include "host/TbCoreGlue.h"
+#include "host/TbPerfGuard.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunLiquid.h"
 
@@ -21,6 +22,7 @@
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
@@ -30,6 +32,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <unordered_set>
 #include "StringConvert.h"
 
 #include "GridDefines.h"
@@ -49,6 +52,8 @@
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
+#include "runtime/DungeonRunPolicy.h"
 
 namespace TortoiseBots
 {
@@ -56,6 +61,10 @@ namespace run
 {
 namespace
 {
+// The body pull's route read: a pack read reaches DungeonRun::kFleeScanYd (60 yd) round its centre, and a creature's aggro reach plus the
+// idle margin is up to ~48 yd, so read centres at most 10 yd apart cover every point of the route with the full reach round it.
+constexpr float kRouteReadStepYd = 10.0f;
+
 namespace od = orders;
 using RemoteCommander::MoveFacts;
 using RemoteCommander::MovePoint;
@@ -324,9 +333,15 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
         // itself would find the route (a run's first point in a cave pool 200 yd from the entrance paused at "unreachable").
         WorldPosition const startPos(mover->GetMapId(), ox, oy, oz);
         WorldPosition const goalPos(mover->GetMapId(), point.x, point.y, point.z);
-        startPos.loadMapAndVMaps(goalPos, mover->GetInstanceId());
+        {
+            perfguard::ScopedWork perfLoadTiles("pass", "run", "load-tiles");
+            startPos.loadMapAndVMaps(goalPos, mover->GetInstanceId());
+        }
         PathGenerator path(mover);
-        PathCalculateCompat(path, G3D::Vector3(ox, oy, oz), G3D::Vector3(point.x, point.y, point.z), false);
+        {
+            perfguard::ScopedWork perfCalcPath("pass", "run", "calc-path");
+            PathCalculateCompat(path, G3D::Vector3(ox, oy, oz), G3D::Vector3(point.x, point.y, point.z), false);
+        }
         check.facts.pathType = PathTypeCompat(path);
         G3D::Vector3 const end = PathActualEndCompat(path);
         check.facts.endOffset = std::sqrt((end.x - point.x) * (end.x - point.x) + (end.y - point.y) * (end.y - point.y) + (end.z - point.z) * (end.z - point.z));
@@ -604,6 +619,7 @@ void SetPersistentSkull(Party const& ctx, ResolvedParty const& party, Unit const
         if (slot.guid != ctx.owner && !BotMgr::Instance().IsKnownBot(slot.guid))
             return;
     ObjectGuid const changedBy = ctx.owner.IsEmpty() ? party.lead->GetGUID() : ctx.owner;
+    bossplan::NoteMark(group, target->GetGUID(), ctx.fromRun);
     group->SetTargetIcon(7, target->GetGUID(), changedBy);
 }
 
@@ -827,10 +843,12 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     Batch batch(ctx.fromRun);
     batch.Add(lead, "come", true, true);
     batch.Back().losSerial = ctx.losSerial;   // a sight-pull move: its hold is matched by this number, not by its point
+    batch.Back().standReturnToken = ctx.standReturnToken;
     batch.Back().x = check.point.x;
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
     batch.Back().map = lead->GetMapId();
+    batch.Back().stayRangeYd = ctx.fromRun ? p.stayRangeYd : 0.0f; // the run's own fight-back stand return's tighter arrival (DungeonRun::WithStayRange)
     // The stragglers this move will hold: every check - the binding, the route, and each hold's own pre-flight - runs before any hold is applied, so a
     // move refused over a later participant leaves no hold (and no replaced movement) to roll back in a fight. The guard covers the one failure the
     // apply itself can still have - a hold the engines would not take - and its release gives the movement back at once (SightHoldExit::RefusedMove).
@@ -871,6 +889,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             }
             batch.Add(bot, "follow", false, false);
             batch.Back().losSerial = ctx.losSerial;   // the whole move is the sight pull's: a follower's follow outlives it the same way
+            batch.Back().standReturnToken = ctx.standReturnToken;
         }
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
@@ -924,7 +943,12 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // checked along the route it really walks against the read of live, unpulled packs: the policy's straight-line
     // test cannot see a stair's detour, and a snapshot left behind by an earlier tick must not jail another walk.
     bool const corpseWalk = ctx.runRec && order == ctx.runRec->run.leadCorpseOrder;
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk);
+    DungeonRun::Run const* const walkRun = ctx.runRec ? &ctx.runRec->run : nullptr;
+    bool const bodyWalk = ctx.fromRun && walkRun && bot == party.lead &&
+        walkRun->bodyWalkGuid != 0 && walkRun->bodyWalkStep == walkRun->step &&
+        std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
+        (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
@@ -940,6 +964,116 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                        ? NameOf(bot) + "'s swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
                        : NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water)") +
             ": no walkable path avoids it.");
+    }
+    if (bodyWalk)
+    {
+        // The body pull's outbound walk is checked along the navmesh route it really walks against a live pack read:
+        // the policy's straight-line scan cannot see a stair or corridor detour, and the target/row units are not
+        // idle packs. A read that gives up refuses the move rather than taking the risk.
+        if (!check.pathRead)
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point was not read.");
+        // Round 5 (review, finding 3): the pack check judges only a COMPLETE route: two vertices or more, its last vertex within the
+        // body-walk arrival tolerance of the step-off point. An empty or prefix way is refused, not replaced by a straight segment.
+        // Round 6 (review, finding 2): only a plain navmesh path counts (a shortcut or an incomplete one is refused), and its end must meet the
+        // walk's own arrival tolerance (kStandPullStepOffArriveYd, 1 yd: the walk does not arrive farther out), not the plain 3 yd.
+        if (!od::BodyWalkPathUsable(check.facts.pathType))
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point is not a complete navmesh route.");
+        G3D::Vector3 const wayEnd = check.way.empty() ? G3D::Vector3(0.0f, 0.0f, 0.0f) : check.way.back();
+        if (!od::BodyWalkRouteComplete(check.way.size(), wayEnd.x, wayEnd.y, wayEnd.z, check.point.x, check.point.y,
+                check.point.z, DungeonRun::kStandPullStepOffArriveYd))
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point is not read in full" +
+                od::BodyWalkUnreadTail(check.way.size(), wayEnd.x, wayEnd.y, wayEnd.z, check.point.x, check.point.y, check.point.z));
+        std::vector<G3D::Vector3> const route = check.way;
+        // Round 5 (review, finding 4): the tank's roam bound from the firing stand. A route with ANY vertex beyond it is a detour the
+        // leash and the tank hold do not cover, even when its end is inside the bound: refused.
+        ai::PlanStep const* const bodyStep = DungeonRun::Current(*walkRun);
+        ai::PlanStep const* const firingStand = bodyStep ? DungeonRun::StandPullStand(*walkRun, *bodyStep) : nullptr;
+        if (!firingStand)
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point has no firing stand to bound it.");
+        for (G3D::Vector3 const& q : route)
+            if (!od::BodyWalkVertexInRoam(q.x, q.y, q.z, firingStand->x, firingStand->y, firingStand->z,
+                    ai::kStandPullTankRoamYd))
+                return Refuse("unreachable", NameOf(bot) + "'s way to its body-pull step-off point leaves the tank's roam reach of the firing stand.");
+        std::vector<RunnerPackFact> active;
+        // The row's OWN creatures (the policy's handles of the row's units and patrollers, Run::bodyRowGuids) are no idle pack to
+        // avoid; a pack of another formation that shares one of the row's entries is. Keyed as the pack read keys a guid.
+        std::unordered_set<uint64> rowKeys;
+        for (std::uint64_t const handle : walkRun->bodyRowGuids)
+        {
+            ObjectGuid ownGuid;
+            if (ResolveHandle(ctx.runRec->leader, handle, ownGuid))
+                rowKeys.insert(GuidKeyCompat(ownGuid));
+        }
+        auto const rowOwn = [&rowKeys](uint64 guid) { return guid != 0 && rowKeys.count(guid) != 0; };
+        std::vector<G3D::Vector3> centers;
+        auto const readAt = [&](G3D::Vector3 const& c)
+        {
+            if (!centers.empty())
+            {
+                float const lastDx = centers.back().x - c.x, lastDy = centers.back().y - c.y;
+                float const lastDz = centers.back().z - c.z;
+                if (lastDx * lastDx + lastDy * lastDy + lastDz * lastDz <= kRouteReadStepYd * kRouteReadStepYd)
+                    return true;
+            }
+            centers.push_back(c);
+            std::vector<RunnerPackFact> packs;
+            if (!ReadRunnerPacks(bot, ObjectGuid(), c.x, c.y, c.z, packs))
+                return false;
+            for (RunnerPackFact const& pack : packs)
+                if (!pack.inert && !pack.evading && !rowOwn(pack.guid))
+                    active.push_back(pack);
+            return true;
+        };
+        if (!readAt(route.front()) || !readAt(route.back()))
+            return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point was not read.");
+        for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            G3D::Vector3 const& q = route[i];
+            G3D::Vector3 const& prev = route[i - 1];
+            float const dx = q.x - prev.x, dy = q.y - prev.y, dz = q.z - prev.z;
+            float const leg = std::sqrt(dx * dx + dy * dy + dz * dz);
+            std::uint32_t const steps = leg > 0.0f ? static_cast<std::uint32_t>(std::ceil(leg / kRouteReadStepYd)) : 0;
+            for (std::uint32_t s = 0; s <= steps; ++s)
+            {
+                float const t = steps == 0 ? 1.0f : static_cast<float>(s) / static_cast<float>(steps);
+                G3D::Vector3 const at(prev.x + dx * t, prev.y + dy * t, prev.z + dz * t);
+                if (!readAt(at))
+                    return Refuse("unread", NameOf(bot) + "'s way to its body-pull step-off point was not read.");
+            }
+        }
+        // The whole line of every leg against every idle pack, not sample points along it: a pack between two samples
+        // of a long leg is still inside its aggro reach of the line. TortoiseBots.Run.BodyPullFloorFilter drops a pack
+        // more than kBodyPullFloorDz off the scanned step-off point that neither a direct sight line nor a navmesh route
+        // from the tank reaches (another floor, the policy's own floor filter), never a reachable pack on a detour.
+        bool const floorFilter = DungeonRun::Tuning().bodyPullFloorFilter;
+        std::map<uint64, bool> floorReach;
+        std::vector<od::BodyWalkPack> packs;
+        packs.reserve(active.size());
+        for (RunnerPackFact const& pack : active)
+        {
+            od::BodyWalkPack p;
+            p.x = pack.x;
+            p.y = pack.y;
+            p.z = pack.z;
+            p.reachYd = pack.reachYd;
+            if (floorFilter && DungeonRun::BodyPullScanOtherFloor(pack.z, walkRun->bodyWalkZ, false))
+            {
+                auto const seen = pack.guid ? floorReach.find(pack.guid) : floorReach.end();
+                if (seen != floorReach.end())
+                    p.otherFloor = seen->second;
+                else
+                {
+                    bool const reachable = BodyPullPackReachable(bot, walkRun->bodyWalkX, walkRun->bodyWalkY,
+                        walkRun->bodyWalkZ, pack.x, pack.y, pack.z);
+                    p.otherFloor = DungeonRun::BodyPullScanOtherFloor(pack.z, walkRun->bodyWalkZ, reachable);
+                    if (pack.guid)
+                        floorReach.emplace(pack.guid, p.otherFloor);
+                }
+            }
+            packs.push_back(p);
+        }
+        if (od::BodyWalkRoutePackVeto(route, packs, DungeonRun::kBodyPullIdleMarginYd))
+            return Refuse("pack", NameOf(bot) + "'s way to its body-pull step-off point passes a live, unpulled pack.");
     }
     if (corpseWalk)
     {
@@ -984,14 +1118,33 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         LogSwimLiquid(ctx, NameOf(bot), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
     Batch batch(ctx.fromRun);
     batch.Add(bot, "come", true, true);
+    // The firing-stand return's token, as DoMove stamps it: a tank-only return is a `walk`, and a walk without the token could
+    // not be cancelled when a patrol blocks the lane (TbOrders.cpp drops a come/follow whose token is no longer live).
+    batch.Back().standReturnToken = ctx.standReturnToken;
     batch.Back().x = check.point.x;
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
     batch.Back().map = bot->GetMapId();
+    batch.Back().stayRangeYd = ctx.fromRun ? p.stayRangeYd : 0.0f; // the run's own fight-back retreat and tank walk's tighter arrival (DungeonRun::WithStayRange)
+    // kPlanFlagStandPullFightBack: the member retreat keeps its target and combat state in the fight (the placement's
+    // combat-time behaviour: no Reset), with combat `stay` kept so its return trigger executes the walk mid-fight.
+    bool const retreat = bot != party.lead && ctx.runRec &&
+        DungeonRun::StandFightBackRetreatWalk(ctx.runRec->run, wanted.x, wanted.y, wanted.z);
+    batch.Back().placed = retreat;
+    batch.Back().keepCombatStay = retreat;
+    if (retreat)
+    {
+        batch.Back().retreatRunId = ctx.runRec->runId;
+        batch.Back().retreatStep = ctx.runRec->run.step;
+        batch.Back().retreatGen = DungeonRun::StandFightBackRetreatToken(ctx.runRec->run);
+    }
     // #1016: the stand hold's walk of the tank back to its stand carries the hold's token (the host drops it when the hold is gone by the time it
     // runs) and keeps the tank's pull handoff across its reset.
     if (ctx.runRec && !ctx.runRec->run.standHoldSentWalk.empty() && order == ctx.runRec->run.standHoldSentWalk)
         batch.Back().standHoldToken = DungeonRun::StandHoldWalkToken(ctx.runRec->run);
+    // The member recall walk keeps its member's hold through the fight while the recall is live (TbOrders.cpp LiftRunHoldInFight).
+    if (ctx.runRec && !ctx.runRec->run.standHoldRecallSentWalk.empty() && order == ctx.runRec->run.standHoldRecallSentWalk)
+        batch.Back().recallToken = DungeonRun::StandHoldRecallToken(ctx.runRec->run);
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
@@ -1118,23 +1271,22 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
-    // Every rescue lands on the floor under the order's coordinates plus 0.5 yd, and the policy judges its destination at
-    // that landing (DungeonRun::RescueLandingOk: the point's floor from the same 4-yd search, dry at the point and at the
-    // landing; an approach skip may land in water the swim mode allows, SkipLandingSwim). The order's coordinates are
-    // rounded to 0.1 yd and the host resolves the floor itself, so the same checks are made here and a floor outside the
-    // point's band (a stacked landing) is refused instead of teleporting onto ground the policy never checked.
-    float const floor = GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f);
-    float const ground = floor > INVALID_HEIGHT ? floor : p.z;
-    bool const swim = p.skip && SwimOrder(ctx);
-    float const landingZ = ground + DungeonRun::kSkipFloorAboveYd;
-    bool const wetPoint = liquid::PointRefusedOnMap(map, p.x, p.y, p.z);
-    bool const wetLanding = liquid::PointRefusedOnMap(map, p.x, p.y, landingZ);
-    bool const swimPoint = swim && liquid::SwimPointOnMap(map, p.x, p.y, p.z) != liquid::SwimWay::Refused;
-    bool const swimLanding = swim && liquid::SwimPointOnMap(map, p.x, p.y, landingZ) != liquid::SwimWay::Refused;
-    if (DungeonRun::RescueSpotJudge(floor > INVALID_HEIGHT, floor, p.z, wetPoint, wetLanding, swim, swimPoint, swimLanding) !=
-        DungeonRun::RescueSpotVerdict::Ok)
+    // Every rescue lands on a position the policy judged: the order's own coordinates for a plain rescue (the position
+    // the policy read for hostiles and liquid), the floor under them for an approach skip, and the policy's rescue-spot
+    // judgement is repeated here on the numbers the teleport goes to (DungeonRun::RescueSpotJudge). The order's
+    // coordinates are rounded to 0.1 yd and the host resolves the floor itself, so a floor outside the point's band (a
+    // stacked landing) is refused instead of teleporting onto ground the policy never checked. A plain rescue never
+    // re-derives its height: another floor of the same column (a platform, a lower level) was then never read.
+    float const floor = p.skip ? GetHeightCompat(map, p.x, p.y, p.z, true, 4.0f) : INVALID_HEIGHT;
+    bool const swim = SwimOrder(ctx);
+    // The landing and its judgement are run::facts::RescueLanding, shared with the tests; this glue only reads the liquid.
+    float ground = p.z, landingZ = p.z;
+    if (run::facts::RescueLanding(p.skip, floor > INVALID_HEIGHT, floor, p.x, p.y, p.z, swim,
+            [map](float x, float y, float z) { return liquid::PointRefusedOnMap(map, x, y, z); },
+            [map](float x, float y, float z) { return liquid::SwimPointOnMap(map, x, y, z) != liquid::SwimWay::Refused; }, ground,
+            landingZ) != DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", p.skip ? "The approach skip's landing is off its floor band or in liquid."
-                                        : "The rescue's landing is off its floor band or in liquid.");
+                                        : "The rescue's landing is in liquid.");
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());
     ai->DropQueuedMovementOrders();
     ai->Reset();
@@ -1314,6 +1466,7 @@ OrderAnswer DoCc(RunRec* rec, Party const& ctx, ResolvedParty const& party, od::
         if (!bot)
             return Refuse("no-cc-bot", reasons.empty() ? std::string("No bot of the group can crowd-control that unit.") : reasons);
     }
+    bossplan::NoteMark(party.lead->GetGroup(), guid, rec != nullptr);   // before the order: it starts the cast at once
     std::string code, detail;
     if (!h8::ApplyCcOrder(party.lead, bot, p.mark, guid, family, code, &detail))
         return Refuse(od::CcAnswerCode(code), detail.empty() ? "The crowd-control order was refused (" + code + ")." : detail);
@@ -1428,6 +1581,17 @@ bool FarRescueOwnsBody(Party const& ctx, Player* bot)
     return std::find(owned.begin(), owned.end(), bot->GetName()) != owned.end();
 }
 
+// A dead bot whose body a live, unpulled pack holds (RunRec::rezBodyHeld, DungeonRunPolicy.h SyncRezBodyHeld): its
+// release would revive it on the spot, in that pack, and it would die there again. Left down like a ghost; the run's own
+// far-body rescue raises it at the lead bot where its rules allow, and the run's note says what it waits for meanwhile.
+bool RezBodyHeldByRun(Party const& ctx, Player* bot)
+{
+    if (!ctx.fromRun || !ctx.runRec)
+        return false;
+    std::vector<std::string> const& held = ctx.runRec->rezBodyHeld;
+    return std::find(held.begin(), held.end(), bot->GetName()) != held.end();
+}
+
 // `revive party`: every dead bot releases its spirit (slice 4: inside the instance the core revives it at the entrance, D2), every living member follows the
 // lead. A bot that already released (a ghost) is on its own way back and is left alone. Nothing dead: refused not-dead.
 OrderAnswer DoReviveParty(Party const& ctx, ResolvedParty const& party, std::string const& order, uint32 nowMs)
@@ -1454,8 +1618,9 @@ OrderAnswer DoReviveParty(Party const& ctx, ResolvedParty const& party, std::str
             continue;
         }
         // #1045: a body the run's far-body rescue is raising by the teleport to the lead bot (this tick, or a try it still has): a
-        // release would revive it on the spot, in the pack that killed it. Left alone, like a ghost.
-        if (bot->IsBeingTeleported() || FarRescueOwnsBody(ctx, bot))
+        // release would revive it on the spot, in the pack that killed it. Left alone, like a ghost. A body a live, unpulled
+        // pack still holds goes the same way: a release would revive it in that pack before any rule sees it.
+        if (bot->IsBeingTeleported() || FarRescueOwnsBody(ctx, bot) || RezBodyHeldByRun(ctx, bot))
         {
             ++ghosts;
             continue;
@@ -1517,6 +1682,9 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         walk.z = party.lead->GetPositionZ();
         return DoWalk(ctx, party, walk, order, nowMs);
     }
+    if (p.verb == od::Verb::Open || p.verb == od::Verb::Loot || p.verb == od::Verb::Use || p.verb == od::Verb::LootMethod ||
+        p.verb == od::Verb::Gossip || p.verb == od::Verb::Buy || p.verb == od::Verb::Quest)
+        p.task.sourceOrder = order;
     switch (p.verb)
     {
         case od::Verb::Move:
@@ -1542,6 +1710,10 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
             return DoPartyWide(ctx, party, order, nowMs, [&](Player* bot) { return std::string((ctx.fromRun && bot == party.lead && ctx.commander.IsEmpty()) ? "stay" : "follow"); });
         case od::Verb::Hold:
             return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("hold"); });
+        case od::Verb::Portal:
+            if (!ctx.fromRun || !ctx.runRec || !ctx.commander.IsEmpty())
+                return Refuse("unsupported", "Only a bot-led run may use a party portal.");
+            return tasks::UsePortal(*ctx.runRec, party.lead, party.bots, p.word == "portal-gather");
         case od::Verb::ReviveParty:
             return DoReviveParty(ctx, party, order, nowMs);
         case od::Verb::Cc:
@@ -1549,7 +1721,7 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::CcClear:
             return DoCcClear(ctx.runRec, ctx, party, p);
         // S9 (O9): the object, loot, use-item and loot-method orders are the task module's (TbRunTasks.cpp). A `use <item> <bot>`
-        // with no target is the run's own use_item step (the item is cast from the carrier's bags); at the console the item
+        // with no target uses the current row to choose the carrier’s stand; at the console the item
         // form stays refused (TbCmdTasks) and only an object use, with a resolved target, comes this way.
         case od::Verb::Open:
         case od::Verb::Loot:
@@ -1560,6 +1732,10 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Gossip:
             return ctx.runRec ? tasks::BeginGossip(*ctx.runRec, party.lead, party.bots, p.task, nowMs)
                               : Refuse("unsupported", "The order `gossip` is not carried out by `.tb cmd` (the run's own gossip steps are).");
+        case od::Verb::Buy:
+        case od::Verb::Quest:
+            return ctx.runRec ? tasks::Begin(*ctx.runRec, party.lead, party.bots, p.task, nowMs)
+                              : Refuse("unsupported", "The order `" + p.word + "` is not carried out by `.tb cmd` (the run's own quest steps are).");
         case od::Verb::Ritual:
             return ctx.runRec ? tasks::BeginRitual(*ctx.runRec, party.lead, party.bots, p.ritual, nowMs)
                               : Refuse("unsupported", "ritual is a run-owned group task.");
@@ -1581,6 +1757,7 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
 
 OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather, uint32 losSerial)
 {
+    perfguard::ScopedWork perfIssue("pass", "run", "issue");
     Party party;
     party.leader = rec.leader;
     party.owner = rec.leader;
@@ -1596,6 +1773,7 @@ OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gath
     party.runRec = &rec;
     party.fromRun = true;
     party.losSerial = losSerial;
+    party.standReturnToken = DungeonRun::IsStandReturnOrder(rec.run, order) ? DungeonRun::StandReturnMoveToken(rec.run) : 0;
     party.persistentIcons = false;
     party.resolveTarget = [leader = rec.leader](uint64 handle, std::string const&, ObjectGuid& out) { return ResolveHandle(leader, handle, out); };
     return Issue(party, order, nowMs, gather);

@@ -5,6 +5,7 @@
 
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/actions/GiveItemAction.h"
 #include "playerbot/AoeFearPolicy.h"
 #include "../../../runtime/policy/pet/VoidwalkerPolicy.h"
 #include "WarlockPetTaunt.h"
@@ -13,6 +14,7 @@
 #include "../../../runtime/policy/pet/HealthFunnelPolicy.h"
 #include "../../../runtime/policy/pet/SeductionPolicy.h"
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
+#include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
 
 namespace ai
 {
@@ -83,10 +85,12 @@ namespace ai
         bool Execute(Event& event) override
         {
             (void)event;
+            Group* group = bot->GetGroup();
+            uint32 const keep = TortoiseBots::WarlockShardKeep(sPlayerbotAIConfig.partyHealthstones, group ? group->GetMembersCount() : 1);
             uint32 count = bot->GetItemCount(6265);
-            if (count <= 5)
+            if (count <= keep)
                 return false;
-            bot->DestroyItemCount(6265, count - 5, true);
+            bot->DestroyItemCount(6265, count - keep, true);
             return true;
         }
     };
@@ -370,16 +374,33 @@ namespace ai
         CastCurseOfTonguesOnAttackerAction(PlayerbotAI* ai) : CastCurseOnAttackerAction(ai, "curse of tongues") {}
     };
 
-    class CastDemonicSacrificeAction : public CastBuffSpellAction
+    // Both spells name the demon as their only target (implicit pet target): cast on the warlock, the core refuses
+    // them with TARGET_IS_PLAYER, so they target the pet like Health Funnel and Power Overwhelming.
+    class CastDemonicSacrificeAction : public CastSpellAction
     {
     public:
-		CastDemonicSacrificeAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "demonic sacrifice") {}
+		CastDemonicSacrificeAction(PlayerbotAI* ai) : CastSpellAction(ai, "demonic sacrifice") {}
+        std::string GetTargetName() override { return "pet target"; }
+
+        bool isUseful() override
+        {
+            Unit* pet = AI_VALUE(Unit*, "pet target");
+            return pet && pet->IsAlive() && CastSpellAction::isUseful();
+        }
     };
 
-    class CastSoulLinkAction : public CastBuffSpellAction
+    class CastSoulLinkAction : public CastSpellAction
     {
     public:
-		CastSoulLinkAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "soul link") {}
+		CastSoulLinkAction(PlayerbotAI* ai) : CastSpellAction(ai, "soul link") {}
+        std::string GetTargetName() override { return "pet target"; }
+
+        // The link shows as a "Soul Link" aura on the warlock, so that is what a repeat cast is judged by.
+        bool isUseful() override
+        {
+            Unit* pet = AI_VALUE(Unit*, "pet target");
+            return pet && pet->IsAlive() && !ai->HasAura("soul link", bot) && CastSpellAction::isUseful();
+        }
     };
 
     class CastSacrificeAction : public CastPetSpellAction
@@ -554,6 +575,23 @@ namespace ai
         bool isUseful() override { return !ai->HasAura("blood pact", bot); }
     };
 
+    // The imp's Fire Shield on the group's main tank (the imp's own autocast shields only its owner). Only while the
+    // imp is the demon out and the tank does not carry the shield yet.
+    class CastFireShieldAction : public CastPetSpellAction
+    {
+    public:
+        CastFireShieldAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "fire shield") {}
+        std::string GetTargetName() override { return "main tank"; }
+        bool isUseful() override
+        {
+            Unit* pet = AI_VALUE(Unit*, "pet target");
+            Unit* tank = GetTarget();
+            if (!pet || pet->GetEntry() != 416 || !pet->IsAlive() || !tank || !tank->IsAlive())
+                return false;
+            return !ai->HasAura("fire shield", tank) && CastPetSpellAction::isUseful();
+        }
+    };
+
     class CastFireboltAction : public CastPetSpellAction
     {
     public:
@@ -660,6 +698,15 @@ namespace ai
 		CastCreateHealthstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create healthstone") {}
         std::string GetTargetName() override { return "self target"; }
 	};
+
+    // The warlock's own Healthstone moves into a party bot's bags (no trade, no new item).
+    class GiveHealthstoneAction : public GiveItemAction
+    {
+    public:
+        GiveHealthstoneAction(PlayerbotAI* ai) : GiveItemAction(ai, "give healthstone", "healthstone") {}
+        virtual Unit* GetTarget() override { return AI_VALUE(Unit*, "party member without healthstone"); }
+        virtual bool isUseful() override { return !bot->IsInCombat() && GiveItemAction::isUseful(); }
+    };
 
         class CastCreateSoulstoneAction : public CastSpellAction
         {

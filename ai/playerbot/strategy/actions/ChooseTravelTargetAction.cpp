@@ -20,16 +20,20 @@
 #include "playerbot/policy/rpg/ZoneMigratePolicy.h"
 #include "playerbot/policy/travel/TravelInstancePolicy.h"
 #include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
+#include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/travel/TravelRouteDangerPolicy.h"
 #include "playerbot/policy/rpg/WorkIdlePolicy.h"
 #include "playerbot/policy/rpg/RpgMixerPolicy.h"
 #include "../../policy/gear/VendorTripPolicy.h"
+#include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbTownHelpers.h"
 #include "host/travel/TbTravelCore.h"
+#include "host/travel/TbAsyncTravelPathRequest.h"
 #include "playerbot/strategy/values/MaintenanceValues.h"
 #include "playerbot/TravelNode.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -298,9 +302,10 @@ bool ai::TravelBlockedInsideInstance(PlayerbotAI* ai)
 // per purpose per bot, like QuestTripNoTarget/VendorTripNoTarget but for
 // every purpose. info1 is the human purpose name, info2 "ranges:reason" -
 // ranges offered, plus why nothing was picked (invalid = async result
-// unusable; empty = no ranges; rejected = ranges came back and SetBestTarget
-// refused them all). Throttle key is per purpose so a stuck purpose cannot
-// starve the others' diagnostics.
+// unusable; reloaded = quest destination reload discarded the pending search;
+// empty = no ranges; rejected = ranges came back and SetBestTarget refused
+// them all). Throttle key is per purpose so a stuck purpose cannot starve the
+// others' diagnostics.
 inline void LogTravelSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const& parkKey,
     std::string const& reason, std::size_t ranges)
 {
@@ -349,7 +354,7 @@ static void WanderOnEmptyPick(PlayerbotAI* ai, Player* bot)
         if (path.size() < 2 || !spot.isPathTo(path, 3.0f) || spot.IsGuardedHostileTownFor(bot))
             continue;
 
-        if (!MovementAction::LaunchLandWalk(bot, spot))
+        if (!MovementAction::LaunchLandWalk(bot, spot, false, nullptr, "empty pick wander"))
             continue;
         if (AI_VALUE2(time_t, "manual time", "empty pick wander log") <= time(0))
         {
@@ -495,6 +500,7 @@ namespace
         int32_t cellY = 0;
         std::string purpose;
         time_t storedAt = 0;
+        uint64_t destinationGeneration = 0;
     };
 
     std::mutex sTravelPickMutex;
@@ -508,6 +514,15 @@ namespace
         if (sTravelPickScans.size() > 512)
             sTravelPickScans.clear();
     }
+}
+
+namespace ai
+{
+void InvalidateTravelPickResumes()
+{
+    std::lock_guard<std::mutex> lock(sTravelPickMutex);
+    sTravelPickScans.clear();
+}
 }
 
 bool ChooseTravelTargetAction::Execute(Event& event)
@@ -539,7 +554,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         if (resumeIt != sTravelPickScans.end() && resumeIt->second.purpose == futureTravelPurpose)
         {
             TravelPickResume& resume = resumeIt->second;
-            if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
+            if (!TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration()))
+                sTravelPickScans.erase(resumeIt);
+            else if (resume.botMap == botPos.GetMapId() && resume.cellX == botCellX && resume.cellY == botCellY)
                 resuming = true;
             else
             {
@@ -578,7 +595,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // expiry; clearing here is what lets a parked-then-expired purpose
         // re-enter the roll instead of holding a stale win.
         SET_AI_VALUE2(time_t, "manual time", ai::RpgMixerUntilKey(), time_t(0));
-        LogTravelSearchEmpty(ai, bot, invalidParkKey, "invalid", 0);
+        LogTravelSearchEmpty(ai, bot, invalidParkKey,
+            TravelInvalidFutureReason(futureDestinations->reloaded()), 0);
         return false;
     }
 
@@ -676,6 +694,7 @@ bool ChooseTravelTargetAction::Execute(Event& event)
             resume.cellY = botCellY;
             resume.purpose = futureTravelPurpose;
             resume.storedAt = time(nullptr);
+            resume.destinationGeneration = TravelDestinationGeneration();
         }
         return true;
     }
@@ -870,6 +889,10 @@ bool ChooseTravelTargetAction::CanChooseTravel()
 
     if (!AI_VALUE(bool, "can move around"))
         return false;
+
+    if (TravelTarget* t = AI_VALUE(TravelTarget*, "travel target"))
+        if (ai::TbTravelBlocksOtherTravel(t->IsTbPinned()))
+            return false;
 
     if (AI_VALUE(bool, "travel target active"))
         return false;
@@ -1338,12 +1361,21 @@ static bool RouteLegIsSurvivable(Player* bot, WorldPosition const& from, WorldPo
 // does not exist at all (another continent without a transfer) is rejected too.
 static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, WorldPosition* position,
     std::string& blocker, bool avoidTowns, bool orderTrip, bool allowHighStartSameZoneWalk, float& routeYd,
-    float& routeSeconds)
+    float& routeSeconds, tbhost::travel::asyncpath::Answer* searched = nullptr)
 {
     routeYd = -1.0f;
     routeSeconds = -1.0f;
     std::vector<WorldPosition> beginPath, endPath;
-    TravelNodeRoute route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
+    TravelNodeRoute route;
+    if (searched)
+    {
+        route = std::move(searched->route);
+        searched->route = TravelNodeRoute();
+        beginPath = std::move(searched->beginPath);
+        endPath = std::move(searched->endPath);
+    }
+    else
+        route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
     if (route.isEmpty() && start.getMapId() != position->getMapId())
     {
         blocker = "no route to that continent";
@@ -1597,9 +1629,11 @@ namespace
     }
 }
 
+// `deferred` (the sliced pool pick only): a verdict that needs a new route search hands the search to the travel path
+// workers, sets *deferred and answers false; the pick asks again on a later visit, when the route is ready.
 static bool SharedRouteVerdict(Player* bot, WorldPosition* position, std::string& blocker,
     int avoidTownsOverride, bool orderTrip, bool allowHighStartSameZoneWalk, float* routeYdOut = nullptr,
-    float* routeSecondsOut = nullptr)
+    float* routeSecondsOut = nullptr, bool* deferred = nullptr)
 {
     if (!position)
         return false;
@@ -1622,10 +1656,24 @@ static bool SharedRouteVerdict(Player* bot, WorldPosition* position, std::string
         return cachedOk;
     }
 
+    tbhost::travel::asyncpath::Answer searched;
+    bool haveSearched = false;
+    if (deferred)
+    {
+        namespace asyncpath = tbhost::travel::asyncpath;
+        asyncpath::Ask const ask = asyncpath::Request(bot, start, *position, searched, asyncpath::RouteKind::NodeRoute);
+        if (ask == asyncpath::Ask::Pending)
+        {
+            *deferred = true;
+            return false;
+        }
+        haveSearched = ask == asyncpath::Ask::Ready;
+    }
+
     float routeYd = -1.0f;
     float routeSeconds = -1.0f;
     bool const ok = RouteIsSurvivableUncached(bot, start, position, blocker, avoidTowns, orderTrip,
-        allowHighStartSameZoneWalk, routeYd, routeSeconds);
+        allowHighStartSameZoneWalk, routeYd, routeSeconds, haveSearched ? &searched : nullptr);
     std::lock_guard<std::mutex> lock(RouteVerdictMutex());
     auto& cache = RouteVerdicts();
     if (cache.size() > 50000)
@@ -1647,6 +1695,13 @@ bool ai::SharedRouteIsSurvivable(Player* bot, WorldPosition* position, std::stri
     int avoidTownsOverride)
 {
     return SharedRouteVerdict(bot, position, blocker, avoidTownsOverride, false, true);
+}
+
+// The pool pick's verdict when it may wait: *deferred set means the route is being searched, ask again later.
+static bool SharedRouteIsSurvivableDeferred(Player* bot, WorldPosition* position, std::string& blocker, bool& deferred)
+{
+    deferred = false;
+    return SharedRouteVerdict(bot, position, blocker, -1, false, true, nullptr, nullptr, &deferred);
 }
 
 bool ai::SharedOrderRouteIsSurvivable(Player* bot, WorldPosition* position, std::string& blocker,
@@ -1680,8 +1735,10 @@ int ai::SharedRouteVerdictCached(Player* bot, WorldPosition* position, std::stri
 }
 
 char const* tbhost::travel::ClassTrainerPointRejection(PlayerbotAI* ai, Player* bot,
-    ai::TravelDestination* destination, ai::WorldPosition* position, bool routeCacheOnly)
+    ai::TravelDestination* destination, ai::WorldPosition* position, bool routeCacheOnly, bool* routeDeferred)
 {
+    if (routeDeferred)
+        *routeDeferred = false;
     if (!ai || !bot || !destination)
         return "invalid";
     if (!position)
@@ -1716,6 +1773,11 @@ char const* tbhost::travel::ClassTrainerPointRejection(PlayerbotAI* ai, Player* 
             return kTrainerRouteCold;
         if (verdict == 0)
             return "route";
+    }
+    else if (routeDeferred)
+    {
+        if (!SharedRouteIsSurvivableDeferred(bot, position, blocker, *routeDeferred))
+            return *routeDeferred ? nullptr : "route";
     }
     else if (!SharedRouteIsSurvivable(bot, position, blocker))
         return "route";
@@ -1842,7 +1904,15 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                 // the point that was actually selected.
                 if (!target->IsForced() && destination->GetPurpose() == TravelDestinationPurpose::Trainer)
                 {
-                    if (char const* reason = tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position))
+                    bool routeDeferred = false;
+                    char const* const reason = tbhost::travel::ClassTrainerPointRejection(ai, bot, destination, position,
+                        false, slicing ? &routeDeferred : nullptr);
+                    if (routeDeferred)
+                    {
+                        yielded = true;
+                        break;
+                    }
+                    if (reason)
                     {
                         ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - trainer gate " + reason, "debug travel");
                         ++rejects[reason];
@@ -2006,12 +2076,35 @@ ai::TravelPickOutcome ChooseTravelTargetAction::SetBestTargetSliced(Player* requ
                         continue;
                     }
 
+                    // Pool-empty or respawning herb/ore spawn (#1261): its pool has another member up, or it waits
+                    // on a respawn, so the walk would end at nothing. Map state, so it holds out of sight too.
+                    if ((destination->GetPurpose() == TravelDestinationPurpose::GatherMining ||
+                         destination->GetPurpose() == TravelDestinationPurpose::GatherHerbalism) &&
+                        !tbhost::travel::GatherSpawnLive(bot, *position))
+                    {
+                        ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - spawn not up", "debug travel");
+                        ++rejects["notspawned"];
+                        if (slicing) scan.verdicts[{ destination, position }] = PICK_VERDICT_REJECT;
+                        continue;
+                    }
+
                     std::string blocker;
                     // Every purpose takes the same route check now (the short-hop
                     // bypass that a below-level-10 hand-in used to dodge is gone):
                     // waypoints and the legs between them, one travel-node A* plus
                     // one leg scan, cached five minutes per candidate.
-                    if (!ai::SharedRouteIsSurvivable(bot, position, blocker))
+                    // A sliced pick does not search the route in its turn: the travel path workers do, and the pick
+                    // resumes at this candidate once the route is in.
+                    bool routeDeferred = false;
+                    bool const routeOk = slicing
+                        ? SharedRouteIsSurvivableDeferred(bot, position, blocker, routeDeferred)
+                        : ai::SharedRouteIsSurvivable(bot, position, blocker);
+                    if (routeDeferred)
+                    {
+                        yielded = true;
+                        break;
+                    }
+                    if (!routeOk)
                     {
                         ai->TellDebug(requester, "Skipping " + destination->GetTitle() + " - route crosses " + blocker, "debug travel");
                         if (sPlayerbotAIConfig.hasLog("travel_route_gate.csv"))
@@ -2540,6 +2633,7 @@ namespace
             return -1;
 
         facts.freeBot = sRandomBotFacade.IsFreeBot(bot) && !ai->HasRealPlayerMaster();
+        facts.inGroup = bot->GetGroup() != nullptr;
         facts.alive = bot->IsAlive();
         facts.inWorld = bot->IsInWorld();
         facts.beingTeleported = bot->IsBeingTeleported();
@@ -2571,7 +2665,9 @@ namespace
 
 bool UseExitPortalAction::isUseful()
 {
-    if (bot->InBattleground() || AI_VALUE(bool, "travel target active"))
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (bot->InBattleground() || AI_VALUE(bool, "travel target active") ||
+        (travelTarget && ai::TbTravelBlocksOtherTravel(travelTarget->IsTbPinned())))
         return false;
 
     std::vector<ai::TravelPortalExit> portals;
@@ -2674,6 +2770,7 @@ bool RequestTravelTargetAction::Execute(Event& event)
         requestMaxDistance = GrindRequestMaxDistance(leavingOutgrown, masterless, bot->GetLevel(), requestMaxDistance);
     else if (actionPurpose == TravelDestinationPurpose::GenericRpg)
         requestMaxDistance = CampRequestMaxDistance(masterless, bot->GetLevel(), requestMaxDistance);
+    requestMaxDistance = ai::PartyLeaderCapTravelDistance(ai->IsFreeBotLeadingBotParty(), leavingOutgrown, requestMaxDistance);
 
     // #302: a herb or ore node trip walks from the gather need's own collected result (GatherCandidates): no search here,
     // deferred or not, so nothing of it runs on this thread; the need was raised from exactly these candidates.
@@ -2685,7 +2782,10 @@ bool RequestTravelTargetAction::Execute(Event& event)
     }
     else
     {
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        static_assert(ai::kQuestTravelPurposes == (uint32(TravelDestinationPurpose::QuestGiver) |
+            uint32(TravelDestinationPurpose::QuestAllObjective) | uint32(TravelDestinationPurpose::QuestTaker)));
+        bool const onWorker = ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose);
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((onWorker ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
@@ -2708,6 +2808,10 @@ bool RequestTravelTargetAction::Execute(Event& event)
 }
 
 bool RequestTravelTargetAction::isUseful() {
+    TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
+    if (travelTarget && ai::TbTravelBlocksOtherTravel(travelTarget->IsTbPinned()))
+        return false;
+
     if (bot->InBattleground())
         return false;
 
@@ -2771,16 +2875,15 @@ bool RequestTravelTargetAction::isUseful() {
             AI_VALUE2(time_t, "manual time", "vendor trip since"), time(0)))
         return false;
 
-    // One AH shopping journey at a time (issues #405, #779): a picked AH trip
-    // suppresses new buyer requests for ten minutes. Request-side only, like
-    // the vendor stamp above - AhBuyerTripNeeded is the trip's stored
-    // condition and must stay true while the bot walks. The seller leg keeps
-    // its own need and is not held back by a buyer stamp - the full seller
-    // condition, not "should ah sell" alone: that is true for any bot with
-    // fullish bags, and let a buyer with nothing to post re-pick every 35 s.
+    // One AH market journey at a time (issues #405, #779): a picked trip
+    // (seller or buyer) suppresses new AH requests for the pure policy's
+    // cooldown. Request-side only, like the vendor stamp above -
+    // AhBuyerTripNeeded is the trip's stored condition and must stay true
+    // while the bot walks.
     if (getQualifier() == std::to_string((uint32)TravelDestinationPurpose::AH) &&
-        !AI_VALUE2(bool, "group or", "should ah sell,can ah sell,following party") &&
-        AI_VALUE2(time_t, "manual time", "ah buyer trip since") + 10 * MINUTE > time(0))
+        !AI_VALUE2(bool, "group or", "following party") &&
+        ai::AhMarketTripCooldownActive(static_cast<uint64_t>(AI_VALUE2(time_t, "manual time", "ah buyer trip since")),
+            static_cast<uint64_t>(time(0))))
         return false;
 
     // Time-boxed blacklist set by MoveToTravelTargetAction on repeated move
@@ -3565,8 +3668,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     {
         // #583: the vendors that sell this bot's own race's mount of its tier, read from the world database (the
         // `available mount vendors` value needs the full mount list and item vendor list, which this build does not
-        // build, and its stand-in answers empty).
-        std::vector<int32> mountVendorEntries = tbhost::travel::MountVendorEntries(bot);
+        // build, and its stand-in answers empty). With no mount wanted, the demon trainers that sell its demon's Grimoire.
+        std::vector<int32> mountVendorEntries = tbhost::travel::MountTripVendorEntries(bot);
 
         if (mountVendorEntries.empty())
         {
@@ -3890,6 +3993,7 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
                 questRange = std::max(5000.f, questRange);
             else
                 questRange = std::min(1500.f, questRange);
+            questRange = ai::PartyLeaderCapTravelDistance(ai->IsFreeBotLeadingBotParty(), false, questRange);
             destinationFetches.push_back({ flag, questId, questRange });
 
             if (onlyClassQuest && destinationFetches.size() > 1) //Only do class quests if we have any.
@@ -4027,7 +4131,8 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             takers, objectives, givers);
     }
 
-    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
+    // Never on a worker, whatever AsyncTravelPartitions says: this search reads Quest templates (QuestTravelReloadPolicy.h).
+    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::deferred, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
         {
             PartitionedTravelList list;
             // One destination walk per (purpose, range) group instead of one

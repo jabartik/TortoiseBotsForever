@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "AoeValues.h"
+#include "playerbot/policy/move/FloorLevelPolicy.h"
 
 #include <algorithm>
 
@@ -10,6 +11,10 @@
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbAreaTriggers.h"
+#include "host/TbSpellHelpers.h"
+#include "host/TbUnitFacts.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "../../../../runtime/SpellSchoolImmunePolicy.h"
 #include "host/TbGuidKey.h"
 #include "AreaTrigger.h"
 #include "DynamicObject.h"
@@ -19,7 +24,27 @@ using namespace ai;
 #include <set>
 
 
-std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
+bool AoeCountValue::ImmuneToAreaSpell(Player* bot, Unit* unit, SpellInfo const* spell)
+{
+    if (!unit || !spell)
+        return false;
+    bool const immuneToSpell = TbSpellHelpers::IsImmuneToSpell(unit, spell, false, bot);
+    bool immuneToSchool = !spell->IsPositive() && TbSpellHelpers::IsImmuneToDamage(unit, spell, bot);
+    if (!immuneToSchool && unit->IsCreature() && !spell->IsPositive())
+    {
+        CreatureTemplate const* const info = static_cast<Creature*>(unit)->GetCreatureTemplate();
+        immuneToSchool = info && TortoiseBots::SpellSchoolImmune(static_cast<uint32>(spell->GetSchoolMask()),
+            tbhost::CreatureSchoolImmuneMask(info));
+    }
+    return !ai::CountsForAreaTargets(immuneToSpell, immuneToSchool);
+}
+
+uint8 AoeCountValue::CountFor(Player* bot, SpellInfo const* spell)
+{
+    return static_cast<uint8>(FindMaxDensity(bot, 100.0f, spell).size());
+}
+
+std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range, SpellInfo const* spell)
 {
     if (!bot)
         return std::list<ObjectGuid>();
@@ -47,6 +72,20 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
         }
     }
 
+    // A unit immune to the spell or its school is no target of it.
+    if (spell)
+    {
+        std::list<ObjectGuid> kept;
+        for (const ObjectGuid& guid : units)
+        {
+            Unit* const unit = botAi->GetUnit(guid);
+            if (unit && ImmuneToAreaSpell(bot, unit, spell))
+                continue;
+            kept.push_back(guid);
+        }
+        units = kept;
+    }
+
     // Dedup, cluster scoring, tie-breaking and result ordering are the pure
     // rules in AttackersAoeDensityPolicy; lookup and distance stay here.
     return FindMaxDensityCluster<ObjectGuid, Unit>(units,
@@ -69,6 +108,8 @@ WorldPosition AoePositionValue::Calculate()
 
     // Note: don't know where these values come from or even used.
     float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+    float zSum = 0.0f;
+    uint32 count = 0;
     bool first = true;
     for (std::list<ObjectGuid>::iterator i = group.begin(); i != group.end(); ++i)
     {
@@ -84,16 +125,30 @@ WorldPosition AoePositionValue::Calculate()
             y1 = unit->GetPositionY();
         if (first || y2 < unit->GetPositionY())
             y2 = unit->GetPositionY();
+        zSum += unit->GetPositionZ();
+        ++count;
         first = false;
     }
 
-    if (first)
+    if (first || count == 0)
         return WorldPosition();
 
+    float const refZ = zSum / static_cast<float>(count);
     float x = (x1 + x2) / 2;
     float y = (y1 + y2) / 2;
-    float z = bot->GetPositionZ() + CONTACT_DISTANCE;
-    bot->UpdateAllowedPositionZ(x, y, z);
+    float z = refZ;
+    if (!bot->IsFlying() && !bot->IsInFlight() && !bot->GetTransport() &&
+        !bot->IsInWater() && !bot->IsUnderWater() && !bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING))
+    {
+        if (!WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), x, y, refZ, z))
+        {
+            float probedZ = refZ + CONTACT_DISTANCE;
+            bot->UpdateAllowedPositionZ(x, y, probedZ);
+            if (!ai::FloorHeightOnSameLevel(refZ, probedZ))
+                return WorldPosition();
+            z = probedZ;
+        }
+    }
     return WorldPosition(bot->GetMapId(), x, y, z, 0);
 }
 

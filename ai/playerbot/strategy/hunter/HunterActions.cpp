@@ -184,7 +184,8 @@ bool CastAutoShotAction::isUseful()
 {
     if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
         return false;
-    if (!HunterHasRangedAmmo(ai))
+    // No ranged weapon (the item cheat waives only the ammo): Auto Shot cannot start, so the melee switch owns the fight.
+    if (!HunterHasLoadedRangedWeapon(ai))
         return false;
     return AI_VALUE(uint32, "active spell") != AI_VALUE2(uint32, "spell id", getName());
 }
@@ -341,15 +342,21 @@ bool HunterStepOutAction::Execute(Event& event)
         3 * M_PI_F / 8, -3 * M_PI_F / 8, M_PI_F / 2, -M_PI_F / 2 };
 
     bool moved = false;
-    bool hasBest = false;
-    float bestScore = -999999.0f;
-    WorldPosition bestCand(botPos);
+    bool hasBestLos = false;
+    float bestLosScore = -999999.0f;
+    WorldPosition bestLosCand(botPos);
+    bool hasBestAny = false;
+    float bestAnyScore = -999999.0f;
+    WorldPosition bestAnyCand(botPos);
 
     for (float const offset : offsets)
     {
         float const heading = away + offset;
-        WorldPosition cand = botPos + WorldPosition(0, step * cos(heading), step * sin(heading), 1.0f);
-        cand.setZ(cand.GetHeight());
+        WorldPosition cand = botPos + WorldPosition(0, step * cos(heading), step * sin(heading), 0.0f);
+        float candZ = 0.0f;
+        if (!cand.ResolveFloorHeight(botPos.getZ(), candZ))
+            continue;
+        cand.setZ(candZ);
 
         // A fanned step must still land outside the dead zone.
         float const landingCenter = sqrtf((cand.getX() - target->GetPositionX()) * (cand.getX() - target->GetPositionX()) +
@@ -395,17 +402,26 @@ bool HunterStepOutAction::Execute(Event& event)
             continue;
 
         float const score = ScoreShootingSpot(minEnemyDist, offset);
-        if (!hasBest || score > bestScore)
+        bool const seesTarget = target->IsWithinLOS(cand.getX(), cand.getY(),
+            cand.getZ() + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+        if (seesTarget && (!hasBestLos || score > bestLosScore))
         {
-            bestScore = score;
-            bestCand = cand;
-            hasBest = true;
+            bestLosScore = score;
+            bestLosCand = cand;
+            hasBestLos = true;
+        }
+        if (!hasBestAny || score > bestAnyScore)
+        {
+            bestAnyScore = score;
+            bestAnyCand = cand;
+            hasBestAny = true;
         }
     }
 
-    if (hasBest)
+    if (hasBestLos || hasBestAny)
     {
-        moved = MoveTo(bot->GetMapId(), bestCand.getX(), bestCand.getY(), bestCand.getZ(), false, IsReaction(), false, false);
+        WorldPosition const& chosen = hasBestLos ? bestLosCand : bestAnyCand;
+        moved = MoveTo(bot->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(), false, IsReaction(), false, false);
     }
 
     LogHunterRangedEvent(ai, "StepOut", std::string("moved=") + (moved ? "1" : "0") +

@@ -63,7 +63,7 @@ namespace ai
             if (!unit || !unit->IsAlive() || !sServerFacade.IsHostileTo(unit, bot))
                 return false;
 
-            return unit->HasAuraType(SPELL_AURA_MOD_STEALTH) || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
+            return unit->HasStealthAura() || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY);
 
             /*uint32 dispelMask = 0;
             dispelMask |= GetDispellMask(DispelType(DISPEL_STEALTH));

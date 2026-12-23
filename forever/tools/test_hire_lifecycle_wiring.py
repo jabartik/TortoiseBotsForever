@@ -43,7 +43,7 @@ def main():
 
     # Every method of the contract has a definition here (the pure decisions are not methods).
     methods = [
-        "Claim", "DismissNow", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
+        "Claim", "DismissNow", "DropUnrecorded", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
         "IsBoundByHirer", "MarkGrouped", "SetGearTier", "GearTier", "BeginCommand", "ConfirmCommand",
         "CancelCommand", "EndCommand", "CommandedHireCount", "KeepInstanceAfterPartyMove", "OnGroupMemberRemoved",
         "OnGroupDisband", "OnMasterLogin", "OnMasterLogout", "Update", "HireEnded", "IsDismissalPending",
@@ -62,6 +62,117 @@ def main():
     check("HireLifecycle::Instance().OnGroupDisband(group)" in scripts, "group disband reaches the ledger")
     check("HireLifecycle::Instance().OnMasterLogin(player)" in scripts, "a master's login reaches the ledger")
     check("HireLifecycle::Instance().OnMasterLogout(player)" in scripts, "a master's logout reaches the ledger")
+
+    # Issue #1314: the core deletes a leaving member's group_member row asynchronously and Player::DeleteFromDB reads it
+    # synchronously, so a row that is still there made DeleteFromDB remove the hire from its party a SECOND time: a party
+    # of three lost its second hire. The deletion only runs behind the row check, and no re-invite exists: the dismissal
+    # rules on a real disband stay the ones above.
+    check(lifecycle.count("Player::DeleteFromDB(") == 1, "the character is deleted at exactly one place")
+    check(lifecycle.count("RemoveMember(guid)") == 1 and lifecycle.count("DELETE FROM `group_member`") == 1,
+          "a hire is taken out of a party, or a stale row dropped, at exactly one place each")
+    process_body = lifecycle.split("bool HireLifecycle::ProcessDeletion", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
+    check("DecideDeletionStep(facts)" in process_body, "the whole end of the character runs through the state machine")
+    guard = process_body.index("decision != HireDeletionDecision::Allowed")
+    for needle in ["Player::DeleteFromDB(", "liveGroup->RemoveMember(guid)", "DELETE FROM `group_member`"]:
+        check(process_body.index(needle) > guard,
+              needle + " runs only after the ledger, managed-account and ownership checks (a transferred character is never touched)")
+    check(process_body.index("DecideDeletionStep(facts)") < process_body.index("SELECT COUNT(*), COALESCE(MAX(`account`), 0)"),
+          "the quick waits return before the validation reads")
+    check("TbCharStore::QueryAsync(" in lifecycle and "AsyncQuery(" not in lifecycle.replace("QueryAsync(", ""), "the async read goes through the guarded store helper")
+    check("AsyncQuery(" in read("forever/src/host/TbCharStore.h") and "g_rowCallbacks.ProcessReadyCallbacks();" in lifecycle,
+          "the row is read through the async queue, the answer comes in the world tick")
+    check("staleRowLogged" in process_body and "entry.nextCheck = quick;\n        return false;\n    }\n    bool const characterExists" in process_body,
+          "a failed character read waits the quick interval; a stale row that did not go warns once and retries slowly")
+    check("COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member`" in lifecycle, "the row read is an aggregate: no answer is a failed read")
+    check("COUNT(*), COALESCE(MAX(`account`), 0) FROM `characters`" in process_body and "if (!character)\n    {\n        entry.nextCheck = quick;\n        return false;" in process_body,
+          "a failed character read never counts as gone")
+    # The ledger row goes only after a later read shows the character row gone.
+    delete_at = process_body.index("Player::DeleteFromDB(")
+    check("DELETE FROM `tb_hire`" not in process_body[delete_at:], "DeleteFromDB is not followed by the ledger delete")
+    check("case DeletionAction::DropLedger:" in process_body and
+          "DELETE FROM `tb_hire`" in process_body.split("case DeletionAction::DropLedger:", 1)[1].split("return true;", 1)[0],
+          "the ledger row goes in the DropLedger step, after the Verify read")
+    hold_part = process_body.split("case DeletionAction::Hold:", 1)[1].split("return false;", 1)[0]
+    check("holdLogged" in hold_part and "kDeletionHoldRetrySeconds" in hold_part, "a hold logs once per hire and retries every 30 s")
+    check("case DeletionAction::Wait:\n            entry.nextCheck = quick;\n            return false;" in process_body,
+          "a Wait returns not done (a Wait turned into a break would fall into the checks)")
+    check("kDeletionExtraWorkerWaitSeconds" in process_body and "CharacterDatabase.WorkerThreads" in lifecycle,
+          "more than one database worker adds the fixed wait after the answer")
+    policy = read("runtime/policy/hire/HireDeletionPolicy.h")
+    wait = int(policy.split("constexpr int kDeletionExtraWorkerWaitSeconds = ", 1)[1].split(";", 1)[0])
+    check(wait >= 60, "that wait is long enough for a write another database worker is late with (60 s)")
+    limit = "std::numeric_limits<uint32_t>::max()"
+    claim_body = lifecycle.split("bool HireLifecycle::Claim(", 1)[1].split("INSERT INTO `tb_hire`", 1)[0]
+    check(claim_body.index("botGuid.GetCounter() > " + limit) < claim_body.index("static_cast<uint32_t>(botGuid.GetCounter())"),
+          "a guid above 32 bit is refused before it is cut to a ledger key")
+    creation = read("forever/src/TbBotMgr.cpp")
+    check(creation.index("newGuid <= " + limit) < creation.index("OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid))"),
+          "a guid above 32 bit never clears another character's end")
+    # Review of 37f1bb8bcb, HIGH 1: directly before the delete one synchronous read of the group row (the cached "no row" can
+    # be older than a late INSERT with two database workers). It goes through the guarded store helper like the neighbouring
+    # characters / auctionhouse / guild reads ("the core asks the same one line later", Player::DeleteFromDB), is counted
+    # here as the one extra synchronous read, and sits between the ownership checks and the delete.
+    late_read = "SELECT COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member` WHERE `memberGuid` = "
+    check(process_body.count(late_read) == 1 and lifecycle.count(late_read) == 2,
+          "one asynchronous and one synchronous (final) group_member read, no more")
+    check(guard < process_body.index(late_read) < process_body.index("Player::DeleteFromDB("),
+          "the final row read sits after the ownership checks and right before the delete")
+    final_part = process_body.split(late_read, 1)[1].split("Player::DeleteFromDB(", 1)[0]
+    check("FinalRow::Blocks" in final_part and "DeletionAction::Resettle" in final_part and "g_rowReads.erase(guidLow)" in final_part
+          and "last != DeletionAction::Delete" in final_part and "FinalRow::Failed" in final_part,
+          "a row of a live party sends the entry back to Settle, no answer waits, only Clear deletes")
+    check("TbCharStore::Query(\n            \"SELECT COUNT(*), COALESCE(MAX(`guid`), 0) FROM `group_member`" in process_body,
+          "the final read is a synchronous TbCharStore::Query")
+    # HIGH 2: a reused guid. (a) the start removes a ledger row without a character at once; a failed read removes nothing.
+    recover = lifecycle.split("bool HireLifecycle::RecoverStaleHires", 1)[1].split("\nbool HireLifecycle::ProcessDeletion", 1)[0]
+    check("SELECT COUNT(*) FROM `characters` WHERE `guid` = " in recover and "there->Fetch()[0].GetUInt64() == 0" in recover
+          and recover.index("DELETE FROM `tb_hire`") < recover.index("QueueDeletion(guidLow, accountId, \"server restart\")")
+          and "kCreationSettleSec" not in recover,
+          "the start removes a ledger row whose character does not exist at once; a failed read queues it as before")
+    # (b) the creation tells the lifecycle its guid before the character exists.
+    botmgr = read("forever/src/TbBotMgr.cpp")
+    create_part = botmgr.split("std::string BotMgr::CreateCharacter", 1)[1]
+    check(create_part.index("OnCharacterGuidAllocated(") < create_part.index("player->Create(newGuid"),
+          "the lifecycle drops a stale end of the guid before the character is created")
+    allocated = lifecycle.split("void HireLifecycle::OnCharacterGuidAllocated", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
+    check("DropOldEnd(guidLow)" in allocated and "DELETE FROM `tb_hire`" in allocated and "m_hired.find(guidLow) != m_hired.end()" in allocated,
+          "the allocation hook drops the queue entry, the cached row and the stale ledger row, and never an active hire")
+    drop = lifecycle.split("void HireLifecycle::DropOldEnd", 1)[1].split("\n}", 1)[0]
+    check("m_ended.erase(guidLow)" in drop and "g_rowReads.erase(guidLow)" in drop and "m_pendingDeletions.erase(" in drop,
+          "DropOldEnd clears the remembered end, the cached group row and the queue entry")
+    # (c) Claim overwrites a row that exists, reads back master, state and hired_at, and takes the old end out.
+    claim = lifecycle.split("bool HireLifecycle::Claim", 1)[1].split("\nvoid HireLifecycle::", 1)[0]
+    check("ON DUPLICATE KEY UPDATE" in claim and "`dismissed_at` = NULL" in claim and "`state` = VALUES(`state`)" in claim,
+          "Claim overwrites an existing ledger row completely")
+    check("SELECT `master_guid`, `state`, `hired_at` FROM `tb_hire`" in claim and 'back[1].GetString() != "active"' in claim
+          and "back[2].GetInt64() != hiredAt" in claim and "DropOldEnd(botGuidLow)" in claim,
+          "Claim reads back master, state and hired_at and drops an old end of the guid")
+    check("claim.activeClaim = m_hired.find(guidLow) != m_hired.end();" in process_body and
+          process_body.index("DeletionAction::Release") < process_body.index("ObjectAccessor::FindConnectedPlayer(guid)"),
+          "an active claim ends the queue entry before anything is touched")
+    # MEDIUM: a hold ends 24 h after dismissed_at (kept in the ledger over a restart; written at the first hold when missing).
+    check("facts.holdOver = holdIsOver();" in process_body and "DeletionHoldOver(dismissedAt, static_cast<int64_t>(now), static_cast<int64_t>(m_startedAt))" in process_body
+          and "DismissedAtIsClock(dismissedAt, static_cast<int64_t>(now))" in process_body
+          and "`dismissed_at` = 0 OR `dismissed_at` > " in process_body,
+          "the hold limit counts from dismissed_at (never before a grace after the start), and writes a fresh dismissed_at when it is missing or in the future")
+    queue = lifecycle.split("bool HireLifecycle::QueueDeletion", 1)[1].split("\nbool HireLifecycle::RecoverStaleHires", 1)[0]
+    check("`dismissed_at` = IF(`dismissed_at` IS NULL OR " in queue and "`dismissed_at` > \" + nowText" in queue,
+          "a restart that queues the deletion again keeps the dismissed_at clock, and a future one is replaced")
+    # #1314 follow-up: the ledger recovery never touches a hire claimed after this start.
+    check("`hired_at`, `state` FROM `tb_hire`" in recover and 'bool const dismissed = fields[3].GetString() == "dismissed";' in recover
+          and "RecoveryLeavesRow(dismissed, hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr)))" in recover
+          and recover.index("m_hired.find(guidLow) != m_hired.end()") < recover.index("RecoveryLeavesRow(")
+          and recover.index("RecoveryLeavesRow(") < recover.index("DELETE FROM `tb_hire`")
+          and recover.index("RecoveryLeavesRow(") < recover.index("QueueDeletion(guidLow, accountId, \"server restart\")"),
+          "the ledger recovery skips an active claim, then only a not-dismissed row claimed since the start, before it removes or queues anything")
+    # The party is Group.cpp's: dismissing is leaving, said once at the logout path and in the guide.
+    check("Dismissing is leaving (#1314)" in botmgr, "the logout path says that dismissing is leaving")
+    check("Sending a hire away is leaving the party" in read("docs/server/settings/hiring.md"), "the hire guide says it too")
+    for gone in ["DecideHireOnDisband", "DrainRegroups", "QueueRegroup", "IsRegroupPending", "PendingRegroup"]:
+        check(gone not in lifecycle and gone not in header, "no re-invite is left: " + gone)
+    check("ShouldDismissHireOnDisband(record.commandState)" in
+          lifecycle.split("void HireLifecycle::OnGroupDisband", 1)[1].split("\nvoid HireLifecycle::", 1)[0],
+          "a real disband still dismisses exactly as before")
 
     # Build gating: slice-only, exactly like the other engine-facing host files.
     off = cmake.split("if(NOT TORTOISEBOTS_SLICE1)", 1)[1].split("else()", 1)[0]

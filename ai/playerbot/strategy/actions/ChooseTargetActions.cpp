@@ -11,6 +11,7 @@
 #include "playerbot/policy/pull/PullRegenPolicy.h"
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/GrindTargetValue.h"
 #include "playerbot/GuildOrderSources.h"
 #include "playerbot/strategy/values/WorldPvpSeekChecks.h"
@@ -150,6 +151,9 @@ bool AttackAnythingAction::isUseful()
     if (!target->IsPlayer() && sServerFacade.isInFront(bot, target, ((target)->GetMeleeRange(bot) + 0.0f) * 1.5f, M_PI_F * 0.5f) && target->IsHostileTo(bot) &&
         ai::AllowPreemptiveStrike((int)target->GetLevel(), bot->GetLevel(), ai->HasRealPlayerMaster(), AI_VALUE(bool, "possible adds")))
         return true;
+
+    if (travelTarget && ai::TbTravelBlocksOtherTravel(travelTarget->IsTbPinned()))
+        return refuse("tb travel");
 
     if (AI_VALUE(bool, "travel target traveling") && CanFreeMoveValue::CanFreeMoveTo(ai, *travelTarget->getPosition())) //Bot is traveling
         return refuse("travelling");
@@ -294,6 +298,8 @@ Unit* DefendSelfAction::GetTarget()
     // creatures only.
     Unit* target = ai->SelfDefenceTarget();
     if (!target || target->IsPlayer() || !target->IsInWorld() || !target->IsAlive())
+        return nullptr;
+    if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
         return nullptr;
     return target;
 }

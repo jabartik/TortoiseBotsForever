@@ -34,6 +34,8 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 The pull waits are `AiPlayerbot.PullDpsJoinDelay` (10 seconds before damage dealers join an ordinary pull) and, for a pullback, `AiPlayerbot.PullBackMaxReturnTime` (15 seconds for the tank to come back) plus `AiPlayerbot.PullBackDpsJoinDelay` (5 seconds before damage dealers join). If the pack does not arrive, the pull ends instead of holding the party forever. An automatic pull by a tank kit uses the same return leg, so the pack comes to the group instead of being fought where it stands.
 
+While it waits, a bot moves out to casting distance on its own side of the enemy, never to a spot or along a way that would wake an enemy that is not fighting yet, and not through the enemy it is waiting on. With no such spot it stays put.
+
 ## Crowd control
 
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.
@@ -61,7 +63,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance.
 - A GameMaster can raise a bot directly with `.tb revive`.
 - Free bots (not commanded by you) handle their own death: they release, run back as a ghost and reclaim their body.
-- **Release inside a dungeon:** the bot comes back at the instance entrance. In Scarlet Monastery and Uldaman it comes back at the door nearest its body, so a wipe in the Library does not raise the party in the Graveyard wing; other dungeons keep the instance's own entrance.
+- **Release inside a dungeon:** the bot comes back at the instance entrance. In Scarlet Monastery and Uldaman it comes back at the door nearest its body, so a wipe in the Library does not raise the party in the Graveyard wing. A party's bots all use the same door: the first bot to release fixes it, nearest the party leader's body, for that party and instance for that wipe (at most 90 seconds, and dropped as soon as a member is alive and out of combat for 10 seconds; a disband drops it too, while a member leaving or a new leader does not change it); other dungeons keep the instance's own entrance.
 - **Body in a dungeon, ghost outside:** the ghost walks to the door on its own map whose destination lies nearest its body and steps into the instance.
 - **Five minutes in an instance without reaching the body:** the bot revives at the dungeon entrance (and is alive when it arrives, not a ghost).
 - **Stopped corpse run:** a ghost that makes no headway toward its body for 60 seconds is moved a step toward it and keeps running. The spirit healer is used only after a long dead time (ten minutes with failed runs, twenty minutes always) or when little is lost (already resurrection-sick, badly damaged gear, or three failed runs in a row).
@@ -104,11 +106,40 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 
 The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has a full-run proof also has a guide:
 
+<!-- BEGIN generated: dungeon-guides -->
 - [Gnomeregan](dungeons/gnomeregan.md): the five legs, 79 pulls and four bosses, proven at level 34.
 - [Uldaman](dungeons/uldaman.md): the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 44.
+- [Sunken Temple](dungeons/sunken-temple.md): the eight legs, 101 pull groups and six bosses, run to the end at level 54.
 - [Razorfen Downs](dungeons/razorfen-downs.md): the three legs, the 59 pulls and the three bosses, proven at level 40.
 - [Razorfen Kraul](dungeons/razorfen-kraul.md): the nine legs, 107 pulls and six bosses, proven at level 30.
 - [Zul'Farrak](dungeons/zulfarrak.md): the ten areas, seven bosses and the pyramid event, proven at level 48.
+- [Dire Maul East](dungeons/dire-maul-east.md): the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 58.
+- [Krol'dok Stronghold](dungeons/kroldok-stronghold.md): the six legs, 63 pulls and six bosses, proven at level 45.
+- [Maraudon Orange](dungeons/maraudon-orange.md): the seven legs, 139 pulls and six bosses, proven at level 52.
+- [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16.
+- [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.
+- [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
+- [Dire Maul West](dungeons/dire-maul-west.md): the six legs, 112 pulls and five bosses, cleared at level 60 (the tank died once at step 230).
+- [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull.
+- [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step.
+- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60.
+- [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
+- [Stratholme Live](dungeons/stratholme-live.md): the three legs, 61 pulls and four boss steps, proven at level 60.
+- [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 17.
+- [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20.
+- [The Deadmines](dungeons/the-deadmines.md): the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22.
+- [Shadowfang Keep](dungeons/shadowfang-keep.md): the ten legs, 64 pulls and 8 boss steps, run to the end at level 24.
+- [The Stockade](dungeons/the-stockade.md): the five legs, 34 pulls and 5 boss steps, run to the end at level 28.
+- [Scarlet Monastery: Graveyard](dungeons/scarlet-graveyard.md): the three legs, 37 pulls and 2 boss steps, run to the end at level 34.
+- [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 40 pulls and 2 boss steps, run to the end at level 34.
+- [Scarlet Monastery: Cathedral](dungeons/scarlet-cathedral.md): the two legs, 52 pulls and the event hold, run to the end at level 40.
+- [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
+- [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
+- [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
+- [Blackrock Depths](dungeons/blackrock-depths.md): the ten legs, 251 pulls and 12 boss steps, a draft with open stops.
+- [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
+- [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
+<!-- END generated: dungeon-guides -->
 
 ## Turtle content
 

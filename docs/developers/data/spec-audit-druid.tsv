@@ -87,29 +87,29 @@ feral	spell	tiger's fury	yes	trainer level 24	ai/playerbot/strategy/druid/DpsFer
 feral	spell	travel form	yes	trainer level 30	ai/playerbot/strategy/druid/DruidStrategy.cpp:151
 feral	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
 restoration	spell	abolish poison	yes	trainer level 26	ai/playerbot/strategy/druid/DruidStrategy.cpp:270
-restoration	spell	barkskin	yes	trainer level 44	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:83
+restoration	spell	barkskin	yes	trainer level 44	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:102
 restoration	spell	bear form	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidStrategy.cpp:60
 restoration	spell	caster form	allow	allow.csv: pseudo-action: its Execute picks the ordered or best spell; the name itself is never cast (audited PSEUDO before #1066)	ai/playerbot/strategy/druid/DruidStrategy.cpp:43
 restoration	spell	cure poison	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidStrategy.cpp:44
-restoration	spell	entangling roots	yes	trainer level 8	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:395
-restoration	spell	faerie fire	yes	trainer level 18	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:212
+restoration	spell	entangling roots	yes	trainer level 8	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:408
+restoration	spell	faerie fire	yes	trainer level 18	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:225
 restoration	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DruidStrategy.cpp:514
 restoration	spell	hibernate	yes	trainer level 18	ai/playerbot/strategy/druid/DruidStrategy.cpp:342
-restoration	spell	innervate	yes	trainer level 40	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:291
+restoration	spell	innervate	yes	trainer level 40	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:304
 restoration	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:426
 restoration	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:582
-restoration	spell	nature's grasp	yes	trainer level 10	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:403
+restoration	spell	nature's grasp	yes	trainer level 10	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:416
 restoration	spell	nature's swiftness	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:49
 restoration	spell	rebirth	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:132
 restoration	spell	regrowth	yes	trainer level 12	ai/playerbot/strategy/druid/DruidStrategy.cpp:513
-restoration	spell	rejuvenation	yes	trainer level 4	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:89
+restoration	spell	rejuvenation	yes	trainer level 4	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:86
 restoration	spell	remove curse	yes	trainer level 24	ai/playerbot/strategy/druid/DruidStrategy.cpp:262
 restoration	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
 restoration	spell	swiftmend	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:57
 restoration	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:412
-restoration	spell	tranquility	yes	trainer level 30	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:241
+restoration	spell	tranquility	yes	trainer level 30	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:254
 restoration	spell	travel form	yes	trainer level 30	ai/playerbot/strategy/druid/DruidStrategy.cpp:151
-restoration	spell	wild growth	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:72
+restoration	spell	wild growth	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:73
 restoration	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
 balance	build	tb 301	kept	rank 5; forever 762; matched_by spell	forever/data/waterys/talents-detail.csv:448
 balance	build	tb 306	kept	rank 2; forever 763; matched_by spell	forever/data/waterys/talents-detail.csv:449
@@ -214,228 +214,232 @@ restoration	build	104927 Nature's Majesty	forever-only	aotc 60: 96.7%	forever/da
 restoration	build	783 Moonglow	forever-only	aotc 60: 77.7%	forever/data/waterys/talent-builds.csv:521
 restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:522
 restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:523
-balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:187
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:294
-balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-balance	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:532
-balance	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:542
-balance	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-balance	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:581
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:621
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:729
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:749
+balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:296
+balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:296
+balance	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:344
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:528
+balance	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:538
+balance	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:546
+balance	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+balance	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:585
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:625
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:734
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:754
 balance	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-balance	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
-balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:80
-balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:105
-balance	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:134
-balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:169
-balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:217
+balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+balance	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:61
+balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:85
+balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:110
+balance	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:139
+balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:174
+balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:182
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:223
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:32
 balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:255
 balance	condition	HasAura("moonkin form", bot)	live	talent node is in the build	ai/playerbot/strategy/druid/DruidTriggers.h:262
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:269
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:360
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:392
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:410
-bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:187
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:294
-bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-bear	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:532
-bear	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:542
-bear	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-bear	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:581
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:621
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:729
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:749
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:345
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:377
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:395
+bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:296
+bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:296
+bear	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:344
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:528
+bear	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:538
+bear	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:546
+bear	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+bear	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:585
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:625
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:734
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:754
 bear	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-bear	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
-bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:80
-bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:105
-bear	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:134
-bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:169
-bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:217
+bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+bear	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:61
+bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:85
+bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:110
+bear	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:139
+bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:174
+bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:182
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:223
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:32
 bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:255
 bear	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:262
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:269
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:360
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:392
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:410
-feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:187
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:294
-feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-feral	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:532
-feral	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:542
-feral	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-feral	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:581
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:621
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:729
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:749
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:345
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:377
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:395
+feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:296
+feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:296
+feral	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:344
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:528
+feral	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:538
+feral	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:546
+feral	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+feral	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:585
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:625
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:734
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:754
 feral	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-feral	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
-feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:80
-feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:105
-feral	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:134
-feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:169
-feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:217
+feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+feral	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:61
+feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:85
+feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:110
+feral	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:139
+feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:174
+feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:182
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:223
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:32
 feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:255
 feral	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:262
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:269
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:360
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:392
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:410
-restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:187
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:293
-restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:294
-restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-restoration	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:532
-restoration	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:542
-restoration	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-restoration	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:548
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:581
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:621
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:729
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:749
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:345
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:377
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:395
+restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:296
+restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:296
+restoration	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:344
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:528
+restoration	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:538
+restoration	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:546
+restoration	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+restoration	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:552
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:585
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:625
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:734
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:754
 restoration	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:40
-restoration	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:56
-restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:80
-restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:105
-restoration	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:134
-restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:169
-restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:217
+restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:45
+restoration	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:61
+restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:85
+restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:110
+restoration	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:139
+restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:174
+restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:182
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:223
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:32
 restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:255
 restoration	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:262
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:269
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:360
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:392
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:410
--	forever-only	abolish poison effect	not-cast	sources line; ids 3137	forever/data/spell-audit/class-spells.csv:25
--	forever-only	aquatic form (passive)	not-cast	sources line; ids 5421	forever/data/spell-audit/class-spells.csv:27
--	forever-only	bear form (passive)	not-cast	sources line; ids 1178	forever/data/spell-audit/class-spells.csv:31
--	forever-only	bear form (passive2)	not-cast	sources line; ids 21178	forever/data/spell-audit/class-spells.csv:32
--	forever-only	blood frenzy	not-cast	sources line,talent; ids 16958;16961	forever/data/spell-audit/class-spells.csv:34
--	forever-only	brutal impact	not-cast	sources line,talent; ids 16940;16941	forever/data/spell-audit/class-spells.csv:36
--	forever-only	cat form (passive)	not-cast	sources line; ids 3025	forever/data/spell-audit/class-spells.csv:38
--	forever-only	deeper wilds	not-cast	sources line; ids 436956	forever/data/spell-audit/class-spells.csv:44
--	forever-only	dire bear form (passive)	not-cast	sources line; ids 9635	forever/data/spell-audit/class-spells.csv:47
--	forever-only	efflorescence	not-cast	sources line; ids 417148	forever/data/spell-audit/class-spells.csv:49
--	forever-only	engrave belt - berserk	not-cast	sources line; ids 424760	forever/data/spell-audit/class-spells.csv:50
--	forever-only	engrave belt - eclipse	not-cast	sources line; ids 410029	forever/data/spell-audit/class-spells.csv:51
--	forever-only	engrave belt - nourish	not-cast	sources line; ids 410059	forever/data/spell-audit/class-spells.csv:52
--	forever-only	engrave boots - dreamstate	not-cast	sources line; ids 410060	forever/data/spell-audit/class-spells.csv:53
--	forever-only	engrave boots - king of the jungle	not-cast	sources line; ids 424765	forever/data/spell-audit/class-spells.csv:54
--	forever-only	engrave boots - survival instincts	not-cast	sources line; ids 410027	forever/data/spell-audit/class-spells.csv:55
--	forever-only	engrave bracers - efflorescence	not-cast	sources line; ids 431468	forever/data/spell-audit/class-spells.csv:56
--	forever-only	engrave bracers - elune's fires	not-cast	sources line; ids 416051	forever/data/spell-audit/class-spells.csv:57
--	forever-only	engrave bracers - improved frenzied regeneration	not-cast	sources line; ids 431461	forever/data/spell-audit/class-spells.csv:58
--	forever-only	engrave chest - fury of stormrage	not-cast	sources line; ids 410061	forever/data/spell-audit/class-spells.csv:59
--	forever-only	engrave chest - living seed	not-cast	sources line; ids 416050	forever/data/spell-audit/class-spells.csv:60
--	forever-only	engrave chest - survival of the fittest	not-cast	sources line; ids 416042	forever/data/spell-audit/class-spells.csv:61
--	forever-only	engrave chest - wild strikes	not-cast	sources line; ids 410021	forever/data/spell-audit/class-spells.csv:62
--	forever-only	engrave cloak - improved swipe	not-cast	sources line; ids 439765	forever/data/spell-audit/class-spells.csv:63
--	forever-only	engrave cloak - starfall	not-cast	sources line; ids 439770	forever/data/spell-audit/class-spells.csv:64
--	forever-only	engrave cloak - tree of life	not-cast	sources line; ids 439767	forever/data/spell-audit/class-spells.csv:65
--	forever-only	engrave gloves - mangle	not-cast	sources line; ids 410025	forever/data/spell-audit/class-spells.csv:66
--	forever-only	engrave gloves - skull bash	not-cast	sources line; ids 416046	forever/data/spell-audit/class-spells.csv:67
--	forever-only	engrave gloves - sunfire	not-cast	sources line; ids 416044	forever/data/spell-audit/class-spells.csv:68
--	forever-only	engrave gloves - wild growth	not-cast	sources line; ids 410028	forever/data/spell-audit/class-spells.csv:69
--	forever-only	engrave helm - gale winds	not-cast	sources line; ids 431451	forever/data/spell-audit/class-spells.csv:70
--	forever-only	engrave helm - gore	not-cast	sources line; ids 431447	forever/data/spell-audit/class-spells.csv:71
--	forever-only	engrave helm - improved barkskin	not-cast	sources line; ids 431449	forever/data/spell-audit/class-spells.csv:72
--	forever-only	engrave pants - lacerate	not-cast	sources line; ids 416049	forever/data/spell-audit/class-spells.csv:73
--	forever-only	engrave pants - lifebloom	not-cast	sources line; ids 410033	forever/data/spell-audit/class-spells.csv:74
--	forever-only	engrave pants - savage roar	not-cast	sources line; ids 410023	forever/data/spell-audit/class-spells.csv:75
--	forever-only	engrave pants - starsurge	not-cast	sources line; ids 424718	forever/data/spell-audit/class-spells.csv:76
--	forever-only	engrave ring - feral combat specialization	not-cast	sources line; ids 453703	forever/data/spell-audit/class-spells.csv:77
--	forever-only	enhanced restoration	not-cast	sources line; ids 417123	forever/data/spell-audit/class-spells.csv:78
--	forever-only	feline grace	not-cast	sources line,trainer; ids 20719; level 40	forever/data/spell-audit/class-spells.csv:82
--	forever-only	feral aggression	not-cast	sources line; ids 16858;16859;16860;16861;16862	forever/data/spell-audit/class-spells.csv:83
--	forever-only	feral charge (bear)	not-cast	sources line; ids 16979	forever/data/spell-audit/class-spells.csv:85
--	forever-only	feral combat	not-cast	sources line; ids 1306742	forever/data/spell-audit/class-spells.csv:86
--	forever-only	feral instinct	not-cast	sources line,talent; ids 16947;16948;16949;16950;16951	forever/data/spell-audit/class-spells.csv:87
--	forever-only	feral swiftness	not-cast	sources line,talent; ids 17002;24866	forever/data/spell-audit/class-spells.csv:88
--	forever-only	ferocity	not-cast	sources line,talent; ids 16934;16935;16936;16937;16938	forever/data/spell-audit/class-spells.csv:90
--	forever-only	fetish	not-cast	sources line; ids 27764	forever/data/spell-audit/class-spells.csv:91
--	forever-only	furor	not-cast	sources line,talent; ids 17056;17058;17059;17060;17061	forever/data/spell-audit/class-spells.csv:93
--	forever-only	gift of nature	not-cast	sources line,talent; ids 17104;24943;24944;24945;24946	forever/data/spell-audit/class-spells.csv:95
--	forever-only	heart of the wild	not-cast	sources line,talent; ids 17003;17004;17005;17006;24894	forever/data/spell-audit/class-spells.csv:99
--	forever-only	improved enrage	not-cast	sources line; ids 17079;17082	forever/data/spell-audit/class-spells.csv:102
--	forever-only	improved entangling roots	not-cast	sources line,talent; ids 16918;16919;16920	forever/data/spell-audit/class-spells.csv:103
--	forever-only	improved mark of the wild	not-cast	sources line; ids 17050;17051;17053;17054;17055	forever/data/spell-audit/class-spells.csv:104
--	forever-only	improved moonfire	not-cast	sources talent; ids 16822;16823;16824;16825	forever/data/spell-audit/class-spells.csv:105
--	forever-only	improved regrowth	not-cast	sources line,talent; ids 17074;17075;17076;17077;17078	forever/data/spell-audit/class-spells.csv:106
--	forever-only	improved rejuvenation	not-cast	sources line,talent; ids 17111;17112;17113	forever/data/spell-audit/class-spells.csv:107
--	forever-only	improved shred	not-cast	sources line,talent; ids 16968	forever/data/spell-audit/class-spells.csv:108
--	forever-only	improved starfire	not-cast	sources line,talent; ids 16850;16923;16924;16925;16926	forever/data/spell-audit/class-spells.csv:109
--	forever-only	improved thorns	not-cast	sources line; ids 16836;16839;16840	forever/data/spell-audit/class-spells.csv:110
--	forever-only	improved tranquility	not-cast	sources line,talent; ids 17123;17124	forever/data/spell-audit/class-spells.csv:111
--	forever-only	improved wrath	not-cast	sources talent; ids 16815;16816;16817;16818	forever/data/spell-audit/class-spells.csv:112
--	forever-only	leader of the pack	not-cast	sources line,talent; ids 17007	forever/data/spell-audit/class-spells.csv:116
--	forever-only	lifebloom	not-cast	sources line; ids 408124;408245	forever/data/spell-audit/class-spells.csv:117
--	forever-only	living seed	not-cast	sources line; ids 414683	forever/data/spell-audit/class-spells.csv:118
--	forever-only	moon and stars	not-cast	sources line,talent; ids 16821	forever/data/spell-audit/class-spells.csv:122
--	forever-only	moonfury	not-cast	sources line,talent; ids 16896;16897;16899;16900;16901	forever/data/spell-audit/class-spells.csv:124
--	forever-only	moonglow	not-cast	sources line,talent; ids 16845;16846;16847	forever/data/spell-audit/class-spells.csv:125
--	forever-only	moonkin aura	not-cast	sources line; ids 24907	forever/data/spell-audit/class-spells.csv:126
--	forever-only	moonkin form (passive)	not-cast	sources line; ids 24905	forever/data/spell-audit/class-spells.csv:128
--	forever-only	natural shapeshifter	not-cast	sources line,talent; ids 16833;16834;16835	forever/data/spell-audit/class-spells.csv:131
--	forever-only	natural weapons	not-cast	sources line; ids 16902;16903;16904;16905;16906	forever/data/spell-audit/class-spells.csv:132
--	forever-only	naturalist	not-cast	sources line,talent; ids 17069;17070;17071;17072;17073	forever/data/spell-audit/class-spells.csv:133
--	forever-only	nature's focus	not-cast	sources line,talent; ids 17063;17065;17066;17067;17068	forever/data/spell-audit/class-spells.csv:134
--	forever-only	nature's grace	not-cast	sources line,talent; ids 16880	forever/data/spell-audit/class-spells.csv:135
--	forever-only	nature's reach	not-cast	sources line,talent; ids 16819;16820	forever/data/spell-audit/class-spells.csv:138
--	forever-only	nourish	not-cast	sources line; ids 408247	forever/data/spell-audit/class-spells.csv:141
--	forever-only	overgrowth	not-cast	sources line,talent; ids 17245;17247;17248;17249	forever/data/spell-audit/class-spells.csv:143
--	forever-only	poised	not-cast	sources line,trainer; ids 1328829; level 32	forever/data/spell-audit/class-spells.csv:144
--	forever-only	pounce bleed	not-cast	sources line; ids 9007;9824;9826	forever/data/spell-audit/class-spells.csv:146
--	forever-only	predatory strikes	not-cast	sources line,talent; ids 16972;16974;16975	forever/data/spell-audit/class-spells.csv:148
--	forever-only	reflection	not-cast	sources line,talent; ids 17106;17107;17108	forever/data/spell-audit/class-spells.csv:154
--	forever-only	savage fury	not-cast	sources line,talent; ids 16998;16999	forever/data/spell-audit/class-spells.csv:161
--	forever-only	sharpened claws	not-cast	sources line,talent; ids 16942;16943;16944	forever/data/spell-audit/class-spells.csv:162
--	forever-only	shredding attacks	not-cast	sources line,talent; ids 16966	forever/data/spell-audit/class-spells.csv:165
--	forever-only	skull bash	not-cast	sources line; ids 410176	forever/data/spell-audit/class-spells.csv:166
--	forever-only	soothe animal	not-cast	sources line,trainer; ids 2908;8955;9901; level 22	forever/data/spell-audit/class-spells.csv:167
--	forever-only	starfall	not-cast	sources line; ids 439748;439753;439756	forever/data/spell-audit/class-spells.csv:168
--	forever-only	starlight wrath	not-cast	sources line,talent; ids 16814	forever/data/spell-audit/class-spells.csv:170
--	forever-only	starsurge	not-cast	sources line; ids 417157	forever/data/spell-audit/class-spells.csv:171
--	forever-only	subtlety	not-cast	sources line,talent; ids 17118;17119;17120;17121;17122	forever/data/spell-audit/class-spells.csv:172
--	forever-only	sunfire	not-cast	sources line; ids 414684;414687;414689	forever/data/spell-audit/class-spells.csv:173
--	forever-only	survival instincts	not-cast	sources line; ids 408024	forever/data/spell-audit/class-spells.csv:174
--	forever-only	teleport: moonglade	not-cast	sources line; ids 18960	forever/data/spell-audit/class-spells.csv:177
--	forever-only	thick hide	not-cast	sources line,talent; ids 16929;16930;16931;16932;16933	forever/data/spell-audit/class-spells.csv:178
--	forever-only	track humanoids	not-cast	sources line,trainer; ids 5225; level 32	forever/data/spell-audit/class-spells.csv:181
--	forever-only	tranquil spirit	not-cast	sources line,talent; ids 24968;24969;24970;24971;24972	forever/data/spell-audit/class-spells.csv:182
--	forever-only	vengeance	not-cast	sources line,talent; ids 16909;16910;16911;16912;16913	forever/data/spell-audit/class-spells.csv:185
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:345
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:377
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:395
+-	forever-only	abolish poison effect	not-cast	sources line; ids 3137	forever/data/spell-audit/class-spells.csv:26
+-	forever-only	aquatic form (passive)	not-cast	sources line; ids 5421	forever/data/spell-audit/class-spells.csv:28
+-	forever-only	bear form (passive)	not-cast	sources line; ids 1178	forever/data/spell-audit/class-spells.csv:32
+-	forever-only	bear form (passive2)	not-cast	sources line; ids 21178	forever/data/spell-audit/class-spells.csv:33
+-	forever-only	blood frenzy	not-cast	sources line,talent; ids 16958;16961	forever/data/spell-audit/class-spells.csv:35
+-	forever-only	brutal impact	not-cast	sources line,talent; ids 16940;16941	forever/data/spell-audit/class-spells.csv:37
+-	forever-only	cat form (passive)	not-cast	sources line; ids 3025	forever/data/spell-audit/class-spells.csv:39
+-	forever-only	deeper wilds	not-cast	sources line; ids 436956	forever/data/spell-audit/class-spells.csv:45
+-	forever-only	dire bear form (passive)	not-cast	sources line; ids 9635	forever/data/spell-audit/class-spells.csv:48
+-	forever-only	efflorescence	not-cast	sources line; ids 417148	forever/data/spell-audit/class-spells.csv:50
+-	forever-only	engrave belt - berserk	not-cast	sources line; ids 424760	forever/data/spell-audit/class-spells.csv:51
+-	forever-only	engrave belt - eclipse	not-cast	sources line; ids 410029	forever/data/spell-audit/class-spells.csv:52
+-	forever-only	engrave belt - nourish	not-cast	sources line; ids 410059	forever/data/spell-audit/class-spells.csv:53
+-	forever-only	engrave boots - dreamstate	not-cast	sources line; ids 410060	forever/data/spell-audit/class-spells.csv:54
+-	forever-only	engrave boots - king of the jungle	not-cast	sources line; ids 424765	forever/data/spell-audit/class-spells.csv:55
+-	forever-only	engrave boots - survival instincts	not-cast	sources line; ids 410027	forever/data/spell-audit/class-spells.csv:56
+-	forever-only	engrave bracers - efflorescence	not-cast	sources line; ids 431468	forever/data/spell-audit/class-spells.csv:57
+-	forever-only	engrave bracers - elune's fires	not-cast	sources line; ids 416051	forever/data/spell-audit/class-spells.csv:58
+-	forever-only	engrave bracers - improved frenzied regeneration	not-cast	sources line; ids 431461	forever/data/spell-audit/class-spells.csv:59
+-	forever-only	engrave chest - fury of stormrage	not-cast	sources line; ids 410061	forever/data/spell-audit/class-spells.csv:60
+-	forever-only	engrave chest - living seed	not-cast	sources line; ids 416050	forever/data/spell-audit/class-spells.csv:61
+-	forever-only	engrave chest - survival of the fittest	not-cast	sources line; ids 416042	forever/data/spell-audit/class-spells.csv:62
+-	forever-only	engrave chest - wild strikes	not-cast	sources line; ids 410021	forever/data/spell-audit/class-spells.csv:63
+-	forever-only	engrave cloak - improved swipe	not-cast	sources line; ids 439765	forever/data/spell-audit/class-spells.csv:64
+-	forever-only	engrave cloak - starfall	not-cast	sources line; ids 439770	forever/data/spell-audit/class-spells.csv:65
+-	forever-only	engrave cloak - tree of life	not-cast	sources line; ids 439767	forever/data/spell-audit/class-spells.csv:66
+-	forever-only	engrave gloves - mangle	not-cast	sources line; ids 410025	forever/data/spell-audit/class-spells.csv:67
+-	forever-only	engrave gloves - skull bash	not-cast	sources line; ids 416046	forever/data/spell-audit/class-spells.csv:68
+-	forever-only	engrave gloves - sunfire	not-cast	sources line; ids 416044	forever/data/spell-audit/class-spells.csv:69
+-	forever-only	engrave gloves - wild growth	not-cast	sources line; ids 410028	forever/data/spell-audit/class-spells.csv:70
+-	forever-only	engrave helm - gale winds	not-cast	sources line; ids 431451	forever/data/spell-audit/class-spells.csv:71
+-	forever-only	engrave helm - gore	not-cast	sources line; ids 431447	forever/data/spell-audit/class-spells.csv:72
+-	forever-only	engrave helm - improved barkskin	not-cast	sources line; ids 431449	forever/data/spell-audit/class-spells.csv:73
+-	forever-only	engrave pants - lacerate	not-cast	sources line; ids 416049	forever/data/spell-audit/class-spells.csv:74
+-	forever-only	engrave pants - lifebloom	not-cast	sources line; ids 410033	forever/data/spell-audit/class-spells.csv:75
+-	forever-only	engrave pants - savage roar	not-cast	sources line; ids 410023	forever/data/spell-audit/class-spells.csv:76
+-	forever-only	engrave pants - starsurge	not-cast	sources line; ids 424718	forever/data/spell-audit/class-spells.csv:77
+-	forever-only	engrave ring - feral combat specialization	not-cast	sources line; ids 453703	forever/data/spell-audit/class-spells.csv:78
+-	forever-only	enhanced restoration	not-cast	sources line; ids 417123	forever/data/spell-audit/class-spells.csv:79
+-	forever-only	feline grace	not-cast	sources line,trainer; ids 20719; level 40	forever/data/spell-audit/class-spells.csv:83
+-	forever-only	feral aggression	not-cast	sources line; ids 16858;16859;16860;16861;16862	forever/data/spell-audit/class-spells.csv:84
+-	forever-only	feral charge (bear)	not-cast	sources line; ids 16979	forever/data/spell-audit/class-spells.csv:86
+-	forever-only	feral combat	not-cast	sources line; ids 1306742	forever/data/spell-audit/class-spells.csv:87
+-	forever-only	feral instinct	not-cast	sources line,talent; ids 16947;16948;16949;16950;16951	forever/data/spell-audit/class-spells.csv:88
+-	forever-only	feral swiftness	not-cast	sources line,talent; ids 17002;24866	forever/data/spell-audit/class-spells.csv:89
+-	forever-only	ferocity	not-cast	sources line,talent; ids 16934;16935;16936;16937;16938	forever/data/spell-audit/class-spells.csv:91
+-	forever-only	fetish	not-cast	sources line; ids 27764	forever/data/spell-audit/class-spells.csv:92
+-	forever-only	furor	not-cast	sources line,talent; ids 17056;17058;17059;17060;17061	forever/data/spell-audit/class-spells.csv:94
+-	forever-only	gift of nature	not-cast	sources line,talent; ids 17104;24943;24944;24945;24946	forever/data/spell-audit/class-spells.csv:96
+-	forever-only	heart of the wild	not-cast	sources line,talent; ids 17003;17004;17005;17006;24894	forever/data/spell-audit/class-spells.csv:100
+-	forever-only	improved enrage	not-cast	sources line; ids 17079;17082	forever/data/spell-audit/class-spells.csv:103
+-	forever-only	improved entangling roots	not-cast	sources line,talent; ids 16918;16919;16920	forever/data/spell-audit/class-spells.csv:104
+-	forever-only	improved mark of the wild	not-cast	sources line; ids 17050;17051;17053;17054;17055	forever/data/spell-audit/class-spells.csv:105
+-	forever-only	improved moonfire	not-cast	sources talent; ids 16822;16823;16824;16825	forever/data/spell-audit/class-spells.csv:106
+-	forever-only	improved regrowth	not-cast	sources line,talent; ids 17074;17075;17076;17077;17078	forever/data/spell-audit/class-spells.csv:107
+-	forever-only	improved rejuvenation	not-cast	sources line,talent; ids 17111;17112;17113	forever/data/spell-audit/class-spells.csv:108
+-	forever-only	improved shred	not-cast	sources line,talent; ids 16968	forever/data/spell-audit/class-spells.csv:109
+-	forever-only	improved starfire	not-cast	sources line,talent; ids 16850;16923;16924;16925;16926	forever/data/spell-audit/class-spells.csv:110
+-	forever-only	improved thorns	not-cast	sources line; ids 16836;16839;16840	forever/data/spell-audit/class-spells.csv:111
+-	forever-only	improved tranquility	not-cast	sources line,talent; ids 17123;17124	forever/data/spell-audit/class-spells.csv:112
+-	forever-only	improved wrath	not-cast	sources talent; ids 16815;16816;16817;16818	forever/data/spell-audit/class-spells.csv:113
+-	forever-only	leader of the pack	not-cast	sources line,talent; ids 17007	forever/data/spell-audit/class-spells.csv:117
+-	forever-only	lifebloom	not-cast	sources line; ids 408124;408245	forever/data/spell-audit/class-spells.csv:118
+-	forever-only	living seed	not-cast	sources line; ids 414683	forever/data/spell-audit/class-spells.csv:119
+-	forever-only	moon and stars	not-cast	sources line,talent; ids 16821	forever/data/spell-audit/class-spells.csv:123
+-	forever-only	moonfury	not-cast	sources line,talent; ids 16896;16897;16899;16900;16901	forever/data/spell-audit/class-spells.csv:125
+-	forever-only	moonglow	not-cast	sources line,talent; ids 16845;16846;16847	forever/data/spell-audit/class-spells.csv:126
+-	forever-only	moonkin aura	not-cast	sources line; ids 24907	forever/data/spell-audit/class-spells.csv:127
+-	forever-only	moonkin form (passive)	not-cast	sources line; ids 24905	forever/data/spell-audit/class-spells.csv:129
+-	forever-only	natural shapeshifter	not-cast	sources line,talent; ids 16833;16834;16835	forever/data/spell-audit/class-spells.csv:132
+-	forever-only	natural weapons	not-cast	sources line; ids 16902;16903;16904;16905;16906	forever/data/spell-audit/class-spells.csv:133
+-	forever-only	naturalist	not-cast	sources line,talent; ids 17069;17070;17071;17072;17073	forever/data/spell-audit/class-spells.csv:134
+-	forever-only	nature's focus	not-cast	sources line,talent; ids 17063;17065;17066;17067;17068	forever/data/spell-audit/class-spells.csv:135
+-	forever-only	nature's grace	not-cast	sources line,talent; ids 16880	forever/data/spell-audit/class-spells.csv:136
+-	forever-only	nature's reach	not-cast	sources line,talent; ids 16819;16820	forever/data/spell-audit/class-spells.csv:139
+-	forever-only	nourish	not-cast	sources line; ids 408247	forever/data/spell-audit/class-spells.csv:142
+-	forever-only	overgrowth	not-cast	sources line,talent; ids 17245;17247;17248;17249	forever/data/spell-audit/class-spells.csv:144
+-	forever-only	poised	not-cast	sources line,trainer; ids 1328829; level 32	forever/data/spell-audit/class-spells.csv:145
+-	forever-only	pounce bleed	not-cast	sources line; ids 9007;9824;9826	forever/data/spell-audit/class-spells.csv:147
+-	forever-only	predatory strikes	not-cast	sources line,talent; ids 16972;16974;16975	forever/data/spell-audit/class-spells.csv:149
+-	forever-only	reflection	not-cast	sources line,talent; ids 17106;17107;17108	forever/data/spell-audit/class-spells.csv:155
+-	forever-only	savage fury	not-cast	sources line,talent; ids 16998;16999	forever/data/spell-audit/class-spells.csv:162
+-	forever-only	sharpened claws	not-cast	sources line,talent; ids 16942;16943;16944	forever/data/spell-audit/class-spells.csv:163
+-	forever-only	shredding attacks	not-cast	sources line,talent; ids 16966	forever/data/spell-audit/class-spells.csv:166
+-	forever-only	skull bash	not-cast	sources line; ids 410176	forever/data/spell-audit/class-spells.csv:167
+-	forever-only	soothe animal	not-cast	sources line,trainer; ids 2908;8955;9901; level 22	forever/data/spell-audit/class-spells.csv:168
+-	forever-only	starfall	not-cast	sources line; ids 439748;439753;439756	forever/data/spell-audit/class-spells.csv:169
+-	forever-only	starlight wrath	not-cast	sources line,talent; ids 16814	forever/data/spell-audit/class-spells.csv:171
+-	forever-only	starsurge	not-cast	sources line; ids 417157	forever/data/spell-audit/class-spells.csv:172
+-	forever-only	subtlety	not-cast	sources line,talent; ids 17118;17119;17120;17121;17122	forever/data/spell-audit/class-spells.csv:173
+-	forever-only	sunfire	not-cast	sources line; ids 414684;414687;414689	forever/data/spell-audit/class-spells.csv:174
+-	forever-only	survival instincts	not-cast	sources line; ids 408024	forever/data/spell-audit/class-spells.csv:175
+-	forever-only	teleport: moonglade	not-cast	sources line; ids 18960	forever/data/spell-audit/class-spells.csv:178
+-	forever-only	thick hide	not-cast	sources line,talent; ids 16929;16930;16931;16932;16933	forever/data/spell-audit/class-spells.csv:179
+-	forever-only	track humanoids	not-cast	sources line,trainer; ids 5225; level 32	forever/data/spell-audit/class-spells.csv:182
+-	forever-only	tranquil spirit	not-cast	sources line,talent; ids 24968;24969;24970;24971;24972	forever/data/spell-audit/class-spells.csv:183
+-	forever-only	vengeance	not-cast	sources line,talent; ids 16909;16910;16911;16912;16913	forever/data/spell-audit/class-spells.csv:186

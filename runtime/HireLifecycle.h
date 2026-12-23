@@ -2,8 +2,11 @@
 
 // pi-lens-ignore: clang:pp_file_not_found
 #include "ObjectGuid.h"
+#include "runtime/policy/hire/HireDeletionPolicy.h"
 #include "runtime/policy/hire/HireDeparturePolicy.h"
+#include "runtime/policy/hire/HireTradePolicy.h"
 
+#include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <string>
@@ -38,8 +41,14 @@ public:
 
     // End a hire now, without a grace period. `.bot remove`/`.bot logout` on a
     // companion and any other explicit release go through here; a bot that is
-    // not a hire is left alone.
-    void DismissNow(ObjectGuid botGuid, char const* reason);
+    // not a hire is left alone. True when the dismissal was queued: the hire's ledger row was read and the character's
+    // deletion is recorded. False for a bot that is not a hire, and for a hire whose ledger row could not be read:
+    // that hire is left as it was, so the caller can say so and the owner can try again.
+    bool DismissNow(ObjectGuid botGuid, char const* reason);
+    // A live hire whose ledger row is counted missing (the table answered and holds none) is no hire any more: nothing
+    // could ever queue its deletion. Its record is dropped, the character is left alone and true is returned. False for
+    // a bot that is not a hire, for one that has its row, and when the read did not answer.
+    bool DropUnrecorded(ObjectGuid botGuid);
     // C6, a cancelled hire that refunds its fee: DismissNow, and true only when the character's deletion is
     // recorded: its ledger row found and marked 'dismissed', the deletion queued (a restart's ledger recovery
     // deletes any row left). False for a bot that is not a hire. The caller refunds only on true
@@ -50,11 +59,23 @@ public:
     // queued before), or the character is provably deleted already.
     bool EnsureDeletionIntent(ObjectGuid botGuid, char const* reason);
 
+    // Issue #1314 (review, HIGH 2): the core hands a guid out again once its character was deleted, so a stale ledger row,
+    // a queued deletion or a cached group row of the OLD character can name the NEW one. Called as soon as the creation
+    // knows the new guid, before the character exists: drops all three for it (an active hire is never touched).
+    void OnCharacterGuidAllocated(uint32_t guidLow);
+
     // Drop the lifecycle record without touching the character: the
     // managed-pool reset deletes the character (and the ledger row) itself.
     void Forget(ObjectGuid botGuid);
 
     bool IsHired(ObjectGuid botGuid) const;
+    // The hire has been seen in its master's group at least once (false while it is still mustering, and for a bot
+    // that is not a hire).
+    bool HasJoinedGroup(ObjectGuid botGuid) const
+    {
+        auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+        return it != m_hired.end() && it->second.everGrouped;
+    }
     ObjectGuid GetMaster(ObjectGuid botGuid) const;
 
     // The hire has ended although its character may still exist: every dismissal and every restart's ledger
@@ -80,6 +101,18 @@ public:
     // kit). A respec keeps a tier kit instead of re-rolling pool gear.
     void SetGearTier(ObjectGuid botGuid, uint8_t tier);
     uint8_t GearTier(ObjectGuid botGuid) const;
+
+    // #1314: how many bags the bag upkeep has given this hire (at most one per bag slot, given once at the hire).
+    // In memory with the hire; no hire survives a restart.
+    uint32_t BagsGiven(ObjectGuid botGuid) const;
+    // #1314: item guids this hire received (a player's trade, his own loot); only these may leave him. Memory only.
+    void NoteReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);
+    bool IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) const;
+    void ForgetReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);   // bought back: the hire's own purchase
+    // #1314: the purse the hire began with, recorded once when it is provisioned; it gives back only what came on top.
+    void SetStartMoney(ObjectGuid botGuid, uint64_t copper);
+    uint64_t StartMoney(ObjectGuid botGuid) const;   // hiretrade::kStartMoneyUnknown until recorded
+    void SetBagsGiven(ObjectGuid botGuid, uint32_t count);
 
     // Remote commander (issue #884): a hire may be bound by its own hirer, which
     // takes the hirer out of the hire's party. While bound, the "left the
@@ -150,6 +183,10 @@ private:
         // C6: when the hire was made, in hire order (Claim); the newest leaves first when a binding ends
         // with the hirer above the ordinary companion limit.
         uint64_t hireOrder = 0;
+        // #1314: bags given to the hire by the bag upkeep.
+        uint32_t bagsGiven = 0;
+        std::unordered_set<uint64_t> received;
+        uint64_t startMoney = hiretrade::kStartMoneyUnknown;
     };
 
     // A dismissed hire whose character is waiting for its asynchronous
@@ -163,6 +200,16 @@ private:
         // Set once the bounded retry escalated to an explicit Headless stop
         // request, so a stuck session is not spammed and is abandoned instead.
         bool stopRequested = false;
+        // Issue #1314: where the deletion stands (runtime/policy/hire/HireDeletionPolicy.h): the settle time starts
+        // when the hire is first seen offline, `episodeStart` is the start of the current wait (0 = none) that the
+        // abandon time counts from, `nextCheck` throttles every phase (250 ms, or 30 s for a hold).
+        DeletionPhase phase = DeletionPhase::Settle;
+        time_t settleSince = 0;
+        time_t episodeStart = 0;
+        bool holdLogged = false;
+        bool staleRowDropped = false;
+        bool staleRowLogged = false;
+        std::chrono::steady_clock::time_point nextCheck{};
     };
 
     enum class DismissalReason { MasterLeft, Disbanded, Removed, EnteredBattleground };
@@ -206,20 +253,28 @@ private:
     // First ticks after startup: every ledger row is a stale hire (no hire
     // survives a restart), so it is recovered and deleted.
     bool RecoverStaleHires();
+    // The end of an older character with this guid (queue entry, cached group row, remembered end): see OnCharacterGuidAllocated.
+    void DropOldEnd(uint32_t guidLow);
     void SweepDeletions(time_t now);
     bool ProcessDeletion(PendingDeletion& entry, time_t now);
 
     std::unordered_map<uint32_t, HiredRecord> m_hired;
     std::unordered_set<uint32_t> m_dismissing;
     // Every hire whose end was recorded: filled by QueueDeletion (a dismissal, and the restart's recovery of the ledger
-    // rows) and kept, since a guid is never reused and the fact never changes. In memory only, so a saved binding's
-    // restore never queries the ledger per tick.
+    // rows) and kept; a guid the core hands out again is taken out again (OnCharacterGuidAllocated, Claim). In memory
+    // only, so a saved binding's restore never queries the ledger per tick.
     std::unordered_set<uint32_t> m_ended;
     std::vector<PendingDeletion> m_pendingDeletions;
     std::vector<PendingDismissal> m_pendingDismissals;
+    // Only for the disband log line: the member the core was removing when its group hook ran.
+    ObjectGuid m_removingGroup;
+    ObjectGuid m_removingMember;
     bool m_ledgerRecovered = false;
     uint64_t m_nextHireOrder = 0;
     time_t m_recoveryRetryAt = 0;
+    // The start of this run (the lifecycle is built when the module loads): the clock of the ledger recovery and the floor of a
+    // deletion hold.
+    time_t const m_startedAt = time(nullptr);
     uint32_t m_updateElapsedMs = 0;
     uint32_t m_restockElapsedMs = 0;
     uint32_t m_bgElapsedMs = 0;

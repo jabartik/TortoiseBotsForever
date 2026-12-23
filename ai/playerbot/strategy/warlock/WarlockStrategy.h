@@ -230,6 +230,18 @@ namespace ai
         void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
     };
 
+    // The player's soulstone choice (`nc +ss self|master|tank|healer`). It carries no rows: the warlock's
+    // soulstone upkeep reads it in PartyMemberToSoulstone, and without one the group order applies.
+    class WarlockSoulstoneChoiceStrategy : public Strategy
+    {
+    public:
+        WarlockSoulstoneChoiceStrategy(PlayerbotAI* ai, std::string inName) : Strategy(ai), name(inName) {}
+        std::string getName() override { return name; }
+
+    private:
+        std::string name;
+    };
+
     class WarlockCursesStrategy : public Strategy
     {
     public:

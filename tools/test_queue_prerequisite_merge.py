@@ -31,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STRATEGY_H = ROOT / "ai/playerbot/strategy/Strategy.h"
 QUEUE_CPP = ROOT / "ai/playerbot/strategy/Queue.cpp"
+QUEUE_MERGE_H = ROOT / "ai/playerbot/strategy/QueueMerge.h"
 ENGINE_CPP = ROOT / "ai/playerbot/strategy/Engine.cpp"
 ACTION_H = ROOT / "ai/playerbot/strategy/Action.h"
 FOLLOW_CPP = ROOT / "ai/playerbot/strategy/generic/FollowMasterStrategy.cpp"
@@ -59,7 +60,7 @@ def priorities():
 
 def merge_clears_skip_mark():
     """True when Queue::Push lets a fresh (non-skip) push clear the mark."""
-    body = function_body(QUEUE_CPP.read_text(), "void Queue::Push(")
+    body = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
     return bool(re.search(r"if\s*\(\s*!\s*action->isSkipPrerequisites\(\)\s*\)\s*basket->clearSkipPrerequisites\(\);",
                           body))
 
@@ -152,7 +153,12 @@ class QueuePrerequisiteMergeTest(unittest.TestCase):
         engine = ENGINE_CPP.read_text()
         walk = function_body(engine, "bool Engine::DoNextAction(")
         self.assertIn("bool skipPrerequisites = basket->isSkipPrerequisites();", walk)
-        self.assertIn('MultiplyAndPush(actionNode->getPrerequisites(), relevance + 0.02, false, event, "prereq")', walk)
+        # The prerequisites are pushed at relevance + 0.02 with the entry's event; pushWithLoan only wraps the push to
+        # hand a lent entry's one-tick loan on.
+        self.assertIn("NextAction** prerequisites = actionNode->getPrerequisites();", walk)
+        self.assertIn('MultiplyAndPush(prerequisites, relevance + 0.02, false, event, "prereq")', walk)
+        self.assertLess(walk.index("pushWithLoan(static_cast<float>(relevance + 0.02)"),
+                        walk.index('MultiplyAndPush(prerequisites, relevance + 0.02, false, event, "prereq")'))
         self.assertIn("PushAgain(actionNode, relevance + 0.01, event);", walk)
         # The prerequisite runs before the possibility check, and a tick ends
         # on the first executed action.
@@ -164,7 +170,7 @@ class QueuePrerequisiteMergeTest(unittest.TestCase):
 
     def test_merge_clears_the_mark_only_on_a_fresh_push(self):
         self.assertTrue(merge_clears_skip_mark(), "Queue::Push must clear the skip mark on a fresh push")
-        body = function_body(QUEUE_CPP.read_text(), "void Queue::Push(")
+        body = function_body(QUEUE_MERGE_H.read_text(), "inline void MergeIntoEntry(")
         # The merge never sets the mark: a PushAgain merging into a fresh
         # basket must not make the fresh request skip its walk.
         self.assertNotRegex(body, r"skipPrerequisites\s*=\s*true")

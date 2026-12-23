@@ -45,7 +45,7 @@ LEGACY_EXCEPTION = {"forever/src/host/TbUnported.h": 2}
 # journal and its settlement evidence go through the same helpers, so they add none. The stores themselves make none, and
 # forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
 CHAR_GUARD_FILE = "forever/src/host/TbCharStore.h"
-CHAR_GUARD_CALLS = 5
+CHAR_GUARD_CALLS = 6   # + QueryAsync (the async group-row read of a dismissed hire, #1314)
 # W0-A + surnames: the core's own prepared statements for the realm's character count (LOGIN_REP_REALM_CHARACTERS)
 # and character surname (CHAR_UPD_CHAR_SURNAME), both core tables the server cannot run without, appended to the
 # transactions in BotMgr exactly as CharacterHandler.cpp does. Two calls, in forever/src/TbBotMgr.cpp.
@@ -61,9 +61,9 @@ TRAVEL_SAVE_CALLS = 2
 # (NodeExecute, only reached after the passing WorldSchemaHasCompat probe of NodeStoreWritable) and the first-start CREATE TABLE IF NOT EXISTS.
 TRAVEL_NODE_FILE = "forever/src/host/travel/TbTravelNodeCore.h"
 TRAVEL_NODE_CALLS = 2
-# The module's one world write: it runs only after the same schema check the reads use.
+# The module's guarded world writes (`ExecuteIfSchema` and `DirectExecuteIfSchema`): each runs only after the same schema check the reads use.
 WORLD_WRITE_FILE = "forever/src/host/TbWorldWrite.h"
-WORLD_WRITE_CALLS = 1
+WORLD_WRITE_CALLS = 2
 
 
 def strip_comments(text: str) -> str:
@@ -100,6 +100,8 @@ class NoDirectQueries(unittest.TestCase):
         allowed[GUARD_FILE] = GUARD_CALLS
         allowed[NATIVE_GUARD_FILE] = NATIVE_GUARD_CALLS
         allowed[CHAR_GUARD_FILE] = CHAR_GUARD_CALLS
+        # Registration schema probe, candidate count and guarded read.
+        allowed["forever/src/host/TbPoolAuth.h"] = 3
         allowed[REALM_COUNT_FILE] = REALM_COUNT_CALLS
         allowed[TRAVEL_SAVE_FILE] = TRAVEL_SAVE_CALLS
         allowed[TRAVEL_NODE_FILE] = TRAVEL_NODE_CALLS
@@ -349,7 +351,7 @@ class AsyncStatementsAreNeverDirectCommitted(unittest.TestCase):
         self.assertEqual(flags["CHAR_DEL_CHAR_INVENTORY_BY_ITEM"], {"ASYNC"})
         self.assertEqual(flags["CHAR_INS_MAIL"], {"ASYNC"})
         # a statement the core prepares for the synchronous connection is not async-only
-        self.assertNotEqual(flags["CHAR_UPD_AUCTION_EXPIRATION"], {"ASYNC"})
+        self.assertNotEqual(flags["CHAR_SEL_CHAR_ZONE"], {"ASYNC"})
         self.assertGreater(len(async_only(flags)), 100)
         unparsed = unparsed_core_prepares()
         self.assertEqual(unparsed, {}, f"a PrepareStatement call was not parsed, so the async sets are incomplete: {unparsed}")

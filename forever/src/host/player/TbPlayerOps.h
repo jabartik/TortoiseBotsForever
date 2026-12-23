@@ -42,6 +42,8 @@ bool HandleDowntime(Player* player, std::string_view tail);
 bool HandleCc(Player* player, std::string_view tail);
 // `.bot ready <bot>`: that bot's own readiness check, answered from that bot only.
 bool HandleReady(Player* player, std::string_view tail);
+// `.bot campfire [bot ...]`: the party campfire order (all party bots, or the named ones).
+bool HandleCampfire(Player* player, std::string_view tail);
 // `.bot loot [on|off]`: the corpse-looting toggle over the scope; a bare word flips it.
 bool HandleLoot(Player* player, std::string_view tail);
 // `.bot corpse run [bot]` (also a bare `.bot corpse` and `.bot corpserun [bot]`): the dead bot's spirit walks back to

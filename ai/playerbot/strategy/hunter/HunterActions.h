@@ -3,6 +3,7 @@
 #include "CreatureData.h"
 #include "Player.h"
 #include "playerbot/HunterSwitchPolicy.h"
+#include "playerbot/strategy/hunter/HunterValues.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 
 namespace ai
@@ -261,13 +262,14 @@ public:
 
     // PET-8b: deliberate threat drop ordered when the pet holds aggro while
     // taunts are stood down. Pet-cast (range/cooldown resolve against the
-    // pet); autocast stays off via the upkeep denylist. Named apart from the
-    // druid cat-form CastCowerAction (same namespace, different base).
+    // pet) at the mob it holds: Cower is an enemy-target spell, so aiming it at
+    // the pet itself is refused by the core. Autocast stays off via the upkeep
+    // denylist. Named apart from the druid cat-form CastCowerAction (same
+    // namespace, different base).
     class CastPetCowerAction : public CastPetSpellAction
     {
     public:
         CastPetCowerAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "cower") {}
-        std::string GetTargetName() override { return "pet target"; }
     };
 
     // Attack row for the mob the hunter's pet already holds ("pet fighting",
@@ -360,6 +362,9 @@ public:
     {
     public:
         CastDisengageAction(PlayerbotAI* ai) : CastSpellAction(ai, "disengage") {}
+        // A threat drop, like Feint: the party threat back-off vetoes single-target actions at high threat, which is exactly
+        // when it is needed. The spell's cooldown (below) and the trigger's living-tank rule bound it.
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         virtual bool isUseful() override
         {
             uint32 const rankId = AI_VALUE2(uint32, "spell id", "disengage");
@@ -461,11 +466,43 @@ public:
         }
     };
 
+    // Flare is a ground cast: it goes to the spot where the stealthed or invisible enemy was last seen (the "stealthed
+    // nearby" trigger sets it, HunterFlarePolicy.h), with no unit target, so a hidden enemy the bot cannot see does not
+    // refuse it; the cast checks sight to the spot only. Without such a spot it is never cast.
     class CastFlareAction : public CastSpellAction
     {
     public:
         CastFlareAction(PlayerbotAI* ai) : CastSpellAction(ai, "flare") {}
-        virtual std::string GetTargetName() override { return "nearest stealthed unit"; }
+        virtual std::string GetTargetName() override { return "self target"; }
+        // A reveal, not a damage event: the party threat back-off must not hold it.
+        virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+        virtual bool isPossible() override { return PendingSpot() != nullptr && SpellId() != 0; }
+        virtual bool isUseful() override
+        {
+            FlareSightMemory const* spot = PendingSpot();
+            uint32 const spellId = SpellId();
+            return spot && spellId &&
+                ai->CanCastSpell(spellId, spot->pendingX, spot->pendingY, spot->pendingZ, 0);
+        }
+        virtual bool Execute(Event& event) override
+        {
+            FlareSightMemory const* spot = PendingSpot();
+            uint32 const spellId = SpellId();
+            if (!spot || !spellId)
+                return false;
+            if (!ai->CastSpell(spellId, spot->pendingX, spot->pendingY, spot->pendingZ))
+                return false;
+            FlareMarkCast(GetHunterFlareState(ai)->memory); // this spot is not thrown at again until the unit is seen again
+            return true;
+        }
+
+    private:
+        uint32 SpellId() { return AI_VALUE2(uint32, "spell id", "flare"); }
+        FlareSightMemory const* PendingSpot()
+        {
+            HunterFlareState* state = GetHunterFlareState(ai);
+            return state && state->memory.pending && state->memory.pendingMapId == bot->GetMapId() ? &state->memory : nullptr;
+        }
     };
 
     class TrapOnTargetAction : public CastSpellAction
@@ -655,7 +692,7 @@ private:
     public:
         CastDismissPetAction(PlayerbotAI* ai) : CastSpellAction(ai, "dismiss pet") {}
 
-        std::string GetTargetName() override { return "self target"; }
+        std::string GetTargetName() override { return "pet target"; }
 
         bool isUseful() override
         {

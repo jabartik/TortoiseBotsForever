@@ -6,10 +6,11 @@
 //
 // Light on purpose (no policy header, no core header beyond Define/ObjectGuid): C6's tick includes it. Compiled with TORTOISEBOTS_SLICE1 only.
 //
-// Threading: world thread only (the run tick in OnBeforeMapsUpdate, World.cpp:2527, while every map is idle). No Player, Unit or Map pointer is kept
+// Threading: world thread only (the run tick in OnBeforeMapsUpdate, World.cpp:2567, while every map is idle). No Player, Unit or Map pointer is kept
 // between calls: a run's state here is guid handles, a path-probe cache and counters.
 #pragma once
 
+#include "TbItemPointProof.h"
 #include "Define.h"
 #include "ObjectGuid.h"
 
@@ -17,6 +18,7 @@
 #include <vector>
 
 class Player;
+class Unit;
 
 namespace ai
 {
@@ -32,6 +34,7 @@ struct Facts;
 namespace run
 {
 struct RunRec;
+ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec);
 
 // What one read cost and what it could not read. Filled when the caller passes one.
 struct FactsReport
@@ -54,6 +57,19 @@ struct FactsReport
 // Reads the facts of `rec`'s run into `out` (reset first). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). Returns false when the leader is
 // not a player in the world: `out` is then `Facts()` with leadAlive=false and the caller pauses the run (spec: "Lead off map").
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* report = nullptr);
+
+// The lead bot's live floor read for the paused off-floor check: its z, the floor under it, the off-floor judgement and
+// whether the floor could be read. `inWorld` false when the lead is not a player in the world (nothing to judge).
+struct LeadFloorNow
+{
+    bool inWorld = false;
+    bool alive = false;
+    float z = 0.0f;
+    float floorZ = 0.0f;
+    bool offFloor = false;
+    bool floorUnread = true;
+};
+LeadFloorNow ReadLeadFloorNow(Player* lead);
 
 // Guid handles (P keys units by uint64, an ObjectGuid has 128 bits). `HandleFor` issues or finds the handle of a guid; `ResolveHandle` turns a handle
 // the facts carried back into the guid (false: unknown or dropped). Both are per run (the leader's guid).
@@ -91,7 +107,7 @@ FactsTotals const& Totals();
 bool IsTankMember(Player* bot);
 
 // One live creature around a runner (the flee chase's read): its guid key, entry, position and the aggro reach it holds
-// the runner within (Creature::GetAttackDistance).
+// the runner within (Creature::GetAttackDistance with the core's CanStartAttack reach: ai::AggroWakeRangeYd).
 struct RunnerPackFact
 {
     uint64 guid = 0;
@@ -99,12 +115,24 @@ struct RunnerPackFact
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float reachYd = 0.0f;
     bool inert = false; // already in combat or with a victim, passive, or not attackable: no idle pack (#954)
+    bool evading = false; // running home: no aggro on the way
 };
 
 // The living, hostile creatures within DungeonRun::kFleeScanYd of a point, the runner (`skip`, itself) left out (the
 // same read the run's flee scan uses). False when the map is gone, a grid around the point is not loaded, or the list
 // was cut: no read, never a guess.
+// The execution-time vetting of a wait's walker pull (`pullback <guid> stand`, TbOrders.cpp): the queued order's exact walker is still the one
+// the policy approved (WaitWalkerToPull): alive, hostile, not in combat, not evading or fleeing, in the lead bot's sight, past the opener's
+// dead zone and inside its shot, within the walker pull's reach, with its neighbor scan read (loaded grids) and no other living hostile beside
+// it. False: the order is dropped (`fail:invalid-target`), never fired at another target.
+bool WaitWalkerStillVetted(Player* lead, Unit* walker);
+
 bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, std::vector<RunnerPackFact>& out);
+
+// TortoiseBots.Run.BodyPullFloorFilter: whether a live unit at (x,y,z) is reached from a body pull's scanned step-off
+// point (scanX/Y/Z): a direct sight line from the point, or a navmesh route from the lead bot to it. The facts read and
+// the executor's outbound route check (TbRunOrders.cpp DoWalk) ask this one rule.
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 
 // The nearest living, not evading, hostile creature within DungeonRun::kRescueScanYd of a point and able to hold it
 // (the hold's storey rule: another floor's unit only while it is inside its 2D reach), with the aggro reach it holds

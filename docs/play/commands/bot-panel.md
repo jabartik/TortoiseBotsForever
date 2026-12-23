@@ -169,9 +169,16 @@ The addon request replays the last 24 hours of loot and roll rows for the bots i
 .bot behavior <bot|party|raid> status
 ```
 
-Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`. `offheal` and `offdps` exist only on paladins, priests, shamans and druids (other classes answer `class`); a strategy this build does not register answers `not-in-build`, and a change the engine does not hold answers `failed`. Values live until logout.
+Keys: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps`. `offheal` and `offdps` exist only on paladins, priests, shamans and druids (other classes answer `class`); a strategy this build does not register answers `not-in-build`, and a change the engine does not hold answers `failed`. `autocc` (auto CC) starts on for a bot owned by a real player in a party (open world and 5-man dungeons) and an explicit choice is saved with the bot's strategies, so it survives a reload and wins over the default; the other values live until logout.
 
 The addon's behavior verb takes `bot`, `party` or `raid` and refreshes each changed bot's `TBM:BOTSTATE` line.
+
+### Bags and upgrades for you
+
+Bots do not say in chat that their bags are full or that they found something for you. The same facts are in the state line instead, and the panel shows them:
+
+- `bags=<n>`: the bot's free bag slots. The panel warns at 0 (the bot can no longer loot).
+- `gift=<itemId>:<bag>:<slot>`: the one item in the bot's bags that is the best upgrade for you: a weapon or armour piece you can use, that can be traded to you (not soulbound to the bot, not a quest item), and that beats what you wear in that slot by at least 5% in your spec's stat weight (an empty slot of yours counts as nothing). The panel offers **Give**, which is the inventory's `item <bot> give <bag> <slot>` trade. Only a bot whose master is a real player gets the field.
 
 Area-of-effect fears are a strategy, not a behaviour key: the priest's *Psychic Scream*, the warlock's *Howl of Terror* and the warrior's *Intimidating Shout* stay off inside dungeons and raids and with a real player master until that bot holds `aoe fear`. Set it with `.bot strategy +aoe fear` (the addon's AoE Fear tactic sends the same change) and clear it with `.bot strategy -aoe fear`.
 

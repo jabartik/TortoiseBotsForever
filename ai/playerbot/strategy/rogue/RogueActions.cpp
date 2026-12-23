@@ -31,7 +31,7 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
 
     // Never walk in visible: the trigger's Stealth runs first; with Stealth on
     // cooldown the rogue waits for it.
-    if (!bot->HasAuraType(SPELL_AURA_MOD_STEALTH))
+    if (!bot->HasStealthAura())
         return false;
 
     Map* map = bot->GetMap();

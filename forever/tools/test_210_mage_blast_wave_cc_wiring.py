@@ -69,8 +69,9 @@ def check_area_guard(tval_h, tval_cpp):
         raise AssertionError("AreaSpellBlocked must read the breakable-CC sight list")
     if "ProtectedEnemyNear(center, radius, true, nullptr, spell)" not in body:
         raise AssertionError("AreaSpellBlocked must spare a protected CC mark, judged with the area spell")
-    if ("ai::CcAreaCylinderContains(unit->GetExactDist2d(px, py)," not in tval_cpp
-            or "unit->GetPositionZ() - pz, radius, unit->GetCombatReach())" not in tval_cpp):
+    # ai::CcUnitInAreaReach is the core's cylinder (CcAreaCylinderContains) with the wander margin on top
+    if ("ai::CcUnitInAreaReach(unit->GetExactDist2d(px, py)," not in tval_cpp
+            or "unit->GetPositionZ() - pz, radius, unit->GetCombatReach(), wanders)" not in tval_cpp):
         raise AssertionError("the breakable-CC scan must use the core's cylinder, not a 3D distance")
     if "unit->GetDistance(px, py, pz)" in tval_cpp:
         raise AssertionError("a 3D distance misses a sheep on a slope the spell can still hit")
@@ -97,9 +98,13 @@ def check_assigned_mark_guard(tval_cpp):
         raise AssertionError("hostility alone skips an attackable neutral CC mark the burst can hit")
     if "CcMarkIconHoldsArea(IsCcMark(unit), bot->IsValidAttackTarget(unit, spell))" not in body:
         raise AssertionError("a mark holds the burst only when the caster's area spell can hit it")
-    if ("CcMarkInAreaCylinder(center->IsWithinDistInMap(unit, radius, false), radius," not in body
-            or "unit->GetPositionZ() - center->GetPositionZ()" not in body):
-        raise AssertionError("a marked mob on another floor must not hold the burst")
+    # The scan itself takes its reach and its height from the caller (ProtectedEnemyNearImpl): the cylinder test reads both, and
+    # the wrapper over a unit centre passes the 2D reach and the height difference to the centre.
+    if "CcMarkInAreaCylinder(inReach(unit), radius, heightOf(unit))" not in body:
+        raise AssertionError("a marked mob on another floor must not hold the burst: the cylinder test needs the height")
+    if ("[center, radius](Unit* unit) { return center->IsWithinDistInMap(unit, radius, false); }," not in body
+            or "[center](Unit* unit) { return unit->GetPositionZ() - center->GetPositionZ(); }," not in body):
+        raise AssertionError("a marked mob on another floor must not hold the burst: the centre wrapper must pass the height")
     if "CcMarkBlocksArea(" not in body:
         raise AssertionError("an untouched mark must stay held while only marks fight elsewhere")
     if "IsOwnReadyCcMark(unit)" not in body:
@@ -109,7 +114,7 @@ def check_assigned_mark_guard(tval_cpp):
 
 
 def check_callers(cast_cpp, mage):
-    if "return ccGuard.AreaSpellBlocked(center, radius, info);" not in cast_cpp:
+    if "return ccGuard.AreaSpellBlocked(center, reach, info);" not in cast_cpp:
         raise AssertionError("the spell-data cast-start guard must return the shared verdict for its spell")
     body = blast_wave_body(mage)
     if "CastMeleeAoeSpellAction::isUseful()" not in body:
@@ -173,7 +178,7 @@ class BlastWaveGuardTest(unittest.TestCase):
                                                       "ProtectedEnemyNear(center, radius, true, nullptr)"))
         with self.assertRaises(AssertionError):
             check_area_guard(TVAL_H, TVAL_CPP.replace(
-                "unit->GetPositionZ() - pz, radius, unit->GetCombatReach())", "0.0f, radius)"))
+                "unit->GetPositionZ() - pz, radius, unit->GetCombatReach(), wanders)", "0.0f, radius)"))
         with self.assertRaises(AssertionError):
             check_assigned_mark_guard(TVAL_CPP.replace("group->GetTargetIcon(index)", "ObjectGuid()"))
         with self.assertRaises(AssertionError):
@@ -190,6 +195,12 @@ class BlastWaveGuardTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_assigned_mark_guard(TVAL_CPP.replace(
                 "unit->GetPositionZ() - center->GetPositionZ()", "0.0f"))
+        with self.assertRaises(AssertionError):
+            check_assigned_mark_guard(TVAL_CPP.replace("radius, heightOf(unit))", "radius, 0.0f)"))
+        with self.assertRaises(AssertionError):
+            check_assigned_mark_guard(TVAL_CPP.replace(
+                "[center](Unit* unit) { return unit->GetPositionZ() - center->GetPositionZ(); },",
+                "[center](Unit* unit) { return 0.0f; },"))
         with self.assertRaises(AssertionError):
             check_assigned_mark_guard(TVAL_CPP.replace(
                 "CcMarkBlocksArea(IsCcTarget(unit), sServerFacade.IsInCombat(unit), OnlyMarksLeftCached())",

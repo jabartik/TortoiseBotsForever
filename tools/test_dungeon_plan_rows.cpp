@@ -5,6 +5,9 @@
 // stdin, one record per line, fields separated by a tab:
 //   P <plan> <map>
 //   S <plan> <leg> <seq> <kind> <entry> <x> <y> <z> <radius> <item> <param> <flags> <timeout_s> <entries>
+//     [<door> <vendor> <vendor_item> <vendor_count> <object_state>]
+//     [<stand_leash_yd> <step_off_yd> <patrol_wait_s> <patrol_clear_yd> <pull_no_healer> <rest_hp_pct>
+//      <rest_mana_pct> <hook>]   (an empty override field means SQL NULL)
 // stdout: "refused <plan> <leg> <seq> <kind> <reason>" for each refused row, then "rows <accepted> refused <refused>".
 #include "../ai/playerbot/DungeonPlanPolicy.h"
 
@@ -38,7 +41,7 @@ int main()
             table.AddPlan(f[1], static_cast<std::uint32_t>(std::stoul(f[2])));
             continue;
         }
-        if (f.size() != 15 || f[0] != "S")
+        if ((f.size() != 15 && f.size() != 20 && f.size() != 28) || f[0] != "S")
         {
             std::cout << "bad line: " << line << "\n";
             return 2;
@@ -56,6 +59,25 @@ int main()
         step.param = static_cast<std::uint32_t>(std::stoul(f[11]));
         step.flags = static_cast<std::uint32_t>(std::stoul(f[12]));
         step.timeoutS = static_cast<std::uint16_t>(std::stoul(f[13]));
+        if (f.size() >= 20)
+        {
+            step.door = static_cast<std::uint32_t>(std::stoul(f[15]));
+            step.vendor = static_cast<std::uint32_t>(std::stoul(f[16]));
+            step.vendorItem = static_cast<std::uint32_t>(std::stoul(f[17]));
+            step.vendorCount = static_cast<std::uint32_t>(std::stoul(f[18]));
+            step.objectState = static_cast<std::uint32_t>(std::stoul(f[19]));
+        }
+        if (f.size() == 28)
+        {
+            if (!f[20].empty()) step.standLeashYd = std::stof(f[20]);
+            if (!f[21].empty()) step.stepOffYd = std::stof(f[21]);
+            if (!f[22].empty()) step.patrolWaitS = static_cast<std::uint16_t>(std::stoul(f[22]));
+            if (!f[23].empty()) step.patrolClearYd = std::stof(f[23]);
+            if (!f[24].empty()) step.pullNoHealer = static_cast<std::uint8_t>(std::stoul(f[24]));
+            if (!f[25].empty()) step.restHpPct = static_cast<std::uint8_t>(std::stoul(f[25]));
+            if (!f[26].empty()) step.restManaPct = static_cast<std::uint8_t>(std::stoul(f[26]));
+            step.hook = f[27];
+        }
         PlanStepRefusal refusal = ParsePlanEntries(f[14], step.entries) ? table.AddStep(f[1], step) : PlanStepRefusal::BadEntries;
         if (refusal == PlanStepRefusal::None)
             ++accepted;

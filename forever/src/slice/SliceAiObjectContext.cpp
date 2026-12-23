@@ -18,6 +18,7 @@
 #include "playerbot/strategy/actions/AddLootAction.h"
 #include "playerbot/strategy/actions/AhAction.h"
 #include "playerbot/strategy/actions/AttackAction.h"
+#include "playerbot/strategy/actions/BossPlanActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/BotStateActions.h"
 #include "playerbot/strategy/actions/BuffAction.h"
@@ -89,6 +90,7 @@
 #include "playerbot/strategy/actions/ResistGearActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
 #include "playerbot/strategy/actions/RpgAction.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/strategy/actions/RpgSubActions.h"
 #include "playerbot/strategy/actions/RtiAction.h"
 #include "playerbot/strategy/actions/SaveManaAction.h"
@@ -183,6 +185,7 @@
 #include "playerbot/strategy/generic/WanderStrategy.h"
 #include "playerbot/strategy/generic/WorldPacketHandlerStrategy.h"
 #include "playerbot/strategy/generic/WorldPvpStrategy.h"
+#include "playerbot/strategy/triggers/BossPlanTriggers.h"
 #include "playerbot/strategy/triggers/BossTacticsTriggers.h"
 #include "playerbot/strategy/triggers/BotStateTriggers.h"
 #include "playerbot/strategy/triggers/ChatCommandTrigger.h"
@@ -310,7 +313,7 @@ namespace ai
 {
 namespace slice
 {
-    // the registry of StrategyContext (98 of its keys)
+    // the registry of StrategyContext (100 of its keys)
     class SliceStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
@@ -318,6 +321,7 @@ namespace slice
         {
             creators["close"] = [](PlayerbotAI* ai) { return new MeleeCombatStrategy(ai); };
             creators["no aoe"] = [](PlayerbotAI* ai) { return new NoAoeStrategy(ai); };
+            creators["auto cc"] = [](PlayerbotAI* ai) { return new AutoCcStrategy(ai); };
             creators["ranged"] = [](PlayerbotAI* ai) { return new RangedCombatStrategy(ai); };
             creators["food"] = [](PlayerbotAI* ai) { return new UseFoodStrategy(ai); };
             creators["loot"] = [](PlayerbotAI* ai) { return new LootNonCombatStrategy(ai); };
@@ -347,6 +351,7 @@ namespace slice
             creators["focus rti targets"] = [](PlayerbotAI* ai) { return new FocusRtiTargetsStrategy(ai); };
             creators["potions"] = [](PlayerbotAI* ai) { return new UsePotionsStrategy(ai); };
             creators["consumables"] = [](PlayerbotAI* ai) { return new ConsumableStrategy(ai); };
+            creators["auto cc off"] = [](PlayerbotAI* ai) { return new AutoCcOffStrategy(ai); };
             creators["conserve mana"] = [](PlayerbotAI* ai) { return new ConserveManaStrategy(ai); };
             creators["mimic consumables"] = [](PlayerbotAI* ai) { return new MimicConsumableStrategy(ai); };
             creators["spread"] = [](PlayerbotAI* ai) { return new SpreadStrategy(ai); };
@@ -433,14 +438,13 @@ namespace slice
         }
     };
 
-    // the registry of AssistStrategyContext (4 of its keys)
+    // the registry of AssistStrategyContext (3 of its keys)
     class SliceAssistStrategyContext : public NamedObjectContext<Strategy>
     {
     public:
         SliceAssistStrategyContext() : NamedObjectContext<Strategy>(false, true)
         {
             creators["dps assist"] = [](PlayerbotAI* ai) { return new DpsAssistStrategy(ai); };
-            creators["auto cc"] = [](PlayerbotAI* ai) { return new AutoCcStrategy(ai); };
             creators["tank assist"] = [](PlayerbotAI* ai) { return new TankAssistStrategy(ai); };
             creators["dps aoe"] = [](PlayerbotAI* ai) { return new DpsAoeStrategy(ai); };
         }
@@ -457,7 +461,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (204 of its keys)
+    // the registry of ActionContext (207 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -469,6 +473,7 @@ namespace slice
             creators["stop follow"] = [](PlayerbotAI* ai) { return new StopFollowAction(ai); };
             creators["dps assist"] = [](PlayerbotAI* ai) { return new DpsAssistAction(ai); };
             creators["select new target"] = [](PlayerbotAI* ai) { return new SelectNewTargetAction(ai); };
+            creators["reach leader"] = [](PlayerbotAI* ai) { return new ReachLeaderFightAction(ai); };
             creators["set combat state"] = [](PlayerbotAI* ai) { return new SetCombatStateAction(ai); };
             creators["set non combat state"] = [](PlayerbotAI* ai) { return new SetNonCombatStateAction(ai); };
             creators["set dead state"] = [](PlayerbotAI* ai) { return new SetDeadStateAction(ai); };
@@ -596,6 +601,7 @@ namespace slice
             creators["rpg buy"] = [](PlayerbotAI* ai) { return new RpgBuyAction(ai); };
             creators["rpg repair"] = [](PlayerbotAI* ai) { return new RpgRepairAction(ai); };
             creators["rpg train"] = [](PlayerbotAI* ai) { return new RpgTrainAction(ai); };
+            creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampAction(ai); };
             creators["smart destroy item"] = [](PlayerbotAI* ai) { return new SmartDestroyItemAction(ai); };
             creators["rpg ah sell"] = [](PlayerbotAI* ai) { return new RpgAHSellAction(ai); };
             creators["rpg ah buy"] = [](PlayerbotAI* ai) { return new RpgAHBuyAction(ai); };
@@ -650,6 +656,7 @@ namespace slice
             creators["boss tactics step behind"] = [](PlayerbotAI* ai) { return new BossTacticsStepBehindAction(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastAction(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandAction(ai); };
+            creators["boss plan tank spot"] = [](PlayerbotAI* ai) { return new BossPlanTankSpotAction(ai); };
             creators["boss protection potion"] = [](PlayerbotAI* ai) { return new UseBossProtectionPotionAction(ai); };
             creators["immune boss victim escape"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimEscapeAction(ai); };
             creators["bop immune boss victim"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimProtectAction(ai); };
@@ -814,7 +821,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (223 of its keys)
+    // the registry of TriggerContext (232 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -914,7 +921,9 @@ namespace slice
             creators["enough mana"] = [](PlayerbotAI* ai) { return new EnoughManaTrigger(ai); };
             creators["healer low mana"] = [](PlayerbotAI* ai) { return new HealerLowManaTrigger(ai); };
             creators["medium aoe heal"] = [](PlayerbotAI* ai) { return new AoeHealTrigger(ai, "medium aoe heal", "medium", 2); };
-            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe", "healer should attack"); };
+            creators["chain heal in reach"] = [](PlayerbotAI* ai) { return new AoeHealInReachTrigger(ai, "chain heal in reach", 12.5f, 2, false, true); };
+            creators["wild growth in reach"] = [](PlayerbotAI* ai) { return new AoeHealInReachTrigger(ai, "wild growth in reach", 15.0f, 2); };
+            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe::chain lightning", "healer should attack"); };
             creators["target of attacker close"] = [](PlayerbotAI* ai) { return new TargetOfAttackerClose(ai); };
             creators["loose adds near"] = [](PlayerbotAI* ai) { return new LooseAddsNearTrigger(ai); };
             creators["no pet"] = [](PlayerbotAI* ai) { return new NoPetTrigger(ai); };
@@ -957,6 +966,8 @@ namespace slice
             creators["has poison debuff"] = [](PlayerbotAI* ai) { return new HasPoisonDebuffTrigger(ai); };
             creators["use trinket"] = [](PlayerbotAI* ai) { return new UseTrinketTrigger(ai); };
             creators["dispel enrage"] = [](PlayerbotAI* ai) { return new DispelEnrageOnTargetTrigger(ai); };
+            creators["wand low mana"] = [](PlayerbotAI* ai) { return new WandLowManaTrigger(ai); };
+            creators["finish with wand"] = [](PlayerbotAI* ai) { return new FinishWithWandTrigger(ai); };
             creators["not dps aoe target active"] = [](PlayerbotAI* ai) { return new NotDpsAoeTargetActiveTrigger(ai); };
             creators["has blessing of salvation"] = [](PlayerbotAI* ai) { return new HasBlessingOfSalvationTrigger(ai); };
             creators["has greater blessing of salvation"] = [](PlayerbotAI* ai) { return new HasGreaterBlessingOfSalvationTrigger(ai); };
@@ -985,6 +996,7 @@ namespace slice
             creators["rpg use"] = [](PlayerbotAI* ai) { return new RpgUseTrigger(ai); };
             creators["rpg quest use"] = [](PlayerbotAI* ai) { return new RpgQuestUseTrigger(ai); };
             creators["rpg item"] = [](PlayerbotAI* ai) { return new RpgItemTrigger(ai); };
+            creators["rpg camp"] = [](PlayerbotAI* ai) { return new RpgCampTrigger(ai); };
             creators["quest log nearly full"] = [](PlayerbotAI* ai) { return new QuestLogNearlyFullTrigger(ai); };
             creators["rpg ah sell"] = [](PlayerbotAI* ai) { return new RpgAHSellTrigger(ai); };
             creators["rpg ah buy"] = [](PlayerbotAI* ai) { return new RpgAHBuyTrigger(ai); };
@@ -1002,6 +1014,9 @@ namespace slice
             creators["enemy flagcarrier near"] = [](PlayerbotAI* ai) { return new EnemyFlagCarrierNear(ai); };
             creators["enter raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonEnterTrigger(ai); };
             creators["breath low"] = [](PlayerbotAI* ai) { return new BreathWatchTrigger(ai); };
+            creators["charmed ally shoot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleShootTrigger(ai); };
+            creators["charmed ally auto shot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleAutoShotTrigger(ai); };
+            creators["charmed ally melee"] = [](PlayerbotAI* ai) { return new CharmedAllySoleMeleeTrigger(ai); };
             creators["leave raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveTrigger(ai); };
             creators["raid boss fight start"] = [](PlayerbotAI* ai) { return new RaidBossFightStartTrigger(ai); };
             creators["raid boss fight end"] = [](PlayerbotAI* ai) { return new RaidBossFightEndTrigger(ai); };
@@ -1030,6 +1045,7 @@ namespace slice
             creators["boss tactics front"] = [](PlayerbotAI* ai) { return new BossTacticsFrontTrigger(ai); };
             creators["boss tactics avoid cast"] = [](PlayerbotAI* ai) { return new BossTacticsAvoidCastTrigger(ai); };
             creators["boss tactics stand"] = [](PlayerbotAI* ai) { return new BossTacticsStandTrigger(ai); };
+            creators["boss plan tank spot"] = [](PlayerbotAI* ai) { return new BossPlanTankSpotTrigger(ai); };
             creators["boss row protection potion ready"] = [](PlayerbotAI* ai) { return new BossRowProtectionPotionReadyTrigger(ai); };
             creators["immune boss victim"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimTrigger(ai); };
             creators["immune boss victim protect"] = [](PlayerbotAI* ai) { return new ImmuneBossVictimProtectTrigger(ai); };
@@ -1199,7 +1215,7 @@ namespace slice
         }
     };
 
-    // the registry of ValueContext (297 of its keys)
+    // the registry of ValueContext (298 of its keys)
     class SliceValueContext : public NamedObjectContext<UntypedValue>
     {
     public:
@@ -1446,6 +1462,7 @@ namespace slice
             creators["vendor trip needed"] = [](PlayerbotAI* ai) { return new VendorTripNeededValue(ai); };
             creators["not"] = [](PlayerbotAI* ai) { return new NotValue(ai); };
             creators["or"] = [](PlayerbotAI* ai) { return new BoolOrValue(ai); };
+            creators["riding lift"] = [](PlayerbotAI* ai) { return new RidingLiftValue(ai); };
             creators["train cost"] = [](PlayerbotAI* ai) { return new TrainCostValue(ai); };
             creators["trainable spells"] = [](PlayerbotAI* ai) { return new TrainableSpellsValue(ai); };
             creators["distance moved since"] = [](PlayerbotAI* ai) { return new DistanceMovedSinceValue(ai); };
@@ -1506,7 +1523,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 111, kActions = 330, kTriggers = 358, kValues = 297;
+    constexpr unsigned kStrategies = 112, kActions = 333, kTriggers = 367, kValues = 298;
 }
 }
 

@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Wiring checks for the stand-pull off-lap locate key (TortoiseBots.Run.StandPullAwayLocate, off by default; #1265).
+
+The behaviour is tested in C++ (tools/test_dungeon_run_policy.cpp TestStandPullAwayLocate); this file pins the key
+plumbing, the policy use, the host body/route read and the facts coverage rows.
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KEY = "TortoiseBots.Run.StandPullAwayLocate"
+
+
+def text(rel):
+    return (ROOT / rel).read_text()
+
+
+def function_body(source, name):
+    m = re.search(r"^[^\n]*\b" + re.escape(name) + r"\s*\([^)]*\)\s*(?:override\s*)?\{", source, re.M)
+    if not m:
+        raise AssertionError(f"{name} not found")
+    start = source.index("{", m.start())
+    depth = 0
+    for i in range(start, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[m.start():i + 1]
+    raise AssertionError(f"{name} has no closing brace")
+
+
+class KeyPlumbing(unittest.TestCase):
+    def test_tuning_field_defaults_off(self):
+        tuning = text("runtime/DungeonRunTuning.h")
+        self.assertIn("bool standPullAwayLocate = false;", tuning)
+        self.assertIn("a.standPullAwayLocate == b.standPullAwayLocate", tuning)
+        self.assertIn('static_assert(RunTuning{}.standPullAwayLocate == false', text("runtime/DungeonRunPolicy.h"))
+        self.assertIn('tuning.standPullAwayLocate ? "true" : "false"', text("runtime/DecisionCaptureCodec.h"))
+        self.assertIn('tune.Find("standPullAwayLocate")', text("tools/DecisionReplay.h"))
+
+    def test_loader_reads_the_key(self):
+        loader = text("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn(
+            'tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate);',
+            loader)
+
+    def test_shipped_conf_and_docs(self):
+        conf = text("forever/conf/tortoisebots.conf.dist")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertIn("TortoiseBots.Run.StandPullAwayLocate", conf)
+        self.assertIn(".reload config", conf[conf.rindex("#    TortoiseBots.Run.StandPullAwayLocate"):])
+        self.assertIn(f"| `{KEY}` | `0` |", text("docs/server/configuration.md"))
+        self.assertIn("| `StandPullAwayLocate` | `0` |", text("docs/play/dungeon-run-leader.md"))
+
+
+class PolicyUse(unittest.TestCase):
+    def setUp(self):
+        self.policy = text("runtime/DungeonRunPolicy.h")
+
+    def test_away_wait_checks_the_key_before_its_pause(self):
+        body = function_body(self.policy, "StandPullAwayWait")
+        self.assertIn("Tuning().standPullAwayLocate", body)
+        self.assertIn("formation ", body)
+        self.assertIn('": passed"', body)
+        self.assertIn("PullUnit(r, f, u, *order, nullptr, false, dt);", body)
+        self.assertIn("kAwayLocateMinYd", body)
+        self.assertIn("kAwayLocateMaxYd", body)
+
+    def test_own_pull_is_left_out_of_the_idle_pack_scan(self):
+        client = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        scan = function_body(client, "StandLeashScanIdlePacks")
+        self.assertIn("bool offLapPull = false", scan)
+        self.assertIn("TortoiseBots::run::StandPullAwayOwnUnit(bot, own)", scan)
+        for fn in ("StandLeashCoreChaseHeld", "StandLeashRouteUnstated", "StandLeashRouteVetoed"):
+            self.assertIn("f.offLapPull", function_body(client, fn))
+        host = text("forever/src/host/run/TbRunFacts.cpp")
+        own = function_body(host, "StandPullAwayOwnUnit")
+        self.assertIn("creature->GetSpawnId()", own)
+        self.assertIn("group->GetLeaderSpawnId()", own)
+        self.assertIn("DungeonRun::StandPullAwayOwnUnitFor(rec->run, spawnId, formationSpawnId)", own)
+        self.assertIn("bool StandPullAwayOwnUnit(Player* member, Unit* unit);", text("forever/src/host/run/TbRunPlan.h"))
+        match = function_body(text("runtime/DungeonRunPolicy.h"), "StandPullAwayOwnUnitFor")
+        for part in ("r.standPullAwayPullGuid", "r.pullGuid != r.standPullAwayPullGuid", "Tuning().standPullAwayLocate",
+                     "StandChaseVetoOwnUnit(r, spawnId, formationSpawnId, false)"):
+            self.assertIn(part, match)
+
+    def test_body_reader_prefers_a_pullable_body(self):
+        body = function_body(self.policy, "StandPullAwayOwnBody")
+        for part in ("f.standPullOwnBodies", "b.attackable", "b.evading", "b.stealthed"):
+            self.assertIn(part, body)
+
+    def test_request_cleared_on_step_and_hold_reset(self):
+        self.assertGreaterEqual(self.policy.count("r.standPullAwayLocateWanted = 0;"), 4)
+
+    def test_review_fixes_are_wired(self):
+        offlap = function_body(self.policy, "StandPullAwayBodyEligible")
+        for part in ("r.residueOutOfReach.count(b.guid)", "r.spawnPatrolGaveUp.count(b.guid)", "Pullable(r, f, u)"):
+            self.assertIn(part, offlap)
+        wait = function_body(self.policy, "StandPullAwayWait")
+        self.assertIn("bool const locateAway = offLap && Tuning().standPullAwayLocate && order;", wait)
+        self.assertLess(wait.index("if (locateAway)"), wait.index("if (d.verdict == StandPullVerdict::Pause)"))
+        tick = function_body(self.policy, "StandPullAwayPullTick")
+        for part in ("kAwayPullRecheckMs", "StandPullAwayBodyEligible", "standPullAwayLocateBlocked", "order = \"stay\"",
+                     "r.standPullAwayLocateWanted = r.standPullAwayPullFor;"):
+            self.assertIn(part, tick)
+        leash = text("ai/playerbot/policy/combat/StandPullLeashPolicy.h")
+        self.assertIn("bool awayPull = false;", leash)
+        self.assertIn("bool offLapPull = false;", leash)
+        self.assertIn("bool const offLap = f.offLapPull", leash)
+        client = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        self.assertIn("bool const offLapPull = isLead && leash.awayPull;", client)
+        self.assertIn("if (liveIsLead && liveLeash.awayPull)", client)
+        self.assertIn("if (isLead && leash.awayPull)", client)
+        host = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("bool StandPullAwayPullLead(Player* member)", host)
+        self.assertIn("rec->run.standPullAwayPullGuid != 0 && rec->run.pullGuid == rec->run.standPullAwayPullGuid", host)
+        self.assertIn("bool StandPullAwayPullLead(Player* member);", text("forever/src/host/run/TbRunPlan.h"))
+        self.assertIn("bool const awayLead = TortoiseBots::run::StandPullAwayPullLead(bot);", client)
+
+    def test_body_reader_is_declared_for_the_split_module_build(self):
+        self.assertIn("TB_RUN_FN const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation)",
+                      self.policy)
+        self.assertIn("const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t formation);",
+                      text("runtime/DungeonRunApi.gen.h"))
+        self.assertIn("DungeonRun::StandPullAwayOwnBody(f, run.standPullAwayLocateWanted)",
+                      text("forever/src/host/run/TbRunFactsPure.h"))
+        self.assertIn("TB_RUN_FN bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b)",
+                      self.policy)
+        self.assertIn("bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);",
+                      text("runtime/DungeonRunApi.gen.h"))
+
+
+class HostGlue(unittest.TestCase):
+    def test_own_read_keeps_a_living_body(self):
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("std::uint64_t bodyGuid = 0;", pure)
+        self.assertIn("o.bodyGuid = _c.H(body->GetGUID());", glue)
+        fill = function_body(pure, "FillStandPullOwn")
+        self.assertIn("f.standPullOwnBodies.push_back(body);", fill)
+        # The formation's living escorts are read when no listed body is eligible; FillStandPullOwn ranks all of them.
+        self.assertIn("m.formationStealthed = row.formationStealthed;", glue)
+        self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, _f, fx::StandPullOwnBodyOf(o))", glue)
+        self.assertIn("for (std::uint32_t member : FormationMembers(row.leaderSpawn))", glue)
+        self.assertNotIn("fillBody(o, alive);", glue)
+        # The body's health is carried to the synthetic pull unit so the runner leash reads it.
+        self.assertIn("o.health = body->GetHealth();", glue)
+        self.assertIn("o.maxHealth = body->GetMaxHealth();", glue)
+        self.assertIn("body.health = pick->health;", pure)
+        self.assertIn("body.maxHealth = pick->maxHealth;", pure)
+        self.assertIn("u.health = body->health;", text("runtime/DungeonRunPolicy.h"))
+        self.assertIn("u.maxHealth = body->maxHealth;", text("runtime/DungeonRunPolicy.h"))
+
+    def test_request_answers_with_route_read(self):
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("f.standPullAwayLocateRead = true;", pure)
+        self.assertIn("f.standPullAwayLocateFor = run.standPullAwayLocateWanted;", pure)
+        self.assertIn("f.standPullAwayLocatePathOk = route.pathOk;", pure)
+        self.assertIn("virtual bool AwayRoute(", pure)
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        route = function_body(glue, "AwayRoute")
+        self.assertIn("QueryPath(_c, _c.lead, x, y, z)", route)
+        self.assertIn("AwayRoutePathOk", route)
+        self.assertIn("FormationMembers(", route)
+        self.assertIn("_f.standPullOwnFormations", route)
+        self.assertIn("ReadRunnerPacksImpl(_c.lead, body,", route)
+        self.assertIn("DungeonRun::kLiveHostileMarginYd", route)
+        self.assertIn("ai::StandPullSegmentDistanceYd", route)
+        self.assertIn("RATE_CREATURE_AGGRO", route)
+        self.assertIn("_c.lead->movespline", route)
+        self.assertIn("kAwayScanMaxYd", route)
+        helper = function_body(pure, "AwayRoutePathOk")
+        self.assertIn("!p.incomplete", helper)
+        self.assertIn("DungeonRun::NavPathReaches", helper)
+        self.assertIn("p.points.back()", helper)
+        self.assertIn("DungeonRun::kArriveYd", helper)
+        fill = function_body(text("forever/src/host/run/TbRunFactsPure.h"), "FillStandPullOwn")
+        self.assertIn("kAwayLocateMinYd", fill)
+        self.assertIn("kAwayLocateMaxYd", fill)
+        self.assertIn("DungeonRun::StandPullAwayBodyEligible(run, f, StandPullOwnBodyOf(o))", fill)
+
+
+class FactsDocs(unittest.TestCase):
+    def test_coverage_rows(self):
+        self.assertIn('put("standPullOwnBodies", F,', text("forever/tools/facts_f6_table.py"))
+        self.assertIn('put("standPullAwayLocateRead', text("forever/tools/facts_f6_table.py"))
+        tsv = text("forever/docs/RUN-S6-F-FIELDS.tsv")
+        for name in ("standPullOwnBodies", "standPullAwayLocateRead", "standPullAwayLocateFor",
+                     "standPullAwayLocatePathOk", "standPullAwayLocateBlocked"):
+            self.assertRegex(tsv, rf"(?m)^{name}\t\d+\t\w+\t")
+
+
+if __name__ == "__main__":
+    unittest.main()

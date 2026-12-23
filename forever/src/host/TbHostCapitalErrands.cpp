@@ -12,6 +12,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostTown.h"
 #include "host/TbMountShop.h"
+#include "host/TbPetGrimoire.h"
 #include "host/run/TbRunHooks.h"
 
 #include "Bag.h"
@@ -33,6 +34,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "Random.h"
 #include "WorldSession.h"
 
 #include "playerbot/policy/ah/AhSellPolicy.h"
@@ -58,6 +60,8 @@ constexpr uint64_t kErrandWalkTimeoutMs = 45000;
 constexpr uint64_t kDebugRefusalIntervalMs = 60000;
 constexpr uint64_t kMountNoPlanCooldownMs = 60000;
 constexpr uint64_t kMountStepPauseMs = 3000;
+constexpr uint64_t kGrimoireStepPauseMs = 15000;
+constexpr uint64_t kGrimoireFailBackoffMs = 600000;
 constexpr uint32_t kSpellDuel = 7266;
 
 struct ActiveErrand
@@ -66,6 +70,7 @@ struct ActiveErrand
     CapitalErrandKind kind = CapitalErrandKind::None;
     ObjectGuid targetGuid;
     bool targetIsGameObject = false;
+    bool grimoire = false;
     uint64_t startedAtMs = 0;
 };
 
@@ -78,7 +83,10 @@ struct BotErrandState
     uint64_t bankCooldownUntilMs = 0;
     uint64_t ahCooldownUntilMs = 0;
     uint64_t mountCooldownUntilMs = 0;
+    uint64_t grimoireCooldownUntilMs = 0;
     uint64_t duelCooldownUntilMs = 0;
+    uint8_t duelRoll = 0;
+    bool duelRollSet = false;
     bool duelFightLogged = false;
     uint64_t nextDebugLogMs = 0;
     ActiveErrand current;
@@ -381,9 +389,47 @@ void FinishMountErrand(BotErrandState& st, uint64_t nowMs, bool ok, mountshop::S
     st.nextGlobalTryMs = nowMs + pause;
 }
 
+// A book is bought and used in one visit; the pet learns it when the cast lands, so the next look waits. A refusal
+// (full bags, a vendor that will not sell) backs off long instead of retrying every pass.
+void FinishGrimoireErrand(BotErrandState& st, uint64_t nowMs, bool ok)
+{
+    st.grimoireCooldownUntilMs = nowMs + (ok ? kGrimoireStepPauseMs : kGrimoireFailBackoffMs);
+    st.nextGlobalTryMs = nowMs + kErrandGlobalIntervalMs;
+}
+
+void RunGrimoireStep(Player* bot, BotErrandState& st, petgrimoire::Plan const& plan, uint64_t nowMs)
+{
+    std::string refusal;
+    uint32_t spent = 0;
+    bool const ok = petgrimoire::ExecutePlan(bot, plan, &spent, &refusal);
+    TC_LOG_INFO("tortoisebots", "[W2] capital-errand bot={} kind=pet-grimoire step={} item={} spell={} ok={} spent={} {}",
+        bot->GetName(), petgrimoire::StepToken(plan.step), plan.itemId, plan.spellId, ok ? 1 : 0, spent, refusal);
+    FinishGrimoireErrand(st, nowMs, ok);
+    // A book still in the bags (the reading was cut short or refused) is tried again, at a slower pace.
+    if (ok && plan.step == petgrimoire::Step::UseItem)
+        st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+}
+
 uint8_t DuelMinLevel()
 {
     return static_cast<uint8_t>(std::clamp<uint32_t>(TortoiseBots::engine::DuelMinimumLevel(), 1, 255));
+}
+
+// The configured share of bots that take part in bot-vs-bot duels, rolled once per bot and session (the state lives
+// until logout). Changing the percentage keeps each bot's roll, so the same bots stay selected as the share moves.
+bool DuelWilling(Player* bot, BotErrandState& st)
+{
+    uint32_t const percent = std::min<uint32_t>(TortoiseBots::BotMgr::Instance().DuelPercent(), 100);
+    if (percent == 0)
+        return false;
+    if (percent >= 100)
+        return true;
+    if (!st.duelRollSet)
+    {
+        st.duelRoll = static_cast<uint8_t>(urand(0, 99));
+        st.duelRollSet = true;
+    }
+    return TortoiseBots::world::DuelBotWilling(st.duelRoll, percent);
 }
 
 // A live real player in the bot's party: a bot-only party is nobody's setup.
@@ -452,12 +498,15 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
             TortoiseBots::run::BotInRunningRun(bot));
         bool const pairMayDuel = !challengerIsBot || TortoiseBots::world::BotPairMayDuel(SameGroup(bot, initiator),
             botsMayDuel, BotMayDuel(initiator));
+        // Only the selected share of bots takes part in bot-vs-bot duels; a real player may still challenge any bot.
+        bool const duelWilling = !challengerIsBot ||
+            (DuelWilling(bot, st) && initiator && DuelWilling(initiator, States()[initiator->GetGUID()]));
         uint8_t const myHpPct = static_cast<uint8_t>(std::clamp<float>(bot->GetHealthPct(), 0.0f, 100.0f));
         // A bot working a guild order does not take a duel: the fight would
         // drop the order's travel target and keep it from the hand-over. The
         // bot's own player master can still call it to one.
         bool const orderOwnsBot = tbhost::guild_orders::OrderLegDrivesBot(bot->GetGUID().GetCounter());
-        bool const accept = pairMayDuel && ShouldAcceptBotDuel(
+        bool const accept = pairMayDuel && duelWilling && ShouldAcceptBotDuel(
             bot->IsAlive(),
             bot->IsInCombat(),
             challengerIsMaster,
@@ -514,6 +563,9 @@ void ScanForBotDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
     // A bot that belongs to a player's setup (grouped with or commanded by a real player, or in a run) does not challenge other bots.
     if (!BotMayDuel(bot))
         return;
+    // Only the configured share of bots initiates bot-vs-bot duels.
+    if (!DuelWilling(bot, st))
+        return;
     if (nowMs < st.nextDuelScanMs || nowMs < st.duelCooldownUntilMs || !IsInDuelingArea(bot))
         return;
     st.nextDuelScanMs = nowMs + kDuelScanIntervalMs;
@@ -536,9 +588,10 @@ void ScanForBotDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
         // A bot in a player's setup is not a duel partner, even while it is still flagged free; a bot of its own group never is (#932).
         if (!TortoiseBots::world::BotPairMayDuel(SameGroup(bot, target), BotMayDuel(bot), BotMayDuel(target)))
             continue;
-
-        auto const targetItr = States().find(target->GetGUID());
-        uint64_t const targetCooldownUntilMs = (targetItr != States().end()) ? targetItr->second.duelCooldownUntilMs : 0;
+        BotErrandState& targetState = States()[target->GetGUID()];
+        if (!DuelWilling(target, targetState))
+            continue;
+        uint64_t const targetCooldownUntilMs = targetState.duelCooldownUntilMs;
 
         DuelCandidateInput din;
         din.challengerIsFreeBot = true;
@@ -616,9 +669,6 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
     // once the travel target ends and this scheduler runs again.
     bool const travelOwnsTrip = TortoiseBots::engine::HasActiveTravelTarget(bot);
 
-    if (!bot->duel)
-        ScanForBotDuel(bot, st, nowMs);
-
     if (st.current.active)
     {
         if (travelOwnsTrip)
@@ -652,7 +702,15 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
         if (bot->GetDistance(target) <= INTERACTION_DISTANCE)
         {
             bot->StopMoving();
-            if (st.current.kind == CapitalErrandKind::Mount)
+            if (st.current.grimoire)
+            {
+                petgrimoire::Plan const plan = petgrimoire::FindPlan(bot, INTERACTION_DISTANCE + 1.0f);
+                if (plan.step != petgrimoire::Step::None)
+                    RunGrimoireStep(bot, st, plan, nowMs);
+                else
+                    FinishGrimoireErrand(st, nowMs, false);
+            }
+            else if (st.current.kind == CapitalErrandKind::Mount)
             {
                 mountshop::Plan const plan = mountshop::FindPlan(bot, INTERACTION_DISTANCE + 1.0f);
                 std::string refusal;
@@ -711,6 +769,39 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
         needsMount = mountPlan.step != mountshop::Step::None;
         if (!needsMount)
             st.mountCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+    }
+
+    if (!needsMount && nowMs >= st.grimoireCooldownUntilMs)
+    {
+        petgrimoire::Plan const grimoirePlan = petgrimoire::FindPlan(bot, kMountSearchDistYd);
+        if (grimoirePlan.step == petgrimoire::Step::None)
+            st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+        else
+        {
+            Creature* const vendor = grimoirePlan.step == petgrimoire::Step::BuyGrimoire
+                ? ObjectAccessor::GetCreature(*bot, grimoirePlan.npc) : nullptr;
+            if (grimoirePlan.step == petgrimoire::Step::UseItem ||
+                (vendor && bot->GetDistance(vendor) <= INTERACTION_DISTANCE))
+            {
+                bot->StopMoving();
+                RunGrimoireStep(bot, st, grimoirePlan, nowMs);
+                return;
+            }
+            if (vendor)
+            {
+                if (bot->isMoving())
+                    bot->StopMoving();
+                st.current.active = true;
+                st.current.kind = CapitalErrandKind::None;
+                st.current.targetGuid = vendor->GetGUID();
+                st.current.targetIsGameObject = false;
+                st.current.grimoire = true;
+                st.current.startedAtMs = nowMs;
+                bot->GetMotionMaster()->MovePoint(0, vendor->GetPositionX(), vendor->GetPositionY(), vendor->GetPositionZ());
+                return;
+            }
+            st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+        }
     }
 
     bool const inCapital = IsInCapitalArea(bot);
@@ -852,6 +943,17 @@ bool HasActiveErrand(Player const* bot)
     return itr != States().end() && itr->second.current.active;
 }
 
+void TickBotDuel(Player* bot)
+{
+    if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
+        return;
+    // The open-order guard the scan had inside TickCapitalErrands: a bot with an open guild order does not initiate a duel.
+    if (tbhost::guild_orders::HasOpenOrder(bot->GetGUID().GetCounter()))
+        return;
+    if (!bot->duel)
+        ScanForBotDuel(bot, States()[bot->GetGUID()], GameTime::GetGameTimeMS());
+}
+
 void TickDuelResponse(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
@@ -863,6 +965,19 @@ void TickDuelResponse(Player* bot)
 void ClearBotCapitalErrands(ObjectGuid const& botGuid)
 {
     States().erase(botGuid);
+}
+
+void CancelBotCapitalErrands(ObjectGuid const& botGuid)
+{
+    auto const itr = States().find(botGuid);
+    if (itr == States().end())
+        return;
+
+    uint8_t const duelRoll = itr->second.duelRoll;
+    bool const duelRollSet = itr->second.duelRollSet;
+    itr->second = BotErrandState{};
+    itr->second.duelRoll = duelRoll;
+    itr->second.duelRollSet = duelRollSet;
 }
 
 } // namespace errands

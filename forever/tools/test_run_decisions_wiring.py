@@ -69,7 +69,7 @@ class RunDecisionsWiring(unittest.TestCase):
         self.assertLess(body.index("IsPlayerLed(*rec)"), body.index("Rows(captureKey)"))
         run_cpp = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("if (captureTicks)", run_cpp)
-        self.assertIn("Create(tank->GetGUID(), name, plan, nowMs, 0, false)", run_cpp)
+        self.assertIn("Create(tank->GetGUID(), name, plan, nowMs, fromStep, false)", run_cpp)
         self.assertIn("bool captureTicks = true", text("forever/src/host/run/TbRun.h"))
 
     def test_rows_come_from_the_capture_window_the_tick_feeds(self):

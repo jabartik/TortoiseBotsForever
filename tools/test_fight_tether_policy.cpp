@@ -1,5 +1,7 @@
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -33,6 +35,14 @@ FightTetherMember At(FightTetherRole role, float x, float y = 0.0f, float z = 0.
 }
 
 float Dist(float ax, float ay, float az, float bx, float by, float bz) { return FightTetherDist(ax, ay, az, bx, by, bz); }
+
+bool SameTether(FightTether const& a, FightTether const& b)
+{
+    return a.on == b.on && a.limitYd == b.limitYd && a.ax == b.ax && a.ay == b.ay && a.az == b.az &&
+        a.anchorIsStand == b.anchorIsStand && a.healerToAnchor == b.healerToAnchor && a.tankAlive == b.tankAlive &&
+        a.tx == b.tx && a.ty == b.ty && a.tz == b.tz && a.idleGuard == b.idleGuard &&
+        a.holdAfterChecks == b.holdAfterChecks && a.postClear == b.postClear;
+}
 }
 
 int main()
@@ -163,6 +173,94 @@ int main()
         CHECK(FightTetherOutside(t, healer));
         FightTetherMember mage = At(FightTetherRole::Ranged, 50.0f); // a ranged member still keeps to the stand
         CHECK(FightTetherOutside(t, mage));
+    }
+
+    // kPlanFlagStandPullFightBack: tank alive on R, anchor S2b, healer out of the tank's sight. With healerToAnchor the healer is
+    // held to the fight point S2b as any ranged member (the anchor and the bound), never to the tank on R. Without it, as before:
+    // the walk back heads to the tank on R. Inside S2b's bound the healer gets no walk even out of the tank's sight.
+    {
+        FightTether t;
+        t.on = true;
+        FightTetherAnchor(t, true, 393.3f, 324.0f, 8.17f, true, 393.6f, 315.5f, 11.2f);
+        FightTetherMember healer;
+        healer.role = FightTetherRole::Healer;
+        healer.x = 396.0f; healer.y = 316.0f; healer.z = 11.2f;
+        healer.seesTank = false;
+        float rx = 0, ry = 0, rz = 0, wx = 0, wy = 0, wz = 0;
+        CHECK(!t.healerToAnchor);
+        CHECK(FightTetherOutside(t, healer));
+        FightTetherReference(t, healer, rx, ry, rz);
+        CHECK(rx == 393.6f && ry == 315.5f && rz == 11.2f);
+        CHECK(FightTetherWalkBack(t, healer, wx, wy, wz));
+        CHECK(wx == 393.6f && wy == 315.5f && wz == 11.2f);
+        t.healerToAnchor = true;
+        CHECK(!FightTetherOutside(t, healer));
+        CHECK(!FightTetherWalkBack(t, healer, wx, wy, wz));
+        FightTetherReference(t, healer, rx, ry, rz);
+        CHECK(rx == 393.3f && ry == 324.0f && rz == 8.17f);
+        // A landing spot for the healer is inside the anchor's bound, not its heal range of the tank.
+        CHECK(FightTetherPointAllowed(t, healer, 393.3f, 324.0f + 29.0f, 8.17f));
+        CHECK(!FightTetherPointAllowed(t, healer, 393.3f, 324.0f + 31.0f, 8.17f));
+        // Past S2b's bound the walk back heads to S2b (the reference), never to the tank on R.
+        healer.x = 393.3f; healer.y = 324.0f + 35.0f; healer.z = 8.17f;
+        CHECK(FightTetherOutside(t, healer));
+        CHECK(FightTetherWalkBack(t, healer, wx, wy, wz));
+        float const edge = kFightTetherYd - kFightTetherEdgeMarginYd;
+        float const toS2b = Dist(wx, wy, wz, 393.3f, 324.0f, 8.17f);
+        CHECK(toS2b > edge - 0.01f && toS2b < edge + 0.01f);
+        CHECK(wx > 393.29f && wx < 393.31f && wy > 324.0f && wy < 359.0f);
+        CHECK(wz == 8.17f);
+        CHECK(!(wx == 393.6f && wy == 315.5f && wz == 11.2f));
+        // A hazard shortening the walk checks the anchor's bound, not the healer's heal range.
+        FightTether h;
+        h.on = true;
+        FightTetherAnchor(h, true, 0.0f, 0.0f, 0.0f, true, 50.0f, 0.0f, 0.0f);
+        h.healerToAnchor = true;
+        FightTetherMember hurt = At(FightTetherRole::Healer, 38.0f);
+        hurt.healRangeYd = 10.0f;
+        hurt.seesTank = false;
+        CHECK(FightTetherWalkBack(h, hurt, wx, wy, wz));
+        float ox = 0, oy = 0, oz = 0;
+        CHECK(FightTetherHazardShortPoint(h, hurt, wx, wy, wz, 25.0f, 0.0f, 0.0f, 4.0f, ox, oy, oz));
+        CHECK(ox > 29.99f && ox < 30.01f);
+    }
+
+    // The tank's hold on a fight-back stand's fight point released (emergency or routine): healerToAnchor is off, so the healer is
+    // held to its heal reach and sight of the freed tank that roams far off, never pinned 30 yd to the fight point.
+    {
+        FightTether t;
+        t.on = true;
+        FightTetherAnchor(t, true, 0.0f, 0.0f, 0.0f, true, 45.0f, 0.0f, 0.0f); // anchor the fight point, tank 45 yd off
+        FightTetherMember healer = At(FightTetherRole::Healer, 0.0f);
+        float rx = 0, ry = 0, rz = 0, wx = 0, wy = 0, wz = 0;
+        // The old bug's flag (still anchored) would leave the healer at the fight point, 45 yd from the tank.
+        t.healerToAnchor = true;
+        CHECK(!FightTetherOutside(t, healer));
+        t.healerToAnchor = false;
+        CHECK(FightTetherOutside(t, healer));
+        FightTetherReference(t, healer, rx, ry, rz);
+        CHECK(rx == 45.0f && ry == 0.0f && rz == 0.0f);
+        CHECK(FightTetherWalkBack(t, healer, wx, wy, wz));
+        CHECK(wx > 0.0f && wx < 45.0f && Dist(wx, wy, wz, 45.0f, 0.0f, 0.0f) < 30.0f);
+    }
+
+    // A tank thrown off the stand out of the healer's sight (no longer on the stand's side): healerToAnchor is off and the healer
+    // walks for sight of the living tank, even while it stands inside the fight point's bound.
+    {
+        FightTether t;
+        t.on = true;
+        FightTetherAnchor(t, true, 0.0f, 0.0f, 0.0f, true, 20.0f, 0.0f, 0.0f);
+        FightTetherMember healer = At(FightTetherRole::Healer, 5.0f);
+        healer.seesTank = false;
+        float wx = 0, wy = 0, wz = 0;
+        t.healerToAnchor = true; // the old flag: inside the anchor's bound, no walk for sight
+        CHECK(!FightTetherOutside(t, healer));
+        CHECK(!FightTetherWalkBack(t, healer, wx, wy, wz));
+        t.healerToAnchor = false;
+        CHECK(FightTetherOutside(t, healer));
+        CHECK(FightTetherWalkBack(t, healer, wx, wy, wz));
+        CHECK(wx > 5.0f && wx < 20.0f && Dist(wx, wy, wz, 20.0f, 0.0f, 0.0f) > kFightTetherStopShortYd - 0.01f &&
+            Dist(wx, wy, wz, 20.0f, 0.0f, 0.0f) < kFightTetherStopShortYd + 0.01f);
     }
 
     // A walk back that made no headway goes straight to the reference's own spot (a healer behind a wall or on another floor), at its height.
@@ -416,11 +514,31 @@ int main()
         { FightTetherRunFacts f = base; f.memberInCombat = false; f.leadAlive = false; f.leadInCombat = true; CHECK(!FightTetherRunApplies(f)); }
         // The lead dead and the member in combat: the fight is the member's.
         { FightTetherRunFacts f = base; f.leadAlive = false; f.leadInCombat = true; CHECK(FightTetherRunApplies(f)); }
-        // The anchor: the stand while the leash holds it, never once the tank's hold on it was released.
+        // The anchor: the stand while the leash holds it, never once the tank's hold on it was released or a fight-back emergency split
+        // moves the party past the roam edge.
         CHECK(FightTetherAnchorIsStand(true, false));
+        CHECK(FightTetherAnchorIsStand(true, false, false));
+        CHECK(!FightTetherAnchorIsStand(true, false, true));
         CHECK(!FightTetherAnchorIsStand(true, true));
+        CHECK(!FightTetherAnchorIsStand(true, true, true));
         CHECK(!FightTetherAnchorIsStand(false, false));
+        CHECK(!FightTetherAnchorIsStand(false, false, true));
         CHECK(!FightTetherAnchorIsStand(false, true));
+        // The fight-back stand pull holds the healer to the anchor only while the leash is armed and not suspended, the tank's
+        // hold on the leash's step is live and the tank stands on the stand's side of the fight point.
+        for (int i = 0; i < 128; ++i)
+        {
+            bool const leashOn = (i & 1) != 0;
+            bool const leashSuspended = (i & 2) != 0;
+            bool const tankReleased = (i & 4) != 0;
+            bool const fightBack = (i & 8) != 0;
+            bool const holdReleased = (i & 16) != 0;
+            bool const holdOnLeashStep = (i & 32) != 0;
+            bool const tankOnStandSide = (i & 64) != 0;
+            CHECK(FightTetherHealerToAnchor(leashOn, leashSuspended, tankReleased, fightBack, holdReleased, holdOnLeashStep,
+                tankOnStandSide) == (leashOn && !leashSuspended && !tankReleased && fightBack && !holdReleased && holdOnLeashStep &&
+                tankOnStandSide));
+        }
     }
 
     // TestGuardedWalkRecheck: a walk under way is rechecked only while it is still the point move the leash or tether sent.
@@ -445,6 +563,339 @@ int main()
         CHECK(PlanGuardedWalkRecheck(true, true, GuardedWalkFlatOffYd(dx, dy, x, y), 500) == ai::GuardedWalkRecheck::Check);
         CHECK(GuardedWalkFlatOffYd(dx + 0.5f, dy, x, y) == kGuardedWalkDestYd);  // the tolerance still counts on the flat plane
         CHECK(GuardedWalkFlatOffYd(dx + 0.6f, dy, x, y) > kGuardedWalkDestYd);
+    }
+
+    // TetherHoldAfterChecks (#1265, default off): the hold waits for the host's walk checks only with the key on; off, it is stamped
+    // when the policy chose the walk as before.
+    {
+        FightTether t = TankTether();
+        CHECK(!t.holdAfterChecks);
+        CHECK(!FightTetherHoldAwaitsWalk(t));
+        t.holdAfterChecks = true;
+        CHECK(FightTetherHoldAwaitsWalk(t));
+    }
+
+    // TetherIdleGuard (Fix B, brd-r23-1217): a fight-tether walk back never ends in, or runs through, an idle pack's wake range plus
+    // kFightTetherIdleSlackYd. Off by default: the guard is asked for nothing then, whatever the walk.
+    {
+        FightTether t = TankTether();
+        CHECK(!t.idleGuard);
+        CHECK(!FightTetherIdleGuardActive(t));
+        CHECK(!FightTetherIdleGuardWanted(t, true));   // key off: today's walk, whatever it wakes
+        t.idleGuard = true;
+        CHECK(FightTetherIdleGuardActive(t));
+        CHECK(FightTetherIdleGuardWanted(t, true));
+        CHECK(!FightTetherIdleGuardWanted(t, false));  // a walk that wakes no idle pack is made as today
+        t.on = false;
+        CHECK(!FightTetherIdleGuardActive(t));
+        CHECK(!FightTetherIdleGuardWanted(t, true));
+        t.on = true;
+        t.limitYd = 0.0f;
+        CHECK(!FightTetherIdleGuardActive(t));
+    }
+
+    // TetherIdleGuard follow-up (12-17): the tether walk's point generator carries its own id; another point move (an explicit
+    // order's id 0) is not the guarded walk, so it is never judged or stopped by the guard.
+    {
+        CHECK(kFightTetherGuardMoveId != 0);
+        CHECK(FightTetherGuardOwnsMove(true, kFightTetherGuardMoveId));
+        CHECK(!FightTetherGuardOwnsMove(true, 0));
+        CHECK(!FightTetherGuardOwnsMove(false, kFightTetherGuardMoveId));
+    }
+
+    // The running guard's plan: a replaced generator ends the record; a launch still pending, a queued/not-top move or a paused
+    // spline is kept without judging an older spline; a new spline (launch or core re-path) is checked at once; the same spline is
+    // checked on the interval.
+    {
+        using Recheck = ai::GuardedWalkRecheck;
+        CHECK(PlanFightTetherGuardRecheck(false, false, false, false, false, 0) == Recheck::Forget);
+        CHECK(PlanFightTetherGuardRecheck(true, false, false, true, true, 9999) == Recheck::Hold);  // queued behind another move
+        CHECK(PlanFightTetherGuardRecheck(true, true, true, true, true, 9999) == Recheck::Hold);    // launch pending: old spline untouched
+        CHECK(PlanFightTetherGuardRecheck(true, true, false, false, true, 9999) == Recheck::Hold);  // paused or finished spline
+        CHECK(PlanFightTetherGuardRecheck(true, true, false, true, true, 0) == Recheck::Check);     // launched or re-pathed
+        CHECK(PlanFightTetherGuardRecheck(true, true, false, true, false, 499) == Recheck::Wait);
+        CHECK(PlanFightTetherGuardRecheck(true, true, false, true, false, 500) == Recheck::Check);
+    }
+
+    // The actual spline's endpoint is checked like the preview's: a route that only moves farther away from a pack the member
+    // already stands inside still ends in its wake range, and the endpoint check catches it even when the segment walk passes.
+    {
+        float const z = -93.8f;
+        StandPullIdlePack const pack[1] = {{0.0f, 0.0f, 10.0f, z}};
+        CHECK(FightTetherSplineWakesIdle(0.0f, 0.0f, z, false, pack, 1));   // endpoint inside
+        CHECK(FightTetherSplineWakesIdle(50.0f, 0.0f, z, true, pack, 1));   // route crosses
+        CHECK(!FightTetherSplineWakesIdle(50.0f, 0.0f, z, false, pack, 1)); // clear endpoint and route
+    }
+
+    // The ring radius: the bound less kFightTetherRingMarginYd; a healer's also stays inside its heal reach with horizontal room for
+    // the step-out floor drop (the 3D reach: a 1-2 yd floor difference left a 24 yd ring outside FightTetherHealYd).
+    {
+        FightTether t = TankTether();
+        CHECK(FightTetherRingRadiusYd(t, At(FightTetherRole::Ranged, 50.0f)) == 27.0f);   // 30 - 3
+        FightTetherMember healer = At(FightTetherRole::Healer, 46.0f);
+        healer.healRangeYd = 40.0f;
+        CHECK(FightTetherRingRadiusYd(t, healer) == 27.0f);   // min(27, 40 - 2 with vertical room)
+        healer.healRangeYd = 20.0f;
+        CHECK(std::fabs(FightTetherRingRadiusYd(t, healer) - std::sqrt(18.0f * 18.0f - kStandLeashStepOutDropYd * kStandLeashStepOutDropYd)) < 0.001f);
+        t.limitYd = 3.0f;
+        CHECK(FightTetherRingRadiusYd(t, At(FightTetherRole::Ranged, 1.0f)) <= 0.0f);   // no room for a ring
+    }
+
+    // TetherIdleGuard follow-up (12-17): a 26 yd heal spell permits 24 yd in 3D, so the ring's horizontal leg keeps room for a
+    // landing floor 1 yd above or below the reference (the old 24 yd ring was outside the reach at 1 yd).
+    {
+        FightTether t = TankTether();
+        t.idleGuard = true;
+        FightTetherMember healer = At(FightTetherRole::Healer, 46.0f, 0.0f, 0.0f);
+        healer.healRangeYd = 26.0f;
+        float const reach = FightTetherHealYd(t, healer);
+        CHECK(reach == 24.0f);
+        float const radius = FightTetherRingRadiusYd(t, healer);
+        CHECK(radius < reach);
+        float const drops[2] = {1.0f, -1.0f};
+        for (float const dz : drops)
+        {
+            auto floorAt = [dz](float, float, float& z)
+            {
+                z += dz;
+                return true;
+            };
+            auto accept = [](float, float, float) { return true; };
+            float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+            CHECK(FightTetherIdleRingPick(t, healer, 0.0f, 0.0f, 0.0f, radius, nullptr, 0, floorAt, accept, ox, oy, oz));
+            CHECK(FightTetherPointAllowed(t, healer, ox, oy, oz));
+            CHECK(FightTetherDist(ox, oy, oz, 0.0f, 0.0f, 0.0f) <= reach + 0.001f);
+        }
+    }
+
+    // TetherIdleGuard follow-up (12-17): the floor is resolved BEFORE the bound is checked. A horizontal 24 yd ring point is
+    // inside the healer's 24 yd reach at the reference z=0, but a landing floor at z=2 puts it outside in 3D (24.08 yd).
+    {
+        FightTether t = TankTether();
+        t.idleGuard = true;
+        FightTetherMember healer = At(FightTetherRole::Healer, 46.0f, 0.0f, 0.0f);
+        healer.healRangeYd = 26.0f;
+        auto raised = [](float, float, float& z) { z = 2.0f; return true; };
+        auto accept = [](float, float, float) { return true; };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        CHECK(!FightTetherIdleRingPick(t, healer, 0.0f, 0.0f, 0.0f, 24.0f, nullptr, 0, raised, accept, ox, oy, oz));
+    }
+
+    // TetherIdleGuard follow-up (12-17): the floor is resolved BEFORE the idle wake distance is checked. The first ring point
+    // (10, 0) is 10 yd from a pack at (10, 0, 10) at z=0 (clear of its 7 + 2 slack) but 8 yd at the landing floor z=2 (inside):
+    // it must be skipped, not handed to the glue.
+    {
+        FightTether t = TankTether();
+        t.idleGuard = true;
+        FightTetherMember mage = At(FightTetherRole::Ranged, 5.0f, 0.0f, 0.0f);
+        StandPullIdlePack const pack[1] = {{10.0f, 0.0f, 7.0f, 10.0f}};
+        auto raised = [](float, float, float& z) { z = 2.0f; return true; };
+        auto accept = [](float, float, float) { return true; };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        CHECK(FightTetherIdleRingPick(t, mage, 0.0f, 0.0f, 0.0f, 10.0f, pack, 1, raised, accept, ox, oy, oz));
+        CHECK(!(std::fabs(ox - 10.0f) < 0.01f && std::fabs(oy) < 0.01f));
+        CHECK(FightTetherDist(ox, oy, oz, 10.0f, 0.0f, 10.0f) > 7.0f + kFightTetherIdleSlackYd);
+    }
+
+    // Ring points: candidate i sits i * 360 / 24 degrees from +x on the ring, at its radius.
+    {
+        float x = 0.0f, y = 0.0f;
+        FightTetherRingPoint(100.0f, 200.0f, 10.0f, 0, x, y);
+        CHECK(x == 110.0f && y == 200.0f);
+        FightTetherRingPoint(100.0f, 200.0f, 10.0f, kFightTetherRingPoints / 4, x, y);   // 90 degrees
+        CHECK(Dist(x, y, 0.0f, 100.0f, 210.0f, 0.0f) < 0.001f);
+    }
+
+    // The 849 shape (brd-r23-1217, Kdpri died on the walk back's point): tank 1368.7 -437.6, healer 1397.4 -473.5 (46 yd out), three idle
+    // Reservists at 12 yd wake range. The old walk point 1384.8 -454.3 lies inside their wake range plus the slack: refused. The ring
+    // pick is clear of all three, inside the healer's bound of the tank, and nearest the healer of every clear ring point.
+    {
+        float const z = -93.8f;
+        StandPullIdlePack const packs[3] = {
+            {1387.4f, -445.7f, 12.0f, z}, {1385.1f, -442.9f, 12.0f, z}, {1390.4f, -444.4f, 12.0f, z}};
+        CHECK(FightTetherPointWakesIdle(1384.8f, -454.3f, z, packs, 3));
+        CHECK(!FightTetherPointWakesIdle(1340.0f, -400.0f, z, packs, 3));   // a clear spot is no wake
+
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        healer.healRangeYd = 40.0f;
+        auto floorAt = [](float, float, float&) { return true; };
+        auto accept = [](float, float, float) { return true; };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        CHECK(FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, FightTetherRingRadiusYd(t, healer), packs, 3, floorAt, accept, ox, oy, oz));
+        CHECK(!FightTetherPointWakesIdle(ox, oy, z, packs, 3));
+        CHECK(Dist(ox, oy, z, 1368.7f, -437.6f, z) <= 27.01f);
+        float best = 1.0e9f;
+        for (int i = 0; i < kFightTetherRingPoints; ++i)
+        {
+            float x = 0.0f, y = 0.0f;
+            FightTetherRingPoint(1368.7f, -437.6f, 27.0f, i, x, y);
+            if (!FightTetherPointWakesIdle(x, y, z, packs, 3))
+                best = std::min(best, Dist(x, y, z, 1397.4f, -473.5f, z));
+        }
+        CHECK(Dist(ox, oy, z, 1397.4f, -473.5f, z) <= best + 0.01f);
+    }
+
+    // The 866 shape: tank 1437.9 -464.2, mage at 1441 -495, idle Reservists 1432.4 -482.4 and 1435.1 -479.1 (10 yd wake range in this
+    // test). The walk point 1439.7 -488.9 is 9.8-10.9 yd from them: refused. A ranged member picks a clear ring point inside the bound.
+    {
+        float const z = -91.3f;
+        StandPullIdlePack const packs[2] = {{1432.4f, -482.4f, 10.0f, z}, {1435.1f, -479.1f, 10.0f, z}};
+        CHECK(FightTetherPointWakesIdle(1439.7f, -488.9f, z, packs, 2));
+
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1437.9f, -464.2f, z);
+        FightTetherMember mage = At(FightTetherRole::Ranged, 1441.0f, -495.0f, z);
+        auto floorAt = [](float, float, float&) { return true; };
+        auto accept = [](float, float, float) { return true; };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        CHECK(FightTetherIdleRingPick(t, mage, 1437.9f, -464.2f, z, FightTetherRingRadiusYd(t, mage), packs, 2, floorAt, accept, ox, oy, oz));
+        CHECK(!FightTetherPointWakesIdle(ox, oy, z, packs, 2));
+        CHECK(Dist(ox, oy, z, 1437.9f, -464.2f, z) <= 30.0f);
+    }
+
+    // Control: no idle unit near the walk (one 60 yd off, one never awake by proximity: radius 0, it vetoes nothing): no wake.
+    {
+        float const z = -93.8f;
+        StandPullIdlePack const packs[2] = {{1384.8f + 60.0f, -454.3f, 10.0f, z}, {1385.0f, -454.0f, 0.0f, z}};
+        CHECK(!FightTetherPointWakesIdle(1384.8f, -454.3f, z, packs, 2));
+    }
+
+    // Every ring point covered: no pick, and the expensive reads (route, sight, keep-out) are never asked of one.
+    {
+        float const z = -93.8f;
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        StandPullIdlePack const ring[1] = {{1368.7f, -437.6f, 40.0f, z}};   // a 40 yd wake range over the whole 27 yd ring
+        int calls = 0;
+        auto floorAt = [](float, float, float&) { return true; };
+        auto accept = [&calls](float, float, float) { ++calls; return true; };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        CHECK(!FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, FightTetherRingRadiusYd(t, healer), ring, 1, floorAt, accept, ox, oy, oz));
+        CHECK(calls == 0);
+    }
+
+    // Bounded: no idle pack, every candidate refused by the glue's checks: exactly one ask per ring point, then no walk.
+    // A ring of no room (radius 0) asks nothing.
+    {
+        float const z = -93.8f;
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        int calls = 0, floors = 0;
+        auto floorAt = [&floors](float, float, float&) { ++floors; return true; };
+        auto reject = [&calls](float, float, float) { ++calls; return false; };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        CHECK(!FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 27.0f, nullptr, 0, floorAt, reject, ox, oy, oz));
+        CHECK(calls == kFightTetherRingPoints);
+        CHECK(floors == kFightTetherRingPoints);
+        calls = 0;
+        floors = 0;
+        CHECK(!FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 0.0f, nullptr, 0, floorAt, reject, ox, oy, oz));
+        CHECK(calls == 0);
+        CHECK(floors == 0);
+    }
+
+    // Nearest first: the first candidate the glue is asked about is the ring point nearest the member.
+    {
+        float const z = -93.8f;
+        FightTether t;
+        t.on = true;
+        t.idleGuard = true;
+        FightTetherAnchor(t, false, 0.0f, 0.0f, 0.0f, true, 1368.7f, -437.6f, z);
+        FightTetherMember healer = At(FightTetherRole::Healer, 1397.4f, -473.5f, z);
+        float firstDist = -1.0f;
+        float nearest = 1.0e9f;
+        for (int i = 0; i < kFightTetherRingPoints; ++i)
+        {
+            float x = 0.0f, y = 0.0f;
+            FightTetherRingPoint(1368.7f, -437.6f, 27.0f, i, x, y);
+            nearest = std::min(nearest, Dist(x, y, z, healer.x, healer.y, z));
+        }
+        auto floorAt = [](float, float, float&) { return true; };
+        auto record = [&](float x, float y, float)
+        {
+            if (firstDist < 0.0f)
+                firstDist = Dist(x, y, z, healer.x, healer.y, z);
+            return false;
+        };
+        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+        FightTetherIdleRingPick(t, healer, 1368.7f, -437.6f, z, 27.0f, nullptr, 0, floorAt, record, ox, oy, oz);
+        CHECK(firstDist >= 0.0f && firstDist <= nearest + 0.01f);
+    }
+
+    // #1265 post-clear tether. Geometry: anchor 231.2 43.2 115.7, yd 12.
+    {
+        // T1: a melee member on a non-fleeing target is held only with the post-clear tether.
+        FightTether t = TankTether();
+        FightTetherMember melee = At(FightTetherRole::Melee, 5.0f);
+        CHECK(!FightTetherApplies(t, melee));
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        CHECK(t.postClear);
+        CHECK(t.anchorIsStand);
+        CHECK(t.limitYd == 12.0f && t.ax == 231.2f && t.ay == 43.2f && t.az == 115.7f);
+        CHECK(FightTetherApplies(t, melee));
+    }
+    {
+        // T2: rogue at the stand, target at 219.7 -1.9 115.7: no pick with the post-clear tether, a free one without.
+        FightTether t = TankTether();
+        FightTetherMember rogue = At(FightTetherRole::Melee, 231.2f, 43.2f, 115.7f);
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        CHECK(!FightTetherMayReach(t, rogue, 219.7f, -1.9f, 115.7f, 5.0f));
+        FightTether off = t;
+        off.postClear = false;
+        CHECK(FightTetherMayReach(off, rogue, 219.7f, -1.9f, 115.7f, 5.0f));
+    }
+    {
+        // T3: target 6 yd from the anchor (on a member): reachable with the post-clear tether.
+        FightTether t = TankTether();
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        FightTetherMember melee = At(FightTetherRole::Melee, 231.2f, 43.2f, 115.7f);
+        CHECK(FightTetherMayReach(t, melee, 231.2f, 49.2f, 115.7f, 5.0f));
+    }
+    {
+        // T4: rogue outside the 12 yd bound at 222.9 20.0, inside it at 228 38.
+        FightTether t = TankTether();
+        FightTetherApplyPostClear(t, true, 12.0f, 231.2f, 43.2f, 115.7f);
+        FightTetherMember rogue = At(FightTetherRole::Melee, 222.9f, 20.0f, 115.7f);
+        CHECK(FightTetherOutside(t, rogue));
+        rogue.x = 228.0f;
+        rogue.y = 38.0f;
+        CHECK(!FightTetherOutside(t, rogue));
+    }
+    {
+        // T5: ApplyPostClear with on=false or yd=0 leaves every field of the tether identical.
+        FightTether t = TankTether();
+        t.limitYd = 24.0f;
+        t.idleGuard = true;
+        t.holdAfterChecks = true;
+        t.healerToAnchor = true;
+        FightTether const before = t;
+        FightTetherApplyPostClear(t, false, 12.0f, 1.0f, 2.0f, 3.0f);
+        CHECK(SameTether(t, before));
+        FightTetherApplyPostClear(t, true, 0.0f, 1.0f, 2.0f, 3.0f);
+        CHECK(SameTether(t, before));
+        FightTetherApplyPostClear(t, false, 0.0f, 1.0f, 2.0f, 3.0f);
+        CHECK(SameTether(t, before));
+    }
+    {
+        // T6: the bound is the smaller of the tether's own and the post-clear key.
+        FightTether twelve = TankTether();
+        FightTetherApplyPostClear(twelve, true, 12.0f, 10.0f, 20.0f, 30.0f);
+        CHECK(twelve.limitYd == 12.0f);
+        FightTether thirty = TankTether();
+        FightTetherApplyPostClear(thirty, true, 40.0f, 10.0f, 20.0f, 30.0f);
+        CHECK(thirty.limitYd == 30.0f);
     }
 
     std::cout << "All fight tether tests passed.\n";

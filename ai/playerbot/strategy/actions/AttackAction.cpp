@@ -3,6 +3,7 @@
 #include "host/TbGuidKey.h"
 #include "AttackAction.h"
 #include "FankrissFocusActions.h"
+#include "MovementActions.h"
 #include "PatchwerkSoakerActions.h"
 #include "playerbot/FankrissGauntletPolicy.h"
 #include "MovementGenerator.h"
@@ -21,6 +22,7 @@
 #include "GenericActions.h"
 #include "../../../../runtime/AttackOrderPolicy.h"
 #include "../../../../runtime/PetEngagePolicy.h"
+#include "../../../../runtime/policy/pet/PetAttackTargetPolicy.h"
 
 using namespace ai;
 
@@ -76,6 +78,20 @@ bool AttackAction::Execute(Event& event)
     Unit* target = GetTarget();
     if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
     {
+        // Leave a crowd-controlled target to the CC and take the next one.
+        // Player attack orders elsewhere call Attack() directly and keep the
+        // explicit target. If this bot is already swinging at it, stop the
+        // auto-attack and cast so the hold is not broken waiting for reselect.
+        if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target) &&
+            AI_VALUE(ObjectGuid, "explicit attack target") != target->GetGUID())
+        {
+            if (bot->GetVictim() == target)
+            {
+                bot->AttackStop();
+                ai->InterruptSpell(true, "cc_target");
+            }
+            return false;
+        }
         return Attack(requester, target);
     }
 
@@ -147,14 +163,37 @@ bool AttackMyTargetAction::Execute(Event& event)
 bool AttackRTITargetAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
-    Unit* rtiTarget = AI_VALUE(Unit*, "rti target");
     context->GetValue<ObjectGuid>("explicit attack target")->Set(ObjectGuid());
 
+    // A player's attack order (the addon / `.bot attack`, TbOrders AttackThroughMark) carries the
+    // player's own target in the event. That unit IS the order: attack it directly. Read through the
+    // mark instead, the order died whenever the bot itself did not see the unit yet - "rti target"
+    // only accepts a marked unit inside SightDistance AND in the bot's line of sight - so behind a
+    // corner, a doorway or a pillar every order answered "I dont see my rti attack target" (live
+    // 2026-12-14, Shadowfang Keep: 27 of 27 attack orders to the priest, hunter and rogue refused).
+    // The bot walks to the unit through the combat reach chain like after "attack my target".
+    bool const runIssued = event.getSource() == "tb run order" || event.getSource() == "tb run focus";
+    ObjectGuid const ordered = (event.getSource() == "tb order" || event.getSource() == "tb run order") ? event.getObject() : ObjectGuid();
+    if (!ordered.IsEmpty())
+    {
+        Unit* unit = ai->GetUnit(ordered);
+        if (unit && unit->IsInWorld() && unit->GetMapId() == bot->GetMapId() &&
+            Attack(requester, unit, sPlayerbotAIConfig.reactDistance, true, runIssued))
+        {
+            CommitExplicitAttackTarget(ai, ordered);
+            return true;
+        }
+        if (!unit || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId())
+            ai->TellError(requester, "I can't reach that target");
+        return false;
+    }
+
+    Unit* rtiTarget = AI_VALUE(Unit*, "rti target");
     if (rtiTarget && rtiTarget->IsInWorld() && rtiTarget->GetMapId() == bot->GetMapId())
     {
         // Same explicit-order ceiling as "attack my target": the mark is the player's
         // order and the bot walks there after accepting.
-        if (Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true))
+        if (Attack(requester, rtiTarget, sPlayerbotAIConfig.reactDistance, true, runIssued))
         {
             CommitExplicitAttackTarget(ai, rtiTarget->GetGUID());
             return true;
@@ -178,6 +217,55 @@ bool AttackRTITargetAction::isUseful()
     return true;
 }
 
+namespace
+{
+Unit* UsablePetAttackTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!ai || !bot || !unit || !unit->IsInWorld() || unit->GetMap()!=bot->GetMap() || !unit->IsAlive() ||
+        unit==bot || !bot->IsValidAttackTarget(unit) || sServerFacade.IsFriendlyTo(bot,unit))
+        return nullptr;
+    return unit;
+}
+
+}
+
+Unit* ai::PetAttackTarget(PlayerbotAI* ai)
+{
+    if (!ai) return nullptr;
+    Player* bot=ai->GetBot();
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()) return nullptr;
+    Player* master=ai->GetMaster();
+    if (master==bot) master=nullptr;
+    Player* tank=nullptr;
+    if (Group* group=bot->GetGroup())
+        for (Player* member: LiveGroupMembers(group))
+        {
+            if (!member || member==bot || !member->IsAlive() || member->GetMap()!=bot->GetMap()) continue;
+            if (PlayerbotAI::IsTank(member)) { tank=member; break; }
+        }
+    Unit* current=UsablePetAttackTarget(ai,bot,ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get());
+    Unit* masterVictim=master?UsablePetAttackTarget(ai,bot,master->GetVictim()):nullptr;
+    Unit* masterSelected=master?UsablePetAttackTarget(ai,bot,ai->GetUnit(master->GetTarget())):nullptr;
+    Unit* tankVictim=tank?UsablePetAttackTarget(ai,bot,tank->GetVictim()):nullptr;
+    Unit* tankSelected=tank?UsablePetAttackTarget(ai,bot,ai->GetUnit(tank->GetTarget())):nullptr;
+    TortoiseBots::pet::PetAttackTargetFacts facts;
+    facts.currentTargetUsable=current!=nullptr;
+    facts.masterVictimUsable=masterVictim!=nullptr;
+    facts.masterSelectedUsable=masterSelected!=nullptr;
+    facts.tankVictimUsable=tankVictim!=nullptr;
+    facts.tankSelectedUsable=tankSelected!=nullptr;
+    switch (TortoiseBots::pet::PickPetAttackTarget(facts))
+    {
+        case TortoiseBots::pet::PetAttackTargetPick::CurrentTarget: return current;
+        case TortoiseBots::pet::PetAttackTargetPick::MasterVictim: return masterVictim;
+        case TortoiseBots::pet::PetAttackTargetPick::MasterSelected: return masterSelected;
+        case TortoiseBots::pet::PetAttackTargetPick::TankVictim: return tankVictim;
+        case TortoiseBots::pet::PetAttackTargetPick::TankSelected: return tankSelected;
+        case TortoiseBots::pet::PetAttackTargetPick::None: return nullptr;
+    }
+    return nullptr;
+}
+
 bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
 {
     if (!ai || !pet || !pet->IsAlive())
@@ -197,8 +285,13 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
         return false;
 
     // AiPlayerbot.DungeonRunCharmYield: the pet never takes the raid's charmed member either; the owner's own attack
-    // is refused on the same rule.
-    if (AttackersValue::CharmedAllyOffLimits(target, bot))
+    // is refused on the same rule. A damage-break charm (Possess 17244) is still no pet target, key on or off.
+    if (AttackersValue::CharmedAllyForbidsHarmful(target, bot))
+        return false;
+
+    // dmn-r10: under a stand pull's leash the pet stays at its owner in the window and goes only for a unit within the chase edge of the
+    // stand after it (the hunter's pet at Maraudon orange step 286 ran into the pack and became the healer's first out-of-range patient).
+    if (StandLeashPetHeld(ai, bot, target))
         return false;
 
     // Don't send the pet to attack if waiting for attack
@@ -261,7 +354,7 @@ bool AttackAction::ArmsMeleeSwing()
     return TortoiseBots::HealerMayArmMeleeSwing(ai->IsHeal(bot), bot->GetGroup() != nullptr);
 }
 
-bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim)
+bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bool acceptCurrentVictim, bool runIssued)
 {
     // An opted-in Fankriss DPS attacks only its encounter pick (a healer's bug,
     // the shared Spawn, or the boss) while the fight runs.
@@ -328,7 +421,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         if (pet)
         {
             // A charm hold owns the stance while a creature-charmed group member is up.
-            if (pet->GetReactState() == REACT_PASSIVE && !ai->GetMaster() && !ai->IsCharmPetHoldActive())
+            if (pet->GetReactState() == REACT_PASSIVE && !ai->GetMaster() && !ai->IsCharmPetHoldActive() && !ai->IsStandLeashPetParked())
             {
                 pet->SetReactState(REACT_DEFENSIVE);
             }
@@ -346,21 +439,79 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         // is still to come, or the first swing breaks the stealth before the
         // Pounce/Ravage rows get a tick. The idle "melee" action re-arms the
         // swing once the opener has spent the aura.
+        const bool stealthedStrategy = ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT);
         StealthOpenerFacts openerFacts;
-        openerFacts.hasStealthKit = bot->GetClass() == CLASS_DRUID &&
-            ai->HasStrategy("stealth dps feral pve", BotState::BOT_STATE_COMBAT);
-        if (openerFacts.hasStealthKit)
+        if (bot->GetClass() == CLASS_DRUID)
         {
-            openerFacts.hasProwlSpell = ai->HasSpell("prowl");
-            openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
-            openerFacts.hasAura = ai->HasAura("prowl", bot);
-            openerFacts.inCombat = sServerFacade.IsInCombat(bot);
-            openerFacts.hasFightTarget = target != nullptr;
-            // The same WSG-flag refusal CastProwlAction applies: holding the swing for a prowl the
-            // action will not cast would leave a flag carrier unable to defend itself.
-            openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
+            openerFacts.hasStealthKit = stealthedStrategy ||
+                ai->HasStrategy("stealth dps feral pve", BotState::BOT_STATE_COMBAT);
+            if (openerFacts.hasStealthKit)
+            {
+                openerFacts.knowsOpener = KnowsStealthOpener(StealthOpenerClass::Druid,
+                    [this](char const* spell) { return ai->HasSpell(spell); });
+                openerFacts.hasProwlSpell = ai->HasSpell("prowl");
+                openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
+                openerFacts.hasAura = ai->HasAura("prowl", bot) || stealthedStrategy;
+                openerFacts.inCombat = sServerFacade.IsInCombat(bot);
+                openerFacts.hasFightTarget = target != nullptr;
+                // The same WSG-flag refusal CastProwlAction applies: holding the swing for a prowl the
+                // action will not cast would leave a flag carrier unable to defend itself.
+                openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
+            }
         }
+        else if (bot->GetClass() == CLASS_ROGUE)
+        {
+            openerFacts.hasStealthKit = stealthedStrategy || ai->HasStrategy("stealth", BotState::BOT_STATE_COMBAT);
+            if (openerFacts.hasStealthKit)
+            {
+                openerFacts.knowsOpener = KnowsStealthOpener(StealthOpenerClass::Rogue,
+                    [this](char const* spell) { return ai->HasSpell(spell); });
+                openerFacts.hasProwlSpell = ai->HasSpell("stealth");
+                openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 1784);
+                openerFacts.hasAura = ai->HasAura("stealth", bot) || stealthedStrategy;
+                openerFacts.inCombat = sServerFacade.IsInCombat(bot);
+                openerFacts.hasFightTarget = target != nullptr;
+                openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
+            }
+        }
+
+        const uint32_t nowMs = WorldTimer::getMSTime();
+        if (!target)
+        {
+            stealthHoldTarget.Clear();
+            stealthHoldSinceMs = 0;
+        }
+        else if (stealthHoldTarget != target->GetGUID())
+        {
+            stealthHoldTarget = target->GetGUID();
+            stealthHoldSinceMs = 0;
+        }
+
+        const bool holdWanted = StealthHoldWanted(openerFacts);
+        if (!holdWanted)
+        {
+            stealthHoldSinceMs = 0;
+            stealthHoldTarget.Clear();
+        }
+        else if (!stealthHoldSinceMs)
+        {
+            stealthHoldSinceMs = nowMs ? nowMs : 1;
+        }
+        openerFacts.holdElapsedMs = stealthHoldSinceMs ? nowMs - stealthHoldSinceMs : 0;
+
         const bool stealthOpenerPending = HoldsSwingForStealth(openerFacts);
+        const bool stealthHoldActive = KeepsStealthHold(openerFacts);
+        if (stealthedStrategy && !stealthHoldActive)
+        {
+            // No known opener, or the hold timed out: leave stealth and let the
+            // normal rotation and swing take over.
+            ai->ChangeStrategy("-stealthed", BotState::BOT_STATE_COMBAT);
+            ai->ChangeStrategy("-stealthed", BotState::BOT_STATE_NON_COMBAT);
+            if (bot->GetClass() == CLASS_DRUID && ai->HasAura("prowl", bot))
+                ai->RemoveAura("prowl");
+            else if (bot->GetClass() == CLASS_ROGUE && ai->HasAura("stealth", bot))
+                ai->RemoveAura("stealth");
+        }
 
         if (ai->CanMove(true) && !sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
         {
@@ -371,7 +522,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
 
         // Don't attack target if it is waiting for attack, in stealth, or
         // still has its stealth opener to land.
-        if (!ai->HasStrategy("stealthed", BotState::BOT_STATE_COMBAT) && !isWaitingForAttack && !stealthOpenerPending)
+        if (!stealthHoldActive && !isWaitingForAttack && !stealthOpenerPending)
         {
             ai->PlayAttackEmote(1);
             // The second argument arms the auto-attack state (UNIT_STATE_MELEE_ATTACKING),
@@ -431,10 +582,19 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         // 15 s and blacklists it, so a bad order does not stick forever.
         if (result && maxDistance > 0.0f)
         {
+            // The initial reach runs before the caller's CommitExplicitAttackTarget: carry the order's identity into it
+            // so a player's or GM's explicit order is not held by automation (the stand-pull leash, the ledge hold),
+            // while a run-issued order keeps its automated mark.
+            ObjectGuid const previousExplicit = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+            ObjectGuid const previousAutomated = context->GetValue<ObjectGuid>("automated attack target")->Get();
+            context->GetValue<ObjectGuid>("automated attack target")->Set(runIssued ? target->GetGUID() : ObjectGuid());
+            context->GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID());
             const bool rangedKit = ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) &&
                 !ai->HasStrategy("close", BotState::BOT_STATE_COMBAT);
             ai::Event reachEvent("attack my target", "", requester);
             ai->DoSpecificAction(rangedKit ? "reach spell" : "reach melee", reachEvent, true);
+            context->GetValue<ObjectGuid>("automated attack target")->Set(previousAutomated);
+            context->GetValue<ObjectGuid>("explicit attack target")->Set(previousExplicit);
         }
 
         return result;

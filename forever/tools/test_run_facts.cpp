@@ -25,6 +25,7 @@
 #include <set>
 #include <sstream>
 #include <type_traits>
+#include <utility>
 
 using namespace TortoiseBots;
 using namespace TortoiseBots::DungeonRun;
@@ -70,6 +71,8 @@ void NoteChanged(Facts const& f)
 #undef TB_NOTE
     if (f.pointLiquid)
         Changed().insert("pointLiquid");
+    if (f.lootAheadPackUnits)
+        Changed().insert("lootAheadPackUnits");
 }
 
 // ---- the plan, from the exported rows (forever/tools/facts_rfc_rows.py) ----
@@ -142,8 +145,14 @@ struct Mob
     bool critter = false;
     bool spectator = false; // stands near the pull but never joins the fight: the skipped pack of the same entry
     bool packSpawn = false; // one of the step's own unit rows matched to a spawn: the pack-clear hold reads it
+    bool stealthed = false; // carries a stealth or invisibility aura (the gallery Spectres' Greater Invisibility 16380)
+    bool evading = false;   // running home (ObserveCreature: IsInEvadeMode): not attackable, never pulled
+    bool attackable = true; // the party may attack it (IsValidAttackTarget: see UnitFact::attackable)
+    bool inCombat = false;  // the creature itself is in combat
     bool spawnLoaded = true; // false: no creature stands on the spawn (its body is gone)
     bool respawnPending = false; // ... and the map says it is waiting to respawn
+    bool pooled = false;      // belongs to a spawn pool (spawns are selected per pool)
+    bool poolSelected = false; // ... and the pool has selected this slot (ignored when !pooled)
     // a wait_clear guard: the creature's own DB spawn (the row guards that spawn wherever the creature has walked)
     bool clearGuard = false;
     float clearSpawnX = 0, clearSpawnY = 0, clearSpawnZ = 0;
@@ -155,6 +164,8 @@ struct Mob
     bool homeAtStep = false;
     // a wait_clear guard spawn the spawn index lists inside the row's radius (CoreStepWorld::WaitClearSpawns reads it by spawn id)
     std::uint32_t waitSpawnId = 0;
+    // the spawn's own creature_addon path (CoreStepWorld::PackSpawns / WaitClearSpawns: GetCreatureAddon(spawnId)->PathId)
+    bool walksPath = false;
     // the formation it walks in (FormationOf: its group leader's handle; 0: none, it reads as its own handle)
     std::uint64_t formation = 0;
     // the leader's spawn id of that formation (the chase veto's exemption: a joiner with no unit row is the row's too)
@@ -305,7 +316,8 @@ public:
             c.ownWaypoint = m.ownWaypoint;
             c.formation = m.formation ? m.formation : m.handle;
             c.fleeing = m.fleeing;
-            c.hostile = true; c.attackable = true; c.normalRank = !m.boss; c.level = 17; c.healthPct = m.healthPct;
+            c.evading = m.evading;
+            c.hostile = true; c.attackable = m.attackable; c.normalRank = !m.boss; c.level = 17; c.healthPct = m.healthPct;
             out.push_back(c);
         }
         return out;
@@ -334,6 +346,30 @@ public:
             }
         return !out.empty();
     }
+    // The loot row's candidate corpses (CoreStepWorld::LootCorpses): known only when the scenario scripts them.
+    bool lootCorpsesKnown = false;
+    bool lootChest = false;
+    bool LootObjectAtPoint(ai::PlanStep const&) override { return lootChest; }
+    std::vector<DungeonRun::LootCandFact> lootCorpses;
+    bool LootCorpses(ai::PlanStep const&, std::vector<DungeonRun::LootCandFact>& out) override
+    {
+        if (!lootCorpsesKnown)
+            return false;
+        out = lootCorpses;
+        return true;
+    }
+    // Loot-ahead on death (StepWorld::LootAheadBodies): the scripted dead bodies, a call count, and a failed answer.
+    bool lootAheadBodiesKnown = true;
+    int lootAheadCalls = 0;
+    std::vector<DungeonRun::LootAheadDeadFact> lootAheadBodyList;
+    bool LootAheadBodies(std::uint32_t, std::uint32_t, float, std::vector<DungeonRun::LootAheadDeadFact>& out) override
+    {
+        ++lootAheadCalls;
+        if (!lootAheadBodiesKnown)
+            return false;
+        out.insert(out.end(), lootAheadBodyList.begin(), lootAheadBodyList.end());
+        return true;
+    }
     bool BossPatrol(ai::PlanStep const& s, std::uint32_t& cycleMs) override
     {
         if (!step || step->kind != ai::PlanStepKind::Boss || step->entry != s.entry)
@@ -347,16 +383,20 @@ public:
         {
             if (!m.packSpawn)
                 continue;
-            if (!m.spawnLoaded && !m.respawnPending)
-                continue; // the map does not know this spawn: unread, never dead
             fx::PackSpawnFact s;
             s.spawnId = std::uint32_t(m.handle);
             s.entry = m.entry;
             s.role = m.ownWaypoint ? "patrol" : "pack";
-            s.alive = m.spawnLoaded && m.alive;
-            s.guid = m.spawnLoaded ? m.handle : 0;
-            s.hostile = m.spawnLoaded;
-            s.attackable = m.spawnLoaded;
+            if (m.spawnLoaded)
+            {
+                s.guid = m.handle;
+                s.hostile = true;
+                s.attackable = true;
+            }
+            s.walksPath = m.walksPath;
+            fx::SpawnSlotRead const read{ m.spawnLoaded, m.alive, m.respawnPending, m.pooled,
+                !m.pooled || m.poolSelected };
+            fx::FillPackSpawnSlot(s, read);
             out.push_back(s);
         }
         return !out.empty();
@@ -364,11 +404,67 @@ public:
     // A stand-pull pull row's own spawns, the way CoreStepWorld::StandPullOwn fills them: each pack spawn's formation, alive
     // while any member of it is (CreatureGroup::HasAliveMembers); a spawn whose body is gone is not listed. The spawn ids are
     // its pack spawns' (the row's own creatures), the formation ids their formations' leaders'.
-    bool StandPullOwn(ai::PlanStep const&, std::vector<fx::StandPullOwnObs>& out,
+    bool StandPullOwn(ai::PlanStep const& step, std::vector<fx::StandPullOwnObs>& out,
         std::vector<std::uint32_t>& spawnIds, std::vector<std::uint32_t>& formationSpawnIds) override
     {
         for (Mob const& m : mobs)
         {
+            if (m.packSpawn && !m.spawnLoaded && !m.respawnPending)
+            {
+                // No body and no respawn pending: the host's unread own spawn (its grid is not loaded)
+                spawnIds.push_back(std::uint32_t(m.handle));
+                fx::StandPullOwnObs unread;
+                unread.unread = true;
+                out.push_back(unread);
+                continue;
+            }
+            if (m.packSpawn && !m.spawnLoaded && m.respawnPending)
+            {
+                // Dead, body despawned (respawn pending): the host reads its configured formation (ReadFormationStealth); a
+                // living member of it that is visible or not loaded blocks the pass, the way an unread spawn does.
+                spawnIds.push_back(std::uint32_t(m.handle));
+                bool visibleOrUnknown = false;
+                for (Mob const& other : mobs)
+                    if (&other != &m && (other.formation ? other.formation : other.handle) == (m.formation ? m.formation : m.handle))
+                        visibleOrUnknown = visibleOrUnknown || (!other.spawnLoaded ? !other.respawnPending
+                                                                                    : other.alive && (!other.stealthed || other.inCombat));
+                bool anyAliveStealthed = false;
+                for (Mob const& other : mobs)
+                    if (&other != &m && other.spawnLoaded && other.alive &&
+                        (other.formation ? other.formation : other.handle) == (m.formation ? m.formation : m.handle))
+                        anyAliveStealthed = true;
+                if (visibleOrUnknown)
+                {
+                    fx::StandPullOwnObs unread;
+                    unread.unread = true;
+                    out.push_back(unread);
+                }
+                else if (anyAliveStealthed)
+                {
+                    // Every living member stealthed: observed through one of them (CoreStepWorld::StandPullOwn's despawn branch)
+                    fx::StandPullOwnObs o;
+                    o.formation = m.formation ? m.formation : m.handle;
+                    o.alive = o.bodyAlive = o.stealthed = o.formationStealthed = true;
+                    for (Mob const& other : mobs)
+                        if (&other != &m && other.spawnLoaded && other.alive &&
+                            (other.formation ? other.formation : other.handle) == o.formation)
+                        {
+                            float const d = fx::Dist3(other.x, other.y, other.z, step.x, step.y, step.z);
+                            if (o.distPoint < 0.0f || d < o.distPoint)
+                                o.distPoint = d;
+                        }
+                    out.push_back(o);
+                }
+                else
+                {
+                    // Every configured member dead: the host reads the formation dead (positive death evidence for an
+                    // own spawn with no body left to observe).
+                    fx::StandPullOwnObs o;
+                    o.formation = m.formation ? m.formation : m.handle;
+                    out.push_back(o);
+                }
+                continue;
+            }
             if (!m.packSpawn || !m.spawnLoaded)
                 continue;
             spawnIds.push_back(std::uint32_t(m.handle));
@@ -377,8 +473,34 @@ public:
                 formationSpawnIds.push_back(m.formationSpawn);
             fx::StandPullOwnObs o;
             o.formation = m.formation ? m.formation : m.handle;
+            o.bodyAlive = m.alive;
+            if (m.alive)
+                o.distPoint = fx::Dist3(m.x, m.y, m.z, step.x, step.y, step.z);
+            o.stealthed = m.stealthed;
+            o.inCombat = m.inCombat;
+            // The whole formation, escorts the row does not list included (the host's ReadFormationStealth): a loaded
+            // member is alive only while it is loaded, and a member with no body and no respawn pending is unresolved.
+            bool anyAlive = false, allStealth = true, unresolved = false;
             for (Mob const& other : mobs)
-                o.alive = o.alive || (other.alive && (other.formation ? other.formation : other.handle) == o.formation);
+            {
+                if ((other.formation ? other.formation : other.handle) != o.formation)
+                    continue;
+                if (!other.spawnLoaded)
+                {
+                    if (!other.respawnPending)
+                        unresolved = true; // no body, no respawn pending: unknown, not stealthed
+                    allStealth = allStealth && other.respawnPending;
+                    continue;
+                }
+                if (!other.alive)
+                    continue;
+                anyAlive = true;
+                allStealth = allStealth && other.stealthed && !other.inCombat;
+            }
+            o.alive = anyAlive;
+            o.formationStealthed = anyAlive && allStealth;
+            if (!o.alive && unresolved)
+                o.unread = true;
             out.push_back(o);
         }
         return !out.empty();
@@ -523,6 +645,7 @@ void BuildFacts(Facts& f, ScriptWorld& w, Run const& r)
         lo.inWater = false; lo.casting = true; lo.moveFailed = false; lo.moveFailReason = "none";
     }
     f.pointLiquid = [](float, float, float) { return false; };       // set by the core reader (terrain liquid status)
+    f.lootAheadPackUnits = [](float, float, float, float, std::vector<DungeonRun::LootAheadPackUnit>&) {}; // set by the core reader
     // set by the core reader (TbRunFacts.cpp pointFloorZ: the walkable height under the point); the scripted dungeon is flat at the plan's z, which
     // is what a wipe's return needs to judge a landing point dry and on its floor (SkipLandingDry)
     f.pointFloorZ = [](float, float, float z) { return z; };
@@ -734,6 +857,58 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (plan->steps[i].kind == ai::PlanStepKind::Move) firstMove = i;
         if (plan->steps[i].kind == ai::PlanStepKind::Boss) firstBoss = i;
     }
+    // T19: the loot-ahead on death read: key off -> no call; key on with no fight and no record -> no call; key on in a fight
+    // -> one call per wanted pair and both bodies listed; one failed answer -> not read.
+    {
+        ai::DungeonPlan lp;
+        ai::PlanStep mv;
+        mv.kind = ai::PlanStepKind::Move;
+        ai::PlanStep ln;
+        ln.kind = ai::PlanStepKind::Loot;
+        ln.entry = 9956;
+        ln.item = 11885;
+        lp.steps = {mv, ln};
+        auto body = [](std::uint64_t guid, float x)
+        {
+            DungeonRun::LootAheadDeadFact d;
+            d.guid = guid;
+            d.entry = 9956;
+            d.x = x;
+            d.y = -400.0f;
+            d.z = -91.8f;
+            d.corpseRemainSec = 50;
+            d.lootRead = true;
+            d.hasItem = true;
+            return d;
+        };
+        ScriptWorld w;
+        w.lootAheadBodyList = {body(0xb7, 1310.0f), body(0xb8, 1320.0f)};
+        Run r = Start(&lp);
+        Facts off;
+        off.lootAheadOnDeath = false;
+        off.anyInCombat = true;
+        fx::ReadLootAheadDeadFacts(off, r, w);
+        if (w.lootAheadCalls != 0 || off.lootAheadDeadRead)
+            failures.push_back("loot-ahead on death: the key off read the bodies");
+        Facts quiet;
+        quiet.lootAheadOnDeath = true;
+        fx::ReadLootAheadDeadFacts(quiet, r, w);
+        if (w.lootAheadCalls != 0 || quiet.lootAheadDeadRead)
+            failures.push_back("loot-ahead on death: a quiet run with no record read the bodies");
+        Facts fight;
+        fight.lootAheadOnDeath = true;
+        fight.anyInCombat = true;
+        fx::ReadLootAheadDeadFacts(fight, r, w);
+        if (w.lootAheadCalls != 1 || !fight.lootAheadDeadRead || fight.lootAheadDead.size() != 2)
+            failures.push_back("loot-ahead on death: a fight did not list both bodies");
+        Facts unknown;
+        unknown.lootAheadOnDeath = true;
+        unknown.anyInCombat = true;
+        w.lootAheadBodiesKnown = false;
+        fx::ReadLootAheadDeadFacts(unknown, r, w);
+        if (unknown.lootAheadDeadRead)
+            failures.push_back("loot-ahead on death: an unanswered scan was read as read");
+    }
     // forward / shortcut / anchor: the policy asked on the previous tick
     {
         ScriptWorld w;
@@ -920,17 +1095,90 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         DungeonRun::MoveProbeCache probe;
         fx::ReadStepFacts(f, r, lead, probe, w);
         NoteChanged(f);
-        bool ok = f.stepPackSpawns.size() == 2;
+        bool ok = f.stepPackSpawns.size() == 3;
         if (ok)
         {
             PackSpawnFact const& a = f.stepPackSpawns[0];
             PackSpawnFact const& b = f.stepPackSpawns[1];
-            ok = a.alive && a.guid == 5001 && a.entry == entry && !b.alive && b.guid == 0 && b.entry == entry;
+            PackSpawnFact const& c = f.stepPackSpawns[2];
+            ok = a.alive && a.guid == 5001 && a.entry == entry && !a.unread && !a.poolInactive &&
+                !b.alive && b.guid == 0 && b.entry == entry && !b.unread && !b.poolInactive &&
+                !c.alive && c.guid == 0 && c.entry == entry && c.unread && !c.poolInactive;
         }
         if (!ok)
-            failures.push_back("pack spawns: a respawn-pending spawn reads dead, an unloaded spawn stays unread");
+            failures.push_back("pack spawns: a respawn-pending spawn reads dead, an unloaded selected spawn reads unread");
         else
-            std::printf("pack spawns: alive read, respawn pending read dead, unloaded spawn unread: ok\n");
+            std::printf("pack spawns: alive read, respawn pending read dead, unloaded selected spawn unread: ok\n");
+    }
+    // pool slots (#1265): the reader distinguishes an inactive pool slot (20052021, not selected) from a live pool
+    // mate (20052015), a selected unread slot (20052020) and a death followed by a pool reroll.
+    {
+        ScriptWorld w;
+        Run r = Start(plan);
+        r.step = firstPull;
+        w.Prepare(r);
+        w.x = plan->steps[firstPull].x; w.y = plan->steps[firstPull].y; w.z = plan->steps[firstPull].z;
+        auto slot = [&](std::uint64_t handle, bool body, bool alive, bool pending, bool pooled, bool selected)
+        {
+            Mob m;
+            m.handle = handle; m.entry = 9956;
+            m.x = w.x; m.y = w.y; m.z = w.z;
+            m.packSpawn = true;
+            m.spawnLoaded = body; m.alive = alive; m.respawnPending = pending;
+            m.pooled = pooled; m.poolSelected = selected;
+            return m;
+        };
+        Mob inactive = slot(20052021, false, false, false, true, false);
+        Mob live = slot(20052015, true, true, false, true, true);
+        Mob unread = slot(20052020, false, false, false, true, true);
+        auto read = [&](std::vector<Mob> mobs, Facts& f)
+        {
+            w.mobs = std::move(mobs);
+            fx::LeadView lead; lead.x = w.x; lead.y = w.y; lead.z = w.z; lead.alive = true; lead.mapId = plan->map;
+            DungeonRun::MoveProbeCache probe;
+            fx::ReadStepFacts(f, r, lead, probe, w);
+            NoteChanged(f);
+        };
+        auto find = [](Facts const& f, std::uint32_t id) -> PackSpawnFact const*
+        {
+            for (PackSpawnFact const& s : f.stepPackSpawns)
+                if (s.spawnId == id)
+                    return &s;
+            return nullptr;
+        };
+        Facts f;
+        read({ inactive, live, unread }, f);
+        PackSpawnFact const* a = find(f, 20052021);
+        PackSpawnFact const* b = find(f, 20052015);
+        PackSpawnFact const* c = find(f, 20052020);
+        bool ok = a && b && c &&
+            a->poolInactive && !a->unread && !a->alive && a->guid == 0 &&
+            b->alive && b->guid == 20052015 && !b->poolInactive && !b->unread &&
+            c->unread && !c->poolInactive && !c->alive && c->guid == 0;
+        if (!ok)
+            failures.push_back("pack spawns: inactive pool slot 20052021, live mate 20052015 and selected unread 20052020 are not distinguished");
+        // death then pool reroll: live -> dead with a pending respawn -> inactive after the roll picks 20052015 instead
+        Mob rolling = slot(20052021, true, true, false, true, true);
+        Facts g;
+        read({ rolling }, g);
+        PackSpawnFact const* liveFirst = find(g, 20052021);
+        rolling.alive = false; rolling.spawnLoaded = false; rolling.respawnPending = true;
+        Facts h;
+        read({ rolling }, h);
+        PackSpawnFact const* dead = find(h, 20052021);
+        rolling.respawnPending = false; rolling.poolSelected = false;
+        Facts i;
+        read({ rolling, live }, i);
+        PackSpawnFact const* inactiveAfter = find(i, 20052021);
+        PackSpawnFact const* rerolled = find(i, 20052015);
+        ok = liveFirst && liveFirst->alive && liveFirst->guid == 20052021 &&
+            dead && !dead->alive && dead->guid == 0 && !dead->unread && !dead->poolInactive &&
+            inactiveAfter && inactiveAfter->poolInactive && !inactiveAfter->unread && !inactiveAfter->alive &&
+            rerolled && rerolled->alive && rerolled->guid == 20052015;
+        if (!ok)
+            failures.push_back("pack spawns: death then pool reroll does not read live -> dead -> inactive + live mate");
+        if (failures.empty())
+            std::printf("pack spawns pool slots: inactive, live mate, selected unread, death then reroll: ok\n");
     }
     // the pull read's verdicts on the row's own spawns: a spawn the read classifies as Left is flagged (the pack hold
     // must not wait on a row dev clears at once), and a patrol-role spawn keeps its role for the hold's exclusion
@@ -944,6 +1192,8 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         Mob left;
         left.handle = 5004; left.entry = entry; left.x = w.x + 38.0f; left.y = w.y; left.z = w.z;
         left.packSpawn = true;
+        left.evading = true;      // running home: the away wait must not pull it (StandPullAwayWait holds)
+        left.attackable = false;  // ... and not attackable either
         Mob far;
         far.handle = 5005; far.entry = entry; far.x = w.x + 25.0f; far.y = w.y; far.z = w.z;
         far.ownWaypoint = true; far.packSpawn = true;
@@ -963,8 +1213,57 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         }
         if (f.stepPackSpawns.size() != 2 || !leftFlag || !patrolRole)
             failures.push_back("pack spawns: a spawn the read lists as Left is flagged, a patrol-role spawn keeps its role");
+        // The read's nearest Left unit (the away wait's own target) keeps the observed eligibility: a unit running home or
+        // not attackable is never pulled (an invalid-target refusal marks a living creature unreachable).
+        else if (f.packNearestLeft.guid != 5004 || !f.packNearestLeft.evading || f.packNearestLeft.attackable)
+            failures.push_back("pack nearest left: the read's evade and attackable flags must carry to StandPullAwayWait");
         else
-            std::printf("pack spawns: Left flag and patrol role read: ok\n");
+            std::printf("pack spawns: Left flag and patrol role read, the nearest left's evade and attackable kept: ok\n");
+    }
+    // a pull row's own walker that did not hold it: the spawn's own creature_addon path (CoreStepWorld::PackSpawns)
+    // flags walksPath, so the cleared note names why the row went on without it; the decision is the same either way
+    // (walksPath is note-only for a pull row). A spawn dead with its body gone and its respawn pending holds nothing.
+    {
+        auto clear = [](bool walksPath) {
+            ai::DungeonPlan pullPlan;
+            PlanStep pull;
+            pull.kind = PlanStepKind::Pull;
+            pull.x = 0.0f; pull.y = 0.0f; pull.z = 0.0f;
+            pull.radius = 10.0f;
+            pull.entries = { 11318 };
+            ai::NormalizePlanStep(pull);
+            PlanStep after;
+            after.kind = PlanStepKind::Move;
+            after.x = 90.0f; after.y = 0.0f; after.z = 0.0f;
+            pullPlan.steps = { pull, after };
+            Run r = Start(&pullPlan);
+            ScriptWorld w;
+            w.Prepare(r);
+            Mob walker;
+            walker.handle = 5100; walker.entry = 999999;
+            walker.x = 0.0f; walker.y = 0.0f; walker.z = 0.0f;
+            walker.packSpawn = true;
+            walker.spawnLoaded = false; walker.respawnPending = true;
+            walker.walksPath = walksPath;
+            w.mobs = { walker };
+            Facts f;
+            BuildFacts(f, w, r);
+            fx::LeadView lead; lead.x = 0.0f; lead.y = 0.0f; lead.z = 0.0f; lead.alive = true; lead.mapId = pullPlan.map;
+            DungeonRun::MoveProbeCache probe;
+            fx::ReadStepFacts(f, r, lead, probe, w);
+            NoteChanged(f);
+            Tick(r, f, kTickMs);
+            std::pair<std::size_t, std::string> out{ r.step, r.note };
+            return out;
+        };
+        std::pair<std::size_t, std::string> const plain = clear(false);
+        std::pair<std::size_t, std::string> const walked = clear(true);
+        std::string const want = "pack cleared; 999999 spawn 5100 did not hold: dead";
+        if (plain.first != 1 || walked.first != 1 || plain.second != "pack cleared" || walked.second != want)
+            failures.push_back("pack spawns: a dead pack walker did not hold, the cleared note names it and the row clears as "
+                               "before (" + plain.second + " / " + walked.second + ")");
+        else
+            std::printf("pack spawns: a dead pack walker is named in the cleared note, the decision unchanged: ok\n");
     }
     // a wait_clear row guards the spawns its radius holds: a guard that walked 20 yd off its spawn (the row's
     // radius is 12) is still read, so the scan reaches past the radius and the row does not advance on a living pack
@@ -1261,6 +1560,25 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         else
             std::printf("critter engaged read: excluded, its combat alone is no fight: ok\n");
     }
+    // The stalled-fight release reads the core's own "cannot reach" (UnitFact::cannotReach): the engaged read carries it.
+    {
+        fx::EngagedObs fish;
+        fish.handle = 0xF130000001000019ull;
+        fish.entry = 4827;
+        fish.creature = true;
+        fish.creatureType = kCreatureHumanoid;
+        fish.health = fish.maxHealth = 100;
+        fish.cannotReach = true;
+        Facts f;
+        f.anyInCombat = true;
+        f.leadInCombat = true;
+        std::size_t cut = 0;
+        fx::ReadFightFacts(f, nullptr, { fish }, nullptr, &cut, true, false);
+        if (!(cut == 0 && f.engagedRead && f.engagedUnits.size() == 1 && f.engagedUnits[0].cannotReach))
+            failures.push_back("the engaged read copies cannotReach");
+        else
+            std::printf("engaged read: cannotReach copied: ok\n");
+    }
     {
         // TBF #977: a phase-counter data hold with entries (Zul'Farrak's pyramid waves, radius 14) reads its units out to 50 yd;
         // the same row without the at-least flag, and a smaller radius row of another kind, keep the radius.
@@ -1441,8 +1759,9 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
 }
 
 // #942: Facts::leadShotYd. The glue reads PullStrategy::GetRangedOpeningRange (a bow tank: Shoot Bow's 35 yd less the
-// contact distance; no ranged weapon, skill, spell or ammo: 0) and keeps it on an authored stand-pull step only
-// (AuthoredStandStep, the same rule the glue calls); every other row reads 0. A stand request reads as none found.
+// contact distance; no ranged weapon, skill, spell or ammo: 0) and keeps it on an authored stand-pull step
+// (AuthoredStandStep, the same rule the glue calls) and on a wait_clear step (its returning-walker pull, #1043: the
+// glue passes true there too); every other row reads 0. A stand request reads as none found.
 // #1016: the lead's pull strategy state reaches Facts with the guard read (and only then).
 void LeadPullChecks(std::vector<std::string>& failures)
 {
@@ -1529,10 +1848,12 @@ void StandShotChecks(std::vector<std::string>& failures)
 void StandPullFillChecks(std::vector<std::string>& failures)
 {
     std::size_t const before = failures.size();
-    struct Seen { bool patrols; bool los; std::uint32_t cycleMs = 0; };
+    struct Seen { bool patrols; bool los; std::uint32_t cycleMs = 0; bool aheadBlocked = false; };
     std::map<std::uint64_t, Seen> world;
     std::size_t asked = 0;
-    auto read = [&world](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
+    // #1057: where the scripted world's first point with a line of sight lies (set per plan below, a few yards off its stand).
+    float offX = 0.0f, offY = 0.0f, offZ = 0.0f;
+    auto read = [&world, &offX, &offY, &offZ](std::uint64_t handle, bool wantLos, fx::StandPullUnitObs& o)
     {
         auto const it = world.find(handle);
         if (it == world.end())
@@ -1543,6 +1864,23 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         o.losStandRead = wantLos; // #1016: the stand's own sight, asked with the tank's
         o.losStand = wantLos && it->second.los;
         o.cycleMs = it->second.cycleMs;
+        if (it->second.aheadBlocked)
+        {
+            o.losStandAhead = false;
+            o.aheadSamples = 7;
+            o.aheadBlockMs = 1500;
+            o.aheadBlockLead = false;
+            o.aheadBlockX = offX;
+            o.aheadBlockY = offY;
+            o.aheadBlockZ = offZ;
+        }
+        // #1057 / #1265: the point the tank steps off the stand to, looked for when the stand cannot see the unit or
+        // when a body-row walker it sees now is blocked ahead on the stand side.
+        o.stepOffRead = o.losStandRead && (!o.losStand || it->second.aheadBlocked);
+        o.stepOffKnown = o.stepOffRead;
+        o.stepOffX = offX;
+        o.stepOffY = offY;
+        o.stepOffZ = offZ;
     };
     auto facts = [&](float leadX, float leadY, float leadZ, std::uint32_t entry, float dist, float unitZ, bool fill)
     {
@@ -1591,6 +1929,9 @@ void StandPullFillChecks(std::vector<std::string>& failures)
     after.leg = 1;
     pullPlan.steps = {stand, pull, after};
     auto pullFacts = [&](float dist, bool fill) { return facts(stand.x, stand.y, stand.z, 14750, dist, pull.z, fill); };
+    offX = stand.x + 6.0f; // the tank's few steps off the stand for its sight
+    offY = stand.y;
+    offZ = stand.z;
 
     // 1. A patroller out of shot: the row holds at the stand; in shot with sight it fires from the stand.
     world = {{9, Seen{true, true}}};
@@ -1632,6 +1973,28 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         if (!f.packNearestLeft.losStandKnown || f.packNearestLeft.losStand || f.packNearestLeft.losLead || far.packNearestLeft.losStandKnown)
             failures.push_back("#1016: the nearest unit left must be asked for the stand's sight within the shot only (and no tank sight)");
     }
+    // 1c. #1057: the step-off point is set only when the stand cannot see the unit (an in-sight one keeps it unset: the tank opens
+    // from the stand), the point the run's clearance is read from as well.
+    world = {{9, Seen{false, false}}};
+    Facts blocked = pullFacts(20.0f, true);
+    world = {{9, Seen{false, true}}};
+    Facts inSight = pullFacts(20.0f, true);
+    if (!blocked.units.front().losStandKnown || blocked.units.front().losStand || !blocked.units.front().stepOffKnown ||
+        blocked.units.front().stepOffX != offX || blocked.units.front().stepOffY != offY || blocked.units.front().stepOffZ != offZ)
+        failures.push_back("#1057: the step-off point must be filled when the stand cannot see the unit");
+    if (!inSight.units.front().losStand || inSight.units.front().stepOffKnown)
+        failures.push_back("#1057: an in-sight unit must keep the step-off point unset");
+    // #1265: a walker the stand sees now but not at its stand-side sample 1500 ms ahead keeps the step-off point the
+    // glue explicitly read for it (TortoiseBots.Run.StandPullBodyAfterLap + TortoiseBots.Run.StandPullShotLosAhead).
+    world = {{9, Seen{true, true, 0, true}}};
+    Facts aheadBlocked = pullFacts(20.0f, true);
+    if (!aheadBlocked.units.front().losStandKnown || !aheadBlocked.units.front().losStand ||
+        aheadBlocked.units.front().losStandAhead || aheadBlocked.units.front().losStandAheadBlockMs != 1500 ||
+        aheadBlocked.units.front().losStandAheadBlockLead || !aheadBlocked.units.front().stepOffKnown ||
+        aheadBlocked.units.front().stepOffX != offX || aheadBlocked.units.front().stepOffY != offY ||
+        aheadBlocked.units.front().stepOffZ != offZ)
+        failures.push_back("#1265: a walker visible now but blocked ahead on the stand side must keep the step-off point it was read for");
+
     // 2. A static unit in shot with sight: fires at once (the unfilled read names it static first).
     world = {{9, Seen{false, true}}};
     {
@@ -1642,7 +2005,9 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             failures.push_back("#942 r2: a static unit in shot and sight must be pulled from the stand at once; got '" + order +
                 "' (" + r.note + ")");
     }
-    // 3. No sight: a static unit falls back to the plain pull after the one-tick note; a patroller keeps waiting.
+    // 3. No sight: a static unit falls back to the plain pull after the one-tick note, and the plain pull's way to the sight is the
+    // run's own walk to the step-off point (the pull order alone would walk the tank at the unit); the pull goes out once the tank's
+    // own sight holds from there. A patroller in range is not waited for either (#1057): the gate starts the same walk at once.
     world = {{9, Seen{false, false}}};
     {
         Run r = Start(&pullPlan, 1);
@@ -1652,18 +2017,27 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         std::string order;
         for (int i = 0; i < 4 && order.empty(); ++i)
             order = Tick(r, f, kTickMs);
-        if (!noted || order != "pullback 9")
-            failures.push_back("#942 r2: a static unit out of sight must fall back to the plain pull; got '" + first + "' then '" +
-                order + "' (" + r.note + ")");
+        bool const walk = order == "move -12244.0 -1497.5 132.8"; // offX/offY/offZ: the few steps off the stand
+        Facts at = facts(offX, offY, offZ, 14750, 20.0f, pull.z, true);
+        at.units.front().losLead = true; // the glue's read from the point: the tank sees it there
+        std::string const shot = Tick(r, at, kTickMs);
+        if (!noted || !walk || shot != "pullback 9")
+            failures.push_back("#942 r2: a static unit out of sight must fall back to the plain pull from its step-off point; got '" +
+                first + "' then '" + order + "' then '" + shot + "' (" + r.note + ")");
     }
     world = {{9, Seen{true, false}}};
     {
         Run r = Start(&pullPlan, 1);
         Facts f = pullFacts(20.0f, true);
-        std::string const order = Tick(r, f, kTickMs);
-        if (!order.empty() || r.note.find("out of sight") == std::string::npos)
-            failures.push_back("#942 r2: a patroller in range but out of sight must keep the row waiting; got '" + order + "' (" +
-                r.note + ")");
+        std::string walk;
+        for (int i = 0; i < 4 && walk.empty() && r.state == State::Running; ++i)
+            walk = Tick(r, f, kTickMs);
+        Facts at = facts(offX, offY, offZ, 14750, 20.0f, pull.z, true);
+        at.units.front().losLead = true; // the glue's read from the point: the tank sees it there
+        std::string const shot = Tick(r, at, kTickMs);
+        if (walk != "move -12244.0 -1497.5 132.8" || shot != "pullback 9")
+            failures.push_back("#1057: a patroller in range but out of sight must walk the tank to its step-off point and fire from it; "
+                "got '" + walk + "' then '" + shot + "' (" + r.note + ")");
     }
     // 4. A boss stand-pull row: holds out of shot, fires in shot with sight. Unfilled, he is never in sight and the row
     // waits (600 s, then the pause).
@@ -1689,6 +2063,9 @@ void StandPullFillChecks(std::vector<std::string>& failures)
     bossAfter.leg = 1;
     bossPlan.steps = {bossStand, boss, bossAfter};
     auto bossFacts = [&](float dist, bool fill) { return facts(bossStand.x, bossStand.y, bossStand.z, 3976, dist, boss.z, fill); };
+    offX = bossStand.x + 6.0f;
+    offY = bossStand.y;
+    offZ = bossStand.z;
     world = {{9, Seen{true, true}}};
     {
         Run r = Start(&bossPlan, 1);
@@ -1817,7 +2194,7 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             fighting.inCombat = true;
             fx::StandPatrolObs friendly = obs(34, 10471, 15.0f, stand.z);
             friendly.hostile = false;
-            fx::StandPatrolObs farOut = obs(35, 10471, fx::StandPatrolScanYd(f) + 1.0f, stand.z);
+            fx::StandPatrolObs farOut = obs(35, 10471, fx::StandPatrolScanYd(f, r) + 1.0f, stand.z);
             fx::StandPatrolObs follower = obs(36, 10472, 25.0f, pull.z);
             follower.ownWaypoint = false;
             follower.followsWaypointLeader = true;
@@ -1839,6 +2216,75 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             if (!nearest)
                 failures.push_back("#943: the fill must keep the " + std::to_string(fx::kMaxStandPatrols) + " nearest; got " +
                     std::to_string(capped));
+            // The plain pull's target can lie past the shot: the gate's release pulls it where it stands, and its way runs
+            // from that target to the lead bot, so a patrol on the way stands far from the lead bot too. A 30 yd shot, a
+            // target 58 yd out and the patrol 75.7 yd out (16 yd off the target's way): the shot-sized 68 yd scan listed
+            // neither and the policy pulled into it; the scan must reach the target's way (58 + the 30 yd clearance).
+            Facts distant = pullFacts(58.0f, true);
+            distant.units.front().x = stand.x + 58.0f; // 58 yd east of the lead bot: out of the 30 yd shot
+            distant.units.front().y = stand.y;
+            Run distantRun = Start(&pullPlan, 1);
+            float const shotScan = std::max(DungeonRun::kStandPullClearMaxYd,
+                distant.leadShotYd + DungeonRun::kStandPullPathClearYd) + DungeonRun::kStandPullStepOffYd;
+            fx::StandPatrolObs farLane = obs(37, 10471, 75.7f, stand.z);
+            farLane.x = stand.x + 74.0f; // 16 yd off the way to the target
+            farLane.y = stand.y - 16.0f;
+            std::size_t const farKept = fx::FillStandPatrols(distant, distantRun, pull.z, {farLane});
+            float const farScan = fx::StandPatrolScanYd(distant, distantRun);
+            bool const farOk = farScan >= 75.7f && shotScan < 75.7f && farKept == 1 && distant.standPatrols.size() == 1 &&
+                distant.standPatrols.front().guid == 37;
+            if (!farOk)
+                failures.push_back("#943: a patrol on a distant plain pull's way must be read (58 yd target, 75.7 yd patrol, "
+                                   "16 yd off its way); scan " + std::to_string(farScan) + " yd (the shot's " +
+                                   std::to_string(shotScan) + "), kept " + std::to_string(farKept));
+            // The release's other targets are in none of the three lists: the away formation's known unit
+            // (Facts::packNearestLeft) and a survivor the step's fight record holds (Facts::stepFightUnits). Their ways
+            // run to the lead bot too, so a patrol on one stands as far out as the target does: 80 yd out and 75.7 yd
+            // off the lead bot behind the empty lists' 68 yd scan listed nothing, an empty clearance read.
+            auto scanCase = [&](const char* what, Facts& caseF, Run& caseRun) -> bool
+            {
+                fx::StandPatrolObs lane = obs(38, 10471, 75.7f, stand.z);
+                lane.x = stand.x + 74.0f; // 16 yd off the 80 yd way
+                lane.y = stand.y - 16.0f;
+                float const scan = fx::StandPatrolScanYd(caseF, caseRun);
+                std::size_t const keptN = fx::FillStandPatrols(caseF, caseRun, pull.z, {lane});
+                bool const ok = scan >= 110.0f && keptN == 1 && caseF.standPatrols.size() == 1 &&
+                    caseF.standPatrols.front().guid == 38;
+                if (!ok)
+                    failures.push_back(std::string("#943: a patrol on the way of ") + what + " must be read (80 yd target, "
+                        "75.7 yd patrol, 16 yd off its way); scan " + std::to_string(scan) + " yd, kept " +
+                        std::to_string(keptN));
+                return ok;
+            };
+            {
+                Facts away = pullFacts(22.0f, true);
+                away.units.clear();
+                away.packNearestLeft.guid = 77;
+                away.packNearestLeft.entry = 14750;
+                away.packNearestLeft.formation = 100; // the pack's own formation, alive out of the read
+                away.packNearestLeft.x = stand.x + 80.0f;
+                away.packNearestLeft.y = stand.y;
+                away.packNearestLeft.z = pull.z;
+                Run awayRun = Start(&pullPlan, 1);
+                scanCase("the away formation's known unit", away, awayRun);
+            }
+            {
+                Facts survivor = pullFacts(22.0f, true);
+                survivor.units.clear();
+                OwnUnitFact held;
+                held.guid = 91;
+                held.state = OwnUnitState::Alive;
+                held.entry = 14750;
+                held.x = stand.x + 80.0f;
+                held.y = stand.y;
+                held.z = pull.z;
+                held.health = 40;
+                held.hostile = true;
+                held.attackable = true;
+                survivor.stepFightUnits = {held};
+                Run survivorRun = Start(&pullPlan, 1);
+                scanCase("a survivor the step's fight record holds", survivor, survivorRun);
+            }
             // Not read: in a fight, no shot, a boss stand-pull row, a plain row (the list stays empty).
             Facts fight = pullFacts(22.0f, true);
             fight.anyInCombat = true;
@@ -1849,6 +2295,58 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             if (fx::FillStandPatrols(fight, r, pull.z, {lane}) != 0 || fx::FillStandPatrols(noShot, r, pull.z, {lane}) != 0 ||
                 fx::FillStandPatrols(bossF, bossRun, boss.z, {lane}) != 0 || !fight.standPatrols.empty())
                 failures.push_back("#943: the fill must read nothing in a fight, without a shot or on a boss row");
+            // The nearest-first cut must not drop the patrol that stands on the way a pull runs. A target 58 yd
+            // east, sixteen closer patrols behind the lead bot (off every way), and the blocker 17.9 yd off the target's
+            // way: the blocker is kept first, and the gate holds with it. (The 16 nearest displaced it, and the release
+            // pulled through it.)
+            {
+                Facts wayF = pullFacts(58.0f, true);
+                wayF.units.front().x = stand.x + 58.0f;
+                wayF.units.front().y = stand.y;
+                Run wayRun = Start(&pullPlan, 1);
+                std::vector<fx::StandPatrolObs> crowd;
+                for (std::uint64_t i = 0; i < 16; ++i)
+                {
+                    fx::StandPatrolObs o = obs(200 + i, 10475, 31.0f + static_cast<float>(i) * 0.2f, stand.z);
+                    o.x = stand.x - 5.0f; // behind the lead bot: off every way
+                    crowd.push_back(o);
+                }
+                fx::StandPatrolObs route = obs(50, 10471, 34.9f, stand.z);
+                route.x = stand.x + 30.0f; // 17.9 yd off the target's way
+                route.y = stand.y - 17.9f;
+                crowd.push_back(route);
+                std::size_t const keptN = fx::FillStandPatrols(wayF, wayRun, pull.z, crowd);
+                if (keptN != fx::kMaxStandPatrols || wayF.standPatrols.front().guid != 50)
+                    failures.push_back("the fill must keep the patrol on the pull's way before the nearer "
+                                       "off-way ones; got " + std::to_string(keptN));
+                std::string const firstOrder = Tick(wayRun, wayF, kTickMs); // the units that walk no patrol wait for the blocker
+                std::string const waitOrder = Tick(wayRun, wayF, kTickMs);
+                if (!firstOrder.empty() || !waitOrder.empty() || wayRun.state != State::Running ||
+                    wayRun.standPullBlockerGuid != 50)
+                    failures.push_back("a patrol 17.9 yd off the way of a distant release target must be the "
+                                       "blocker the gate waits for; blocker " +
+                        std::to_string(wayRun.standPullBlockerGuid) + " ('" + waitOrder + "', " + wayRun.note + ")");
+                // ... and a target's own floor is in the scan's band: a target 8 yd above the stand, its blocker 11 yd
+                // above (3 yd above the target, 2.2 yd off the way) is read, where the lead's and the row's floors alone
+                // dropped it.
+                Facts upF = pullFacts(58.0f, true);
+                upF.units.front().x = stand.x + 58.0f;
+                upF.units.front().y = stand.y;
+                upF.units.front().z = stand.z + 8.0f;
+                Run upRun = Start(&pullPlan, 1);
+                fx::StandPatrolObs above = obs(51, 10471, 34.9f, stand.z + 11.0f);
+                above.x = stand.x + 30.0f;
+                above.y = stand.y - 2.2f;
+                std::size_t const aboveKept = fx::FillStandPatrols(upF, upRun, pull.z, {above});
+                Tick(upRun, upF, kTickMs);
+                std::string const aboveWait = Tick(upRun, upF, kTickMs);
+                if (aboveKept != 1 || upF.standPatrols.front().guid != 51 || !aboveWait.empty() ||
+                    upRun.standPullBlockerGuid != 51)
+                    failures.push_back("a blocker on the way of a target above the stand must be read and hold "
+                                       "(target 8 yd up, blocker 11 yd up, 2.2 yd off the way); kept " +
+                        std::to_string(aboveKept) + ", blocker " + std::to_string(upRun.standPullBlockerGuid) + " (" +
+                        upRun.note + ")");
+            }
         }
         // 2. Through the policy: the lane patroller 18 yd off holds the in-shot pull; the unfilled list (33f86ab3b's glue)
         // pulls at once with it there (the Scholomance fight it joined). Walked off, the pull goes out.
@@ -1885,6 +2383,45 @@ void StandPullFillChecks(std::vector<std::string>& failures)
                 failures.push_back("#943: a lane patroller that never leaves must hold the in-shot pull 180 s, then pull; got '" +
                     order + "' after " + std::to_string(ms) + " ms (" + r.note + ")");
         }
+    }
+    // #1265 FillStandPatrols carries the next point (the walk's end) when the glue read one, and leaves it unread otherwise.
+    {
+        world = {{9, Seen{true, true}}};
+        auto nextObs = [&](std::uint64_t handle, bool known)
+        {
+            fx::StandPatrolObs o;
+            o.handle = handle;
+            o.entry = 10471;
+            o.x = stand.x;
+            o.y = stand.y - 18.0f;
+            o.z = stand.z;
+            o.distLead = 18.0f;
+            o.hostile = true;
+            o.alive = true;
+            o.ownWaypoint = true;
+            o.nextKnown = known;
+            if (known)
+            {
+                o.nextX = 11.0f;
+                o.nextY = 22.0f;
+                o.nextZ = 33.0f;
+            }
+            return o;
+        };
+        Run r = Start(&pullPlan, 1);
+        Facts f = pullFacts(22.0f, true);
+        fx::FillStandPatrols(f, r, pull.z, {nextObs(40, true), nextObs(41, false)});
+        bool sawKnown = false, sawUnread = false;
+        for (UnitFact const& u : f.standPatrols)
+        {
+            if (u.guid == 40)
+                sawKnown = u.nextKnown && u.nextX == 11.0f && u.nextY == 22.0f && u.nextZ == 33.0f;
+            if (u.guid == 41)
+                sawUnread = !u.nextKnown && u.nextX == 0.0f && u.nextY == 0.0f && u.nextZ == 0.0f;
+        }
+        if (f.standPatrols.size() != 2 || !sawKnown || !sawUnread)
+            failures.push_back("#1265: FillStandPatrols must carry the next point onto the kept UnitFact, and leave it unread "
+                               "when the obs has none");
     }
     // #942 r7: the row's own formations on Forever. (a) The read: a stand-pull row's units carry their formation, the pack
     // spawns' formations fill Facts::standPullOwnRead / standPullOwnAlive, the scope drops another formation walking
@@ -1948,8 +2485,8 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         std::vector<fx::StandPullOwnObs> own(1);
         own[0].formation = 0x3e;
         own[0].alive = true;
-        fx::FillStandPullOwn(away, own);
-        fx::FillStandPullOwn(away, own); // each formation once
+        fx::FillStandPullOwn(away, held, own);
+        fx::FillStandPullOwn(away, held, own); // each formation once
         DungeonRun::ScopeStandPullFacts(held, away);
         std::string const order = Tick(held, away, kTickMs);
         bool const holds = order.empty() && held.step == 1 && held.state == State::Running && away.standPullOwnRead.size() == 1 &&
@@ -1961,6 +2498,195 @@ void StandPullFillChecks(std::vector<std::string>& failures)
         if (!holds || old.step != 2)
             failures.push_back("#942 r7: the own group away must hold the row at the stand (unfilled: pack cleared); got '" +
                 order + "' (" + held.note + "), unfilled step " + std::to_string(old.step));
+        // (b2) The same formation stealthed (the gallery Spectres, Greater Invisibility 16380): the read lists it in
+        // Facts::standPullOwnStealthed only while every alive body of the row's own spawns is stealthed and none is in
+        // combat, and the row is then passed ("walked through a stealthed pack") instead of the 600 s wait and its pause.
+        {
+            auto readStealth = [&](bool riderStealth, bool batStealth, bool batCombat, Run& out)
+            {
+                out = Start(&pullPlan, 1);
+                ScriptWorld w2;
+                w2.Prepare(out);
+                Mob r2 = rider, b2 = bat;
+                r2.stealthed = riderStealth;
+                b2.stealthed = batStealth;
+                b2.inCombat = batCombat;
+                w2.mobs = {r2, b2};
+                w2.x = stand.x; w2.y = stand.y; w2.z = stand.z;
+                Facts rf;
+                fx::ReadStepFacts(rf, out, lead, probe, w2);
+                return rf;
+            };
+            // A visible escort of the same formation that the row does not list (no pack spawn, so no own observation): the
+            // formation is not stealthed whatever the listed bodies carry (partial observation = unknown = the wait as before).
+            Run escortR;
+            Facts escortFacts;
+            {
+                escortR = Start(&pullPlan, 1);
+                ScriptWorld w3;
+                w3.Prepare(escortR);
+                Mob r3 = rider, b3 = bat, escort = rider;
+                r3.stealthed = b3.stealthed = true;
+                escort.handle = 90; escort.packSpawn = false; escort.stealthed = false; escort.x = pull.x + 3.0f;
+                w3.mobs = {r3, b3, escort};
+                w3.x = stand.x; w3.y = stand.y; w3.z = stand.z;
+                fx::ReadStepFacts(escortFacts, escortR, lead, probe, w3);
+            }
+            // A mixed pack: the loaded stealthed formation and an own spawn the map has no body for (grid not loaded, no respawn
+            // pending): unread is not stealthed, the wait as before. A dead one (respawn pending) is accounted for.
+            Run unreadR, deadR;
+            Facts unreadFacts, deadFacts;
+            for (bool pending : {false, true})
+            {
+                Run& run = pending ? deadR : unreadR;
+                run = Start(&pullPlan, 1);
+                ScriptWorld w4;
+                w4.Prepare(run);
+                Mob r4 = rider, b4 = bat, far = rider;
+                r4.stealthed = b4.stealthed = true;
+                far.handle = 95; far.formation = 0x77; far.formationSpawn = 7003; far.packSpawn = true; far.spawnLoaded = false;
+                far.respawnPending = pending;
+                w4.mobs = {r4, b4, far};
+                w4.x = stand.x; w4.y = stand.y; w4.z = stand.z;
+                fx::ReadStepFacts(pending ? deadFacts : unreadFacts, run, lead, probe, w4);
+            }
+            // A configured member of the formation that is not loaded (an escort outside the row's spawn list, no body, no respawn
+            // pending) is unknown: the loaded stealthed bodies do not make the formation stealthed. With its respawn pending it is
+            // dead and accounted for.
+            Run unloadedR, deadEscortR;
+            Facts unloadedFacts, deadEscortFacts;
+            for (bool pending : {false, true})
+            {
+                Run& run = pending ? deadEscortR : unloadedR;
+                run = Start(&pullPlan, 1);
+                ScriptWorld w5;
+                w5.Prepare(run);
+                Mob r5 = rider, b5 = bat, gone = rider;
+                r5.stealthed = b5.stealthed = true;
+                gone.handle = 96; gone.packSpawn = false; gone.spawnLoaded = false; gone.respawnPending = pending;
+                w5.mobs = {r5, b5, gone};
+                w5.x = stand.x; w5.y = stand.y; w5.z = stand.z;
+                fx::ReadStepFacts(pending ? deadEscortFacts : unloadedFacts, run, lead, probe, w5);
+            }
+            // A despawned corpse (an own spawn, respawn pending) of formation 0x77 whose escort stands visible outside the read, and a
+            // second formation (0x3e) fully stealthed: the escort's formation is not accounted for, so the row is not passed. With the
+            // escort stealthed too, the pass stands.
+            Facts corpseFacts[2];
+            for (int stealthEscort = 0; stealthEscort < 2; ++stealthEscort)
+            {
+                Run run = Start(&pullPlan, 1);
+                ScriptWorld w6;
+                w6.Prepare(run);
+                Mob r6 = rider, b6 = bat, corpse = rider, escort = rider;
+                r6.stealthed = b6.stealthed = true;
+                corpse.handle = 97; corpse.formation = 0x77; corpse.formationSpawn = 7004; corpse.packSpawn = true;
+                corpse.spawnLoaded = false; corpse.respawnPending = true; corpse.alive = false;
+                escort.handle = 98; escort.formation = 0x77; escort.packSpawn = false; escort.stealthed = stealthEscort == 1;
+                escort.x = pull.x + 4.0f;
+                w6.mobs = {r6, b6, corpse, escort};
+                w6.x = stand.x; w6.y = stand.y; w6.z = stand.z;
+                fx::ReadStepFacts(corpseFacts[stealthEscort], run, lead, probe, w6);
+            }
+            // A single formation whose only row-owned spawn is dead and whose surviving escort is stealthed and outside the pull
+            // read: the same pass evidence while the corpse is still loaded and after it despawned (respawn pending).
+            Facts survivorFacts[2];
+            for (int despawned = 0; despawned < 2; ++despawned)
+            {
+                Run run = Start(&pullPlan, 1);
+                ScriptWorld w7;
+                w7.Prepare(run);
+                Mob corpse = rider, escort = rider;
+                corpse.handle = 99; corpse.formation = 0x88; corpse.formationSpawn = 7005; corpse.packSpawn = true; corpse.alive = false;
+                corpse.spawnLoaded = despawned == 0; corpse.respawnPending = despawned == 1;
+                escort.handle = 100; escort.formation = 0x88; escort.packSpawn = false; escort.stealthed = true; escort.x = pull.x + 4.0f;
+                w7.mobs = {corpse, escort};
+                w7.x = stand.x; w7.y = stand.y; w7.z = stand.z;
+                fx::ReadStepFacts(survivorFacts[despawned], run, lead, probe, w7);
+            }
+            // Both corpse states with an unloaded configured escort: the loaded corpse and the despawned one
+            // (respawn pending) each leave the formation unresolved, so the unseen stand-pull completion holds.
+            Facts unloadedEscortFacts[2];
+            for (int despawned = 0; despawned < 2; ++despawned)
+            {
+                Run run = Start(&pullPlan, 1);
+                ScriptWorld w8;
+                w8.Prepare(run);
+                Mob corpse = rider, escort = rider;
+                corpse.handle = 101; corpse.formation = 0x89; corpse.formationSpawn = 7006; corpse.packSpawn = true;
+                corpse.alive = false;
+                corpse.spawnLoaded = despawned == 0; corpse.respawnPending = despawned == 1;
+                escort.handle = 102; escort.formation = 0x89; escort.packSpawn = false;
+                escort.spawnLoaded = false; escort.respawnPending = false;
+                w8.mobs = {corpse, escort};
+                w8.x = stand.x; w8.y = stand.y; w8.z = stand.z;
+                fx::ReadStepFacts(unloadedEscortFacts[despawned], run, lead, probe, w8);
+            }
+            // The member snapshot is bounded: a fresh one stands, one past kFormationIndexMaxAgeMs or over spawn data of another size
+            // (a visible escort added by a GM after it was built) is rebuilt, and never-built is stale.
+            bool const indexBounded = fx::FormationIndexStale(false, 0, 0, 10, 10) &&
+                !fx::FormationIndexStale(true, 5000, 1000, 10, 10) &&
+                fx::FormationIndexStale(true, 1000 + fx::kFormationIndexMaxAgeMs, 1000, 10, 10) &&
+                fx::FormationIndexStale(true, 2000, 1000, 11, 10);
+            if (!indexBounded)
+                failures.push_back("the formation member snapshot must be rebuilt when old or when the spawn data changed size");
+            Run allR, someR, combatR;
+            Facts const all = readStealth(true, true, false, allR);
+            Facts const some = readStealth(true, false, false, someR);
+            Facts const combat = readStealth(true, true, true, combatR);
+            bool const listed = all.standPullOwnStealthed == std::vector<std::uint64_t>{0x3e} && some.standPullOwnStealthed.empty() &&
+                combat.standPullOwnStealthed.empty() && f.standPullOwnStealthed.empty() && escortFacts.standPullOwnStealthed.empty() &&
+                escortFacts.standPullOwnAlive == std::vector<std::uint64_t>{0x3e} &&
+                unloadedFacts.standPullOwnStealthed.empty() && corpseFacts[0].standPullOwnStealthed.empty() &&
+                survivorFacts[0].standPullOwnStealthed == std::vector<std::uint64_t>{0x88} &&
+                survivorFacts[1].standPullOwnStealthed == std::vector<std::uint64_t>{0x88} &&
+                corpseFacts[1].standPullOwnStealthed == std::vector<std::uint64_t>{0x3e, 0x77} && deadEscortFacts.standPullOwnStealthed == std::vector<std::uint64_t>{0x3e} &&
+                unreadFacts.standPullOwnStealthed.empty() && deadFacts.standPullOwnStealthed == std::vector<std::uint64_t>{0x3e};
+            auto carry = [&](Facts const& read, bool seen)
+            {
+                Facts g = pullFacts(22.0f, false); // the lead's own facts at the stand, the row's own read laid over them
+                g.units.clear();
+                g.seen = seen;
+                g.standPullOwnRead = read.standPullOwnRead;
+                g.standPullOwnAlive = read.standPullOwnAlive;
+                g.standPullOwnStealthed = read.standPullOwnStealthed;
+                return g;
+            };
+            Facts g = carry(all, false);
+            DungeonRun::ScopeStandPullFacts(allR, g);
+            Tick(allR, g, kTickMs);
+            bool const passed = allR.step == 2 && allR.note.find("walked through a stealthed pack") != std::string::npos;
+            Facts h = carry(some, false);
+            DungeonRun::ScopeStandPullFacts(someR, h);
+            Tick(someR, h, kTickMs);
+            bool const waits = someR.step == 1 && someR.state == State::Running;
+            bool const deadRead = std::find(deadFacts.standPullOwnRead.begin(), deadFacts.standPullOwnRead.end(), 0x77) !=
+                deadFacts.standPullOwnRead.end();
+            bool const unreadFlag = deadRead && corpseFacts[0].standPullOwnUnread && !corpseFacts[1].standPullOwnUnread &&
+                unreadFacts.standPullOwnUnread && !deadFacts.standPullOwnUnread &&
+                !unloadedFacts.standPullOwnUnread && !deadEscortFacts.standPullOwnUnread &&
+                !survivorFacts[0].standPullOwnUnread && !survivorFacts[1].standPullOwnUnread &&
+                unloadedEscortFacts[0].standPullOwnUnread && unloadedEscortFacts[1].standPullOwnUnread &&
+                unloadedEscortFacts[0].standPullOwnAlive.empty() && unloadedEscortFacts[1].standPullOwnAlive.empty() &&
+                unloadedEscortFacts[0].standPullOwnStealthed.empty() && unloadedEscortFacts[1].standPullOwnStealthed.empty();
+            if (!listed || !unreadFlag || !passed || !waits)
+                failures.push_back("a stealthed own formation must be read (all bodies stealthed, none in combat) and passed, a "
+                                   "half-stealthed one waited for; got listed " + std::to_string(listed) + " passed " +
+                                   std::to_string(passed) + " (" + allR.note + ") waits " + std::to_string(waits) +
+                                   " unread " + std::to_string(corpseFacts[0].standPullOwnUnread) + "/" +
+                                   std::to_string(corpseFacts[1].standPullOwnUnread) + "/" +
+                                   std::to_string(unloadedFacts.standPullOwnUnread) + "/" +
+                                   std::to_string(deadFacts.standPullOwnUnread) + "/" +
+                                   std::to_string(survivorFacts[0].standPullOwnUnread) + "/" +
+                                   std::to_string(survivorFacts[1].standPullOwnUnread) + "/" +
+                                   std::to_string(unloadedEscortFacts[0].standPullOwnUnread) + "/" +
+                                   std::to_string(unloadedEscortFacts[1].standPullOwnUnread));
+            // Nearest alive own body distance from the row's point: the rider stands at the point, the bat 60 yd off; filled even when stealthed, -1 when none alive.
+            float const expectedNearest = fx::Dist3(rider.x, rider.y, rider.z, pull.x, pull.y, pull.z);
+            Facts deadOwn;
+            fx::FillStandPullOwn(deadOwn, allR, {});
+            if (std::fabs(all.standPullOwnNearestYd - expectedNearest) > 0.05f || deadOwn.standPullOwnNearestYd >= 0.0f)
+                failures.push_back("standPullOwnNearestYd must read the nearest alive own body distance from the row point, and -1 when none alive");
+        }
         // (c) The other patrols.
         Facts pf = pullFacts(22.0f, true);
         pf.units.front().formation = 0x3e;
@@ -2042,7 +2768,7 @@ void StandPullFillChecks(std::vector<std::string>& failures)
                 o.alive = id != 201 || ownAlive;
                 own.push_back(o);
             }
-            fx::FillStandPullOwn(f, own);
+            fx::FillStandPullOwn(f, r, own);
             DungeonRun::ScopeStandPullFacts(r, f);
             return Tick(r, f, kTickMs);
         };
@@ -2096,12 +2822,76 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             at.units.front().formation == 0x3e && at.packNearestLeft.guid == 68 && at.packNearestLeft.formation == 0x50 &&
             at.standPullOwnAlive == std::vector<std::uint64_t>{0x3e};
         bool const offNone = !off.seen && off.units.empty() && off.packNearestLeft.guid == 0;
-        if (!unseenRead || !offNone)
-            failures.push_back("#942 r10: a stand-pull row unseen from its stand must read its creatures at the stand (units, "
-                               "packNearestLeft) and none off it; got seen " + std::to_string(at.seen) + " units " +
-                               std::to_string(at.units.size()) + " left " + std::to_string(at.packNearestLeft.guid) +
-                               ", off the stand units " + std::to_string(off.units.size()) + " left " +
-                               std::to_string(off.packNearestLeft.guid));
+        // A row with its own step_off_yd (16 yd): the lead bot 12 yd off the stand is inside it, so the unseen read runs
+        // there (the policy's StandPullOwnSpawnsDead trusts the scan within that same bound); at 20 yd it still does not.
+        ai::PlanStep widePull = pull;
+        widePull.stepOffYd = 16.0f;
+        ai::NormalizePlanStep(widePull);
+        ai::DungeonPlan widePlan = farPlan;
+        widePlan.steps = {farStand, widePull, after};
+        Run wideRun = Start(&widePlan, 1);
+        ScriptWorld wideWorld;
+        wideWorld.Prepare(wideRun);
+        auto wideReadAt = [&](float leadX)
+        {
+            wideWorld.mobs = {rider, lone};
+            wideWorld.x = leadX; wideWorld.y = farStand.y; wideWorld.z = farStand.z;
+            fx::LeadView wl; wl.x = leadX; wl.y = farStand.y; wl.z = farStand.z; wl.alive = true;
+            wl.mapId = widePlan.map;
+            DungeonRun::MoveProbeCache wp;
+            Facts wf;
+            fx::ReadStepFacts(wf, wideRun, wl, wp, wideWorld);
+            return wf;
+        };
+        Facts const wideIn = wideReadAt(farStand.x + 12.0f);
+        Facts const wideOut = wideReadAt(farStand.x + 20.0f);
+        bool const wideRead = !wideIn.seen && wideIn.units.size() == 1 && wideIn.units.front().guid == 9 &&
+            wideOut.units.empty();
+        // A body pull's walk to a step-off point within its permitted bound keeps the row readable although the lead bot
+        // is past kHoldReturnYd off the stand (and the far row point is still out of sight).
+        ai::PlanStep bodyPull = pull;
+        bodyPull.flags = pull.flags | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack |
+            ai::kPlanFlagStandPullBody;
+        ai::NormalizePlanStep(bodyPull);
+        ai::PlanStep fight = farStand;
+        fight.x = farStand.x - 20.0f;
+        ai::DungeonPlan bodyPlan = farPlan;
+        bodyPlan.steps = {fight, farStand, bodyPull, after};
+        Run bodyRun = Start(&bodyPlan, 2);
+        bodyRun.bodyWalkStep = 2;
+        bodyRun.bodyWalkGuid = 9;
+        ScriptWorld bodyWorld;
+        bodyWorld.Prepare(bodyRun);
+        bodyWorld.mobs = {rider, lone};
+        bodyWorld.x = farStand.x + 12.0f; bodyWorld.y = farStand.y; bodyWorld.z = farStand.z;
+        fx::LeadView bodyLead;
+        bodyLead.x = bodyWorld.x; bodyLead.y = bodyWorld.y; bodyLead.z = bodyWorld.z; bodyLead.alive = true;
+        bodyLead.mapId = bodyPlan.map;
+        DungeonRun::MoveProbeCache bodyProbe;
+        Facts bodyFacts;
+        fx::ReadStepFacts(bodyFacts, bodyRun, bodyLead, bodyProbe, bodyWorld);
+        bodyFacts.leadX = bodyLead.x;
+        bodyFacts.leadY = bodyLead.y;
+        bodyFacts.leadZ = bodyLead.z;
+        bodyFacts.leadAlive = true;
+        bodyFacts.leadShotYd = 25.0f;
+        bodyFacts.carrier = "Tanky";
+        bool const bodyRead = !bodyFacts.seen && !bodyFacts.units.empty() && bodyFacts.units.front().guid == 9;
+        std::size_t const beforeTick = bodyFacts.units.size();
+        std::string const bodyOrder = Tick(bodyRun, bodyFacts, kTickMs);
+        bool const bodyPolicyRuns = bodyRun.state == State::Running && bodyRun.step == 2 &&
+            bodyFacts.units.size() == beforeTick;
+        if (!unseenRead || !offNone || !bodyRead || !bodyPolicyRuns || !wideRead)
+            failures.push_back("#942 r10: (wide row read " + std::to_string(wideRead) + ") "
+                               " a stand-pull row unseen from its stand must read its creatures at the stand (units, "
+                               "packNearestLeft), none off it, and a body pull's walk within its bound must keep reading them; "
+                               "got seen " + std::to_string(at.seen) + " units " + std::to_string(at.units.size()) + " left " +
+                               std::to_string(at.packNearestLeft.guid) + ", off the stand units " +
+                               std::to_string(off.units.size()) + " left " + std::to_string(off.packNearestLeft.guid) +
+                               ", body seen " + std::to_string(bodyFacts.seen) + " units " +
+                               std::to_string(bodyFacts.units.size()) + " policy " + std::to_string(bodyPolicyRuns) +
+                               " state " + std::to_string(static_cast<int>(bodyRun.state)) + " step " +
+                               std::to_string(bodyRun.step) + " note '" + bodyRun.note + "' order '" + bodyOrder + "'");
     }
     if (failures.size() == before)
         std::printf("stand-pull unit reads (#942 r2): patroller holds then fires, static in shot fires, no sight falls back or "
@@ -2209,6 +2999,355 @@ void ChaseRowOwnChecks(std::vector<std::string>& failures)
         std::printf("chase veto own records (#1517 r5/r6): recorded add exempt at 45 yd, pulled pack exempt, unrecorded "
                     "Agent held, unresolved handle dropped: ok\n");
 }
+
+// The loot row's candidate corpses (Facts::lootCands): the world's list is copied as read, each with the party members whose own
+// path does not reach it (unreachableFor: any member with a path may loot, so the lead's path alone never vetoes); not read while an
+// order is out, over a corpse the run already remembers for the entry, or when the world cannot read.
+void LootCorpseChecks(std::vector<std::string>& failures)
+{
+    ai::DungeonPlan plan;
+    plan.name = "lootcase";
+    plan.map = 230;
+    ai::PlanStep step;
+    step.leg = 0;
+    step.seq = 0;
+    step.kind = ai::PlanStepKind::Loot;
+    step.entry = 9956;
+    step.item = 11885;
+    step.x = 1331.28f;
+    step.y = -462.23f;
+    step.z = -91.935f;
+    ai::NormalizePlanStep(step);
+    plan.steps.push_back(step);
+    std::size_t const before = failures.size();
+    auto cand = [&](std::uint64_t guid, float dx, bool planPoint)
+    {
+        DungeonRun::LootCandFact c;
+        c.guid = guid;
+        c.x = step.x + dx;
+        c.y = step.y;
+        c.z = step.z;
+        c.planPoint = planPoint;
+        c.lootable = true;
+        c.hasItem = true;
+        return c;
+    };
+    auto read = [&](bool known, bool orderOut, bool mark) -> Facts
+    {
+        ScriptWorld w;
+        w.x = step.x + 10.0f;
+        w.y = step.y;
+        w.z = step.z;
+        w.lootCorpsesKnown = known;
+        w.lootCorpses = {cand(4242, 1.0f, true), cand(4243, 40.0f, false)};
+        w.lootCorpses[1].unreachableFor = {"Tanky"};
+        Run r = Start(&plan);
+        r.orderSent = orderOut;
+        if (mark)
+            r.corpses[9956] = CorpseMark{ 0xF130000F88009C5Dull, step.x, step.y, step.z };
+        Facts f;
+        fx::LeadView lead;
+        lead.x = w.x;
+        lead.y = w.y;
+        lead.z = w.z;
+        lead.alive = true;
+        lead.mapId = plan.map;
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, w);
+        return f;
+    };
+    Facts const list = read(true, false, false);
+    if (!list.lootCandsRead || list.lootCands.size() != 2 || list.lootCands[0].guid != 4242 || !list.lootCands[0].planPoint ||
+        list.lootCands[1].guid != 4243 || list.lootCands[1].planPoint || list.lootCands[1].x != step.x + 40.0f ||
+        !list.lootCands[0].unreachableFor.empty() || list.lootCands[1].unreachableFor != std::vector<std::string>{"Tanky"} ||
+        !list.lootCands[1].lootable || !list.lootCands[1].hasItem)
+        failures.push_back("a loot row's candidate corpses must be copied as the world read them, with the members that have no path");
+    // r10: a game object of the row's entry at its point (a chest sharing the entry with a creature) keeps the entry@point order: no corpse is named
+    {
+        ScriptWorld w;
+        w.x = step.x + 10.0f; w.y = step.y; w.z = step.z;
+        w.lootCorpsesKnown = true;
+        w.lootChest = true;
+        w.lootCorpses = {cand(4242, 1.0f, true)};
+        Run r = Start(&plan);
+        Facts f;
+        fx::LeadView lead;
+        lead.x = w.x; lead.y = w.y; lead.z = w.z;
+        lead.alive = true;
+        lead.mapId = plan.map;
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, w);
+        if (f.lootCandsRead || !f.lootCands.empty() || !f.lootObjectAtPoint)
+            failures.push_back("a chest of the row's entry at its point: lootObjectAtPoint must be set and the corpse list must stay unread (the host takes the object first)");
+    }
+    Facts const unknown = read(false, false, false);
+    if (unknown.lootCandsRead || !unknown.lootCands.empty())
+        failures.push_back("a world that cannot read the corpses must leave the list unread (the entry@point order stands)");
+    Facts const busy = read(true, true, false);
+    if (busy.lootCandsRead || !busy.lootCands.empty())
+        failures.push_back("no corpse list is read while the row has an order out");
+    Facts const marked = read(true, false, true);
+    if (marked.lootCandsRead || !marked.lootCands.empty())
+        failures.push_back("a corpse the run already remembers for the entry stands: the row's own read must not run");
+    // one member's path reading (fx::LootPathReaches): none, partial ending far short, partial ending near, a full path, unread
+    fx::PathObs full;
+    full.valid = true;
+    fx::PathObs none = full;
+    none.noPath = true;
+    fx::PathObs farShort = full;
+    farShort.incomplete = true;
+    farShort.endX = step.x - 30.0f; farShort.endY = step.y; farShort.endZ = step.z;
+    fx::PathObs nearEnd = farShort;
+    nearEnd.endX = step.x - 3.0f;
+    if (!fx::LootPathReaches(full, step.x, step.y, step.z) || fx::LootPathReaches(none, step.x, step.y, step.z) ||
+        fx::LootPathReaches(farShort, step.x, step.y, step.z) || !fx::LootPathReaches(nearEnd, step.x, step.y, step.z) ||
+        !fx::LootPathReaches(fx::PathObs(), step.x, step.y, step.z))
+        failures.push_back("a member's path must read: full reaches, none and a partial ending 30 yd short do not, one ending 3 yd short does, unread is no verdict");
+    // r9: a body just off the navmesh (no path to its centre) is still looted from where a member stands within the task's range, and
+    // from a member whose path to the task's stand point reads; only a member with neither is unreachable
+    if (!fx::LootMemberReaches(true, none, step.x, step.y, step.z) || !fx::LootMemberReaches(false, full, step.x - 1.5f, step.y, step.z) ||
+        fx::LootMemberReaches(false, none, step.x - 1.5f, step.y, step.z) || fx::LootMemberReaches(false, farShort, step.x - 1.5f, step.y, step.z))
+        failures.push_back("a member in range reaches whatever the path reads; one out of range needs its path to the stand point");
+    if (failures.size() == before)
+        std::printf("loot row candidate corpses: list copied with the members that have no path, unread world, order out and remembered corpse read nothing, path rule: ok\n");
+}
+
+// The off-lap locate's route and body selection: an incomplete path ending near the target is refused, and a formation's
+// in-window pullable body is preferred over an earlier out-of-window one.
+void StandPullAwayLocateChecks(std::vector<std::string>& failures)
+{
+    std::size_t const before = failures.size();
+    fx::PathObs partial;
+    partial.valid = true;
+    partial.calculated = true;
+    partial.incomplete = true;
+    partial.endX = 95.0f; partial.endY = 0.0f; partial.endZ = 0.0f;
+    partial.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 95.0f, 0.0f, 0.0f } };
+    fx::PathObs full = partial;
+    full.incomplete = false;
+    full.endX = 100.0f;
+    full.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 100.0f, 0.0f, 0.0f } };
+    fx::PathObs onePoint = full;
+    onePoint.points.resize(1);
+    fx::PathObs shortComplete = full;
+    shortComplete.endX = 90.0f;
+    shortComplete.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 90.0f, 0.0f, 0.0f } };
+    fx::PathObs withinTol = full;
+    withinTol.endX = 102.0f;
+    withinTol.points = { DungeonRun::PathPoint{ 0.0f, 0.0f, 0.0f }, DungeonRun::PathPoint{ 102.0f, 0.0f, 0.0f } };
+    if (fx::AwayRoutePathOk(partial, 100.0f, 0.0f, 0.0f) || !fx::AwayRoutePathOk(full, 100.0f, 0.0f, 0.0f) ||
+        fx::AwayRoutePathOk(onePoint, 100.0f, 0.0f, 0.0f) || fx::AwayRoutePathOk(shortComplete, 100.0f, 0.0f, 0.0f) ||
+        !fx::AwayRoutePathOk(withinTol, 100.0f, 0.0f, 0.0f))
+        failures.push_back("the off-lap route must refuse a partial or shortened path not ending at the target and accept a "
+                           "complete path within the arrival tolerance");
+    {
+        Facts f;
+        Run run;
+        fx::StandPullOwnObs far;
+        far.formation = 7001;
+        far.alive = true;
+        far.bodyAlive = true;
+        far.bodyGuid = 1;
+        far.entry = 11368;
+        far.x = 222.0f; far.y = 0.0f; far.z = 0.0f; // 122 yd from the row point (100, 0, 0)
+        far.attackable = true;
+        fx::StandPullOwnObs near = far;
+        near.bodyGuid = 2;
+        near.x = 217.0f; // 117 yd: in the 72-120 yd window
+        near.health = 40;
+        near.maxHealth = 100;
+        fx::StandPullOwnObs stealthed = near;
+        stealthed.bodyGuid = 3;
+        stealthed.x = 215.0f; // closer, but stealthed: not pullable
+        stealthed.bodyStealthed = true;
+        std::vector<fx::StandPullOwnObs> own = { stealthed, far, near };
+        fx::FillStandPullOwn(f, run, own, 100.0f, 0.0f, 0.0f);
+        if (f.standPullOwnBodies.size() != 1 || f.standPullOwnBodies[0].guid != 2 || f.standPullOwnBodies[0].x != 217.0f ||
+            f.standPullOwnBodies[0].health != 40 || f.standPullOwnBodies[0].maxHealth != 100)
+            failures.push_back("FillStandPullOwn must prefer an in-window pullable body over an earlier out-of-window one and "
+                               "carry its health");
+    }
+    // Alternative bodies: the selection uses the run's full eligibility, not only the raw read ranking.
+    {
+        Facts f;
+        Run run;
+        fx::StandPullOwnObs first;
+        first.formation = 7002;
+        first.alive = true;
+        first.bodyAlive = true;
+        first.bodyGuid = 11;
+        first.entry = 11368;
+        first.x = 217.0f; first.y = 0.0f; first.z = 0.0f;
+        first.attackable = true;
+        fx::StandPullOwnObs second = first;
+        second.bodyGuid = 12;
+        second.x = 218.0f;
+        run.passed.insert(11);
+        fx::FillStandPullOwn(f, run, { first, second }, 100.0f, 0.0f, 0.0f);
+        if (f.standPullOwnBodies.size() != 1 || f.standPullOwnBodies[0].guid != 12)
+            failures.push_back("FillStandPullOwn must skip a passed body for an eligible alternative of the same formation");
+        Facts g;
+        Run exhausted;
+        exhausted.pullTries[11] = kMaxPullsPerTarget;
+        fx::FillStandPullOwn(g, exhausted, { first, second }, 100.0f, 0.0f, 0.0f);
+        if (g.standPullOwnBodies.size() != 1 || g.standPullOwnBodies[0].guid != 12)
+            failures.push_back("FillStandPullOwn must skip a retry-exhausted body for an eligible alternative of the same formation");
+    }
+    if (failures.size() == before)
+        std::printf("off-lap locate: complete route only, in-window eligible body preferred: ok\n");
+}
+// The compiled ReadTaskFacts -> TaskStep probe: the task bag read's completeness, row, holder guids and remaining
+// lifetimes reach the policy; an omitted member retries before pausing; a dead holder keeps its distinct split note;
+// a fresh Open prefers the longest-lived available holder and a pinned order keeps its carrier.
+void TaskBagProbeChecks(std::vector<std::string>& failures)
+{
+    ai::DungeonPlan plan;
+    plan.name = "brd";
+    plan.map = 230;
+    ai::PlanStep open;
+    open.kind = ai::PlanStepKind::Open;
+    open.entry = 174745;
+    open.item = 11885;
+    open.x = 1431.13f;
+    open.y = -508.938f;
+    open.z = -88.871f;
+    open.leg = 8;
+    open.seq = 96;
+    ai::NormalizePlanStep(open);
+    plan.steps.push_back(open);
+    std::size_t const before = failures.size();
+    std::string const expectOpen = "open " + EntryArg(open.entry, open.x, open.y, open.z) + " Rogue";
+    auto view = [&](bool complete, std::size_t row, std::vector<fx::BagObs> bags,
+        std::vector<std::uint64_t> unresolved = {})
+    {
+        fx::TaskView v;
+        v.complete = complete;
+        v.row = row;
+        v.inputs = {11885};
+        v.bags = std::move(bags);
+        v.unresolvedGuids = std::move(unresolved);
+        return v;
+    };
+    auto bag = [](const char* name, std::uint64_t guid, bool held, std::uint64_t itemGuid = 0,
+        std::int32_t remain = -1, const char* away = "")
+    {
+        fx::BagObs b;
+        b.fact.name = name;
+        b.fact.guid = guid;
+        b.fact.away = away;
+        if (held)
+        {
+            b.fact.held = {11885};
+            b.hasStepItem = true;
+            b.stepItemGuid = itemGuid;
+            b.stepItemRemainSec = remain;
+        }
+        return b;
+    };
+
+    // Control: the torch-carrier opens, from a complete read for the row, with exactly one order.
+    {
+        Run r = Start(&plan);
+        Facts f;
+        fx::TaskView v = view(true, 0, {bag("Tanky", 10, false), bag("Rogue", 11, true, 0x77, 200)});
+        if (fx::ReadTaskFacts(f, r, open, "Tanky", v))
+            failures.push_back("task bag probe: the first task read retired the order");
+        if (f.carrier != "Rogue" || !f.carrierHasItem || !f.taskBagsComplete || f.taskBagsRow != 0 ||
+            !f.taskBagsUnresolved.empty() || f.taskCarrierPinned || f.taskItemHolders.size() != 1 ||
+            f.taskItemHolders[0].name != "Rogue" || f.taskItemHolders[0].botGuid != 11 ||
+            f.taskItemHolders[0].itemGuid != 0x77 || f.taskItemHolders[0].remainSec != 200 ||
+            !f.taskItemHolders[0].eligible || !f.taskItemHolders[0].holdsAll)
+            failures.push_back("task bag probe: ReadTaskFacts did not propagate completeness, row, holder guid and lifetime");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (order != expectOpen || !r.orderSent || r.state != State::Running)
+            failures.push_back("task bag probe: the torch carrier was not ordered to open the door");
+        std::string again;
+        TaskStep(r, f, open, again);
+        if (!again.empty())
+            failures.push_back("task bag probe: more than one open order went out");
+    }
+
+    // Omitted rogue on the first read (incomplete), restored next tick: no premature pause, one Rogue order.
+    {
+        Run r = Start(&plan);
+        Facts f;
+        fx::TaskView v = view(false, 0, {bag("Tanky", 10, false)}, {11});
+        fx::ReadTaskFacts(f, r, open, "Tanky", v);
+        if (f.taskBagsComplete || f.taskBagsUnresolved != std::vector<std::uint64_t>{11} ||
+            !f.taskItemHolders.empty() || f.carrier != "Tanky" || f.carrierHasItem)
+            failures.push_back("task bag probe: an incomplete read was not propagated as such");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Running || r.step != 0 || r.orderSent)
+            failures.push_back("task bag probe: an incomplete first read paused or ordered before the retry");
+        Facts g;
+        fx::TaskView restored = view(true, 0, {bag("Tanky", 10, false), bag("Rogue", 11, true, 0x77, 200)});
+        fx::ReadTaskFacts(g, r, open, "Tanky", restored);
+        TaskStep(r, g, open, order);
+        if (order != expectOpen || r.state != State::Running || r.step != 0)
+            failures.push_back("task bag probe: the restored rogue read did not produce the Rogue open");
+    }
+
+    // A dead holder is still unavailable: the distinct split note, not a tank-missing or unreadable pause.
+    {
+        Run r = Start(&plan);
+        Facts f;
+        fx::TaskView v = view(true, 0, {bag("Tanky", 10, false), bag("Rogue", 11, true, 0x77, 200, "dead")});
+        fx::ReadTaskFacts(f, r, open, "Tanky", v);
+        if (f.itemsSplit.find("item 11885 is with Rogue, who is dead") == std::string::npos)
+            failures.push_back("task bag probe: the dead holder's split note was not built");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Paused || r.note.find("who is dead") == std::string::npos ||
+            r.note.find("no bot carries every item it needs") == std::string::npos)
+            failures.push_back("task bag probe: the dead holder did not keep its distinct unavailable pause");
+    }
+
+    // Absent read (the world cannot answer TaskBags): marked incomplete, retried once, then explicitly unreadable.
+    {
+        Run r = Start(&plan);
+        ScriptWorld w;
+        Facts f;
+        fx::LeadView lead;
+        lead.x = open.x;
+        lead.y = open.y;
+        lead.z = open.z;
+        lead.alive = true;
+        lead.mapId = plan.map;
+        DungeonRun::MoveProbeCache probe;
+        fx::ReadStepFacts(f, r, lead, probe, w);
+        if (f.taskBagsComplete || f.taskBagsRow != 0)
+            failures.push_back("task bag probe: an absent TaskBags read was not propagated as incomplete for the row");
+        std::string order;
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Running)
+            failures.push_back("task bag probe: an absent read paused or ordered on its first tick");
+        TaskStep(r, f, open, order);
+        if (!order.empty() || r.state != State::Paused || r.note.find("unreadable") == std::string::npos)
+            failures.push_back("task bag probe: the absent read did not pause explicitly as unreadable after its retry");
+    }
+
+    // Fresh Open prefers the longest remaining lifetime among valid holders; a pinned order keeps its carrier.
+    {
+        Facts f;
+        Run run;
+        fx::TaskView v = view(true, 0, {bag("Tanky", 10, true, 0x11, 100), bag("Rogue", 11, true, 0x22, 290)});
+        fx::ReadTaskFacts(f, run, open, "Tanky", v);
+        if (f.carrier != "Rogue" || !f.carrierHasItem || f.taskItemHolders.size() != 2)
+            failures.push_back("task bag probe: a fresh Open did not prefer the longest-lived holder");
+        Run pinned;
+        pinned.orderSent = true;
+        fx::TaskView pv = v;
+        pv.taskCarrierKey = 10;
+        Facts pf;
+        fx::ReadTaskFacts(pf, pinned, open, "Tanky", pv);
+        if (pf.carrier != "Tanky" || !pf.taskCarrierPinned || !pf.carrierHasItem)
+            failures.push_back("task bag probe: a pinned Open order did not keep its carrier");
+    }
+    if (failures.size() == before)
+        std::printf("task bag probe (ReadTaskFacts -> TaskStep: completeness retry, dead holder, longest Open, pin): ok\n");
+}
 }   // namespace
 
 int main(int argc, char** argv)
@@ -2250,7 +3389,10 @@ int main(int argc, char** argv)
         LeadPullChecks(bad);
         StandShotChecks(bad);
         StandPullFillChecks(bad);
+        StandPullAwayLocateChecks(bad);
         ChaseRowOwnChecks(bad);
+        LootCorpseChecks(bad);
+        TaskBagProbeChecks(bad);
         for (std::string const& b : bad)
             fail(b);
         std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");
@@ -2275,6 +3417,7 @@ int main(int argc, char** argv)
     TB_DCAP_FIELDS_Facts(TB_DECL)
 #undef TB_DECL
     declared.insert("pointLiquid");
+    declared.insert("lootAheadPackUnits");
     if (rows.size() != declared.size())
         fail("the table has " + std::to_string(rows.size()) + " rows, Facts has " + std::to_string(declared.size()) + " fields");
     std::map<std::string, int> byStatus;
@@ -2331,6 +3474,120 @@ int main(int argc, char** argv)
             fail("ApplyConfig left a forced-off feature on");
         else
             std::printf("ApplyConfig forces the unported features off: ok\n");
+        fx::Config ffa;
+        ffa.lootFfa = true;
+        Facts on;
+        fx::ApplyConfig(on, ffa);
+        if (on.lootFfaOn)
+            fail("ApplyConfig enabled the loot free-for-all detour on ForeverCore");
+        else
+            std::printf("ApplyConfig forces AiPlayerbot.DungeonRunLootFfa off: ok\n");
+    }
+    // ---- the loot-ahead read (Run::LootAhead): the later loot row's bags and the loot-ahead task answer ----
+    {
+        DungeonRun::Run run;
+        run.lootAhead.ordered = true;
+        run.lootAhead.order = "loot 0x1 Tanky 11885";
+        Facts f;
+        fx::TaskView v;
+        fx::BagObs bag;
+        bag.fact.name = "Tanky";
+        bag.fact.guid = 1;
+        bag.hasStepItem = true;
+        v.bags.push_back(bag);
+        v.taskCarrierKey = 1;
+        v.reply = 2;
+        v.replyText = "invalid-target: The object is gone.";
+        v.lootAheadCorpse.turn = "Healy";
+        v.lootAheadCorpse.lootersRead = true;
+        v.lootAheadCorpse.looters = {"Healy"};
+        v.taskOrder = "loot 0x1 Tanky 11885";
+        fx::ReadLootAheadFacts(f, run, "Tanky", v);
+        if (!f.lootAheadRead || !f.lootAheadItemHeld || f.lootAheadHolder != "Tanky" ||
+            f.lootAheadCarrier != "Tanky" || f.lootAheadTurn != "Healy" || !f.lootAheadLootersRead ||
+            f.lootAheadLooters.size() != 1 || f.lootAheadLooters[0] != "Healy" || f.lootAheadReply != 2 ||
+            f.lootAheadText.find("gone") == std::string::npos)
+            fail("the loot-ahead read did not copy the bags, carrier, turn holder, looters and task answer");
+        else if (!fx::LootAheadSlotEligible(true, false, false) || !fx::LootAheadSlotEligible(false, true, false) ||
+            !fx::LootAheadSlotEligible(false, false, true) || fx::LootAheadSlotEligible(false, false, false))
+            fail("the loot-ahead looter rule does not allow roll initiation");
+        else
+            std::printf("loot-ahead read copies the bags, carrier, turn holder and task answer: ok\n");
+        // The answer of another task order is not the loot-ahead's.
+        Facts other;
+        fx::TaskView stale = v;
+        stale.taskOrder = "loot 0x2 Tanky 7741";
+        fx::ReadLootAheadFacts(other, run, "Tanky", stale);
+        if (other.lootAheadReply != 0)
+            fail("a different task order's answer was read as the loot-ahead's");
+        else
+            std::printf("loot-ahead ignores another task order's answer: ok\n");
+        // ... and the loot-ahead answer is not read as the current step's task answer either.
+        DungeonRun::Run current = run;
+        ai::PlanStep lootStep;
+        lootStep.kind = ai::PlanStepKind::Loot;
+        lootStep.entry = 9956;
+        lootStep.item = 11885;
+        Facts stepFacts;
+        fx::ReadTaskFacts(stepFacts, current, lootStep, "Tanky", v);
+        if (stepFacts.taskReply != 0)
+            fail("the loot-ahead answer was read as the current step's answer");
+        else
+            std::printf("loot-ahead answer is kept out of the current step's taskReply: ok\n");
+        // Cancelled host task (taskCarrierKey 0) or departed carrier sets lootAheadLost.
+        Facts cancelled;
+        fx::TaskView tvCancel = v;
+        tvCancel.reply = 0;
+        tvCancel.taskCarrierKey = 0;
+        tvCancel.taskOrder.clear();
+        fx::ReadLootAheadFacts(cancelled, run, "Tanky", tvCancel);
+        if (!cancelled.lootAheadLost)
+            fail("cancelled loot-ahead host task did not set lootAheadLost");
+        Facts departed;
+        fx::TaskView tvAway = v;
+        tvAway.reply = 0;
+        tvAway.bags.clear();
+        fx::ReadLootAheadFacts(departed, run, "Tanky", tvAway);
+        if (!departed.lootAheadLost)
+            fail("departed loot-ahead carrier did not set lootAheadLost");
+        std::printf("loot-ahead lost order on cancel and carrier departure: ok\n");
+
+        // After a refusal on an ordered candidate corpse, ReadTaskFacts checks the ordered GUID (and party-wide
+        // candidate facts) rather than an empty transferred lootStepCorpse.
+        DungeonRun::Run ref;
+        ref.step = 0;
+        ref.lootRefusal = "loot failed: nothing this bot may loot";
+        ref.lootOrderCorpseGuid = 777;
+        ref.lootStepCorpse = DungeonRun::LootStepCorpse{0, 9956, 888, 0.0f, 0.0f, 0.0f};
+        Facts rf;
+        rf.lootCandsRead = true;
+        DungeonRun::LootCandFact orderedCand;
+        orderedCand.guid = 777;
+        orderedCand.lootable = true;
+        orderedCand.hasItem = true;
+        DungeonRun::LootCandFact emptyTransferred;
+        emptyTransferred.guid = 888;
+        emptyTransferred.lootable = false;
+        emptyTransferred.hasItem = false;
+        rf.lootCands = {orderedCand, emptyTransferred};
+        fx::TaskView rtv;
+        fx::BagObs b1, b2;
+        b1.fact.name = "Tanky"; b1.fact.guid = 1;
+        b2.fact.name = "Healy"; b2.fact.guid = 2;
+        rtv.bags = {b1, b2};
+        rtv.corpse.checked = true;
+        rtv.corpse.hasItem = true;
+        rtv.corpse.turn = "Healy";
+        fx::ReadTaskFacts(rf, ref, lootStep, "Tanky", rtv);
+        if (!rf.corpseChecked || !rf.corpseHasItem || rf.lootTurn != "Healy")
+            fail("ReadTaskFacts did not check the refused ordered corpse and its turn");
+        // Verify Differs handles serializable lootAheadPackRows.
+        Facts packFacts;
+        packFacts.lootAheadPackRowsRead = true;
+        DungeonRun::LootAheadPackUnit packUnit;
+        packUnit.leg = 8; packUnit.seq = 39; packUnit.entry = 8901; packUnit.alive = true;
+        packFacts.lootAheadPackRows.push_back(packUnit);
+        NoteChanged(packFacts);
     }
     // ---- handles ----
     {

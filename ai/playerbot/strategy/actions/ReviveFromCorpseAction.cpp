@@ -17,6 +17,10 @@
 #include "NPCPackets.h"
 #include "DB2Stores.h"
 #include "Globals/ObjectMgr.h"
+#include "Corpse.h"
+#include "Group.h"
+#include "InstanceScript.h"
+#include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
@@ -645,14 +649,9 @@ static bool FindInstanceEntranceTrigger(uint32 corpseMapId, uint32 botMapId, Wor
     return FindEntranceTriggerByRules(corpseMapId, botPos, corpsePos, rules, outAtEntry, outAt);
 }
 
-// The core's managed-bot repop hook: a bot released inside dungeon `dungeonMapId`
-// revives at the door nearest its corpse (RepopEntranceRules), on validated maps
-// only. 0: no answer, the core keeps GetMapEntranceTrigger. The return is the
-// world_safe_locs id of that door's destination, the id InstanceScript stores.
-uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
+// The door of the nearest-the-body pick for one position (the pick of a bot without a group, and of the first release of a group).
+static uint32 PickRepopEntranceAt(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
 {
-    if (!bot || !RepopDoorMapValidated(dungeonMapId))
-        return 0;
     MapEntry const* dungeonMap = sMapStore.LookupEntry(dungeonMapId);
     if (!dungeonMap)
         return 0;
@@ -665,6 +664,102 @@ uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, fl
     sLog.outDetail("[BOT REPOP] %s: released in map %u at %.1f %.1f %.1f, revives at entrance trigger %u (world_safe_locs %u)",
         (bot->GetName().c_str()), dungeonMapId, corpseX, corpseY, corpseZ, atEntry->ID, at->ID);
     return at->ID;
+}
+
+// #1265: the doors fixed per (instance, group) for one wipe (kRepopGroupDoorSec); every release of the group reads it.
+static std::mutex g_repopDoorMutex;
+static std::vector<RepopDoorMemo> g_repopDoorMemos;
+
+void ai::RepopDoorDrop(uint32 instanceId, uint64 groupKey)
+{
+    std::lock_guard<std::mutex> lock(g_repopDoorMutex);
+    RepopDoorMemoDrop(g_repopDoorMemos, instanceId, groupKey);
+}
+
+void ai::RepopDoorDropGroup(uint64 groupKey)
+{
+    std::lock_guard<std::mutex> lock(g_repopDoorMutex);
+    RepopDoorMemoDropGroup(g_repopDoorMemos, groupKey);
+}
+
+// The core's managed-bot repop hook: a bot released inside dungeon `dungeonMapId`
+// revives at the door nearest its corpse (RepopEntranceRules), on validated maps
+// only. 0: no answer, the core keeps GetMapEntranceTrigger. The return is the
+// world_safe_locs id of that door's destination, the id InstanceScript stores.
+// A bot in a group takes the door its group fixed in this instance for this wipe;
+// the first release fixes it at the door nearest the LEADER's body (#1265), and
+// fixes nothing when the leader cannot be read (the next releaser tries again).
+uint32 ai::PickRepopEntrance(Player* bot, uint32 dungeonMapId, float corpseX, float corpseY, float corpseZ)
+{
+    if (!bot || !RepopDoorMapValidated(dungeonMapId))
+        return 0;
+    Group* const group = bot->GetGroup();
+    Map const* const map = bot->FindMap();
+    if (!group || !map)
+        return PickRepopEntranceAt(bot, dungeonMapId, corpseX, corpseY, corpseZ);
+
+    uint32 const instanceId = bot->GetInstanceId();
+    uint32 const mapId = map->GetId();
+    std::uintptr_t const identity = reinterpret_cast<std::uintptr_t>(map);
+    uint64 const groupKey = group->GetGUID().GetCounter();
+    int64 const now = static_cast<int64>(time(nullptr));
+    {
+        std::lock_guard<std::mutex> lock(g_repopDoorMutex);
+        if (uint32 const fixed = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, mapId, identity, groupKey, now))
+        {
+            sLog.outDetail("[BOT REPOP] %s: group door %u already fixed for this wipe", bot->GetName().c_str(), fixed);
+            return fixed;
+        }
+    }
+
+    // The first release of the wipe: the body the door is nearest to is the leader's, a real player's too.
+    float refX = corpseX, refY = corpseY, refZ = corpseZ;
+    Player* const leader = ObjectAccessor::FindPlayer(group->GetLeaderGUID());
+    bool const leaderIsSelf = leader == bot;
+    bool const leaderOnMap = leader && leader->IsInWorld() && leader->GetMapId() == dungeonMapId &&
+        leader->GetInstanceId() == instanceId;
+    Corpse* const leaderCorpse = leaderOnMap && !leaderIsSelf ? leader->GetCorpse() : nullptr;
+    bool const leaderCorpseHere = leaderCorpse && leaderCorpse->GetMapId() == dungeonMapId;
+    RepopRef const ref = RepopDoorReference(leader != nullptr, leaderIsSelf, leaderOnMap,
+        leader && leader->IsBeingTeleported(), leaderCorpseHere);
+    switch (ref)
+    {
+        case RepopRef::LeaderCorpse:
+            refX = leaderCorpse->GetPositionX(); refY = leaderCorpse->GetPositionY(); refZ = leaderCorpse->GetPositionZ();
+            break;
+        case RepopRef::LeaderPosition:
+            refX = leader->GetPositionX(); refY = leader->GetPositionY(); refZ = leader->GetPositionZ();
+            break;
+        case RepopRef::Self:
+        case RepopRef::OwnBodyNoMemo:
+            break;
+    }
+    uint32 const door = PickRepopEntranceAt(bot, dungeonMapId, refX, refY, refZ);
+    if (door && ref != RepopRef::OwnBodyNoMemo)
+    {
+        std::lock_guard<std::mutex> lock(g_repopDoorMutex);
+        // Another bot of the group may have fixed it while this pick ran (the lookup and the store are one critical section): it wins.
+        if (uint32 const raced = RepopDoorMemoLookup(g_repopDoorMemos, instanceId, mapId, identity, groupKey, now))
+            return raced;
+        RepopDoorMemoStore(g_repopDoorMemos, instanceId, mapId, identity, groupKey, door, now);
+        sLog.outDetail("[BOT REPOP] %s: group door fixed at %u for this wipe (reference %.1f %.1f %.1f)", bot->GetName().c_str(), door, refX, refY, refZ);
+    }
+    return door;
+}
+
+uint32 ai::MapEntranceFallbackDoor(Player* bot)
+{
+    Map const* const map = bot ? bot->FindMap() : nullptr;
+    if (!map || !map->IsDungeon())
+        return 0;
+    InstanceScript const* const script = bot->GetInstanceScript();
+    if (!script || sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))
+        return 0;
+    AreaTriggerTeleport const* const first = sObjectMgr->GetMapEntranceTrigger(map->GetId());
+    if (!first || first->Loc.GetMapId() != map->GetId())
+        return 0;
+    WorldSafeLocsEntry const* const loc = sObjectMgr->GetWorldSafeLoc(first->ID);
+    return loc && loc->Loc.GetMapId() == map->GetId() ? first->ID : 0;
 }
 
 bool ReviveFromCorpseAction::Execute(Event& event)

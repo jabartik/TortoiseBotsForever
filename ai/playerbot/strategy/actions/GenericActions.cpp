@@ -1,16 +1,22 @@
 
 #include "playerbot/GroupMembers.h"
 #include "playerbot/playerbot.h"
+#include "Config.h"
 #include "host/TbSpellHelpers.h"
 #include "GenericActions.h"
 #include "AttackAction.h"
+#include "MovementActions.h"
 #include "playerbot/PlayerbotFactory.h"
 #include "host/TbPetHelpers.h"
+#include "host/run/TbRunPlan.h"   // fu-pet-stays-at-stand-1215: the member's stand-pull leash read
 #include <algorithm>
 #include <vector>
+#include <unordered_map>
 #include "../../../runtime/policy/pet/PetUpkeepPolicy.h"
 #include "../../../runtime/HunterPetPolicy.h"
+#include "../../../runtime/PetRevivePolicy.h"
 #include "../../../runtime/policy/pet/PetSpellRankPolicy.h"
+#include "../../../runtime/policy/pet/PetGrimoirePolicy.h"
 #include "../../../runtime/policy/pet/WarlockPetPolicy.h"
 #include "../../../runtime/policy/pet/PetTauntPolicy.h"
 #include "../../../runtime/AttackOrderPolicy.h"
@@ -151,6 +157,29 @@ bool UpdateStrategyDependenciesAction::isUseful()
     return !strategiesToAdd.empty() || !strategiesToRemove.empty();
 }
 
+namespace
+{
+// A pool warlock is made at its level with the gear and coin of that level; its demon starts with the books of that level the
+// same way, in the bot's first hour of play. Later ranks are bought (host/TbPetGrimoire.h).
+bool DemonStartsWithBooks(Player* bot)
+{
+    return bot->GetClass() == CLASS_WARLOCK && sRandomBotFacade.IsRandomBot(bot) &&
+        bot->GetTotalPlayedTime() < TortoiseBots::DEMON_STARTER_BOOKS_PLAYED_SEC;
+}
+
+template <typename Fn>
+void ForEachMissingStarterBook(Player* bot, Pet* pet, Fn&& fn)
+{
+    TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(), [&](TortoiseBots::PetWantedSpell wanted)
+    {
+        TortoiseBots::PetGrimoire const* book = TortoiseBots::FindPetGrimoireBySpell(wanted.spellId);
+        if (book && bot->GetLevel() >= book->minLevel && !pet->HasSpell(wanted.spellId) &&
+            sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
+            fn(wanted.spellId);
+    });
+}
+}
+
 bool InitializePetAction::Execute(Event& event)
 {
     (void)event;
@@ -159,8 +188,17 @@ bool InitializePetAction::Execute(Event& event)
     // SetDeathState(JUST_DIED) ("force dismiss to fix missing flags"), so the
     // InitPet path below runs only when no pet is out (a dismissed row still
     // in character_pet is re-called by InitPet without harming anything live).
-    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) &&
-        (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARLOCK))
+    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && DemonStartsWithBooks(bot))
+    {
+        ForEachMissingStarterBook(bot, pet, [pet](uint32 spellId)
+        {
+            tbhost::pet::LearnSpell(pet, spellId);
+            if (pet->HasSpell(spellId) && !TbSpellHelpers::IsPassive(spellId))
+                tbhost::pet::ToggleAutocast(pet, spellId, TortoiseBots::ShouldPetSpellAutocastDefault(spellId));
+        });
+        return true;
+    }
+    if (pet && PlayerbotFactory::PetAutoTrainAllowed(bot) && bot->GetClass() == CLASS_HUNTER)
     {
         // Rank upkeep on a LIVE pet: the same planner drives the check in
         // isUseful, so this changes exactly what the check named.
@@ -174,22 +212,7 @@ bool InitializePetAction::Execute(Event& event)
                 return false;
             return TortoiseBots::ShouldPetSpellAutocastDefault(spellId);
         };
-        if (bot->GetClass() == CLASS_HUNTER)
-            PlayerbotFactory::TrainHunterPet(bot, pet, true, autocastDefault);
-        else
-        {
-            TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
-                [pet, &autocastDefault](TortoiseBots::PetWantedSpell wanted)
-            {
-                if (!sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE) || pet->HasSpell(wanted.spellId))
-                    return;
-                // Only a fresh spell gets the default: a new rank keeps the
-                // autocast state of the one it replaces (a player's choice).
-                tbhost::pet::LearnSpell(pet, wanted.spellId);
-                if (pet->HasSpell(wanted.spellId) && !TbSpellHelpers::IsPassive(wanted.spellId))
-                    tbhost::pet::ToggleAutocast(pet, wanted.spellId, autocastDefault(wanted.spellId));
-            });
-        }
+        PlayerbotFactory::TrainHunterPet(bot, pet, true, autocastDefault);
         return true;
     }
     if (pet)
@@ -203,6 +226,16 @@ bool InitializePetAction::Execute(Event& event)
 
 bool InitializePetAction::isUseful()
 {
+    if (bot->GetClass() == CLASS_HUNTER)
+    {
+        bool const playerOrdered = ai->PlayerPetCallOrdered() ||
+            (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID()));
+        if (TortoiseBots::HunterLoneWolfKeepsPetAway(
+                sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true),
+                bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered))
+            return false;
+    }
+
     // A hunter has no pet before the Tame Beast trainer tier (spell 1515,
     // baseLevel 10 in tw_world.spell_template). Gate before the character_pet
     // lookup below so a level-1 hunter neither creates a pet nor re-queries
@@ -219,21 +252,15 @@ bool InitializePetAction::isUseful()
         storedPetLookup.ShouldQuery(true, time(nullptr));
         if (!PlayerbotFactory::PetAutoTrainAllowed(bot))
             return false;
-        if (bot->GetClass() == CLASS_HUNTER)
-            return PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
-        if (bot->GetClass() != CLASS_WARLOCK)
-            return false;
-        // Top rank per demon line + singles, SpellInfo-less ids skipped.
-        bool missing = false;
-        TortoiseBots::ForEachWarlockWantedSpell(pet->GetEntry(), pet->GetLevel(),
-            [pet, &missing](TortoiseBots::PetWantedSpell wanted)
+        if (DemonStartsWithBooks(bot))
         {
-            if (missing || !sSpellMgr->GetSpellInfo(wanted.spellId, DIFFICULTY_NONE))
-                return;
-            if (!pet->HasSpell(wanted.spellId))
-                missing = true;
-        });
-        return missing;
+            bool missing = false;
+            ForEachMissingStarterBook(bot, pet, [&missing](uint32) { missing = true; });
+            return missing;
+        }
+        // Any other demon learns from Grimoires the bot buys (host/TbPetGrimoire.h).
+        return bot->GetClass() == CLASS_HUNTER &&
+            PlayerbotFactory::TrainHunterPet(bot, pet, false, [](uint32) { return true; });
     }
 
     // Only for random bots with item cheats enabled
@@ -343,8 +370,11 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = REACT_AGGRESSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
+            if (!tbhost::pet::HandlePetOrder(bot, pet, data, ObjectGuid()))
+                return false;
             bot->PetSpellInitialize();
+            ai->YieldPetStanceHolds();
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to aggressive mode");
             return true;
@@ -357,8 +387,11 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = REACT_DEFENSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
+            if (!tbhost::pet::HandlePetOrder(bot, pet, data, ObjectGuid()))
+                return false;
             bot->PetSpellInitialize();
+            ai->YieldPetStanceHolds();
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to defensive mode");
             return true;
@@ -371,8 +404,11 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = REACT_PASSIVE;
             const uint32 data = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, data, ObjectGuid());
+            if (!tbhost::pet::HandlePetOrder(bot, pet, data, ObjectGuid()))
+                return false;
             bot->PetSpellInitialize();
+            ai->YieldPetStanceHolds();
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to passive mode");
             return true;
@@ -386,7 +422,9 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = COMMAND_FOLLOW;
             const uint32 command = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
+            if (!tbhost::pet::HandlePetOrder(bot, pet, command, targetGuid))
+                return false;
+            ai->NotePlayerPetOrder(ObjectGuid());  // a follow order hands the pet back to the leash
 
             ai->TellPlayer(requester, "Setting pet to follow me");
             return true;
@@ -400,7 +438,9 @@ bool SetPetAction::Execute(Event& event)
             const uint32 spellId = COMMAND_STAY;
             const uint32 command = (flag << 24) | spellId;
 
-            tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
+            if (!tbhost::pet::HandlePetOrder(bot, pet, command, targetGuid))
+                return false;
+            ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
             ai->TellPlayer(requester, "Setting pet to stay in place");
             return true;
@@ -426,7 +466,9 @@ bool SetPetAction::Execute(Event& event)
                 const uint32 spellId = COMMAND_ATTACK;
                 const uint32 command = (flag << 24) | spellId;
 
-                tbhost::pet::HandlePetAction(bot->GetSession(), petGuid, command, targetGuid);
+                if (!tbhost::pet::HandlePetOrder(bot, pet, command, targetGuid))
+                    return false;
+                ai->NotePlayerPetOrder(petGuid);  // an explicit order: the stand leash yields this pet
 
                 ai->TellPlayer(requester, "Sending pet to attack");
                 return true;
@@ -442,6 +484,7 @@ bool SetPetAction::Execute(Event& event)
             {
                 if (ai->DoSpecificAction("dismiss pet", event, true))
                 {
+                    ai->NotePlayerPetOrder(ObjectGuid());
                     ai->ChangeStrategy("-pet", BotState::BOT_STATE_COMBAT);
                     ai->ChangeStrategy("-pet", BotState::BOT_STATE_NON_COMBAT);
                     ai->TellPlayer(requester, "Dismissing pet");
@@ -454,10 +497,14 @@ bool SetPetAction::Execute(Event& event)
             }
             else
             {
-                // Send pet action packet
-                if (!tbhost::pet::DismissCommand(bot, pet))
+                // Restore any parked stance before RemovePet saves it; reinstate it if dismissal fails.
+                int const prevReact = ai->PreparePetStanceForDismiss();
+                bool const gone = tbhost::pet::DismissCommand(bot, pet);
+                ai->FinishPetDismiss(prevReact, gone);
+                if (!gone)
                     return false;
 
+                ai->NotePlayerPetOrder(ObjectGuid());
                 ai->ChangeStrategy("+pet", BotState::BOT_STATE_COMBAT);
                 ai->ChangeStrategy("+pet", BotState::BOT_STATE_NON_COMBAT);
                 ai->ChangeStrategy("-pet", BotState::BOT_STATE_COMBAT);
@@ -496,6 +543,7 @@ bool SetPetAction::Execute(Event& event)
     {
         if (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARLOCK)
         {
+            ai->NotePlayerPetCallOrder();
             ai->ChangeStrategy("+pet", BotState::BOT_STATE_COMBAT);
             ai->ChangeStrategy("+pet", BotState::BOT_STATE_NON_COMBAT);
             ai->TellPlayer(requester, "Calling my pet");
@@ -647,6 +695,11 @@ bool SetPetStanceAction::Execute(Event& /*event*/)
     if (ai->IsCharmPetHoldActive())
         return true;
 
+    // The stand-pull leash parked the pet (passive, called back to the stand): its stance is the leash's until it lets go
+    // (fu-pet-stays-at-stand-1215).
+    if (ai->IsStandLeashPetParked())
+        return true;
+
     pet->SetReactState(REACT_DEFENSIVE);
 
     struct ApplyStance
@@ -665,6 +718,106 @@ bool SetPetStanceAction::Execute(Event& /*event*/)
 }
 
 
+// dmn-r10: a pet already on a unit the stand pull's leash holds it from (the window: any unit; the fight: past the chase edge of the stand)
+// is recalled to its owner (COMMAND_FOLLOW, the packet the fight-end and the hazard step already send), once per kStandLeashPetRecallMs.
+// fu-pet-stays-at-stand-1215: the stand-pull pet stay (AiPlayerbot.DungeonRunStandPullPetStay). Reads the member's own leash (the
+// same read as the other stand-leash exits, never the phase-gated facts) and the judge in StandPullLeashPolicy.h. True when it acted
+// (park, keep or release); false when the old recall below should run (None). The follow order shares the caller's throttle map.
+static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_map<uint64, uint32>& lastRecall, uint32 throttleMs)
+{
+    if (!ai || !bot)
+        return false;
+    bool const keyOn = sPlayerbotAIConfig.dungeonRunStandPullPetStay;
+    Pet* const pet = bot->GetPet();
+    // Key off (or no pet) and nothing parked: the old body runs, as before the key existed. A park the key turned off is released below.
+    if (!ai->IsStandLeashPetParked() && (!keyOn || !pet))
+        return false;
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64 tankTarget = 0;
+    ai::StandLeashPetFacts f;
+    f.keyOn = keyOn;
+    f.leashRead = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
+    f.ownerIsLead = TortoiseBots::run::StandLeashLeadOfMember(bot);
+    f.ownerAlive = bot->IsAlive();
+    f.parked = ai->IsStandLeashPetParked();
+    f.petAlive = pet && pet->IsAlive() && pet->IsInWorld();
+    Unit* const victim = pet ? pet->GetVictim() : nullptr;
+    f.hasVictim = victim != nullptr;
+    // The player's own orders on the pet (attack, stay, a stance) yield the leash too, not only the owner's explicit attack target.
+    f.playerOrdered = (victim && ai::StandPullPlayerOrdered(ai, victim)) || (pet && ai->PlayerPetOrdered(pet->GetGUID()));
+    if (f.leashRead)
+        f.ownerDistYd = ai::StandPullLeashDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), leash.x, leash.y, leash.z);
+    if (pet)
+    {
+        f.petDistYd = ai::StandPullLeashDistance(pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ(), leash.x, leash.y, leash.z);
+        f.petBesideOwner = pet->GetDistance(bot) <= ai::kStandPullPetBackYd;
+    }
+    if (victim)
+        f.victimDistYd = ai::StandPullLeashDistance(victim->GetPositionX(), victim->GetPositionY(), victim->GetPositionZ(),
+            leash.x, leash.y, leash.z);
+    ai::StandLeashPetStay const verdict = ai::StandLeashPetStayJudge(leash, tankFighting, f);
+    if (verdict == ai::StandLeashPetStay::None)
+        return false;
+    if (verdict == ai::StandLeashPetStay::Release)
+    {
+        ai->RestoreStandLeashPet();
+        return true;
+    }
+    if (!pet)
+        return false;
+    bool const hadVictim = pet->GetVictim() != nullptr;
+    CharmInfo* const charm = pet->GetCharmInfo();
+    bool const cmdAttack = charm && charm->IsCommandAttack();
+    if (ai::StandLeashPetShouldStopNow(verdict, pet->GetReactState() == REACT_PASSIVE, hadVictim))
+        ai->ParkPetForStandLeash();
+    uint32 const now = WorldTimer::getMSTime();
+    uint64 const key = bot->GetGUID().GetCounter();
+    auto const last = lastRecall.find(key);
+    if (ai::StandLeashPetShouldThrottleFollow(verdict, hadVictim, cmdAttack, bot->IsMounted()) &&
+        last != lastRecall.end() && now - last->second < throttleMs)
+        return true;
+    if (lastRecall.size() > 4096)
+        lastRecall.clear();
+    lastRecall[key] = now;
+    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
+    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+    return true;
+}
+
+void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
+{
+    constexpr uint32 kStandLeashPetRecallMs = 2000;
+    thread_local std::unordered_map<uint64, uint32> lastRecall;
+    if (StandLeashPetStayStep(ai, bot, lastRecall, kStandLeashPetRecallMs))
+        return;
+    Pet* const pet = bot ? bot->GetPet() : nullptr;
+    if (!pet || !pet->IsAlive() || !pet->IsInWorld())
+        return;
+    // An explicit player order on this pet (attack, stay, a stance) is the player's until a follow order: the recall does not replace it.
+    if (ai->PlayerPetOrdered(pet->GetGUID()))
+        return;
+    Unit* const victim = pet->GetVictim();
+    if (!victim || ai::StandPullPlayerOrdered(ai, victim) || !StandLeashPetHeld(ai, bot, victim))
+        return;
+    uint32 const now = WorldTimer::getMSTime();
+    uint64 const key = bot->GetGUID().GetCounter();
+    auto const last = lastRecall.find(key);
+    if (last != lastRecall.end() && now - last->second < kStandLeashPetRecallMs)
+        return;
+    if (lastRecall.size() > 4096)
+        lastRecall.clear();
+    lastRecall[key] = now;
+    pet->AttackStop();
+    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
+    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+}
+
+Unit* PetAttackAction::GetTarget()
+{
+    return PetAttackTarget(ai);
+}
+
 bool PetAttackAction::isUseful()
 {
     Pet* pet = bot->GetPet();
@@ -679,7 +832,7 @@ bool PetAttackAction::Execute(Event& event)
     if (!pet || !target)
         return false;
 
-    if (pet->GetReactState() == REACT_PASSIVE && !ai->GetMaster() && !ai->IsCharmPetHoldActive())
+    if (pet->GetReactState() == REACT_PASSIVE && !ai->GetMaster() && !ai->IsCharmPetHoldActive() && !ai->IsStandLeashPetParked())
     {
         pet->SetReactState(REACT_DEFENSIVE);
     }

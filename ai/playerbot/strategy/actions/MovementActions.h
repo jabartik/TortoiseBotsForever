@@ -11,9 +11,12 @@
 #include "../../policy/loot/CreatureAuraKeepoutPolicy.h"
 #include "playerbot/policy/dungeon/LedgeStepDownPolicy.h"
 #include "playerbot/policy/combat/SetBehindPolicy.h"
+#include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
 #include <cstdint>
 #include <set>
@@ -52,8 +55,88 @@ namespace ai
     // the surfacing move went out (or was held) this tick.
     bool SurfaceForBreath(PlayerbotAI* ai, Player* bot);
 
+    // Opt-in movement reason log (AiPlayerbot.MovementReasonLog,
+    // MovementReasonLogPolicy.h): one rate-limited line for a point move an
+    // out-of-combat grouped bot issues.
+    void LogMovementReason(PlayerbotAI* ai, Player* bot, char const* actionName, char const* kind,
+        uint32 mapId, float x, float y, float z);
+
     // True while SurfaceForBreath owns the bot's movement: other movement orders wait until the surfacing ends.
     bool SurfacingForBreath(PlayerbotAI* ai);
+
+    // Whether `target` is this bot's explicit attack target and the order is not the run's own (its automated mark is different or
+    // empty): player control first. The reach, chase dispatch and route supervision carry this identity so only movement serving
+    // that unit is exempt from the stand-pull leash.
+    bool StandPullPlayerOrdered(PlayerbotAI* ai, Unit* target);
+    bool StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target);
+
+    // dmn-r10: the ONE stand-leash movement policy's glue (StandPullLeashPolicy.h StandLeashJudgeMove; defined in ReachTargetActions.cpp).
+    // Every movement source of a run member asks here while a stand pull's leash holds it (the window from the pull order until the
+    // pack is in melee at the stand, then the fight). All of them are false / Allow for the run's lead bot, with no leash, and for
+    // the Hazard source.
+    // StandLeashHoldsMember: a leash holds this member (a run member, not the lead bot, the window or the fight running).
+    bool StandLeashHoldsMember(PlayerbotAI* ai, Player* bot);
+    // The route guard rides this member's move dispatch (MoveTo2's supportWalkRouteGuard).
+    bool StandLeashRouteGuardOn(PlayerbotAI* ai, Player* bot, StandLeashSource source);
+    // The destination rule: Allow, Hold (the move is not made) or ToEdge (made to the returned point inside the edge).
+    StandLeashMoveVerdict StandLeashJudgeDestination(PlayerbotAI* ai, Player* bot, StandLeashSource source, float x, float y, float z,
+        ObjectGuid const& servedTarget = ObjectGuid());
+    // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
+    bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
+        ObjectGuid const& servedTarget = ObjectGuid());
+    // A move that cannot state its route (the core chase) with an idle unit in the read: no walk.
+    bool StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource source);
+    // A friendly reach's chase under the leash: Free (no leash: the core chase as before), Held, or Point (a point move to x y z, the
+    // patient's own place or the edge toward it: a chase generator would follow the patient out of the edge).
+    enum class StandLeashChase : std::uint8_t { Free, Held, Point };
+    StandLeashChase StandLeashFriendlyChase(PlayerbotAI* ai, Player* bot, Unit* target, float& x, float& y, float& z);
+    // The pull window is kept while the leash's window phase runs (PullHoldExpiredTrigger).
+    bool StandLeashKeepsJoinDelayFor(PlayerbotAI* ai, Player* bot);
+    // The pet attack command / the mage's Blink along `heading` for `jumpYd`: held under the leash.
+    bool StandLeashPetHeld(PlayerbotAI* ai, Player* bot, Unit* target);
+    bool StandLeashBlinkHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);
+    // The mage's Blink in a dungeon run (TortoiseBots.Run.BlinkIdleGuard): held when its landing point is inside an idle pack's range.
+    bool BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);
+    // The one guarded route object: a guarded launch's spline id is recorded; the per-tick supervision (the host's engine tick) judges
+    // any other spline that replaces it with the same guard and stops one that fails it.
+    void StandLeashRouteRemember(Player* bot, StandLeashSource source);
+    void StandLeashRouteForget(Player* bot);
+    // A point spline launched outside the guard (a player-ordered walk, a hazard step-out): the live-path read skips it until
+    // another spline takes its place.
+    void StandLeashRouteExempt(Player* bot);
+    void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
+    // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
+    bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+    // Records the launched point move AND reads the spline the core launched against the live idle packs at once (stopped on the spot when
+    // it fails; false then). The recheck clock starts after the read.
+    bool StandLeashWalkBackRemember(PlayerbotAI* ai, Player* bot);
+    // Maraudon orange step 286: a leashed member keeps the row's keep-out + kStandLeashRingClearYd from every ringed unit
+    // (StandPullLeashPolicy.h), during the stand pull only. StandLeashEndRinged: the point lies in an ordinary keep-out ring OR in that
+    // wider clear radius (the leash's walks and hold points ask it); `rings` (when given) receives the ringed units of the read, the ones
+    // a ringed walk's end point is clamped out of. StandLeashRingStepOut: a leashed member inside the clear radius gets the point to step
+    // out to (one per kStandPullWalkBackMs) when that point stays within kStandRingStepOutMaxYd of the stand and is not nearer to an idle
+    // pack than the member's spot; false when it is clear, not leashed, or no such point exists (the member keeps its place).
+    bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z);
+    bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z, std::vector<StandLeashRingUnit>* rings);
+    bool StandLeashEndRinged(PlayerbotAI* ai, Player* bot, float x, float y, float z); // the member's own form: asks StandLeashHoldsMember
+    // The plain keep-out ring, no clear radius: a walk of a member no stand pull holds (the fight tether outside a pull).
+    bool StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z);
+    bool StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
+    // dmn-r10 (Codex r10): the ONE gate of the core chase (MoveChase: its generator plans and re-plans its own route, which no guard
+    // reads). True while a leash holds the member with an idle pack near the navmesh route to the move's END POINT (aggro radius plus
+    // kStandLeashChaseSlackYd): no core chase or follow starts or goes on (ChaseTo walks the guarded route to the chase goal instead;
+    // StandLeashRouteSupervise ends any chase that runs anyway, on every engine tick). Codex r19: the end point is the follow slot or
+    // the chase offset the generator pathfinds to, never the target's own position (a follow to a formation slot beyond a bend took a
+    // route the target's position never shows).
+    bool StandLeashCoreChaseHeld(PlayerbotAI* ai, Player* bot, ObjectGuid const& target, float endX, float endY, float endZ);
+    // TortoiseBots.Run.ChasePathCache: the off-mesh chase fallback's landing point is checked like a leash walk: the
+    // leashed keep-out rings and live mine rings, the fight tether's bound, and the stand bound (a defence target the
+    // edge point cannot reach or see keeps the reach's Free exemption).
+    bool StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObject* target, float x, float y, float z, float reachYd = 0.0f);
+    // TortoiseBots.Run.ChasePathCache: read on use so `.reload config` applies it; default off keeps today's per-tick reads.
+    bool StandLeashChasePathCacheOn();
+    // A pet already on a unit the leash holds it from is recalled (GenericActions.cpp; the host's engine tick).
+    void StandLeashPetSupervise(PlayerbotAI* ai, Player* bot);
 
     // #947 (mara-10): what the reach action does with a runner this tick (RunnerLiquidPolicy.h DecideRunnerChase): Chase, Stop at the
     // edge of a damaging liquid (magma, dark water or a damage-spell liquid) the chase would enter, or WalkOut when the bot itself
@@ -70,6 +153,66 @@ namespace ai
     public:
         MovementAction(PlayerbotAI* ai, std::string name) : Action(ai, name) {}
 
+        // dmn-r10: which movement source this action's moves are (the stand-leash policy's row). PointMove unless an action names it.
+        StandLeashSource leashSource = StandLeashSource::PointMove;
+        // The player-issued attack target this action's movement serves (empty: none). Only the reach/chase of that unit sets it.
+        ObjectGuid leashOrderedTarget;
+        // The reach action's own range for the length of a scope (the fallback landing check uses it, not a generic spell range).
+        float leashReachYd = 0.0f;
+        // The off-mesh chase fallback's target for the length of its dispatch: the final dispatched landing is checked before launch.
+        WorldObject* leashFallbackLandingTarget = nullptr;
+        // The source for the length of a scope: an action names what it is doing before its moves, and the name is put back after.
+        struct LeashSourceScope
+        {
+            LeashSourceScope(MovementAction& a, StandLeashSource s) : action(a), previous(a.leashSource) { a.leashSource = s; }
+            ~LeashSourceScope() { action.leashSource = previous; }
+            LeashSourceScope(LeashSourceScope const&) = delete;
+            LeashSourceScope& operator=(LeashSourceScope const&) = delete;
+        private:
+            MovementAction& action;
+            StandLeashSource previous;
+        };
+        // The ordered target for the length of a scope: the moves inside serve that unit, and the stand leash lets them through.
+        struct LeashOrderScope
+        {
+            LeashOrderScope(MovementAction& a, ObjectGuid const& target) : action(a), previous(a.leashOrderedTarget)
+            {
+                a.leashOrderedTarget = target;
+            }
+            ~LeashOrderScope() { action.leashOrderedTarget = previous; }
+            LeashOrderScope(LeashOrderScope const&) = delete;
+            LeashOrderScope& operator=(LeashOrderScope const&) = delete;
+        private:
+            MovementAction& action;
+            ObjectGuid previous;
+        };
+        // The reach action's range for the length of a scope: the fallback landing check keeps the reach's own defence exemption.
+        struct LeashReachScope
+        {
+            LeashReachScope(MovementAction& a, float reachYd) : action(a), previous(a.leashReachYd) { a.leashReachYd = reachYd; }
+            ~LeashReachScope() { action.leashReachYd = previous; }
+            LeashReachScope(LeashReachScope const&) = delete;
+            LeashReachScope& operator=(LeashReachScope const&) = delete;
+        private:
+            MovementAction& action;
+            float previous;
+        };
+        // The target for the length of a scope: DispatchMovement checks the final dispatched landing before launch (the fallback
+        // walk, and an ordinary guarded chase while the path cache restores its clipped origin).
+        struct LeashFallbackLandingScope
+        {
+            LeashFallbackLandingScope(MovementAction& a, WorldObject* target) : action(a), previous(a.leashFallbackLandingTarget)
+            {
+                a.leashFallbackLandingTarget = target;
+            }
+            ~LeashFallbackLandingScope() { action.leashFallbackLandingTarget = previous; }
+            LeashFallbackLandingScope(LeashFallbackLandingScope const&) = delete;
+            LeashFallbackLandingScope& operator=(LeashFallbackLandingScope const&) = delete;
+        private:
+            MovementAction& action;
+            WorldObject* previous;
+        };
+
         // The FAILED line's detail: the move's fail reason, the bot's water state
         // and the path type of its own route (MoveFailNotePolicy.h).
         std::string GetFailNote() override;
@@ -84,7 +227,8 @@ namespace ai
         // BOTPERF window counters for ResolveMovePath: a call answered from the cached
         // route is a reuse, a call that plans the route again is a rebuild. BotManager
         // reads and resets both when it writes the BOTPERF line.
-        static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr);
+        static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
+            char const* actionName = "land walk");
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -92,12 +236,39 @@ namespace ai
                                     bool requireHealer);
 
         bool ChaseTo(WorldObject *obj, float distance = 0.0f, float angle = 0.0f);
+        // dmn-r10 (Codex r10): ChaseTo's one branch while StandLeashCoreChaseHeld: no core chase, the guarded walk to the chase goal.
+        bool StandLeashGuardedChase(WorldObject* obj, float distance, StandLeashSource source = StandLeashSource::HostileReach);
+        // The follow's one branch while StandLeashCoreChaseHeld: no core follow, the guarded walk to the formation slot itself (a walk
+        // to the point on the member's side of the target dropped the slot, and reported arrival only because the member stood within
+        // the follow distance). The slot is what arrival is measured against; a refused route holds the member where it stands.
+        bool StandLeashGuardedFollow(float slotX, float slotY, float slotZ);
+        // The goal the last guarded chase walk sent (dmn-r11 F2): not sent again while it runs and the target has not moved.
+        bool leashChaseGoalOn = false;
+        bool leashChaseGoalFallback = false; // TortoiseBots.Run.ChasePathCache: walking the route to the target after the goal snapped off-mesh
+        float leashChaseGoalX = 0.0f, leashChaseGoalY = 0.0f, leashChaseGoalZ = 0.0f;
+        float leashChaseGoalWalkEndX = 0.0f, leashChaseGoalWalkEndY = 0.0f, leashChaseGoalWalkEndZ = 0.0f; // ordinary walk's launched end
+        bool leashChaseGoalWalkFullEnd = false; // the ordinary walk's launched end is the full route's end, not a shortened leg
+        float leashChaseGoalTargetX = 0.0f, leashChaseGoalTargetY = 0.0f, leashChaseGoalTargetZ = 0.0f;
+        ObjectGuid leashChaseGoalTargetGuid; // the target the ordinary or fallback walk serves
+        float leashChaseGoalEndX = 0.0f, leashChaseGoalEndY = 0.0f, leashChaseGoalEndZ = 0.0f;
+        bool leashChaseGoalEndFull = false;     // the fallback walk's launched end is the full route's end, not a shortened leg
+        uint32 leashChaseGoalFallbackSpline = 0; // its launched spline, so another move is not taken for it
+        bool leashChaseFallbackBlocked = false;  // the fallback could not launch; retried after a delay or a position change
+        bool leashChaseFallbackRetry = false;    // a fallback ended short: its retry stays pending across failed launches
+        uint32 leashChaseFallbackBlockedMs = 0;
+        float leashChaseFallbackBlockedX = 0.0f, leashChaseFallbackBlockedY = 0.0f, leashChaseFallbackBlockedZ = 0.0f;
+        // The same for the guarded follow's slot.
+        bool leashFollowGoalOn = false;
+        bool leashFollowGoalSettled = false; // TortoiseBots.Run.ChasePathCache: the walk ended short of a slot the mesh snapped off-mesh
+        bool leashFollowEndFull = false; // the launched walk's end is the full route's end, not a shortened leg
+        float leashFollowGoalX = 0.0f, leashFollowGoalY = 0.0f, leashFollowGoalZ = 0.0f;
+        float leashFollowEndX = 0.0f, leashFollowEndY = 0.0f, leashFollowEndZ = 0.0f; // where its launched walk ends
         bool MoveNear(uint32 mapId, float x, float y, float z, float distance = sPlayerbotAIConfig.contactDistance);
         bool FlyDirect(const WorldPosition &startPosition,  const WorldPosition &endPosition , WorldPosition& movePosition, TravelPath movePath);
 
-        inline bool MoveTo(const WorldPosition& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr)
+        inline bool MoveTo(const WorldPosition& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false)
         {
-           return MoveTo(location.mapId, location.x, location.y, location.z, idle, react, noPath, ignoreEnemyTargets, castCancelSite);
+           return MoveTo(location.mapId, location.x, location.y, location.z, idle, react, noPath, ignoreEnemyTargets, castCancelSite, supportWalkRouteGuard);
         }
 
         static bool UseTaxi(PlayerbotAI* ai, uint32 entry = 0, bool needNpc = true);
@@ -106,10 +277,12 @@ namespace ai
         bool WaitForTransport();
 
 
+        // `routePending` is set when the long route is being searched by the travel path workers: no route this turn.
         TravelPath ResolveMovePath(const WorldPosition& startPosition,
             const WorldPosition& endPosition,
             Unit* mover,
-            LastMovement& lastMove);
+            LastMovement& lastMove,
+            bool& routePending);
 
         bool HandleSpecialMovement(TravelPath& path);
 
@@ -119,10 +292,12 @@ namespace ai
             float maxDist,
             bool isWalking);
 
-        // False when the path leads nowhere (fewer than two points): nothing was launched.
-        // exactRoute: the caller's points are the checked route, so the hazard rewrite and the
-        // stored-leg replay (which both re-path it) are skipped.
-        bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false);
+        // False when the path leads nowhere (fewer than two points): nothing was launched. `supportWalkRouteGuard` asks
+        // StandLeashRouteVetoed on the points the launch gets (resolved, hazard-rewritten, air-trimmed,
+        // height-clamped), behind the bot's own start, before the launch: a support walk that would cross an idle pack is no
+        // walk at all. `exactRoute`: the caller's points are the checked route, so the hazard rewrite and the stored-leg
+        // replay (which both re-path it) are skipped.
+        bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false, bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false);
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -133,24 +308,31 @@ namespace ai
         // MoveTo2's swim hand-off (SwimPathPolicy.h ChooseSwimHandoff). Moving (MoveTo2 returns true),
         // Refused (a guard refused its line: MoveTo2 returns false), NotTaken (MoveTo2 goes on).
         // Round 1: takes MoveTo2's packHold (a follow that holds never hands off) and ignoreEnemyTargets
-        // for the hand-off route's own ClipPath.
+        // for the hand-off route's own ClipPath. supportWalkRouteGuard: the hand-off is a support walk, so every
+        // route it launches is checked against the idle packs first, and one the core would re-path after the
+        // check is refused (a route it cannot check is never walked).
         enum class SwimHandoffResult { NotTaken, Moving, Refused };
         SwimHandoffResult SwimHandoff(const WorldPosition& startPos, const WorldPosition& endPos,
-            TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets);
+            TravelPath& movePath, LastMovement& lastMove, PackHoldResult* packHold, bool ignoreEnemyTargets,
+            bool supportWalkRouteGuard);
 
         Unit* GetMover(Player* bot);
 
         // packHold non-null: the route also ends just outside the aggro radius of the first
         // unpulled hostile creature on it (dungeon hold-before-pack follow); see ClipPath.
+        // supportWalkRouteGuard: the move is a support walk under the pull window's hold, so the
+        // route the dispatch finishes with is checked against idle packs before it launches.
         // exactRoute non-null: dispatch exactly these points, skipping route reuse, the shortcut,
         // the clip and the hazard rewrite (the mine step-out scores the route it will walk).
-        bool MoveTo2(const WorldPosition& endPos, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
-            std::vector<WorldPosition> const* exactRoute = nullptr);
+        // keepWalkStart: a guarded leg the clip shortened to its destination keeps the member's own origin point.
+        bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
+            std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
 
-        bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr);
+        bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
         bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
-        bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance, IdleMobVeto const* veto = nullptr);
+        // supportWalkRouteGuard rides each candidate walk's own dispatch (the near point is the core's, not a checked line).
+        bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance, IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false);
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
         // navmesh path with steep slopes excluded and walks it only when the
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a
@@ -437,14 +619,11 @@ namespace ai
         virtual bool Execute(Event& event) override;
 
     private:
-        // A launched move can still lead nowhere (navmesh path degraded to a direct spline), so
-        // the bounded give-up also needs a no-progress watchdog. See the implementation.
-        bool StuckOnApproach(ObjectGuid guid);
+        // A launched move can still lead nowhere (navmesh path degraded to a direct spline or
+        // incomplete path below another floor), so the bounded give-up uses a 3D-progress watchdog.
+        bool StuckOnApproach(ObjectGuid guid, float dist3d);
 
-        ObjectGuid approachGuid;
-        float approachX = 0.0f;
-        float approachY = 0.0f;
-        time_t approachSince = 0;
+        ai::LootApproachWatchdog approachWatchdog;
     };
 
     class MoveOutOfEnemyContactAction : public MovementAction

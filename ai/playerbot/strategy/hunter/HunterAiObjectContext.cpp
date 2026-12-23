@@ -247,7 +247,8 @@ namespace ai
                 creators["bestial wrath"] = [](PlayerbotAI* ai) { return new BestialWrathBoostTrigger(ai); };
                 creators["kill command"] = [](PlayerbotAI* ai) { return new KillCommandTrigger(ai); };
                 creators["carve"] = [](PlayerbotAI* ai) { return new CarveTrigger(ai); };
-                creators["no pet"] = [](PlayerbotAI* ai) { return new HunterNoPet(ai); };
+                creators["hunter no pet"] = [](PlayerbotAI* ai) { return new HunterNoPet(ai); };
+                creators["lone wolf pet out"] = [](PlayerbotAI* ai) { return new HunterLoneWolfPetOutTrigger(ai); };
                 creators["stealthed nearby"] = [](PlayerbotAI* ai) { return new StealthedNearbyTrigger(ai); };
             }
         };
@@ -357,6 +358,8 @@ namespace ai
             {
                 // Kit-switch dwell and dead-zone step-out bookkeeping (HunterSwitchPolicy.h).
                 creators["hunter kit state"] = [](PlayerbotAI* ai) { return new HunterKitStateValue(ai); };
+                // Last seen spots of the tracked attackers, for Flare (HunterFlarePolicy.h).
+                creators["hunter flare state"] = [](PlayerbotAI* ai) { return new HunterFlareStateValue(ai); };
             }
         };
     };

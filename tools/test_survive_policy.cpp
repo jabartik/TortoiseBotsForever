@@ -20,10 +20,12 @@ using ai::AttackerAnswerWindowMs;
 using ai::AttackedBotRecently;
 using ai::ShouldAnswerAttacker;
 using ai::SelfDefenceOrderDue;
+using ai::SelfDefenceTargetAllowed;
 using ai::SelfDefenceOrderCarriesWalk;
 using ai::ShouldDrinkAtManaPct;
 using ai::ShouldResumeDrink;
 using ai::ShouldFleeAtCriticalHealth;
+using ai::InRunInstance;
 using ai::ShouldGrantPoolFlee;
 using ai::ShouldGrantPoolMeleeFlee;
 using ai::ShouldIgnoreHardHostile;
@@ -58,6 +60,17 @@ int main()
     // The restored critical-health flee is pool-only: no real player master.
     CHECK(ShouldFleeAtCriticalHealth(false));
     CHECK(!ShouldFleeAtCriticalHealth(true));
+
+    // The run's critical-health hold reads the bot's place before its tank:
+    // the tank that is back outside the entrance (map 0), still on the plan's
+    // map but in another copy of it, or past a map read that is no instance,
+    // is in an ordinary fight and keeps its flee. Who the run's tank is
+    // (IsTankMember, never the stored role bit) is the host query's other half.
+    CHECK(InRunInstance(36, 7, 36, 7));
+    CHECK(!InRunInstance(0, 0, 36, 7));
+    CHECK(!InRunInstance(36, 8, 36, 7));
+    CHECK(!InRunInstance(36, 0, 36, 7));
+    CHECK(!InRunInstance(36, 7, 0, 7));
 
     // Hopeless single fight: a lone mob +6 or more above the bot counts as
     // outnumbered (lost fight however it started); players never do, and +5
@@ -160,6 +173,12 @@ int main()
     CHECK(!SelfDefenceOrderDue(true, true, false, false));    // player damager
     CHECK(!SelfDefenceOrderDue(true, false, true, false));    // already the victim
     CHECK(!SelfDefenceOrderDue(true, false, false, true));    // fighting another mob
+    // IgnoreUnattackable: while a run walk covers the bot an attacker it cannot attack is no self-defence target;
+    // any attackable attacker is answered, and the key off or outside a walk keeps today's behaviour.
+    CHECK(SelfDefenceTargetAllowed(false, true, false));
+    CHECK(SelfDefenceTargetAllowed(true, false, false));
+    CHECK(SelfDefenceTargetAllowed(true, true, true));
+    CHECK(!SelfDefenceTargetAllowed(true, true, false));
 
     // The order's movement half: a reachable attacker is walked into the kit's
     // range (or stopped there); an evading one is invulnerable walking home and

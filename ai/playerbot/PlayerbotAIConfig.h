@@ -117,7 +117,13 @@ public:
         fleeDistance, tooCloseDistance, meleeDistance, followDistance, raidFollowDistance, wanderMinDistance, wanderMaxDistance, whisperDistance, contactDistance,
         aoeRadius, rpgDistance, targetPosRecalcDistance, farDistance, healDistance, healDistanceBg, aggroDistance, proximityDistance, walkDistance;
     uint32 criticalHealth, lowHealth, mediumHealth, almostFullHealth;
+    bool tankTakesRaidElitesFromPet = true;
+    // Rescue below this percent, release five points higher (PetHoldPolicy.h). Zero disables health checks.
+    int tankTakesFromPetBelowPct = 35;
     uint32 lowMana, mediumMana, innervateManaThreshold;
+    // Healer wand-mana reserve (WandPolicy.h WandLowMana): DPS wand casters
+    // use lowMana, healers this reserve.
+    uint32 healerWandManaPct;
 
     uint32 openGoSpell;
     bool randomBotAutologin;
@@ -195,13 +201,13 @@ public:
     uint32 auctionPriceRefreshInterval = 60; // seconds between price mirror refreshes
     // Default-on bounded AH market population (module-only, native transaction path).
     bool ahMarketEnabled = false;
-    uint32 ahMarketInterval = 120; // seconds between market ticks
-    uint32 ahMarketBatchSize = 1;  // max auctions posted per tick
+    uint32 ahMarketInterval = 60; // seconds between market ticks
+    uint32 ahMarketBatchSize = 5;  // max sellers and buyers handled per tick
     // Organic AH buyer (bots standing at an auctioneer bid with their own gold)
     bool ahMarketBuyer = false;
     uint32 ahMarketBudgetUs = 2000;         // Max execution microseconds per world tick (budget cap)
     uint32 ahMarketMaxOperations = 32;      // Max work operations per world tick (op-count cap)
-    uint32 ahMarketChanceBuy = 10;          // Chance % per cycle to enter Buy
+    uint32 ahMarketChanceBuy = 100;         // Chance % per selected buyer to enter Buy
     // Observability telemetry UDP emitter (module-only). Zero/empty means
     // "not set here"; the emitter then falls back to the module config.
     bool observability = false;
@@ -217,6 +223,8 @@ public:
     bool observabilityRaidsDetail = false;
     uint32 ahMarketBuyValue = 80;           // Buyer evaluation willingness % (relative to fair value)
     uint32 ahMarketMaxSpendPerBot = 0;      // Max spend per bot (0 = unlimited up to AH budget)
+    uint32 ahMarketBuyMaxItemLevelAboveLevel = 5; // AH market buyer: highest item level = bot level + this (greens sit ~5 above their required level)
+    uint32 ahMarketMaxSpendPercent = 25;    // Max single offer as a % of the bot's current gold
     uint32 ahMarketVariance = 10;           // Random price variance (+/- %)
     // AhBot price
     static constexpr size_t kAhBotMaxItemClass = 16;
@@ -496,6 +504,10 @@ public:
     // once per level. Never hired, claimed or player-led bots. Default false
     // (opt-in).
     bool poolMoneyTopUp = false;
+    // A fresh pool bot's starting purse: "level:gold" points interpolated in
+    // level, rolled +/- this percent around the expected value.
+    std::string poolStartingPurseCurve;
+    uint32 poolStartingPurseSpreadPercent = 50;
     // Safety factor on the mount break-even distance: bots mount for travel
     // only when the remaining trip exceeds
     // 7 y/s * castTime / (mountSpeed/100) * this. 0 disables the threshold
@@ -602,18 +614,23 @@ public:
     // Hired companions loot and roll by default. Unset: a hire never opens a
     // corpse and passes on every roll (pool bots and alts are unaffected).
     bool hireLoot = true;
+    // Hired companions get their bags once, at the hire, into empty slots
+    // only (no bag is ever replaced or upgraded later). 0: the old upkeep
+    // for hires.
+    bool hireBagsByLevel = true;
     // Issue #1125: the experimental 7.3 shaman tank build. 0 withholds it from
     // the recruiter spec menu, `.bot hire`, raid hire and the random pool roll.
     bool shamanTankEnabled = false;
 
-    // Autonomous bots setting up Traveler's Tent + campfire at camp spots.
+    // Free bots lighting WoW Forever campfires at camp spots and sitting at the fires they pass.
     bool campEnabled = true;
     uint32 campChancePct = 15;
     uint32 campNightChancePct = 30;
     uint32 campMinLevel = 10;
-    uint32 campSitDurationSec = 1200;
-    bool campKeepRestedXp = false;
-    uint32 campJoinChancePct = 10;
+    uint32 campSitDurationSec = 900;
+    uint32 campCooldownMin = 60;
+    bool campRoadsideEnabled = false;
+    uint32 campJoinChancePct = 30;
     uint32 campJoinMinSec = 60;
     uint32 campJoinMaxSec = 180;
     uint32 campGreetChancePct = 15;
@@ -1253,17 +1270,24 @@ public:
     // HoldForShot, StandDisciplineOutOfPlace; default off).
     bool dungeonRunStandDiscipline;
     // 1: a stand-pull row's pull whose unit the stand cannot see pauses the run with "stand <point> has no line of sight to <unit>"
-    // instead of the tank walking off the stand to shoot it (DungeonRunPolicy.h StandPullNoLosCheck). 0 (default): the line is only
-    // logged and the pull goes out as before (a corner stand's pullback can be the plan's design).
+    // instead of the tank stepping off the stand to shoot it (DungeonRunPolicy.h StandPullNoLosCheck). 0 (default): the run walks the
+    // tank to the first point up to kStandPullStepOffYd (8) off the stand that sees it and the pull goes out from there; farther, or no
+    // point on the way seeing it, the pull pauses anyway.
     bool dungeonRunStandPullLosPause;
     // 1 (default): once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, until it is under 50% hp,
     // a healer is hit out of range or the fight times out (DungeonRunPolicy.h StandTankHoldTick). 0: no walk back, no hold.
     bool dungeonRunStandPullLeash;
+    // fu-pet-stays-at-stand-1215: a party pet is kept at the stand during a stand-pull leash (the pet is parked and called back while it is
+    // out, PlayerbotAI::ParkPetForStandLeash). 0 (default): no pet is touched, as before. Read every tick.
+    bool dungeonRunStandPullPetStay;
     // The run leader marks crowd control on a pack from what the raid has when the pull brings more than
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.
     bool dungeonRunAutoCc;
     uint32 dungeonRunAutoCcAbove;
+    // A kill_first unit at or under this health (percent) is the run's focus ahead of every rank (DungeonRunPolicy.h
+    // LowKillFirstUnit). 0: off.
+    uint32 dungeonRunLowKillFirstPct;
     bool dungeonRunAutoCcRisky;
     // 1: the run leader walks the tank back to the guard's stand point after every guarded fight, as before
     // 2026-10-22; 0 (default): not once the step's pack is cleared (DungeonRunPolicy.h GuardWalkBackWanted).
@@ -1295,6 +1319,9 @@ public:
     float dungeonReviveHoldYd;
     bool dungeonRunFightForward;
     bool dungeonRunLightRest;
+    // A dungeon run's hunters start and rest with a matching ammo bag full of the best vendor/crafted ammo for their level
+    // (runtime/RunAmmoPolicy.h, forever/src/host/run/TbRunAmmo.cpp); default on.
+    bool dungeonRunAmmoRefill;
     // A run's own pull keeps each healer where it stands (TbOrders.cpp HoldRunPullHealers: on "stay" under the pull window,
     // heals only) while the tank is within the pull healer's reach and in its sight; 0: the healer follows as before.
     bool dungeonRunPullHoldHealer;
@@ -1485,6 +1512,10 @@ public:
     // minutes to logs/action_counts.csv. Default off so production servers
     // pay one branch per executed action and nothing else.
     bool actionCountsLog;
+    // Opt-in movement reason log: out of combat, a grouped bot logs each point
+    // move it issues (action name, target, distance), rate-limited per bot.
+    // Default off so production servers pay one branch per issued move.
+    bool movementReasonLog = false;
     bool healerDiagnostics = false;
     // Filename (relative to LogsDir) for the bot subsystem log. When set,
     // all sLog calls from bot .cpp files are redirected there instead of
@@ -1519,6 +1550,9 @@ public:
     float poolNearPlayerYd = 0.0f;
     uint32 poolBudgetWhenTickOverMs = 0;
     uint32 combatTickBudgetUs = 15000;
+    // Pool + combat budget the controller may reach past those two ceilings while the world tick has clear room under
+    // TargetWorldTickMs and bots are still left waiting (runtime/AdaptiveBudget.h). 0 = never past the ceilings.
+    uint32 tickBudgetMaxUs = 60000;
     // Self-tuning tick budget: when nonzero, a controller moves the effective
     // pool/combat budgets each tick from the measured previous world tick so
     // the tick stays near this target (above target + 10 ms -> shrink, at or
@@ -1561,6 +1595,8 @@ public:
     bool petAutoTrainAlts;
     bool autoDoQuests;
     bool autoShareConjuredOnTrade;
+    // A party warlock hands its Healthstone to party bots that have none and keeps extra Soul Shards for them.
+    bool partyHealthstones;
     // First-boot travel graph generation (TravelNode.cpp): when the travel tables are empty, node seeding and walk linking
     // run once, synchronously, during startup, before bots log in; later boots load the saved graph. Opt-out.
     bool generateTravelNodes;
@@ -1569,6 +1605,10 @@ public:
     // pace knob for a very small box.
     uint32 travelGraphBuildPause;
     bool asyncTravelPartitions;
+    // Threads that search long travel routes in a slice at the start of the bot pass, while the world is still (-1: from
+    // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
+    int32 travelPathWorkers;
+    uint32 travelPathSliceUs;
     // Fish-location generation scans populated grids and writes the resulting
     // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
     bool generateFishLocations;
@@ -1632,6 +1672,8 @@ public:
     // path counts nothing (CastEventPolicy.h). Needs bot_events.csv in AllowedLogFiles.
     bool castEvents = false;
     uint32 castEventWindowSeconds = 60;
+    // Opt-in per-role GCD gap reaction metrics (ReactionMetricsPolicy.h), logged once per minute.
+    bool reactionMetrics = false;
     std::list<std::string> allowedLogFiles;
     std::list<std::string> debugFilter;
 

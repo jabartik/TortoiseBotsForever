@@ -4,6 +4,7 @@
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/HunterAoePolicy.h"
 #include "playerbot/HunterKitePolicy.h"
+#include "playerbot/HunterFlarePolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
@@ -313,7 +314,9 @@ private:
             // below level 10 this is what hands the ranged kit back after a melee
             // trade - once the target is off the bot (pet or tank holds it, at
             // any distance) or immobilized (HunterSwitchPolicy.h).
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
+            // A loaded ranged weapon, not bare ammo: the item cheat waives the ammo, never the bow or gun: a cheat
+            // hunter with an empty ranged slot kept the ranged kit and shot nothing.
+            bool hasAmmo = HunterHasLoadedRangedWeapon(ai);
             if (!hasAmmo)
                 return false;
 
@@ -333,9 +336,15 @@ private:
             // hold any more: the ranged kit never trades into melee for a mob
             // off the hunter (#1018), so there is nothing to flip back into.
             HunterKitState* state = GetHunterKitState(ai);
-            bool const dwellElapsed = !state || HunterKitDwellElapsed(*state, WorldTimer::getMSTime());
+            uint32 const nowMs = WorldTimer::getMSTime();
+            bool const dwellElapsed = !state || HunterKitDwellElapsed(*state, nowMs);
+            float maxRange = 0.0f, minRange = 0.0f;
+            ai->GetSpellRange("auto shot", &maxRange, &minRange);
+            bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+            bool const losMeleeActive = state && HunterLosMeleeFallbackActive(*state,
+                GuidKeyCompat(target->GetGUID()), nowMs, inLos, distance, minRange);
             return ai::ShouldSwitchToRanged(true, targetOffBot, immobilized, tooSlowToFollow, distance, true,
-                false, dwellElapsed);
+                false, dwellElapsed, losMeleeActive);
         }
     };
 
@@ -391,7 +400,11 @@ private:
             if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT) || !HunterHasLoadedRangedWeapon(ai))
                 return false;
 
-            HunterDeadZoneStep const step = HunterDeadZoneStepFor(ai, AI_VALUE(Unit*, "current target"));
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+                return false;
+
+            HunterDeadZoneStep const step = HunterDeadZoneStepFor(ai, target);
             return step == HunterDeadZoneStep::StepOut || step == HunterDeadZoneStep::Hold;
         }
     };
@@ -483,7 +496,10 @@ private:
 
         bool IsActive() override
         {
-            if (!EnemyInRangeTrigger::IsActive())
+            // The base check measures the way to the bot's slot round the target (Stance), which can lie more than 5 yd off
+            // while the hunter stands in the mob's melee reach on another side of it.
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || (!bot->IsWithinMeleeRange(target) && !EnemyInRangeTrigger::IsActive()))
                 return false;
 
             if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
@@ -494,8 +510,7 @@ private:
             if (HunterShouldKite(ai, AI_VALUE(uint8, "my attacker count")))
                 return false;
 
-            Unit* target = AI_VALUE(Unit*, "current target");
-            return target && target->GetVictim() == bot;
+            return target->GetVictim() == bot;
         }
     };
 
@@ -512,7 +527,9 @@ private:
             // hunter now trades into melee instead. SwitchToRangedTrigger gives the
             // ranged kit back once the target is off the bot or out of melee
             // (10+ yd, the hysteresis edge in HunterSwitchPolicy.h).
-            bool hasAmmo = ai->HasCheat(BotCheatMask::item) || AI_VALUE2(uint32, "item count", "ammo");
+            // A loaded ranged weapon, not bare ammo: the item cheat waives the ammo, never the bow or gun: a cheat
+            // hunter with an empty ranged slot kept the ranged kit and shot nothing.
+            bool hasAmmo = HunterHasLoadedRangedWeapon(ai);
             if (!hasAmmo)
                 return true;
 
@@ -531,11 +548,17 @@ private:
             // dead-zone step-out for a mob someone else holds is retried
             // farther, not answered with melee (HunterSwitchPolicy.h, #1018).
             HunterKitState* state = GetHunterKitState(ai);
-            bool const dwellElapsed = !state || HunterKitDwellElapsed(*state, WorldTimer::getMSTime());
+            uint32 const nowMs = WorldTimer::getMSTime();
+            bool const dwellElapsed = !state || HunterKitDwellElapsed(*state, nowMs);
+            float maxRange = 0.0f, minRange = 0.0f;
+            ai->GetSpellRange("auto shot", &maxRange, &minRange);
+            bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+            bool const losMeleeFallback = state && HunterLosMeleeFallbackActive(*state,
+                GuidKeyCompat(target->GetGUID()), nowMs, inLos, distance, minRange);
             return ai::ShouldSwitchToMelee(true, target->GetVictim() == bot,
                 target->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || target->HasUnitState(UNIT_STATE_STUNNED) ||
                     target->HasAuraType(SPELL_AURA_MOD_ROOT),
-                fastOrFinisher, distance, true, false, dwellElapsed);
+                fastOrFinisher, distance, true, false, dwellElapsed, losMeleeFallback);
         }
     };
 
@@ -736,21 +759,75 @@ private:
         bool m_hadPet = false;
         uint32 m_slotSinceMs = 0;
     public:
-        HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "no pet", 1) {}
+        HunterNoPet(PlayerbotAI* ai) : Trigger(ai, "hunter no pet", 1) {}
         virtual bool IsActive() override;
     };
 
+    class HunterLoneWolfPetOutTrigger : public Trigger
+    {
+    public:
+        HunterLoneWolfPetOutTrigger(PlayerbotAI* ai) : Trigger(ai, "lone wolf pet out", 1) {}
+        virtual bool IsActive() override;
+    };
+
+    // A stealthed or invisible enemy that fights the group (or was seen in the last 10 s) within Flare's reach, and the
+    // ground where it was last seen (HunterFlarePolicy.h). The units are the attackers the bot already tracks plus the ones
+    // it remembered; nothing is searched for. With no such enemy the trigger is off and Flare is never cast.
     class StealthedNearbyTrigger : public Trigger
     {
     public:
         StealthedNearbyTrigger(PlayerbotAI* ai) : Trigger(ai, "stealthed nearby", 5) {}
         virtual bool IsActive() override
         {
+            HunterFlareState* state = GetHunterFlareState(ai);
+            if (!state)
+                return false;
+            state->memory.pending = false;
             if (!bot->HasSpell(1543))
                 return false;
 
-            Unit* target = AI_VALUE(Unit*, "nearest stealthed unit");
-            return target;
+            auto hidden = [](Unit* unit) { return unit->HasStealthAura() || unit->HasAuraType(SPELL_AURA_MOD_INVISIBILITY); };
+            std::vector<FlareUnitView> views;
+            std::vector<ObjectGuid> guids;
+            auto add = [&](ObjectGuid const& guid, bool attacker)
+            {
+                Unit* unit = ai->GetUnit(guid);
+                if (!unit)
+                    return;
+                FlareUnitView view;
+                view.guid = GuidKeyCompat(guid);
+                view.attacker = attacker;
+                view.hostileAlive = unit->IsAlive() && sServerFacade.IsHostileTo(unit, bot);
+                view.hidden = hidden(unit);
+                view.x = unit->GetPositionX();
+                view.y = unit->GetPositionY();
+                view.z = unit->GetPositionZ();
+                views.push_back(view);
+                guids.push_back(guid);
+            };
+            std::list<ObjectGuid> const attackers = AI_VALUE(std::list<ObjectGuid>, "attackers");
+            for (ObjectGuid const& guid : attackers)
+                add(guid, true);
+            size_t const attackerViews = views.size();
+            for (size_t i = 0; i < kFlareSightSlots; ++i)
+            {
+                FlareSighting const& slot = state->memory.slots[i];
+                if (slot.guid == 0)
+                    continue;
+                bool attackerNow = false;
+                for (size_t j = 0; j < attackerViews && !attackerNow; ++j)
+                    attackerNow = views[j].guid == slot.guid;
+                if (!attackerNow)
+                    add(state->guids[i], false);
+            }
+
+            FlarePass(state->memory, views.data(), views.size(), bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(),
+                bot->GetPositionZ(), WorldTimer::getMSTime());
+            // Remember which guid a slot holds, for the next pass's non-attacker views.
+            for (size_t i = 0; i < views.size(); ++i)
+                if (FlareSighting* slot = FlareSlotOf(state->memory, views[i].guid))
+                    state->guids[slot - state->memory.slots] = guids[i];
+            return state->memory.pending;
         }
     };
 }

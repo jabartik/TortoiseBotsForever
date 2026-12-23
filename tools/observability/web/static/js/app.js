@@ -100,6 +100,7 @@
     botsFaction: '',
     botsRace: '',
     botsProf: '',
+    botsCamp: '',
     botsSort: { key: null, dir: 1 }, // null = online first, then by name
     anomalyTypeFilter: 'all',
     anomalySeverityFilter: 'all',
@@ -3143,6 +3144,70 @@
     cell: r => (r.live && r.live.activity ? `<span class="mono">${esc(r.live.activity[key] || 0)}</span>` : DASH)
   });
 
+  // Camp summary the server sends per bot: "Expert fire · Toxin Study T2 / Reagent Bot",
+  // either part optional, " ..." at the end when the list was cut, "-" for none.
+  function parseCampSummary(text) {
+    const out = { fire: '', features: [], more: false };
+    let t = String(text == null ? '' : text).trim();
+    if (!t || t === '-') return out;
+    const cut = t.match(/^(.*?)\s*(?:\.\.\.|\u2026)$/);
+    if (cut) {
+      out.more = true;
+      t = cut[1].replace(/\s*[\u00b7/]$/, '').trim();
+    }
+    let featureText = t;
+    const dot = t.indexOf(' \u00b7 ');
+    if (dot !== -1) {
+      out.fire = t.slice(0, dot).trim();
+      featureText = t.slice(dot + 3);
+    } else if (/^\S+ fire$/.test(t)) {
+      out.fire = t;
+      featureText = '';
+    }
+    featureText.split(' / ').forEach(part => {
+      const f = part.trim();
+      if (!f) return;
+      const m = f.match(/^(.+?)\s+T(\d+)$/);
+      out.features.push(m ? { name: m[1], tier: parseInt(m[2], 10) } : { name: f, tier: 0 });
+    });
+    return out;
+  }
+
+  // Fire and each upgrade as its own badge, the cooldown apart; wraps instead of cutting off.
+  function campBadges(live) {
+    const camp = live && live.camp ? live.camp : '';
+    const cd = live && live.camp_cd_s ? live.camp_cd_s : 0;
+    if (!camp && !cd) return DASH;
+    const p = parseCampSummary(camp);
+    const parts = [];
+    if (p.fire) parts.push(`<span class="badge badge-warn camp-badge" title="Best campfire">${esc(p.fire)}</span>`);
+    p.features.forEach(f => {
+      const tier = f.tier ? ` <span class="camp-tier">T${esc(f.tier)}</span>` : '';
+      parts.push(`<span class="badge badge-info camp-badge" title="${esc(f.name + (f.tier ? ' tier ' + f.tier : ''))}">${esc(f.name)}${tier}</span>`);
+    });
+    if (p.more) parts.push('<span class="cell-muted" title="More upgrades than fit in the line">…</span>');
+    if (cd > 0) parts.push(`<span class="camp-cd" title="Shared Camping cooldown">CD ${esc(fmtDuration(cd))}</span>`);
+    return `<div class="camp-cell" title="${esc(camp + (cd > 0 ? ` (Camping cooldown ${fmtDuration(cd)})` : ''))}">${parts.join('')}</div>`;
+  }
+
+  // Values the Camp filter offers for one bot: each upgrade by name (no tier) and the campfire kind.
+  function campNames(r) {
+    const p = parseCampSummary(r.live && r.live.camp);
+    const names = p.features.map(f => f.name);
+    if (p.fire) names.push(p.fire);
+    return [...new Set(names)];
+  }
+
+  function campsEnabled() {
+    return !!(state.serverInfo && state.serverInfo.bots && String(state.serverInfo.bots.camps_enabled) === '1');
+  }
+
+  // One Camp line for the bot profile (professions tab).
+  function campLineHtml(live) {
+    if (!live || !(live.camp || live.camp_cd_s)) return '<div class="empty-hint">No camp skills.</div>';
+    return campBadges(live);
+  }
+
   const BOT_COLS = {
     name: {
       label: 'Name',
@@ -3174,6 +3239,12 @@
       title: 'Trade professions with skill level; cooking, fishing and first aid muted',
       sort: r => r.profs.map(p => skillNameById(p.skill)).join(' ').toLowerCase(),
       cell: profCell
+    },
+    camp: {
+      label: 'Camp',
+      title: 'Best campfire, placeable camp features with tiers, and remaining Camping cooldown',
+      sort: r => (r.live && r.live.camp ? r.live.camp : '').toLowerCase(),
+      cell: r => campBadges(r.live)
     },
     level: { label: 'Lvl', sort: r => r.level || 0, cell: r => esc(r.level) },
     state: {
@@ -3286,7 +3357,8 @@
   const BOT_VIEWS = {
     live: ['name', 'race', 'class', 'level', 'state', 'hp', 'power', 'target', 'zone', 'guild', 'prof'],
     progress: ['name', 'race', 'class', 'level', 'xp', 'gear', 'gold', 'prof'],
-    activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah']
+    activity: ['name', 'race', 'class', 'level', 'quests', 'loot', 'notable', 'kills', 'deaths', 'money', 'vendors', 'repairs', 'giveups', 'gather', 'ah'],
+    camp: ['name', 'class', 'level', 'state', 'guild', 'camp']
   };
 
   function renderBotChips(base, issues, stateOk, classOk) {
@@ -3404,7 +3476,11 @@
     if (!el.rosterTable) return;
     paintSeg(el.presenceSeg, state.botsPresence);
     paintSeg(el.kindSeg, state.botsKind);
-    paintSeg(el.viewSeg, state.botsView);
+    // The saved view may be Camp on a server that has camps off: show Live there, keep the choice.
+    const view = state.botsView === 'camp' && !campsEnabled() ? 'live' : state.botsView;
+    const campViewBtn = document.getElementById('bots-view-camp');
+    if (campViewBtn) campViewBtn.style.display = campsEnabled() ? '' : 'none';
+    paintSeg(el.viewSeg, view);
 
     const rows = botRows();
     const issues = issueSet();
@@ -3426,18 +3502,28 @@
     const guildOk = r => !state.botsGuild || (state.botsGuild === '-' ? !r.guild : r.guild === state.botsGuild);
     const raceOk = r => !state.botsRace || r.race === state.botsRace;
     const factionOk = r => !state.botsFaction || r.faction === state.botsFaction;
+    const campsOn = campsEnabled();
+    // A hidden filter must not keep hiding rows.
+    if (!campsOn) state.botsCamp = '';
+    // "-" means an online bot that reported no camp skills; offline bots have nothing reported at all.
+    const campOk = r => !state.botsCamp || (state.botsCamp === '-' ? !!r.live && !campNames(r).length : campNames(r).includes(state.botsCamp));
     const profOk = r => !state.botsProf || (state.botsProf === '-' ? !r.profs.length : profNames(r).includes(state.botsProf));
     paintSelectFilter('bots-guild', rows, r => (r.guild ? [r.guild] : []), 'Any guild', 'No guild', state.botsGuild);
     paintSelectFilter('bots-faction', rows, r => (r.faction ? [r.faction] : []), 'Any faction', '', state.botsFaction);
     paintSelectFilter('bots-race', rows.filter(factionOk), r => (r.race ? [r.race] : []), 'Any race', '', state.botsRace);
     paintSelectFilter('bots-prof', rows, profNames, 'Any profession', 'No profession', state.botsProf);
+    const campSel = document.getElementById('bots-camp');
+    if (campSel) {
+      campSel.style.display = campsOn ? '' : 'none';
+      paintSelectFilter('bots-camp', campsOn ? rows : [], campNames, 'Any camp upgrade', 'No camp skills', state.botsCamp);
+    }
 
-    const base = rows.filter(r => presenceOk(r) && segOk(r) && queryOk(r) && guildOk(r) && factionOk(r) && raceOk(r) && profOk(r));
+    const base = rows.filter(r => presenceOk(r) && segOk(r) && queryOk(r) && guildOk(r) && factionOk(r) && raceOk(r) && profOk(r) && campOk(r));
     renderBotChips(base, issues, stateOk, classOk);
     renderKindChips(base);
     const list = base.filter(r => kindOk(r) && stateOk(r) && classOk(r) && specOk(r) && issueOk(r) && pvpOk(r));
 
-    const cols = BOT_VIEWS[state.botsView] || BOT_VIEWS.live;
+    const cols = BOT_VIEWS[view] || BOT_VIEWS.live;
     const sortKey = cols.includes(state.botsSort.key) ? state.botsSort.key : null;
     const dir = state.botsSort.dir;
     const sortFn = sortKey ? BOT_COLS[sortKey].sort : r => 0;
@@ -4379,6 +4465,8 @@
     if (raceSel) raceSel.addEventListener('change', () => { state.botsRace = raceSel.value; renderRoster(); });
     const profSel = document.getElementById('bots-prof');
     if (profSel) profSel.addEventListener('change', () => { state.botsProf = profSel.value; renderRoster(); });
+    const campSel = document.getElementById('bots-camp');
+    if (campSel) campSel.addEventListener('change', () => { state.botsCamp = campSel.value; renderRoster(); });
     bindSeg(el.viewSeg, v => {
       state.botsView = v;
       try { localStorage.setItem(BOTS_VIEW_STORAGE_KEY, v); } catch (e) {}
@@ -5364,6 +5452,8 @@
     if (state.profileGuid === null) return;
     renderProfileHeader();
     renderProfileOverview();
+    const campLine = document.getElementById('profile-camp-line');
+    if (campLine) campLine.innerHTML = campLineHtml(liveBot(state.profileGuid));
   }
 
   function showOnMap() {
@@ -6226,9 +6316,9 @@
       host.innerHTML = `<div class="empty-hint">No professions learned yet.</div>`;
       return;
     }
-    let html = '';
+    let html = campsEnabled() ? `<div class="section-label" style="margin: 0 0 8px;">CAMP</div><div id="profile-camp-line">${campLineHtml(liveBot(state.profileGuid))}</div>` : '';
     if (profSkills.length) {
-      html += `<div class="section-label" style="margin: 0 0 8px;">PROFESSIONS · ${profSkills.length}</div>${skillTable(profSkills)}`;
+      html += `<div class="section-label" style="margin: ${html ? '14px' : '0'} 0 8px;">PROFESSIONS · ${profSkills.length}</div>${skillTable(profSkills)}`;
     }
     if (spells.length) {
       const active = spells.filter(sp => !sp.passive);
@@ -9248,7 +9338,9 @@
   // The committed boss table is one file for every raid; its phase latch is remembered per fight, so a boss that healed back
   // over an hp< threshold keeps the phase the group saw. Missing file or an older daemon: no panel and no map changes.
   const cmdBossPhase = {};
-  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when first seen}}
+  // phaseKey -> {start: the live fight's start ms, times: {phase name: ms since it when entered},
+  // phase: the panel's last processed phase (separate from the map's cmdBossPhase latch), repeats: phases re-entered,
+  // since: each repeated phase's current-cycle evidence bound (the last confirmed intervening phase's time)}
   const cmdBossPhaseAt = {};
   const cmdBossSeen = {}; // commander -> entry -> {name, seenAt}: a boss the fight had and the reports now leave out
   function cmdBossTable() {
@@ -9292,13 +9384,20 @@
         || b.adds.some(a => a.entry === x.entry))) : [];
       const phaseKey = bind.commander + '|' + (fight ? fight.id : 'live') + '|' + b.entry;
       const kept = fight ? null : cmdBossPhaseAt[phaseKey];
-      // A kept phase-start map belongs to the fight that recorded it: a new pull starts more than 5 s from it.
-      const phaseAt = fight ? null : kept && Math.abs(kept.start - startMs) > 5000 ? {} : (kept && kept.times) || {};
+      // A kept phase-start map and the panel's prior phase belong to the fight that recorded them: a new pull starts
+      // more than 5 s from them. The map's cmdBossPhase latch may already hold the current phase when the map drew first.
+      const sameFight = !fight && kept && Math.abs(kept.start - startMs) <= 5000;
+      const phaseAt = fight ? null : sameFight ? kept.times || {} : {};
+      const priorPhase = fight ? (cmdBossPhase[phaseKey] || null) : sameFight ? (kept.phase || null) : null;
+      const phaseRepeats = fight ? null : sameFight ? kept.repeats || null : null;
+      const phaseSince = fight ? null : sameFight ? kept.since || null : null;
       const model = panel.model(table, Object.assign({}, m, { adds: adds, copies: copies }), events || [], startMs, nowMs,
-        { priorPhase: cmdBossPhase[phaseKey] || null, phaseAt: phaseAt });
+        { priorPhase: priorPhase, phaseAt: phaseAt, phaseRepeats: phaseRepeats, phaseSince: phaseSince });
       if (!model) return;
-      if (model.phase) cmdBossPhase[phaseKey] = model.phase;
-      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {} };
+      if (model.phase && !m.ghost) cmdBossPhase[phaseKey] = model.phase;
+      if (!fight) cmdBossPhaseAt[phaseKey] = { start: startMs, times: model.phaseAt || {},
+        phase: m.ghost && kept ? (kept.phase || null) : (model.phase || null),
+        repeats: model.phaseRepeats || null, since: model.phaseSince || null };
       out.push(model);
     });
     return out.sort((a, b) => (a.boss.order - b.boss.order) || (a.boss.entry - b.boss.entry));
@@ -9357,7 +9456,7 @@
     const byId = {};
     (bind.bots || []).forEach(b => { if (b && (b.id != null || b.guid != null)) byId[String(b.id != null ? b.id : b.guid)] = b.name; });
     const named = mobs.map(m => (m && m.ctg && byId[String(m.ctg)] ? Object.assign({}, m, { ctargetName: byId[String(m.ctg)] }) : m));
-    const start = bind.combat.fight_ms > 0 ? now - bind.combat.fight_ms * 1000 : now;
+    const start = bind.combat.fight_ms > 0 ? now - bind.combat.fight_ms : now;
     const evs = ((typeof cmdLiveEvents !== 'undefined' && cmdLiveEvents[bind.commander]) || []).map(x => x.ev).filter(Boolean);
     return cmdBossPanels(bind, null, named.concat(vanished), evs, start, now);
   }

@@ -4,9 +4,12 @@
 // AddLeg, AddStep, AddBoss, Add, Seal), so a refused row here is refused by the same check as on the server.
 #include "../ai/playerbot/DungeonPlanReloadPolicy.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <thread>
+#include <vector>
 
 #define CHECK(x) do { \
     if (!(x)) { \
@@ -496,6 +499,93 @@ static void TestReloadSeesOpenProof()
     CHECK(SamePlanStep(a, b));
 }
 
+// A per-row pull override change is a changed step; a reload where only one changed says "rows changed".
+static void TestReloadSeesOverrides()
+{
+    PlanStep pull;
+    pull.leg = 0;
+    pull.seq = 0;
+    pull.kind = PlanStepKind::Pull;
+    pull.entries = {1};
+    pull.flags = kPlanFlagStandPull;
+    PlanStep changed = pull;
+    changed.standLeashYd = 6.0f;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.stepOffYd = 10.0f;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.patrolWaitS = 30;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.patrolClearYd = 20.0f;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.pullNoHealer = 1;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.restHpPct = 80;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.restManaPct = 60;
+    CHECK(!SamePlanStep(pull, changed));
+    changed = pull;
+    changed.hook = "brazier";
+    CHECK(!SamePlanStep(pull, changed));
+
+    auto make = [&](std::optional<float> leash)
+    {
+        auto table = std::make_shared<DungeonPlanTable>();
+        CHECK(table->AddPlan("bfd", 48));
+        PlanStep step = pull;
+        step.standLeashYd = leash;
+        CHECK(table->AddStep("bfd", step) == PlanStepRefusal::None);
+        table->Seal();
+        return table;
+    };
+    ReloadableTable<DungeonPlanTable> plans;
+    ReloadableTable<BossTacticTable> tactics;
+    plans.Install(make(6.0f));
+    tactics.Install(Tactics(2));
+    PlanReloadOutcome const out = CommitPlanReload(plans, make(7.0f), PlanLoadCounts(), tactics, Tactics(2), 0, {}, {});
+    CHECK(out.swapped);
+    CHECK(out.changes.size() == 1 && out.changes[0] == "bfd 1 steps, rows changed");
+}
+
+// A ledge-only edit changes the step and is reported by the reload (SamePlanStep / PlanReloadChanges).
+static void TestReloadSeesLedge()
+{
+    PlanStep a = Move(1, 1, 10);
+    PlanStep b = a;
+    b.ledge = "13 -576 13 -589";
+    CHECK(!SamePlanStep(a, b));
+    a.ledge = b.ledge;
+    CHECK(SamePlanStep(a, b));
+
+    auto oldSet = std::make_shared<DungeonPlanTable>();
+    auto newSet = std::make_shared<DungeonPlanTable>();
+    for (auto table : {oldSet, newSet})
+    {
+        CHECK(table->AddPlan("bfd", 48));
+        PlanStep step = Move(1, 1, 10);
+        if (table == newSet)
+            step.ledge = "13 -576 13 -589";
+        PlanLoadCounts counts;
+        StepRow(*table, counts, "bfd", step);
+        table->Seal();
+        CHECK(counts.Refused() == 0);
+    }
+    ReloadableTable<DungeonPlanTable> plans;
+    auto tactics = Tactics(0);
+    ReloadableTable<BossTacticTable> tacticTable;
+    plans.Install(oldSet);
+    tacticTable.Install(tactics);
+    PlanReloadOutcome const out = CommitPlanReload(plans, newSet, PlanLoadCounts(), tacticTable, tactics, 0, {}, {});
+    CHECK(out.swapped);
+    CHECK(out.changes.size() == 1 && out.changes[0] == "bfd 1 steps, rows changed");
+    CHECK(plans.Current().Find("bfd")->steps[0].ledge == "13 -576 13 -589");
+}
+
 // Spec item-leg-skip B3/F14: SamePlan compares needs, and a refused need row refuses the reload.
 static void TestReloadSeesNeedPick()
 {
@@ -651,10 +741,59 @@ static void TestHostTableIsAllOrNothing()
     }
 }
 
+// A map-thread reader holds a snapshot (ReloadableTable::Snapshot): the reload that replaces and prunes the table cannot free it
+// under the reader, and a reader sees the old table or the new one whole, never a half-moved pointer. (Codex 12-12: the swim lookup
+// read the table while a reload replaced it; the swim mode now reads no table, and every other map-thread reader takes a snapshot.)
+static void TestSnapshotOutlivesTheReload()
+{
+    ReloadableTable<DungeonPlanTable> plans;
+    plans.Install(OldSet());
+    plans.Prune([](const DungeonPlanTable&) { return false; });
+    std::shared_ptr<const DungeonPlanTable> held = plans.Snapshot();
+    CHECK(held && held->Sealed() && held->IsBossEntry(48, 4887));
+    plans.Install(OldSet());
+    CHECK(plans.Prune([](const DungeonPlanTable&) { return false; }) == 0);   // retired, none kept by a run
+    CHECK(held.get() != &plans.Current());                                       // the reader still has the table it took
+    CHECK(held->Sealed() && held->IsBossEntry(48, 4887) && held->PlanCount() == 2);   // and it is not freed
+}
+
+static void TestSnapshotReadersRaceTheReload()
+{
+    ReloadableTable<DungeonPlanTable> plans;
+    plans.Install(OldSet());
+    plans.Prune([](const DungeonPlanTable&) { return false; });
+    std::atomic<bool> stop{false};
+    std::atomic<std::uint64_t> reads{0}, bad{0};
+    std::vector<std::thread> readers;
+    for (int i = 0; i < 4; ++i)
+        readers.emplace_back([&]()
+        {
+            while (!stop.load(std::memory_order_acquire))
+            {
+                std::shared_ptr<const DungeonPlanTable> snap = plans.Snapshot();   // once per read, dropped at the loop's end
+                if (!snap || !snap->Sealed() || snap->PlanCount() != 2 || !snap->IsBossEntry(48, 4887))
+                    bad.fetch_add(1);
+                reads.fetch_add(1);
+            }
+        });
+    for (int i = 0; i < 300; ++i)
+    {
+        plans.Install(OldSet());                                              // the world thread's reload commit
+        plans.Prune([](const DungeonPlanTable&) { return false; });        // the retired tables are freed at once
+    }
+    stop.store(true, std::memory_order_release);
+    for (std::thread& t : readers)
+        t.join();
+    CHECK(bad.load() == 0);
+    CHECK(reads.load() > 0);
+}
+
 int main()
 {
     TestReloadSeesOpenProof();
+    TestReloadSeesLedge();
     TestTacticTargetChangeMarksThePlanChanged();
+    TestReloadSeesOverrides();
     TestReloadSeesNeedPick();
     TestReloadSeesCcNever();
     TestBeforeInstallSeesTheNewTactics();
@@ -669,6 +808,8 @@ int main()
     TestBadLegKeepsBothOldTables();
     TestFailedOrChangingReadsKeepTheOldSet();
     TestHostTableIsAllOrNothing();
+    TestSnapshotOutlivesTheReload();
+    TestSnapshotReadersRaceTheReload();
     std::cout << "dungeon plan reload policy: all tests passed\n";
     return 0;
 }

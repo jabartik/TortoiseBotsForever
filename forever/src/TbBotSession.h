@@ -100,6 +100,12 @@ public:
     void SetTeleportAckHook(std::function<void()> hook) { _teleportAckHook = std::move(hook); }
 
     bool LoginPending() const { return _loginPending; }
+
+    // How many loaded characters one module pass may put in the world (TortoiseBots.LoginsPerPass, 0 = no limit). The
+    // character load is asynchronous, so logins the pool started together finish together; each HandlePlayerLogin is
+    // 20-50 ms of world-thread work (spells, skills, map add, the module's login steps), and 6-10 of them in one tick held
+    // the world 200-500 ms (#1208). A loaded login past the limit waits in its session for a later pass. World thread.
+    static void BeginLoginPass(uint32 limit);
     // A logout was asked for: the next Tick logs the Player out (BotMgr drops the engine brain before that).
     bool LogoutRequested() const { return _logoutRequested; }
     ObjectGuid GetCharacterGuid() const { return _characterGuid; }
@@ -160,6 +166,9 @@ public:
     // Bounded like the queue (the oldest failed cast dropped); thread-safe.
     uint64_t CastFailureSerial() const;
     bool TakeSpellFailure(uint32_t spellId, uint64_t afterSerial, CastResult& out);
+    // The same for any failed cast with this reason (the run's pull reads SPELL_FAILED_LINE_OF_SIGHT): consumes the
+    // first entry past afterSerial, so older failures of another cast stay ignored.
+    bool TakeSpellFailureReason(uint32_t reason, uint64_t afterSerial, CastResult& out);
     // The latest SMSG_CAST_FAILED the core sent during this bot's own engine tick (see EngineTickScope): the answer to a core call
     // that returns nothing, such as Player::CastItemUseSpell. Returns false when there is none since the last take. World thread.
     bool TakeInTickRefusal(CastResult& out);
@@ -214,6 +223,11 @@ public:
     // The cheap tick exit: true while a start is waiting, without taking the lock.
     bool HasReadyCheckStart() const;
 
+    // The last role poll (SMSG_ROLE_POLL_INFORM) the core broadcast to this bot's party, kept for the world tick
+    // (host/TbHostLfgRoles.h). The packet may arrive on any sending thread; the take runs on the world thread.
+    bool HasRolePoll() const;
+    bool TakeRolePoll(int8_t& partyIndex, ObjectGuid& from);
+
 private:
     void AcknowledgeTeleports();
     void CaptureCastResult(WorldPacket const& packet);
@@ -221,6 +235,7 @@ private:
     void CaptureQuestShareOffer(WorldPacket const& packet);
     void CaptureReadyCheckStart(WorldPacket const& packet);
     void CapturePartyUpdate(WorldPacket const& packet);
+    void CaptureRolePoll(WorldPacket const& packet);
     void CaptureSummonRequest(WorldPacket const& packet);
     void CaptureFailure(WorldPacket const& packet);
     void PushFailure(FailureNotice const& notice);
@@ -228,6 +243,9 @@ private:
     std::function<void()> _teleportAckHook;
     ObjectGuid _characterGuid;
     bool _loginPending = false;
+    // The finished character load, kept until a pass has a login slot for it (BeginLoginPass).
+    std::shared_ptr<LoginQueryHolder> _loadedLogin;
+    void FinishLogin();
     bool _logoutRequested = false;
     bool _sawPlayer = false;
 
@@ -241,6 +259,12 @@ private:
     mutable std::mutex _readyCheckLock;                 // guards _readyCheckStarts; _hasReadyCheckStart mirrors it
     readycheck::PendingStarts<ReadyCheckStart> _readyCheckStarts;
     std::atomic<bool> _hasReadyCheckStart{ false };
+
+    mutable std::mutex _rolePollLock;                   // guards the pending role poll; _hasRolePoll mirrors it
+    int8_t _rolePollPartyIndex = 0;
+    ObjectGuid _rolePollFrom;
+    bool _rolePollPending = false;
+    std::atomic<bool> _hasRolePoll{ false };
 
     std::atomic<bool> _castResultSink{ false };
     mutable std::mutex _castResultLock;                 // guards _castResults, _spellFailures and the counters below

@@ -8,6 +8,7 @@ cd "${ROOT_DIR}"
 echo "=== 1. Verifying Open Knowledge Format (OKF) Docs ==="
 python3 tools/verify_okf.py
 python3 tools/verify_manual_value_types.py
+python3 tools/gen_docs_lists.py --check
 echo "✓ OKF docs verified."
 
 echo ""
@@ -19,6 +20,7 @@ echo ""
 echo "=== 2. Verifying Slice Registry & Context ==="
 python3 forever/tools/slice_gen_context.py --check
 python3 forever/tools/slice_registry_check.py --quiet
+python3 tools/gen_run_policy_api.py --check
 echo "✓ Slice registry and context verified."
 
 echo ""
@@ -105,7 +107,7 @@ if command -v g++ >/dev/null 2>&1; then
     compile_one() {
         local src="$1" name
         name="$(basename "${src}" .cpp)"
-        if ! g++ -std=c++17 -Wall -Wextra -I. "${src}" -o "${BUILD_DIR}/${name}" 2> "${BUILD_DIR}/${name}.compile.log"; then
+        if ! g++ -std=c++17 -Wall -Wextra -I. -Iforever/src "${src}" -o "${BUILD_DIR}/${name}" 2> "${BUILD_DIR}/${name}.compile.log"; then
             echo "COMPILE FAILED: ${name} (last 20 lines):"
             tail -n 20 "${BUILD_DIR}/${name}.compile.log" | sed 's/^/    /'
             return 1

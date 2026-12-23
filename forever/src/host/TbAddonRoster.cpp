@@ -13,12 +13,14 @@
 #include "host/TbAddonInfo.h"
 #include "host/TbAddonOrders.h"
 #include "host/TbAddonRosterPure.h"
+#include "host/TbAddonVerbs.h"
 #include "host/TbUpdateCheck.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/policy/provision/ProfessionSnapshotPolicy.h"
 #include "TbBotMgr.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
@@ -194,6 +196,11 @@ RosterRow ToRosterRow(Player* bot, bool grouped)
     row.grouped = grouped;
     row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
     row.className = ClassName(bot->GetClass());
+    if (TortoiseBots::engine::CampEnabled())
+    {
+        row.camp = TortoiseBots::engine::CampSummary(bot);
+        row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+    }
     return row;
 }
 
@@ -213,6 +220,11 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
         row.grouped = InRequesterGroup(requester, bot);
         row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
         row.profs = ClaimedProfsOf(bot);
+        if (TortoiseBots::engine::CampEnabled())
+        {
+            row.camp = TortoiseBots::engine::CampSummary(bot);
+            row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+        }
     }
     else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
     {
@@ -252,8 +264,7 @@ std::vector<ClaimedRow> ClaimedRows(Player* requester, std::uint32_t callerBnet)
 
 std::string TransportFor(Player* requester)
 {
-    // TB's AddonCommandChannel exactly: the pre-BG group first, then the
-    // current one; a BG group (or none) means chat.
+    // Pre-BG group first, then the current one; a BG group or no group falls back to self-whisper when the channel is on.
     Group* group = requester ? requester->GetOriginalGroup() : nullptr;
     bool const hadOriginal = group != nullptr;
     if (!group)
@@ -275,9 +286,13 @@ void SendTrailer(Player* requester)
     for (std::string const& chunk : VerbsChunks(verbs))
         addon::Send(requester, chunk);
     addon::Send(requester, std::string(kVerbsEnd));
-    std::vector<std::string> caps = CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester));
+    std::vector<std::string> caps;
+    addonverbs::AppendDynamicVerbCaps(caps);
     addonorders::AppendDynamicOrderCaps(caps);
-    addon::Send(requester, CapsLine(caps));
+    for (std::string const& cap : CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester)))
+        caps.push_back(cap);
+    for (std::string const& line : CapsLines(caps))
+        addon::Send(requester, line);
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 

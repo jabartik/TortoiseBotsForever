@@ -31,7 +31,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - On Forever, a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* above *Aimed Shot*: a 4.5-second cast on its own 15-second cooldown, so it fires first when both are ready and *Aimed Shot* fills the gap. Both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
 - Uses *Multi-Shot* only when the splash around the target catches a second fighting enemy, and never into a crowd-controlled mob standing beside it.
-- Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs remain in the area or a mob under the party's crowd control stands in it.
+- Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs (not counting enemies immune to it) remain in the area. *Volley* is not started while a mob under the party's crowd control stands in its area (8-yard blast plus 2 yards, 5 yards for a sheep), and the running channel is looked at every half second with the same reach: it stops when a crowd-controlled mob comes inside it or when no enemy that fights the group has stood in the blast for 1 second. It is also not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards. *Flare* does no damage and is never held back. Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
 - Multi-Shot and Volley respect [party threat back-off](overview.md#shared-bot-behaviors) when holding 50% or more of the tank's threat.
 - Keeps *Serpent Sting* ticking on high-health targets (skipping targets near death).
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
@@ -48,9 +48,10 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 ### Dead-Zone & Melee Weaving
 - If enemies close inside Auto Shot minimum range, ranged hunters trade into melee using *Wing Clip*, *Raptor Strike*, and *Mongoose Bite*, then step back out.
 - In the melee kit the hunter always swings: the kit's own attack row arms the auto-attack, so *Raptor Strike* and *Mongoose Bite* (both on-next-swing) land even while the pet or a tank holds the mob's attention.
-- When stepping out to shooting range, the hunter picks a spot that steers clear of unpulled hostile packs and enemies approaching from the sides or behind, fanning out away from threats.
-- In a party, a hunter walking into shooting range holds still while its path would pass within aggro distance of an idle hostile pack, and walks on once the tank has pulled it.
-- The bot switches back to ranged attacks once the mob is pulled off the hunter by the tank or pet, or is rooted — not on distance alone.
+- When stepping out to shooting range, the hunter prefers a spot with line of sight to its target that steers clear of unpulled hostile packs and enemies approaching from the sides or behind, fanning out away from threats.
+- In a party, an open-world hunter walking in sight holds while its path would pass within aggro distance of an idle hostile pack; in dungeons the approach steps back to a pack-safe spot when one exists and still fights when none does.
+- When a target is out of line of sight, the hunter moves (rate-limited) to the nearest walkable spot with clear line of sight inside shooting range (outside the dead zone); if none is found after a few tries (or on the first try when the target is already inside minimum range), it switches to melee and closes in.
+- The bot switches back to ranged attacks once the mob is pulled off the hunter by the tank or pet, or is rooted (and any active no-LOS melee fallback episode has cleared) — not on distance alone.
 
 ### Threat drops
 - When the mob the hunter is fighting is on the hunter itself (or about to be) and stands in melee reach, and a living tank is in the group, the hunter casts *Disengage* to drop off the mob's threat list so the tank can take it back. *Disengage* does not move the hunter and is not used as an escape.
@@ -63,12 +64,13 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Lifecycle:** Hunters obtain their pet at level 10; pool hunters logging in below level 10 give up any previously seeded pet, while player-owned or adopted hunters keep theirs.
 - A newly summoned pet that appears more than 30 yards away, more than 5 yards above or below the hunter, or out of the hunter's sight is moved beside the hunter once. A normal summon is left alone, and a replacement pet is checked again.
 - Automatically summons, feeds, and revives pets out of combat.
+- With `TortoiseBots.Run.HunterLoneWolf` on (default `0`), a hunter that knows Lone Wolf dismisses its pet out of combat and does not call, revive or initialize one, nor receive an automatic starter pet on login or level-up, so the talent's +20% damage bonus is not zeroed by an active pet. A dead pet already out is revived once so it can be dismissed; dismissal waits while the pet is fighting a hostile creature, and combat itself is unchanged. An explicit player pet order wins: an ordered pet or a `pet call` request is kept until a follow or dismiss order. The key is read on every tick, so `.reload config` applies it without a restart.
 - A revive that ends with the pet still dead (the pet was only in its stable slot) waits five minutes before the next try instead of repeating every mana cycle; a revive that works clears the wait at once, so resting and travel keep their turns in between.
 - A pet slot that names a pet which is not out — a summon that never reached the world, or a pet the core left behind on a teleport — is not treated as having a pet: once no load can still be in flight, the hunter calls the pet back instead of standing petless.
 - When the pet is already fighting a hostile creature while the hunter is out of combat — for example after *Feign Death* dropped the hunter's combat and threat — the hunter attacks the pet's target again and rejoins the fight.
 - Sends pets to attack the primary target, holding them back for about two seconds after the group enters combat so a grouped tank can build a lead first (solo hunters and tankless groups send the pet in at once).
 - Casts *Mend Pet* below 40% in combat (channeled, below rotation shots in priority) and below 70% out of combat.
-- Controls pets in Defensive stance. Solo hunters keep *Growl* on autocast; when grouped with a tank, *Growl* is automatically disabled and the pet uses *Cower* on threat spikes — as soon as the pet's threat on the target passes the tank's, before the mob turns on the pet.
+- Controls pets in Defensive stance. Solo hunters keep *Growl* on autocast; when grouped with a tank, *Growl* is automatically disabled and the pet uses *Cower* on the mob it holds on threat spikes — as soon as the pet's threat on the target passes the tank's, before the mob turns on the pet.
 - When an enemy is crowd-controlled, pets are strictly prevented from attacking the controlled target (except a skull-marked focus target).
 
 </details>
@@ -88,12 +90,12 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 - **Enrage Dispel:** Dispels enrage with *Tranquilizing Shot* via the dispel-enrage trigger.
 - **Crowd Control:**
-  - Deploys *Freezing Trap* on assigned crowd control marks; without a mark it traps a loose extra attacker on its own — a mob nobody in the group is fighting yet, not dotted and not already held by another crowd control — and walks into reach to lay the trap.
-  - Casts *Scare Beast* on hostile beasts.
+  - Deploys *Freezing Trap* on assigned crowd control marks; with `auto cc` on (the default for a real player's party) it also traps a loose extra attacker on its own — a non-tank attacker the tank is not on, above 80% health, not dotted and not already held by another crowd control — and walks into reach to lay the trap. The damage dealers leave a frozen mob for the tank's target or the next valid one. The trap freezes only a mob that walks over it.
+  - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
-- **Flare:** a hunter with *Flare* learned casts it at a hidden enemy within 30 yards — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid.
+- **Flare:** a hunter with *Flare* learned throws it at the ground where a stealthed or invisible enemy was last seen — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid. It only throws when an enemy that fights the group (or that was seen in the last 10 seconds) is hidden now and its last seen spot is within 30 yards, remembers spots only for the attackers it already tracks, and never throws without such an enemy.
 
 ---
 

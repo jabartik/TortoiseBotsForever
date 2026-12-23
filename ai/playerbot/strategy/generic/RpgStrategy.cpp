@@ -108,7 +108,7 @@ void RpgStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
     triggers.push_back(new TriggerNode(
         "rpg camp",
-        NextAction::array(0, new NextAction("rpg camp", 7.5f), NULL)));
+        NextAction::array(0, new NextAction("rpg camp", 15.0f), NULL)));
 }
 
 void RpgStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)

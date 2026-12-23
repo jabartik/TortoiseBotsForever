@@ -1,6 +1,7 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/travel/TbTravelNodeCore.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "WorldPosition.h"
 #include "GuidPosition.h"
 #include "playerbot/PlayerbotAI.h"
@@ -18,6 +19,7 @@
 #include "CellImpl.h"
 #include "ObjectAccessor.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 #include "Transport.h"
 
 #include "MMapManager.h"
@@ -31,6 +33,7 @@
 #include "VMapManager.h"
 
 #include <numeric>
+#include <optional>
 #include <iomanip>
 #include <cstring>
 #include <mutex>
@@ -292,6 +295,25 @@ float WorldPosition::TerrainHeight(Map* map, float x, float y, float z, float ma
     if (height <= INVALID_HEIGHT)
         height = map->GetHeight(phaseShift, x, y, z + 2.0f, true, 10000.0f);
     return height;
+}
+
+float WorldPosition::BoundedTerrainHeight(Map* map, float x, float y, float z, float maxSearchDist)
+{
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    return map->GetHeight(phaseShift, x, y, z + 2.0f, true, maxSearchDist);
+}
+
+bool WorldPosition::ResolveSameLevelFloorHeight(Map* map, float x, float y, float refZ, float& outZ, float maxStepYd)
+{
+    if (!map || !MaNGOS::IsValidMapCoord(x, y, refZ))
+        return false;
+    PhaseShift const& phaseShift = PhasingHandler::GetEmptyPhaseShift();
+    return ai::ResolveFloorHeightAtLevel(refZ, x, y, outZ,
+        [map, &phaseShift](float qx, float qy, float startZ, float maxDist)
+        {
+            return map->GetHeight(phaseShift, qx, qy, startZ, true, maxDist);
+        },
+        ai::kFloorSearchHeadroomYd, maxStepYd);
 }
 
 bool WorldPosition::MapLineOfSight(Map const* map, float x1, float y1, float z1, float x2, float y2, float z2)
@@ -1710,6 +1732,16 @@ void WorldPosition::ExcludeSteepSlopes(PathGenerator&) { }
 
 std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
+    // On a travel path worker each search is a checkpoint: it may wait for the next slice before and after it, and only the
+    // search itself runs next to other workers' searches (host/travel/TbAsyncTravelPath.h).
+    tbhost::travel::asyncpath::StepBegin();
+    std::vector<WorldPosition> path = PathStepFrom(startPos, pathfinder, bot, forceNormalPath);
+    tbhost::travel::asyncpath::StepEnd();
+    return path;
+}
+
+std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
+{
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
@@ -1737,8 +1769,15 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 
     // One query: ForeverCore's PathGenerator has no steep-slope exclusion (ExcludeSteepSlopes is empty here), so the
     // strict-then-permissive retry the Turtle build runs would repeat the identical search and double every failed step.
-    pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
-    points = pathfinder->GetPath();
+    {
+        // A worker's search shares the navmesh with the other workers' tile loads (the tiles above are loaded before
+        // this lock: a load waits for every reader to finish).
+        std::optional<MMAP::NavMeshReadLock> navLock;
+        if (tbhost::travel::asyncpath::OnWorkerThread())
+            navLock.emplace();
+        pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
+        points = pathfinder->GetPath();
+    }
 
     if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {
@@ -1957,7 +1996,7 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
     return fullPath;
 }
 
-bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId)
+bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 instanceId, bool includeWater, uint16 includeFlagsOverride)
 {
     ASSERT(std::isfinite(x) && std::isfinite(y) && std::isfinite(z));
 
@@ -1975,10 +2014,10 @@ bool WorldPosition::ClosestCorrectPoint(float maxRange, float maxHeight, uint32 
     dtQueryFilter filter;
     dtPolyRef polyRef = INVALID_POLYREF;
 
-    uint16 includeFlags = NAV_GROUND;
-    // Walkable ground that is not steep, the same ground ExcludeSteepSlopes
-    // plans over: magma, slime and water were never walkable here either.
-    uint16 excludeFlags = NAV_MAGMA_SLIME | NAV_WATER | NAV_GROUND_STEEP;
+    // Walkable ground that is not steep, the same ground ExcludeSteepSlopes plans over: magma, slime and water were never
+    // walkable here either. A swimming path point is checked on the water polygons instead.
+    uint16 const includeFlags = includeFlagsOverride ? includeFlagsOverride : (includeWater ? NAV_WATER : NAV_GROUND);
+    uint16 const excludeFlags = NAV_MAGMA_SLIME | NAV_GROUND_STEEP | (includeWater ? 0 : NAV_WATER);
     filter.setIncludeFlags(includeFlags);
     filter.setExcludeFlags(excludeFlags);
 
@@ -2015,7 +2054,10 @@ bool WorldPosition::GetReachableRandomPointOnGround(const Player* bot, const flo
         WorldPosition candidate = start;
         candidate.x += cos(angle) * distance;
         candidate.y += sin(angle) * distance;
-        candidate.z = TerrainHeight(map, candidate.x, candidate.y, start.z, DEFAULT_HEIGHT_SEARCH);
+        float floorZ = 0.0f;
+        if (!ResolveSameLevelFloorHeight(map, candidate.x, candidate.y, start.z, floorZ))
+            continue;
+        candidate.z = floorZ;
 
         // The core has no navmesh random-point query. Height plus static VMap
         // line of sight is the strongest generic terrain contract available to
@@ -2082,16 +2124,17 @@ uint32 WorldPosition::getUnitsAggro(const std::list<ObjectGuid>& units, const Pl
 
         if (!unit) continue;
 
-        // A hostile, aggressive creature pulls from its aggro radius, not from
-        // melee range: counting only melee range let a ghost revive inside the
-        // camp that killed it and die again within seconds.
-        // The core measures aggro edge to edge, so both bodies are added, plus the revive slack for a mob
-        // that wanders in while the fresh bot stands at half health (SafeRevivePolicy.h).
+        // A hostile, aggressive creature pulls from the range it wakes on, not from melee range: counting only melee range let a
+        // ghost revive inside the camp that killed it and die again within seconds. The waking range is the core's own
+        // (PullAggroEstimatePolicy.h AggroWakeRangeYd: GetAttackDistance, the creature's combat distance and both bodies'
+        // combat reaches, in every direction), plus the revive slack for a mob that wanders in while the fresh bot stands at
+        // half health (SafeRevivePolicy.h).
         float attackDistance = unit->GetMeleeRange(bot);
         if (Creature const* creature = unit->ToCreature())
             if (creature->HasReactState(REACT_AGGRESSIVE) && creature->IsHostileTo(bot))
-                attackDistance = std::max(attackDistance, creature->GetAttackDistance(bot) + creature->GetCombatReach() +
-                    bot->GetCombatReach() + TortoiseBots::kReviveAggroMarginYd);
+                attackDistance = std::max(attackDistance, ai::AggroWakeRangeYd(creature->GetAttackDistance(bot),
+                    creature->m_CombatDistance, creature->GetCombatReach(), bot->GetCombatReach()) +
+                    TortoiseBots::kReviveAggroMarginYd);
         if (this->sqDistance(unit) > attackDistance * attackDistance)
             continue;
 

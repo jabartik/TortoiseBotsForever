@@ -1,5 +1,6 @@
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
+#include "host/travel/TbAsyncTravelPath.h"
 #include "TravelNode.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <iomanip>
 #include <mutex>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <unordered_map>
@@ -145,6 +147,7 @@ TravelCostContext::TravelCostContext(Unit* unit)
         swimSpeed *= 1.5;
 
     now = time(0);
+    freeBotPartyLeader = ai && ai->IsFreeBotLeadingBotParty();
 }
 
 bool TravelCostContext::hasRealPlayerMaster()
@@ -222,6 +225,9 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
         //Check if we can use this area trigger.
         if (getPathType() == TravelNodePathType::areaTrigger && pathObject)
         {
+            if (context.freeBotPartyLeader)
+                return -1;
+
             uint32 const routeMapId = path.empty() ? context.mapId : path.front().GetMapId();
             if (!context.canUseAreaTrigger(getPathObject(), routeMapId))
                 return -1;
@@ -229,6 +235,9 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
 
         if (getPathType() == TravelNodePathType::staticPortal)
         {
+            if (context.freeBotPartyLeader)
+                return -1;
+
             // The link is a spellcaster game object; the core decides whether this bot may click it. A stored link whose
             // template is gone is no route.
             GameObjectTemplate const* data = pathObject ? sObjectMgr->GetGameObjectTemplate(pathObject) : nullptr;
@@ -239,6 +248,9 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
 
         if (getPathType() == TravelNodePathType::teleportSpell)
         {
+            if (context.freeBotPartyLeader)
+                return -1;
+
             if (pathObject == ai::travel_link::kHearthstoneSpell)
             {
                 // An item use to the bind point: no spell-book entry, cooldown or fixed destination to ask about. The
@@ -266,6 +278,9 @@ float TravelNodePath::getCost(TravelCostContext& context, uint32 cGold)
 
         if (getPathType() == TravelNodePathType::flightPath && pathObject)
         {
+            if (context.freeBotPartyLeader)
+                return -1;
+
             if (!bot->IsAlive())
                 return -1;
 
@@ -1119,8 +1134,14 @@ bool TravelPath::UpcommingSpecialMovement(WorldPosition startPos, float maxDist,
     //We are moving towards a teleport. Move to portal an activate area trigger
     if (startP->type == PathNodeType::NODE_AREA_TRIGGER)
     {
-        // ForeverCore has no static zone test for a DBC AreaTriggerEntry: the path keeps walking and the core teleports the
-        // bot when it crosses the trigger. The trigger is no special movement point here.
+        // The core never sees a headless bot cross the trigger (no client packet): at the entry point the walk hands the
+        // trigger to HandleSpecialMovement, which steps in through the core's handler. The exit point is where it lands.
+        bool const entryPoint = nextP != startP && nextP->type == PathNodeType::NODE_AREA_TRIGGER && nextP->entry == startP->entry;
+        if (entryPoint && startP->entry && startPos.distance(startP->point) < INTERACTION_DISTANCE)
+        {
+            cutTo(*startP, false);
+            return true;
+        }
         return false;
     }
 
@@ -1302,7 +1323,10 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
     if (fullPath.empty() || ignoreEnemyTargets || !mover->IsAlive())
         return;
 
-    if (ai->IsStateActive(BotState::BOT_STATE_COMBAT) || mover->IsInCombat())
+    // A bot in the combat engine only to join its leader's fight is not in
+    // core combat yet; its follow route still stops for an unpulled pack it
+    // would actually pull.
+    if (mover->IsInCombat())
         return;
 
     AiObjectContext* context = ai->GetAiObjectContext();
@@ -1955,7 +1979,7 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
 
         // A bot close to home may as well walk; the hearthstone leg costs (10 - deaths) minutes, so it wins only for a
         // long trip. The edge starts at the bot's own node and lands at the home-bind node.
-        if (ai)
+        if (ai && !costContext.freeBotPartyLeader)
         {
             AiObjectContext* context = ai->GetAiObjectContext();
 
@@ -1987,6 +2011,7 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
 
         // A class teleport the bot knows is an edge to the node at its landing point. It costs a minute, so a short walk
         // stays on foot; the cast itself is checked per edge in getCost.
+        if (!costContext.freeBotPartyLeader)
         for (uint32 spellId : ai::travel_link::kTeleportSpells)
         {
             if (!bot->IsAlive() || bot->IsInCombat())
@@ -2237,6 +2262,8 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         endPath.clear();
         for (auto& startNode : startNodes)
         {
+            // Each combination walks the node graph: on a travel path worker the slice may close between two.
+            tbhost::travel::asyncpath::Yield();
             if (std::find(badStartNodes.begin(), badStartNodes.end(), startNode) != badStartNodes.end())
                 continue;
 
@@ -2417,7 +2444,9 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
         if (AI_VALUE2(bool, "action useful", "hearthstone"))
         {
             startPath.clear();
-            TravelNode* botNode = new TravelNode(startPos, "Bot Pos", false);
+            // Owned until a route takes it: a travel path worker's search can end inside getRoute (its bot left).
+            std::unique_ptr<TravelNode> botNodeOwner = std::make_unique<TravelNode>(startPos, "Bot Pos", false);
+            TravelNode* botNode = botNodeOwner.get();
             botNode->setPoint(startPos);
 
             for (auto& endNode : endNodes)
@@ -2427,7 +2456,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 if (route.isEmpty())
                     continue;
 
-                route.addTempNodes({botNode});
+                route.addTempNodes({botNodeOwner.release()});
 
                 std::vector<WorldPosition> routePoints;
                 for (auto& p : route.GetNodes())
@@ -2435,8 +2464,6 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                 testPathToLoop(startPos, endPos, unit, uid, routePoints, "route");
                 return route;
             }
-
-            delete botNode;
         }
     }
 
@@ -3441,6 +3468,9 @@ void TravelNodeMap::classifyTravelZoneNodes()
     for (uint32 zone : anchorZones)
         addZoneMap(zone);
 
+    // Held for the whole pass: GetArea below resolves the terrain per node (see TerrainHoldScope).
+    tbhost::travel::TerrainHoldScope terrains(std::vector<uint32>(maps.begin(), maps.end()));
+
     for (uint32 mapId : maps)
     {
         for (TravelNode* node : m_map_nodes[mapId])
@@ -3450,7 +3480,8 @@ void TravelNodeMap::classifyTravelZoneNodes()
                 continue;
 
             uint32 const zoneId = area->ParentAreaID ? area->ParentAreaID : area->ID;
-            bool const excluded = isExcludedZoneNode(node);
+            bool const excluded = sPlayerbotAIConfig.IsExcludedZone(zoneId) ||
+                sPlayerbotAIConfig.IsExcludedZone(area->ID);
             node->setExcludedZone(excluded);
 
             bool const bridge = ai::travel_zone::Contains(bridgeZones, zoneId) ||

@@ -18,6 +18,9 @@
 #include <unordered_set>
 #include <utility>
 
+// TbPoolBags.h, declared here so this header keeps its few includes: may a hire pay this out of its purse?
+namespace TortoiseBots { namespace poolbags { bool HireMoneyMayLeave(Player* bot, std::uint64_t copper); } }
+
 namespace tbhost
 {
 namespace quest
@@ -233,17 +236,49 @@ inline bool CanRewardWithChoice(Player* bot, Quest const* quest, uint32 rewardIn
         return bot->CanRewardQuest(quest, msg);
     if (rewardIndex >= quest->GetRewChoiceItemsCount())
         return false;
+    if (quest->RewardChoiceItemType[rewardIndex] != LootItemType::Item)
+        return false;
     return bot->CanRewardQuest(quest, LootItemType::Item, quest->RewardChoiceItemId[rewardIndex], msg);
 }
 
-inline void RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, WorldObject* questGiver, bool announce)
+// The bag room the hand-in's rewards need together (the core's own inventory check, one destination set across every
+// reward, so two rewards cannot each fit the same last slot): every fixed reward, and the picked choice when the quest
+// offers choices. RewardQuest skips a fixed item it cannot store, so this runs before the quest is completed, not after.
+inline bool CanStoreReward(Player* bot, Quest const* quest, uint32 rewardIndex, bool msg)
 {
     if (!bot || !quest)
-        return;
+        return false;
     uint32 rewardItemId = 0;
-    if (quest->GetRewChoiceItemsCount() > 0 && rewardIndex < quest->GetRewChoiceItemsCount())
+    if (quest->GetRewChoiceItemsCount() > 0)
+    {
+        if (rewardIndex >= quest->GetRewChoiceItemsCount())
+            return false;
+        if (quest->RewardChoiceItemType[rewardIndex] != LootItemType::Item)
+            return false;
         rewardItemId = quest->RewardChoiceItemId[rewardIndex];
+    }
+    return bot->CanRewardQuest(quest, LootItemType::Item, rewardItemId, msg);
+}
+
+inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, WorldObject* questGiver, bool announce)
+{
+    if (!bot || !quest)
+        return false;
+    // Handing in a quest that costs money is a purchase (a hire pays only with what is above its start money).
+    int32 const money = RewardOrRequiredMoney(quest);
+    if (money < 0 && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, std::uint64_t(-money)))
+        return false;
+    uint32 rewardItemId = 0;
+    if (quest->GetRewChoiceItemsCount() > 0)
+    {
+        if (rewardIndex >= quest->GetRewChoiceItemsCount())
+            return false;
+        if (quest->RewardChoiceItemType[rewardIndex] != LootItemType::Item)
+            return false;
+        rewardItemId = quest->RewardChoiceItemId[rewardIndex];
+    }
     bot->RewardQuest(quest, LootItemType::Item, rewardItemId, questGiver, announce);
+    return true;
 }
 
 inline void PushToParty(Player* bot, uint32 questId)
@@ -442,6 +477,18 @@ inline bool IsVanillaEligible(Quest const* quest)
     }
 
     return ai::IsVanillaOrCustomQuest(questId, quest->GetExpansion(), hasGiver, hasEnder, quest->GetLogTitle());
+}
+
+// The same spawned-giver/spawned-ender gate for a travel objective row: a creature (positive entry) or game object
+// (negative entry) with no spawn point on this core is not a travel destination.
+inline bool HasSpawnedEntry(int32 entry)
+{
+    if (!entry)
+        return false;
+    EligibilitySets& sets = Eligibility();
+    if (!sets.built)
+        RebuildEligibility();
+    return entry > 0 ? sets.spawnedCreatures.count(uint32(entry)) != 0 : sets.spawnedGOs.count(uint32(-entry)) != 0;
 }
 
 }

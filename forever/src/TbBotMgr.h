@@ -194,6 +194,8 @@ public:
     // Every logged-in bot (the dashboard roster).
     std::vector<ObjectGuid> BotGuids() const { std::vector<ObjectGuid> out; out.reserve(_bots.size()); for (auto const& [guid, bot] : _bots) out.push_back(guid); return out; }
     std::size_t Count() const { return _bots.size(); }
+    // TortoiseBots.World.DuelPercent: global share (0-100) of free bots taking part in bot-vs-bot duels.
+    uint32 DuelPercent() const { return _duelPercent; }
     // BOTPERF and `.tb stats`: the fleet in one pass over the live table (no world read, no DB).
     struct FleetCounts
     {
@@ -246,9 +248,9 @@ public:
     // its "add gathering loot" row, ai/playerbot/strategy/actions/AddLootAction.cpp) asks this again on every pass.
     bool ProfessionsEnabled() const { return _professionsEnabled; }
     // `.tb enter`: the bot walks into the area trigger's box (its engine is down meanwhile) and the core's own area-trigger handler is called for it
-    // (WorldSession::HandleAreaTriggerOpcode, MiscHandler.cpp:588), which asks the core's entry rule and teleports it. `leader` (not empty) = the
+    // (WorldSession::HandleAreaTriggerOpcode, MiscHandler.cpp:586), which asks the core's entry rule and teleports it. `leader` (not empty) = the
     // party leader's guid: the bot calls the handler only after the leader stands on the trigger's target map and the instance the core
-    // would select for the bot is the leader's (MapManager.cpp:267-302: a human member's live copy first, then a lock, then the recent one).
+    // would select for the bot is the leader's (MapManager.cpp:287-326: a human member's live copy first, then a lock, then the recent one).
     // `direct` = the D1 fallback: no walk and no handler, the same checks,
     // then Player::TeleportTo to the trigger's target (the instance's entrance when it names one), exactly the handler's last step.
     // Empty `code` = started (the walk begins), else the refusal (nothing was started or changed).
@@ -260,6 +262,7 @@ public:
     // an entrance itself. `leader` as in StartEntry: a follower waits at a point outside the shape until the core would
     // select its leader's instance for it, and a refused leader refuses the rest (`leader-refused`). `safeLocId` and
     // `targetMap` are the index's answer.
+    EntryStart StartObjectEntries(std::vector<Player*> const& members, ObjectGuid object, uint32 targetMap);
     EntryStart StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint32 safeLocId, uint32 targetMap, ObjectGuid leader);
     // What `.tb state` shows: the way of the last map change and its refusal. `entering` is true while a walk or a teleport of an entry is running.
     struct EntryInfo
@@ -285,7 +288,7 @@ public:
     // D2: the entrance the host gave an instance (world_safe_locs id), 0 = none. `entranceFor(instance id)` is what the landing of an entry recorded.
     uint32 InstanceEntrance(Player* player) const;   // the instance script's entrance location for the map the player is on (0 = none, or not an instance)
     // `.tb order <bot> release` and the release rule read this: false while the instance the bot is in has NO entrance (no script or no trigger target),
-    // a release there would revive the bot at a graveyard outside (Player::RepopAtGraveyard, Player.cpp:5366-5367).
+    // a release there would revive the bot at a graveyard outside (Player::RepopAtGraveyard, Player.cpp:5392-5393).
     bool ReleaseHasEntrance(Player* bot) const;
 
     void Update(uint32 diff);
@@ -306,12 +309,16 @@ public:
         bool cut = false;          // the pass stopped at the budget
     };
     BudgetStats LastBudget() const { return _lastBudget; }
+    // Ready-to-served wait of the budgeted pool turns since the last call (runtime/BotTurnScheduler.h); resets it.
+    TurnLagWindow TakeTurnLag() { TurnLagWindow const lag = _turnLag; _turnLag = TurnLagWindow(); return lag; }
 
 private:
     // Slice 4 entry job of one bot (see StartEntry).
     struct Entry
     {
         bool active = false;
+        ObjectGuid entranceObject;
+        ObjectGuid keyHolder;
         bool serverAt = false;         // a server-side trigger spawn: the bot walks into its shape, the core teleports it
         uint32 spawnId = 0;            // that spawn (areatrigger.SpawnId), when serverAt
         uint32 triggerId = 0;
@@ -411,6 +418,8 @@ private:
         float ghostYd = -1.0f;
         TortoiseBots::GhostRescueProgress ghostRescue;
         bool deadEngineFailed = false;  // N2: the dead engine could not be built while the commander is away (logged once per death)
+        uint32 calmMs = 0;              // #1265: alive and out of combat in its group's instance for this long (drops the group's fixed repop door at 10 s)
+        uint64 doorGroup = 0;           // #1265: the group this bot was in at its last think (0: none); another group restarts calmMs
         uint32 deadMs = 0;              // N2/N3: how long the body has lain (reset when alive): the bound after which a commanded bot releases itself
         bool runBack = false;
         bool practice = false;
@@ -446,6 +455,7 @@ private:
     void EnsureEntrance(Bot const& bot, Player* me);
     bool IsCommandedHere(Bot const& bot, Player* me) const;
     void DeadBackstop(Bot& bot, Player* me);
+    void RepopDoorWatch(Bot& bot, Player* me);
     void DropBrain(Bot& bot);
     // R10 (S2): the master is gone: take the brain down and wait out the grace (or log the bot out at once when the grace is 0).
     void DetachFromMaster(Bot& bot);
@@ -469,6 +479,7 @@ private:
     std::vector<QuestGroupEntry> _questGroups;
     uint32 _questGroupTimerMs = 0;
     uint32 _actionCountsElapsedMs = 0;   // tick time since the last action_counts.csv snapshot (5 min)
+    uint32 _reactionMetricsElapsedMs = 0; // tick time since the last [REACTION] gcd dump (1 min)
 
     std::unordered_map<ObjectGuid, Bot> _bots;
     std::unordered_set<ObjectGuid> _knownBots;
@@ -477,6 +488,7 @@ private:
     bool _engineByDefault = false;
     bool _raidsEnabled = false;
     bool _capitalErrandsEnabled = false;
+    uint32 _duelPercent = 25;   // TortoiseBots.World.DuelPercent
     bool _guildMailEnabled = false;
     bool _guildMailAllowMixed = false;
     bool _guildsEnabled = false;
@@ -501,6 +513,7 @@ private:
     uint32 _budgetTargetMs = 0;
     uint32 _budgetPoolCeilingUs = 0;
     uint32 _budgetCombatCeilingUs = 0;
+    uint32 _budgetMaxUs = 0;
     uint32 _budgetGateMs = 0;
     uint64 _budgetUs = 0;              // the sum this pass could spend; 0 = no budget
     uint32 _lastPoolTurnsMs = 0;       // budgeted turns the previous pass spent
@@ -509,6 +522,8 @@ private:
     std::vector<DueTurn> _dueTurns;     // this pass's due pool turns, most overdue first
     bool _poolCut = false;              // the budget stopped the last pass before every due bot ran
     BudgetStats _lastBudget;
+    TurnLagWindow _turnLag;
+    uint32 _loginsPerPass = 1;          // TortoiseBots.LoginsPerPass (BotSession::BeginLoginPass)
     // N1 (package N): NO decision is cached by instance id alone (the core hands out ids from one pool for all maps and reuses them): what is kept is keyed by
     // (map id, instance id), and a cached trigger is used only when its target is that map. The entrance itself is read from the instance script every time.
     std::map<std::pair<uint32, uint32>, uint32> _entryTriggerByInstance;   // (map, instance) -> the area trigger the last entry into it used

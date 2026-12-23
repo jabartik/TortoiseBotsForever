@@ -25,7 +25,7 @@ def capture_delay(session_cpp):
 
 
 def deliver_cast_result(brain_cpp):
-    start = brain_cpp.index("void DeliverCastResult(")
+    start = brain_cpp.index("bool DeliverCastResult(")
     return brain_cpp[start:brain_cpp.index("// World thread, before UpdateAI", start)]
 
 
@@ -73,9 +73,12 @@ def check_wiring(session_h, session_cpp, brain_h, brain_cpp, scripts, state, doc
         raise AssertionError('DeliverCastResult must write the action-log line SPELL_DELAYED')
     if "NoteSpellDelayed(" not in delivered:
         raise AssertionError("DeliverCastResult must lengthen the engine's wait (PlayerbotAI::NoteSpellDelayed)")
-    # A pushback returns before the failure paths: without the `return;` every pushback would also run the failure code and write a bogus CAST_FAILED_ASYNC.
-    if not re.search(r"NoteSpellDelayed\(extra\);\s*\n\s*return;", delivered):
-        raise AssertionError("the SpellDelayed branch of DeliverCastResult must return right after NoteSpellDelayed(extra)")
+    # A pushback returns before the failure paths: without the `return false;` every pushback would also run the failure code and write a bogus CAST_FAILED_ASYNC.
+    delayed_start = delivered.index("if (result.kind == CastResult::Kind::SpellDelayed)")
+    delayed = delivered[delayed_start:delivered.index("if (result.kind == CastResult::Kind::SpellFailure)", delayed_start)]
+    note_returns = re.findall(r"NoteSpellDelayed\(extra\);\s*\n\s*return false;", delayed)
+    if not note_returns or len(note_returns) != delayed.count("NoteSpellDelayed(extra);"):
+        raise AssertionError("the SpellDelayed branch of DeliverCastResult must return false right after NoteSpellDelayed(extra)")
     # D4: the asynchronous cast failure that ends the bar also re-plans the engine once, on a millisecond clock when the legacy second clock does not act.
     failed = delivered[delivered.index('"CAST_FAILED_ASYNC"'):]
     if "RearmAfterCastFailure(brain, result.spellId)" not in failed:
@@ -111,11 +114,11 @@ class SpellDelayWiring(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("PushbackExtraMs(", "int64(", 1), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
-            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("    RearmAfterCastFailure(brain, result.spellId);\n}", "}"), SCRIPTS, STATE, DOCS)
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("    RearmAfterCastFailure(brain, result.spellId);\n    SyncPushbackToLiveCast(brain);\n    return false;\n}", "    return false;\n}"), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
-            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("NoteSpellDelayed(extra);\n        return;", "NoteSpellDelayed(extra);", 1), SCRIPTS, STATE, DOCS)
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("NoteSpellDelayed(extra);\n        return false;", "NoteSpellDelayed(extra);", 1), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
-            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("sd::FailureWaitMs(", "int32(", 1), SCRIPTS, STATE, DOCS)
+            check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("sd::FailureWaitMs(", "int32("), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):
             check_wiring(SESSION_H, SESSION_CPP, BRAIN_H, BRAIN_CPP.replace("        NoteCastStart(brain);\n", "", 1), SCRIPTS, STATE, DOCS)
         with self.assertRaises(AssertionError):

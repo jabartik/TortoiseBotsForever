@@ -12,7 +12,6 @@ public:
         creators["charge"] = &charge;
         creators["sunder armor"] = &sunder_armor;
         creators["last stand"] = &last_stand;
-        creators["taunt"] = &taunt;
         creators["mocking blow"] = &mocking_blow;
         creators["berserker rage fear"] = &berserker_rage_fear;
     }
@@ -24,7 +23,8 @@ private:
 
     ACTION_NODE_A(last_stand, "last stand", "intimidating shout");
 
-    ACTION_NODE_A(taunt, "taunt", "battle shout taunt");
+    // Taunt has no alternative: Battle Shout for threat is a row of its own below Taunt, Mocking Blow and Shield Bash, and as
+    // the alternative it would inherit Taunt's place above them whenever Taunt is on cooldown.
 
     ACTION_NODE_A(berserker_rage_fear, "berserker rage", "death wish");
     ACTION_NODE_P(mocking_blow, "mocking blow", "battle stance for mocking blow");

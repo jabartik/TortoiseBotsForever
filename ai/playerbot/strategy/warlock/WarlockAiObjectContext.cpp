@@ -120,6 +120,18 @@ namespace ai
             }
         };
 
+        class SoulstoneChoiceStrategyFactoryInternal : public NamedObjectContext<Strategy>
+        {
+        public:
+            SoulstoneChoiceStrategyFactoryInternal() : NamedObjectContext<Strategy>(false, true)
+            {
+                creators["ss self"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss self"); };
+                creators["ss master"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss master"); };
+                creators["ss tank"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss tank"); };
+                creators["ss healer"] = [](PlayerbotAI* ai) { return new WarlockSoulstoneChoiceStrategy(ai, "ss healer"); };
+            }
+        };
+
         class PetSituationStrategyFactoryInternal : public NamedObjectContext<Strategy>
         {
         public:
@@ -195,13 +207,14 @@ namespace ai
             {
                 creators["shadow trance"] = [](PlayerbotAI* ai) { return new ShadowTranceTrigger(ai); };
                 creators["wand blocks nuke"] = [](PlayerbotAI* ai) { return new WarlockWandBlocksNukeTrigger(ai); };
-                // Seduction is the succubus's cast, so the warlock's wand GCD never holds it.
+                // Seduction is the succubus's cast, so the wand rows never hold it.
                 creators["wand blocks cc"] = [](PlayerbotAI* ai) { return new WandBlocksCcTrigger(ai, {"banish", "fear"}); };
                 creators["demon armor"] = [](PlayerbotAI* ai) { return new DemonArmorTrigger(ai); };
                 creators["unending breath"] = [](PlayerbotAI* ai) { return new UnendingBreathTrigger(ai); };
                 creators["unending breath on party"] = [](PlayerbotAI* ai) { return new UnendingBreathOnPartyTrigger(ai); };
                 creators["no healthstone"] = [](PlayerbotAI* ai) { return new HasHealthstoneTrigger(ai); };
                 creators["no soulstone"] = [](PlayerbotAI* ai) { return new HasSoulstoneTrigger(ai); };
+                creators["give healthstone"] = [](PlayerbotAI* ai) { return new GiveHealthstoneTrigger(ai); };
                 creators["no firestone"] = [](PlayerbotAI* ai) { return new HasFirestoneTrigger(ai); };
                 creators["no spellstone"] = [](PlayerbotAI* ai) { return new HasSpellstoneTrigger(ai); };
                 creators["corruption"] = [](PlayerbotAI* ai) { return new CorruptionTrigger(ai); };
@@ -295,6 +308,7 @@ namespace ai
                 creators["unending breath on party"] = [](PlayerbotAI* ai) { return new CastUnendingBreathOnPartyAction(ai); };
                 creators["demon skin"] = [](PlayerbotAI* ai) { return new CastDemonSkinAction(ai); };
                 creators["create healthstone"] = [](PlayerbotAI* ai) { return new CastCreateHealthstoneAction(ai); };
+                creators["give healthstone"] = [](PlayerbotAI* ai) { return new GiveHealthstoneAction(ai); };
                 creators["create soulstone"] = [](PlayerbotAI* ai) { return new CastCreateSoulstoneAction(ai); };
                 creators["create firestone"] = [](PlayerbotAI* ai) { return new CastCreateFirestoneAction(ai); };
                 creators["create spellstone"] = [](PlayerbotAI* ai) { return new CastCreateSpellstoneAction(ai); };
@@ -376,6 +390,7 @@ namespace ai
                 creators["devour magic cleanse"] = [](PlayerbotAI* ai) { return new CastDevourMagicCleanseAction(ai); };
                 creators["blood pact"] = [](PlayerbotAI* ai) { return new CastBloodPactAction(ai); };
                 creators["firebolt"] = [](PlayerbotAI* ai) { return new CastFireboltAction(ai); };
+                creators["fire shield"] = [](PlayerbotAI* ai) { return new CastFireShieldAction(ai); };
             }
         };
 
@@ -386,6 +401,7 @@ namespace ai
             {
                 // Spec pet: the group tank read shared by the four SpecPetTrigger rows.
                 creators["spec pet tank"] = [](PlayerbotAI* ai) { return new SpecPetTankValue(ai); };
+                creators["party member without healthstone"] = [](PlayerbotAI* ai) { return new PartyMemberWithoutHealthstoneValue(ai); };
             }
         };
     };
@@ -400,6 +416,7 @@ WarlockAiObjectContext::WarlockAiObjectContext(PlayerbotAI* ai) : AiObjectContex
     strategyContexts.Add(new ai::warlock::BuffSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::BoostSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::PetManualStrategyFactoryInternal());
+    strategyContexts.Add(new ai::warlock::SoulstoneChoiceStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::PetSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::CurseSituationStrategyFactoryInternal());
     strategyContexts.Add(new ai::warlock::CurseManualStrategyFactoryInternal());

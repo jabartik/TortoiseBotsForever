@@ -115,6 +115,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("s.phase = Phase::Complete;", rebuilding)
         self.assertIn("s.maintenance = false;", rebuilding)
         self.assertLess(rebuilding.index("ApplyGeneration("), rebuilding.index("StartCreate("))
+        self.assertLess(rebuilding.index("lineage::store::Reset(stays,"), rebuilding.index("ApplyGeneration("))
 
     def test_the_preflight_refuses_before_maintenance_and_deletes_nothing(self):
         start = func(RESET, "void PlanAtStartup(")
@@ -255,7 +256,7 @@ class PurgeWiring(unittest.TestCase):
         purge_branch = update[update.index("if (s.mode == State::Mode::Purge)"):update.index("if (!ApplyGeneration(s.setting))")]
         self.assertNotIn("StartCreate(", purge_branch)
         self.assertNotIn("ApplyGeneration(", purge_branch)
-        self.assertIn("lineage::store::Reset();", purge_branch)
+        self.assertIn("lineage::store::Reset({}, lineage::store::kPoolIsEmpty)", purge_branch)
 
     def test_a_guild_claim_is_shown_and_refuses(self):
         build = func(RESET, "bool BuildPurgePlan(")
@@ -323,13 +324,15 @@ class Behaviour(unittest.TestCase):
                         "forever/src/host/pool/TbPoolReset.h", "forever/src/host/pool/TbPoolReset.cpp",
                         "forever/src/host/pool/TbPoolRegistry.h", "forever/src/host/pool/TbPoolRegistry.cpp",
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
-                        "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbCharStore.h",
+                        "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
                         "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                         "forever/src/host/gear/TbGearMode.h", "forever/src/host/gear/TbGearMode.cpp",
                         "runtime/policy/gear/GearRefitPolicy.h",
                         "ai/playerbot/policy/world/PoolRegistryPolicy.h",
+                        "ai/playerbot/policy/world/ForeverRacePairs.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h",
+                        "ai/playerbot/policy/world/PoolClientPairsPolicy.h",
                         "ai/playerbot/policy/world/PoolPurgePolicy.h",
                         "ai/playerbot/policy/world/PoolResetSafetyPolicy.h",
                         "runtime/policy/infra/PoolResetPolicy.h"):

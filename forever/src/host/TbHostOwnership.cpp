@@ -232,6 +232,18 @@ bool IsInRunningDungeonRun(Player* bot)
     return run::BotInRunningRun(bot);
 }
 
+// The bot's running run has an active walk covering it (party move/follow or a walk/summon naming it).
+bool IsInRunWalk(Player* bot)
+{
+    return run::BotInRunWalk(bot);
+}
+
+// The same run, its own tank, and the bot inside the run's instance (the plan's map and the copy it started in).
+bool IsRunTankInInstance(Player* bot)
+{
+    return run::BotRunTankInInstance(bot);
+}
+
 bool IsRunKillFirst(Player* bot, uint32_t entry)
 {
     return run::BotRunKillFirst(bot, entry);

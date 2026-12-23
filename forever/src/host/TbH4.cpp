@@ -24,6 +24,7 @@
 #include "Creature.h"
 #include "CreatureData.h"
 #include "DB2Stores.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "InstanceLockMgr.h"
@@ -33,14 +34,17 @@
 #include "MapManager.h"
 #include "host/TbPetHelpers.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "PhasingHandler.h"
 #include "StringFormat.h"
 
+#include "ai/playerbot/policy/move/TeleportTaxiCleanupPolicy.h"
 #include "playerbot/SummonPetFollowPolicy.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <set>
@@ -372,6 +376,9 @@ void SelfTestRecords(Reply& reply)
     reply.Line(Rec("leave").S("bot", "Mtank").N("map", 1).S("status", "started"));
     reply.Line(Rec("reset").N("map", 389).N("inst", 1).S("status", "ok"));
     reply.Line(Rec("tele").S("bot", "Mcmd").S("to", "Mtank").S("status", "started").N("map", 389).N("inst", 1).S("tag", "SETUP"));
+    reply.Line(Rec("travel").S("bot", "Mtank").S("status", "started").N("map", 0).Coord("pos", -8833.0, 628.0, 94.0).N("distance", 120));
+    reply.Line(Rec("travel").S("bot", "Mtank").S("status", "stopped").N("distance", 45));
+    reply.Line(Rec("travel").S("bot", "Mlow").S("status", "refused").S("code", "no-ground").T("msg", "no ground at the target coordinates"));
     reply.Line(Rec("revive").S("bot", "Mdpsa").S("tag", "PRACTICE").S("status", "revived").B("practice", true));
     reply.Line(Rec("kill").S("bot", "Mdpsb").S("tag", "SETUP").S("status", "killed"));
     reply.Line(Rec("gm").S("bot", "Mcmd").S("tag", "SETUP").S("status", "ok").B("gm", true));
@@ -379,7 +386,7 @@ void SelfTestRecords(Reply& reply)
 
 // ---- `.tb trigger <id> [#token]` ----
 // The AreaTrigger.db2 row (map, centre, shape and size) and its areatrigger_teleport target (the world_safe_locs row the core's handler sends a
-// player to, MiscHandler.cpp:798-804). Read only.
+// player to, MiscHandler.cpp:796-802). Read only.
 bool HandleTrigger(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);
@@ -419,13 +426,14 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     Words const args = Split(tail);
     if (!RequireBuilt(handler, args, "enter"))
         return false;
-    auto const isOption = [](std::string const& word) { std::string const w = Lower(word); return w == "trigger" || w == "map" || w == "direct"; };
+    auto const isOption = [](std::string const& word) { std::string const w = Lower(word); return w == "trigger" || w == "map" || w == "object" || w == "key" || w == "direct"; };
     bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" && !isOption(args.w[1]);
     size_t pos = 0;
     Address who = ResolveAddress(args, pos, SenderPlayer(handler), leaderFollows);
     if (!who.ok())
         return Fail(handler, args, "enter", who.code, who.detail);
 
+    uint32 objectId = 0, keyId = 0;
     uint32 triggerId = 0, mapId = 0;
     bool direct = false, haveTrigger = false, haveMap = false;
     WorldSafeLocsEntry const* serverAt = nullptr;
@@ -435,6 +443,12 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::string const option = Lower(args.w[pos++]);
         if (option == "direct")
             direct = true;
+        else if (option == "object" || option == "key")
+        {
+            uint32& id = option == "object" ? objectId : keyId;
+            if (id || pos >= args.w.size() || !ParseU32(args.w[pos++], id) || !id)
+                return Fail(handler, args, "enter", "bad-id", option + " needs one positive entry");
+        }
         else if (option == "trigger" || option == "map")
         {
             uint32 value = 0;
@@ -465,6 +479,43 @@ bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             leaderBot = candidate;
     }
     Player* anchor = leaderBot ? leaderBot : who.bots.front();
+
+    if (objectId || keyId)
+    {
+        if (!enterpure::ValidObjectEntry(objectId, mapId, haveTrigger, direct))
+            return Fail(handler, args, "enter", "bad-argument", "use map 2959 object 656283 [key 277507] without trigger or direct");
+        std::vector<Player*> order = who.bots;
+        if (!enterpure::OrderObjectEntry(order, leaderBot, keyId, [](Player* p) { return p->HasItemCount(enterpure::kSewerKey); }))
+            return Fail(handler, args, "enter", "no-key", "the grate requires Sewer Key 277507 on an addressed bot");
+        GameObject* object = anchor->FindNearestGameObject(objectId, 15.0f);
+        if (!object || !object->isSpawned())
+            return Fail(handler, args, "enter", "no-object", "no matching entrance object near the leader");
+        if (!object->GetScriptId() || (object->GetGoType() != GAMEOBJECT_TYPE_DOOR &&
+            object->GetGoType() != GAMEOBJECT_TYPE_GOOBER && object->GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER))
+            return Fail(handler, args, "enter", "invalid-target", "expected a scripted door, goober or spell portal");
+        ObjectGuid const guid = object->GetGUID();
+        for (Player* member : order)
+            if (member->GetGameObjectIfCanInteractWith(guid) != object)
+                return Fail(handler, args, "enter", "not-in-range", member->GetName() + " must gather at the entrance first");
+
+        BotMgr::EntryStart const result = BotMgr::Instance().StartObjectEntries(order, guid, mapId);
+        if (!result.code.empty())
+            return Fail(handler, args, "enter", result.code, result.text);
+
+        Reply reply(handler, args, "enter");
+        reply.Begin();
+        for (Player* member : order)
+        {
+            Rec rec("enter");
+            rec.S("bot", member->GetName()).N("object", objectId).N("map", mapId).S("via", "object").S("status", "started");
+            reply.Line(rec);
+        }
+        Rec end("enter");
+        end.N("object", objectId).N("map", mapId).S("via", "object").P("target", LabelParts(who.label))
+            .N("bots", order.size()).N("started", order.size()).N("refused", 0);
+        reply.End(end);
+        return true;
+    }
 
     if (haveMap)
     {
@@ -805,7 +856,7 @@ bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return true;
     }
 
-    // ---- reset: the core's rules (HandleResetInstancesOpcode MiscHandler.cpp:1035-1052, Group::ResetInstances Group.cpp:1383, InstanceMap::Reset Map.cpp:3385) ----
+    // ---- reset: the core's rules (HandleResetInstancesOpcode MiscHandler.cpp:1033-1050, Group::ResetInstances Group.cpp:1387, InstanceMap::Reset Map.cpp:3444) ----
     if (!IsHostBot(leader))
         return Fail(handler, args, "instance", "not-a-bot", args.w[0] + " is not a logged-in host bot");
     if (Map* here = leader->GetMap(); here && here->Instanceable())      // the opcode returns silently for a leader inside an instance
@@ -827,14 +878,14 @@ bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Fail(handler, args, "instance", "target-not-found", "the party owns no instance");
     for (InstanceMap* instance : owned)
     {
-        if (instance->HavePlayers())      // a bot, a body, a GM: InstanceMap::Reset answers NotEmpty and notifies the players (Map.cpp:3402-3412)
+        if (instance->HavePlayers())      // a bot, a body, a GM: InstanceMap::Reset answers NotEmpty and notifies the players (Map.cpp:3461-3471)
             return Fail(handler, args, "instance", "not-empty", Trinity::StringFormat("someone is still on map {} instance {} (a bot, a body or a GM): the core would not reset it", instance->GetId(), instance->GetInstanceId()));
         if (InstanceLock const* lock = instance->GetInstanceLock(); lock && !lock->IsNew())
             return Fail(handler, args, "instance", "locked", Trinity::StringFormat("map {} instance {} has a lock (a boss was killed): the core cannot reset it", instance->GetId(), instance->GetInstanceId()));
     }
 
     // Everything the core would refuse is refused above; now the core's own call, and the outcome is READ afterwards: a successful reset makes the group
-    // forget the instance (Group.cpp:1392), so the next entry opens a new one.
+    // forget the instance (Group.cpp:1396), so the next entry opens a new one.
     std::vector<std::pair<uint32, uint32>> ids;
     for (InstanceMap* instance : owned)
         ids.emplace_back(instance->GetId(), instance->GetInstanceId());
@@ -981,10 +1032,10 @@ TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec&
         else
         {
             InstanceMap* const destInstance = destMap->ToInstanceMap();
-            // The core's group bind rule: a GM may join any instance (InstanceMap::CannotEnter, Map.cpp:3161-3162); anyone else only the instance its own group owns.
+            // The core's group bind rule: a GM may join any instance (InstanceMap::CannotEnter, Map.cpp:3166-3167); anyone else only the instance its own group owns.
             if (!source->IsGameMaster() && (!source->GetGroup() || source->GetGroup() != dest->GetGroup()))
                 return refuse("not-in-group", source->GetName() + " is neither a GM nor in the party of " + dest->GetName() + ": the core would refuse it the instance");
-            // N8 (package N): being in the same party is not enough: the instance must be the one that party OWNS (Map.cpp:3185-3187, the owning-group test), or the core
+            // N8 (package N): being in the same party is not enough: the instance must be the one that party OWNS (Map.cpp:3190-3192, the owning-group test), or the core
             // refuses at the worldport ack and sends the bot HOME (which does more than asked). Read with the public InstanceMap::GetOwningGroup.
             if (!source->IsGameMaster())
             {
@@ -1055,6 +1106,63 @@ std::string CombatWithText(Player* bot)
         return "the bot is in combat with no unit it can name (the flag is held without a fight)";
     return "the bot is in combat with " + unit->GetName() + " (entry " + std::to_string(unit->GetEntry()) + ", guid " + unit->GetGUID().ToString() + ")";
 }
+
+namespace
+{
+// Replacing FLIGHT_MOTION_TYPE with a higher-priority generator before MotionMaster::Clear() forces
+// FlightPathMovementGenerator::DoFinalize to run with active=false, so it does not call TeleportTo(destNode)
+// and hijack or block the caller's TeleportTo.
+class SuppressedFlightReplacement final : public MovementGenerator
+{
+public:
+    SuppressedFlightReplacement()
+    {
+        Priority = MOTION_PRIORITY_HIGHEST + 1;
+    }
+
+    bool Initialize(Unit*) override { return true; }
+    bool Reset(Unit*) override { return true; }
+    bool Update(Unit*, uint32) override { return false; }
+    void Deactivate(Unit*) override { }
+    void Finalize(Unit*, bool, bool) override { }
+    MovementGeneratorType GetMovementGeneratorType() const override { return IDLE_MOTION_TYPE; }
+};
+
+void PrepareBotForSetupTeleport(Player* bot)
+{
+    if (!bot)
+        return;
+
+    MotionMaster* const motion = bot->GetMotionMaster();
+    ai::TeleportPreCleanFacts facts;
+    facts.inFlight = bot->IsInFlight();
+    facts.hasTaxiPath = !bot->m_taxi.empty();
+    facts.hasTaxiFlags = bot->HasUnitFlag(UNIT_FLAG_ON_TAXI);
+    facts.hasFlightGenerator = motion && motion->HasMovementGenerator([](MovementGenerator const* gen)
+    {
+        return gen->GetMovementGeneratorType() == FLIGHT_MOTION_TYPE;
+    });
+    facts.hasActiveMotion = motion && motion->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE;
+    facts.splineActive = bot->movespline && !bot->movespline->Finalized();
+
+    ai::TeleportPreCleanPlan const plan = ai::PlanTeleportPreClean(facts);
+    if (plan.suppressFlightFinalizeTeleport)
+        motion->Add(new SuppressedFlightReplacement());
+    if (plan.clearMotionMaster && motion)
+    {
+        motion->Clear();
+        motion->MoveIdle();
+    }
+    if (plan.cleanupTaxiFlight)
+    {
+        bot->CleanupAfterTaxiFlight();
+        bot->RemovePlayerFlag(PLAYER_FLAGS_TAXI_BENCHMARK);
+        bot->ClearUnitState(UNIT_STATE_IN_FLIGHT);
+    }
+    if (plan.stopMoving)
+        bot->StopMoving();
+}
+} // namespace
 
 bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
@@ -1130,6 +1238,11 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     }
     if (!sMapStore.LookupEntry(mapId))
         return Fail(handler, args, "tele", "bad-id", "no such map");
+    // The core's own map-coordinate test (Player::TeleportTo's first refusal):
+    // ask it before the cleanup below clears movement and taxi state, so a
+    // refused destination never ends an active taxi journey.
+    if (!MapManager::IsValidMapCoord(WorldLocation(mapId, x, y, z, o)))
+        return Fail(handler, args, "tele", "bad-argument", "the coordinates are outside the map");
 
     Reply reply(handler, args, "tele");
     reply.Begin();
@@ -1158,22 +1271,116 @@ bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             ++refused;
             rec.S("status", "refused").S("code", code).T("msg", text);
         }
-        else if (!bot->TeleportTo(WorldLocation(mapId, x, y, z, o), revive && !bot->IsAlive() ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE))
-        {
-            ++refused;
-            rec.S("status", "refused").S("code", "teleport-refused").T("msg", "Player::TeleportTo refused the teleport (see the server log)");
-        }
         else
         {
-            ++started;
-            BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", mapId);
-            if (revive)
-                BotMgr::Instance().MarkPractice(bot->GetGUID());
-            rec.S("status", "started").N("map", mapId).Coord("pos", x, y, z).S("tag", revive ? "PRACTICE" : "SETUP");
+            PrepareBotForSetupTeleport(bot);
+            if (!bot->TeleportTo(WorldLocation(mapId, x, y, z, o), revive && !bot->IsAlive() ? TELE_REVIVE_AT_TELEPORT : TELE_TO_NONE))
+            {
+                ++refused;
+                rec.S("status", "refused").S("code", "teleport-refused").T("msg", "Player::TeleportTo refused the teleport (see the server log)");
+            }
+            else
+            {
+                ++started;
+                BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", mapId);
+                if (revive)
+                    BotMgr::Instance().MarkPractice(bot->GetGUID());
+                rec.S("status", "started").N("map", mapId).Coord("pos", x, y, z).S("tag", revive ? "PRACTICE" : "SETUP");
+            }
         }
         reply.Line(rec);
     }
     Rec end("tele");
+    end.P("target", LabelParts(who.label)).N("bots", who.bots.size()).N("started", started).N("refused", refused);
+    reply.End(end);
+    return true;
+}
+
+// ---- `.tb travel <bot|party [leader]> <map> <x> <y> <z> | stop` ----
+bool HandleTravel(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
+{
+    Words const args = Split(tail);
+    if (!RequireBuilt(handler, args, "travel"))
+        return false;
+    if (args.w.empty())
+        return Fail(handler, args, "travel", "missing-target", ".tb travel <bot|party [leader]> <map> <x> <y> <z>  or  .tb travel <bot|party [leader]> stop");
+    Player* sender = SenderPlayer(handler);
+
+    bool const leaderFollows = args.w.size() >= 2 && Lower(args.w[0]) == "party" &&
+        Lower(args.w[1]) != "stop" && !IsNumberWord(args.w[1]);
+    size_t pos = 0;
+    Address who = ResolveAddress(args, pos, sender, leaderFollows);
+    if (!who.ok())
+        return Fail(handler, args, "travel", who.code, who.detail);
+    if (pos >= args.w.size())
+        return Fail(handler, args, "travel", "missing-argument", "<map> <x> <y> <z>  or  stop");
+
+    if (Lower(args.w[pos]) == "stop")
+    {
+        if (pos + 1 < args.w.size())
+            return Fail(handler, args, "travel", "unexpected-argument", args.w[pos + 1]);
+        Reply reply(handler, args, "travel");
+        reply.Begin();
+        uint32 stopped = 0, refused = 0;
+        for (Player* bot : who.bots)
+        {
+            Rec rec("travel");
+            rec.S("bot", bot->GetName());
+            engine::TbTravelOutcome const outcome = engine::StopPinnedTravel(bot);
+            if (outcome.ok)
+            {
+                ++stopped;
+                rec.S("status", "stopped").N("distance", outcome.distanceYd);
+            }
+            else
+            {
+                ++refused;
+                rec.S("status", "refused").S("code", outcome.code).T("msg", outcome.detail);
+            }
+            reply.Line(rec);
+        }
+        Rec end("travel");
+        end.P("target", LabelParts(who.label)).N("bots", who.bots.size()).N("stopped", stopped).N("refused", refused);
+        reply.End(end);
+        return true;
+    }
+
+    uint32 mapId = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (args.w.size() < pos + 4)
+        return Fail(handler, args, "travel", "missing-argument", "<map> <x> <y> <z>  or  stop");
+    if (!ParseU32(args.w[pos], mapId))
+        return Fail(handler, args, "travel", "bad-id", args.w[pos]);
+    if (!ParseFloat(args.w[pos + 1], x) || !ParseFloat(args.w[pos + 2], y) || !ParseFloat(args.w[pos + 3], z))
+        return Fail(handler, args, "travel", "bad-argument", "x, y and z are numbers");
+    if (pos + 4 < args.w.size())
+        return Fail(handler, args, "travel", "unexpected-argument", args.w[pos + 4]);
+    if (!sMapStore.LookupEntry(mapId))
+        return Fail(handler, args, "travel", "bad-id", "no such map");
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !Trinity::IsValidMapCoord(x, y, z))
+        return Fail(handler, args, "travel", "bad-argument", "invalid coordinates");
+
+    Reply reply(handler, args, "travel");
+    reply.Begin();
+    uint32 started = 0, refused = 0;
+    for (Player* bot : who.bots)
+    {
+        Rec rec("travel");
+        rec.S("bot", bot->GetName());
+        engine::TbTravelOutcome const outcome = engine::StartPinnedTravel(bot, mapId, x, y, z);
+        if (outcome.ok)
+        {
+            ++started;
+            rec.S("status", "started").N("map", mapId).Coord("pos", x, y, z).N("distance", outcome.distanceYd);
+        }
+        else
+        {
+            ++refused;
+            rec.S("status", "refused").S("code", outcome.code).T("msg", outcome.detail);
+        }
+        reply.Line(rec);
+    }
+    Rec end("travel");
     end.P("target", LabelParts(who.label)).N("bots", who.bots.size()).N("started", started).N("refused", refused);
     reply.End(end);
     return true;
@@ -1279,8 +1486,8 @@ bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 }
 
 // ---- `.tb gm <character> on|off` ----
-// Player::SetGameMaster (Player.h:1346): a GM passes InstanceMap::CannotEnter before the cap and owning-group tests (Map.cpp:3161-3162), takes no seat in an instance
-// and is valid in every instance (Player::CheckInstanceValidity, Player.cpp:21986). The commander of a party is a GM that stands outside the party.
+// Player::SetGameMaster (Player.h:1349): a GM passes InstanceMap::CannotEnter before the cap and owning-group tests (Map.cpp:3166-3167), takes no seat in an instance
+// and is valid in every instance (Player::CheckInstanceValidity, Player.cpp:22163). The commander of a party is a GM that stands outside the party.
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);
@@ -1386,6 +1593,7 @@ bool HandleTrigger(ChatHandler* handler, Trinity::ChatCommands::Tail args)  { re
 bool HandleEnter(ChatHandler* handler, Trinity::ChatCommands::Tail args)    { return NotBuilt(handler, args, "enter"); }
 bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail args) { return NotBuilt(handler, args, "instance"); }
 bool HandleTele(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "tele"); }
+bool HandleTravel(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "travel"); }
 bool HandleRevive(ChatHandler* handler, Trinity::ChatCommands::Tail args)   { return NotBuilt(handler, args, "revive"); }
 bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail args)     { return NotBuilt(handler, args, "kill"); }
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { return NotBuilt(handler, args, "gm"); }

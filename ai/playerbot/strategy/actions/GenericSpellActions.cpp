@@ -1,5 +1,8 @@
 
 #include "playerbot/playerbot.h"
+
+#include <ctime>
+
 #include "host/TbGuidKey.h"
 #include "host/TbItemCast.h"
 #include "host/TbSpellChains.h"
@@ -13,6 +16,8 @@
 #include "host/run/TbRunPlan.h"
 #include "playerbot/RaidTankHealing.h"
 #include "playerbot/GroupBuffPolicy.h"
+#include "playerbot/policy/item/MissingReagentPolicy.h"
+#include "playerbot/policy/item/ConjureYieldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/WandPolicy.h"
@@ -25,6 +30,8 @@
 #include "UseItemAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
@@ -35,11 +42,13 @@
 #include "playerbot/SchoolSwitchCast.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <utility>
 
 using namespace ai;
+using namespace TortoiseBots::MissingReagent;
 
 namespace
 {
@@ -59,16 +68,87 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
     if (!info || !spellTarget)
         return false;
 
+    // The reach the guard judges: the spell's real radius (a table for the known ground areas when the data only gives the
+    // spell range) plus 2 yd, not the 30-35 yd range. The running channel's stop reads the same function.
     bool atTarget = false;
     float radius = 0.0f;
-    if (!EnemyAreaOf(info, atTarget, radius) || radius <= 0.0f)
+    float reach = 0.0f;
+    if (!GuardedAreaOf(info, atTarget, radius, reach))
         return false;
+    CcGuard ccGuard(ai);
+
+    // A ground area lands on the densest cluster, not at the target: judge the point the cast will use (the same
+    // ai::AreaSpellGroundPoint the cast reads), so a sheep beside that cluster stops it and one next to a far target does not.
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
+        return ccGuard.AreaSpellBlockedAt(gx, gy, gz, reach, info);
 
     // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
     // build 13 had the tank on the Moon mob inside its hold.
     WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    return ccGuard.AreaSpellBlocked(center, reach, info);
+}
+
+// Whether an enemy is hitting the bot in melee right now.
+bool HitInMelee(PlayerbotAI* ai, Player* bot)
+{
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
+    for (ObjectGuid const& guid : attackers)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->GetVictim() == bot && unit->IsWithinMeleeRange(bot))
+            return true;
+    }
+    return false;
+}
+
+// True when an enemy the group is not fighting yet (hostile or neutral, awake and idle) stands inside the blast's reach: the
+// damage would pull it. The reach and the aim point are the ones BreaksCcInArea judges. A tank is not judged for an area
+// around itself (ai::UninvolvedVetoApplies). Only the strategy path asks this
+// (CastSpellAction::isUseful): a player's chat order casts through CastCustomSpellAction and is carried out.
+bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
+{
+    if (!info || !spellTarget)
+        return false;
+
+    bool atTarget = false;
+    float radius = 0.0f;
+    float reach = 0.0f;
+    if (!GuardedAreaOf(info, atTarget, radius, reach))
+        return false;
+    bool const aroundCaster = ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE);
+    if (!ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot)))
+        return false;
     CcGuard ccGuard(ai);
-    return ccGuard.AreaSpellBlocked(center, radius, info);
+    // Frost Nova or Psychic Scream while being hit in melee: a neutral creature does not hold the way out back.
+    bool const spareNeutral = ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot);
+    // A cone only reaches what stands in its angle, cast towards the spell's target.
+    float const cone = ConeDegreesOf(info);
+    float faceX = 0.0f, faceY = 0.0f;
+    if (cone != 0.0f)
+    {
+        if (spellTarget != bot)
+        {
+            faceX = spellTarget->GetPositionX() - bot->GetPositionX();
+            faceY = spellTarget->GetPositionY() - bot->GetPositionY();
+        }
+        else
+        {
+            faceX = std::cos(bot->GetOrientation());
+            faceY = std::sin(bot->GetOrientation());
+        }
+    }
+
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
+        return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
+
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    // A chain jumps from its target: the core measures it in 3D with both units' combat reach.
+    float const chainSourceReach = IsChainSpell(info) ? spellTarget->GetCombatReach() : -1.0f;
+    return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
+        spareNeutral, cone, faceX, faceY, chainSourceReach);
 }
 
 // The spell on a live cast bar (preparing or channeling), 0 when none. A
@@ -107,6 +187,7 @@ uint32 const BUFF_RETRY_COOLDOWN = 3;
 uint32 const GREATER_BUFF_RETRY_COOLDOWN = 60;
 // Seconds between two "SelfBuff" telemetry rows for the same bot and spell.
 uint32 const SELF_BUFF_EVENT_INTERVAL = 10;
+
 // Mana floors live in ai::BuffManaFloor (GroupBuffPolicy.h): 40/70 pool,
 // 20/40 with a real player master.
 
@@ -262,7 +343,9 @@ bool CastSpellAction::Execute(Event& event)
     uint32 spellDuration = sPlayerbotAIConfig.globalCoolDown;
     if (spellName == "conjure food" || spellName == "conjure water")
     {
-        uint32 castId = 0;
+        // The rank is picked by what one cast makes for this bot's level, not by the highest id: the newest rank
+        // makes 2 items on the level it is learned (ConjureYieldPolicy.h).
+        std::vector<ai::ConjureCandidate> candidates;
         for (PlayerSpellMap::iterator itr = bot->GetSpellMap().begin(); itr != bot->GetSpellMap().end(); ++itr)
         {
             uint32 spellId = itr->first;
@@ -289,10 +372,11 @@ bool CastSpellAction::Execute(Event& event)
             if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
                 continue;
 
-            if (pSpellInfo->Id > castId)
-                castId = pSpellInfo->Id;
+            candidates.push_back({ pSpellInfo->Id,
+                ai::ConjureItemsPerCast(effects[0].CalcValueAsInt(bot), proto->GetMaxStackSize()) });
         }
 
+        uint32 const castId = ai::PickConjureSpell(candidates.data(), uint32(candidates.size()));
         executed = ai->CastSpell(castId, bot, nullptr, false, &spellDuration);
     }
     else
@@ -428,9 +512,16 @@ bool CastSpellAction::isPossible()
     }
 
     // Check if the spell can be casted; log the core verdict so a bare
-    // IMPOSSIBLE in the action log names its cause.
+    // IMPOSSIBLE in the action log names its cause. A downrank override
+    // (SetSpellId) is probed by id, so it is priced and has-spell-checked as
+    // the rank Execute will cast, not as the line's top rank. Every other
+    // action keeps the name probe: it resolves the current top rank on each
+    // call and applies the CC-permission check.
     SpellCastResult result = SPELL_CAST_OK;
-    if (!ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result))
+    bool const castable = spellIdOverride
+        ? ai->CanCastSpell(spellId, spellTarget, 0, true, nullptr, true, false, false, &result)
+        : ai->CanCastSpell(spellName, spellTarget, 0, nullptr, true, false, false, &result);
+    if (!castable)
     {
         // NOT_READY (GCD / cast in flight) is every tick's normal answer
         // between casts; logging it would bury the real refusals.
@@ -538,6 +629,13 @@ bool CastSpellAction::isUseful()
     if (BreaksCcInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget))
         return false;
 
+    // Never pull a pack nobody wanted: an enemy-area spell whose blast would reach an idle hostile or neutral creature the
+    // group is not fighting is not cast (AreaSpellSafetyPolicy.h).
+    // A player's order is carried out.
+    if (!playerOrder && ai::AreaSafetyVetoes(playerOrder,
+            UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)))
+        return false;
+
     return true;
 }
 NextAction** CastSpellAction::getPrerequisites()
@@ -623,6 +721,11 @@ Unit* CastSpellAction::GetTarget()
 
 bool CastPetSpellAction::isPossible()
 {
+    // The action outlives the pet's book: the id resolved when it was built is 0 before the demon learns the spell and a
+    // replaced lower rank after it learns the next one, so it is resolved again here.
+    std::string const petSpellName = GetSpellName();
+    SetSpellName(petSpellName, "spell id", true);
+
     Unit* spellTarget = GetTarget();
     if (!spellTarget)
         return false;
@@ -721,10 +824,11 @@ namespace
                 GetBossTactics().RequiredAura(ai->GetBot()->GetMapId(), target->GetEntry())))
             return false;
         CcGuard ccGuard(ai);
-        bool const ccMarkOrControlled = sPlayerbotAIConfig.dungeonRunAutoCc &&
-            (ccGuard.IsCcMarkedUnit(target) || ccGuard.IsCrowdControlledUnit(target));
-        return CcDotCastAllowed(true, sPlayerbotAIConfig.dungeonRunAutoCc, ccGuard.IsHeldCcMark(target),
-            ccMarkOrControlled);
+        bool const autoCcRule = sPlayerbotAIConfig.dungeonRunAutoCc ||
+            ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT);
+        bool const ccMarkOrControlled = ccGuard.IsCcMarkedUnit(target) ||
+            FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target);
+        return CcDotCastAllowed(true, autoCcRule, ccGuard.IsHeldCcMark(target), ccMarkOrControlled);
     }
 }
 
@@ -909,6 +1013,42 @@ bool CastBuffSpellAction::Execute(Event& event)
 {
     Unit* const target = GetTarget();
 
+    // A buff the bot can never pay for would retry forever without a word: name the first missing reagent to the
+    // master out of combat, once per bot, spell and reagent, again after ten minutes or straight away when a
+    // different reagent is the short one. In combat the buff just fails silently.
+    if (!ai->HasCheat(BotCheatMask::item) && !bot->IsInCombat())
+    {
+        SpellInfo const* buffInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+        // The core waives the reagent cost for some casts (preparation, Reagent Economy perk): then the cast runs as usual.
+        if (buffInfo && !bot->CanNoReagentCast(buffInfo))
+        {
+            ReagentNeed needs[MAX_SPELL_REAGENTS];
+            std::size_t count = 0;
+            for (uint8 i = 0; i < MAX_SPELL_REAGENTS; ++i)
+            {
+                if (buffInfo->ReagentCount[i] <= 0 || buffInfo->Reagent[i] <= 0)
+                    continue;
+                uint32 const itemId = uint32(buffInfo->Reagent[i]);
+                needs[count++] = ReagentNeed{ itemId, uint32(buffInfo->ReagentCount[i]), bot->GetItemCount(itemId) };
+            }
+            ReagentNeed const missing = FirstMissing(needs, count);
+            if (IsMissing(missing))
+            {
+                if (Player* master = ai->GetMaster())
+                    if (SharedTellThrottle().Due(bot->GetGUID().GetCounter(), GetSpellID(), missing.itemId,
+                            time(nullptr)))
+                        if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(missing.itemId))
+                        {
+                            std::ostringstream out;
+                            out << "I cannot keep up " << ChatHelper::formatSpell(buffInfo) << ": missing "
+                                << DescribeNeed(missing, ChatHelper::formatItem(proto).c_str());
+                            ai->TellPlayerNoFacing(master, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, true);
+                        }
+                return false;
+            }
+        }
+    }
+
     if (!CastSpellAction::Execute(event))
         return false;
 
@@ -997,6 +1137,15 @@ bool HealPartyMemberAction::isUseful()
     heal.lowHealth = sPlayerbotAIConfig.lowHealth;
     heal.mediumHealth = sPlayerbotAIConfig.mediumHealth;
     heal.mediumMana = sPlayerbotAIConfig.mediumMana;
+    // The cast probe prices the rank this action is pointed at (the line's
+    // top rank until the swap below). Left alone, a healer short of the top
+    // rank's price has the whole line refused and falls through to a
+    // lower-level line (the priest's Lesser Heal) while a cheaper rank of
+    // this line was payable at once.
+    uint32 rankId = 0;
+    SpellInfo const* topInfo = sSpellMgr->GetSpellInfo(GetSpellID(), DIFFICULTY_NONE);
+    if (topInfo && TbSpellHelpers::PowerCost(topInfo, bot) > bot->GetPower(POWER_MANA))
+        rankId = DownrankSpellId(target);
     if (!ShouldStartHeal(heal))
     {
         // A downrankable line still gets its cast when a cheaper rank fits
@@ -1004,10 +1153,15 @@ bool HealPartyMemberAction::isUseful()
         // small wound would never reach Execute to pick the small rank. A
         // cheaper fitting rank means this is a waste-of-mana veto, not a
         // no-wound one — a full-health target must stay vetoed.
-        if (target->GetMaxHealth() && target->GetHealth() < target->GetMaxHealth() && DownrankSpellId(target))
-            return CastHealingSpellAction::isUseful();
-        return false;
+        if (!rankId)
+            rankId = DownrankSpellId(target);
+        if (!rankId || !target->GetMaxHealth() || target->GetHealth() >= target->GetMaxHealth())
+            return false;
+        SetSpellId(rankId);
+        return CastHealingSpellAction::isUseful();
     }
+    if (rankId)
+        SetSpellId(rankId);
     return CastHealingSpellAction::isUseful();
 }
 
@@ -1102,10 +1256,16 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
         }
         if (!heal)
             continue;
-        uint32 const manaCost = TbSpellHelpers::ManaCost(info);
-        uint32 mana = manaCost
-            ? manaCost
-            : TbSpellHelpers::ManaCostPct(info) * bot->GetCreateMana() / 100;
+        // Price the rank the cast probe will charge (CalcPowerCost), so the
+        // affordable cut below matches what CanCastSpell accepts.
+        uint32 mana = TbSpellHelpers::PowerCost(info, bot);
+        if (!mana)
+        {
+            uint32 const manaCost = TbSpellHelpers::ManaCost(info);
+            mana = manaCost
+                ? manaCost
+                : TbSpellHelpers::ManaCostPct(info) * bot->GetCreateMana() / 100;
+        }
         ranks.push_back({itr->first, heal, mana});
     }
     if (ranks.size() < 2)
@@ -1124,15 +1284,22 @@ uint32 HealPartyMemberAction::DownrankSpellId(Unit* target)
     // One melee swing of each attacker in reach, as % of the target's max
     // health (the same pace signal the party heal rows use): a target the
     // next swing pushes into the critical band keeps the top rank.
+    uint32 const incomingDamage = AI_VALUE2(uint32, "incoming damage", GetTargetName());
     float const incomingPct = maxHealth
-        ? float(AI_VALUE2(uint32, "incoming damage", GetTargetName())) * 100.0f / float(maxHealth)
+        ? float(incomingDamage) * 100.0f / float(maxHealth)
         : 0.0f;
+    // The wound the cast must cover is the current one plus the damage the tank takes while the cast is in flight
+    // (#1288): the same per-swing signal as the pace rows, scaled by this spell's cast time.
+    double const expected = double(incomingDamage) * double(topInfo ? topInfo->CalcCastTime() : 0) / 1000.0;
+    uint32 const expectedDamageDuringCast = expected <= 0.0 ? 0
+        : expected >= double(UINT32_MAX) ? UINT32_MAX : uint32(std::lround(expected));
     HealDownrankState const state{missing,
         healthPct > 100.0f ? 100 : (std::uint8_t)healthPct,
         (std::uint8_t)sPlayerbotAIConfig.lowHealth,
         (std::uint8_t)sPlayerbotAIConfig.criticalHealth,
-        incomingPct > 100.0f ? 100 : (std::uint8_t)incomingPct};
-    return PickHealRank(ranks, state);
+        incomingPct > 100.0f ? 100 : (std::uint8_t)incomingPct,
+        expectedDamageDuringCast};
+    return PickHealRank(ranks, state, bot->GetPower(POWER_MANA));
 }
 
 bool HealPartyMemberAction::Execute(Event& event)
@@ -1163,11 +1330,11 @@ bool CastShootAction::isPossible()
 {
     // Check if the bot has a ranged weapon equipped and has ammo
     UpdateWeaponInfo();
-    if (rangedWeapon && !needsAmmo)
+    if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
         // Check if the target exist and it can be shot
         Unit* target = GetTarget();
-        if (target && sServerFacade.IsWithinLOSInMap(bot, target))
+        if (target && target->IsAlive() && sServerFacade.IsWithinLOSInMap(bot, target))
         {
             return CastSpellAction::isPossible();
         }
@@ -1181,11 +1348,9 @@ bool CastShootAction::isUseful()
     if (!CastSpellAction::isUseful())
         return false;
 
-    // A wand started now renews the GCD on every shot and starves a CC
-    // that waits for its spell (WandBlocksCcTrigger): leave the wand off
-    // while the bot's CC is in range and held back by the GCD alone (the
-    // answer is cached for ~1 s, CcCastWaiting). Only the wand
-    // classes register "wand blocks cc"; for the others this is a miss.
+    // ForeverCore wand shots place no GCD, but the CC trigger remains
+    // available; leave the wand off while it says the CC is waiting. Only
+    // the wand classes register "wand blocks cc"; for the others this is a miss.
     WandBlocksCcTrigger* wandBlocksCc = dynamic_cast<WandBlocksCcTrigger*>(context->GetTrigger("wand blocks cc"));
     if (wandBlocksCc && wandBlocksCc->CcCastWaiting())
         return false;
@@ -1210,17 +1375,24 @@ bool CastShootAction::Execute(Event& event)
     bool succeeded = false;
 
     UpdateWeaponInfo();
-    if (rangedWeapon && !needsAmmo)
+    if (rangedWeapon && !needsAmmo && !rangedWeapon->IsBroken())
     {
-        // Prevent calling the shoot spell when already active
+        // Prevent calling the shoot spell when already active on the same target; cancel a mismatched repeat.
         Spell* autoRepeatSpell = ai->GetBot()->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo->Id == GetSpellID())
+        Unit* const target = GetTarget();
+        if (autoRepeatSpell && autoRepeatSpell->m_spellInfo && autoRepeatSpell->m_spellInfo->Id == GetSpellID() &&
+            (!target || autoRepeatSpell->m_targets.GetUnitTargetGUID() == target->GetGUID()))
         {
             succeeded = true;
         }
-        else if (CastSpellAction::Execute(event))
+        else
         {
-            succeeded = true;
+            if (autoRepeatSpell)
+                bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+            if (CastSpellAction::Execute(event))
+            {
+                succeeded = true;
+            }
         }
 
         if (succeeded)
@@ -1311,14 +1483,14 @@ void CastShootAction::UpdateWeaponInfo()
 bool StopWandAction::isUseful()
 {
     Spell* autoRepeat = bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL);
-    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->GetCategory() == WAND_SHOOT_CATEGORY;
+    return autoRepeat && autoRepeat->m_spellInfo && autoRepeat->m_spellInfo->Id == WAND_SHOOT_SPELL_ID;
 }
 
 bool StopWandAction::Execute(Event& event)
 {
-    // Sleep until both the last shot's GCD (it ends with the ranged timer)
-    // and the GCD of the bot's own last cast have run out (WandPolicy.h).
-    uint32 const wait = WandStopWaitMs(bot->getAttackTimer(RANGED_ATTACK), ai->SpellGlobalCooldownRemainingMs(), sPlayerbotAIConfig.reactDelay);
+    // ForeverCore wand shots place no GCD; sleep only out the bot's own
+    // spell GCD (if any) plus the react delay (WandPolicy.h).
+    uint32 const wait = WandStopWaitMs(ai->SpellGlobalCooldownRemainingMs(), sPlayerbotAIConfig.reactDelay);
     ai::LogCastCancel(ai, "wand", CURRENT_AUTOREPEAT_SPELL);
     bot->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     SetDuration(wait);
@@ -1559,4 +1731,26 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
+}
+
+bool CurePartyMemberAction::isUseful()
+{
+    if (!CastSpellAction::isUseful())
+        return false;
+    if (!bot->IsInCombat() || !PlayerbotAI::IsTank(bot, true))
+        return true;
+    Unit* const target = GetTarget();
+    if (!target || target == bot)
+        return true;
+    if (target->IsPlayer() && PlayerbotAI::IsHeal((Player*)target, true))
+        return true;
+    // Another living healer on the map takes the cleanse.
+    if (Group* const group = bot->GetGroup())
+        for (Player* const member : LiveGroupMembers(group))
+        {
+            if (member && member != bot && member->IsAlive() && member->IsInWorld() && member->GetMapId() == bot->GetMapId() &&
+                PlayerbotAI::IsHeal(member, true))
+                return false;
+        }
+    return true;
 }

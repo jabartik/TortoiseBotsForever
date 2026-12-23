@@ -1,9 +1,9 @@
 // Slice 6, review fix R6 (items 2, 3, 7): the ONE liquid test of the run glue, so no stand, path, move or fact reads liquid a different way.
 //
 // What it replaces: the facts' pointLiquid and the stand search compared the liquid STATUS for equality (IN_WATER / UNDER_WATER) at a point 0.5 yd above the
-// asked z. ForeverCore ORs LIQUID_MAP_OCEAN_FLOOR into the status near the floor (TerrainMgr.cpp:779-781, GridMap.cpp:686-687), so a bot standing on the floor
+// asked z. ForeverCore ORs LIQUID_MAP_OCEAN_FLOOR into the status near the floor (TerrainMgr.cpp:893-895, GridMap.cpp:686-687), so a bot standing on the floor
 // of a lava pool read 0x04|0x10 and passed; and a path laid ON the lava surface reads ABOVE_WATER from 0.5 yd up. The rules now:
-//  * status: the BITS, as the core's own TerrainInfo::IsInWater (TerrainMgr.cpp:975): (status & (IN_WATER | UNDER_WATER)) != 0;
+//  * status: the BITS, as the core's own TerrainInfo::IsInWater (TerrainMgr.cpp:1089): (status & (IN_WATER | UNDER_WATER)) != 0;
 //  * level: any liquid present whose level is >= z - kLevelSlackYd refuses (the rule of TerrainIsSwimmableCompat, TbCompat_Unit.h:702-705: in it, under it,
 //    walking on it, or within JUMP_HEIGHT above it), at the asked z itself, not above it;
 //  * lines: a straight segment (the path's legs, a direct move's line) is sampled every kSegmentSampleYd or less, both ends included, with the same point rule.
@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "runtime/DungeonRunTuning.h"
 
 class Map;
 
@@ -53,6 +55,7 @@ inline bool PointRefused(std::uint32_t status, float level, float z)
 // Known limit (review low 4): every race uses this default height. A shorter model (gnome, goblin) swims at its own, so
 // 1.5-2.0 yd of water can already be swim water for it. Read per race in a later round (RUN-WC-NOTES.md 11.4).
 constexpr float kSwimDepthYd = 2.03128f;
+static_assert(DungeonRun::RunTuning{}.wadeDepthYd == kSwimDepthYd, "TortoiseBots.Run.WadeDepthYd default is kSwimDepthYd");
 
 // The liquid types a wade may cross: the compat encoding's WATER 0x08 and OCEAN 0x02 (TbCompat_Unit.h
 // MAP_LIQUID_TYPE_*). Lava, slime and dark water keep the RFC refusal at any depth: a run's move never wades them.
@@ -83,7 +86,7 @@ inline WadeWay WadePointOf(std::uint32_t status, float level, float depthLevel, 
         return WadeWay::Refused;                                    // lava, slime, dark water: never a wade, however shallow, whatever else is ORed in
     if (status & kUnderWaterBit)
         return WadeWay::Refused;                                    // swimming, or a point under a liquid it is not walking on
-    if (level - depthLevel > kSwimDepthYd)
+    if (level - depthLevel > DungeonRun::Tuning().wadeDepthYd)
         return WadeWay::Refused;                                    // deeper than a wade: the bot would swim
     return WadeWay::Shallow;
 }

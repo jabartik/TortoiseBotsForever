@@ -5,7 +5,8 @@
 // item is missing, whose item does not list that spell, or whose spell leaves another aura is dropped with a log line.
 //
 // Nothing here creates, buys or mails an item: mode 1 only names an item the bags already hold, and mode 2 only casts the
-// row's spell (the core's spell groups decide the stacking, never this file).
+// row's spell. The core's spell groups decide the stacking, so a row they would make add nothing on the bot is skipped for
+// the next row or category (host/TbConsumableStack.h).
 #include "host/TbCoreGlue.h"
 #include "host/TbRaidConsumables.h"
 
@@ -28,6 +29,7 @@
 #include "TbBotMgr.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
+#include "host/TbConsumableStack.h"
 #include "host/TbItemTemplateHelpers.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -153,6 +155,14 @@ std::uint32_t TableWeaponEnchant(Player* bot)
         return 0;
     EnsureIndex();
     return ai::raidcons::WeaponEnchantHeld(enchant, weaponEnchants.data(), weaponEnchants.size()) ? enchant : 0;
+}
+
+// Whether Forever's stacking would make this row's own buff add nothing to the bot, so the use would spend the item (or the
+// free cast) for no effect: the stat a stronger raid buff, Juju or elixir already covers, a rule-1 group that holds a member,
+// or a rule-4 member that is the same or stronger. A weapon row has no buff; the main hand's enchantment is its answer.
+bool RowAddsNothing(Player* bot, ai::raidcons::RowView const& row)
+{
+    return row.aura != 0 && tbhost::constack::AuraAddsNothing(bot, row.aura, row.spell);
 }
 
 // A player's bot — an owned alt, a hire, anything bound to a real player — rather than a pool bot or a server-run free
@@ -484,6 +494,10 @@ ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
         return use;
     if (!CategoryMapAllows(bot, category))
         return use;
+    // One flask at a time is Forever's own rule (spell group 1400922), and the table names the four vanilla flasks but not
+    // the Natural flasks: a bot carrying either must not spend a bag flask over the one it has.
+    if (category == Category::Flask && tbhost::constack::FlaskGroupAura(bot) != 0)
+        return use;
     // The levelling food is held after a meal that brought no boost, the core would not give the boost now, or the XP boost
     // is already on: spend no ration on another (#1074, and its follow-up), open world only. The watch runs first, so a boost
     // that arrives after a meal clears the watch instead of being short-circuited past it.
@@ -501,10 +515,13 @@ ai::raidcons::BagUse BagUseFor(Player* bot, ai::raidcons::Category category)
     bool const weaponUse = ai::raidcons::BagUseTargetOf(category) == ai::raidcons::BagUseTarget::EquippedWeapon;
     Item* const equipped = weaponUse ? MainHandItem(bot) : nullptr;
     auto held = [bot](std::uint32_t item) { return bot->GetItemCount(item, false) != 0; };
+    // A row whose buff would add nothing is skipped and the next row of the category gets its turn: spending a dose for no
+    // effect is exactly what the stacking rules forbid.
+    auto usable = [bot](ai::raidcons::RowView const& row) { return !RowAddsNothing(bot, row); };
     auto bagRow = [&](Role role)
     {
         return ai::raidcons::BagRow(role, category, bot->GetLevel(), MainHandFacts(equipped),
-            indexViews.data(), indexViews.size(), held);
+            indexViews.data(), indexViews.size(), held, usable);
     };
     ai::raidcons::RowView const* row = bagRow(role);
     // A levelling bot eats whatever table food it carries: the best row's role first, then every other role, so a healer
@@ -582,7 +599,7 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
         return false;
 
     // The cast row comes from the checked index: the bot's own role, the category asked for, at or below its level, a
-    // category that is due (a held flask keeps a battle elixir away and a held elixir keeps the flask away) and, for a
+    // category that is due (a held category is never applied again, while a flask and the elixirs stack) and, for a
     // weapon row, a main hand the enchantment goes on. A generated row the startup check dropped is not in the index and can
     // never be cast, and the spell cast here is the indexed row's, never a caller's.
     EnsureIndex();
@@ -590,9 +607,13 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
     for (Row const& row : rows)
         if (row.aura != 0 && bot->HasAura(row.aura))
             heldAuras.push_back(row.aura);
+    // The table names four flasks; a flask-group aura it does not name (a Natural Flask) fills the same one-flask slot.
+    bool const flaskSlotHeld = tbhost::constack::FlaskGroupAura(bot) != 0;
     bool const weaponHeld = TableWeaponEnchant(bot) != 0;
     Item* const equipped = category == Category::Weapon ? MainHandItem(bot) : nullptr;
     ai::raidcons::MainHand const mainHand = MainHandFacts(equipped);
+    // A row whose buff would add nothing is skipped and the next row (or category) gets its turn.
+    auto usable = [bot](ai::raidcons::RowView const& row) { return !RowAddsNothing(bot, row); };
     ai::raidcons::RowView const* row = nullptr;
     if (openWorldFood)
     {
@@ -601,12 +622,12 @@ bool ApplyFree(Player* bot, ai::raidcons::Category category)
         Role const best = ai::raidcons::OpenWorldFoodRole(role, true, bot->GetLevel(), indexViews.data(), indexViews.size());
         for (Role candidate : { role, best, Role::Tank, Role::Melee, Role::Ranged, Role::Caster, Role::Healer })
             if ((row = ai::raidcons::DueFreeCastRow(candidate, category, bot->GetLevel(), heldAuras, weaponHeld, mainHand,
-                indexViews.data(), indexViews.size(), true)))
+                indexViews.data(), indexViews.size(), true, usable, flaskSlotHeld)))
                 break;
     }
     else
         row = ai::raidcons::DueFreeCastRow(role, category, bot->GetLevel(), heldAuras, weaponHeld, mainHand,
-            indexViews.data(), indexViews.size());
+            indexViews.data(), indexViews.size(), false, usable, flaskSlotHeld);
     if (!row)
         return false;
 
@@ -649,6 +670,13 @@ bool Held(Player* bot, ai::raidcons::Category category, std::uint32_t& auraId)
             auraId = source.aura;
             return true;
         }
+    }
+    // One flask at a time covers the Natural flasks the table does not name: the read-out says the slot is filled and which
+    // flask fills it, so a bot is never shown a flask slot that a held Natural Flask already occupies.
+    if (category == Category::Flask)
+    {
+        auraId = tbhost::constack::FlaskGroupAura(bot);
+        return auraId != 0;
     }
     return false;
 }
@@ -695,8 +723,11 @@ std::vector<std::string> MissingCategories(Player* bot)
             heldAuras.push_back(row.aura);
 
     bool const weaponHeld = TableWeaponEnchant(bot) != 0;
+    // The table names four flasks; a flask-group aura it does not name (a Natural Flask) fills the same one-flask slot, so
+    // the flask category is not due either way.
+    bool const flaskSlotHeld = tbhost::constack::FlaskGroupAura(bot) != 0;
     std::vector<std::uint8_t> const due = ai::raidcons::DueCategories(role, heldAuras, weaponHeld, bot->GetLevel(),
-        indexViews.data(), indexViews.size());
+        indexViews.data(), indexViews.size(), flaskSlotHeld);
 
     for (std::uint8_t id : due)
     {

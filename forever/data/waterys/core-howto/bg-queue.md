@@ -14,7 +14,7 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
    (`BattleGroundHandler.cpp:69`) → `WorldSession::JoinBattlegroundQueue` (`BattleGroundHandler.cpp:80`):
    queue id validated by `BattlegroundMgr::IsValidQueueId` (`BattlegroundMgr.cpp:658`), template looked up,
    **bracket** resolved with `DB2Manager::GetBattlegroundBracketByLevel` (`DataStores/DB2Stores.cpp:2975`), a
-   group is checked by `Group::CanJoinBattlegroundQueue` (`Groups/Group.cpp:1221`), then
+   group is checked by `Group::CanJoinBattlegroundQueue` (`Groups/Group.cpp:1225`), then
    `BattlegroundQueue::AddGroup` (`Battlegrounds/BattlegroundQueue.cpp:167`) stores the `GroupQueueInfo`
    and `BattlegroundMgr::ScheduleQueueUpdate` (`BattlegroundMgr.cpp:699`) marks the queue dirty.
    The client gets `SMSG_BATTLEFIELD_STATUS_QUEUED` built by `BuildBattlegroundStatusQueued`
@@ -29,8 +29,8 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
 4. **Accept the invite**. `CMSG_BATTLEFIELD_PORT` (`Opcodes.cpp:212`) → `HandleBattleFieldPortOpcode`
    (`BattleGroundHandler.cpp:348`): it re-resolves which queue the player was really invited from, requires
    `ginfo.IsInvitedToBGInstanceGUID` (`:419`), then `Battleground::AddPlayer`
-   (`Battlegrounds/Battleground.cpp:1127`) (creates the score entry, sends `SMSG_PVP_MATCH_INITIALIZE`,
-   `Opcodes.cpp:2243`); `Battleground::StartBattleground` (`Battleground.cpp:1106`) starts the match once
+   (`Battlegrounds/Battleground.cpp:1128`) (creates the score entry, sends `SMSG_PVP_MATCH_INITIALIZE`,
+   `Opcodes.cpp:2243`); `Battleground::StartBattleground` (`Battleground.cpp:1107`) starts the match once
    both sides have enough players. A declined/expired invite is removed by
    `BattlegroundQueue::RemovePlayer` (`BattlegroundQueue.cpp:315`).
 5. **Status refresh**. `CMSG_REQUEST_BATTLEFIELD_STATUS` (`Opcodes.cpp:963`) →
@@ -38,12 +38,12 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
    `SMSG_BATTLEFIELD_STATUS_QUEUED` / `_ACTIVE` / `_NONE` from the player's queue slots.
 6. **Leave / desert**. `CMSG_BATTLEFIELD_LEAVE` (`Opcodes.cpp:210`) → `HandleBattlefieldLeaveOpcode`
    (`BattleGroundHandler.cpp:564`) → `Player::LeaveBattleground`; the match side is cleaned up in
-   `Battleground::RemovePlayerAtLeave` (`Battleground.cpp:950`).
-7. **Finish and rewards**. `Battleground::EndBattleground` (`Battleground.cpp:725`): sets
-   `STATUS_WAIT_LEAVE`, sends `SMSG_PVP_MATCH_COMPLETE` (`Battleground.cpp:801`, opcode `Opcodes.cpp:2242`),
-   then per player: resurrect/cleanup (`Battleground.cpp:821`), statistics row (`:837`), the classic mark-of-honor spell
-   (win 3 / lose 1, table at `Battleground.cpp:779`), the classic PvP-rank points (`Battleground.cpp:796`) and the
-   honor configs (`Battleground.cpp:832`). Team-wide variants are `RewardHonorToTeam` (`Battleground.cpp:691`)
+   `Battleground::RemovePlayerAtLeave` (`Battleground.cpp:951`).
+7. **Finish and rewards**. `Battleground::EndBattleground` (`Battleground.cpp:726`): sets
+   `STATUS_WAIT_LEAVE`, sends `SMSG_PVP_MATCH_COMPLETE` (`Battleground.cpp:802`, opcode `Opcodes.cpp:2242`),
+   then per player: resurrect/cleanup (`Battleground.cpp:822`), statistics row (`:837`), the classic mark-of-honor spell
+   (win 3 / lose 1, table at `Battleground.cpp:780`), the classic PvP-rank points (`Battleground.cpp:797`) and the
+   honor configs (`Battleground.cpp:833`). Team-wide variants are `RewardHonorToTeam` (`Battleground.cpp:692`)
    and `RewardReputationToTeam` (`:698`).
 
 ## Notes / limits
@@ -54,7 +54,7 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
 - Bracket selection is client-data driven (`PVPDifficultyEntry`); a level with no bracket entry cannot
   queue at all (`BattleGroundHandler.cpp:127` is the "no level bracket" refusal).
 - There is no reward mail in this flow: rewards are spells/currency applied at `EndBattleground`
-  (`Battleground.cpp:725`), so a bot only needs to be in `m_Players` when the match ends.
+  (`Battleground.cpp:726`), so a bot only needs to be in `m_Players` when the match ends.
 - Handler-level bot special cases exist (a human leader drops an out-of-bracket bot group, and a human
   leaving takes his group's bots out with him, `BattleGroundHandler.cpp:158` / `:569`); they are core code,
   not part of the wire protocol.

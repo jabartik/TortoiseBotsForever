@@ -31,12 +31,21 @@ namespace ai
         // max range less CONTACT_DISTANCE). 0 when it has none (no weapon, skill, spell or ammo; a spell it does not
         // know). The run leader's stand pull reads it (Facts::leadShotYd, #942).
         float GetRangedOpeningRange() const;
+        // The nearest a target may stand for GetRangedOpeningRange's opener to land: a "shoot" pull's dead zone (the
+        // shoot spell's own minimum range, else 8 yd, as GetRangedBlocker's TooClose reads it; inside it GetPullActionName
+        // turns the pull into a melee `reach pull`); 0 for a spell pull. The wait's walker pull reads it
+        // (Facts::waitWalkerShotMinYd).
+        float GetRangedOpeningMinRange() const;
 
         virtual std::string GetPreActionName() const;
 
         void RequestPull(Unit* target, bool resetTime = true);
         bool IsPullPendingToStart() const { return pendingToStart; }
         bool HasPullStarted() const { return pullStartTime > 0; }
+        // The active pull was requested by a player's or GM's own order (not the run's or an automatic pull): the automation
+        // holds (the stand-pull leash, the ledge hold) exempt it while it is this pull's target.
+        bool IsPullPlayerOrdered() const { return pullPlayerOrdered; }
+        void NotePullPlayerOrdered(bool ordered) { pullPlayerOrdered = ordered; }
         // Approach-headway clock (PullReachPolicy.h): NotePullApproach is fed
         // the tank-to-target distance while the pull has not landed; the pull
         // only times out after a full window without headway, or past the
@@ -71,6 +80,17 @@ namespace ai
         // The order said `body`: walk in whatever the mob does (DecideOpening's
         // automatic far/unreachable rule cannot turn it back into a ranged pull).
         bool IsCommandBodyOrder() const { return commandBodyOrder; }
+        // The order said `stand` (PullOrderOption::stationary): the opener fires from where the puller stands, and the pull
+        // never moves for it. Set after BeginCommand (which clears it) by the pullback order; ends with the command.
+        void SetCommandStationary(bool stationary) { commandStationary = stationary; }
+        bool IsCommandStationary() const { return commandActive && commandStationary; }
+        // A stationary pull whose shot cannot land from here: the live target is out of the opener's range, or the opener
+        // would be a melee `reach pull` (the weapon's dead zone, a blocker), or the bot cannot see it (a pull that has to move to
+        // regain the line). The pull actions check this before any movement
+        // and cancel the pull (CancelStationaryPull) instead of approaching.
+        bool StationaryShotBlocked(Unit* target) const;
+        // Ends the pull in place: the armed opener (an auto-repeat shot) is dropped too, so it cannot fire after the pull is gone.
+        void CancelStationaryPull();
         // How the commanded pull opens (decided on the first RequestPull):
         // wanted from range or not, and why. What the tank can actually do
         // about it is GetRangedBlocker / GetPullActionName.
@@ -106,11 +126,12 @@ namespace ai
             bool wantsRanged;
             PullOpeningReason reason;
             bool pathReachable;
+            bool stationary;
         };
         CommandState SaveCommand() const
         {
             return { commandActive, commandPullback, hadPullBack, commandJoinDelay, returnStartTime,
-                commandRangedOrder, commandBodyOrder, commandWantsRanged, openingReason, pathReachable };
+                commandRangedOrder, commandBodyOrder, commandWantsRanged, openingReason, pathReachable, commandStationary };
         }
         void RestoreCommand(CommandState const& state)
         {
@@ -124,6 +145,7 @@ namespace ai
             commandWantsRanged = state.wantsRanged;
             openingReason = state.reason;
             pathReachable = state.pathReachable;
+            commandStationary = state.stationary;
         }
 
     private:
@@ -154,10 +176,12 @@ namespace ai
         // to the tank's default when the pull ends. Never sticky.
         bool commandPullback;
         bool commandActive;
+        bool pullPlayerOrdered;
         // The order said `ranged`; and the opening decided from it, the
         // config and the mob (DecideOpening). Both live and die with the command.
         bool commandRangedOrder;
         bool commandBodyOrder;
+        bool commandStationary;
         bool commandWantsRanged;
         PullOpeningReason openingReason;
         bool pathReachable;

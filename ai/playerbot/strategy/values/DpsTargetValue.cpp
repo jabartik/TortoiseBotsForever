@@ -26,6 +26,8 @@
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
 #include "host/run/TbRunPlan.h"
+#include "playerbot/BossPlanTarget.h"
+#include "runtime/BossPlanQuery.h"
 
 using namespace ai;
 
@@ -237,7 +239,9 @@ namespace
     // first lookup), then the strategy, then the role gate the hold-kill action uses (IsFreeDps: a tank or a healer keeps
     // its own pick, an explicit attack order wins). The blocker counts are the "hold kill blockers" and "fighting
     // blockers" values, one grid search per bot and entry per second, never a search of its own inside a candidate loop.
-    bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
+    // `runOrderLiftsHold`: any explicit order lifts a hold_kill or gate_hold row. The boss plan passes false: it also picks while the
+    // bot-led run's own order stands, and that order is not the player's word to break the hold.
+    bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit, bool runOrderLiftsHold = true)
     {
         if (!unit || !ai || !bot)
             return false;
@@ -280,7 +284,9 @@ namespace
         if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot))
             return false;
         AiObjectContext* context = ai->GetAiObjectContext();
-        const bool ordered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+        ObjectGuid const orderedGuid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+        const bool ordered = !orderedGuid.IsEmpty() &&
+            (runOrderLiftsHold || orderedGuid != context->GetValue<ObjectGuid>("automated attack target")->Get());
         // one_at_a_time: an explicit order does not lift it, so a focus-ordered bot is not the fourth on the same
         // Servant either. The pick itself stays attackable (it is what everyone is sent to).
         if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), TortoiseBots::guid::Key(unit->GetGUID())))
@@ -370,6 +376,7 @@ namespace
         void CheckAttacker(Unit* attacker, ThreatManager*) override
         {
             if (!attacker || attacker->IsPlayer() || !attacker->IsAlive() || IsCcTarget(attacker) ||
+                FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, attacker) ||
                 IsWastedDpsTarget(ai, attacker) || HeldDpsTarget(ai, ai->GetBot(), attacker) ||
                 RunnerNotPicked(ai, ai->GetBot(), attacker) ||
                 KillWakesPack(ai, ai->GetBot(), attacker))
@@ -411,6 +418,7 @@ namespace
         void CheckAttacker(Unit* attacker, ThreatManager*) override
         {
             if (!attacker || attacker->IsPlayer() || !attacker->IsAlive() || IsCcTarget(attacker) ||
+                FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, attacker) ||
                 IsWastedDpsTarget(ai, attacker) || HeldDpsTarget(ai, ai->GetBot(), attacker) ||
                 RunnerNotPicked(ai, ai->GetBot(), attacker) ||
                 KillWakesPack(ai, ai->GetBot(), attacker))
@@ -444,6 +452,7 @@ namespace
         void CheckAttacker(Unit* attacker, ThreatManager*) override
         {
             if (!attacker || attacker->IsPlayer() || !attacker->IsAlive() || IsCcTarget(attacker) ||
+                FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, attacker) ||
                 IsWastedDpsTarget(ai, attacker) || HeldDpsTarget(ai, ai->GetBot(), attacker) ||
                 RunnerNotPicked(ai, ai->GetBot(), attacker) ||
                 KillWakesPack(ai, ai->GetBot(), attacker))
@@ -517,6 +526,27 @@ namespace
         }
 
         return false;
+    }
+
+    // A same-group member a boss possesses with a damage-break charm (Possess 17244), at or above its break line: the
+    // party's single-target damage target until the charm breaks. The tank keeps the boss's place and a healer stays
+    // off it; only the damage dealers take it.
+    Unit* CharmedAllyDamageBreakTarget(PlayerbotAI* ai, Player* bot)
+    {
+        if (!bot || !bot->GetGroup())
+            return nullptr;
+        for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
+            if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
+                member->GetMapId() != bot->GetMapId())
+                continue;
+            if (!AttackersValue::CharmedAllyDamageBreakOpen(member, bot))
+                continue;
+            if (!PossibleAttackTargetsValue::IsValid(member, bot, sPlayerbotAIConfig.sightDistance, false, false))
+                continue;
+            return member;
+        }
+        return nullptr;
     }
 
     Unit* GetGroupTankTarget(PlayerbotAI* ai)
@@ -630,6 +660,8 @@ namespace
             Unit* unit = ai->GetUnit(guid);
             if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId())
                 continue;
+            if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit))
+                continue;
             // `.tb ignore`: a listed mob is never chased down, even running - unless it is attacking the party (it attacks -> the bots defend).
             if (TortoiseBots::i13::IsIgnored(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
                 continue;
@@ -675,7 +707,77 @@ namespace
     }
 }
 
+bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)
+{
+    if (GetFankrissDpsTarget(ai) || GetFankrissSpawnTarget(ai) || GetViscidusCombatTarget(ai) ||
+        CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
+        return true;
+    if (!sPlayerbotAIConfig.dungeonRunLinkedDeath || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
+        return false;
+    // A released group without a burn order picks nobody any more.
+    BossLinkedDeathScan const scan = ScanBossLinkedDeath(ai, bot);
+    return scan.active && ((!scan.released && !scan.latched) || !scan.order.empty());
+}
 
+bool ai::TargetOrderedByPlayer(PlayerbotAI* ai, Player* bot)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    ObjectGuid const guid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+    if (guid.IsEmpty() || guid == context->GetValue<ObjectGuid>("automated attack target")->Get())
+        return false;
+    // The order ends with its target: the same test as GetExplicitAttackTarget.
+    Unit* const target = ai->GetUnit(guid);
+    return target && PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.reactDistance, false, false) &&
+        !OrderedOneAtATimeNonPick(ai, bot, target);
+}
+
+bool ai::TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank)
+{
+    yieldsToTank = false;
+    Group* const group = bot->GetGroup();
+    RtiTargetValue* const focus =
+        dynamic_cast<RtiTargetValue*>(ai->GetAiObjectContext()->GetValue<Unit*>("rti target"));
+    Unit* const marked = group && focus ? focus->CalculateFocus() : nullptr;
+    if (!marked || TortoiseBots::bossplan::IsRunMark(group, marked->GetGUID()) ||
+        AttackersValue::IgnoresTrainingDummy(marked, bot) || AttackersValue::IsKeepoutSetAside(marked, bot) ||
+        HeldDpsTarget(ai, bot, marked))
+        return false;
+    if (marked->GetGUID() == group->GetTargetIcon(7))
+    {
+        Unit* const tankTarget = GetGroupTankTarget(ai);
+        yieldsToTank = ai::SkullYieldsToTank(true, tankTarget != nullptr, tankTarget == marked);
+    }
+    return true;
+}
+
+void ai::BeginDamageDealerPick()
+{
+    g_packSafeBudget = ai::kPackSafeSightBudget;
+}
+
+char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!unit || !unit->IsAlive() || unit->IsPlayer() || !bot->IsValidAttackTarget(unit))
+        return "not-attackable";
+    if (PossibleAttackTargetsValue::HasBreakableCC(unit, bot) || PossibleAttackTargetsValue::HasUnBreakableCC(unit, bot))
+        return "crowd-control";
+    if (!PossibleAttackTargetsValue::IsValid(unit, bot, sPlayerbotAIConfig.reactDistance, false, false))
+        return "no-valid-target";
+    if (AttackersValue::IgnoreTarget(unit, bot))
+        return "unreachable";
+    if (!bot->IsWithinLOSInMap(unit) && ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != unit)
+        return "no-sight";
+    GeneralDpsStrategy ccProbe(ai, 0.0f);
+    if (ccProbe.IsCcTarget(unit) || FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit))
+        return "crowd-control";
+    if (IsWastedDpsTarget(ai, unit))
+        return "spared";
+    if (HeldDpsTarget(ai, bot, unit, false))
+        return "held";
+    if (RunnerNotPicked(ai, bot, unit))
+        return "runs-away";
+    return KillWakesPack(ai, bot, unit) ? "wakes-pack" : nullptr;
+}
 
 Unit* DpsTargetValue::Calculate()
 {
@@ -693,6 +795,11 @@ Unit* DpsTargetValue::Calculate()
     // explicit orders and raid marks, inactive everywhere else.
     if (Unit* viscidus = GetViscidusCombatTarget(ai)) return viscidus;
 
+    // The player's boss plan. It answers only when no hard rule and no live player order comes first, so what is left below it are
+    // the run's own orders and the default picks.
+    if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
+        return planned;
+
     // Explicit orders and raid marks remain ahead of tank assistance. A one_at_a_time non-pick is the one exception:
     // the ordered bot falls through to the normal pick, which converges on the sole pick with everyone else.
     // (No recursion: the non-pick falls through to the picks below, which never read the explicit target.) A run
@@ -700,6 +807,10 @@ Unit* DpsTargetValue::Calculate()
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget) && !RunChaseLetGo(ai, bot, explicitTarget))
             return explicitTarget;
+
+    if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
+        if (Unit* charmed = CharmedAllyDamageBreakTarget(ai, bot))
+            return charmed;
 
     // A Four Horsemen mark carrier fights the horseman at its new corner
     // (a raid mark on another corner would walk it back into the mark).
@@ -780,7 +891,8 @@ Unit* DpsTargetValue::Calculate()
         tankTarget = GetGroupTankTarget(ai);
     if (tankTarget)
     {
-        if (tankTarget != AI_VALUE(Unit*, "cc target") && !ccProbe.IsCcTarget(tankTarget) &&
+        if (!ccProbe.IsCcTarget(tankTarget) &&
+            !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, tankTarget) &&
             !IsWastedDpsTarget(ai, tankTarget) && !HeldDpsTarget(ai, bot, tankTarget) &&
             !RunnerNotPicked(ai, bot, tankTarget) &&
             !KillWakesPack(ai, bot, tankTarget) &&
@@ -843,7 +955,8 @@ public:
     {
         // Same CC-mark rule as every other picker: a protected mark is
         // skipped, a free one is a normal enemy. A held entry is nobody's pick: the hold_kill blocker is the kill.
-        if (IsCcTarget(attacker) || HeldDpsTarget(ai, ai->GetBot(), attacker))
+        if (IsCcTarget(attacker) || FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, attacker) ||
+            HeldDpsTarget(ai, ai->GetBot(), attacker))
             return;
         if (!result || result->GetHealth() < attacker->GetHealth())
             result = attacker;
@@ -863,6 +976,9 @@ Unit* DpsAoeTargetValue::Calculate()
     if (Unit* spawn = GetFankrissSpawnTarget(ai))
         if (spawn->GetEntry() == 15630)
             return spawn;
+
+    if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
+        return planned;
 
     // (No recursion: the non-pick falls through to the picks below, which never read the explicit target.)
     if (Unit* explicitTarget = GetExplicitAttackTarget())

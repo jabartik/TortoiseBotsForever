@@ -9,6 +9,8 @@
 #include "UnreachablePointPolicy.h"
 #include "TravelPointKey.h"
 #include "policy/travel/TaxiNodeZoneCache.h"
+#include "policy/travel/TbTravelPolicy.h"
+#include <shared_mutex>
 #include <unordered_set>
 
 namespace ai
@@ -155,6 +157,9 @@ namespace ai
 	{
 	public:
 		TravelDestination() {}
+		// TravelTarget deletes a TemporaryTravelDestination (including .tb travel's
+		// TbTravelDestination) through this base pointer.
+		virtual ~TravelDestination() {}
 
 		//void AddPoint(WorldPosition* pos) { points.push_back(pos); }
 
@@ -222,6 +227,28 @@ namespace ai
     private:
         WorldPosition destination;
     };
+
+	class TbTravelDestination : public TemporaryTravelDestination
+	{
+	public:
+		explicit TbTravelDestination(WorldPosition destination) : TemporaryTravelDestination(destination)
+		{
+			SetExpireFast();
+			SetCooldownShort();
+		}
+
+		std::string GetTitle() const override { return "tb travel"; }
+		std::string GetShortName() const override { return "tb_travel"; }
+		bool IsActive(Player* /*bot*/, const PlayerTravelInfo& /*info*/) const override { return true; }
+		bool IsIn(const WorldPosition& pos, float radius = 0) const override
+		{
+			WorldPosition const* targetPos = const_cast<TbTravelDestination*>(this)->getPosition();
+			if (!targetPos || targetPos->GetMapId() != pos.GetMapId())
+				return false;
+			float const r = radius > 0.0f ? radius : kTbTravelArriveRadiusYd;
+			return targetPos->distance(pos) <= r;
+		}
+	};
 
 	class EntryTravelDestination : public TravelDestination
 	{
@@ -423,6 +450,9 @@ namespace ai
 
 
 		bool IsForced() const { return forced; }
+		bool IsTbPinned() const { return tbPinned; }
+		void SetTbPinned(bool pinned) { tbPinned = pinned; }
+		void FinishTbTravel(char const* status, char const* reason = "");
 
 		bool IsConditionsActive(bool clear = false);
 		bool IsDestinationActive();
@@ -474,6 +504,7 @@ namespace ai
 		uint32 statusTime = 0;
 
 		bool forced = false;
+		bool tbPinned = false;
 		bool visitor = true;
 
 		uint32 extendRetryCount = 0;
@@ -492,8 +523,14 @@ namespace ai
 	{
 	public:
 		TravelMgr() {};
-        ~TravelMgr() { Clear(); };
+        // The static is destroyed at process exit, when the core's ObjectAccessor singleton is already gone and
+        // touching it throws inside the destructor (terminate, 0xC0000409). The destructor frees only what this
+        // object owns; Clear() (player targets too) is for callers while the core is alive.
+        ~TravelMgr() { ClearData(); };
 		void LoadQuestTravelTable();
+		// Rebuilds only the quest relation/objective destinations from the current quest relations, retiring any
+		// in-flight travel target that pointed at a destination being removed.
+		void RefreshQuestDestinations();
 
 		void GetPopulatedGrids();
 		void GetPopulatedGrids(uint32 mapId);
@@ -534,6 +571,7 @@ namespace ai
 
 		EntryDestinationMap GetExploreLocs() const
 		{
+			std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
 			auto const itr = destinationMap.find(TravelDestinationPurpose::Explore);
 			return itr != destinationMap.end() ? itr->second : EntryDestinationMap();
 		}
@@ -593,6 +631,7 @@ namespace ai
 		template <typename Visit>
 		void ForEachDestinationPoint(uint32 purposeMask, Visit&& visit) const
 		{
+			std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);
 			for (auto const& [purpose, entryDests] : destinationMap)
 				if ((uint32)purpose & purposeMask)
 					for (auto const& [entry, dests] : entryDests)
@@ -610,6 +649,10 @@ namespace ai
 		uint32 GetTaxiNodeZoneId(uint32 taxiNodeId) const;
 	private:
 		void Clear();
+		// Frees only what this manager owns (no core singleton): the destructor's half of Clear().
+		void ClearData();
+		DestinationList GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag,
+			const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const;
 		void SetNullTravelTarget(Player* player) const;
 		void AddMapTransfer(WorldPosition start, WorldPosition end, float portalDistance = 0.1f, bool makeShortcuts = true);
 
@@ -663,11 +706,19 @@ namespace ai
 		std::mutex getDestinationMutex;
 		std::condition_variable getDestinationVar;
 		uint8 availableDestinationWorkers = 5;
+		// Quest destination reloads mutate/delete destinationMap and its
+		// destinations on the world thread; async partition readers take it
+		// shared while they read the map and its points.
+		mutable std::shared_mutex destinationReloadMutex;
 
 		std::vector<std::tuple<uint32, int, int>> badMmap;
 
 		std::unordered_map<std::pair<uint32, uint32>, std::vector<MapTransfer>, MapTransferKeyHash> mapTransfersMap;
 	};
+
+	// The flight plan ("flight from/to node" manual ints) belongs to one travel
+	// target; a pinned target installs its own point, so drop the previous plan.
+	void ClearFlightPlanForBot(PlayerbotAI* ai);
 }
 
 #define sTravelMgr MaNGOS::Singleton<TravelMgr>::Instance()

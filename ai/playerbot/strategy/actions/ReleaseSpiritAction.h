@@ -14,6 +14,7 @@
 #include "ReviveFromCorpseAction.h"
 #include "MiscPackets.h"
 #include "SpellPackets.h"
+#include "MovementPackets.h"
 #include "SpellMgr.h"
 #include "InstanceScript.h"
 #include "Corpse.h"
@@ -84,9 +85,14 @@ namespace ai
             // corpse to read. The core's repop reads the instance script's entrance, which is
             // shared with every player in the instance, so swap in the pick for this release
             // and clear it again: the same-map teleport has already copied its destination.
-            uint32 const door = repopDoor_
+            uint32 door = repopDoor_
                 ? repopDoor_
                 : PickRepopEntrance(bot, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+            // A fresh instance has no entrance until a lock saves one (Map.cpp only restores it), and the host sets one only for a
+            // commanded crew: a player-led party (a Group Finder fill) would revive at the zone's graveyard outside. Revive this
+            // release at the map's own entrance trigger instead (#1272), for this release only.
+            if (!door)
+                door = FallbackEntrance();
             InstanceScript* const script = door ? bot->GetInstanceScript() : nullptr;
             if (script)
                 script->SetTemporaryEntranceLocation(door);
@@ -98,6 +104,8 @@ namespace ai
                 WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
                 session->HandleRepopRequest(packet);
                 released = bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+                if (script)
+                    RelocateDungeonRevive(script->GetEntranceLocation());
             }
             else
                 released = RepopAtHomebind(bot);
@@ -105,6 +113,35 @@ namespace ai
                 script->SetTemporaryEntranceLocation(0);
             repopDoor_ = 0;
             return released;
+        }
+
+        // #1296: a dungeon release revives the bot at once (RepopAtGraveyard teleports with TELE_REVIVE_AT_TELEPORT), but live
+        // the bot stayed on its body, inside the pack that had killed it, and died again every few seconds (BFD, 2026-12-18). When
+        // the bot is alive, no teleport is under way and it is still away from the entrance, send it there with a plain teleport
+        // (the path `.tb tele` takes, which lands). The log line says which case it was.
+        void RelocateDungeonRevive(uint32 entranceId)
+        {
+            Map const* const map = bot->FindMap();
+            if (!entranceId || !map || !map->IsDungeon() || !bot->IsAlive())
+                return;
+            WorldSafeLocsEntry const* const loc = sObjectMgr->GetWorldSafeLoc(entranceId);
+            if (!loc || loc->Loc.GetMapId() != bot->GetMapId())
+                return;
+            float const distBefore = bot->GetDistance(loc->Loc);
+            uint32 const stateBefore = static_cast<uint32>(bot->GetTeleportState());
+            // The revive's own same-map teleport waits for the client's answer: give it now, as the bot session would on its tick.
+            if (bot->GetTeleportState() == TeleportState::WaitingForTeleportAck)
+            {
+                WorldPackets::Movement::MoveTeleportAck ack{ WorldPacket(CMSG_MOVE_TELEPORT_ACK) };
+                ack.MoverGUID = bot->GetGUID();
+                bot->GetSession()->HandleMoveTeleportAck(ack);
+            }
+            float const dist = bot->GetDistance(loc->Loc);
+            bool const relocate = dist >= 15.0f && !bot->IsBeingTeleported();
+            sLog.outString("[1296] dungeon-revive bot=%s entrance=%u dist=%.1f->%.1f tele-state=%u->%u relocate=%s", bot->GetName().c_str(),
+                entranceId, distBefore, dist, stateBefore, static_cast<uint32>(bot->GetTeleportState()), relocate ? "yes" : "no");
+            if (relocate)
+                bot->TeleportTo(loc->Loc);
         }
 
         // A dead, non-ghost player with a corpse on its own map cannot release (BuildPlayerRepop refuses it): wake it as bones.
@@ -121,14 +158,21 @@ namespace ai
             bot->SpawnCorpseBones();
         }
 
-        // Does a release inside this bot's dungeon come back at the dungeon's entrance?
+        // The map's first entrance trigger (areatrigger_teleport into this map), when the instance script has no entrance of its own:
+        // 0 when the instance has one, has no script, or no trigger leads in.
+        uint32 FallbackEntrance() const
+        {
+            return MapEntranceFallbackDoor(bot);
+        }
+
+        // Does a release inside this bot's dungeon come back at the dungeon's entrance (its own, or the map's entrance trigger)?
         bool InstanceEntranceKnown() const
         {
             Map const* const map = bot->FindMap();
             if (!map || !map->IsDungeon())
                 return true;
             InstanceScript const* const script = bot->GetInstanceScript();
-            return script && sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr;
+            return script && (sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()) != nullptr || FallbackEntrance() != 0);
         }
 
         // The door this release revives at (world_safe_locs id, 0 = the instance's own entrance), picked before the corpse is woken.
@@ -279,7 +323,8 @@ namespace ai
                 return !ShouldHoldFreeDeathRelease();
 
             if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() && (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
-                return false;
+                return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(DungeonCrewHasLivingResurrecter(), DungeonCrewInCombat()) ==
+                    TortoiseBots::RunReleaseHold::AutoRelease::Release;
 
             if(sServerFacade.UnitIsDead(ai->GetGroupMaster()))
                 return true;
@@ -351,7 +396,8 @@ namespace ai
 
             if (ai::RepopLeavesGroup(ai->HasRealPlayerMaster(),
                     TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()) ==
-                        TortoiseBots::BotActivity::Dungeon))
+                        TortoiseBots::BotActivity::Dungeon,
+                    ai->IsInBotLedBotParty()))
             {
                 if (Group* group = bot->GetGroup())
                 {

@@ -1,7 +1,7 @@
 # Raid consumables (issue #22 round 1): one row = one item a bot's role keeps up, per category.
 #
 # role     tank | melee | ranged | caster | healer        (the brain's BotConsumableRole, UseConsumableAction.h:18-25)
-# category flask | battle | guardian | food | weapon | scroll   (the core's exclusivity groups: a flask fills both elixir slots)
+# category flask | battle | guardian | food | weapon | scroll   (the table's slots; on Forever a flask and the elixirs stack)
 # item_id  the item the bot carries (mode 1) or the row the cast stands for (mode 2)
 # spell_id the item's on-use spell: what a triggered mode-2 cast of the row casts (weapon rows: on the main-hand item)
 # aura_id  the aura that spell leaves on the bot (what "held" means); 0 for a weapon row, whose effect is a temporary enchant
@@ -16,10 +16,11 @@
 # only when the item exists, the item lists that spell, and the spell leaves that aura (a weapon row: its temporary enchant
 # effect); a row that fails is logged and dropped, never guessed at.
 #
-# The loadout a role promises is a flask or a battle and a guardian elixir, a food buff and a weapon stone or oil. Every
-# role resolves each of those with a row or declares it not covered below: a role with a flask row does not need both elixir
-# rows (a flask fills both slots); the melee and hunter flasks are the tank flask (Flask of the Titans) and their guardian
-# elixir the armor elixir, both of which those specs use in raids.
+# The loadout a role promises is a flask, a battle and a guardian elixir, a food buff and a weapon stone or oil; on Forever
+# a flask stacks with the elixirs, so all three are kept up together. Every role resolves each of those with a row or declares
+# it not covered below: a role with a flask row still needs no elixir row to be complete (the generator's coverage rule); the
+# melee and hunter flasks are the tank flask (Flask of the Titans) and their guardian elixir the armor elixir, both of which
+# those specs use in raids.
 #
 # Row order is the mode-1 priority inside one role and category: the first row whose item is in the bags wins (the melee
 # battle slot lists the Elixir of the Mongoose before the Elixir of Giants, since more melee specs want agility).

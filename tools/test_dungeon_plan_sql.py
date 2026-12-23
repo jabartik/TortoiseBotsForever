@@ -16,8 +16,9 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KINDS = {"move", "move_direct", "move_hop_exact", "pull", "boss", "loot", "open", "open_proof", "use_item", "wait_object",
-         "wait_clear", "rest", "ritual", "hold", "gossip", "use_on"}
+KINDS = {"move", "move_direct", "move_hop_exact", "pull", "boss", "loot", "open", "open_proof", "use_item", "use_item_at", "portal", "wait_object",
+         "lua",
+         "wait_clear", "rest", "ritual", "hold", "gossip", "use_on", "quest"}
 # The opt-in Gahz'rilla plan for test runs (never applied automatically: not under data/sql/world).
 OPT_IN = pathlib.Path(ROOT) / "tools/optional-plans/zulfarrak-gahzrilla.sql"
 TABLES = ("ai_dungeon_plan", "ai_dungeon_leg", "ai_dungeon_step", "ai_dungeon_leg_need", "ai_dungeon_boss",
@@ -438,6 +439,65 @@ class DungeonPlanSql(unittest.TestCase):
             missing = cols - created.get(table, set())
             self.assertFalse(missing, "%s: the loader reads columns no migration creates: %s" % (table, missing))
 
+    def test_quest_step_row_passes_the_loader_checks(self):
+        # A `quest` row: the step's NPC, quest id and repeat, with the vendor's item and the door it opens. The row runs
+        # through the loader's own code (DungeonPlanPolicy.h), so an accepted row is one the startup loader keeps.
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("g++ is not installed")
+        rows = [
+            ["S", "quest_probe", "1", "1", "quest", "9503", "891.2", "-197.9", "-43.6", "0", "4295", "3", "0", "180", "",
+             "170571", "9499", "11325", "2", "1"],
+            ["S", "quest_probe", "1", "2", "quest", "9503", "891.2", "-197.9", "-43.6", "0", "0", "3", "0", "180", "",
+             "0", "0", "0", "0", "0"],
+        ]
+        lines = ["P\tquest_probe\t230"] + ["\t".join(r) for r in rows]
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "rows")
+            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertEqual(run.stdout.strip().splitlines(),
+                         ["refused quest_probe 1 2 quest MissingEntry", "rows 1 refused 1"], run.stdout)
+
+    def test_lua_step_row_passes_the_loader_checks(self):
+        # A `lua` row: hook name, settle param, team/skip flags only, no point or entries. A bad hook name is refused by
+        # the same loader code (DungeonPlanPolicy.h).
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.skipTest("g++ is not installed")
+        good = ["S", "lua_probe", "1", "1", "lua", "0", "0", "0", "0", "0", "0", "5", "4096", "60", "",
+                "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "wake_brazier"]
+        bad = ["S", "lua_probe", "1", "2", "lua", "0", "0", "0", "0", "0", "0", "0", "0", "60", "",
+               "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "Wake"]
+        lines = ["P\tlua_probe\t230"] + ["\t".join(r) for r in (good, bad)]
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "rows")
+            build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra",
+                                    os.path.join(ROOT, "tools/test_dungeon_plan_rows.cpp"), "-o", binary],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([binary], input="\n".join(lines) + "\n", capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertEqual(run.stdout.strip().splitlines(),
+                         ["refused lua_probe 1 2 lua BadOverride", "rows 1 refused 1"], run.stdout)
+
+    def test_pull_override_migrations_match(self):
+        # The ForeverCore migration and the Turtle mirror add the same eight nullable columns with the same types.
+        def columns(path):
+            with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+                text = handle.read()
+            return dict(re.findall(r"ADD COLUMN `(\w+)` ([^ ]+(?: unsigned)?) DEFAULT NULL", text))
+        want = {
+            "stand_leash_yd": "float", "step_off_yd": "float", "patrol_wait_s": "smallint unsigned",
+            "patrol_clear_yd": "float", "pull_no_healer": "tinyint unsigned", "rest_hp_pct": "tinyint unsigned",
+            "rest_mana_pct": "tinyint unsigned", "hook": "varchar(48)",
+        }
+        self.assertEqual(columns("forever/sql/world/2026_12_12_99_tortoisebots_step_pull_overrides.sql"), want)
+        self.assertEqual(columns("data/sql/world/20261217120000_world.sql"), want)
+
     def test_forever_schema_carries_every_turtle_added_column(self):
         # ForeverCore applies forever/sql/world only, while the Turtle migrations are not in its update path. The
         # loader names every column of its SELECT, so a column the Turtle folder adds must exist in the ForeverCore
@@ -455,9 +515,13 @@ class DungeonPlanSql(unittest.TestCase):
         # wrong one springs a trap). Each right statue respawns the small light 148883 (spawned -1 in the world DB) within INTERACTION_DISTANCE
         # of itself, so the light is every row's proof; the big lights 148937 come only after all six and are NOT a per-statue proof.
         # The run reads that proof (TbRunFacts ProofAt); a row with no statue-matching light would pause the run for good.
+        # The statue rows are the leg 0 open_proof rows of the newest migration that carries them. Later sunken_temple
+        # migrations are patches (single-seq UPDATE/DELETE, or inserts of other legs), so the newest file that inserts
+        # any step is not the one that holds the statues. The patches must stay clear of the statue seqs, or the rows
+        # the live run proved would have changed.
         newest = None
         for name, text in forever_migrations():
-            if re.search(r"INSERT INTO `ai_dungeon_step` .*?\('sunken_temple',", text, re.S):
+            if re.search(r"'sunken_temple', 0, \d+, 'open_proof'", text):
                 newest = (name, text)
         self.assertIsNotNone(newest)
         rows = [r for r in self.step_rows(newest[1]) if r["plan"] == "sunken_temple"]
@@ -465,6 +529,15 @@ class DungeonPlanSql(unittest.TestCase):
         proofs = [r for r in leg0 if r["kind"] == "open_proof"]
         self.assertEqual([r["entry"] for r in proofs], ["148830", "148831", "148832", "148833", "148834", "148835"])
         self.assertEqual([int(r["seq"]) for r in proofs], sorted(int(r["seq"]) for r in proofs))
+        first_statue_seq = int(proofs[0]["seq"])
+        for name, text in forever_migrations():
+            if name <= newest[0] or not ("'sunken_temple'" in text or "`plan` = 'sunken_temple'" in text):
+                continue
+            for m in re.finditer(r"`leg` = 0 AND `seq` (?:= (\d+)|BETWEEN (\d+) AND (\d+))", text):
+                touched = [int(m.group(1))] if m.group(1) else [int(m.group(2)), int(m.group(3))]
+                self.assertLess(max(touched), first_statue_seq, "%s rewrites leg 0 seq %s" % (name, touched))
+            for m in re.finditer(r"\('sunken_temple', 0, (\d+), ", text):
+                self.assertLess(int(m.group(1)), first_statue_seq, "%s inserts leg 0 seq %s" % (name, m.group(1)))
         # each statue stands where the world DB spawns it, and its light (spawned at the statue, world DB 148883 rows) is within the proof radius
         statues = {"148830": (-515.553, 95.2582), "148831": (-419.849, 94.4837), "148832": (-491.4, 135.97),
                    "148833": (-491.491, 53.4818), "148834": (-443.855, 136.101), "148835": (-443.417, 53.8312)}

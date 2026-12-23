@@ -24,6 +24,8 @@ static Mark MakeMark()
     CopyField(mark.phase, kPhaseLen, "engine");
     CopyField(mark.step, kStepLen, "action");
     CopyField(mark.detail, kDetailLen, "reach melee");
+    mark.queue = 7;
+    mark.checks = 13;
     return mark;
 }
 
@@ -42,6 +44,8 @@ int main()
     CHECK(std::string(read.phase) == "engine");
     CHECK(std::string(read.step) == "action");
     CHECK(std::string(read.detail) == "reach_melee");
+    CHECK(read.queue == 7);
+    CHECK(read.checks == 13);
     std::cout << "  [PASS] the marker records the step\n";
 
     // ... and clears it after the step: the published mark is empty again, so a later hang names nothing.
@@ -126,8 +130,10 @@ int main()
     CHECK(std::string(totalMark.step) == "total");
     CHECK(totalMark.phase[0] == 0);
     CHECK(totalMark.detail[0] == 0);
+    CHECK(totalMark.queue == -1);
+    CHECK(totalMark.checks == -1);
     CHECK(std::string(totalMark.bot) == "Bob");
-    CHECK(Line("BOTSLOW", totalMark, 411).find(" phase=- step=total detail=-") != std::string::npos);
+    CHECK(Line("BOTSLOW", totalMark, 411).find(" phase=- step=total detail=- queue=- checks=-") != std::string::npos);
     std::cout << "  [PASS] the summed step is labelled as a total, not as the last phase\n";
 
     // A quick nested call (a path query inside an action) does not hide the slow caller's span: its time
@@ -250,7 +256,7 @@ int main()
     CHECK(line.find(" map=389 ") != std::string::npos);
     CHECK(line.find(" phase=engine ") != std::string::npos);
     CHECK(line.find(" step=action ") != std::string::npos);
-    CHECK(line.find(" detail=reach_melee") != std::string::npos);
+    CHECK(line.find(" detail=reach_melee queue=7 checks=13") != std::string::npos);
     // Map 0 is Eastern Kingdoms: a named bot on it must not read as "no map".
     Mark mapZero = MakeMark();
     mapZero.mapId = 0;
@@ -262,49 +268,99 @@ int main()
     CHECK(emptyLine.find(" map=- ") != std::string::npos);
     CHECK(emptyLine.find(" phase=- ") != std::string::npos);
     CHECK(emptyLine.find(" step=- ") != std::string::npos);
-    CHECK(emptyLine.find(" detail=-") != std::string::npos);
-    std::cout << "  [PASS] the line carries every field\n";
+    CHECK(emptyLine.find(" detail=- queue=- checks=-") != std::string::npos);
+    Mark triggerMark = MakeMark();
+    CopyField(triggerMark.step, kStepLen, "triggers.isactive");
+    CopyField(triggerMark.detail, kDetailLen, "master target active");
+    triggerMark.queue = 12;
+    triggerMark.checks = 37;
+    std::string const triggerLine = Line("BOTHANG", triggerMark, 6000);
+    CHECK(triggerLine.find(" phase=engine step=triggers.isactive detail=master_target_active queue=12 checks=37") !=
+        std::string::npos);
+    std::cout << "  [PASS] the BOTHANG line carries the trigger, queue and check count\n";
 
     // The pass counters: the paths/travel calls of one pass, the window's max per pass, and the slowest pass with
-    // the work it ended in. A new pass resets only the current counts, never the window maxima.
+    // the longest-running work inside it, never the mark the pass happened to end in. A new pass resets only the
+    // current counts, never the window maxima.
     WindowCounters counters;
-    Mark slowPass = MakeMark();
-    CopyField(slowPass.phase, kPhaseLen, "pass");
-    CopyField(slowPass.step, kStepLen, "services");
-    slowPass.detail[0] = 0;
+    Mark hire;
+    CopyField(hire.phase, kPhaseLen, "pass");
+    CopyField(hire.step, kStepLen, "hire");
+    Mark const action = MakeMark();     // engine/action/reach_melee
     counters.BeginPass();
     counters.CountStep("pathfind");
     counters.CountStep("pathfind");
     counters.CountStep("travel");
     counters.CountStep("movement");
-    counters.EndPass(120, MakeMark());
+    counters.NoteStep(40, action);
+    counters.NoteStep(120, hire);   // the longest stretch of this pass
+    counters.EndPass(120);
     CHECK(counters.paths == 2);
     CHECK(counters.travel == 1);
     CHECK(counters.maxPaths == 2);
     CHECK(counters.maxTravel == 1);
     CHECK(counters.worstMs == 120);
+    CHECK(std::string(counters.worst.step) == "hire");
     counters.BeginPass();
     CHECK(counters.paths == 0);           // the new pass starts at zero ...
     CHECK(counters.maxPaths == 2);        // ... and the window keeps what the last one reached
     counters.CountStep("pathfind");
-    counters.EndPass(80, slowPass);
+    counters.NoteStep(10, action);
+    counters.EndPass(80);
     CHECK(counters.maxPaths == 2);
     CHECK(counters.maxTravel == 1);
     CHECK(counters.worstMs == 120);       // a faster pass does not replace the slow one
+    CHECK(std::string(counters.worst.step) == "hire");
+    counters.BeginPass();
+    counters.CountStep("pathfind");
+    counters.NoteStep(190, Mark());       // an unnamed stretch is never the answer
+    counters.NoteStep(10, action);
+    counters.EndPass(200);                // the slower pass replaces the window's slowest ...
+    CHECK(counters.maxPaths == 2);
+    CHECK(counters.maxTravel == 1);
+    CHECK(counters.worstMs == 200);
+    CHECK(std::string(counters.worst.step) == "action");   // ... with its own longest work
     counters.BeginPass();
     counters.CountStep("travel");
     counters.CountStep("travel");
     counters.CountStep("travel");
-    counters.EndPass(900, slowPass);
+    counters.NoteStep(700, hire);
+    counters.EndPass(900);
     CHECK(counters.maxTravel == 3);
     CHECK(counters.worstMs == 900);
     CHECK(std::string(counters.worst.phase) == "pass");
-    CHECK(std::string(counters.worst.step) == "services");
-    CHECK(WorstField(counters.worst, counters.worstMs) == "pass/services/-:900");
+    CHECK(std::string(counters.worst.step) == "hire");
+    CHECK(WorstField(counters.worst, counters.worstMs) == "pass/hire/-:900");
     CHECK(WorstField(Mark(), 0) == "-");
+    // The 30 s window line is written from inside a pass: the reset keeps that pass's own work, so its
+    // completion still lands in the next window with the work that took the time.
+    counters.BeginPass();
+    counters.CountStep("pathfind");
+    counters.NoteStep(150, action);
     counters.Reset();
     CHECK(counters.maxPaths == 0 && counters.maxTravel == 0 && counters.worstMs == 0);
+    counters.EndPass(300);
+    CHECK(counters.maxPaths == 1);
+    CHECK(counters.worstMs == 300);
+    CHECK(std::string(counters.worst.step) == "action");
+    counters.Reset();
+    CHECK(counters.maxPaths == 0 && counters.maxTravel == 0 && counters.worstMs == 0);
+    // A pass whose pieces all took under a millisecond still names one of them instead of `-/-/-`.
+    counters.BeginPass();
+    counters.NoteStep(0, hire);
+    counters.EndPass(1);
+    CHECK(counters.worstMs == 1);
+    CHECK(std::string(counters.worst.step) == "hire");
     std::cout << "  [PASS] pass counters reset per pass and keep the window's maxima\n";
+
+    counters.Reset();
+    counters.BeginPass();
+    counters.NoteStep(2, action);
+    counters.NoteStep(50, kBotMgrMark);
+    counters.NoteStep(3, action);
+    counters.EndPass(55);
+    CHECK(WorstField(counters.worst, counters.worstMs) == "pass/botmgr/-:55");
+    std::cout << "  [PASS] a slow gap between fast bots belongs to botmgr\n";
 
     // The far-ack limiter: 0 lets every ack run; 2 with five due acks runs 2, 2, 1 over three passes, in the
     // order they became due, and none starves. The limiter is asked once per waiting bot per pass.

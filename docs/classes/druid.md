@@ -49,8 +49,9 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 
 ### Restoration (Healer)
 - Maintains *Rejuvenation* and *Regrowth* HoTs (Heal-over-Time spells) on injured allies.
-- Casts *Wild Growth* when two or more members are hurt together: an instant group HoT on the most wounded member that also heals their party.
-- Between 20% and 70% health, casts *Regrowth* first and falls through to *Healing Touch* while Regrowth's heal-over-time is still running on the target, or when the druid has not learned Regrowth yet.
+- Casts *Wild Growth* when two or more hurt members stand within 15 yards of the most wounded member: an instant group HoT on that member that also heals allies around it.
+- In the low band (20–50%), casts *Regrowth* first and falls through to *Healing Touch* while Regrowth's heal-over-time is still running on the target, or when the druid has not learned Regrowth yet.
+- In the medium band (50–70%, self and party), casts downranked *Healing Touch* first when incoming damage is slow or healer mana is low (falling back to *Regrowth*), and switches to *Regrowth* ahead of *Healing Touch* when incoming melee damage would push the target out of the band before *Healing Touch* lands (or into critical health).
 - While that target still needs no direct heal, keeps *Rejuvenation* on it; idles by blanketing *Rejuvenation* on hurt allies missing it (outbidding grenades), and saves raid *Faerie Fire* for bosses while holding 80% mana.
 - Casts direct heals (*Healing Touch*) downranked to match target wounds per [shared downranking rules](overview.md#shared-bot-behaviors). Heal-over-time spells never downrank.
 - Chains *Nature's Swiftness* into an instant *Healing Touch* when allies suffer critical damage (held for that emergency, never popped on a quiet tick).
@@ -59,7 +60,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 
 ### Balance (Ranged DPS)
 - Maintains *Moonkin Form* (when talented) and attacks from range with *Moonfire*, *Wrath*, *Starfire*, and *Insect Swarm*.
-- Casts *Hurricane* against packs of 3 or more clustered enemies, cancelling the channel when a mob under the party's crowd control stands in it.
+- Casts *Hurricane* against packs of 3 or more clustered enemies, cancelling the channel when a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep) or when no enemy that fights the group has stood in it for 1 second, looked at every half second. It is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
 - When mana falls to 5% or less, walks into melee and auto-attacks in caster or Moonkin form (no Bear or Cat Form needed), saving regenerated mana; returns to ranged casting at 30% mana. A cast in progress finishes first. Turn it off with `co -oom melee` (`co +oom melee` to turn it back on).
 - Honors [party threat back-off](overview.md#shared-bot-behaviors), pausing AoE spells if holding 50% or more of tank threat.
 - Off-heals wounded allies (*Regrowth*, *Healing Touch* by wound band) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
@@ -88,7 +89,7 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 - **Swiftmend:** consumes a running *Rejuvenation* or *Regrowth* heal-over-time for an instant heal, and only casts when one is running.
 - **Lacerate:** the bear's stacking bleed (five stacks, 15 s) and steady threat; refreshed only near expiry.
 - **Primal Bite:** the bear's high-threat rage dump on a 6 s cooldown, from 20 rage.
-- **Wild Growth:** an instant group heal-over-time on a 6 s cooldown, aimed at the most wounded member.
+- **Wild Growth:** an instant group heal-over-time on a 6 s cooldown, aimed at the most wounded member and reaching allies within 15 yards of that member.
 - **Tree of Life Form:** not on ForeverCore; no class can learn it there, so the form row is compiled out of the Forever build and the Restoration druid heals from caster form.
 - **Savage Bite:** Not on ForeverCore yet; *Primal Bite* is the bear's rage dump on this data.
 
@@ -96,7 +97,7 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 
 ## Utility & interrupts
 
-- **Crowd Control:** Casts *Entangling Roots* to peel melee attackers. Casts *Hibernate* when assigned CC marks (no creature-type filter in the bot; the game validates the target).
+- **Crowd Control:** Casts *Entangling Roots* to peel a melee attacker that is hitting the druid itself; a mob on the tank (or anyone else) is never rooted to kite it. Casts *Hibernate* on assigned CC marks and, with `auto cc` on (the default for a real player's party), on one beast or dragonkin of the pack (casters first): a loose one, in a pack of three or more also one on the tank that nobody means to kill now ([rules](../play/commands/party-actions.md)); *Entangling Roots* is used on an assigned or loose CC target only. A healer druid leaves the add to a damage-dealing party bot (never the tank) whose automatic crowd control fits the creature.
 - **Interrupts & Stuns:** Casts *Bash* in Bear Form to interrupt spells and stun dangerous casters. Uses *Feral Charge* to gap-close on distant targets.
 - **Combat Resurrection:** Casts *Rebirth* on dead party members during combat.
 - **Out-of-Combat Resurrection:** Uses *Rebirth* out of combat only when no priest, paladin, or shaman is available to cast a standard resurrection.

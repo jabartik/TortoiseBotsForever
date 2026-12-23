@@ -16,7 +16,9 @@ checkout's HEAD must be that commit and the commit must carry the inputs (exit 2
 are reported on stderr and ignored.
 
 The entrance tables are kept by primary key and replayed in file order, so a teleport, trigger or safe location a
-later migration deletes, replaces or updates is read the way the core ends up with it. A WHERE clause on those tables
+later migration deletes, replaces or updates is read the way the core ends up with it. A creature temp table made by
+`CREATE TEMPORARY TABLE ... SELECT guid FROM creature WHERE ...` is a snapshot of the stored spawns at that point, so
+a later `DELETE ... JOIN` removes only the guids it selected. A WHERE clause on the entrance tables
 that the replay cannot evaluate (a subquery, a function call, a column it does not keep) stops the run with the file
 name instead of leaving a row in place on a guess.
 
@@ -37,7 +39,7 @@ Column meanings (the same list is in the generated Markdown header):
   entry        how a player gets in: `client-at` (areatrigger_teleport), `server-at` (server area trigger plus
                areatrigger_template_actions ActionType 2 to a world_safe_locs row on the map), `object` (a
                game object script in the SQL that names the map), or `unknown`
-  enter_cmd    `yes` when `.tb enter` can use the entrance today: `client-at`, and `server-at` with
+  enter_cmd    `yes` when `.tb enter` can use the entrance today: `client-at`, scripted `object`, and `server-at` with
                TortoiseBots.Run.EnterServerAreaTriggers on
   mmaps        `<map:04d>.mmap` when it is in the mmaps list, `no` when the list does not have it, `-` without a list
   pull_event   how many bosses are pulled by an event (no spawn on the map, or a SmartAI row commented "immune to
@@ -76,15 +78,18 @@ CSV_COLUMNS = ["instance", "map", "present", "script", "bosses", "boss_spawns", 
 VANILLA_MAPS = {33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 249, 289, 309, 329, 349, 389, 409, 429,
                 469, 509, 531, 533}
 
-# The Legacy achievements' raids: the pinned core has no map, script or instance_template for them.
+# The Legacy achievements' raids: listed when the pinned core has no map, script or instance_template for them.
 NOT_IN_CORE = [
     ("Barrow Deeps", "not in the core (a Legacy raid: no map, script or instance_template)"),
     ("Hyjal Summit", "not in the core (a Legacy raid: no map, script or instance_template)"),
 ]
 
-# The entrances the bots' enter command can use: a client area trigger, and a server area trigger with
+# The entrances the bots' enter command can use: a client area trigger, a scripted object, and a server area trigger with
 # TortoiseBots.Run.EnterServerAreaTriggers on (off by default, hence `untested` until a live row).
 ENTRY_KINDS_SUPPORTED = ("client-at", "server-at")
+# A scripted object entrance is supported only where the host accepts its verified destination: TbEnterPure.h's ValidObjectEntry
+# takes exactly object 656283 into map 2959. Any other object-script map is classified "object" but is not an entrance we can use.
+OBJECT_ENTRIES_SUPPORTED = {2959: (656283,)}
 LIVE_PASS = {"pass", "yes", "ok", "clear", "cleared"}
 
 # The entrance tables, keyed by their primary key as the core's own schema declares it. Only the columns the
@@ -101,6 +106,13 @@ ENTRANCE_TABLES = {
 }
 
 
+def entry_supported(kind, map_id):
+    """True when the bots' enter command can use this entrance kind to reach this map."""
+    if kind == "object":
+        return map_id in OBJECT_ENTRIES_SUPPORTED
+    return kind in ENTRY_KINDS_SUPPORTED
+
+
 def fold_name(name):
     """Compare instance names case-insensitively, ignoring apostrophes and a leading "The"."""
     folded = name.casefold().replace("'", "").replace("\u2019", "")
@@ -113,12 +125,19 @@ def fold_name(name):
 # ------------------------------------------------------------------------------------------------------------- text
 
 _STRTOK = re.compile(r"\\.|'")
-_DML = re.compile(r"(?im)(?:^|(?<=;))[ \t]*(INSERT|REPLACE|UPDATE|DELETE)\b")
+_DML = re.compile(r"(?im)(?:^|(?<=;))[ \t]*(INSERT|REPLACE|UPDATE|DELETE|CREATE|DROP)\b")
 _CREATE_HEAD = re.compile(r"(?is)CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`?([A-Za-z_]\w*)`?\s*\(")
 _COLUMN_LINE = re.compile(r"^\s*`([A-Za-z_]\w*)`")
 _INSERT_HEAD = re.compile(r"(?is)\s*(?:(?:IGNORE|LOW_PRIORITY|HIGH_PRIORITY|DELAYED)\s+)*INTO\s+`?([A-Za-z_]\w*)`?")
 _UPDATE_HEAD = re.compile(r"(?is)\s+`?([A-Za-z_]\w*)`?\s+SET\b")
 _DELETE_HEAD = re.compile(r"(?is)\s+FROM\s+`?([A-Za-z_]\w*)`?")
+_DELETE_JOIN_HEAD = re.compile(
+    r"(?is)\s+(?:`?(?P<target>[A-Za-z_]\w*)`?\s+)?FROM\s+`?(?P<table>[A-Za-z_]\w*)`?\s+"
+    r"(?:AS\s+)?`?(?P<alias>[A-Za-z_]\w*)`?\s+JOIN\s+`?(?P<joined>[A-Za-z_]\w*)`?\s+"
+    r"(?:AS\s+)?`?(?P<joined_alias>[A-Za-z_]\w*)`?\s+ON\s+(?P<on>.+)$")
+_CREATE_TEMP_HEAD = re.compile(
+    r"(?is)\s+TEMPORARY\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z_]\w*)`?")
+_DROP_TEMP_HEAD = re.compile(r"(?is)\s+TEMPORARY\s+TABLE\s+(?:IF\s+EXISTS\s+)?`?([A-Za-z_]\w*)`?")
 _VALUES = re.compile(r"(?i)\bVALUES\b")
 
 
@@ -372,6 +391,11 @@ class GitTreeFiles(CoreFiles):
 
 _ROWS_IN_TABLE = re.compile(r"\{([^{}]*)\}([ \t]*,?[ \t]*(?://[^\n]*)?)")
 _ASSIGNMENT = re.compile(r"\b([A-Za-z_]\w*)\s*=\s*(0x[0-9A-Fa-f]+|\d+)")
+_SCRIPT_CLASS = re.compile(r"(?ms)^class\s+(\w+)\s*:\s*public\s+InstanceMapScript\b.*?^\};")
+_INSTANCE_MAP_SCRIPT = re.compile(r"InstanceMapScript\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)")
+_BOSS_TABLE_HEAD = re.compile(r"ClassicDungeonBossEntry\s+(\w+)\s*\[\s*\]\s*=\s*\{")
+_INSTANCE_HEADER = re.compile(
+    r"^//\s*Classic 1\.60 \(Forever\):\s*([^,()]+?)\s*(?:\(\s*map|,\s*map)\s+(\d+)\b")
 
 
 def _boss_display_name(constant, comment):
@@ -406,39 +430,11 @@ def _script_literal(text, path, expr, files):
     return os.path.splitext(os.path.basename(path))[0]
 
 
-def parse_instance_cpp(files, path):
-    """The map, script name, header name and encounter table of one classic_instance_*.cpp.
-
-    A map id written as a constant the file does not define is left unknown; the caller matches that script back to
-    its instance_template row instead (the vanilla scripts name their map that way).
-    """
-    text = files.read(path)
-    match = re.search(r"InstanceMapScript\(\s*([^,()]+?)\s*,\s*([^,()]+?)\s*\)", text)
-    if not match:
-        return None
-    script = _script_literal(text, path, match.group(1).strip(), files)
-    map_expr = match.group(2).strip()
-    if map_expr.isdigit():
-        map_id = int(map_expr)
-    else:
-        found = re.search(r"\b(?:constexpr\s+\w+|#define)\s+%s\s*[= ]\s*(\d+)" % re.escape(map_expr), text)
-        map_id = int(found.group(1)) if found else None
-
-    name = None
-    for line in text.splitlines():
-        header = re.match(r"^//\s*Classic 1\.60 \(Forever\):\s*(.*?)\s*(?:\(\s*map\b|,\s*map\b)", line)
-        if header:
-            name = header.group(1).strip().rstrip(",:")
-            break
-    if not name:
-        name = os.path.basename(os.path.dirname(path)).replace("_", " ").title()
-
-    constants = {key: int(value, 0) for key, value in _ASSIGNMENT.findall(text)}
-
-    table = re.search(r"ClassicDungeonBossEntry\s+\w+\[\]\s*=\s*\{", text)
-    bosses = []
-    if table:
-        body_start = table.end()
+def _boss_tables(text, constants):
+    """Every ClassicDungeonBossEntry array in the file, keyed by its variable name."""
+    tables = {}
+    for match in _BOSS_TABLE_HEAD.finditer(text):
+        body_start = match.end()
         depth = 1
         i = body_start
         while i < len(text) and depth:
@@ -448,6 +444,7 @@ def parse_instance_cpp(files, path):
                 depth -= 1
             i += 1
         body = text[body_start:i - 1]
+        bosses = []
         for row_match in _ROWS_IN_TABLE.finditer(body):
             fields = [field.strip() for field in row_match.group(1).split(",")]
             if len(fields) < 2:
@@ -457,20 +454,86 @@ def parse_instance_cpp(files, path):
             if entry is None:
                 continue
             bosses.append({"entry": entry, "name": _boss_display_name(raw_entry, row_match.group(2))})
-    return {"map": map_id, "script": script, "name": name, "bosses": bosses, "cpp": True}
+        tables[match.group(1)] = bosses
+    return tables
+
+
+def _pick_boss_table(tables, class_text, script):
+    referenced = [name for name in tables if re.search(r"\b%s\b" % re.escape(name), class_text)]
+    if len(referenced) == 1:
+        return referenced[0]
+    candidates = referenced or list(tables)
+    slug = script[len("classic_instance_"):] if script.startswith("classic_instance_") else script
+    slug = re.sub(r"[^a-z0-9]", "", slug.casefold())
+    for name in candidates:
+        if slug and slug in re.sub(r"[^a-z0-9]", "", name.casefold()):
+            return name
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _fallback_instance_name(script, path):
+    if script.startswith("classic_instance_"):
+        slug = script[len("classic_instance_"):]
+        if slug:
+            return slug.replace("_", " ").title()
+    return os.path.basename(os.path.dirname(path)).replace("_", " ").title()
+
+
+def parse_instance_cpp(files, path):
+    """Every map, script name, header name and encounter table in one classic_instance_*.cpp.
+
+    One file may register more than one InstanceMapScript (the Legacy raids share forever_raids), and its leading
+    header describes both; only a header of the plain `<name> (map N)` form names a map, otherwise the script's own
+    name does. A map id written as a constant the file does not define is left unknown; the caller matches that
+    script back to its instance_template row instead (the vanilla scripts name their map that way).
+    """
+    text = files.read(path)
+    header_names = {}
+    for line in text.splitlines():
+        header = _INSTANCE_HEADER.match(line)
+        if header:
+            header_names.setdefault(int(header.group(2)), header.group(1).strip().rstrip(",:"))
+
+    constants = {key: int(value, 0) for key, value in _ASSIGNMENT.findall(text)}
+    tables = _boss_tables(text, constants)
+
+    def info_for(class_text):
+        match = _INSTANCE_MAP_SCRIPT.search(class_text)
+        if not match:
+            return None
+        script = _script_literal(text, path, match.group(1).strip(), files)
+        map_expr = match.group(2).strip()
+        if map_expr.isdigit():
+            map_id = int(map_expr)
+        else:
+            found = re.search(r"\b(?:constexpr\s+\w+|#define)\s+%s\s*[= ]\s*(\d+)" % re.escape(map_expr), text)
+            map_id = int(found.group(1)) if found else None
+        name = header_names.get(map_id) or _fallback_instance_name(script, path)
+        table = _pick_boss_table(tables, class_text, script)
+        return {"map": map_id, "script": script, "name": name, "bosses": tables.get(table, []), "cpp": True}
+
+    blocks = list(_SCRIPT_CLASS.finditer(text))
+    infos = []
+    for block in blocks:
+        info = info_for(block.group(0))
+        if info:
+            infos.append(info)
+    if not infos and not blocks:
+        info = info_for(text)
+        if info:
+            infos.append(info)
+    return infos
 
 
 def load_instance_scripts(files):
     instances = {}
     unresolved = []
     for path in files.script_paths():
-        info = parse_instance_cpp(files, path)
-        if not info:
-            continue
-        if info["map"] is None:
-            unresolved.append(info)
-        elif info["map"] not in instances:
-            instances[info["map"]] = info
+        for info in parse_instance_cpp(files, path):
+            if info["map"] is None:
+                unresolved.append(info)
+            elif info["map"] not in instances:
+                instances[info["map"]] = info
     return instances, unresolved
 
 
@@ -508,6 +571,7 @@ class CoreData:
         self.header_flags = {}          # map -> set(flags)
         self.go_script_maps = set()     # maps whose SQL header names them and sets a gameobject ScriptName
         self.columns = {}               # table -> column names from the core's base schema
+        self.temps = {}                 # temporary table -> set of creature guids, or None when unreadable
 
     def schema(self, files):
         """The base schema's column order, so a statement without a column list is still read positionally."""
@@ -557,12 +621,25 @@ class CoreData:
                     self._entrance_update(path, table, text[head.end():end])
                 else:
                     self._update(table, text[head.end():end])
+            elif kind == "CREATE":
+                head = _CREATE_TEMP_HEAD.match(text, match.end())
+                if not head:
+                    continue
+                end = statement_end(text, match.end())
+                self._create_temp(head.group(1).casefold(), text[head.end():end])
+            elif kind == "DROP":
+                head = _DROP_TEMP_HEAD.match(text, match.end())
+                if head:
+                    self.temps.pop(head.group(1).casefold(), None)
             else:  # DELETE
+                end = statement_end(text, match.end())
                 head = _DELETE_HEAD.match(text, match.end())
-                if not head or head.group(1).casefold() not in interesting:
+                if not head:
+                    self._delete_join(text[match.end():end])
                     continue
                 table = head.group(1).casefold()
-                end = statement_end(text, head.end())
+                if table not in interesting:
+                    continue
                 if table in ENTRANCE_TABLES:
                     self._entrance_delete(path, table, text[head.end():end])
                     continue
@@ -698,7 +775,7 @@ class CoreData:
             for match in pattern.finditer(text, start, end):
                 map_id = int(match.group(3))
                 entry = int(match.group(2))
-                if map_id not in self.maps or entry not in self.boss_entries:
+                if map_id not in self.maps:
                     continue
                 fields, _ = parse_tuple(text, match.start(), end)
                 self._add_creature(map_id, entry, as_int(fields[0]))
@@ -707,7 +784,7 @@ class CoreData:
             map_id = self._field(fields, cols, "map", None)
             entry = self._field(fields, cols, "id", None)
             guid = self._field(fields, cols, "guid", 0)
-            if map_id is not None and map_id in self.maps and entry in self.boss_entries:
+            if map_id is not None and map_id in self.maps and entry is not None:
                 self._add_creature(map_id, entry, guid)
 
     def _add_creature(self, map_id, entry, guid):
@@ -724,6 +801,88 @@ class CoreData:
                      if not matches({"guid": guid, "id": entry, "map": map_id})}
             if guids:
                 self.creature[key] = guids
+            else:
+                del self.creature[key]
+
+    def _update_creature(self, assignments, where):
+        """`UPDATE creature SET id = N WHERE ...`: the spawns it matches now belong to the new creature id.
+
+        Every spawn on an instance map is kept under its entry (not only the entries the script names), so a spawn
+        a migration inserts under a placeholder id and renumbers later still counts for the final boss entry.
+        """
+        if "id" not in assignments:
+            return
+        try:
+            new_entry = int(unquote(assignments["id"]).strip("'"))
+        except ValueError:
+            return
+        matches = _where_predicate(where, strict=False)
+        moved = {}
+        for key in list(self.creature):
+            map_id, entry = key
+            if entry == new_entry:
+                continue
+            hit = {guid for guid in self.creature[key]
+                   if matches({"guid": guid, "id": entry, "map": map_id})}
+            if not hit:
+                continue
+            moved.setdefault(map_id, set()).update(hit)
+            rest = self.creature[key] - hit
+            if rest:
+                self.creature[key] = rest
+            else:
+                del self.creature[key]
+        for map_id, guids in moved.items():
+            self.creature.setdefault((map_id, new_entry), set()).update(guids)
+
+    def _create_temp(self, name, body):
+        """The guids a `CREATE TEMPORARY TABLE ... SELECT guid FROM creature WHERE ...` takes at this point."""
+        select = re.search(r"(?is)\bSELECT\s+`?guid`?\s+FROM\s+`?creature`?(?![A-Za-z0-9_])", body)
+        if not select:
+            self.temps[name] = None
+            return
+        tail = body[select.end():].strip()
+        where = None
+        if tail:
+            where_match = re.match(r"(?is)^WHERE\s+(.+)$", tail)
+            if not where_match:
+                self.temps[name] = None
+                return
+            where = where_match.group(1)
+        matches = _where_predicate(where, strict=False) if where else None
+        guids = set()
+        for (map_id, entry), stored in self.creature.items():
+            for guid in stored:
+                if matches is None or matches({"guid": guid, "id": entry, "map": map_id}):
+                    guids.add(guid)
+        self.temps[name] = guids
+
+    def _delete_join(self, body):
+        """A `DELETE alias FROM creature alias JOIN temp t ON t.guid = alias.guid [WHERE ...]`."""
+        where_at = re.search(r"(?is)\bWHERE\b", body)
+        where = body[where_at.end():] if where_at else None
+        head = _DELETE_JOIN_HEAD.match(body[:where_at.start()] if where_at else body)
+        if not head or head.group("table").casefold() != "creature":
+            return
+        temp = self.temps.get(head.group("joined").casefold())
+        if temp is None:
+            return
+        norm = re.sub(r"[\s`]", "", head.group("on")).casefold()
+        alias = head.group("alias").casefold()
+        joined = head.group("joined_alias").casefold()
+        if norm not in ("%s.guid=%s.guid" % (joined, alias), "%s.guid=%s.guid" % (alias, joined)):
+            return
+        matches = _where_predicate(where, strict=False) if where else None
+        for key in list(self.creature):
+            map_id, entry = key
+            keep = set()
+            for guid in self.creature[key]:
+                row = {"guid": guid, "id": entry, "map": map_id}
+                if guid in temp and (matches is None or matches(row)):
+                    continue
+                keep.add(guid)
+            if keep:
+                self.creature[key] = keep
             else:
                 del self.creature[key]
 
@@ -794,6 +953,8 @@ class CoreData:
             map_id = re.search(r"(?i)\bmap`?\s*=\s*'?(\d+)'?", where)
             if map_id and "script" in assignments:
                 self.instance_template[int(map_id.group(1))] = unquote(assignments["script"]).strip("'")
+        elif table == "creature":
+            self._update_creature(assignments, where)
         elif table == "creature_template":
             entries = _where_entries(where)
             if not entries:
@@ -1384,7 +1545,7 @@ def build(core, bosses_csv, abilities_csv=None, plans_dir=None, tdb=None, mmaps_
             "bosses": str(len(detail)),
             "boss_spawns": ";".join("%d=%d" % (boss["entry"], boss["spawns"]) for boss in detail) or "-",
             "entry": kind,
-            "enter_cmd": "yes" if kind in ENTRY_KINDS_SUPPORTED else "no",
+            "enter_cmd": "yes" if entry_supported(kind, map_id) else "no",
             "mmaps": mmaps_cell,
             "pull_event": str(sum(1 for boss in detail if boss["pull"] == "event")),
             "kill_data": kill_data,
@@ -1393,7 +1554,7 @@ def build(core, bosses_csv, abilities_csv=None, plans_dir=None, tdb=None, mmaps_
             "note": ", ".join(sorted(data.header_flags.get(map_id, ()))) or "-",
             "boss_detail": detail,
         }
-        eligible = (row["plan"] != "-" and kind in ENTRY_KINDS_SUPPORTED and mmaps_cell not in ("-", "no"))
+        eligible = (row["plan"] != "-" and entry_supported(kind, map_id) and mmaps_cell not in ("-", "no"))
         row["verdict"] = ("yes" if map_id in live else "untested") if eligible else "no"
         rows.append(row)
 
@@ -1442,7 +1603,7 @@ MD_LEGEND = """\
 - **entry** - how players get in: `client-at` (an `areatrigger_teleport` row),
   `server-at` (an `areatrigger` spawn whose `areatrigger_template_actions` ActionType 2 leads to a `world_safe_locs`
   row on the map), `object` (a game object script in the SQL that names the map) or `unknown`.
-- **enter_cmd** - `yes` when the bots' enter command can use that entrance: `client-at`, and `server-at` with
+- **enter_cmd** - `yes` when the bots' enter command can use that entrance: `client-at`, scripted `object`, and `server-at` with
   `TortoiseBots.Run.EnterServerAreaTriggers` on.
 - **mmaps** - the map's `.mmap` when it is in the tested mmaps list, `no` when it is missing, `-` without a list.
 - **pull_event** - bosses that are pulled by an event: no spawn on the map, or a SmartAI row commented
@@ -1499,9 +1660,18 @@ def render_md(rows):
         "The vanilla 1.12 instance maps (33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 249, 289, 309,",
         "329, 349, 389, 409, 429, 469, 509, 531, 533) belong to #159 and are not part of this table.",
         "",
-        "Hyjal Summit and the Barrow Deeps are named by the Legacy achievements, but the pinned core has no map, script",
-        "or `instance_template` row for them, so no bot can go there.",
-        "",
+    ]
+    missing_legacy = [row["instance"] for row in rows
+                      if row.get("present") == "no" and row.get("map") == "-"
+                      and row.get("note", "").startswith("not in the core (a Legacy raid")]
+    if missing_legacy:
+        lines += [
+            "%s %s named by the Legacy achievements, but the pinned core has no map, script"
+            % (" and ".join(missing_legacy), "are" if len(missing_legacy) > 1 else "is"),
+            "or `instance_template` row for them, so no bot can go there.",
+            "",
+        ]
+    lines += [
         "## Live rows",
         "",
         "A verdict only becomes `yes` after a run reported in `forever/data/forever-instances/live.csv`",

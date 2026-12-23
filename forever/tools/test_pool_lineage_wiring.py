@@ -64,7 +64,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("pool::lineage::Load()", init)
         self.assertIn("pool::lineage::Update(diff)", func(SCRIPTS, "void OnBeforeMapsUpdate("))
         self.assertIn("pool::lineage::StatusLine()", func(SCRIPTS, "bool HandlePoolStatus("))
-        self.assertIn("lineage::store::Reset()", RESET)
+        self.assertIn("lineage::store::Reset(stays,", RESET)
         self.assertNotIn("tb_pool_lineage", RESET)   # the old name never existed: the store owns the table
 
     def test_the_roll_uses_the_shared_policy_and_the_engine_keys(self):
@@ -115,7 +115,7 @@ class Wiring(unittest.TestCase):
     def test_the_characters_size_is_read_through_the_guarded_helper(self):
         self.assertIn("inline bool DatabaseBytes(uint64& bytes)", CHAR_GUARD)
         self.assertIn("information_schema`.`TABLES`", CHAR_GUARD)
-        self.assertIn("CHAR_GUARD_CALLS = 5", GUARD_TEST)   # probe, guarded select, statement, queued statement, size read
+        self.assertIn("CHAR_GUARD_CALLS = 6", GUARD_TEST)   # probe, guarded select, statement, queued statement, size read, async read (#1314)
         self.assertIn("TbCharStore::DatabaseBytes(s.characterDbBytes)", ROLL)
         self.assertIn("s.passes++ % 10 == 0", ROLL)
 
@@ -146,6 +146,7 @@ class Wiring(unittest.TestCase):
             for rel in ("forever/tools/pool_lineage_check.cpp",
                         "forever/src/host/pool/TbPoolLineageStore.h", "forever/src/host/pool/TbPoolLineageStore.cpp",
                         "forever/src/host/TbCharStore.h",
+                        "ai/playerbot/policy/world/ForeverRacePairs.h",
                         "ai/playerbot/policy/world/PoolCompositionPolicy.h"):
                 (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / rel, tmp_path / rel)

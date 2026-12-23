@@ -104,6 +104,96 @@ class PerfGuardWiring(unittest.TestCase):
                      "the watchdog reports after the threshold, repeats every 5 s and stops at 0"):
             self.assertIn("[PASS] " + name, _pure_run["out"])
 
+    def test_step_scopes_attribute_the_gap_and_nested_work(self):
+        # Run the real scope transitions without a server, scheduler jitter or sleeps.
+        cpp = read(GUARD_CPP)
+        harness = cpp.replace(body(cpp, "std::int64_t NowMs()"),
+                              "std::int64_t tick = 0; std::int64_t NowMs() { return tick; }")
+        harness += r"""
+#include <cassert>
+using namespace TortoiseBots::perfguard;
+int main()
+{
+    std::int64_t last = 0;
+    {
+        PassScope pass;
+        { StepScope first(1, "One", 1, last); tick += 2; }
+        tick += 50;
+        { StepScope second(2, "Two", 1, last); tick += 3; }
+    }
+    auto gap = Counters();
+    assert(WorstField(gap.worst, gap.worstMs) == "pass/botmgr/-:55");
+    assert(!gap.worst.guid && !gap.worst.mapId && !gap.worst.bot[0]);
+
+    ResetCounters();
+    {
+        PassScope pass;
+        StepScope bot(1, "One", 1, last);
+        Work("engine", "action", "move");
+        tick += 25;
+        { ScopedWork inner("engine", "pathfind", ""); tick += 40; }
+        tick += 25;
+    }
+    auto nested = Counters();
+    assert(WorstField(nested.worst, nested.worstMs) == "engine/pathfind/-:90");
+
+    ResetCounters();
+    {
+        PassScope pass;
+        Work("pass", "run", "");
+        {
+            ScopedWork issue("pass", "run", "issue");
+            tick += 10;
+            {
+                ScopedWork tiles("pass", "run", "load-tiles");
+                assert(std::string(Snapshot(g_cell).detail) == "load-tiles");
+                tick += 5100;
+            }
+            assert(std::string(Snapshot(g_cell).detail) == "issue");
+            tick += 10;
+        }
+        assert(!Snapshot(g_cell).detail[0]);
+    }
+    auto run = Counters();
+    assert(WorstField(run.worst, run.worstMs) == "pass/run/load-tiles:5120");
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "Config.h").write_text(
+                "struct Config { int GetIntDefault(const char*, int v) { return v; } } cfg;\n"
+                "#define sConfigMgr (&cfg)\n")
+            (root / "Log.h").write_text("#define TC_LOG_INFO(...)\n#define TC_LOG_WARN(...)\n")
+            binary = root / "scopes"
+            subprocess.run(["g++", "-std=c++17", "-pthread", "-I", tmp, "-I", GUARD_CPP.parent.parent,
+                            "-x", "c++", "-", "-o", binary], input=harness, text=True, check=True)
+            subprocess.run([binary], cwd=tmp, check=True)
+
+    def test_run_details(self):
+        folder = GUARD_CPP.parent / "run"
+        run = read(folder / "TbRun.cpp")
+        facts = read(folder / "TbRunFacts.cpp")
+        orders = read(folder / "TbRunOrders.cpp")
+        for source, signature, details in (
+                (run, "void Update(uint32 diffMs)", "drain-notes tasks stop-drops release"),
+                (run, "void RetryPendingCc()", "clear-retries"),
+                (run, "void SyncBinding(", "sync-binding"),
+                (run, "void Observe(", "observe"),
+                (run, "void TickRun(", "tick capture-before policy capture-after stall-stand approach-stand los-search los-sight"),
+                (facts, "bool ReadFacts(", "facts"),
+                (facts, "void ReadParty(", "party"),
+                (facts, "void ReadLead(", "lead"),
+                (facts, "const& InstanceDoors(", "instance-doors"),
+                (facts, "void ReadStep(", "step"),
+                (facts, "void HopCandidates(", "hop-candidates hop-grid"),
+                (facts, "PathObs QueryPath(", "query-path"),
+                (facts, "std::vector<std::uint32_t> FormationMembers(", "formation-index formation-scan"),
+                (orders, "OrderAnswer Issue(RunRec&", "issue"),
+                (orders, "MoveCheck CheckLeadMove(", "load-tiles calc-path")):
+            with self.subTest(signature=signature):
+                marks = re.findall(r'perfguard::ScopedWork \w+\("pass", "run", "([^"]+)"\);', body(source, signature))
+                self.assertEqual(marks, details.split())
+
     def test_keys_read_and_shipped(self):
         cpp = read(GUARD_CPP)
         self.assertIn('sConfigMgr->GetIntDefault(key, fallback)', cpp)
@@ -130,7 +220,7 @@ class PerfGuardWiring(unittest.TestCase):
         cpp = read(GUARD_CPP)
         work = body(cpp, "void Work(char const* phase")
         self.assertIn("if (!t_inPass || !Recording())", work)   # off/other thread: loads and a return
-        self.assertIn("CloseSpan(NowMs());", work)               # the span that ends is named before the new one
+        self.assertIn("CloseSpan(now);", work)                   # the span that ends is named before the new one
         self.assertIn("thread_local bool t_inPass", cpp)         # a background path query never writes the world thread's mark
         self.assertIn("t_inPass = true;", body(cpp, "PassScope::PassScope()"))
         self.assertIn("t_inPass = false;", body(cpp, "PassScope::~PassScope()"))
@@ -233,7 +323,15 @@ class PerfGuardWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::perfguard::PassScope perfPass;", update)
         self.assertIn("BotMgr::Instance().Update(diff);", update)
         self.assertLess(update.index("PassScope perfPass;"), update.index("BotMgr::Instance().Update(diff);"))
-        self.assertIn('TortoiseBots::perfguard::Work("pass", "services", "");', update)
+        # Every service has its own mark, so `worst=` can name the one that took the pass's time instead of
+        # blaming the last mark the pass set.
+        for service in ("hire", "altbots", "abandoned", "pool-reset", "passing-buffs", "pool-scheduler",
+                        "pool-create", "lineage", "bg", "ahbot", "dashboard", "resistgear", "run",
+                        "hire-companions", "dash-runs", "cmd-maintain", "place", "cmdr-budget", "cmd-feeds",
+                        "cmd-view", "cmd-combat", "raids", "arena", "run-trace", "why-trace",
+                        "decision-capture"):
+            self.assertIn('TortoiseBots::perfguard::Work("pass", "%s", "");' % service, update)
+        self.assertNotIn('Work("pass", "services", "")', update)
 
         botmgr = read(BOTMGR)
         one = body(botmgr, "auto updateOne = ")
@@ -250,12 +348,12 @@ class PerfGuardWiring(unittest.TestCase):
                       read(SESSION))
 
         engine = read(ENGINE)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state));', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "values", "");', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "triggers", "");', engine)
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str());', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "tick", BotStateName(state), queue.Size(), triggerCheckCount);', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "values", "", queue.Size(), triggerCheckCount);', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "triggers.isactive", "", queue.Size(), triggerCheckCount);', engine)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str(),', engine)
         execute = body(engine, "bool Engine::ListenAndExecute(Action* action, Event& event)")
-        self.assertIn('TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str());', execute)
+        self.assertIn('TortoiseBots::perfguard::Work("engine", "action", action->getName().c_str(),', execute)
         self.assertLess(execute.index('perfguard::Work("engine", "action"'), execute.index("Action* prevExecutedAction"))
 
         tick = body(read(ENGINE_TICK), "void Tick(Brain* brain, uint32 diff)")
@@ -265,13 +363,66 @@ class PerfGuardWiring(unittest.TestCase):
 
         # Each nested subsystem is a scope: a quick query cannot leave its name behind for the caller.
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("pathfind");',
-                      body(read(WORLDPOS), "WorldPosition::getPathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>"))
+                      body(read(WORLDPOS), "WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>"))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("travel");',
                       body(read(TRAVEL), "TravelNode::getNodeMap("))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("travel");',
                       body(read(TRAVEL), "TravelPath TravelNodeMap::getFullPath("))
         self.assertIn('TortoiseBots::perfguard::ScopedStep perfWork("movement");',
                       body(read(MOVEMENT), "bool MovementAction::MoveTo(uint32 mapId"))
+
+    def test_trigger_path_mark_sequence(self):
+        engine = read(ENGINE)
+        trigger_cpp = read(ROOT / "ai/playerbot/strategy/Trigger.cpp")
+        queue_cpp = read(ROOT / "ai/playerbot/strategy/Queue.cpp")
+        queue_h = read(ROOT / "ai/playerbot/strategy/Queue.h")
+
+        tick = body(engine, "bool Engine::DoNextAction(")
+        self.assertIn("triggerCheckCount = 0;", tick)
+        marks = [
+            'perfguard::Work("engine", "values", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "triggers.isactive", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "defaults", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "why", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "select", "", queue.Size(), triggerCheckCount);',
+            'perfguard::Work("engine", "check", actionNode->getName().c_str(),',
+        ]
+        for mark in marks:
+            self.assertIn(mark, tick)
+        self.assertEqual([tick.index(m) for m in marks], sorted(tick.index(m) for m in marks))
+        self.assertLess(tick.index("RevalidateQueue();"), tick.index('perfguard::Work("engine", "select"'))
+        self.assertLess(tick.index("queue.Peek()"), tick.index('perfguard::Work("engine", "check", actionNode'))
+
+        triggers = body(engine, "void Engine::ProcessTriggers(bool minimal)")
+        self.assertIn("triggerCheckCount = 0;", triggers)
+        self.assertIn("++triggerCheckCount;", triggers)
+        self.assertLess(triggers.index('Work("engine", "triggers.isactive", trigger->getName().c_str()'),
+                        triggers.index("Event event = trigger->Check();"))
+        self.assertIn("queue.Size(), triggerCheckCount);", triggers)
+
+        stale = body(engine, "void Engine::RevalidateQueue()")
+        self.assertIn('Work("engine", "triggers.stale", source->getName().c_str()', stale)
+        self.assertLess(stale.index('Work("engine", "triggers.stale"'), stale.index("source->IsActive()"))
+        self.assertIn('Work("engine", "revalidate", "", queue.Size(), triggerCheckCount);', stale)
+
+        handlers = body(engine, "bool Engine::MultiplyAndPush(NextAction** actions")
+        self.assertIn('Work("engine", "triggers.handlers", nextAction->getName().c_str()', handlers)
+        self.assertIn('Work("engine", "defaults", nextAction->getName().c_str()', handlers)
+        self.assertIn("queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,", handlers)
+
+        check = body(trigger_cpp, "Event Trigger::Check()")
+        self.assertIn('Work("engine", "triggers.isactive", getName().c_str()', check)
+        self.assertIn("GetQueueSize()", check)
+        self.assertIn("GetTriggerCheckCount()", check)
+        self.assertLess(check.index('Work("engine", "triggers.isactive"'), check.index("IsActive()"))
+
+        push = body(queue_cpp, "ActionBasket* Queue::Push(")
+        self.assertIn("bool markQueueScan", push)
+        self.assertIn('Work("engine", "triggers.queue", name.c_str()', push)
+        self.assertIn("static_cast<std::int32_t>(actions.size()), checks);", push)
+        self.assertIn("bool markQueueScan = false", queue_h)
+        self.assertIn("int Size() const;", queue_h)
 
     def test_map_entry_attribution_and_lever(self):
         # The far-teleport ack is split into the core's worldport (map load) and the module's hook, and the near ack
@@ -306,7 +457,13 @@ class PerfGuardWiring(unittest.TestCase):
         self.assertIn('created ? "1" : "0"', pure)
         cpp = read(GUARD_CPP)
         self.assertIn("g_counters.BeginPass();", body(cpp, "PassScope::PassScope()"))
-        self.assertIn("g_counters.EndPass(elapsed, g_mark);", body(cpp, "PassScope::~PassScope()"))
+        # The slowest pass keeps its own longest stretch of work, not the mark left at its end.
+        work = body(cpp, "void Work(char const* phase")
+        self.assertIn("NoteMark(now);", work)
+        self.assertIn("g_markStartMs = now;", body(cpp, "PassScope::PassScope()"))
+        self.assertIn("NoteMark(now);", body(cpp, "PassScope::~PassScope()"))
+        self.assertIn("g_counters.EndPass(elapsed);", body(cpp, "PassScope::~PassScope()"))
+        self.assertIn("g_counters.NoteStep(", body(cpp, "void NoteMark(std::int64_t nowMs)"))
         self.assertIn("g_counters.CountStep(step);", body(cpp, "ScopedStep::ScopedStep(char const* step)"))
         self.assertIn("g_ackLimiter.BeginPass();", body(cpp, "PassScope::PassScope()"))
         self.assertIn("TeleportLine(g_mark.bot", body(cpp, "void TeleportStep("))

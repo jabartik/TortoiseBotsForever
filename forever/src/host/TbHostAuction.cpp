@@ -1,4 +1,5 @@
 #include "host/TbHostAuction.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/policy/ah/AhListingPolicy.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
 
@@ -127,13 +128,18 @@ bool IsWorldAuctionEnabled()
     return sConfigMgr->GetBoolDefault("TortoiseBots.World.Auction", true);
 }
 
-bool IsFactionAuctionHouse(Creature const* auctioneer)
+uint32_t FactionHouseId(Creature const* auctioneer)
 {
     if (!auctioneer)
-        return false;
+        return 0;
     uint32 houseId = 0;
     AuctionHouseEntry const* entry = AuctionHouseMgr::GetAuctionHouseEntry(auctioneer->GetFaction(), &houseId);
-    return entry != nullptr && houseId != kNeutralAuctionHouseId;
+    return (entry != nullptr && houseId != kNeutralAuctionHouseId) ? houseId : 0;
+}
+
+bool IsFactionAuctionHouse(Creature const* auctioneer)
+{
+    return FactionHouseId(auctioneer) != 0;
 }
 
 Creature* NpcIfCanInteract(Player* bot, ObjectGuid const& guid)
@@ -215,9 +221,11 @@ std::vector<AhListingView> QueryMarketByItemId(Player* bot, Creature const* auct
 }
 
 std::vector<AhListingView> QueryMarketByName(Player* bot, Creature const* auctioneer, std::string const& nameSubstr,
-    uint32_t offset)
+    uint32_t offset, uint32_t* outBucketTotal)
 {
     std::vector<AhListingView> out;
+    if (outBucketTotal)
+        *outBucketTotal = 0;
     if (!bot || !bot->GetSession())
         return out;
     AuctionHouseObject* house = FactionHouseOf(auctioneer);
@@ -228,19 +236,36 @@ std::vector<AhListingView> QueryMarketByName(Player* bot, Creature const* auctio
     if (!Utf8toWStr(nameSubstr, wname))
         wname.clear();
 
-    WorldPackets::AuctionHouse::AuctionListBucketsResult bucketsResult;
     // The core keeps only buckets whose quality bit is in the mask (the client always sends every quality); None matched nothing.
     EnumFlag<AuctionHouseFilterMask> const everyQuality = AuctionHouseFilterMask::PoorQuality | AuctionHouseFilterMask::CommonQuality
         | AuctionHouseFilterMask::UncommonQuality | AuctionHouseFilterMask::RareQuality | AuctionHouseFilterMask::EpicQuality
         | AuctionHouseFilterMask::LegendaryQuality | AuctionHouseFilterMask::ArtifactQuality;
+
+    // The core's BuildListBuckets does not clamp an offset past its bucket count (its result span would walk off the
+    // bucket vector). The first call always uses offset 0; a later page only passes its offset when it is below the
+    // count just read, and the house cannot change between the two calls on the world thread.
+    WorldPackets::AuctionHouse::AuctionListBucketsResult bucketsResult;
     house->BuildListBuckets(bucketsResult, bot, wname, 0, MAX_LEVEL, everyQuality,
-        std::nullopt, {}, 0, offset, {});
+        std::nullopt, {}, 0, 0, {});
+    uint32_t const bucketTotal = static_cast<uint32_t>(std::max<int32_t>(0, bucketsResult.TotalCount));
+    if (outBucketTotal)
+        *outBucketTotal = bucketTotal;
+    WorldPackets::AuctionHouse::AuctionListBucketsResult offsetBucketsResult;
+    WorldPackets::AuctionHouse::AuctionListBucketsResult const* buckets = &bucketsResult;
+    if (offset > 0)
+    {
+        if (offset >= bucketTotal)
+            return out;
+        house->BuildListBuckets(offsetBucketsResult, bot, wname, 0, MAX_LEVEL, everyQuality,
+            std::nullopt, {}, 0, offset, {});
+        buckets = &offsetBucketsResult;
+    }
 
     std::string const lowerSub = LowerAscii(nameSubstr);
-    size_t const maxBuckets = std::min<size_t>(bucketsResult.Buckets.size(), 50);
+    size_t const maxBuckets = std::min<size_t>(buckets->Buckets.size(), 50);
     for (size_t i = 0; i < maxBuckets; ++i)
     {
-        uint32_t const itemId = bucketsResult.Buckets[i].Key.ItemID;
+        uint32_t const itemId = buckets->Buckets[i].Key.ItemID;
         if (!lowerSub.empty())
         {
             ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId);
@@ -305,6 +330,8 @@ bool PostItem(Player* bot, Creature* auctioneer, Item* item, uint64_t minBid, ui
 
     if (!bot || !bot->GetSession() || !item)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() > 1)
@@ -312,6 +339,8 @@ bool PostItem(Player* bot, Creature* auctioneer, Item* item, uint64_t minBid, ui
 
     uint32_t const itemId = item->GetEntry();
     uint64_t const deposit = GetDeposit(bot, auctioneer, item, 1, runTimeMinutes, false);
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, deposit))
+        return fail("kit-money");
     ObjectGuid const itemGuid = item->GetGUID();
     size_t const pendingBefore = sAuctionMgr->PendingAuctionCount(bot);
 
@@ -349,6 +378,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
 
     if (!bot || !bot->GetSession() || !item || count == 0)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))   // stacks too: a hire sells only what it received (#1314)
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() <= 1)
@@ -359,6 +390,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
     uint32_t const itemId = item->GetEntry();
     uint32_t const countBefore = item->GetCount();
     uint64_t const deposit = GetDeposit(bot, auctioneer, item, count, runTimeMinutes, true);
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, deposit))
+        return fail("kit-money");
     ObjectGuid const itemGuid = item->GetGUID();
     size_t const pendingBefore = sAuctionMgr->PendingAuctionCount(bot);
 
@@ -397,6 +430,8 @@ bool BuyItem(Player* bot, Creature* auctioneer, uint32_t auctionId, uint64_t buy
         return fail("invalid");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, buyoutPrice))
+        return fail("kit-money");
 
     AuctionHouseObject* house = FactionHouseOf(auctioneer);
     AuctionPosting* posting = house ? house->GetAuction(auctionId) : nullptr;
@@ -438,6 +473,15 @@ bool BuyCommodity(Player* bot, Creature* auctioneer, uint32_t itemId, uint32_t q
         return fail("no-auctioneer");
 
     uint64_t const moneyBefore = bot->GetMoney();
+    // The price first: a hire buys only with what is above its start money.
+    if (AuctionHouseObject* house = FactionHouseOf(auctioneer))
+        if (CommodityQuote const* quote = house->CreateCommodityQuote(bot, itemId, quantity))
+        {
+            uint64_t const price = quote->TotalPrice;
+            house->CancelCommodityQuote(bot->GetGUID());
+            if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, price))
+                return fail("kit-money");
+        }
 
     WorldPackets::AuctionHouse::AuctionGetCommodityQuote quotePkt{ WorldPacket(CMSG_AUCTION_GET_COMMODITY_QUOTE) };
     quotePkt.Auctioneer = auctioneer->GetGUID();

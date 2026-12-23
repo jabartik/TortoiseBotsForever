@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/ChatHelper.h"
@@ -6,10 +7,28 @@
 #include "playerbot/strategy/Value.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
+#include "playerbot/policy/combat/AutoCcHoldPolicy.h"
 #include <map>
 
 namespace ai
 {
+    // The mobs the group's bots reserved for automatic crowd control
+    // (AutoCcHoldPolicy.h). Any thread; a raid icon on the mob suspends its
+    // reservation at once and the chooser then drops it.
+    namespace autocc
+    {
+        // False when `mob` is free for the group.
+        bool FindReservation(Group* group, Unit* mob, AutoCcHold& hold);
+        bool ReservedBy(Player* caster, Unit* mob);
+        // The guid key of the caster's reserved mob, 0 for none.
+        std::uint64_t ReservedMob(Player* caster);
+        bool ReservesAnother(Player* caster, Unit* mob);
+        bool Reserve(Player* caster, Unit* mob);
+        void ReservationLanded(Player* caster, Unit* mob, std::uint32_t leftMs);
+        void ReleaseReservation(Player* caster, bool auraUp = false);
+        std::uint8_t ReservationBreaks(Unit* mob);
+    }
+
     class FindTargetStrategy
     {
     public:
@@ -52,6 +71,15 @@ namespace ai
         // (sheep, sap, gouge, shackle, hibernate, trap, seduction, ...), a
         // fear or a banish. Frost Nova's root is not crowd control here.
         static bool IsCrowdControlled(PlayerbotAI* ai, Unit* unit);
+        // A unit damage dealers must leave: damage-breakable CC, fear, banish,
+        // roots or a stun, unless a skull mark orders it killed. The helper
+        // also reads HasBreakableCC so sleep, repentance and the other
+        // breakable auras stay covered.
+        static bool IsCrowdControlledForDamage(PlayerbotAI* ai, Unit* unit);
+        // True when `unit` is crowd-controlled and another uncontrolled
+        // attacker remains: leave it and take the next target. When every
+        // remaining enemy is held the pick falls back to it so the fight ends.
+        static bool SkipsCrowdControlledTarget(PlayerbotAI* ai, Unit* unit);
         // `caster`'s cast bar is a crowd-control spell aimed at `target`.
         static bool IsCastingCcAt(Unit* caster, Unit* target);
         // The spell carries a crowd-control mechanic (polymorph, banish,
@@ -59,7 +87,8 @@ namespace ai
         static bool IsCcSpell(SpellInfo const* info);
 
     protected:
-        // Moon or a bot's assigned "rti cc" mark, crowd-controlled or not.
+        // Moon, a bot's assigned "rti cc" mark or a mob reserved for
+        // automatic crowd control, crowd-controlled or not.
         bool IsCcMark(Unit* attacker);
         // A CC mark the party leaves alone: a mark that is crowd-controlled,
         // has a group member's CC cast bar on it, is not fighting yet, or is
@@ -130,11 +159,25 @@ namespace ai
         // crowd control right now.
         bool IsCcMarkedUnit(Unit* unit);
         bool IsCrowdControlledUnit(Unit* unit);
-        // A unit under the group's damage-breakable crowd control stands inside
-        // the area of the running channel or ground effect `spell`: it is
-        // cancelled (the spell's cast-start guard only saw the area before the
-        // sheep landed). The area's centre and radius come from the spell data.
-        bool CcInRunningArea(Spell const* spell);
+        // Whether the running area channel `spell` (Blizzard, Volley, Rain of Fire, Hurricane) must stop now, looked at
+        // every 500 ms (AreaChannelShouldStop in AreaSpellSafetyPolicy.h): a damage-breakable crowd-controlled unit inside
+        // the blast's reach (the one the cast-start guard used, wander margin included), or no enemy that fights the group
+        // inside the radius for 1 s. A new idle creature walking in never stops it. Every channel check calls this.
+        bool AreaChannelStop(Spell const* spell);
+        // An enemy the group is not fighting yet (see AreaSpellSafetyPolicy.h IsUninvolvedEnemy) stands within `reach` of
+        // the point. Reads "possible targets no los" (every unfriendly unit within AiPlayerbot.SightDistance, 60 yd, of the
+        // bot: the cast range 30-35 yd plus the blast reach of at most 10 yd is inside it), so no new grid search.
+        // `spareNeutral`: an emergency spell, neutral creatures do not count. A `coneDegrees` other than 0 counts only the
+        // units in that cone from the point, cast towards (faceX, faceY).
+        bool UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell = nullptr,
+            bool spareNeutral = false, float coneDegrees = 0.0f, float faceX = 0.0f, float faceY = 0.0f,
+            float chainSourceReach = -1.0f);
+        // The same for a swing copy around the caster (Blade Flurry, Sweeping Strikes): the copied swing hits a mob in melee
+        // reach, so it is not started beside an idle one, except by the tank.
+        bool UninvolvedEnemyInSwingReach();
+        // `unit` is in combat with the bot, its master, a group member or anything they control (pet, guardian, totem): it
+        // is their victim or carries their threat.
+        bool FightsGroup(Unit* unit);
         // The verdict every enemy-area guard returns for a blast centred on
         // `center` with `radius`: a `.tb ignore` mob near it, an enemy under
         // damage-breakable CC in it (the "possible targets no los" list, where
@@ -145,6 +188,10 @@ namespace ai
         // area spell whose blast is judged (null when it is not one): it feeds
         // the marked-unit hit test, so a neutral mark the spell can hit counts.
         bool AreaSpellBlocked(WorldObject* center, float radius, SpellInfo const* spell = nullptr);
+        // The same verdict for a blast on a ground point (x, y, z) with `radius` (the spell's real reach, margin included):
+        // where the cast actually lands, not where the target stands. The list scans are not limited to "attackers", so a
+        // sapped or sheeped mob that attacks nobody is found.
+        bool AreaSpellBlockedAt(float x, float y, float z, float radius, SpellInfo const* spell = nullptr);
         // The breakable-CC half alone, forced to a spot and radius.
         bool BreakableCcNear(WorldObject* center, float radius);
         // A `.tb ignore` mob near the spell: within the ignore radius of this
@@ -152,6 +199,10 @@ namespace ai
         bool IgnoredMobNear(WorldObject* blastCenter, float blastRadius);
 
     private:
+        // ProtectedEnemyNear's scan, with the blast's reach and height test given by the caller (a unit, or a ground point).
+        bool ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::function<float(Unit*)> heightOf, float radius,
+            bool includeMarks, Unit* skip, SpellInfo const* spell);
+        bool IgnoredMobNearPoint(float x, float y, float z, float blastRadius);
         // "possible targets no los" around one point: the list a
         // crowd-controlled unit stays in while it attacks nobody.
         bool BreakableCcNear(float x, float y, float z, uint32 mapId, float radius);

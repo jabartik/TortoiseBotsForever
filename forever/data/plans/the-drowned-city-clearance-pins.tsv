@@ -1,0 +1,5 @@
+# the_drowned_city clearance pins (forever/tools/plan_clearance.py load_pins): a pin holds only while the distance stays at
+# floor_yd or more, and a pin no finding needs fails the plan test. The flooded quarter is left out (2026_12_23_01) and
+# the other creatures core 0.1.43 moved stand far below the walk. One pin, on the live-proven walk to group 31:
+leg	seq	kind	id	floor_yd	class	reason
+1	42	pack	48100071	8.8	route	the walk from pull group 29 to group 31 passes 8.9 yd from a Brinescale Priestess (260096) of Var'Taka's pack; that pack joins early in every live try (steps 50-66, four tries, 0 deaths), so it is fought before or on this walk

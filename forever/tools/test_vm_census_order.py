@@ -89,6 +89,12 @@ class Env:
         return [l.split(" ", 1)[1] for l in self.events.read_text().splitlines()]
 
 
+RSYNC = shutil.which("rsync")
+if RSYNC is None:
+    print("test_vm_census_order: SKIP (rsync is not installed; the fake rsync calls the real rsync)")
+
+
+@unittest.skipUnless(RSYNC, "rsync is not installed")
 class VmCensusOrder(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="vmcensus-"))

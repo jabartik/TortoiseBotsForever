@@ -1,4 +1,5 @@
 #include "host/TbLegacyConfig.h"
+#include "host/TbPoolBags.h"
 #include <utility>
 
 #include "playerbot/playerbot.h"
@@ -98,6 +99,13 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
     uint32 questID = quest->GetQuestId();
     if (bot->GetQuestRewardStatus(questID))
     {
+        return false;
+    }
+
+    int32 const money = tbhost::quest::RewardOrRequiredMoney(quest);
+    if (money < 0 && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, uint64(-money)))
+    {
+        ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
         return false;
     }
 

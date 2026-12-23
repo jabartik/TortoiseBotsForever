@@ -40,9 +40,9 @@ Bots cover all nine Vanilla classes. Each bot is assigned a spec for its class a
 
 The bot counts spent talent points in each of its three class trees. The tree with the most points picks the combat strategy. Hybrid classes also read stance, form, and gear to confirm the role.
 
-A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec; a class-spec word (or a forced spec tab) sets the tab itself and wins when set.
+A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`, and with `.tb role <bot> <tank|healer|dps|none>` for their own party or commanded bots; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec; a class-spec word (or a forced spec tab) sets the tab itself and wins when set.
 Without an override, role detection uses:
-- Party composition, stance or form, and tanking gear.
+- Party composition, stance or form, and tanking gear. A warrior's stance is the tank read from level 10 (Defensive Stance); a shield alone is the starter read below that level, so a shield left from a cleared tank order does not keep a warrior a tank.
 - A feral druid plays Bear only when given the tank role; otherwise it plays Cat.
 - The shaman tank spec is Not on ForeverCore yet, so no shaman is detected as a tank from its build.
 
@@ -52,7 +52,7 @@ Without an override, role detection uses:
 
 | Subsystem | Trigger | Bot Behavior |
 | :--- | :--- | :--- |
-| **Resting & Recovery** | Out of combat, health or mana low. | Sits and eats or drinks to recover. See [Combat settings](../server/settings/combat.md). |
+| **Resting & Recovery** | Out of combat, health or mana low. | Sits and eats or drinks to recover. A low-mana healer finishes its drink to the stop line before medium/almost-full top-ups; critical and low health still heal at once. See [Combat settings](../server/settings/combat.md). |
 | **Buffs & Imbues** | Buff missing on self or party member. | Recasts class buffs, seals, auras, and weapon poisons out of combat. |
 | **Targeting & Assist** | Tank or party leader engages. | Assists the leader's target and leaves crowd-controlled mobs alone. |
 | **Finishing Runners** | Enemy mob flees below 30% health. | Ranged DPS finish within spell range; eligible melee close distance. See details below. |
@@ -80,6 +80,8 @@ When an enemy mob flees below 30% health (fleeing or fleeing for help, still in 
 ### Party Threat Back-Off
 
 In groups with the `threat` strategy active, damage dealers watch their threat against the tank. AoE threat at 50% of the tank's pauses area spells (*Volley*, *Multi-Shot*, *Blizzard*, *Flamestrike*, *Rain of Fire*, *Chain Lightning*) until threat stabilizes. Single-target threat pauses nukes only once it is climbing to pass the tank (at or above 80% with a rising trend), not on a flat 80% reading. Boss-specific threat-successor rows (`ai_boss_tactic` kind `threat_successor`) are **Not on ForeverCore yet**; without one, a taunt-immune boss keeps the highest tank as the reference, so the raid still has a working cap. On a taunt-immune target, with or without the row, the back-off also holds in a commanded group while the mob hits a member; elsewhere it still yields.
+
+Enemy-area spells (*Blizzard*, *Volley*, *Rain of Fire*, *Hurricane*, *Flamestrike* and the like) are not cast while an enemy the group is not fighting yet (hostile or neutral, awake; not a critter, totem or pet) stands inside the blast plus 2 yards. For an area around the caster (*Arcane Explosion*, *Whirlwind*, *Holy Nova*, *Blade Flurry*, *Sweeping Strikes*) this holds only for bots that are not the tank: a tank keeps *Thunder Clap*, *Demoralizing Shout*, *Consecration* and *Swipe*. They are also not cast while a crowd-controlled mob stands there (plus 5 yards for a wandering sheep). A running area channel is looked at every half second with the same reach and stops when crowd control comes inside it or when no enemy that fights the group has stood in the blast for 1 second. Enemy players and their pets never hold a spell back. A cone (*Cone of Cold*) only counts what stands in its angle, and a mage or priest hit in melee still uses *Frost Nova* or *Psychic Scream* beside a neutral creature. A running channel stops for crowd control only 2 yards deeper inside than where the cast would be refused. Enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. A player's direct order (`do blizzard` or `cast`) is carried out, and for the first 3 seconds of the channel it started, too few targets do not stop it (an idle pack has not been pulled yet); crowd control in the blast still does.
 
 ### Healer Off-DPS (`offdps`)
 
@@ -118,7 +120,11 @@ Per bot, use [`.bot behavior <bot|party|raid> offheal|offdps <on|off>`](../play/
 
 ### Spell Downranking
 
-Healing bots pick the lowest spell rank that covers the target's missing health, to save mana. Full ranks are used at or below critical health (`CriticalHealth`, 20% default). Some lines never downrank: heal-over-time spells, shields, area heals, and cooldown heals.
+Healing bots pick the lowest spell rank that covers the target's missing health plus the damage expected during the cast time, to save mana, and never a rank the healer cannot pay: when the top rank is unaffordable, the line is cast at the most expensive rank the mana covers instead of being skipped for a lower-level spell. A priest therefore keeps casting *Heal* at its affordable rank (party or self) rather than switching to *Lesser Heal* while any *Heal* rank is payable; *Lesser Heal* is only the fallback when no *Heal* rank is known or the cheapest known rank is unaffordable. Full ranks are used at or below critical health (`CriticalHealth`, 20% default). Some lines never downrank: heal-over-time spells, shields, area heals, and cooldown heals.
+
+### Healer Resting Order
+
+Out of combat, when nobody is in combat and nobody is below the low-health line, a healing bot whose mana is under the drink start line (`HighMana` 65% default) sits down to drink to the stop line (`AlmostFullHealth` 90% with the item cheat, 85% otherwise) before topping up a member in the medium or almost-full band. While the bot is drinking or resuming a cut-short drink below that stop line, those top-ups and the priest's *Renew* top-up wait instead of standing the bot up; a danger heal (critical or low health) always fires immediately. A healer with no usable drink, or whose follow/meal gate refuses the drink, falls through to its heals instead of idling.
 
 ### Healer Positioning
 

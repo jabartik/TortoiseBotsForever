@@ -31,13 +31,24 @@ fire no rule until their rows land.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
 - **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
-  (`AiPlayerbot.DungeonRunCharmYield`).
+  (`AiPlayerbot.DungeonRunCharmYield`). A member possessed by a damage-breaking possess (Baroness Anastari's Possess)
+  is the exception: damage dealers hit it with direct single-target damage only (no area damage, crowd control,
+  interrupts, damage-over-time, channels or big finishers); below 40 % health only one damage dealer attacks it —
+  the same pick for every bot, from the group alone: a melee non-rogue (warrior, paladin, shaman), else a wand user,
+  else a hunter, else a rogue, never the tank or a healer — and it only auto-attacks (melee swings, Shoot, Auto
+  Shot), no spell or ability. Below 30 % everyone stops. With no eligible damage dealer nobody attacks
+  it below 40 % and the party stays on the boss. Healers stay off it and the tank keeps the boss. Damage-over-time
+  procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. This works whether the setting
+  is on or off.
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
   Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
-  boss. A seat is given up after three refused moves, and the bot falls back to its ordinary reach.
-  A melee seat holds only while the boss is in melee range of the seat itself; out of reach the bot fights from
-  melee instead of trading between the seat and the boss (Sneed's Shredder).
+  boss. A seat is used only while it fits the fight now: ranged and healer seats stay 8–35 yd from the boss's current
+  position with line of sight (a healer seat also within heal range of the tank), a melee seat inside melee reach;
+  otherwise the seat is skipped, logged once (`rule=stand-skip`), and the bot fights from where it stands. A hold is
+  dropped at once when the boss it was for dies or changes entry. A seat is given up after three refused moves, and
+  the bot falls back to its ordinary reach. After reaching its seat the bot attacks and casts from there; the hold
+  only stops further movement.
 - **One mover at a time**: with any of `DungeonRunTankPost`, `DungeonRunTankPostHealers`, `DungeonRunSeekAura`,
   `DungeonRunBossSpread` or `DungeonRunAuraTactics` on, a bot obeys one boss mover per tick, in this order: survival
   (freeze, flee, avoid cast, step behind), tank post, post healer, gather (until the buff lands), the walk to its
@@ -138,6 +149,36 @@ Bots run boss tactics when all of these hold:
 
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
 in combat, so a threat wipe does not cost a bot its seat.
+
+## Boss plans
+
+You can change how the bots play a boss, in dungeons and raids, without asking an admin. The server's own tactics are never touched: your plan sits on top of them, and a reset only removes your plan.
+
+**What you can set, per boss**
+
+| Setting | Choices | What the bots do while that boss fights |
+| :--- | :--- | :--- |
+| Kill order | Default, Adds first, Boss first, Custom | Adds first: the damage dealers leave the boss to the tank while an add is up. Boss first: they stay on the boss and the tanks keep the adds. Custom: the order you gave for this boss's adds and the boss (addon only). |
+| Area spells | Default, No AoE | No area spells. |
+| Fear | Default, Never | No fear effects. |
+| Other crowd control | Default, Never | No sheep, banish, shackle, sap, sleep, trap or charm. |
+| Tank position | Default, Tank here | The tank holding the boss drags it to the spot where you stood when you set it. The bots at range then keep their normal distance instead of the seats that fit the old place. A boss that will not follow (it stands and casts) is fought where it stands. |
+
+A plan can only hold something back: it never turns on something your party has switched off. A fight of several bosses (the Four Horsemen and similar) has one plan for the whole fight, and its kill order is off. A boss whose own rows already place the tank keeps that place. A tank spot is refused on another map, without a walkable route to it, or inside a known hazard.
+
+**Whose plan counts.** The leader's plan counts for the whole group; if the leader is a bot, the plan of the player who commands it. A group without a real player has no plan. Everybody edits their own plan, and it becomes active when they become the leader. Other players' plans are not shown.
+
+**What wins, highest first**
+
+1. Survival and hard rules: running from a danger, standing still, avoid-cast, hold-kill, gate-hold, one-at-a-time, linked-death, needs-aura and the built-in Fankriss, Viscidus and Four Horsemen logic.
+2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target).
+3. Your boss plan.
+4. The orders a bot-led dungeon run gives by itself.
+5. The server's default rows.
+
+A change or a reset works at once, also in combat. If the preferred target cannot be attacked, the bot picks its usual target instead of standing idle. Bots do not announce the plan in chat.
+
+**Where to set it.** In the addon, the Boss plans entry in the left menu works also outside an instance, so you can prepare before a raid. In chat, `.bot tactics` shows the bosses you changed in your instance, `.bot tactics <boss>` shows one, and `.bot tactics <boss> adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset` changes it; `.bot tactics reset all` clears every plan you made. The boss is part of its name (any case; the instance you are in is searched first), its entry number, or `target`. A custom kill order can be set in the addon only. The server switch is `TortoiseBots.Player.BossPlans` (on by default); off, no plan is applied, the plans you made are kept, and the addon hides the entry.
 
 ## Raids
 

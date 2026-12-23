@@ -418,6 +418,28 @@ class BossDataTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertIn("db check skipped", notes)
 
+    def test_citation_constants_cached_per_file(self):
+        fx = self.make()
+        fx.rebuild()
+        rows = boss_data.read_rows(fx.csv)
+        citations = boss_data.parse_source(rows[0])
+        cache = {}
+        calls = []
+        original = boss_data.constant_values
+
+        def counting(lines):
+            calls.append(True)
+            return original(lines)
+
+        boss_data.constant_values = counting
+        try:
+            for _ in range(2):
+                list(boss_data.check_citations(rows[0], citations, fx.dir / "core",
+                                               fx.dir / "nokb", cache))
+        finally:
+            boss_data.constant_values = original
+        self.assertEqual(len(calls), 1)
+
     def test_alias_row_builds(self):
         # Spec failing case 1: today the build rejects the row kind, so the boss carries no alias.
         rows = [ability(), add(), phase("p1", "start", 1, source="boss.cpp:3"), alias()]
@@ -590,6 +612,76 @@ class BossDataTest(unittest.TestCase):
         self.assertTrue(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 300000))
         self.assertFalse(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 3000))
         self.assertFalse(boss_data._has_number([(1, "a1000 * 10")], 10000))
+
+    def test_duration_literals_count_as_milliseconds(self):
+        self.assertTrue(boss_data._has_number([(1, "_events.ScheduleEvent(EV_SLAM, 12s);")], 12000))
+        self.assertTrue(boss_data._has_number([(1, "_events.Repeat(20s, 25s);")], 25000))
+        self.assertTrue(boss_data._has_number([(1, "return 250ms;")], 250))
+        self.assertFalse(boss_data._has_number([(1, "12s")], 1200))
+        self.assertFalse(boss_data._has_number([(1, "12seconds")], 12000))
+
+    def test_drowned_city_duration_citations(self):
+        names = {
+            "spells": dict(NAMES["spells"], **{"1283250": {"name": "Drench", "castMs": 0}}),
+            "creatures": dict(NAMES["creatures"]),
+        }
+        rows = [dict(r) for r in BASE_ROWS] + [
+            ability(key="1283250", a="8000", b="20000", c="25000", d="t=random",
+                    source="boss.cpp:9;boss.cpp:10-11")
+        ]
+        fx = self.make(rows, names=names)
+        core = fx.dir / "core" / "boss.cpp"
+        core.write_text("\n".join(CORE + [
+            "#define SPELL_TDC_DRENCH 1283250",
+            "void sched() { _events.ScheduleEvent(EV_DRENCH, 8s); }",
+            "void cast() { TdcCast(me, target, SPELL_TDC_DRENCH); }",
+            "void repeat() { _events.Repeat(20s, 25s); }",
+        ]) + "\n")
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertEqual(errors, [])
+        bad = [dict(r) for r in rows]
+        bad[-1]["source"] = "boss.cpp:9;boss.cpp:11"
+        fx.write(bad, names=names)
+        fx.rebuild()
+        errors, _ = fx.validate()
+        self.assertTrue(any("do not define spell 1283250" in e for e in errors), errors)
+
+    def test_drowned_city_marrow_standing_guards(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        marrow = doc["bosses"]["260202"]
+        adds = {a["entry"]: a["role"] for a in marrow["adds"]}
+        self.assertEqual(adds[260205], "summon")
+        self.assertEqual(adds[260213], "summon")
+        self.assertEqual(adds[260214], "summon")
+        self.assertEqual(adds[268477], "linked")
+        self.assertEqual(adds[268478], "linked")
+        self.assertEqual(adds[268476], "linked")
+        self.assertTrue(any("268477" in note and "stand" in note for note in marrow["notes"]))
+
+    def test_drowned_city_ability_flags(self):
+        rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
+        doc = boss_data.build_document(rows, boss_data.read_names(boss_data.DEFAULT_NAMES))
+        bosses = {str(e): doc["bosses"][str(e)] for e in (258905, 260042, 260202, 260243)}
+        abilities = {a["sid"]: a for b in bosses.values() for a in b["abilities"]}
+        self.assertEqual((abilities[1282519]["target"], abilities[1282519]["aura"]), ("aoe", True))
+        self.assertEqual((abilities[1282842]["target"], abilities[1282842]["aura"]), ("random", False))
+        self.assertEqual((abilities[1283027]["target"], abilities[1283027]["self"]), ("self", True))
+        self.assertEqual((abilities[1283313]["target"], abilities[1283313]["aura"]), ("aoe", True))
+        self.assertEqual((abilities[1313471]["target"], abilities[1313471]["aura"]), ("random", True))
+        notes = [n for b in bosses.values() for n in b["notes"]]
+        self.assertTrue(any("10 yd" in n and "magic-dispellable" in n for n in notes))
+        self.assertTrue(any("1282843" in n and "dummy" in n for n in notes))
+        self.assertTrue(any("Poisoned Blood" in n and "caster" in n for n in notes))
+
+    def test_has_number_reads_cpp_duration_literals(self):
+        lines = [(1, "{ SPELL_X, CstTarget::Tank, 3600ms, 6s, 10s }"), (2, "_events.Repeat(17s);")]
+        self.assertTrue(boss_data._has_number(lines, 6000))
+        self.assertTrue(boss_data._has_number(lines, 10000))
+        self.assertTrue(boss_data._has_number(lines, 17000))
+        self.assertFalse(boss_data._has_number(lines, 7000))
+        self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
 
     def test_unknown_ok_reason_fails(self):
         rows = [ability(d="t=random;ok=banana"), add(),
@@ -954,16 +1046,40 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        self.assertEqual(len(doc["bosses"]), 397)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
+        # 424 bosses and 1520 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25,
+        # The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 424)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1520)
 
-
-        self.assertEqual(len(doc["bosses"]), 397)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
-
-
-        self.assertEqual(len(doc["bosses"]), 397)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
+    def test_shapers_rows_cite_the_pinned_core(self):
+        script = "src/server/scripts/Custom/Classic/instances/shapers_terrace/classic_instance_shapers_terrace.cpp"
+        pin = (ROOT / "forever" / "PINNED_CORE").read_text(encoding="utf-8").strip()
+        candidates = []
+        if os.environ.get("FOREVER_CORE"):
+            candidates.append(Path(os.environ["FOREVER_CORE"]))
+        candidates += [Path.home() / "ForeverCore", Path.home() / ("ForeverCore-" + pin[:9])]
+        text = None
+        for core in candidates:
+            if not (core / ".git").exists() and not (core / "src").exists():
+                continue
+            run = subprocess.run(["git", "-C", str(core), "show", f"{pin}:{script}"], capture_output=True, text=True)
+            if run.returncode == 0:
+                text = run.stdout
+                break
+        if text is None:
+            self.skipTest("no ForeverCore checkout at %s" % pin)
+        rows = [row for row in boss_data.read_rows(boss_data.DEFAULT_CSV)
+                if row["map"] == "the_shapers_terrace" and row["source"]]
+        with tempfile.TemporaryDirectory() as work:
+            target = Path(work) / script
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            cache = {}
+            for row in rows:
+                messages = list(boss_data.check_citations(
+                    row, boss_data.parse_source(row), Path(work), Path(work) / "kb", cache))
+                self.assertEqual(messages, [], row["key"])
 
     def test_committed_anchored_timers(self):
         rows = boss_data.read_rows(boss_data.DEFAULT_CSV)
@@ -1382,8 +1498,11 @@ class BossDataTest(unittest.TestCase):
         doc = boss_data.build_document(rows, names, extra_maps=TRASH_MAPS)
         committed = boss_data.DEFAULT_JSON.read_text(encoding="utf-8")
         self.assertEqual(committed, boss_data.dump_json(doc))
-        self.assertEqual(len(doc["bosses"]), 397)
-        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1436)
+        # 424 bosses and 1520 abilities: Krol'dok Stronghold adds 6 bosses and 7 abilities,
+        # The Hall of Thanes adds 4 bosses and 10, Alcaz Prison adds 5 bosses and 16, The Shaper's Terrace adds 7 bosses and 25,
+        # The Drowned City adds 5 bosses and 16.
+        self.assertEqual(len(doc["bosses"]), 424)
+        self.assertEqual(sum(len(b["abilities"]) for b in doc["bosses"].values()), 1520)
 
 
     def test_every_panel_name_is_present(self):
@@ -2421,6 +2540,68 @@ EXPECTED_SOURCE_PROBLEMS = {
     # Jeklik's self Great Heal is cast on himself but applies no aura: the
     # `self` flag overstates it. Pre-existing ZG data.
     ("self-no-aura", 23954): "Jeklik Great Heal heals himself, no aura",
+    # Krol'dok Stronghold's spells are ForeverCore custom entries (added by the
+    # core's own sql/custom/world): the Turtle core's spell_template has no row
+    # for any of them.
+    ("ability-missing", 1280011): "Krol'dok Zarmok Rending Whirl, a Forever core spell",
+    ("ability-missing", 1280259): "Krol'dok Nar'gurk Convert, a Forever core spell",
+    ("ability-missing", 1280356): "Krol'dok Nar'gurk Shadow Bolt Volley, a Forever core spell",
+    ("ability-missing", 1282076): "Krol'dok Ashka Command: Kill!, a Forever core spell",
+    ("ability-missing", 1282386): "Krol'dok Mugg's Fury, a Forever core spell",
+    ("ability-missing", 1282393): "Krol'dok Mugg Set of Maces, a Forever core spell",
+    ("ability-missing", 1282394): "Krol'dok Mugg Set of Mauls, a Forever core spell",
+    ("ability-missing", 1282397): "Krol'dok Mugg Crushing Slam, a Forever core spell",
+    ("ability-missing", 1284435): "Krol'dok Mugg Enrage, a Forever core spell",
+    # The Hall of Thanes' two Forever custom spells: no spell_template row in
+    # the Turtle V2 fixture DB the check reads, so their rows cannot resolve.
+    ("ability-missing", 1292602): "Forever custom Anvilmar's Curse, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1293228): "Forever custom Combust, not in the Turtle V2 fixture DB",
+    # The Shaper's Terrace's spells are ForeverCore custom entries (added by the
+    # core's own sql/custom/world and its client): the Turtle core's spell_template
+    # has no row for any of them.
+    ("ability-missing", 1287747): "Tor'Rel Berserk, a Forever core spell",
+    ("ability-missing", 1287756): "Tor'Rel Fiery Talons, a Forever core spell",
+    ("ability-missing", 1310365): "Venomridge Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1287872): "Direhorn Matriarch Tail Lash, a Forever core spell",
+    ("ability-missing", 1287876): "Direhorn Matriarch Trihorn Charge, a Forever core spell",
+    ("ability-missing", 1287886): "Direhorn Matriarch Puncture, a Forever core spell",
+    ("ability-missing", 1290463): "Nanaya Powerful Slam, a Forever core spell",
+    ("ability-missing", 1290464): "Nanaya Sonic Screech, a Forever core spell",
+    ("ability-missing", 1290510): "Nanaya Energized Red, a Forever core spell",
+    ("ability-missing", 1290511): "Nanaya Energized Blue, a Forever core spell",
+    ("ability-missing", 1290512): "Nanaya Energized Green, a Forever core spell",
+    ("ability-missing", 1290513): "Nanaya Energized Yellow, a Forever core spell",
+    ("ability-missing", 1290732): "Nanaya Root Self, a Forever core spell",
+    ("ability-missing", 1291167): "Nanaya Blizzard, a Forever core spell",
+    ("ability-missing", 1291176): "Nanaya Blast Wave, a Forever core spell",
+    ("ability-missing", 1291380): "Nanaya Chain Lightning, a Forever core spell",
+    ("ability-missing", 1310513): "Thunderhoof Chain Lightning, a Forever core spell",
+    ("phase-aura-missing", 1290510): "Nanaya Energized Red phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290511): "Nanaya Energized Blue phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290512): "Nanaya Energized Green phase aura, a Forever core spell",
+    ("phase-aura-missing", 1290513): "Nanaya Energized Yellow phase aura, a Forever core spell",
+    # Alcaz Prison's three Forever custom spells: same missing fixture rows.
+    ("ability-missing", 1271593): "Forever custom Fear, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1271604): "Forever custom Searing Scales, not in the Turtle V2 fixture DB",
+    ("ability-missing", 1271761): "Forever custom Grievous Garrote, not in the Turtle V2 fixture DB",
+    # The Drowned City's spells are ForeverCore custom entries: no spell_template
+    # row in the Turtle V2 fixture DB the check reads.
+    ("ability-missing", 1282504): "Drowned City Zul'Alai Monstrous Slam, a Forever core spell",
+    ("ability-missing", 1282511): "Drowned City Zul'Alai Undying Oath, a Forever core spell",
+    ("ability-missing", 1282519): "Drowned City Zul'Alai Rotted Strike, a Forever core spell",
+    ("ability-missing", 1282615): "Drowned City Var'Taka Harpoon, a Forever core spell",
+    ("ability-missing", 1282842): "Drowned City Dreadrise Embrine, a Forever core spell",
+    ("ability-missing", 1282860): "Drowned City Dreadrise Waterbolt Volley, a Forever core spell",
+    ("ability-missing", 1283027): "Drowned City Marrow Poisoned Blood, a Forever core spell",
+    ("ability-missing", 1283033): "Drowned City Marrow Blood Rite, a Forever core spell",
+    ("ability-missing", 1283034): "Drowned City Marrow Bloodbolt, a Forever core spell",
+    ("ability-missing", 1283233): "Drowned City Min'loth Deluge, a Forever core spell",
+    ("ability-missing", 1283250): "Drowned City Min'loth Drench, a Forever core spell",
+    ("ability-missing", 1283295): "Drowned City Min'loth Transform, a Forever core spell",
+    ("ability-missing", 1283313): "Drowned City Min'loth Poison Bolt Volley, a Forever core spell",
+    ("ability-missing", 1283327): "Drowned City Min'loth Fatal Bite, a Forever core spell",
+    ("ability-missing", 1313471): "Drowned City Min'loth Fear, a Forever core spell",
+    ("phase-aura-missing", 1283295): "Drowned City Min'loth Transform phase aura, a Forever core spell",
 }
 
 
@@ -6714,8 +6895,18 @@ class KarrzTrashImportTest(unittest.TestCase):
                                 for e in kept), (m, b, sp))
         self.assertEqual(24, len(rows))
 
-    # Trash creatures that carry an older hand-authored ai_boss_tactic row: no boss, so no boss entry needed.
-    OLDER_TRASH_WITH_ROWS = {(43, 5761)}  # Deviate Shambler (Wild Regeneration kick)
+    # Trash creatures that carry a hand-authored ai_boss_tactic row outside the Karrz trash file: no boss, so no boss
+    # entry needed. (109, 5271) is the Atal'ai Deathwalker, a Sunken Temple pack mob (plan pull groups 1-9); its Fear
+    # interrupt row is written by 2026_12_14_53_tortoisebots_boss_tactics_sunken_temple_deathwalker_fear.sql.
+    # (429, 11448) is the Gordok Warlock, a Dire Maul North pack mob in the leg 1 and leg 3 pull rows; its kill_first
+    # row is written by the full-run-3 bake (2026_12_18_01_tortoisebots_plan_dire_maul_north_full3_bake.sql).
+    OLDER_TRASH_WITH_ROWS = {
+        (43, 5761),      # Deviate Shambler (Wild Regeneration kick)
+        (429, 11444),    # Gordok Mage-Lord (Polymorph kick + cleanse, dmn-r3)
+        (3065, 263438),  # Dark Iron Summoner (Magmatus's kill-first and Fireball/Summon interrupts)
+        (109, 5271),   # Atal'ai Deathwalker (Fear interrupt, 2026_12_14_53; a Sunken Temple pack mob)
+        (429, 11448),  # Gordok Warlock (kill_first from the full-run-3 bake; a Dire Maul North pack mob)
+    }
 
     def test_every_tactic_boss_is_a_dungeon_plan_boss_entry(self):
         # The warrior gap closer, the paladin and warlock boss checks and the heal target read DungeonPlanTable::

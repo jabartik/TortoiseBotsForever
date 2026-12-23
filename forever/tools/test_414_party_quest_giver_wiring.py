@@ -215,6 +215,13 @@ struct QuestRelationResult
     std::vector<uint32> vals;
     Iterator begin() const { return vals.begin(); }
     Iterator end() const { return vals.end(); }
+    bool HasQuest(uint32 questId) const
+    {
+        for (uint32 val : vals)
+            if (val == questId)
+                return true;
+        return false;
+    }
 };
 struct CreatureData { uint32 id = 0; };
 struct GameObjectData { uint32 id = 0; };
@@ -256,7 +263,7 @@ struct ObjectMgr
 enum QuestObjectiveType { QUEST_OBJECTIVE_MONSTER = 0, QUEST_OBJECTIVE_ITEM = 1, QUEST_OBJECTIVE_GAMEOBJECT = 2 };
 struct QuestObjective { int32 ID = 0; uint8 Type = 0; int32 ObjectID = 0; int32 Amount = 0; };
 enum QuestStatus { QUEST_STATUS_NONE = 0, QUEST_STATUS_COMPLETE = 1, QUEST_STATUS_INCOMPLETE = 3 };
-enum class LootItemType : uint8 { Item = 0 };
+enum class LootItemType : uint8 { Item = 0, Currency = 1 };
 enum class QuestPushReason : uint8 { Accepted = 0, Busy = 1 };
 
 struct Quest
@@ -266,13 +273,16 @@ struct Quest
     int32 expansion = 0;
     bool pushedToPartyOnAccept = false;
     std::vector<QuestObjective> objectives;
+    uint32 rewChoiceItemsCount = 0;
     uint32 RewardChoiceItemId[4]{};
+    LootItemType RewardChoiceItemType[4]{};
     uint32 GetQuestId() const { return id; }
     uint32 GetSrcSpell() const { return srcSpell; }
     uint32 GetSrcItemId() const { return 0; }
     uint32 GetSrcItemCount() const { return 0; }
-    uint32 GetClassicRequiredMoney() const { return 0; }
-    uint32 GetRewChoiceItemsCount() const { return 0; }
+    uint32 requiredMoney = 0;
+    uint32 GetClassicRequiredMoney() const { return requiredMoney; }
+    uint32 GetRewChoiceItemsCount() const { return rewChoiceItemsCount; }
     int32 GetExpansion() const { return expansion; }
     std::string GetLogTitle() const { return {}; }
     bool IsPushedToPartyOnAccept() const { return pushedToPartyOnAccept; }
@@ -327,12 +337,14 @@ struct Player : WorldObject
     uint32 sharedQuestId = 0;
     bool canTake = true;
     bool canAdd = true;
+    bool canReward = false;
     bool inRaid = true;
     std::unordered_set<uint32> activeQuests;
     std::vector<std::pair<uint32, Object*>> addedQuests;
     bool clearedBeforeAdd = false;
     int castCount = 0;
     int acceptedReplies = 0;
+    int rewardCalls = 0;
 
     ObjectGuid GetGUID() const { return guid; }
     WorldSession* GetSession() const { return nullptr; }
@@ -354,9 +366,9 @@ struct Player : WorldObject
     }
     void CastSpell(Player*, uint32, bool) { ++castCount; }
     QuestStatus GetQuestStatus(uint32 qid) const { return activeQuests.count(qid) ? QUEST_STATUS_COMPLETE : QUEST_STATUS_NONE; }
-    bool CanRewardQuest(Quest const*, bool) const { return false; }
-    bool CanRewardQuest(Quest const*, LootItemType, uint32, bool) const { return false; }
-    void RewardQuest(Quest const*, LootItemType, uint32, WorldObject*, bool) {}
+    bool CanRewardQuest(Quest const*, bool) const { return canReward; }
+    bool CanRewardQuest(Quest const*, LootItemType, uint32, bool) const { return canReward; }
+    void RewardQuest(Quest const*, LootItemType, uint32, WorldObject*, bool) { ++rewardCalls; }
     ObjectGuid GetPlayerSharingQuest() const { return sharingGuid; }
     uint32 GetSharedQuestID() const { return sharedQuestId; }
     void SetQuestSharingInfo(ObjectGuid g, uint32 id) { sharingGuid = g; sharedQuestId = id; }
@@ -382,6 +394,9 @@ struct ObjectAccessor
 CPP_TEST = r"""
 #include "forever/src/host/TbQuestHelpers.h"
 #include <cassert>
+
+static bool g_hireMayPay = true;
+namespace TortoiseBots { namespace poolbags { bool HireMoneyMayLeave(Player*, std::uint64_t) { return g_hireMayPay; } } }
 
 int main()
 {
@@ -599,6 +614,37 @@ int main()
         assert(bot.GetPlayerSharingQuest().IsEmpty() && bot.GetSharedQuestID() == 0);
         assert(bot.addedQuests.empty());
         assert(sharer.acceptedReplies == 0);
+    }
+
+    // 15. A currency-type choice reward is skipped rather than checked or handed out as an item.
+    {
+        Player bot;
+        bot.canReward = true;
+        Quest q;
+        q.id = 101;
+        q.rewChoiceItemsCount = 2;
+        q.RewardChoiceItemId[0] = 395;
+        q.RewardChoiceItemType[0] = LootItemType::Currency;
+        q.RewardChoiceItemId[1] = 2589;
+        q.RewardChoiceItemType[1] = LootItemType::Item;
+        assert(!tbhost::quest::CanRewardWithChoice(&bot, &q, 0, false));
+        assert(!tbhost::quest::CanStoreReward(&bot, &q, 0, false));
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 0, nullptr, true));
+        assert(bot.rewardCalls == 0);
+
+        assert(tbhost::quest::CanRewardWithChoice(&bot, &q, 1, false));
+        assert(tbhost::quest::CanStoreReward(&bot, &q, 1, false));
+        assert(tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
+        assert(bot.rewardCalls == 1);
+
+        // A hand-in that costs money the hire may not spend does not happen.
+        q.requiredMoney = 50;
+        g_hireMayPay = false;
+        assert(!tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
+        assert(bot.rewardCalls == 1);
+        g_hireMayPay = true;
+        assert(tbhost::quest::RewardDirect(&bot, &q, 1, nullptr, true));
+        assert(bot.rewardCalls == 2);
     }
 
     return 0;

@@ -52,20 +52,29 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertLess(POLICY.index("order = TickBody(r, f, dt, lines, combatForRounds);"), after)
         pull = body(POLICY, "inline void PullUnit(", "\n}\n\n// The step's pull is out")
         self.assertLess(pull.index("ArmStandLeash(r, f,"), pull.index("ArmStandTankHold(r, f,"))
-        self.assertIn("StandPullNoLosCheck(r, f, u, hop, body)", pull)
+        self.assertIn("StandPullNoLosCheck(r, f, u, hop, body, dt, order)", pull)
         self.assertLess(pull.index("StandPullNoLosCheck("), pull.index("HoldForShot(r, f, u, dt, order, hop)"))
         self.assertLess(pull.index("StandPullNoLosCheck("), pull.index('order = body ? "pull "'))
+        # #1057: the run walks the tank to the point the stand's sight needs itself, and only the pause is remembered: the sight is
+        # read on every attempt, never skipped from an earlier one's answer (a deferred pull judged on the read that goes out).
+        check = body(POLICY, "inline bool StandPullNoLosCheck(", "\n}\n\nTB_RUN_FN ai::StandPullLeash StandLeashFor(")
+        self.assertIn("float const walkX = bodyWalkHere ? r.bodyWalkX : u.stepOffX;", check)
+        self.assertIn("WalkTo(r, f, walkX, walkY, walkZ, false, dt, order, kStandPullStepOffArriveYd, bodyRow)", check)
+        self.assertIn("if (r.standNoLosPaused.count(u.guid))", check)
+        self.assertNotIn("standNoLosSeen.insert(u.guid).second)\n        return false", check)
+        self.assertIn("float const sightBound = bodyWalkHere ? stepOffBound + kStandPullStepOffArriveYd : stepOffBound;", check)
+        self.assertIn("bool const sighted = u.losLead && fromStand <= sightBound;", check)
 
     def test_the_host_lift_keeps_the_stand_hold(self):
         lift = body(ORDERS, "void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)")
         # asked through the pure lift rule (behaviour tested in tools/test_dungeon_run_policy.cpp), only for the lead bot of a run, and only
         # once the fight and the mob on a party member are known (the run lookup is not paid by every held bot on every tick)
-        self.assertIn("run::RunHoldLiftedInFight(true, inCombat, mobOnPartyMember,", lift)
-        self.assertIn("runRec->leader == bot->GetGUID() && DungeonRun::StandTankHoldKeeps(runRec->run)", lift)
-        self.assertLess(lift.index("run::RunHoldLifted(true, inCombat, mobOnPartyMember)"), lift.index("RunOf(bot)"))
+        self.assertIn("run::RunHoldLiftedInFightForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember,", lift)
+        self.assertIn("isRunLead && DungeonRun::StandTankHoldKeeps(runRec->run)", lift)
+        self.assertLess(lift.index("GroupMemberInCombat(bot)"), lift.index("RunOf(bot)"))
 
     def test_the_hold_is_kept_only_while_running_and_not_released(self):
-        fn = body(POLICY, "inline bool StandTankHoldKeeps(const Run& r)")
+        fn = body(POLICY, "TB_RUN_FN bool StandTankHoldKeeps(const Run& r)")
         for part in ("State::Running", "r.standHoldKeeps", "!r.standHoldReleased", "r.standHoldStep == r.step"):
             self.assertIn(part, fn)
 
@@ -97,14 +106,14 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
 
     def test_a_stale_stand_walk_neither_cancels_the_interrupt_nor_an_errand(self):
         # #1108: a queued stand walk whose hold is gone is dropped before Run, like a stale sight move: no interrupt, no errand, fail:cancelled.
-        loop = body(ORDERS, "Order order = std::move(rec->second.queue.front());", "rec->second.ring.Push(")
+        loop = body(ORDERS, "Order order = std::move(queued.queue.front());", "live->ring.Push(")
         self.assertIn("staleHoldWalk", loop)
         self.assertIn('order.verb == "come" && order.standHoldToken != 0', loop)
         self.assertIn("!StandHoldWalkLiveFor(bot, order)", loop)
         # its dropped-interrupt expression answers 0 before any other order's pending interrupt is cancelled
         drop = loop[loop.index("droppedInterrupt"):]
         self.assertLess(drop.index("staleHoldWalk"), drop.index("tactics::CancelPendingInterrupt(bot)"))
-        self.assertIn("staleSightMove || staleHoldWalk ? 0", drop)
+        self.assertIn("staleSightMove || staleHoldWalk || staleRetreat || staleStandReturn ? 0", drop)
         # neither errand is cancelled for it
         for errand in ("tbhost::prof::CancelOrderErrand(bot)", "tbhost::ride::CancelOrderErrand(bot)"):
             self.assertIn("!staleHoldWalk", loop[loop.index(errand) - 120:loop.index(errand)])
@@ -127,10 +136,10 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         late = body(RUN_ORDERS, "void TakeLateFailures(RunRec& rec,")
         self.assertIn("standHoldLastWalk", late)
         self.assertIn("h3::OrderOutcome(", late)
-        cleared = body(POLICY, "inline void ClearStandTankHold(Run& r)")
+        cleared = body(POLICY, "inline void ClearStandTankHold(Run& r)\n{")
         self.assertNotIn("standHoldLastWalk", cleared)
         # a step change drops the hold but not its last walk: that walk may still be queued, and its late drop must settle as the stand's
-        step_reset = body(POLICY, "inline void ResetStep(Run& r)")
+        step_reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
         self.assertNotIn("standHoldLastWalk", step_reset)
 
     def test_the_hold_leash_is_asked_in_both_tank_paths(self):
@@ -139,11 +148,11 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         reach = REACH.read_text()
         verdict = body(reach, "int ai::StandPullLeashVerdict(")
         self.assertIn("tank && HoldTankHeld(bot, target)", verdict)  # no stand pull to read
-        self.assertLess(verdict.index("if (StandPullTankHeld(bot, target, leash, facts))"),
+        self.assertLess(verdict.index("if (StandPullTankHeld(ai, bot, target, leash, facts))"),
                         verdict.index("return HoldTankHeld(bot, target) ? 1 : 0;"))
         supervise = body(reach, "bool ai::StandPullLeashSupervise(")
         self.assertIn("HoldTankHeld(bot, chased);", supervise)
-        self.assertLess(supervise.index("StandPullTankHeld(bot, chased"), supervise.index("HoldTankHeld(bot, chased);"))
+        self.assertLess(supervise.index("StandPullTankHeld(ai, bot, chased"), supervise.index("HoldTankHeld(bot, chased);"))
 
     def test_the_hold_leash_reads_the_run_and_ends_only_its_own_chase(self):
         reach = REACH.read_text()
@@ -161,6 +170,205 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE", held)
         self.assertIn("sServerFacade.GetChaseTarget(bot) == target", held)
         self.assertIn("mm.Clear();", held)
+
+    def test_stand_hold_recall_key_ships_off_and_reads_live(self):
+        tb = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
+        self.assertRegex(tb, r"(?m)^TortoiseBots\.Run\.StandHoldRecallSec = 0$")
+        block = tb[:tb.index("TortoiseBots.Run.StandHoldRecallSec = 0")]
+        block = block[block.rindex("#    TortoiseBots.Run.StandHoldRecallSec"):]
+        self.assertIn(".reload config", block)
+        self.assertIn("next tick", block)
+        loader = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
+        self.assertIn('SecondsOf("TortoiseBots.Run.StandHoldRecallSec", defaults.standHoldRecallMs, 0, 20, clamped)', loader)
+        tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
+        self.assertIn("std::uint32_t standHoldRecallMs = 0;", tuning)
+
+    def test_stand_hold_ranged_hit_key_ships_off_and_reads_live(self):
+        tb = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
+        self.assertRegex(tb, r"(?m)^TortoiseBots\.Run\.StandHoldRangedHitKeep = 0$")
+        block = tb[:tb.index("TortoiseBots.Run.StandHoldRangedHitKeep = 0")]
+        block = block[block.rindex("#    TortoiseBots.Run.StandHoldRangedHitKeep"):]
+        self.assertIn(".reload config", block)
+        self.assertIn("next tick", block)
+        loader = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldRangedHitKeep", defaults.standHoldRangedHitKeep)', loader)
+        tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
+        self.assertIn("bool standHoldRangedHitKeep = false;", tuning)
+        self.assertIn("Tuning().standHoldRangedHitKeep", POLICY)
+        self.assertIn('static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off")', POLICY)
+
+    def test_the_recall_walks_a_bot_member_in_the_empty_order_slot(self):
+        hold = body(POLICY, "inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)")
+        self.assertIn("kStandHoldRecallDz", POLICY)
+        self.assertIn("Tuning().standHoldRecallMs > 0", hold)
+        self.assertIn("f.players.empty()", hold)
+        self.assertIn("WalkOrder(hitMember->name, st->x, st->y, st->z)", hold)
+        self.assertIn('event.name = "stand-pull-member-recall";', POLICY)
+        commit = body(POLICY, "inline void StandHoldRecallCommit(Run& r, std::string& order)")
+        self.assertIn("if (!order.empty() || r.state != State::Running || !StandTankHoldKeeps(r))", commit)
+        tick = POLICY[POLICY.index("inline std::string TickBody("):]
+        self.assertLess(tick.index("StandHoldWalkCommit(r, order);"), POLICY.index("StandHoldRecallCommit(r, order);"))
+
+    def test_every_recall_field_is_cleared_on_hold_clear_and_step_reset(self):
+        fields = ("standHoldRecallMs", "standHoldRecallName", "standHoldRecallWalkMs", "standHoldRecallAwayYd",
+            "standHoldRecallCount", "standHoldRecallOrder", "standHoldRecallWhy", "standHoldRecallSentWalk")
+        cleared = body(POLICY, "inline void ClearStandTankHold(Run& r)\n{")
+        step_reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
+        for f in fields:
+            self.assertIn(f, cleared)
+            self.assertIn(f, step_reset)
+
+    def test_per_row_way_clearance_uses_the_row_value_and_never_widens(self):
+        plan_policy = (ROOT / "ai/playerbot/DungeonPlanPolicy.h").read_text()
+        self.assertIn("constexpr std::uint32_t kPlanFlagStandPullPathParam = 128;", plan_policy)
+        helper = body(POLICY, "inline float StandPullPathClearYdOf(const PlanStep& s)")
+        self.assertIn("std::min(static_cast<float>(s.param), kStandPullPathClearYd)", helper)
+        gate = body(POLICY, "inline const UnitFact* PatrolStandPullGate(", "\n}\n\n")
+        self.assertIn("float const pathClearYd = StandPullPathClearYdOf(s);", gate)
+        self.assertIn("otherPathYd <= pathClearYd", gate)
+        self.assertIn("StandPullOtherPatrol(r, f, *pick, clearYd, pathClearYd,", gate)
+        self.assertIn("StandPullPathNeverClearLine(*other, rowMs, pathClearYd,", gate)
+        self.assertNotIn("Num(kStandPullPathClearYd)", gate)
+        other = body(POLICY, "inline const UnitFact* StandPullOtherPatrol(", "\n}\n")
+        self.assertIn("float pathClearYd, float& path, bool& anyNearPath)", other)
+        self.assertIn("py <= pathClearYd", other)
+        way = body(POLICY, "inline bool StandPullWayHeld(", "\n}\n")
+        self.assertIn("float const pathClearYd = StandPullPathClearYdOf(*s);", way)
+        self.assertIn("Num(pathClearYd) + \" yd clear", way)
+        pause = body(POLICY, "inline std::string StandPullPathNeverClearLine(", "\n}\n")
+        self.assertIn("Num(pathClearYd)", pause)
+
+    def test_stealth_bait_flag_and_wiring(self):
+        plan_policy = (ROOT / "ai/playerbot/DungeonPlanPolicy.h").read_text()
+        self.assertIn("constexpr std::uint32_t kPlanFlagStealthBait = 2147483648;", plan_policy)
+        self.assertIn("2147483648 kPlanFlagStealthBait", plan_policy)
+        mirror = (ROOT / "forever/tools/test_plan_rows_forever.py").read_text()
+        self.assertIn("STEALTH_BAIT_FLAG = 2147483648", mirror)
+        for field in ("baitStep", "baitArrivedMs", "baitWaitMs"):
+            self.assertIn(field, POLICY)
+        step_reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
+        for field in ("baitStep", "baitArrivedMs", "baitWaitMs"):
+            self.assertIn(field, step_reset)
+        self.assertIn("StealthBaitTick(", POLICY)
+
+    def test_stealth_bait_reads_are_bait_rows_only_and_need_a_complete_read(self):
+        # Host: the distance to the point and the formation member scan are read on a bait row alone, members once per read.
+        self.assertIn("bool const baitRow = DungeonRun::StealthBaitRow(&step);", FACTS)
+        self.assertIn("if (baitRow && o.bodyAlive)", FACTS)
+        self.assertIn("else if (baitRow && o.alive && group)", FACTS)
+        self.assertIn("formationMembers(std::uint32_t(group->GetLeaderSpawnId()))", FACTS)
+        # Host: an own spawn not read sets the unread flag the bait reads (no formation is dead on it).
+        self.assertIn("f.standPullOwnUnread = f.standPullOwnUnread || anyUnread;", FACTS_PURE)
+        # Policy: the flag is a Facts field, the death and the clock need a complete read, the engaged test joins by guid.
+        self.assertIn("bool standPullOwnUnread = false;", POLICY)
+        self.assertIn("if (!anyAlive && !f.standPullOwnUnread)", POLICY)
+        self.assertIn("if (!f.standPullOwnRead.empty() && f.standPullOwnAlive.empty() && !f.standPullOwnUnread)", POLICY)
+        self.assertIn("StealthBaitFormationOf(f, u.guid)", POLICY)
+
+    def test_stealth_bait_is_the_row_team_only(self):
+        fight = body(POLICY, "inline void FightStep(", "\n}\n")
+        self.assertIn("if (StealthBaitRow(&s) && ai::StepForTeam(s, f.team))", fight)
+        self.assertIn("holding the pull: ", fight)
+        self.assertIn("bool const bait = StealthBaitRow(&s) && ai::StepForTeam(s, f.team)", POLICY)
+
+
+    def test_body_pull_flag_and_tick_are_wired(self):
+        plan_policy = (ROOT / "ai/playerbot/DungeonPlanPolicy.h").read_text()
+        self.assertIn("constexpr std::uint32_t kPlanFlagStandPullBody = 536870912;", plan_policy)
+        i = plan_policy.index("if ((step.flags & kPlanFlagStandPullBody) &&")
+        block = plan_policy[i:i + 320]
+        for part in ("step.kind != PlanStepKind::Pull", "kPlanFlagStandPull)",
+                     "kPlanFlagStandPullNoWalk", "kPlanFlagStandPullFightBack"):
+            self.assertIn(part, block)
+        self.assertIn("inline bool StandPullBody(const Run& r, const PlanStep& s)", POLICY)
+        self.assertIn("inline float StandPullStepOffYdOf(const Run& r, const PlanStep& s)", POLICY)
+        self.assertIn("kBodyPullStepOffYd = 18.0f", POLICY)
+        self.assertIn("kBodyPullShotWalkYd = kBodyPullStepOffYd + 2.0f", POLICY)
+        fight = body(POLICY, "inline void FightStep(", "\n}\n\n")
+        self.assertLess(fight.index("StandPullShotWalkBound(r, f, s, dt, order)"),
+                        fight.index("BodyPullWalkTick(r, f, dt, order)"))
+        reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
+        for field in ("bodyWalkStep", "bodyWalkGuid", "bodyWalkMs", "bodyTries", "bodyPlaceMs", "bodyScanGuid",
+                      "bodyJoinPending", "bodyJoinWhy"):
+            self.assertIn(field, reset)
+        pull = body(POLICY, "inline void PullUnit(", "\n}\n\n// The step's pull is out")
+        self.assertIn("r.bodyWalkGuid = 0;", pull)
+        self.assertIn("StandLeashRoamDistance(r, f.leadX, f.leadY, f.leadZ)",
+                      body(POLICY, "inline void StandLeashTick(", "\n}\n\n"))
+        self.assertIn("StandLeashRoamDistance(r, leadX, leadY, leadZ)",
+                      body(POLICY, "TB_RUN_FN void StandLeashPausedTick(", "\n}\n\n"))
+
+    def test_body_pull_facts_scan_is_wired(self):
+        facts = body(POLICY, "struct Facts", "\n};\n")
+        self.assertIn("std::vector<StandPackReach> bodyPullReach;", facts)
+        self.assertIn("std::uint64_t bodyPullReachFor = 0;", facts)
+        start = FACTS.index("if (rec.run.bodyScanGuid")
+        block = FACTS[start:FACTS.index("#1043 f3", start)]
+        # The scan reads the stored step-off point the claim made, whatever the claimed unit does (a crossing patrol may have
+        # left the band): no gate on the unit's own stepOffKnown, and the handle only picks the skip.
+        self.assertIn("ReadRunnerPacksImpl(c.lead, haveSkip ? skip : ObjectGuid(), rec.run.bodyScanX, rec.run.bodyScanY,", block)
+        self.assertIn("rec.run.bodyScanZ, DungeonRun::kBodyPullScanYd, packs))", block)
+        self.assertIn("c.state->handles.Resolve(rec.run.bodyScanGuid, skip)", block)
+        self.assertNotIn("stepOffKnown", block)
+        self.assertNotIn("scanUnit", block)
+        self.assertIn("DungeonRun::kBodyPullScanYd", block)
+        self.assertIn("if (p.inert || p.evading)", block)
+        self.assertIn("f.bodyPullReachFor = rec.run.bodyScanGuid;", block)
+        self.assertIn("TankWalkOrder", POLICY)
+        self.assertIn("StandFightBackPartyNotAtFight", POLICY)
+        self.assertIn("BodyPullPartyAtFight", POLICY)
+        self.assertLess(block.index("if (ReadRunnerPacksImpl(c.lead"), block.index("f.bodyPullReachFor = rec.run.bodyScanGuid;"))
+
+    def test_body_pull_walks_are_tank_only_and_host_route_checked(self):
+        self.assertIn("inline std::string TankWalkOrder(const Facts& f, float x, float y, float z)", POLICY)
+        check = body(POLICY, "inline bool StandPullNoLosCheck(", "\n}\n\nTB_RUN_FN ai::StandPullLeash StandLeashFor(")
+        self.assertIn("kStandPullStepOffArriveYd, bodyRow)", check)
+        walk = POLICY[POLICY.index("inline bool BodyPullWalkTick("):]
+        self.assertIn("order = TankWalkOrder(f, stand->x, stand->y, stand->z);", walk)
+        # A scan with no walk yet is the scan's tick, and the walk out of the band goes to the stored point; the recall is for walks only.
+        self.assertIn("return BodyPullScanTick(r, f, dt, order);", walk)
+        self.assertIn("WalkTo(r, f, r.bodyWalkX, r.bodyWalkY, r.bodyWalkZ, false, dt, order, kStandPullStepOffArriveYd, true)", walk)
+        self.assertIn("std::uint64_t const unitGuid = r.bodyWalkGuid;", walk)
+        self.assertNotIn("std::uint64_t const unitGuid = r.bodyWalkGuid ? r.bodyWalkGuid : r.bodyScanGuid;", walk)
+        gate = body(POLICY, "inline const UnitFact* PatrolStandPullGate(", "\n}\n\n")
+        self.assertIn("bool const bodyRow = StandPullBody(r, s);", gate)
+        self.assertIn("WalkTo(r, f, st->x, st->y, st->z, false, dt, order, kArriveYd, bodyRow)", gate)
+        i = RUN_ORDERS.index("OrderAnswer DoWalk(")
+        do_walk = RUN_ORDERS[i:RUN_ORDERS.index("OrderAnswer DoRescueMember(", i)]
+        self.assertIn("walkRun->bodyWalkGuid != 0 && walkRun->bodyWalkStep == walkRun->step", do_walk)
+        self.assertIn("corpseWalk || bodyWalk", do_walk)
+        self.assertIn("ReadRunnerPacks(bot, ObjectGuid()", do_walk)
+        self.assertIn("passes a live, unpulled pack", do_walk)
+        # the row's OWN creatures only (resolved handles of Run::bodyRowGuids), never every creature of the row's entries
+        self.assertIn("!pack.inert && !pack.evading && !rowOwn(pack.guid)", do_walk)
+        self.assertIn("walkRun->bodyRowGuids", do_walk)
+        self.assertNotIn("rowEntry", do_walk)
+        # the firing-stand return token rides the tank-only walk as it rides a move
+        self.assertIn("batch.Back().standReturnToken = ctx.standReturnToken;", do_walk)
+        # route read centres are at most 10 yd apart so the full aggro reach round every route point is read
+        self.assertIn("constexpr float kRouteReadStepYd = 10.0f;", RUN_ORDERS)
+        self.assertIn("kRouteReadStepYd", do_walk)
+        self.assertIn("bool evading = false;", FACTS and (ROOT / "forever/src/host/run/TbRunFacts.h").read_text())
+        self.assertIn("fact.evading = p.evading;", FACTS)
+
+    def test_body_pull_r4_fixes_are_wired(self):
+        check = body(POLICY, "inline bool StandPullNoLosCheck(", "\n}\n\nTB_RUN_FN ai::StandPullLeash StandLeashFor(")
+        # Round 5 (finding 2): a member parks only by a stay at the fight point (not by the bare staying flag)
+        self.assertIn("PullManaGateHold(r, f, dt, order)", body(POLICY, "inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)\n{", "\n}\n\n"))
+        self.assertIn("BodyPullPartyHold(r, f, *st, *fight, dt, order)", check)
+        self.assertIn("StandFightBackStayAtFightPoint(m, st, fight)", body(POLICY, "inline bool BodyPullPartyHold(", "\n}\n\n"))
+        # The healer-mana gate runs on the claim's stored point in the scan tick, before the walk starts (and while it holds, the claim
+        # stays and no scan clock runs).
+        scan = body(POLICY, "inline bool BodyPullScanTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)\n{", "\n}\n\n")
+        self.assertIn("PullManaGateHold(r, f, dt, order)", scan)
+        self.assertLess(scan.index("PullManaGateHold(r, f, dt, order)"), scan.index("BodyPullStartWalk(r, f, *u, unit, *st, *fight);"))
+        self.assertIn("r.bodyWalkGuid = u.guid;", body(POLICY, "inline void BodyPullStartWalk(", "\n}\n\n"))
+        self.assertIn('m.staying = memberAi && memberAi->HasStrategy("stay"', FACTS)
+        sup = body(ORDERS, "void SuperviseStandReturnHold(Player* bot, PlayerbotAI* ai)")
+        # Round 5 (finding 1): the claim is decided by the pure supervisor; a bot in combat keeps it (KeepForCombat).
+        self.assertIn("run::SuperviseStandReturnHold(false, bodyRow, ai->RunHoldActive(), bot->IsInCombat())", sup)
+        commit = body(POLICY, "inline void BodyPullOrderCommit(")
+        self.assertIn("r.standReturnSerial", commit)
 
 
 if __name__ == "__main__":

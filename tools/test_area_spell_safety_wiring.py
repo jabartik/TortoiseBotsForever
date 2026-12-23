@@ -1,0 +1,166 @@
+"""Area-spell safety wiring (forever ticket: area spells, uninvolved enemies, the running channel). The pure rules are in
+tools/test_area_spell_safety_policy.cpp; this checks that production reads them, and that the cast-start guards and the
+running channel's stop read ONE area function (otherwise a mage starts and cancels Blizzard over and over)."""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+AI = ROOT / "ai/playerbot"
+GENERIC = (AI / "strategy/actions/GenericSpellActions.cpp").read_text()
+CUSTOM = (AI / "strategy/actions/CastCustomSpellAction.cpp").read_text()
+ENEMY_AREA = (AI / "strategy/actions/EnemyAreaSpell.h").read_text()
+ENGINE = (AI / "strategy/Engine.cpp").read_text()
+CHAT = (AI / "PlayerbotAI.cpp").read_text()
+TARGET = (AI / "strategy/values/TargetValue.cpp").read_text()
+AOE = (AI / "strategy/values/AoeValues.cpp").read_text()
+TRIGGERS = (AI / "strategy/triggers/GenericTriggers.cpp").read_text()
+POLICY = (AI / "policy/combat/AreaSpellSafetyPolicy.h").read_text()
+CHANNELS = {
+    "mage": (AI / "strategy/mage/MageTriggers.cpp").read_text(),
+    "hunter": (AI / "strategy/hunter/HunterTriggers.cpp").read_text(),
+    "warlock": (AI / "strategy/warlock/WarlockTriggers.cpp").read_text(),
+    "druid": (AI / "strategy/druid/DruidTriggers.cpp").read_text(),
+}
+
+
+def body(text, start, end="\n}\n"):
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
+class AreaSpellSafetyWiringTest(unittest.TestCase):
+    def test_start_guards_and_running_channel_read_one_area_function(self):
+        self.assertIn("inline bool GuardedAreaOf(", ENEMY_AREA)
+        self.assertIn("GuardedAreaOf(info, atTarget, radius, reach)", body(GENERIC, "bool BreaksCcInArea("))
+        self.assertIn("GuardedAreaOf(info, atTarget, radius, reach)", body(GENERIC, "bool UninvolvedEnemyInArea("))
+        running = body(TARGET, "bool RunningAreaOf(")
+        self.assertIn("ai::GuardedAreaOf(spell->m_spellInfo, atTarget, radius, reach)", running)
+        # the running channel's crowd-control scan uses the reach, never the raw data radius (30-35 yd cast range)
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach))", stop)
+        self.assertNotIn("EnemyAreaOf(", stop)
+
+    def test_uninvolved_enemies_veto_only_the_strategy_cast(self):
+        useful = body(GENERIC, "bool CastSpellAction::isUseful()")
+        self.assertIn("UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)", useful)
+        # a player's chat order casts through CastCustomSpellAction and never reaches the veto
+        self.assertNotIn("UninvolvedEnemyInArea", CUSTOM)
+        self.assertNotIn("isUseful", CUSTOM)
+        self.assertIn("inline bool AreaSafetyVetoes(bool playerOrder", POLICY)
+
+    def test_every_area_row_counts_for_the_spell_it_casts(self):
+        rows = {
+            "mage/ArcaneMageStrategy.cpp": ["ranged medium aoe::flamestrike", "ranged medium aoe::blizzard"],
+            "mage/FireMageStrategy.cpp": ["ranged medium aoe::flamestrike"],
+            "mage/FrostMageStrategy.cpp": ["ranged light aoe::cone of cold", "ranged medium aoe after opener::flamestrike",
+                                           "ranged pack aoe::blizzard", "ranged medium aoe::blizzard"],
+            "hunter/HunterStrategy.cpp": ["ranged medium aoe::volley"],
+            "warlock/WarlockStrategy.cpp": ["ranged medium aoe::rain of fire"],
+            "shaman/ElementalShamanStrategy.cpp": ["ranged light aoe::chain lightning"],
+            "druid/BalanceDruidStrategy.cpp": ["ranged medium aoe::hurricane"],
+        }
+        for path, names in rows.items():
+            text = (AI / "strategy" / path).read_text()
+            for name in names:
+                spell = name.split("::")[1]
+                self.assertRegex(text, '"%s",\\s*NextAction::array\\(0, new NextAction\\("%s"' % (name, spell), path)
+        self.assertIn('TwoTriggers(ai, "ranged medium aoe::chain lightning"',
+                      (AI / "strategy/triggers/TriggerContext.h").read_text())
+        self.assertIn('GetTrigger("ranged medium aoe::blizzard")', CHANNELS["mage"])
+
+    def test_tank_and_swing_copy_rules(self):
+        veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
+        self.assertIn("ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE)", veto)
+        self.assertIn("ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot))", veto)
+        self.assertIn("ai::UninvolvedVetoApplies(true, ai->IsTank(bot))", body(TARGET, "bool CcGuard::UninvolvedEnemyInSwingReach("))
+        for path, action in (("rogue/RogueActions.h", "class CastBladeFlurryAction"),
+                             ("warrior/WarriorActions.h", "class CastSweepingStrikesAction")):
+            text = (AI / "strategy" / path).read_text()
+            self.assertIn("UninvolvedEnemyInSwingReach()", body(text, action, "};"), path)
+        # Flare does no damage: neither guard judges it.
+        self.assertIn("ai::AreaSpellHarmless(spellInfo->Id)", body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n"))
+
+    def test_a_players_order_reaches_the_veto(self):
+        # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful
+        self.assertIn('Event event("do", "", &fromPlayer);', CHAT)
+        self.assertIn("engine->ExecuteAction(name, event)", CHAT)
+        run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
+        self.assertIn("bool const ordered = ai::IsPlayerOrder(", run)
+        self.assertLess(run.index("action->SetPlayerOrder(ordered)"), run.index("action->isUseful()"))
+        self.assertIn("action->SetPlayerOrder(false);", run)
+        useful = body(GENERIC, "bool CastSpellAction::isUseful()")
+        self.assertIn("!playerOrder && ai::AreaSafetyVetoes(playerOrder,", useful)
+        for path in ("rogue/RogueActions.h", "warrior/WarriorActions.h"):
+            self.assertIn("!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach()", (AI / "strategy" / path).read_text())
+
+    def test_a_players_order_skips_the_fight_clock_of_blizzard(self):
+        # The bot's own Blizzard waits ten seconds into a fight; `do blizzard` outside one or right at its start does not.
+        useful = body((AI / "strategy/mage/MageActions.h").read_text(), "class CastBlizzardAction", "\n\t};")
+        self.assertRegex(useful, r"CastSpellAction::isUseful\(\) &&\s*\(playerOrder \|\|",
+                         "a player's direct order is still held by the fight clock")
+
+    def test_a_players_channel_outlives_the_target_count_at_its_start(self):
+        # An ordered Volley or Blizzard on an idle pack has pulled nothing yet: the count of targets does not stop it.
+        run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
+        self.assertIn("ai->NoteOrderedChannel(channelBefore)", run, "an ordered channel is not told from the bot's own")
+        self.assertIn("ai->NoteOrderedChannel(channelBefore)", CUSTOM)
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("ai->OrderedChannelSpared(spell)", stop)
+        for name, trigger in (("mage", "Blizzard"), ("hunter", "Volley"), ("warlock", "RainOfFire")):
+            check = body(CHANNELS[name], "bool %sChannelCheckTrigger::IsActive()" % trigger)
+            self.assertRegex(check, r"return !ai->OrderedChannelSpared\(spell\) &&[^;]*< 2;",
+                             trigger + ": the '< 2 targets' rule stops a player's channel at once")
+
+    def test_the_fight_counts_master_and_controlled_units(self):
+        fights = body(TARGET, "bool CcGuard::FightsGroup(")
+        self.assertIn("ai->GetMaster()", fights)
+        self.assertIn("member->m_Controlled", fights)
+        self.assertIn("ai::AnyOfPartyUnits(party,", fights)
+
+    def test_players_cones_and_emergencies(self):
+        scan = body(TARGET, "bool CcGuard::UninvolvedEnemyNear(")
+        self.assertIn("f.playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;", scan)
+        self.assertIn("ai::InCone(", scan)
+        self.assertLess(scan.index("ai::SpellHitsUnit("), scan.index("IsValidAttackTarget("))
+        self.assertIn("f.combatReach = unit->GetCombatReach();", scan)
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("ai::CountsAsFightingInChannel(", stop)
+        veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
+        self.assertIn("ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot)", veto)
+        self.assertIn("ConeDegreesOf(info)", veto)
+        area = body(ENEMY_AREA, "inline bool EnemyAreaOf(", "\n    }\n")
+        self.assertIn("ai::AreaEffectAtDest(enemyArea, targetA)", area)
+        self.assertIn("ai::TakeWiderArea(", area)
+
+    def test_the_uninvolved_scan_reads_the_sight_list_and_the_pure_rule(self):
+        scan = body(TARGET, "bool CcGuard::UninvolvedEnemyNear(")
+        self.assertIn('"possible targets no los"', scan)
+        self.assertIn("ai::AnyUninvolvedEnemyInArea(possible", scan)
+        for kind in ("critter", "totem", "trigger", "unselectable", "petOrGuardian", "fightsGroup"):
+            self.assertIn("f." + kind, scan)
+        self.assertIn("IsValidAttackTarget(unit, spell)", scan)
+
+    def test_every_area_channel_check_calls_the_one_stop(self):
+        for name, text in CHANNELS.items():
+            self.assertIn("ccGuard.AreaChannelStop(spell)", text, name)
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("ai::AreaChannelShouldStop(watch, info->Id, now,", stop)
+        self.assertIn("look.fightingEnemyInside = true;", stop)
+
+    def test_wander_margin_is_in_the_crowd_control_scan(self):
+        scan = body(TARGET, "bool CcGuard::BreakableCcNear(float x")
+        self.assertIn("ai::CcWanders(unit->IsPolymorphed(), unit->HasAuraType(SPELL_AURA_MOD_CONFUSE))", scan)
+        self.assertIn("ai::CcUnitInAreaReach(", scan)
+
+    def test_immune_units_do_not_count(self):
+        self.assertIn("ai::CountsForAreaTargets(immuneToSpell, immuneToSchool)", body(AOE, "bool AoeCountValue::ImmuneToAreaSpell("))
+        self.assertIn("ImmuneToAreaSpell(bot, unit, spell)", body(AOE, "std::list<ObjectGuid> AoeCountValue::FindMaxDensity("))
+        aoe = body(TRIGGERS, "bool AoeTrigger::IsActive()")
+        self.assertIn("FindMaxDensity(bot, range, countSpell)", aoe)
+        self.assertIn('AI_VALUE2(uint32, "spell id", qualifier)', aoe)
+        self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["hunter"])
+        self.assertIn("AoeCountValue::CountFor(bot, spell->m_spellInfo)", CHANNELS["warlock"])
+
+
+if __name__ == "__main__":
+    unittest.main()

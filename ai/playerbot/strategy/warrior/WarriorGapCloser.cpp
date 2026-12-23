@@ -7,6 +7,7 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossTacticsStand.h"
+#include "playerbot/LedgeHoldGlue.h"
 
 #include <algorithm>
 #include <vector>
@@ -32,7 +33,7 @@ namespace
         if (!creature)
             return false;
         return WarriorGapCloserBossUnit(creature->isWorldBoss(),
-            GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry()));
+            DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry()));
     }
 
     // The tank is the victim of a boss among the fight's attackers (it holds one).
@@ -106,6 +107,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         // The pre-placed receiver's chase hold (DungeonRunSeekMeetPrePlaceHold, walk 59 F5): no Intercept or Charge
         // (and no stance swap for one) onto the anchored boss once its pre-place walk began.
         if (SeekMeetPrePlaceHoldsChase(ai, bot, unit, "gapclose"))
+            continue;
+        if (LedgeHoldBeyondFor(ai, bot, unit))
             continue;
 
         WarriorGapCloserFacts f;

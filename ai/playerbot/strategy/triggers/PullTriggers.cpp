@@ -6,6 +6,7 @@
 #include "PullTriggers.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/actions/PullActions.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../policy/class/ShamanTankPolicy.h"
@@ -57,27 +58,36 @@ namespace
     // stale victim does not end the pull. `pullerKey`: the window's own guid key
     // (PlayerbotAI::PullWindowPullerGuid), so a hunter's or rogue's own pull
     // landing on the puller is not read as an add; 0 = no puller known.
+    // #1296: read from each member's own attackers, pets included (this bot's pet too). A mob on a warlock's
+    // succubus or on a held warrior stayed out of the bot's "attackers" view, and the DPS held the full window
+    // (15 s, "expired") while the pack beat on the pet.
     bool PartyMemberAddHit(PlayerbotAI* ai, Player* bot, Player* tank, uint64 pullerKey)
     {
         Group* group = bot->GetGroup();
-        AiObjectContext* context = ai ? ai->GetAiObjectContext() : nullptr;
-        if (!group || !context)
+        if (!group || !ai)
             return false;
-        for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+        auto hitBy = [&](Unit* victim) -> bool
         {
-            Unit* unit = ai->GetUnit(guid);
-            if (!unit || !unit->IsAlive() || !unit->IsInCombat())
+            if (!victim || !victim->IsAlive() || !victim->IsInWorld())
+                return false;
+            for (Unit* attacker : victim->getAttackers())
+            {
+                if (!attacker || !attacker->IsAlive() || !attacker->IsInCombat() || attacker->GetVictim() != victim)
+                    continue;
+                if (ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, attacker))
+                    continue;
+                return true;
+            }
+            return false;
+        };
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || !member->IsAlive() || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())
                 continue;
-            if (ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit))
-                continue;
-            Unit* victim = unit->GetVictim();
-            if (!victim || victim == bot || victim == tank || GuidKeyCompat(victim->GetGUID()) == pullerKey)
-                continue;
-            Player* member = dynamic_cast<Player*>(victim);
-            if (!member || !member->IsAlive() || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId() || member->GetGroup() != group)
-                continue;
-            return true;
+            if (member != bot && member != tank && GuidKeyCompat(member->GetGUID()) != pullerKey && hitBy(member))
+                return true;
+            if (member != tank && hitBy(member->GetPet()))
+                return true;
         }
         return false;
     }
@@ -247,6 +257,11 @@ bool PullHoldExpiredTrigger::IsActive()
     // clock, and a window read through them was never ended.
     if (!ai->HasPullWindow())
         return false;
+    // dmn-r10: under a stand pull's leash the party's join delay lasts until the pulled pack is in melee at the stand (or the pull is
+    // abandoned), not the pull window's own 7 s (Maraudon orange step 286: the casters opened on a pack still walking in). Only the
+    // timer and the "pack is on the tank" release wait: the emergency reasons (an add on a party member, a held member hit, the tank
+    // dead or low) release as before (StandLeashReleaseIsEmergency), so the join delay is kept, never the party's defence.
+    bool const standKeeps = ai::StandLeashKeepsJoinDelayFor(ai, bot);
     AiObjectContext* context = ai->GetAiObjectContext();
     if (!context)
         return false;
@@ -343,7 +358,7 @@ bool PullHoldExpiredTrigger::IsActive()
         ai->SetPullReleaseReason("party-add");
         return true;
     }
-    if (ai->PullWindowExpired(AI_VALUE(uint8, "wait for attack time")))
+    if (!standKeeps && ai->PullWindowExpired(AI_VALUE(uint8, "wait for attack time")))
     {
         ai->SetPullReleaseReason("expired");
         return true;
@@ -379,6 +394,8 @@ bool PullHoldExpiredTrigger::IsActive()
             ++facts.packOnTank;
     }
     const char* reason = ai::PullLeadReleaseReason(facts);
+    if (reason != nullptr && standKeeps && !ai::StandLeashReleaseIsEmergency(reason))
+        return false; // the cap and "tank-first" wait for the pack to arrive at the stand
     if (reason != nullptr)
         ai->SetPullReleaseReason(reason);
     return reason != nullptr;

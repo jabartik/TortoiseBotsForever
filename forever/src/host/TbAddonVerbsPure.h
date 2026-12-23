@@ -39,13 +39,13 @@ inline bool IsPassthroughVerb(std::string_view verb)
            word == "formation" || word == "strategy" || word == "downtime" || word == "armory" ||
            word == "role" || word == "talents" || word == "status" || word == "lease" || word == "command" ||
            word == "cc" || word == "ready" || word == "loot" || word == "focus" || word == "release" ||
-           word == "corpse" || word == "corpserun" || word == "learn";
+           word == "corpse" || word == "corpserun" || word == "learn" || word == "dungeon";
 }
 
 // The advertised TBM:VERBS tokens: one per registered word, sorted. Registering the word advertises the bare verb itself.
 inline std::vector<std::string> PassthroughVerbs()
 {
-    return {"add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "focus", "formation", "hire",
+    return {"add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "dungeon", "focus", "formation", "hire",
         "invite", "learn", "lease", "logout", "loot", "maintenance", "ready", "release", "remove", "revive", "role", "stats",
         "status", "strategy", "summon", "talents", "who"};
 }
@@ -290,6 +290,17 @@ inline Outcome Summarize(std::string_view verb, std::vector<std::string> const& 
     out.scope = name.empty() ? "party" : "bot:" + name;
     out.count = 1;
     return out;
+}
+
+// Live-config capability tokens appended to TBM:CAPS at handshake time so disabled features never light addon controls.
+inline void AppendFeatureCaps(std::vector<std::string>& caps, bool downtimeEnabled, bool autogearEnabled, bool upkeepEnabled)
+{
+    if (downtimeEnabled)
+        caps.push_back("downtime");
+    if (autogearEnabled)
+        caps.push_back("autogear");
+    if (upkeepEnabled)
+        caps.push_back("upkeep");
 }
 
 } // namespace addonverbs

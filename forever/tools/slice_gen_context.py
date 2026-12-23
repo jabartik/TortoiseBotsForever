@@ -24,7 +24,7 @@ OUT = chk.SLICE_CTX
 # Slice 2 (R3, decision D6): SLICE2_KEYS below are the 69 keys of forever/docs/SLICE2-KEYS.md, added to the slice-1 lists.
 SLICE_KEYS = {
     "strategy": "dps assist, close, follow, guard, no aoe, auto cc",
-    "action": "melee, reach melee, follow, stop follow, dps assist, select new target, set combat state, "
+    "action": "melee, reach melee, follow, stop follow, dps assist, select new target, reach leader, set combat state, "
               "set non combat state, set dead state, interrupt current spell, formation station, guard chat shortcut, guard, stance",
     "trigger": "combat start, combat end, death, enemy out of melee, invalid target, in pve, in pvp, in raid fight, "
                "often, very often, random, critical health, almost full health, low health, target critical health, "
@@ -121,6 +121,7 @@ SLICE10_KEYS = {
     "strategy": "",
     "action": "move out of enemy contact",
     "trigger": "enemy too close for melee, not facing target, rooted, party member rooted, tank rooted, enough mana, healer low mana, medium aoe heal, "
+               "chain heal in reach, wild growth in reach, "
                "ranged medium aoe and healer should attack, target of attacker close, loose adds near, low mana, enemy is close",
     "value": "has own totem, have any own totem, possible attack targets count, revive targets, boost targets, healer low mana",
 }
@@ -345,6 +346,17 @@ NAMED_COMBAT_ITEMS_KEYS = {
     "trigger": "",
     "value": "",
 }
+# Wand casters (TBF #1291): the class kits fire the generic "wand low mana"
+# and "finish with wand" rows (MageStrategy.cpp, PriestStrategy.cpp,
+# ShadowPriestStrategy.cpp, WarlockStrategy.cpp). Without these two triggers
+# in the slice registry Engine::ProcessTriggers skips both rows and a wand
+# interrupted by a cast never restarts.
+WAND_KEYS = {
+    "strategy": "",
+    "action": "",
+    "trigger": "wand low mana, finish with wand",
+    "value": "",
+}
 CLASS_EXTRAS_KEYS = {
     "strategy": "",
     "action": "tame, use lightwell, reach party member for totem",
@@ -366,7 +378,7 @@ STORE_KEYS = {
     "value": "manual saved string",
 }
 BEHAVIOR_KEYS = {
-    "strategy": "no aoe, auto cc, conserve mana, mimic consumables, spread, no blink instance",
+    "strategy": "no aoe, auto cc, auto cc off, conserve mana, mimic consumables, spread, no blink instance",
     "action": "",
     "trigger": "",
     "value": "",
@@ -503,7 +515,7 @@ TRAVEL_KEYS = {
               "use exit portal",
     "trigger": "",
     "value": "travel target active, travel target ready, no active travel destinations, need travel purpose, "
-             "should travel named, should leave outgrown zone, vendor trip needed, not, or",
+             "should travel named, should leave outgrown zone, vendor trip needed, not, or, riding lift",
 }
 # Trainer reserve and sell gate (TBF #302/#583): the gold a trainer visit needs and the rows it would teach now, so
 # `free money for::spells` holds the class visit's price back from every later buy and `should sell` flips when the purse is
@@ -535,18 +547,19 @@ STUCK_KEYS = {
 # nearby service, the vendor/repair/mail values). `rpg` is not in the free kit array: the factory adds it on top when
 # AiPlayerbot.AutoDoQuests is on, as the full build does. The town role-play rows (`rpg spell`, `rpg craft`,
 # `rpg gossip talk`) are RPG_TOWN_KEYS below; `rpg item` is here because the rpg step uses a quest item on the rpg
-# target (a world object or unit), the only way the "use X near Y" quest objectives complete. Left unregistered on
-# purpose (each row then does less; a missing trigger reads as null in RpgAction's next-action search): `rpg camp`,
-# `rpg heal`, `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`,
+# target (a world object or unit), the only way the "use X near Y" quest objectives complete. `rpg camp` is the WoW
+# Forever campfire step (CampMgr.cpp, RpgCampAction.cpp). Left unregistered on purpose (each row then does less; a
+# missing trigger reads as null in RpgAction's next-action search): `rpg heal`, `rpg repeat quest`, `rpg taxi`, `rpg discover`, `rpg home bind`, `rpg buy petition`, `rpg queue bg`,
 # `rpg trade useful`, `rpg enchant`, `rpg duel`, `rpg guild`, `castnc`, `random jump`, `destroy all gray`
 # (no build has a creator for it) and the shared-context values (`vendor map`, `item vendor list`, `entry quest relation`,
 # `quest guidp map`, `quest givers`, `trainable spell map`), which have no LOCAL mapping below.
 LIFE_RPG_KEYS = {
     "strategy": "rpg, rpg quest, rpg vendor, rpg explore, rpg maintenance",
     "action": "rpg, choose rpg target, move to rpg target, service nearby npc, rpg stay, rpg work, rpg emote, "
-              "rpg cancel, rpg use, rpg item, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train",
+              "rpg cancel, rpg use, rpg item, rpg start quest, rpg end quest, rpg sell, rpg buy, rpg repair, rpg train, "
+              "rpg camp",
     "trigger": "no rpg target, far from rpg target, rpg, rpg wander, rpg start quest, rpg end quest, rpg sell, "
-               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use, rpg item",
+               "rpg buy, rpg repair, rpg train, rpg use, rpg quest use, rpg item, rpg camp",
     "value": "possible rpg targets, next rpg action, can fight equal",
 }
 # The stock quest values (package B): dialog status for a giver/taker, the log slots, the objective rows and the two
@@ -717,15 +730,15 @@ BOSS5_KEYS = {
               "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
               "boss tactics tank post, boss tactics tank post healer, boss tactics burn mana, boss tactics ranged only, "
               "boss tactics seek, boss tactics spread slot, boss tactics step behind, boss tactics avoid cast, "
-              "boss tactics stand, boss protection potion, immune boss victim escape, bop immune boss victim",
-    "trigger": "enter raid dungeon, breath low, leave raid dungeon, raid boss fight start, raid boss fight end, "
+              "boss tactics stand, boss plan tank spot, boss protection potion, immune boss victim escape, bop immune boss victim",
+    "trigger": "enter raid dungeon, breath low, charmed ally shoot, charmed ally auto shot, charmed ally melee, leave raid dungeon, raid boss fight start, raid boss fight end, "
                "enter boss tactics, leave boss tactics, boss tactics interrupt, boss tactics dispel sweep, "
                "boss tactics kill first, boss tactics carrier strike, boss tactics hold kill, boss tactics dps hold, "
                "boss tactics linked death, boss tactics freeze, boss tactics flee, boss tactics use object, "
                "boss tactics object anchor, boss tactics tank swap, boss tactics tank swap hold, boss tactics taunt after, "
                "boss tank post, boss tank post healer, boss tactics burn mana, boss tactics ranged only, "
                "boss tactics seek, boss tactics spread slot, boss tactics front, boss tactics avoid cast, "
-               "boss tactics stand, boss row protection potion ready, immune boss victim, immune boss victim protect",
+               "boss tactics stand, boss plan tank spot, boss row protection potion ready, immune boss victim, immune boss victim protect",
     "value": "",
 }
 
@@ -944,7 +957,7 @@ WHISPER_KEYS = {
 }
 # Every key block above, in one list: a block left out here is never registered, so its strategies, actions,
 # triggers and values read the missing-key stand-ins. _join keeps one entry per key and kind.
-KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, W1_KEYS, WL0_KEYS, SLICE9_KEYS, W6_KEYS, GEAR_PROGRESSION_KEYS, MONEY_TOPUP_KEYS, W2_KEYS, W3_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, W8_KEYS, W9_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, TRAINER_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, AH_MAIL_RPG_KEYS, RPG_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, SAYIT_KEYS, CAST_KEYS, GATHER_KEYS, REAGENT_KEYS, ORDER_TRAVEL_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, TALENTS_KEYS, LINE_KEYS, FREE_SOCIAL_KEYS, TOGGLE_KEYS, FEEDBACK_KEYS, WHISPER_KEYS)
+KEYS = _join(SLICE_KEYS, SLICE2_KEYS, SLICE3_KEYS, SLICE4_KEYS, SLICE8_KEYS, SLICE10_KEYS, SLICE11_KEYS, W1_KEYS, WL0_KEYS, SLICE9_KEYS, W6_KEYS, GEAR_PROGRESSION_KEYS, MONEY_TOPUP_KEYS, W2_KEYS, W3_KEYS, CH_KEYS, PC_CHAT_KEYS, PC_CHAT_B_KEYS, W8_KEYS, W9_KEYS, REACTIONS_KEYS, COMBAT_ITEMS_KEYS, NAMED_COMBAT_ITEMS_KEYS, CLASS_EXTRAS_KEYS, WAND_KEYS, STORE_KEYS, BEHAVIOR_KEYS, AOE_FEAR_KEYS, STRAT_STORE_KEYS, PRESET_KEYS, S209_KEYS, PULL_KEYS, COLLISION_KEYS, SIT_KEYS, JUMP_KEYS, WANDER_KEYS, DEBUG_KEYS, MOUNT_KEYS, TRAVEL_KEYS, TRAINER_KEYS, STUCK_KEYS, LIFE_RPG_KEYS, LIFE_QUEST_KEYS, LIFE_TOWN_KEYS, AH_MAIL_RPG_KEYS, RPG_TOWN_KEYS, GUILD_KEYS, SOCIAL_KEYS, R3A_KEYS, EMOTE_KEYS, SAY_KEYS, IDLE_CHAT_KEYS, DUEL_KEYS, RESIST_KEYS, WPVP_KEYS, BG2_KEYS, BOSS5_KEYS, RAIDCONS_KEYS, READY_KEYS, SAYIT_KEYS, CAST_KEYS, GATHER_KEYS, REAGENT_KEYS, ORDER_TRAVEL_KEYS, WORLDBUFF_KEYS, CATCHUP_KEYS, KEEP_KEYS, GEAR_WORDS_KEYS, TALENTS_KEYS, LINE_KEYS, FREE_SOCIAL_KEYS, TOGGLE_KEYS, FEEDBACK_KEYS, WHISPER_KEYS)
 # Local context class names and the full-build context class each one copies the shape of (order = registration order).
 KIND_ORDER = ("strategy", "action", "trigger", "value")
 BASE_T = {"strategy": "Strategy", "action": "Action", "trigger": "Trigger", "value": "UntypedValue"}

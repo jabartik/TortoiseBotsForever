@@ -125,6 +125,7 @@ Most SQL files do not name their database in their statements, so always pipe ea
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
 | Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `0` or the `No persisted fish locations` line means the named-location migration above is missing; a `none of the ... fish rows maps to a fishing zone` error means the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
+| Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
 | `.bot version` | `TortoiseBots: version: forever-port (core <core version>)`, the addon line `TBM:VERSION|forever-port`, and the author line. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
@@ -144,5 +145,16 @@ There is no release semver in the module itself: the build identifies itself as 
    cmake --build build -j"$(nproc)"
    cmake --install build
    ```
-3. Copy any new SQL and restart. Your `worldserver.conf.d/tortoisebots.conf` and `aiplayerbot.conf` are kept; merge new keys from the `.dist` templates by hand.
-4. Check `.tb unported` if you want to know which engine services the new build still lacks.
+3. Copy any new SQL. Your `worldserver.conf.d/tortoisebots.conf` and `aiplayerbot.conf` are kept; merge new keys from the `.dist` templates by hand.
+4. Before restarting a running world, check from the core root that it is safe:
+   ```bash
+   python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world running --db-defaults ~/.my.cnf \
+     --source-dir <SourceDirectory> --worldserver-conf <folder of worldserver.conf>/worldserver.conf
+   ```
+   It only reads the core updater's tables (`updates_include`, `updates`) in the world, characters and hotfixes databases, and applies the updater's own rules to work out which module SQL files it would run at the next start. It never changes a database or stops a service. `ALLOW` (exit 0): the updater would run no module file, so restart. `REFUSE` (exit 1): it names each file the updater would run (not applied yet, changed, or a copy of an applied file that is still there), or the database it could not read (no connection, or no `updates_include` row). Then stop the world and start it as an offline update, so the updater applies the files at start, or apply them by hand and run the check again.
+   - `--source-dir` is the worldserver's `SourceDirectory` as a path on this machine. The check then reads the copied files in `sql/tortoisebots/<database>`, which the updater really runs, and the other included folders. A running world requires this path because a stale or empty checkout could hide pending SQL. The old `--sql-dir` checkout override is no longer accepted. A stopped world needs no source path or database credentials.
+   - `--worldserver-conf` reads `Updates.Redundancy`, `Updates.AllowRehash` and `Updates.ArchivedRedundancy` from `worldserver.conf` and the `worldserver.conf.d` folder beside it, and no other key. Without it the core defaults (1, 1, 0) are assumed. A `TC_UPDATES_*` environment override set on the worldserver itself is not visible to the check.
+   - Each of the three databases needs its `updates_include` row from [Delivering it through the core updater](#delivering-it-through-the-core-updater), including `('$/sql/tortoisebots/hotfixes', 'RELEASED')` in the hotfixes database ([`forever/sql/README.md`](../../forever/sql/README.md)). Without the row the check refuses every time, because the updater never delivers those files; a server that applies the SQL by hand updates with the world stopped.
+   - Use a private MySQL option file (owner-only permissions) with the user, password and host in a `[client]` section. For interactive use, `--ask-pass` prompts once without echo. Automation can also supply `UPDATE_PREFLIGHT_DB_PASS`. An explicit password overrides the environment, which overrides the option file. The legacy `--db-pass` still works but warns because process listings can expose it.
+   - Use `--db-host` and `--db-user` to override connection settings. The database names default to `world`, `characters` and `hotfixes` (`--world-db` and so on). It needs the `pymysql` package.
+5. Check `.tb unported` if you want to know which engine services the new build still lacks.

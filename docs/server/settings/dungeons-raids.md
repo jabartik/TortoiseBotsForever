@@ -28,17 +28,19 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.BotGossipNpcs`](#aiplayerbotbotgossipnpcs) | *(empty)* | Allowlist of NPCs a commanded bot may talk to for its gossip order. |
 | [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor) | `0` | Per-fight combat numbers of every bound group for the dashboard. |
 | [`AiPlayerbot.CombatTimeline`](#aiplayerbotcombattimeline) | `0` | The boss timeline in each fight record: health, target changes and watched auras. |
+| [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level. |
 | [`AiPlayerbot.DungeonRunAuraGatedTargets`](#aiplayerbotdungeonrunauragatedtargets) | `0` | Bots without a row's aura leave the unit that needs it alone. |
 | [`AiPlayerbot.DungeonRunAutoCc`](#aiplayerbotdungeonrunautocc) | `0` | The run leader marks crowd control on a pack from the spells the party really has. |
 | [`AiPlayerbot.DungeonRunAutoCcAbove`](#aiplayerbotdungeonrunautoccabove) | `2` | Bodies a pull may bring before the automatic crowd control starts. |
 | [`AiPlayerbot.DungeonRunAutoCcRisky`](#aiplayerbotdungeonrunautoccrisky) | `0` | The automatic crowd control may also use Fear and Scare Beast. |
 | [`AiPlayerbot.DungeonRunCarrierHold`](#aiplayerbotdungeonruncarrierhold) | `0` | A cursed bot keeps its own Shade instead of switching to the raid's focus. |
-| [`AiPlayerbot.DungeonRunCharmYield`](#aiplayerbotdungeonruncharmyield) | `0` | A charmed bot stops playing, and the party leaves charmed members alone. |
+| [`AiPlayerbot.DungeonRunCharmYield`](#aiplayerbotdungeonruncharmyield) | `0` | A charmed bot stops playing, and the party leaves charmed members alone; a damage-break possess is fought with direct damage, one attacker below 40 % and stopped below 30 % health. |
 | [`AiPlayerbot.DungeonRunCureIgnoresThreat`](#aiplayerbotdungeonruncureignoresthreat) | `0` | Party cures and dispels are not held back by the damage threat limit. |
 | [`AiPlayerbot.DungeonRunFightForward`](#aiplayerbotdungeonrunfightforward) | `1` | After a won fight the next pack close by is pulled from where the tank stands. |
 | [`AiPlayerbot.DungeonRunFightWalkerWaitSec`](#aiplayerbotdungeonrunfightwalkerwaitsec) | `600` | The fight's progress ceiling does not count the time a member is still walking back from the graveyard. |
 | [`AiPlayerbot.DungeonRunLightRest`](#aiplayerbotdungeonrunlightrest) | `1` | Before a small pull the party rests to light lines instead of the full ones. |
 | [`AiPlayerbot.DungeonRunLinkedDeath`](#aiplayerbotdungeonrunlinkeddeath) | `0` | The run leader treats a "die together" group of boss units as one fight. |
+| [`AiPlayerbot.DungeonRunLowKillFirstPct`](#aiplayerbotdungeonrunlowkillfirstpct) | `0` | Health percent at or under which an engaged `kill_first` unit is focused ahead of every rank (`0` off). |
 | [`AiPlayerbot.DungeonRunMaxMinutes`](#aiplayerbotdungeonrunmaxminutes) | `180` | Time limit of a run (`0` = none). |
 | [`AiPlayerbot.DungeonRunNearWipeStop`](#aiplayerbotdungeonrunnearwipestop) | `2` | Near wipes within the window that pause a run once the fight is over. |
 | [`AiPlayerbot.DungeonRunNearWipeStopMinutes`](#aiplayerbotdungeonrunnearwipestopminutes) | `10` | The near-wipe stop's window, in minutes of running time. |
@@ -66,7 +68,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.DungeonRunRouteReturnFarYd`](#aiplayerbotdungeonrunroutereturnfaryd) | `30` | A revived member starts the walk to the lead bot only this far from it (or at the entrance). |
 | [`AiPlayerbot.DungeonRunResumeLiveGate`](#aiplayerbotdungeonrunresumelivegate) | `1` | The first move after a resume or a wipe return does not walk the party into a live pack: it pauses and names the pack. A safety fix, on by default. |
 | [`AiPlayerbot.DungeonRunStandPullLeash`](#aiplayerbotdungeonrunstandpullleash) | `1` | Once a stand-pull row's pack is engaged the tank is walked back to the stand and held there, so the pack comes to the party, and never chases toward the next packs. |
-| [`AiPlayerbot.DungeonRunStandPullLosPause`](#aiplayerbotdungeonrunstandpulllospause) | `0` | A stand-pull row whose stand cannot see the pull's unit is logged, and with `1` pauses instead of the tank walking off the stand to shoot it. |
+| [`AiPlayerbot.DungeonRunStandPullLosPause`](#aiplayerbotdungeonrunstandpulllospause) | `0` | A stand-pull row whose stand cannot see the pull's unit may step the tank up to 8 yd off the stand for the sight; farther (or no point on the way seeing it) the pull pauses, and `1` pauses on any step off. |
 | [`AiPlayerbot.DungeonRunStallGuards`](#aiplayerbotdungeonrunstallguards) | `0` | A walk the party never moves on, or a partial route it keeps looping, is given up with a pause once the walk's own retries, stand-in search and rescues have failed. |
 | [`AiPlayerbot.DungeonRunTauntGate`](#aiplayerbotdungeonruntauntgate) | `0` | A tank does not taunt a unit that needs an aura it does not carry. |
 | [`AiPlayerbot.DungeonRunThreatSuccessorKeepsAway`](#aiplayerbotdungeonrunthreatsuccessorkeepsaway) | `0` | A cursed tank still counts as on the boss for the threat line. |
@@ -98,7 +100,19 @@ Three creatures carry a keep-out ring (a fourth, below, is a mine):
 - Gap-closer abilities (Charge, Intercept, Feral Charge and the like) refuse a landing point inside the ring.
 - A bot held outside the creature for 3 seconds sets it aside for 30 seconds and fights something else.
 - The ring wins over a dungeon run's leash walks: a stand-pull walk back or a fight-tether walk whose end point lies inside the ring is not made,
-  and a member held or walked to a point inside it is released, so it casts from where its own step-out put it (`AiPlayerbot.DungeonRunFightTetherYd`).
+  a member held at a point inside it is released, so it casts from where its own step-out put it, and a stand-pull walk whose
+  end point lies inside the ring ends at the ring's edge instead (never inside it, and never past the stand's leash). A walk the leash
+  shortens to the stand's edge is kept out of the ring as well: if that edge point would stand inside one, the member holds
+  (`AiPlayerbot.DungeonRunFightTetherYd`).
+- During a stand pull a leashed member keeps 2 yards more than the row's own keep-out from every ringed unit (the pulled pack's auras
+  overlap the stand there): it steps out to that clear point, and every leash walk or hold point stays outside it. Outside a stand pull
+  (the fight tether included) a walk keeps the row's own radius. The point a member steps out to must stand on the walkable mesh, on a
+  floor within 2 yards of its feet and in its sight, within 10 yards of the stand, and no nearer to a unit nobody has pulled than the
+  member's own spot. The search tries each heading with those checks, so a landing that fails one is passed over for the next; with none
+  of them it holds where it stands. While a stand pull's leash holds a member in combat, that step-out is
+  the only one that moves it: the plain step-out of a ringed creature (the AoE avoidance action) leaves the member to it, so a leashed
+  member is never walked out of the stand's bound or through an idle pack's reach by it, and passing that ring over never hides another
+  hazard in the same scan (a mine, a ground cloud or a spin), wherever the hazard stands in the list.
 - An explicit attack order on that creature is never refused and never set aside.
 
 - Gnomeregan's Dark Iron Land Mine (a hostile creature the Dark Iron Agents summon at their feet; it arms for about 11 seconds, then blows up on any player within 10 yards) is given a keep-out ring of the core's 10-yard trigger plus both units' combat reaches plus 1.5 yards (roughly 13 to 14 yards for a player beside a mine), because the core's range check adds the two reaches. Every bot but a tank in combat steps out of its ring; the tank holds its pack until the walk out of the ring fits in the arming time left (about 2.5 seconds at normal run speed), then steps out before the mine can fire, dragging its target along. No landing point of a step-out is inside another mine's ring, and neither the stand-pull leash nor the fight tether walks a member to a point inside a live mine's ring. follow and chase hold outside a live mine's ring when the bot or its goal stands on that mine's level, and the stand-pull walk is judged by the route it really takes (the navmesh path, or the straight line when none is found), so a walk out of a ring is never refused. Unlike the creatures above, the mine is still an ordinary target. A leash or tether walk already under way is checked again twice a second: a mine that appears on its way, or a re-path after a root, stops the walk.
@@ -167,6 +181,7 @@ Collects per-fight combat numbers for the dashboard.
 Numbers of every bound group:
 
 - casts, damage, healing and overheal, damage taken, deaths with the killing hit, debuff uptime
+- live damage and healing hit events on `COMBAT_EVENTS` (TortoiseBots.Dashboard.LiveHits, on by default): merged per source, target and heal flag over the 100 ms drain, at most 48 per group per drain, biggest amounts kept; live-only and not in the finished fight record
 - casts made in the 3 seconds after a fight ends are listed apart
 - a fight shorter than 5 seconds is not recorded
 - each finished fight is sent twice (a lost datagram is deduplicated by the dashboard)
@@ -192,6 +207,24 @@ Needs [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor). The fight record
 - `auras`: an apply or a remove of a watched aura on a bot of the group; at most 1000 rows.
 
 Past a cap the oldest row is dropped. The watched spells are the rows of the world table `ai_combat_aura_watch` (read once at startup), never spell ids in code. The Forever build ships no rows for that table, so on a stock database the timeline records no aura rows and the module logs one warning at startup; add rows to watch auras.
+
+</details>
+
+### `AiPlayerbot.DungeonRunAmmoRefill`
+Keeps a dungeon run's hunters supplied with the matching ammo bag full of the best ammunition for their level.
+
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+With this on, at run start and at an out-of-combat rest or step boundary (at most once per 60 s per bot), every hunter in the run with a bow, crossbow or gun equipped:
+
+- gets the matching quiver (bow or crossbow) or ammo pouch (gun) the bot's level can use, into a free bag slot; a normal bag is never destroyed or swapped out;
+- has every slot of that ammo bag filled with full stacks (200) of the best vendor- or craft-sourced arrow or bullet for its level and has it set as the bot's ammo;
+- when no bag slot is free, gets up to four full stacks of that ammo in its bags instead.
+
+Source items are fixed per level band (for example Rough Arrow at 1, Sharp Arrow at 10, Razor Arrow at 25, Jagged Arrow at 40, Ice Threaded Arrow at 51 and Thorium Headed Arrow at 52; crafted bullets and Iron/Thorium bags follow the same bands). Quest-only rewards and boss drops are not used. Non-hunters and thrown weapons are untouched, and nothing is done in combat. Each refill writes one server log line: `[run] ammo refill <bot>: <item> x<count> (bag <item>/<slots>)`.
 
 </details>
 
@@ -266,7 +299,7 @@ While the bot carries the aura and the Shade it is on needs that aura, the "dps 
 </details>
 
 ### `AiPlayerbot.DungeonRunCharmYield`
-A bot a creature charms stops playing, and the party leaves a charmed member alone.
+A bot a creature charms stops playing, and the party leaves a charmed member alone; a damage-break possess is fought with direct damage, one attacker below 40 % and stopped below 30 % health.
 
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
@@ -277,8 +310,17 @@ A bot a creature charms stops playing, and the party leaves a charmed member alo
 - No attack, pet attack, interrupt or spell lands on a charmed group member, and an attack order on one is refused.
 - Pets are set passive while a charmed member is up, and their stance is restored when the charm ends.
 - A charm cast by a player keeps the old behaviour.
+- Baroness Anastari's Possess 17244 is the exception: a possessed member is attacked with direct single-target damage
+  only (no area damage, crowd control, interrupt, pet attack, damage-over-time, channeled spell or execute-type
+  finisher); below 40 % health only one damage dealer attacks it — the same pick for every bot, from the group
+  alone: a melee non-rogue (warrior, paladin, shaman), else a wand user, else a hunter, else a rogue, never the tank
+  or a healer — and it only auto-attacks (melee swings, Shoot, Auto Shot), no spell or ability. Below 30 % the
+  attack stops. With no eligible damage dealer nobody attacks it below 40 % and the party stays on the boss.
+  Damage-over-time procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. Healers stay
+  off it, the tank keeps the boss, and its health loss counts as run fight progress. This happens whether the
+  setting is on or off.
 
-Off: bots play as before.
+Off: the general charm hold is off, except the damage-break Possess 17244 rule above.
 
 </details>
 
@@ -336,7 +378,7 @@ Before a small pull the party rests to the light lines only.
 <details>
 <summary>How it works in detail</summary>
 
-The light lines are 60% health, 35% healer mana and 25% mana, up to 75/60/45. Before a boss, a scripted event or a big pull the party always rests to the full lines.
+The light lines are 60% health, 50% healer mana and 25% mana before a pull (35% healer mana with no fight ahead), up to 75/60/45. Before a boss, a scripted event or a big pull the party always rests to the full lines.
 
 </details>
 
@@ -350,6 +392,17 @@ The run leader treats a "die together" group of boss units as one fight.
 With this on, the run leader reads the linked-death groups from the world database's boss-tactic rows. It reports the group's units together by health, records which of them fall and when, and never sends a straggler pull at one member alone: the group is fought together.
 
 The Forever SQL creates the boss-tactic table but ships no rows for it, so on a stock database there is nothing to group. Other boss-tactic rows still do nothing here; see [Not on ForeverCore yet](#not-on-forevercore-yet).
+
+</details>
+
+### `AiPlayerbot.DungeonRunLowKillFirstPct`
+Health percent at or under which an engaged `kill_first` unit is focused ahead of every `kill_first` rank.
+**Default:** `0` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+When above `0`, an engaged `kill_first` unit whose health is at or under this percentage is focused ahead of every plan `kill_first` rank so units that flee for help at low health die before they pull the next pack. A held focus still wins against another low unit, else the nearer one is picked; `0` leaves the normal `kill_first` rank order unchanged.
 
 </details>
 
@@ -524,7 +577,7 @@ In a bot-only dungeon run's fight, how far from the tank (the stand during a sta
 <details>
 <summary>How it works in detail</summary>
 
-Every member except the tank is held to this distance of the tank while the tank or the member is in combat. Ranged members and healers always; a healer also stays within its heal range of the living tank and in line of sight of it. A melee member is held only while the unit it chases runs from the fight. A member past the bound stops chasing or kiting and is walked back to a point inside it, every two seconds for as long as it stays out; a cast under way finishes unless the member is more than 8 yd past the bound. A unit the member would have to leave the bound to reach is not picked, and a hunter's kite or a flee lands inside it. While a stand pull's leash is armed the stand is the anchor; once it is gone or the tank's hold on the stand was released, the tank, or where the tank fell. A walk back that makes no headway (a wall or another floor between) heads straight for the tank, ending 5 yd short of it, and after six such walks the member is left to its own movement for 10 s; a unit a member was walked back from is no pick for it for 8 s unless it can shoot it from where it stands. A healer with a living tank is held to the tank (its heal range and sight), not to the stand. A walk back waits while the member stands in, or would end in, an active hazard. The stand-pull leash is tighter and goes first. Parties with a real player, player-led runs, boss-tactic movement and a revive's run back are left alone. See [Fight tether](../../play/dungeon-run-leader.md#fight-tether).
+Every member except the tank is held to this distance of the tank while the tank or the member is in combat. Ranged members and healers always; a healer also stays within its heal range of the living tank and in line of sight of it. A melee member is held only while the unit it chases runs from the fight. A member past the bound stops chasing or kiting and is walked back to a point inside it, every two seconds for as long as it stays out; a cast under way finishes unless the member is more than 8 yd past the bound. A unit the member would have to leave the bound to reach is not picked, and a hunter's kite or a flee lands inside it. A follow is measured where it would walk (the formation slot beside the unit it follows), not at that unit, so a unit standing inside the stand does not take its follower out past it. When a pack sits on the route that follow would take, a guarded walk to the same slot replaces it: the member takes up its slot (or holds where it stands when that route is refused too), never the point on the target's near side, and a route the engine re-plans is checked as soon as it appears instead of on the next quarter-second read. While a stand pull's leash is armed the stand is the anchor; once it is gone or the tank's hold on the stand was released, the tank, or where the tank fell. A walk back that makes no headway (a wall or another floor between) heads straight for the tank, ending 5 yd short of it, and after six such walks the member is left to its own movement for 10 s; a unit a member was walked back from is no pick for it for 8 s unless it can shoot it from where it stands. A healer with a living tank is held to the tank (its heal range and sight), not to the stand. A walk back waits while the member stands in, or would end in, an active hazard. The stand-pull leash is tighter and goes first. Parties with a real player, player-led runs, boss-tactic movement and a revive's run back are left alone. See [Fight tether](../../play/dungeon-run-leader.md#fight-tether).
 
 </details>
 
@@ -633,9 +686,33 @@ is the tank's own, and a walk would cut it off before the party takes over), the
 stand (one walk, sent again after 5 s only while the tank is still more than 8 yd off and has not come 3 yd nearer, at most six times a fight) and the host keeps the tank's run hold there for the fight
 (the rule that lifts a run hold while a mob is on a party member does not apply to it). The hold ends with the fight, and is released earlier, once, when the
 tank is under 50% health, when a healer is hit while more than 30 yd from the tank, when any other member has had attackers for 3 s in a row or drops under 50% health
-(the held tank would leave the adds on them), when the six walks are spent with the tank still off the stand, when the host refuses the walk (the line says so, the run never pauses for it), when the engaged fight has run 90 s, or when the tank stands more than 50 yd from the stand (that fight is not the stand's). A walk the host drops before it runs because the hold changed in between is sent again: it neither counts toward the six walks nor releases the hold. A walk a newer walk replaced before it ran is given back the same way, and a dropped walk that arrives after the hold ended changes nothing. A tank that stays within 8 yd of the stand is not walked.
+(the held tank would leave the adds on them), when the six walks are spent with the tank still off the stand, when the host refuses the walk (the line says so, the run never pauses for it), when the engaged fight has run 90 s, or when the tank stands more than 50 yd from the stand (that fight is not the stand's). A walk the host drops before it runs because the hold changed in between is sent again: it neither counts toward the six walks nor releases the hold. A walk a newer walk replaced before it ran is given back the same way, and a dropped walk that arrives after the hold ended changes nothing. A tank that stays within 8 yd of the stand is not walked. A pack with a keep-out ring (Maraudon's Creeping Sludge) is met 10 yd in front of the stand instead while its nearest ringed unit is still out (more than 11 yd from the stand), and that meeting walk is the one move sent before the party has joined: it goes out as soon as the pull is handed over, because the join delay ends with the pack on the stand, where a meeting point is refused; a pack already at the stand is not met, the tank holds the stand.
+On a fight-back row (the fight runs at the row right before the stand) the tank waits while a member still stands on the firing stand's side of that point: it walks off only once every other member has left the stand, and a pack that engaged before the party was placed is fought where the party stands. The wait writes `stand-pull-tank-wait` once to the run's events. The healer is held by the fight tether to the fight point, not the tank, while the fight-back stand pull is armed, the tank hold is enabled (`AiPlayerbot.DungeonRunStandPullLeash`) and live on the pull's step, and the tank still stands on the firing stand's side of the fight point, so the tether does not walk the healer back to the firing stand; once the setting is off, the hold is released or the tank is thrown off that side, the healer follows its heal reach and sight of the tank again. The tank's wait lasts at most 4 s per pull: it then walks to the fight point anyway and the run writes `stand-pull-tank-wait-end` once, naming the member still on the firing stand's side. An emergency release of the tank's hold (the tank under 50% health, a healer hit or a member under attack, as listed above) while the tank stands more than 20 yd from the fight point frees the members from the leash and moves the ranged fight tether's anchor to the living tank too: they follow the tank and fight with it, as after a routine release. Within 20 yd of the fight point the members keep the leash, and a row without a fight point is unchanged. The tank's return to the firing stand and the walks to the fight point (the tank's and the members') ask the bot for the arrival they need, a quarter of the gap between the stand and the fight point and never more than 3 yd: the bot's usual stay range (about 4 yd) would call a bot 2.7 yd from a point 4.4 yd from the other one arrived and walk it nowhere. Once the tank's wait has run out, its walk goes out before the members' retreats, so a party that keeps retreating cannot hold the tank at the stand until the hold's release.
 While another rule moves the tank in the fight the hold stands aside. The walk back is sent only when nothing else of that tick sent an order. It keeps the tank's pull handoff (its current target, attack target and selection survive the reset the walk makes), and the host drops a queued walk at execution when the hold was released, the step moved on or a newer walk of the hold went out. A release writes `stand-pull-tank-hold-lifted` with its reason to the run's events. The existing member leash
 (ranged members and healers within 6 yd of the stand) is unchanged.
+
+Neither the tank nor a melee member walks to a unit that stands inside an idle pack's waking range (the range the core wakes that unit on a party member at that
+level, plus the walking bot's own melee reach, at least 1 yd), at any distance from the stand: the walk would wake the pack beside it. The tank holds and lets the
+pack come to the stand, whatever the unit does, and its taunt, its target switch and its shot still run; a ranged member is unchanged, it shoots from the
+stand's edge, and a melee member fights a unit that already stands in its reach. The tank's hold outlasts its 20 s give-up here (the give-up frees it only where
+the hold is not the idle pack's), and a melee member stays with the tank then instead of following the unit out alone, and a chase the member already began
+ends there too once its unit stands inside an idle pack's waking range. When the give-up has fired and
+the hold still stands the run pauses instead of standing silent under fire: `held: target stands by an idle pack (N yd off the stand). Pull it away from the pack,
+then .bot run resume`, N the unit's distance from the stand. Only a stalled hold pauses: a unit inside the tank's own melee reach is fought where it stands, and a
+pack the party has hurt since the give-up is a fight that is going on (a patrol wandering near it included), never a stall. The distance from the stand is no
+condition: a unit at the stand that the tank cannot hit and the party cannot hurt is the same stall as one farther out, and the give-up's clock runs there too (for a
+unit inside the edge the give-up's release stays off: only the clock runs for the stall read, so the members' leash is not suspended by it). The
+run reads the stall on its own tick, after that tick refreshed the fight's evidence; the idle unit that held the walk is read again then, so a patrol that has since
+walked off the unit's spot pauses nothing, and neither does a unit that has been hurt or died. A player's or a GM's explicit attack order is not held by the leash:
+that bot walks and chases its ordered unit as it would without the leash, and the tank's chase veto below does not stop that order either (player control comes
+first), while the party's own reaches keep it. The pause stops the run, not the fight:
+the party keeps the stand's leash until that fight ends, so nobody walks to the unit or wakes the pack while the operator resumes; a fight that ends while the
+run is paused takes the leash with it (the paused run's tick ends it exactly as a running one does), so a later fight of the step is not held to the old stand.
+Sunken Temple step 2930: the
+pulled High Priest held at range and ran for help, 12.6 yd from the
+next pack, and the tank and the rogue walked the whole way to it; the same rows with the unit met 20.9 yd from that pack played out without a death.
+
+`AiPlayerbot.DungeonRunStandPullPetStay` (default `0`, off) keeps a run member's pet at the stand during a stand-pull leash. While the leash holds the member's run and the tank fights, a pet that is out (its victim more than 10 yd from the stand, or itself more than 12 yd) is set passive, stopped and called back to its owner until it is back within 8 yd of the stand, then its stance is restored; a unit that hits the pet is then fought at the stand by the party and the tank. With the key off nothing changes. The key is read every tick; the lead bot's pet, a real player's pet and guardians are never touched. The parked stance is put back at every point where the park ends (the leash ending, the run stopping or ending, the pet leaving the stand state, the owner dying) and, because the core saves a pet together with its stance, before any save of the character: before a logout the server starts for a bot (including a kick and the shutdown), and in the core's save hook (autosave). A pet the core itself removes and saves while parked (a far teleport, a mount or taxi, a talent or specialisation change, the owner's death) is saved passive and comes back passive; these cannot happen mid-fight at the stand, so this is a known gap, and the default stays off until a full run with a hunter and one with a warlock end with no pet left passive.
 
 The tank's reach also has a step-long outer bound. From the row's pullback from the stand, once the row's fight has begun, until the step ends, the tank
 never walks or chases toward a unit more than 40 yd from the stand that is within 50 yd of one of the next four pull or boss rows of the leg: it stands
@@ -652,22 +729,39 @@ still held. One `[BOT] stand-chase-veto` line per tank per 5 s names the unit an
 bound it stays on the stand's ramp. Maraudon Orange step 171's dryad pair spawns 59 yd from its stand and 21 yd from the later larva row's point: without
 the own-pack rule the bound refused the tank its own dryads.
 
+A no-walk stand-pull row's shot walk is bounded to 10 yd off its stand: the core's pull action can walk the tank at the unit before any fight starts (the shot missed or the unit walked out of sight), so once the tank is more than 10 yd off the stand with no fight yet and the pull went out from the stand, the run calls the pull off and walks the tank back to the stand. It writes a `stand-pull-shot-recall` event naming the distance and the unit. A second such recall on the step pauses the run naming the unit (two shots drew no fight before the tank walked 10 yd off the stand); `.bot run resume` waits another lap at the stand for it (or `.bot run skip`). Rows without the no-walk flag are unchanged.
+
+A body pull (step flag `536870912` beside `8192`, `16777216` and `67108864`) is the fight-back stand pull for a unit the stand cannot see: the party is placed at the fight point first (within the hold radius, 20 s, then a pause naming the member) and counted gathered there (the normal gather and healer gates do not call it back to the tank), a 40 yd read around the tank's step-off point vetoes any idle unit not of the row (its own patrollers included) within its reach plus 3 yd of the way from the tank's current position to that point (a step-off point that moves materially during the walk is read again), and then the tank walks alone to the point, up to 18 yd from the stand, for the sight with a tank-only `walk` order (its retries and recall also tank-only, so the party stays at the fight point). The walk writes `body-pull-walk`; a fight it draws is adopted as the row's pull (`body-pull-aggro`) with the leash and tank hold armed, and a joiner from outside the row sets a pause that waits until the fight is over (`body-pull-join`; another unit of the row itself is no joiner, and an outside unit that starts the fight still latches it). With no fight the walk is recalled to the stand after 20 s (`body-pull-recall`) and the second 20 s walk pauses. Its shot walk is bounded to 20 yd off the stand, and the leash's roam distance while the hold is live is the nearer of its fight-point anchor and the stand, so the tank at its step-off point keeps the party held; after a release it reads the fight-point anchor, so an emergency release splits the members off the far point as before. A patrol that leaves the shot or sight band after the scan began is walked for from where the scan read it; an unread way pauses at 5 s.
+
 The opening is logged whatever the key says: `stand-pull-order` when the pullback goes out (where the tank stands and its distance from the stand) and
-`stand-pull-open` on the fight's first tick (the same two numbers), and `stand-pull-tank-hold` for each walk back.
+`stand-pull-open` on the fight's first tick (the same two numbers), and `stand-pull-tank-hold` for each walk back. With `TortoiseBots.Run.StandPullShotLosAhead` on, the `stand-pull-order` line also says `sight ahead yes/no (n samples)` with the walker's position and the last sample's position: the walker's positions 0.5-2.25 s ahead along its waypoint path (node-to-node legs, the 1.5 s early relaunch on long legs without a delay, node delays and backwards paths; its live spline on an exact-spline path; the walk from the arrived node without a spline) were in sight from the stand and, while the tank stands within 8 yd of the stand, from the tank, using the spell's own sight query (the creature's hit-sphere point, collision height, combat reach, `ModelIgnoreFlags::M2` and the lead bot's phase shift). A sample out of sight holds the shot and logs `stand-pull-ahead-blocked` at most once per 5 s per unit with the step, unit, walker position, first blocked offset and its point, and the stand or lead side. A pull cast that fails with `SPELL_FAILED_LINE_OF_SIGHT` and starts no fight is latched by pull guid and ends the pull at the top of the stand-pull sub-ticks, before the fight-back member walk, with a `stand-pull-shot-los-failed` event naming the step, unit, tank position and distance from the stand (`stand-pull-shot-los-failed` never ends a pull that has a fight).
+
+With `TortoiseBots.Run.StandPullAdoptArrival` on (default `0`), a stand-pull row's fight that opens at the stand before its pullback went out (the walkers reached the stand first) is adopted as the row's pull: the leash and the tank's hold arm as after a pullback, it counts as one pull round (so the stalled-pull guard does not fire on it), and `stand-pull-adopt` names the unit that drew the fight and its distance from the lead bot. The row's own pullback goes out for the units left once that fight is over.
+
+With `TortoiseBots.Run.PostClearTetherYd` above `0` (default `0`, off; clamped to 0-30 yd), a stand-pull pull row that clears onto a rest or wait_clear row arms a post-clear tether: the fight tether then anchors on the cleared row's stand (its leash anchor while the leash is on, else its fight point, else its stand), uses the smaller of `AiPlayerbot.DungeonRunFightTetherYd` and this value, and holds melee members on every target, not only runners. A `post-clear-tether` event names the anchor, the bound and the cleared step; the tether ends on a step change, a dead lead bot, the lead bot in combat, the lead bot or any member more than the key plus 5 yd from the tether point, a new stand-pull leash, the key read as `0`, or its 120 s cap, with a `post-clear-tether-end` event naming why.
 </details>
 
 ### `AiPlayerbot.DungeonRunStandPullLosPause`
-A stand-pull row whose stand cannot see the pull's unit pauses instead of the tank walking off the stand to shoot it.
-**Default:** `0` (a corner stand's pullback can be the plan's design, so the line is only logged) · **Values:** `0` log only (the pull goes out as before), `1` pause · **Restart:** not needed (read every tick)
+A stand-pull row whose stand cannot see the pull's unit walks the tank a few yards off the stand for the sight, and pauses when the sight is farther off.
+**Default:** `0` (a corner stand's few steps can be the plan's design) · **Values:** `0` a step up to 8 yd is allowed, farther pauses, `1` any step off the stand pauses · **Restart:** not needed (read every tick)
 
 <details>
 <summary>How it works in detail</summary>
 
 When the pullback of a stand-pull row is about to go out, the tank stands within 8 yd of the stand, the unit is within the tank's shot and the game's line-of-sight check from the
 stand's point (at eye height) to the unit says no, the tank would walk off the stand to get a line of sight. The run says `stand <point> has no line of sight to <unit>` once for that unit and
-step (a `stand-pull-no-los` event), and with the key at `1` it pauses with that line: pull the unit from the stand, then `.bot run resume` (the pull then goes out as it did
-before, without a second pause), or `.bot run skip`. With the key at `0` (the default) the line is still logged and the pull goes out at once. The gate's own pick (a unit the tank sees from up to 8 yd off the stand) is judged the same way, from the stand's point. The away-patrol re-pull (after the bounded wait the row pulls the nearest unit left where it walks) is judged the same way. A unit past the tank's shot is not
-judged (the range, not the sight, walks the tank), nor is a hop or body pull, or a row without the stand-pull flag.
+step (a `stand-pull-no-los` event), then reads where the tank's first point with a line of sight lies: the first point on the straight way from the stand toward the unit, on the ground, that
+sees it. Within 8 yd of the stand (a corner stand's few steps) the run walks the tank to that point itself and the pull waits for the walk; the pullback goes out once the tank's own sight
+holds from where it stands, so the shot happens at the point the patrol clearance was read at, never wherever the pull's own walk at the unit happens to stop. A tank that reaches the point
+and still cannot see the unit pauses there. Farther off, or no such point on the way at all, the run pauses with that line whatever the key says, and the note names the distance: pull the
+unit from the stand, then `.bot run resume` (the pull then goes out as it did before, without a second pause), or `.bot run skip`. The sight and the point are read again on every attempt, so
+a unit that moved while a mark, a gather or another rule held the order is judged where it stands. The key at `1` is the strict rule and pauses on any step off the stand. The gate's own
+pick, and the away-patrol re-pull (after the bounded wait the row pulls the nearest unit left where it walks), are judged the same way: a unit of the row in the tank's shot that the stand
+cannot see starts the same short walk from the gate itself, so a patrol that never comes into the stand's sight cannot spend the row's wait. The walk is that unit's, and the shot never
+goes out from more than 8 yd off the stand: a route that bows past it walks the tank on to the point (or back to the stand, when the gate picked another unit meanwhile or the point the
+unit moved to is past the bound), and the pull goes out only once the tank stands within the bound. An allowed step also moves the patrol clearance:
+another patrol must be clear of the stand and of the point the tank steps to, like the clearance at the stand. A unit past the tank's shot is not judged (the range, not the sight, walks the
+tank), nor is a hop or body pull, or a row without the stand-pull flag.
 </details>
 
 ### `AiPlayerbot.DungeonRunStallGuards`
@@ -850,6 +944,6 @@ These settings exist in the configuration file but do nothing on the ForeverCore
 - **Raid runs:** `DungeonRunRaidBossRules`, `DungeonRunRaidHealerGuard`, `RaidHealerSeatsByClass`. **Not on ForeverCore yet.**
 - **Raid runs, the start:** `DungeonRunRaid` is read on ForeverCore (`.tb run start` on a raid group, a raid map only, up to 40 members, the leader the one main tank): the run walks the plan and fights its trash, without the boss rules or the healer guard above.
 - **Bot LFG crews:** `BotLfgGroups` (default `0`), `BotLfgChat`, `BotLfgFillAfterMinutes`, `BotLfgGroupsPer100Bots`, `BotLfgMaxGroups`, `BotLfgOnlyWithPlayersOnline` are live: the server forms crews of four free bots from `ai_bot_lfg_plan`, leaves one role open for a player, advertises in LookingForGroup and releases the crew when it ends. They need `DungeonSelfClear = 1`. See [Dungeon & battleground queues](../../world/queues.md#bot-formed-lfg-crews) and [Queue settings](queues.md#aiplayerbotbotlfggroups).
-- **Run leader: aggro and pulls:** `DungeonSelfClear` is read. The keys `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroWalkRing`, `DungeonRunStragglerPull`, `DungeonRunRespawnNest`, `DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandDiscipline`, `DungeonRunStandPullPlainFallback`, `DungeonRunAutoCc`, `DungeonRunAutoCcAbove`, `DungeonRunAutoCcRisky`, `DungeonRunPullHealerMana`, `DungeonRunPullHealerManaAfterDeath`, `DungeonRunPullHealerWaitSec` and `DungeonRunPullHealerFloor` are copied into the run's facts every tick, so a reload switches them mid-run (`DungeonRunStandPullPlainFallback`, default 0: a stand-pull row whose patroller never came into shot within two of its laps (a row's `timeout_s` still caps it) pauses the run naming it, and `.bot run resume` pulls it plain; 1 pulls it plain after one lap with no pause, as before, except on a plan row that forbids the fallback, which pauses after its two laps whatever the key says); the readers behind the straggler pull, the firing stand and the nest are not all ported yet, so those keys may pause where TortoiseBots walked (see the run knob table). Still absent: `DungeonRunAggroRingYd`, `DungeonRunTotemFocus`, `DungeonRunPackFocusSparesTacticUnits`, `DungeonRunStandPullPreCc`. **Not on ForeverCore yet.**
+- **Run leader: aggro and pulls:** `DungeonSelfClear` is read. The keys `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroWalkRing`, `DungeonRunStragglerPull`, `DungeonRunRespawnNest`, `DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandDiscipline`, `DungeonRunStandPullPlainFallback`, `DungeonRunAutoCc`, `DungeonRunAutoCcAbove`, `DungeonRunAutoCcRisky`, `DungeonRunLowKillFirstPct`, `DungeonRunPullHealerMana`, `DungeonRunPullHealerManaAfterDeath`, `DungeonRunPullHealerWaitSec` and `DungeonRunPullHealerFloor` are copied into the run's facts every tick, so a reload switches them mid-run (`DungeonRunStandPullPlainFallback`, default 0: a stand-pull row whose patroller never came into shot within two of its laps (a row's `timeout_s` still caps it) pauses the run naming it, and `.bot run resume` pulls it plain; 1 pulls it plain after one lap with no pause, as before, except on a plan row that forbids the fallback, which pauses after its two laps whatever the key says); the readers behind the straggler pull, the firing stand and the nest are not all ported yet, so those keys may pause where TortoiseBots walked (see the run knob table). Still absent: `DungeonRunAggroRingYd`, `DungeonRunTotemFocus`, `DungeonRunPackFocusSparesTacticUnits`, `DungeonRunStandPullPreCc`. **Not on ForeverCore yet.**
 - **Run leader: loot, death and recovery:** `DungeonRunGiveItems` and `DungeonRunBotKeysForPlayers` run the plan's item needs (the start check, the handed-out items, the door keys), and `DungeonRunWalkBackRescue` runs the stranded lead bot's rescue scan and teleport. Still absent: `DungeonRunRezHold`, `DungeonRunLootFfa`, `DungeonRunDryWalk`, `RunTeleportReturnYd`, `DungeonReviveHoldYd`. **Not on ForeverCore yet.**
 - **Other combat extras:** `HazardEvasionDistance`, `ReactionHealCastGuardPct`, `AirborneWandYieldsToNukes`, `HoverCastHoldsSpread`, `SpreadRangedMinRange`, `RaidEntryByCommander`. **Not on ForeverCore yet.**

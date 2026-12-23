@@ -195,6 +195,9 @@ public:
     // Called once per order tick before the step choice: an auction leg the
     // tick did not use is over, so its next entry is a fresh visit.
     virtual void NoteAuctionLegLeft(uint32_t /*botGuidLow*/) {}
+    // A `.tb travel` pin suspends the leg's travel/reach clocks while it owns
+    // the bot; pinned=false shifts the paused time out on release.
+    virtual void SuspendForPinnedTravel(uint32_t /*botGuidLow*/, bool /*pinned*/, uint32_t /*nowMs*/) {}
     // A bot left the world: drop its per-round leg memory.
     virtual void ForgetBot(uint32_t /*botGuidLow*/) {}
 };

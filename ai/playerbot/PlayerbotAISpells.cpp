@@ -14,6 +14,7 @@
 #include "playerbot/policy/combat/TargetFacingPolicy.h"
 #include "playerbot/policy/combat/SpellReflectPolicy.h"
 #include "playerbot/SchoolSwitchCast.h"
+#include "playerbot/WandPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/LastSpellCastValue.h"
@@ -30,6 +31,8 @@
 #include "strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "runtime/BossPlanQuery.h"
 #include <shared_mutex>
 #include <unordered_map>
 
@@ -37,6 +40,17 @@ using namespace ai;
 
 namespace
 {
+// A wand in the ranged slot that is not broken can start Shoot (5019); the
+// core's ClassicAutoShot wind-up gate is bypassed only for this weapon.
+bool HasUsableWand(Player* bot)
+{
+    if (!bot)
+        return false;
+    Item const* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    return ranged && ranged->GetTemplate() &&
+        ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_WAND && !ranged->IsBroken();
+}
+
 // Would Spell::prepare() refuse this cast for lack of power?
 //
 // The throwaway Spell the CanCastSpell probes build never runs prepare(), and
@@ -140,6 +154,41 @@ bool PlayerbotAI::HasAura(std::string name, Unit* unit, bool maxStack, bool chec
             return 0;
 
         wstrToLower(wnamepart);
+    }
+
+    // Every effect the walk below visits belongs to an aura applied to the unit. When none of the applied auras has the
+    // name, the walk would count nothing: answer that at once instead of visiting every aura type (most calls ask
+    // about a buff or debuff that is not there).
+    {
+        Unit::AuraApplicationMap const& applied = unit->GetAppliedAuras();
+        bool candidate = false;
+        if (!ids.empty())
+        {
+            for (uint32 const id : ids)
+                if (applied.find(id) != applied.end())
+                {
+                    candidate = true;
+                    break;
+                }
+        }
+        else
+        {
+            for (auto const& entry : applied)
+            {
+                Aura const* aura = entry.second ? entry.second->GetBase() : nullptr;
+                SpellInfo const* auraInfo = aura ? aura->GetSpellInfo() : nullptr;
+                if (!auraInfo)
+                    continue;
+                std::string const auraName = TbSpellHelpers::SpellName(auraInfo);
+                if (!auraName.empty() && auraName.length() == wnamepart.length() && Utf8FitTo(auraName, wnamepart))
+                {
+                    candidate = true;
+                    break;
+                }
+            }
+        }
+        if (!candidate)
+            return maxAuraAmount >= 0 && maxAuraAmount == 0;
     }
 
     int auraAmount = 0;
@@ -510,13 +559,19 @@ namespace
 // A denied crowd-control kind refuses the cast before any other check, so the
 // rotation moves on to its next spell. The mask is 0 unless the host pushed
 // an order, which keeps this free for every bot that has no setting.
-bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, SpellCastResult* checkResult)
+bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, Unit* target, SpellCastResult* checkResult)
 {
-    if (!ai || kind == 0 || (ai->GetCcDeniedMask() & kind) == 0)
+    if (!ai || kind == 0 || ((ai->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(ai, target)) & kind) == 0)
         return false;
     if (checkResult)
         *checkResult = SPELL_FAILED_NOT_READY;
     return true;
+}
+
+// Whether any crowd-control permission is in force for this bot: its commander's setting, or a boss plan somebody stored.
+bool CcPermissionsApply(PlayerbotAI* ai)
+{
+    return ai->GetCcDeniedMask() != 0 || TortoiseBots::bossplan::DeniedCc(ai, nullptr) != 0;
 }
 
 // Spell reflect (#1077): the schools the unit's reflect auras cover, 0 when it has none. SPELL_AURA_REFLECT_SPELLS covers every
@@ -534,7 +589,7 @@ uint32 ReflectSchoolMaskOf(Unit const* unit)
 
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
-    if (GetCcDeniedMask() != 0 && CcKindDenied(this, CcPermissions::KindFromSpellName(name), checkResult))
+    if (CcPermissionsApply(this) && CcKindDenied(this, CcPermissions::KindFromSpellName(name), target, checkResult))
         return false;
     return CanCastSpell(aiObjectContext->GetValue<uint32>("spell id", name)->Get(), target, 0, true, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
 }
@@ -559,18 +614,25 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     // Denied crowd-control kinds first: before the pet bypass below (a
     // succubus casts Seduction through its own spellbook) and before any
     // other check. The name comes from the template, so its case varies.
-    if (GetCcDeniedMask() != 0 && spellid)
+    if (CcPermissionsApply(this) && spellid)
     {
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
-        if (spellInfo && CcKindDenied(this, CcPermissions::KindFromSpellName(TbSpellHelpers::SpellName(spellInfo)), checkResult))
+        if (spellInfo && CcKindDenied(this, CcPermissions::KindFromSpellName(TbSpellHelpers::SpellName(spellInfo)), target, checkResult))
             return false;
     }
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (ViscidusBlocksSpell(this, spellid, target) || FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, target))
+    if (ViscidusBlocksSpell(this, spellid, target) || FankrissBlocksAoe(this, spellid) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, target))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+    if (CharmedAllyBlocksSpell(this, spellid, target))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_BAD_TARGETS;
         return false;
     }
 
@@ -587,6 +649,12 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
     Pet* pet = bot->GetPet();
     if (pet && pet->HasSpell(spellid) && !pet->GetSpellHistory()->HasCooldown(spellid))
     {
+        if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
+        {
+            if (checkResult)
+                *checkResult = SPELL_FAILED_NOT_READY;
+            return false;
+        }
         if (checkResult)
         {
             *checkResult = SPELL_CAST_OK;
@@ -911,6 +979,15 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
 
     SpellCastResult result = spell->CheckCast(true);
     delete spell;
+    // ClassicAutoShot: the probe is not the running repeat, so the wind-up
+    // gate answers DONT_REPORT for every first Shoot. The core still queues
+    // the repeat on prepare, so accept the start when the wand is usable.
+    if (ai::WandShootStartAccepted(spellid, HasUsableWand(bot), spellInfo->IsAutoRepeatRangedSpell(),
+            result == SPELL_FAILED_DONT_REPORT) &&
+        target && target->IsAlive() && sServerFacade.IsWithinLOSInMap(bot, target))
+    {
+        result = SPELL_CAST_OK;
+    }
 	//if (!oldSel.IsEmpty())
 	//	bot->SetSelectionGuid(oldSel);
 
@@ -944,10 +1021,17 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
+    if (FankrissBlocksAoe(this, spellid) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+    if (CharmedAllyBlocksSpell(this, spellid, nullptr))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_BAD_TARGETS;
         return false;
     }
 
@@ -1070,10 +1154,17 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
+    if (FankrissBlocksAoe(this, spellid) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+    if (CharmedAllyBlocksAreaSpell(this, spellid, x, y, z))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_BAD_TARGETS;
         return false;
     }
 
@@ -1214,7 +1305,8 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target))
+    if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;
 
     if (!spellId)
@@ -1368,11 +1460,10 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
-        WorldPosition aoe = aiObjectContext->GetValue<WorldPosition>("aoe position")->Get();
-        if (aoe.x != 0)
-            targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
-        else if (target && target->GetGUID() != bot->GetGUID())
-            targets.SetDst(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f);
+        // The same point the cast-start crowd-control guard judged (GenericSpellActions.cpp BreaksCcInArea).
+        float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+        if (ai::AreaSpellGroundPoint(this, pSpellInfo, target, gx, gy, gz))
+            targets.SetDst(gx, gy, gz, 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
     {
@@ -1466,7 +1557,16 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     // completion signal exists yet (see M1 findings in docs/migration).
     botdiag::BotActionLog::LogCastStart(this, spellId, target->GetGUID(), (uint32)pSpellInfo->CalcCastTime(spell));
     SpellCastResult spellSuccess = spell->prepare(targets);
-    botdiag::BotActionLog::LogCastResult(this, spellId, spellSuccess, "PREPARE");
+    // ClassicAutoShot: the first Shoot prepare answers DONT_REPORT from the
+    // wind-up gate but has already installed the repeat and started its
+    // 500 ms wind-up; _UpdateAutoRepeatSpell fires the shot from there.
+    bool const wandShootQueued =
+        ai::WandShootStartAccepted(spellId, HasUsableWand(bot), pSpellInfo->IsAutoRepeatRangedSpell(),
+            spellSuccess == SPELL_FAILED_DONT_REPORT) &&
+        bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) &&
+        bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo &&
+        bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL)->m_spellInfo->Id == spellId;
+    botdiag::BotActionLog::LogCastResult(this, spellId, wandShootQueued ? SPELL_CAST_OK : spellSuccess, "PREPARE");
 
     if (!pSpellInfo->GetEffects().empty() &&
         (pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_OPEN_LOCK ||
@@ -1485,15 +1585,21 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
         }
     }
 
-    if (spellSuccess != SPELL_CAST_OK)
+    if (spellSuccess != SPELL_CAST_OK && !wandShootQueued)
     {
         // The core's own refusal, kept for the caller (the remote commander's open order).
         NoteCastCheckFail(spellSuccess);
         return false;
     }
-    NoteSpellGlobalCooldown(pSpellInfo);
+    // The queued first Shoot skipped TriggerGlobalCooldown in prepare; the
+    // repeat's shots ignore the GCD anyway.
+    if (!wandShootQueued)
+        NoteSpellGlobalCooldown(pSpellInfo);
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, target);
+    if (sPlayerbotAIConfig.reactionMetrics)
+        NoteReactionMetricCast(pSpellInfo, std::max<int32>(int32(pSpellInfo->CalcCastTime(spell)),
+            (pSpellInfo->IsChanneled() && pSpellInfo->GetDuration() > 0) ? pSpellInfo->GetDuration() : 0));
 
     PlayAttackEmote(6);
 
@@ -1527,7 +1633,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
 
 bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr))
+    if (FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
+        CharmedAllyBlocksSpell(this, spellId, nullptr))
         return false;
 
     if (!spellId)
@@ -1648,6 +1756,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     NoteSpellGlobalCooldown(pSpellInfo);
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, nullptr);
+    if (sPlayerbotAIConfig.reactionMetrics)
+        NoteReactionMetricCast(pSpellInfo, std::max<int32>(int32(pSpellInfo->CalcCastTime(spell)),
+            (pSpellInfo->IsChanneled() && pSpellInfo->GetDuration() > 0) ? pSpellInfo->GetDuration() : 0));
 
     PlayAttackEmote(6);
 
@@ -1678,7 +1789,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr))
+    if (FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
+        CharmedAllyBlocksAreaSpell(this, spellId, x, y, z))
         return false;
 
     if (!spellId)
@@ -1799,6 +1912,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
     NoteSpellGlobalCooldown(pSpellInfo);
     if (sPlayerbotAIConfig.castEvents)
         NoteCastEvent(pSpellInfo, nullptr);
+    if (sPlayerbotAIConfig.reactionMetrics)
+        NoteReactionMetricCast(pSpellInfo, std::max<int32>(int32(pSpellInfo->CalcCastTime(spell)),
+            (pSpellInfo->IsChanneled() && pSpellInfo->GetDuration() > 0) ? pSpellInfo->GetDuration() : 0));
 
     if (!pSpellInfo->GetEffects().empty() &&
         (pSpellInfo->GetEffects()[0].Effect == SPELL_EFFECT_OPEN_LOCK ||
@@ -1844,7 +1960,11 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
 
 bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 {
-    if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target))
+    if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
+        return false;
+
+    if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
         return false;
 
     Pet* pet = bot->GetPet();
@@ -1886,6 +2006,20 @@ bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 void PlayerbotAI::WaitForSpellCast(Spell *spell)
 {
     SetAIInternalUpdateDelay(GetSpellCastDuration(spell));
+    channelWaitSpellId = (spell && spell->m_spellInfo && spell->m_spellInfo->IsChanneled()) ? spell->m_spellInfo->Id : 0;
+}
+
+void PlayerbotAI::NoteOrderedChannel(Spell const* before)
+{
+    Spell const* const now = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (now && now != before && now->m_spellInfo)
+        orderedChannel = { now->m_spellInfo->Id, WorldTimer::getMSTime() };
+}
+
+bool PlayerbotAI::OrderedChannelSpared(Spell const* channel) const
+{
+    return channel && channel->m_spellInfo &&
+        ai::TargetCountSpared(orderedChannel, channel->m_spellInfo->Id, WorldTimer::getMSTime());
 }
 
 void PlayerbotAI::InterruptSpell(bool withMeleeAndAuto, const char* site, float movedYd)
@@ -1908,6 +2042,19 @@ void PlayerbotAI::InterruptSpell(bool withMeleeAndAuto, const char* site, float 
             SpellInterrupted(currentSpell->m_spellInfo->Id);
         }
     }
+}
+
+bool PlayerbotAI::InterruptMoveBreakingChannel(const char* site, float movedYd)
+{
+    Spell* channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (!channel || !channel->m_spellInfo || !channel->m_spellInfo->HasChannelInterruptFlag(SpellAuraInterruptFlags::Moving))
+        return false;
+
+    LogCastCancel(this, site ? site : "move", CURRENT_CHANNELED_SPELL, movedYd);
+    uint32 const spellId = channel->m_spellInfo->Id;
+    bot->InterruptSpell(CURRENT_CHANNELED_SPELL);
+    SpellInterrupted(spellId);
+    return true;
 }
 
 bool PlayerbotAI::RemoveAura(const std::string& name)
@@ -1991,7 +2138,7 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
                         mechanicMask |= 1u << (mechanic - 1);
             stunImmunity.stunMechanicImmune = ai::StunMechanicImmune(mechanicMask);
             stunImmunity.boss = creature->isWorldBoss() ||
-                ai::GetDungeonPlans().IsBossEntry(creature->GetMapId(), creature->GetEntry());
+                ai::DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry());
         }
     }
     for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, spellInfo->GetEffects().size()) && i < ai::InterruptSpellInfo::MAX_EFFECTS; ++i)
@@ -2420,6 +2567,40 @@ bool SchoolSwitchOn()
 }
 }
 
+namespace
+{
+// A spell that wears a stance or form: the "Cast" row for a core-applied one is a form the bot runs in, not an upkeep
+// buff (a stance replaces its shape, so the aura itself is the cast).
+bool AppliesShapeShiftForm(SpellInfo const* info)
+{
+    if (!info)
+        return false;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        if (effect.ApplyAuraName == SPELL_AURA_MOD_SHAPESHIFT)
+            return true;
+    return false;
+}
+}
+
+void PlayerbotAI::NoteCurrentShapeShift()
+{
+    if (!sPlayerbotAIConfig.castEvents)
+        return;
+    for (AuraEffect const* effect : bot->GetAuraEffectsByType(SPELL_AURA_MOD_SHAPESHIFT))
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(effect->GetId(), DIFFICULTY_NONE);
+        if (info)
+            NoteCastEvent(info, bot);
+    }
+}
+
+void PlayerbotAI::NoteCoreShapeShiftCast(SpellInfo const* info)
+{
+    if (!sPlayerbotAIConfig.castEvents || !AppliesShapeShiftForm(info))
+        return;
+    NoteCastEvent(info, bot);
+}
+
 void PlayerbotAI::NoteCastEvent(SpellInfo const* info, Unit* unitTarget)
 {
     if (!info || !sPlayerbotAIConfig.hasLog("bot_events.csv"))
@@ -2502,4 +2683,18 @@ void PlayerbotAI::WriteCastRows(std::vector<castevent::CastRow> const& rows)
     }
     // One lock and one flush for the whole window.
     sPlayerbotAIConfig.logEventRows(this, "Cast", lines);
+}
+
+void PlayerbotAI::NoteReactionMetricCast(SpellInfo const* info, int32 castOrChannelMs)
+{
+    if (!info)
+        return;
+    uint32 const busyMs = ai::reaction::EffectiveBusyMs(
+        info->StartRecoveryCategory, info->StartRecoveryTime, *bot->m_unitData->ModCastingSpeed, castOrChannelMs);
+    if (!busyMs)
+        return;
+    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
+        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+    m_reactionGcd.OnCastAccepted(WorldTimer::getMSTime(), bot->IsInCombat(), busyMs, role,
+        ai::reaction::GlobalReactionAggregator());
 }

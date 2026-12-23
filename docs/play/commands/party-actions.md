@@ -19,7 +19,7 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 | :--- | :--- | :--- |
 | `.bot <verb> <bot>` chat | a player who owns, masters or commands the bot, or leads its party as a real player | `follow`, `stay`, `attack`, `flee`, `guard`, `free`, `interrupt`, plus the scope-wide `pullback`, `repair`, `sell`, `rest`, `formation`, `strategy`, `use` and `trade` |
 | `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
-| `.tb cmd ...`, `.tb order ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | every party order, crowd control, strategies, object tasks |
+| `.tb cmd ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | every party order, crowd control, strategies, object tasks (`.tb order` is also available to players for their own party or bots they master/command) |
 
 A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.tb run pause` first.
 
@@ -65,7 +65,7 @@ These are TB's party verbs; without a bot name they run over the dynamic scope (
 - `formation` sets that formation on every scoped bot (or on the named bot); the accepted words are the engine's public formations listed above (the action's own `reset`, `show` and custom names are not player words). The bot name and the word may be given in either order (`.bot formation near Daric` works as `.bot formation Daric near`). The bots take their formation slots and keep them while you walk, not just where they happen to stand when the order lands; `queue` puts them in single file behind you.
 - `strategy` changes the strategies of every scoped bot in all three states and saves them; `@tank`/`@heal`/`@dps`/`@melee`/`@ranged` narrows the scope to that role, and a trailing bot name narrows it to that bot. Every name must be a strategy the scope registers, or nothing changes (`unknown-strategy`).
 - `use` takes the nearest usable object to you (door, lever, chest, quest object) and has the best scoped bot walk to and use it; the bot that took it answers `TortoiseBots: use <Bot>: ok <object>`.
-- `trade` opens a trade window with the named bot, or with your selected bot, and puts `money` (`10g`) on the bot's side when you give it; a bot that does not carry the amount refuses instead of opening an unfunded window. It is owner tier (a GameMaster may trade with any bot). This word never widens to strangers: a stranger's own client trade request is what [`AiPlayerbot.PoolBotTradeMode`](../../server/settings/world-population.md#aiplayerbotpoolbottrademode) governs.
+- `trade` opens a trade window with the named bot, or with your selected bot, and puts `money` (`10g`) on the bot's side when you give it; a bot that does not carry the amount refuses instead of opening an unfunded window. It is owner tier (a GameMaster may trade with any bot, and the player who hired a companion with that hire). This word never widens to strangers: a stranger's own client trade request is what [`AiPlayerbot.PoolBotTradeMode`](../../server/settings/world-population.md#aiplayerbotpoolbottrademode) governs.
 - `downtime` sends each scoped owned alt on its town errand: its class trainer first, then its grey junk to a vendor, then a gear repair, then it comes back to you. Only your own alt may go, only where the two of you stand together on the same map (never a pool bot, a hire or an alt playing on its own); any accepted order (`use` included), formation change or strategy change on it ends the errand at once and runs (such an order first gives the bot one chance to come back to you; if that cannot start, it runs where it stands and you are told it could not get back), and combat holds it until the fight ends. An errand never crosses maps: your leaving its map, entering a dungeon or the bot being teleported elsewhere ends it there, and an alt that gave up is put back on the spot where it started or with you, never left outside your instance. If you are inside a dungeon, the bot is teleported to you; if you are still loading into the dungeon it waits for you to land and then comes, and the hand-back only counts once the bot has actually arrived. A teleport that combat (yours or the bot's) or a running teleport blocks is retried for up to five minutes; if the dungeon refuses the bot on arrival (it can fill while the bot is on its way) it is sent home and you are told, and if the retries cannot start it waits where it stopped and you are told. Off by default (`TortoiseBots.World.Downtime`); a refusal answers `disabled`, `no-bot`, `not-own-alt`, `autonomous`, `already-out`, `not-together`, `nothing-needed` or `nothing-in-range`.
 
 ## Addon Action Buttons
@@ -92,7 +92,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `cc clear [bot]` | Clears a bot's crowd-control mark. |
 | `aoe [on\|off\|status]` | The area-spell toggle (`off` sets the "no aoe" veto). A bare word flips it. |
 | `loot [on\|off\|status]` | The corpse-looting toggle. A bare word flips it. |
-| `auto cc [on\|off\|status]` | The smart auto-CC toggle (off by default). A bare word flips it. |
+| `auto cc [on\|off\|status]` | The smart auto-CC toggle: on by default for a bot owned by a real player in a party (open world and 5-man dungeons; raids, battlegrounds and a guided dungeon run keep their own rules). A bare word flips it; an explicit off is remembered, saved with the bot's strategies, and wins over the default. |
 | `sap [on\|off] [bot]` | A rogue's pre-pull Sap toggle (on by default; `off` sets "no sap"). Rogue bots only. |
 | `corpse run` | Sends the dead scoped bots' spirits back to their corpses. |
 | `release` | Releases dead bots' spirits. |
@@ -107,9 +107,22 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `raid tankface` | The tank the boss is attacking steps one pull straight away from the raid's centre, so the boss's front turns off the raid. One ACK with the acting bots. |
 | `raid douse` | A bot standing within 5 yards of a rune uses the Eternal (then Aqual) Quintessence from its bags on it. One ACK with the acting bots. |
 
+`follow`, `come` and the other movement orders act at once, also on a bot that is eating, drinking or waiting out a pause: `follow` and `come` stand a seated bot up (its meal ends), `stay` and `hold` let a meal go on.
+
 The scope is your selected bot when it is a live bot you may order, otherwise the bots of your party you may order, or, when you are ungrouped, the bots you master. Refusals come back as `TBM:ACTION_ERR|<intent>|<code>|<message>`; success as `TBM:ACTION_ACK|<intent>|<scope>|<count>|<detail>`.
 
 The server advertises one token per intent in its list (`action:<intent>`), plus the `pull-seconds`, `flee` and `engage` capabilities. An intent the build refuses answers `TBM:ACTION_ERR`.
+
+## Campfire
+
+The Camp tab's **Campfire** button (or `.bot campfire [bot ...]`) makes a camp where you stand. It shows only when the server has bot camps on (`AiPlayerbot.CampEnabled = 1`; otherwise the Server features panel lists it), and it is greyed with the reason in combat, indoors or without a bot in your party.
+
+- No fire burns within 15 yd of you: the party bot with the highest Cooking lights the best fire it can next to you (a Basic, Journeyman or Expert Campfire by its rank). Its item is made for that one cast.
+- Then each bot within 30 yd (all of them, or the ones you left ticked or named) adds one camp feature the camp lacks, one after another (10 s casts): the best its professions reach, the higher tier from rank 140 and 300, placed over its lower tier. A bot answers briefly when it adds nothing: `cooldown 37 min` (one feature per bot per hour), `nothing new`, `no free slot` (the fire's limit: 3, 5 or 10 features), `no place for my camp feature at this fire` (for example under a roof, or a bonfire of the world that takes no features).
+- Giving the order again while the fire is being lit keeps the running cast.
+- Choose what a bot adds: in the Camp tab's **Camp upgrades** window click an upgrade of a party bot (click it again for the bot's own pick), or type `.bot campfire Merret=Rock Garden; Kendric`. The bots you chose for go first. `Rock Garden is here already` or `I cannot place Rock Garden` says why nothing came.
+- Sit down within 10 yd of your bots and they sit with you; at a fire they rest too and get the camp's buffs. They stand when you stand.
+- Any other order you give a bot ends its part in the campfire at once; a fight ends it too.
 
 ## Raid Tactics
 
@@ -155,6 +168,7 @@ The other codes (`no-bots`, `not-allowed`, `in-run`, `requester`, `disabled`, `c
 - `clear` resets the bot's own crowd-control mark; with a mark and a unit it also removes that icon while it still sits on that unit.
 - The `family` word pins the spell family (`polymorph`, `seduce`, `fear` and so on); without it the bot keeps its usual choice.
 - `allow`/`deny`/`list` store per-class permissions for the bot.
+- With `auto cc` on (the default for a real player's party in the open world and 5-man dungeons), each bot holds one mob of the pack on its own. A loose add (on a group member who is no tank, or on that member's pet) is enough with one other enemy up. A mob on the tank is taken too when at least three enemies are free, by Polymorph, Hibernate, Shackle Undead, Banish or Seduction; with two, the party kills them. The bot picks a caster first, then a mob that shoots from afar, then a loose add, then one nobody hits yet, then the one farthest from the tank. It never takes a boss, a critter, a mob with less than half the caster's own maximum health, a mob with a raid icon, the mob the tank or a human player attacks or targets, a mob a player ordered a bot to attack, the next kill of a boss plan, one below 80% health or with periodic damage on it, the last free enemy, or one another crowd control holds. The mob is reserved before the cast: for up to 10 seconds the party's bots do not attack it, put damage over time on it or hit it with area spells, and no second bot picks it. After that a mob that is still free is fought like any other. When a hold that landed runs out while other enemies are up, the bot casts it again; after the party broke two holds on a mob it is left to be killed. A healer takes a mob off the tank only above 60% mana with everybody above 70% health, and only takes any mob when no other party bot (not a healer, not a tank — the tank is holding the pack) has a fitting crowd control that would be cast automatically for that creature. Assigned marks always win: a bot that already holds a mob moves its crowd control to the one you mark. While damage over time still ticks on the marked mob the cast waits for it to end, and the bots put no new one on it. Skull and other raid marks are never auto-controlled. Fear, Scare Beast and Turn Undead stay on assigned marks, a succubus Seduces a humanoid add on its own, and Sap needs the rogue out of combat, so the automatic pick does not use it. Raids and a guided dungeon run keep their own rules; the addon's **Auto CC** toggle and `.bot action auto cc off` turn it off.
 
 A player assigns a party mark with the addon's `action cc <mark> [bot]`, `.bot cc <mark> [bot]` or `.tb cmd cc <mark> <guid> [bot] [family]` from the commander surface: the bot must be in your party, because the mark is the party's raid icon. Without a named or selected bot the best-suited party bot is picked from the run's crowd-control table, and its family is pinned. A bot with no party refuses `no-party`; there is no mark without a unit.
 
@@ -208,7 +222,7 @@ A GameMaster with a standing binding gives the party-wide versions through `.tb 
 .tb order <bot|party> loot [on|off|status]
 ```
 
-- `aoe`, `autocc` and `sap` are the combat toggles; the values live in memory for the server session.
+- `aoe` and `sap` are the combat toggles; their values live in memory for the server session. `autocc` (auto CC) is saved with the bot's strategies, so an explicit on or off survives a reload and wins over the party default. An explicit off is remembered across server restarts too.
 - `loot` is the corpse-looting toggle through `.tb order`; `.tb cmd loot` is the object-loot task (below), so the toggle word does not work there.
 - The same switches are available per bot in chat as `.bot behavior <bot|party|raid> <aoe|autocc|loot|...> <on|off>`; `raid` resolves every bot in the raid, not only your subgroup.
 

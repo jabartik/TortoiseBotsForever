@@ -26,12 +26,13 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ### Frost Mage
 - Defaults to *Frostbolt* in combat; pulls open with Shoot (wand).
-- If enemies close within 8 yards and attack the mage, turns away and casts *Blink* to reset distance. With `.bot behavior <bot> noblink on` it never casts *Blink* inside a dungeon or raid and keeps fighting instead.
+- If enemies close within 8 yards and attack the mage, turns away and casts *Blink* to reset distance. With `.bot behavior <bot> noblink on` it never casts *Blink* inside a dungeon or raid and keeps fighting instead. In a dungeon run with `TortoiseBots.Run.BlinkIdleGuard = 1`, it skips *Blink* when the landing point is within an idle pack's pull-aggro clearance (it may still walk).
 - Casts *Ice Lance* on a frozen target or a Fingers of Frost proc; instant, on its own 8-second cooldown, so it never replaces the Frostbolt filler.
 - Roots attackers with *Frost Nova* — only when a mob within reach is attacking the mage itself, skipping targets already frozen or immune.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
-- Casts *Flamestrike* on 3 or more grouped enemies, layering channeled *Blizzard* over the burning zone (6-second window); a running *Blizzard* is cancelled when a mob under the party's crowd control stands in it.
+- Casts *Flamestrike* on 3 or more grouped enemies, layering channeled *Blizzard* over the burning zone (6-second window); *Blizzard* is not started while a mob under the party's crowd control stands in its area (the 8-yard blast plus 2 yards, 5 yards for a sheep, which wanders), and the running channel is looked at every half second with the same reach: it stops when a crowd-controlled mob comes inside it, or when no enemy that fights the group has stood in the blast for 1 second. A new idle creature walking into the blast does not stop it. Area spells are also not cast while an enemy the group is not fighting yet (hostile or neutral, awake) stands inside the blast plus 2 yards, so a *Blizzard* does not pull a pack nobody wanted; a player's direct `cast` order is carried out, and enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
 - A Frost mage withholds *Flamestrike* for the first 10 seconds of a fight, the same opener gate *Blizzard* has, so it does not open a fresh pack before the tank holds it.
+- The 10 seconds run on one clock per fight: it starts at the first engage and is not restarted by pull orders or by re-entering combat inside the same fight (a break of 5 seconds or more out of combat starts a new fight). A Frost mage casts *Blizzard* before *Flamestrike* on a pack of 5 or more enemies; on 3 or 4 the order is unchanged.
 - Weaves *Cone of Cold* against 2 or more enemies at ranged scan, cast only inside 10 yards while facing the target.
 - Activates *Cold Snap* when any Frost cooldown (*Frost Nova*, *Cone of Cold*, *Ice Barrier*, *Ice Block*, *Frost Ward*) is spent.
 - Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) pause during [party threat back-off](overview.md#shared-bot-behaviors) if holding 50% or more tank threat.
@@ -60,7 +61,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 <summary>Wand and mana recovery details</summary>
 
 - When the primary filler is out of mana reach, the bot fires cheaper *Frostbolt* before falling back to the wand.
-- While out of mana (below 5%), the bot relies on *Shoot* to keep damage going.
+- Below `AiPlayerbot.LowMana` (default 15 %), the wand is the main damage: mana-costing damage spells yield to *Shoot*, while heals, shields, *Polymorph* and other emergencies stay available.
+- Solo, a mob within three wand hits of death is finished with the wand instead of another nuke.
 - Wand swings stand down as soon as filler spells are affordable again, or when a *Polymorph* target is queued for crowd control.
 
 </details>
@@ -79,7 +81,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ## Utility & interrupts
 
-- **Polymorph CC:** Casts *Polymorph* on targets assigned via `.tb cc <bot> <mark> <unit>` (GameMaster); the addon's party CC pick is not on ForeverCore yet. Stands still during casting and prevents AoE spells near sheeped mobs.
+- **Polymorph CC:** Casts *Polymorph* on assigned CC marks and, with `auto cc` on (the default for a real player's party in the open world and 5-man dungeons), on one beast or humanoid of the pack (casters first, never a critter): a loose one, in a pack of three or more also one on the tank that nobody means to kill now ([rules](../play/commands/party-actions.md)). The party's bots leave that mob alone from the pick on. A healer bot leaves the add to another non-tank party bot whose automatic crowd control fits the creature. Damage dealers leave a sheeped mob for the tank's target or the next valid one. Stands still during casting and prevents AoE spells near sheeped mobs.
 - **Interrupts:** Casts *Counterspell* immediately upon detecting dangerous enemy spell casts, locking the school.
 - **Food & Drink Conjuration:** Conjures food and water out of combat for itself when it has none. You can also order conjuration with `.bot service <Name> conjure <food|water>` and trade it through the addon.
 - **Portals:** `.bot service <Name>` lists the portals the mage knows, and `.bot service <Name> portal <spellId>` casts one (the addon's service action does the same). Out of combat only, rune is free. Only the mage's group can use the portal, so invite the bot first.

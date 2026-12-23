@@ -231,6 +231,24 @@ int main()
         CHECK(p::DecideSummon(player, owned, false).ownRights);
     }
 
+    // `.bot logout` on a hire: the recorded hirer may dismiss it outside a run, a third player is refused, and a run still refuses the hirer.
+    // case: logout_hirer_may_dismiss
+    {
+        p::Caller hirer{false, 42, 100};
+        p::BotFacts hire;
+        hire.isBot = true;
+        hire.account = 0;                 // the hire account is not the hirer's Battle.net account
+        hire.hirer = 100;
+        CHECK(p::DecideOwnerOrHirer(hirer, hire) == p::Verdict::Allowed);
+        p::Caller third{false, 43, 200};
+        CHECK(p::DecideOwnerOrHirer(third, hire) == p::Verdict::NotYours);
+        CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(third, hire))) == "not-yours");
+        p::BotFacts inRun = hire;
+        inRun.inRun = true;
+        CHECK(p::DecideOwnerOrHirer(hirer, inRun) == p::Verdict::InRun);
+        CHECK(std::string_view(p::CodeOf(p::DecideOwnerOrHirer(hirer, inRun))) == "in-run");
+    }
+
     // case: hire_in_run_refused_even_for_hirer
     {
         p::Caller hirer{false, 42, 100};

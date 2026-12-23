@@ -1,10 +1,12 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/heal/OocRebirthPolicy.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
+#include "playerbot/policy/class/DruidRootsKitePolicy.h"
 #include "DruidTriggers.h"
 #include "DruidActions.h"
 
@@ -15,12 +17,11 @@ bool EntanglingRootsKiteTrigger::IsActive()
 	if (!DebuffTrigger::IsActive())
 		return false;
 
-    if (AI_VALUE(uint8, "attackers count") > 3)
+    Unit* target = GetTarget();
+    if (!target)
         return false;
 
-	if (GetTarget()->GetPowerType() != POWER_MANA)
-		return false;
-
+    bool hasOwnRootsOnAttacker = false;
     std::list<ObjectGuid> attackers = context->GetValue<std::list<ObjectGuid>>("attackers")->Get();
     for (std::list<ObjectGuid>::iterator i = attackers.begin(); i != attackers.end(); i++)
     {
@@ -29,10 +30,14 @@ bool EntanglingRootsKiteTrigger::IsActive()
             continue;
 
         if (ai->HasMyAura("entangling roots", unit))
-            return false;
+        {
+            hasOwnRootsOnAttacker = true;
+            break;
+        }
     }
 
-    return !HasMaxDebuffs();
+    return RootsKiteAllowed(target->GetVictim() == bot, AI_VALUE(uint8, "attackers count"),
+        target->GetPowerType() == POWER_MANA, hasOwnRootsOnAttacker, HasMaxDebuffs());
 }
 
 bool InFeralFormTrigger::IsActive()
@@ -203,10 +208,11 @@ bool LacerateTrigger::IsActive()
 bool HurricaneChannelCheckTrigger::IsActive()
 {
     Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-    if (!spell || !spell->m_spellInfo || !IsEnemyAreaSpell(spell->m_spellInfo))
+    if (!spell || !spell->m_spellInfo ||
+        (!IsEnemyAreaSpell(spell->m_spellInfo) && ai::AreaGuardRadius(spell->m_spellInfo->Id, 0.0f) <= 0.0f))
         return false;
     CcGuard ccGuard(ai);
-    return ccGuard.CcInRunningArea(spell);
+    return ccGuard.AreaChannelStop(spell);
 }
 
 bool ShiftingPowerTrigger::IsActive()

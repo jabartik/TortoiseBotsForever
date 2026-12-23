@@ -367,6 +367,111 @@ void TestChainNeedsTheGlueDelta()
     CHECK(sawLeadWalkReset);
 }
 
+// The capture records the run tuning each tick read, and a replay applies it before that tick: two ticks of a rest
+// that the shipped 60 s cap would end are recorded under a 300 s cap, replayed from their own record and reproduce;
+// with the `tune` member dropped (a capture from before it existed) the replay uses the shipped cap and ends the rest,
+// so the ticks no longer reproduce.
+void RecordRestTicks(DecisionCapture::Sink& sink, std::uint32_t restCapMs)
+{
+    ai::DungeonPlan plan;
+    ai::BossTacticTable tactics;
+    BuildScenarioPlan(plan, tactics);
+    DecisionCapture::Limits limits;
+    limits.segmentBytes = 1ull << 30;
+    DecisionCapture::Recorder recorder(ScenarioHeader(), limits, sink);
+
+    DungeonRun::RunTuning tuned; // the shipped numbers but for the cap this capture ran under
+    tuned.restCapMs = restCapMs;
+    DungeonRun::SetTuning(tuned);
+    DungeonRun::Run run = DungeonRun::Start(&plan);
+    run.phase = DungeonRun::Phase::Rest;
+    run.phaseMs = 70000; // past the shipped 60 s cap
+    for (std::uint64_t seq = 1; seq <= 2; ++seq)
+    {
+        DungeonRun::Facts facts;
+        facts.total = 5;
+        facts.alive = 5;
+        facts.leadAlive = true;
+        facts.carrier = "Tanky";
+        facts.seen = true;
+        facts.minHealthPct = 40; // under the rest lines: the party is still resting
+        recorder.BeforeTick(run, facts, 1000, kScenarioStartUnixMs + seq * 1000ull);
+        std::string const order = DungeonRun::Tick(run, facts, 1000);
+        recorder.AfterTick(run, order);
+    }
+    recorder.End(kScenarioStartUnixMs + 3000ull, "stopped");
+    DungeonRun::SetTuning(DungeonRun::RunTuning());
+}
+
+void TestRecordedTuningIsReplayed()
+{
+    MemSink tunedSink;
+    RecordRestTicks(tunedSink, 300000);
+    MemSink shippedSink;
+    RecordRestTicks(shippedSink, 60000);
+    Capture capture;
+    Capture shipped;
+    std::string err;
+    CHECK(LoadLines(tunedSink.lines, capture, err));
+    CHECK(LoadLines(shippedSink.lines, shipped, err));
+    CHECK(capture.ticks.size() == 2 && shipped.ticks.size() == 2);
+    CHECK(TickAt(capture, 1).tuningSet);
+    CHECK(TickAt(capture, 1).tuning.restCapMs == 300000);
+    CHECK(TickAt(capture, 1).out.phase == static_cast<int>(DungeonRun::Phase::Rest));
+    // The shipped cap ends that rest on the same tick: the tuning is what the recorded decision rests on.
+    CHECK(TickAt(shipped, 1).out.phase != TickAt(capture, 1).out.phase ||
+          TickAt(shipped, 1).out.order != TickAt(capture, 1).out.order ||
+          TickAt(shipped, 1).postRun != TickAt(capture, 1).postRun);
+
+    ExtractOptions options;
+    options.fromSeq = 1;
+    options.toSeq = 2;
+    options.name = "tuned-rest";
+    options.outDir = (gRoot / "base").string();
+    options.segment = "tuned";
+    options.status = "fixed";
+    std::string path;
+    CHECK(Extract(capture, options, path, err));
+
+    Fixture fixture;
+    CHECK(LoadFixture(path, fixture, err));
+    fixture.status = "fixed";
+    fixture.reproduce = "all";
+    Report const report = Replay(fixture);
+    CHECK(report.pass);
+    CHECK(report.failures.empty());
+    for (const TickResult& tick : report.ticks)
+        CHECK(tick.reproduced);
+
+    // The same ticks without the `tune` member: the replay is on the shipped 60 s cap and ends the rest, so neither
+    // tick reproduces.
+    MiniJson::Value root;
+    CHECK(LoadJson(path, root));
+    MiniJson::Value* ticks = nullptr;
+    for (auto& entry : root.obj)
+        if (entry.first == "ticks")
+            ticks = &entry.second;
+    CHECK(ticks && ticks->kind == MiniJson::Value::Array);
+    for (MiniJson::Value& tick : ticks->arr)
+        for (auto entry = tick.obj.begin(); entry != tick.obj.end(); ++entry)
+            if (entry->first == "tune")
+            {
+                tick.obj.erase(entry);
+                break;
+            }
+    CHECK(WriteVariant("tuned-rest-no-tune", root));
+    Fixture bare;
+    CHECK(LoadFixture(Variant("tuned-rest-no-tune").string(), bare, err));
+    bare.status = "fixed";
+    bare.reproduce = "all";
+    Report const untuned = Replay(bare);
+    CHECK(!untuned.pass);
+    bool named = false;
+    for (const std::string& failure : untuned.failures)
+        named = named || failure.find("seq 1 ") != std::string::npos;
+    CHECK(named);
+}
+
 void TestTamperedOrderNamesItsTick()
 {
     MiniJson::Value root;
@@ -404,6 +509,66 @@ void TestTamperedOrderNamesItsTick()
     for (const TickResult& tick : report.ticks)
         if (tick.seq != tampered)
             CHECK(tick.reproduced);
+}
+
+// The wander wait's key is part of each tick's tuning: the capture writes it and the replay reads it back, so a capture taken with
+// the wait on replays with it on. A record without the member keeps the shipped 0.
+void TestWanderWaitTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.standPullWanderWaitMs = 30000;
+    tuned.ignoreUnattackable = true;
+    tuned.standPullAwayLocate = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).standPullWanderWaitMs == 30000);
+    CHECK(DecodeTuning(written).ignoreUnattackable);
+    CHECK(DecodeTuning(written).standPullAwayLocate);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
+    CHECK(!DecodeTuning(older).ignoreUnattackable);
+    CHECK(!DecodeTuning(older).standPullAwayLocate);
+    MiniJson::Value const off = ParseText("{\"ignoreUnattackable\":false}");
+    CHECK(!DecodeTuning(off).ignoreUnattackable);
+}
+
+// The patrol shot gate's key is part of each tick's tuning: the capture writes it and the replay reads it back, so a
+// capture taken with the gate on replays with it on. A record without the member keeps the shipped off.
+void TestPatrollerShotGateTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.patrollerShotGate = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).patrollerShotGate == true);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).patrollerShotGate == false);
+}
+
+// The short step-off key is part of each tick's tuning: the capture writes it and the replay reads it back, so a
+// capture taken with the key on replays with it on. A record without the member keeps the shipped off.
+void TestStallShortStepOffTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.stallShortStepOff = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).stallShortStepOff == true);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).stallShortStepOff == false);
+}
+
+// The fight-back ranged follow key is part of each tick's tuning: the capture writes it and the replay reads it back, so
+// a capture taken with the option on replays with it on. A record without the member keeps the shipped off.
+void TestFightBackRangedFollowTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.fightBackRangedFollow = true;
+    std::string const text = DecisionCapture::TuningJson(tuned);
+    MiniJson::Value const written = ParseText(text);
+    CHECK(DecodeTuning(written).fightBackRangedFollow == true);
+    MiniJson::Value const older = ParseText("{}");
+    CHECK(DecodeTuning(older).fightBackRangedFollow == false);
 }
 
 void TestFixtureStatus()
@@ -505,6 +670,71 @@ void TestSchemaMismatchNamesTheDiff()
     CHECK(missingReport.failures.front().find("missing") != std::string::npos);
 }
 
+bool IsPreFeatureField(const std::string& name)
+{
+    return name == "attackablePartner" || name == "walkBot" || name == "walkCover" || name == "walkMembers" ||
+        name == "gatherMoveSent" || name == "playerLedWalk" || name == "playerLedWalkFollow" ||
+        name == "playerLedWalkSummon" || name == "playerLedWalkX" || name == "playerLedWalkY" ||
+        name == "playerLedWalkZ";
+}
+
+void StripPreFeatureFields(MiniJson::Value& value)
+{
+    if (value.kind == MiniJson::Value::Object)
+    {
+        value.obj.erase(std::remove_if(value.obj.begin(), value.obj.end(), [](auto const& entry)
+        {
+            return IsPreFeatureField(entry.first);
+        }), value.obj.end());
+        for (auto& entry : value.obj)
+            StripPreFeatureFields(entry.second);
+    }
+    else if (value.kind == MiniJson::Value::Array)
+        for (MiniJson::Value& element : value.arr)
+            StripPreFeatureFields(element);
+}
+
+bool RecordGatherCapture(Capture& capture, bool& gatherSent)
+{
+    MemSink sink;
+    ai::DungeonPlan plan;
+    ai::BossTacticTable tactics;
+    BuildScenarioPlan(plan, tactics);
+    DecisionCapture::Limits limits;
+    limits.keyframeEvery = 60;
+    limits.segmentBytes = 1ull << 30;
+    DecisionCapture::HeaderInfo header = ScenarioHeader();
+    header.captureId = "20261102T161939Z-synthetic-gather";
+    DecisionCapture::Recorder recorder(header, limits, sink);
+    DungeonRun::Run run = DungeonRun::Start(&plan);
+    run.liveTactics = &tactics;
+    gatherSent = false;
+    for (std::uint64_t seq = 1; seq <= 16; ++seq)
+    {
+        DungeonRun::Facts facts;
+        ScenarioFacts(seq, facts);
+        if (seq >= 10 && seq <= 14)
+        {
+            for (DungeonRun::MemberFact& member : facts.members)
+                if (member.name == "Healy" || member.name == "Sneaky")
+                {
+                    member.yd = 30.0f;
+                    member.x = facts.leadX + 30.0f;
+                }
+            facts.maxMemberYd = 30.0f;
+        }
+        std::uint64_t const now = kScenarioStartUnixMs + seq * 1000ull;
+        recorder.BeforeTick(run, facts, 1000, now);
+        std::string const order = DungeonRun::Tick(run, facts, 1000);
+        recorder.AfterTick(run, order);
+        if (!order.empty() && order == run.gatherOrder)
+            gatherSent = true;
+    }
+    recorder.End(kScenarioStartUnixMs + 17ull * 1000ull, "stopped");
+    std::string err;
+    return LoadLines(sink.lines, capture, err);
+}
+
 void TestPlanHashMismatch()
 {
     MiniJson::Value plan;
@@ -590,6 +820,74 @@ void TestUpgrade()
         CHECK(bool(tick.Find("run")->Find("walkGoalZ")) == bool(key && key->b));
     }
 
+    // A pre-key fixture with moves carries none of the walk coverage fields: with the key off they stay at their
+    // defaults, so the upgrade must still reproduce every tick.
+    std::string oldWalkSchema = kDecisionSchemaText;
+    for (const char* marker : {"  walkBot: std::string", "  walkCover: Run::WalkCover", "  walkMembers: std::set<std::string>"})
+        oldWalkSchema = RemoveLine(oldWalkSchema, marker);
+    CHECK(oldWalkSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "ffffffffffffffff.txt", oldWalkSchema));
+    MiniJson::Value preWalk;
+    CHECK(LoadJson(gBaseFixture, preWalk));
+    for (auto& entry : preWalk.obj)
+        if (entry.first == "schema")
+            entry.second = VString("ffffffffffffffff");
+    for (auto& entry : preWalk.obj)
+        if (entry.first == "ticks")
+            for (auto& tick : entry.second.arr)
+                for (auto& field : tick.obj)
+                    if (field.first == "run" || field.first == "post")
+                        field.second.obj.erase(std::remove_if(field.second.obj.begin(), field.second.obj.end(),
+                            [](auto const& f)
+                            {
+                                return f.first == "walkBot" || f.first == "walkCover" || f.first == "walkMembers";
+                            }), field.second.obj.end());
+    CHECK(WriteVariant("upgrade-pre-walk", preWalk));
+    CHECK(UpgradeFixture(Variant("upgrade-pre-walk").string(), err, summary));
+    Fixture preWalkUpgraded;
+    CHECK(LoadFixture(Variant("upgrade-pre-walk").string(), preWalkUpgraded, err));
+    preWalkUpgraded.status = "fixed";
+    CHECK(Replay(preWalkUpgraded).pass);
+
+    // An actual pre-feature capture whose run sends a gather (the old post-state has no gatherMoveSent and expects it
+    // false): upgrading and replaying with the key off must still reproduce every tick.
+    Capture gatherCapture;
+    bool gatherSent = false;
+    CHECK(RecordGatherCapture(gatherCapture, gatherSent));
+    CHECK(gatherSent);
+    ExtractOptions gatherOptions;
+    gatherOptions.fromSeq = 1;
+    gatherOptions.toSeq = 16;
+    gatherOptions.name = "pre-gather";
+    gatherOptions.outDir = (gRoot / "base").string();
+    gatherOptions.segment = "scenario";
+    gatherOptions.status = "fixed";
+    std::string gatherPath;
+    CHECK(Extract(gatherCapture, gatherOptions, gatherPath, err));
+    std::string oldGatherSchema = kDecisionSchemaText;
+    for (const char* marker : {"  attackablePartner: bool", "  walkBot: std::string",
+             "  walkCover: Run::WalkCover", "  walkMembers: std::set<std::string>", "  gatherMoveSent: bool",
+             "  playerLedWalk: bool", "  playerLedWalkFollow: bool", "  playerLedWalkSummon: bool",
+             "  playerLedWalkX: float", "  playerLedWalkY: float", "  playerLedWalkZ: float"})
+        oldGatherSchema = RemoveLine(oldGatherSchema, marker);
+    CHECK(oldGatherSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "9999999999999999.txt", oldGatherSchema));
+    MiniJson::Value gatherRoot;
+    CHECK(LoadJson(gatherPath, gatherRoot));
+    for (auto& entry : gatherRoot.obj)
+        if (entry.first == "schema")
+            entry.second = VString("9999999999999999");
+    StripPreFeatureFields(gatherRoot);
+    CHECK(WriteText(gatherPath, MiniJson::Raw(gatherRoot)));
+    bool const gatherUpgraded = UpgradeFixture(gatherPath, err, summary);
+    if (!gatherUpgraded)
+        std::cerr << "pre-gather upgrade failed: " << err << "\n";
+    CHECK(gatherUpgraded);
+    Fixture gatherFixture;
+    CHECK(LoadFixture(gatherPath, gatherFixture, err));
+    gatherFixture.status = "fixed";
+    CHECK(Replay(gatherFixture).pass);
+
     std::string retyped = ReplaceOnce(kDecisionSchemaText, "  total: std::uint32_t", "  total: std::string");
     CHECK(retyped != kDecisionSchemaText);
     CHECK(WriteText(gRoot / "base" / "schemas" / "dddddddddddddddd.txt", retyped));
@@ -607,6 +905,51 @@ void TestUpgrade()
     CHECK(LoadJson(Variant("upgrade-bad"), unchanged));
     const MiniJson::Value* schema = unchanged.Find("schema");
     CHECK(schema && schema->text == "dddddddddddddddd");
+
+    // A plan-shaped schema change re-encodes the plan under a new hash; the
+    // fixture's tick plan pointers must follow it.
+    std::string oldPlanSchema = RemoveLine(kDecisionSchemaText, "  hook: std::string");
+    CHECK(oldPlanSchema != kDecisionSchemaText);
+    CHECK(WriteText(gRoot / "base" / "schemas" / "ffffffffffffffff.txt", oldPlanSchema));
+    MiniJson::Value oldPlan;
+    CHECK(LoadJson(gPlanPath, oldPlan));
+    for (auto& entry : oldPlan.obj)
+        if (entry.first == "plan")
+            for (auto& planField : entry.second.obj)
+                if (planField.first == "body")
+                    for (auto& bodyField : planField.second.obj)
+                        if (bodyField.first == "steps")
+                            for (auto& step : bodyField.second.arr)
+                                step.obj.erase(std::remove_if(step.obj.begin(), step.obj.end(),
+                                    [](auto const& f) { return f.first == "hook"; }), step.obj.end());
+    std::filesystem::path const planChanged = gRoot / "base" / "plan-changed.json";
+    CHECK(WriteText(planChanged, MiniJson::Raw(oldPlan)));
+    MiniJson::Value planRoot;
+    CHECK(LoadJson(gBaseFixture, planRoot));
+    for (auto& entry : planRoot.obj)
+    {
+        if (entry.first == "schema")
+            entry.second = VString("ffffffffffffffff");
+        else if (entry.first == "plan")
+            entry.second = VString(planChanged.string());
+        else if (entry.first == "planHash")
+            entry.second = VString("1111111111111111");
+        else if (entry.first == "ticks")
+            for (auto& tick : entry.second.arr)
+                for (auto& field : tick.obj)
+                    if (field.first == "run" || field.first == "post")
+                        for (auto& runField : field.second.obj)
+                            if (runField.first == "plan" && runField.second.kind == MiniJson::Value::Object)
+                                for (auto& planField : runField.second.obj)
+                                    if (planField.first == "hash")
+                                        planField.second = VString("1111111111111111");
+    }
+    CHECK(WriteVariant("upgrade-plan", planRoot));
+    CHECK(UpgradeFixture(Variant("upgrade-plan").string(), err, summary));
+    Fixture planUpgraded;
+    CHECK(LoadFixture(Variant("upgrade-plan").string(), planUpgraded, err));
+    planUpgraded.status = "fixed";
+    CHECK(Replay(planUpgraded).pass);
 }
 
 void TestWhy()
@@ -705,6 +1048,10 @@ int main()
     gBaseFixture = gRoot / "base" / "synthetic-pull.json";
 
     TestRecordAndExtract();
+    TestWanderWaitTuningRoundTrips();
+    TestPatrollerShotGateTuningRoundTrips();
+    TestStallShortStepOffTuningRoundTrips();
+    TestFightBackRangedFollowTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();
@@ -727,6 +1074,7 @@ int main()
     TestPlanHashMismatch();
     TestUpgrade();
     TestWhy();
+    TestRecordedTuningIsReplayed();
     TestCommittedFixtures();
 
     std::filesystem::remove_all(gRoot);

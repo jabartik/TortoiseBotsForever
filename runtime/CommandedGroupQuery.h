@@ -26,6 +26,15 @@ bool IsInCommandedGroup(Player* bot);
 // control then takes only the run's ordered mark, never a free pick
 // (CcTargetValue). Cheap: a look over the few runs.
 bool IsInRunningDungeonRun(Player* bot);
+// The bot's running run has an active walk covering it (a party move/follow or a walk/summon naming it).
+// Cheap: the same run lookup plus two stored fields; true while the run orders the walk, not for a whole run.
+bool IsInRunWalk(Player* bot);
+// The run's own tank (its IsTankMember read: a stored tank role on a class
+// whose kit cannot tank is no tank), standing inside that run's instance: on
+// the plan's map and in the copy of it the run started in. A member back
+// outside the entrance, or in another copy of the map, is in an ordinary fight
+// there and answers false. Cheap: the same run lookup plus a class and role read.
+bool IsRunTankInInstance(Player* bot);
 // The running run of the bot's party lists this creature entry kill_first.
 bool IsRunKillFirst(Player* bot, uint32_t entry);
 // The area triggers the bot's running or paused run has armed (null = none): a

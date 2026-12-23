@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Wiring pin for the quest travel reload refresh (#1250, folded #1240).
+
+A quest reload rebuilds quest eligibility, the travel quest relation map (with its objective spawn gate) and the
+quest destinations, retiring an in-flight travel target before its destination is deleted.
+
+Run: python3 -m unittest forever/tools/test_quest_travel_reload_wiring.py
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text(encoding="utf-8")
+CORE = (ROOT / "forever/src/host/travel/TbTravelCore.cpp").read_text(encoding="utf-8")
+CORE_H = (ROOT / "forever/src/host/travel/TbTravelCore.h").read_text(encoding="utf-8")
+HOST_H = (ROOT / "forever/src/host/TbHostTravelPurposes.h").read_text(encoding="utf-8")
+POLICY = (ROOT / "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h").read_text(encoding="utf-8")
+MGR = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text(encoding="utf-8")
+MGR_H = (ROOT / "ai/playerbot/TravelMgr.h").read_text(encoding="utf-8")
+
+
+def function(text, signature):
+    start = text.index(signature)
+    body = text[start:]
+    return body[:body.index("\n}\n") + 3]
+
+
+class QuestTravelReload(unittest.TestCase):
+    def test_relation_map_is_rebuildable(self):
+        self.assertIn("std::shared_ptr<EntryQuestRelationMap const>& QuestRelationCache()", CORE)
+        self.assertIn("BuildQuestRelationMap()", CORE)
+        self.assertIn("void RebuildQuestRelations()", CORE)
+        self.assertIn("void RebuildQuestRelations();", CORE_H)
+        rebuild = function(CORE, "void RebuildQuestRelations()")
+        self.assertIn("QuestRelationCache() = BuildQuestRelationMap();", rebuild)
+
+    def test_refresh_rebuilds_relation_map_then_destinations(self):
+        self.assertIn("void RefreshQuestTravel();", HOST_H)
+        refresh = function(CORE, "void RefreshQuestTravel()")
+        self.assertIn("ai::RefreshQuestTravelStages(", refresh)
+        self.assertLess(refresh.index("RebuildQuestRelations();"), refresh.index("sTravelMgr.RefreshQuestDestinations();"))
+        stages = function(POLICY, "inline void RefreshQuestTravelStages(")
+        self.assertLess(stages.index("rebuildRelations)()"), stages.index("refreshDestinations)()"))
+
+    def test_reload_hook_refreshes_travel_after_eligibility(self):
+        start = SCRIPTS.index("void OnAfterReload(std::string_view command) override")
+        body = SCRIPTS[start:SCRIPTS.index("void OnWorldInitialized() override", start)]
+        quest = body[body.index('command.find("quest")'):body.index('if (command != "reload all"')]
+        self.assertIn("ai::ReloadQuestEligibilityAndTravel(", quest)
+        self.assertLess(quest.index("RebuildQuestEligibility();"), quest.index("tbhost::travel::RefreshQuestTravel();"))
+        self.assertIn("TortoiseBots::h3::ClearQuestEligibility();", quest)
+        reload = function(POLICY, "inline void ReloadQuestEligibilityAndTravel(")
+        self.assertLess(reload.index("rebuildEligibility)()"), reload.index("refreshTravel)()"))
+        self.assertLess(reload.index("refreshTravel)()"), reload.index("else"))
+
+    def test_refresh_retires_in_flight_targets_before_delete(self):
+        self.assertIn("void RefreshQuestDestinations();", MGR_H)
+        body = function(MGR, "void TravelMgr::RefreshQuestDestinations()")
+        self.assertIn("ObjectAccessor::GetPlayers()", body)
+        self.assertIn("retired.count(target->GetDestination())", body)
+        self.assertIn("SetNullTravelTarget(target);", body)
+        self.assertLess(body.index("SetNullTravelTarget(target);"), body.index("delete dest;"))
+        # It rebuilds only the six quest purpose groups and leaves the rest of destinationMap (and pointsMap) intact.
+        self.assertIn("destinationMap.erase(it);", body)
+        self.assertIn("tbhost::travel::QuestRelations()", body)
+        self.assertIn("AddDestination<QuestRelationTravelDestination>", body)
+        self.assertIn("AddDestination<QuestObjectiveTravelDestination>", body)
+
+    def test_refresh_invalidates_pending_results_and_saved_scans_before_delete(self):
+        body = function(MGR, "void TravelMgr::RefreshQuestDestinations()")
+        # A reload advances the destination generation, resets every bot's pending/ready future result and
+        # clears the saved sliced-pick resumes before the old destinations are freed.
+        self.assertIn("AdvanceTravelDestinationGeneration();", body)
+        self.assertIn('GetValue<FutureDestinations*>("future travel destinations")', body)
+        self.assertIn("future->InvalidateForReload();", body)
+        self.assertNotIn("*future = FutureDestinations();", body)
+        self.assertIn("InvalidateTravelPickResumes();", body)
+        self.assertLess(body.index("AdvanceTravelDestinationGeneration();"), body.index("delete dest;"))
+        self.assertLess(body.index("future->InvalidateForReload();"), body.index("delete dest;"))
+        self.assertLess(body.index("InvalidateTravelPickResumes();"), body.index("delete dest;"))
+        # The map rebuild takes the exclusive destination lock; async readers take it shared.
+        self.assertIn("std::unique_lock<std::shared_mutex> writeLock(destinationReloadMutex);", body)
+        self.assertLess(body.index("writeLock(destinationReloadMutex)"), body.index("delete dest;"))
+        self.assertIn("std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);", MGR)
+        self.assertIn("DestinationList TravelMgr::GetDestinationsLocked(", MGR)
+        self.assertIn("DestinationList destinations = GetDestinationsLocked(", MGR)
+        self.assertIn("std::shared_mutex destinationReloadMutex;", MGR_H)
+        clear = function(MGR, "void TravelMgr::Clear()")
+        self.assertLess(clear.index("ClearData();"), len(clear))
+        clear_data = function(MGR, "void TravelMgr::ClearData()")
+        self.assertIn("delete dest;", clear_data)
+
+    def test_chooser_rejects_scans_and_futures_from_a_previous_generation(self):
+        chooser = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
+        values = (ROOT / "ai/playerbot/strategy/values/TravelValues.h").read_text(encoding="utf-8")
+        self.assertIn("TravelPickGenerationCurrent(resume.destinationGeneration, TravelDestinationGeneration())", chooser)
+        self.assertIn("resume.destinationGeneration = TravelDestinationGeneration();", chooser)
+        self.assertIn("void InvalidateTravelPickResumes();", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.h").read_text(encoding="utf-8"))
+        self.assertIn("sTravelPickScans.clear();", chooser)
+        self.assertIn("generation_ = TravelDestinationGeneration();", values)
+        self.assertIn("generation_ == TravelDestinationGeneration()", values)
+        self.assertIn("futureDestinations->reloaded()", chooser)
+        self.assertIn("TravelInvalidFutureReason(", chooser)
+        self.assertIn("reloaded_ = true;", values)
+        self.assertIn("reloaded_ = false;", values)
+
+
+def lambda_at(text, launch):
+    """The lambda of the std::async call that starts at `launch`: from there to the brace that closes its body."""
+    start = text.index("{", text.index("]", text.index("[", launch)))
+    depth = 0
+    for k in range(start, len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[launch:k + 1]
+    raise AssertionError(launch)
+
+
+class QuestSearchesStayOffWorkers(unittest.TestCase):
+    """The core frees the quest templates (ObjectMgr::LoadQuests) before OnAfterReload runs, so no wait in the module's
+    reload hook can protect a search on a worker thread: a search that reads quests runs on the thread that asks."""
+
+    CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
+
+    def test_the_quest_request_is_never_launched_on_a_worker(self):
+        start = self.CHOOSER.index("bool RequestQuestTravelTargetAction::Execute(")
+        quest = self.CHOOSER[start:self.CHOOSER.index("bool RequestQuestTravelTargetAction::isAllowed()", start)]
+        launch = quest[quest.index("std::async("):]
+        self.assertTrue(launch.startswith("std::async(std::launch::deferred,"),
+                        "the quest search reads Quest data on a worker thread with AsyncTravelPartitions")
+
+    def test_a_named_request_stays_home_for_a_quest_purpose(self):
+        start = self.CHOOSER.index("bool RequestTravelTargetAction::Execute(")
+        named = self.CHOOSER[start:self.CHOOSER.index("RequestTravelTargetAction::isAllowed()", start)]
+        self.assertIn("ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose)",
+                      named)
+        self.assertIn("std::async((onWorker ? std::launch::async : std::launch::deferred),", named)
+
+    def test_no_other_worker_search_names_a_quest_purpose(self):
+        marker = "std::async((sPlayerbotAIConfig.asyncTravelPartitions"
+        launch = self.CHOOSER.find(marker)
+        seen = 0
+        while launch >= 0:
+            body = lambda_at(self.CHOOSER, launch)
+            self.assertNotIn("TravelDestinationPurpose::Quest", body)
+            self.assertNotIn("TravelDestinationPurpose::None", body)
+            self.assertNotIn("(uint32)purpose", body)
+            seen += 1
+            launch = self.CHOOSER.find(marker, launch + 1)
+        self.assertGreater(seen, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

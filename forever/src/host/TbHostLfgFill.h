@@ -43,6 +43,11 @@ void RegisterScripts();
 // server that turns it off gets no 12-level cap on its fills: 0 is passed as the mob level there (#1079).
 bool CarryXpBlockOn();
 
+// The real mob level band of a five-player dungeon map, read from the XP-awarding core creature spawns and their
+// classic levels (a spawn-specific level before the template's, ObjectMgr::GetCreatureClassicSpawnLevel): floor 0 when
+// the map is not a five-player dungeon or has no readable hostile mobs (#1257).
+lfgfill::XpBand DungeonMobBand(std::uint32_t mapId);
+
 // A Group Finder listing a player posted: arm the fill timer for that player's group. `activity` is the client's plain
 // activity id (the table lives in host/TbGroupFinderPure.h); `role` is the player's own role. `xpBands` holds every
 // five-player dungeon the listing names with its lowest and highest mob level: the fill keeps its bots within 12 levels
@@ -67,7 +72,7 @@ ListingFill StartListingFill(Player* player, std::uint32_t activity, std::string
 void CancelListingFill(Player* player);
 
 // The candidate facts of one host bot, shared with the bot-led listings of host/TbHostGroupFinder.cpp.
-lfgfill::CandidateFacts BotFacts(Player* bot, std::uint32_t playerTeam, bool claimed, bool owned);
+lfgfill::CandidateFacts BotFacts(Player* bot, bool claimed, bool owned);
 
 // The queued players, for the two command entries.
 struct JoinResult
@@ -104,5 +109,9 @@ bool IsQueued(Player* player);
 // True while the fill holds this bot in a party it formed (a claim of a live queue entry): its role is the fill's, so a spec order
 // on the bot is refused until the fill releases it (#1029 follow-up #5).
 bool FillHoldsBot(ObjectGuid const& guid);
+
+// True while the fill's live entry for `player` still claims `bot`: the player is the one the fill grouped it for and the fill
+// has not released it.
+bool FillClaimsBotFor(ObjectGuid const& player, ObjectGuid const& bot);
 } // namespace lfg
 } // namespace TortoiseBots

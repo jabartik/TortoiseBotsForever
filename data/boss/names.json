@@ -1,5 +1,61 @@
 {
   "spells": {
+    "1292602": {
+      "name": "Anvilmar's Curse",
+      "castMs": 0
+    },
+    "13860": {
+      "name": "Mind Blast",
+      "castMs": 0
+    },
+    "1293228": {
+      "name": "Combust",
+      "castMs": 0
+    },
+    "11977": {
+      "name": "Rend",
+      "castMs": 0
+    },
+    "25710": {
+      "name": "Heroic Strike",
+      "castMs": 0
+    },
+    "15532": {
+      "name": "Frost Nova",
+      "castMs": 0
+    },
+    "8364": {
+      "name": "Blizzard",
+      "castMs": 0
+    },
+    "3583": {
+      "name": "Deadly Poison",
+      "castMs": 0
+    },
+    "1271761": {
+      "name": "Grievous Garrote",
+      "castMs": 0
+    },
+    "12054": {
+      "name": "Rend",
+      "castMs": 0
+    },
+    "1267176": {
+      "name": "Illusion",
+      "castMs": 0
+    },
+    "1275847": {
+      "name": "Reveal Form",
+      "castMs": 0
+    },
+    "1271593": {
+      "name": "Fear",
+      "castMs": 0
+    },
+    "1271604": {
+      "name": "Searing Scales",
+      "castMs": 0
+    },
     "13376": {
       "name": "Fire Shield",
       "castMs": 0
@@ -745,8 +801,7 @@
       "castMs": 0
     },
     "17631": {
-      "name": "Wail of Souls",
-      "castMs": 0
+      "name": "Wail of Souls"
     },
     "17831": {
       "name": "Call of the Grave",
@@ -2525,7 +2580,7 @@
       "castMs": 0
     },
     "51224": {
-      "name": "Knight\u2019s Glory",
+      "name": "Knight’s Glory",
       "castMs": 0
     },
     "51225": {
@@ -2545,7 +2600,7 @@
       "castMs": 0
     },
     "51229": {
-      "name": "King\u2019s Fury",
+      "name": "King’s Fury",
       "castMs": 0
     },
     "51230": {
@@ -2904,16 +2959,8 @@
       "name": "Veil of Shadow",
       "castMs": 0
     },
-    "17831": {
-      "name": "Call of the Grave",
-      "castMs": 0
-    },
     "18099": {
       "name": "Chill Nova",
-      "castMs": 0
-    },
-    "18100": {
-      "name": "Frost Armor",
       "castMs": 0
     },
     "18103": {
@@ -2983,10 +3030,6 @@
       "name": "Curse of Weakness",
       "castMs": 0
     },
-    "12096": {
-      "name": "Fear",
-      "castMs": 0
-    },
     "12889": {
       "name": "Curse of Tongues",
       "castMs": 0
@@ -2997,10 +3040,6 @@
     },
     "15790": {
       "name": "Arcane Missiles",
-      "castMs": 0
-    },
-    "16799": {
-      "name": "Frostbolt",
       "castMs": 0
     },
     "17307": {
@@ -3318,10 +3357,6 @@
       "name": "Cowering Roar",
       "castMs": 0
     },
-    "17234": {
-      "name": "Shadow Shock",
-      "castMs": 0
-    },
     "20717": {
       "name": "Sand Breath",
       "castMs": 0
@@ -3459,10 +3494,6 @@
     },
     "8292": {
       "name": "Chain Bolt",
-      "castMs": 0
-    },
-    "8374": {
-      "name": "Arcing Smash",
       "castMs": 0
     },
     "9143": {
@@ -3613,10 +3644,6 @@
       "castMs": 0,
       "name": "Flash Bomb"
     },
-    "7645": {
-      "name": "Dominate Mind",
-      "castMs": 0
-    },
     "7948": {
       "name": "Wild Regeneration",
       "castMs": 0
@@ -3639,10 +3666,6 @@
     },
     "13745": {
       "name": "Arcane Explosion",
-      "castMs": 0
-    },
-    "13748": {
-      "name": "Arcane Bolt",
       "castMs": 0
     },
     "14145": {
@@ -3845,14 +3868,6 @@
       "name": "Grasping Vines",
       "castMs": 0
     },
-    "22939": {
-      "name": "Summon Mana Bursts",
-      "castMs": 0
-    },
-    "22940": {
-      "name": "Arcane Blast",
-      "castMs": 0
-    },
     "22994": {
       "name": "Entangle",
       "castMs": 0
@@ -3879,10 +3894,6 @@
     },
     "246": {
       "name": "Slow",
-      "castMs": 0
-    },
-    "865": {
-      "name": "Frost Nova",
       "castMs": 0
     },
     "8435": {
@@ -3979,10 +3990,6 @@
     },
     "14907": {
       "name": "Frost Nova",
-      "castMs": 0
-    },
-    "15043": {
-      "name": "Frostbolt",
       "castMs": 0
     },
     "2484": {
@@ -4160,9 +4167,6 @@
     "15859": {
       "name": "Dominate Mind"
     },
-    "17631": {
-      "name": "Wail of Souls"
-    },
     "18270": {
       "name": "Dark Plague"
     },
@@ -4288,10 +4292,6 @@
     },
     "7357": {
       "name": "Poisonous Stab",
-      "castMs": 0
-    },
-    "8264": {
-      "name": "Lava Spout Totem",
       "castMs": 0
     },
     "8401": {
@@ -4773,9 +4773,235 @@
     "22167": {
       "name": "Heal",
       "castMs": 0
+    },
+    "11428": {
+      "name": "Knockdown",
+      "castMs": 0
+    },
+    "1280011": {
+      "name": "Rending Whirl",
+      "castMs": 0
+    },
+    "1282076": {
+      "name": "Command: Kill!",
+      "castMs": 0
+    },
+    "1280356": {
+      "name": "Shadow Bolt Volley",
+      "castMs": 0
+    },
+    "1280259": {
+      "name": "Convert",
+      "castMs": 0
+    },
+    "16244": {
+      "name": "Demoralizing Shout",
+      "castMs": 0
+    },
+    "1282397": {
+      "name": "Crushing Slam",
+      "castMs": 0
+    },
+    "1282386": {
+      "name": "Mugg's Fury",
+      "castMs": 0
+    },
+    "1282393": {
+      "name": "Set of Maces",
+      "castMs": 0
+    },
+    "1282394": {
+      "name": "Set of Mauls",
+      "castMs": 0
+    },
+    "1284435": {
+      "name": "Enrage",
+      "castMs": 0
+    },
+    "1282504": {
+      "name": "Monstrous Slam",
+      "castMs": 0
+    },
+    "1282511": {
+      "name": "Undying Oath",
+      "castMs": 0
+    },
+    "1282519": {
+      "name": "Rotted Strike",
+      "castMs": 0
+    },
+    "1282615": {
+      "name": "Harpoon",
+      "castMs": 0
+    },
+    "1282842": {
+      "name": "Embrine",
+      "castMs": 0
+    },
+    "1282860": {
+      "name": "Waterbolt Volley",
+      "castMs": 0
+    },
+    "1283034": {
+      "name": "Bloodbolt",
+      "castMs": 0
+    },
+    "1283033": {
+      "name": "Blood Rite",
+      "castMs": 0
+    },
+    "1283027": {
+      "name": "Poisoned Blood",
+      "castMs": 0
+    },
+    "1283327": {
+      "name": "Fatal Bite",
+      "castMs": 0
+    },
+    "1283250": {
+      "name": "Drench",
+      "castMs": 0
+    },
+    "1283233": {
+      "name": "Deluge",
+      "castMs": 0
+    },
+    "1283295": {
+      "name": "Transform",
+      "castMs": 0
+    },
+    "1283313": {
+      "name": "Poison Bolt Volley",
+      "castMs": 0
+    },
+    "1313471": {
+      "name": "Fear",
+      "castMs": 0
+    },
+    "1287756": {
+      "name": "Fiery Talons",
+      "castMs": 0
+    },
+    "1287747": {
+      "name": "Berserk",
+      "castMs": 0
+    },
+    "15089": {
+      "name": "Frost Shock",
+      "castMs": 0
+    },
+    "6136": {
+      "name": "Chilled",
+      "castMs": 0
+    },
+    "1310365": {
+      "name": "Poison Bolt Volley",
+      "castMs": 0
+    },
+    "3604": {
+      "name": "Tendon Rip",
+      "castMs": 0
+    },
+    "8078": {
+      "name": "Thunderclap",
+      "castMs": 0
+    },
+    "1310513": {
+      "name": "Chain Lightning",
+      "castMs": 0
+    },
+    "12553": {
+      "name": "Shock",
+      "castMs": 0
+    },
+    "6535": {
+      "name": "Lightning Cloud",
+      "castMs": 0
+    },
+    "1287886": {
+      "name": "Puncture",
+      "castMs": 0
+    },
+    "1287872": {
+      "name": "Tail Lash",
+      "castMs": 0
+    },
+    "1287876": {
+      "name": "Trihorn Charge",
+      "castMs": 0
+    },
+    "1290463": {
+      "name": "Powerful Slam",
+      "castMs": 0
+    },
+    "1290464": {
+      "name": "Sonic Screech",
+      "castMs": 0
+    },
+    "1290732": {
+      "name": "Root Self",
+      "castMs": 0
+    },
+    "1290510": {
+      "name": "Energized Red",
+      "castMs": 0
+    },
+    "1290511": {
+      "name": "Energized Blue",
+      "castMs": 0
+    },
+    "1290512": {
+      "name": "Energized Green",
+      "castMs": 0
+    },
+    "1290513": {
+      "name": "Energized Yellow",
+      "castMs": 0
+    },
+    "1291167": {
+      "name": "Blizzard",
+      "castMs": 0
+    },
+    "1291176": {
+      "name": "Blast Wave",
+      "castMs": 0
+    },
+    "1291380": {
+      "name": "Chain Lightning",
+      "castMs": 0
     }
   },
   "creatures": {
+    "261306": {
+      "name": "Faldrim Anvilmar"
+    },
+    "261316": {
+      "name": "Magmatus"
+    },
+    "261311": {
+      "name": "Plunder"
+    },
+    "261319": {
+      "name": "Durgen Dirgehammer"
+    },
+    "255391": {
+      "name": "Overseer Wrex"
+    },
+    "255997": {
+      "name": "Tidemistress Ca'zass"
+    },
+    "257016": {
+      "name": "Katerina the Cleaner"
+    },
+    "256236": {
+      "name": "The Questioner"
+    },
+    "255702": {
+      "name": "Blazeroar"
+    },
+    "255707": {
+      "name": "Zarla Ober"
+    },
     "250483": {
       "name": "Witherfang"
     },
@@ -6279,9 +6505,6 @@
     "11467": {
       "name": "Tsu'zee"
     },
-    "11484": {
-      "name": "Residual Monstrosity"
-    },
     "11486": {
       "name": "Prince Tortheldrin"
     },
@@ -6350,9 +6573,6 @@
     },
     "14396": {
       "name": "Eye of Immol'thar"
-    },
-    "14397": {
-      "name": "Mana Burst"
     },
     "14502": {
       "name": "Xorothian Dreadsteed"
@@ -6681,9 +6901,6 @@
     "9637": {
       "name": "Scorching Totem"
     },
-    "6017": {
-      "name": "Lava Spout Totem"
-    },
     "62067": {
       "name": "Web Master Torkon"
     },
@@ -6902,6 +7119,102 @@
     },
     "11324": {
       "name": "Searing Blade Warlock"
+    },
+    "258966": {
+      "name": "Slavecrusher Grox"
+    },
+    "258972": {
+      "name": "Twilight Commander Zarmok"
+    },
+    "258964": {
+      "name": "Nar'gurk"
+    },
+    "259281": {
+      "name": "War Handler Ashka"
+    },
+    "258968": {
+      "name": "Overlord Mugg"
+    },
+    "264773": {
+      "name": "Bossman Toof"
+    },
+    "259283": {
+      "name": "Snarlfang"
+    },
+    "259285": {
+      "name": "Terrorhowl"
+    },
+    "257888": {
+      "name": "Krol'dok Shaman"
+    },
+    "257885": {
+      "name": "Krol'dok Centurion"
+    },
+    "258905": {
+      "name": "Zul'Alai"
+    },
+    "258924": {
+      "name": "Var'Taka"
+    },
+    "260042": {
+      "name": "Captain Dreadrise"
+    },
+    "260202": {
+      "name": "Deathless Marrow"
+    },
+    "260243": {
+      "name": "Min'loth the Serpent"
+    },
+    "260096": {
+      "name": "Brinescale Priestess"
+    },
+    "260205": {
+      "name": "Deathless Watcher"
+    },
+    "260213": {
+      "name": "Deathless Guardian"
+    },
+    "260214": {
+      "name": "Deathless Sorcerer"
+    },
+    "268476": {
+      "name": "Deathless Sorcerer"
+    },
+    "268477": {
+      "name": "Deathless Watcher"
+    },
+    "268478": {
+      "name": "Deathless Guardian"
+    },
+    "261811": {
+      "name": "Tor'Rel"
+    },
+    "253218": {
+      "name": "Izha'Rel"
+    },
+    "261813": {
+      "name": "Venomridge"
+    },
+    "261812": {
+      "name": "Thunderhoof"
+    },
+    "261993": {
+      "name": "King Op"
+    },
+    "262127": {
+      "name": "Direhorn Matriarch"
+    },
+    "261809": {
+      "name": "Nanaya"
+    },
+    "262299": {
+      "name": "Eastgrotto Gorilla"
+    },
+    "262300": {
+      "name": "Eastgrotto Dweller"
+    },
+    "262301": {
+      "name": "Eastgrotto Silverback"
     }
   }
 }

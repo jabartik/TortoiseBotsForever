@@ -31,10 +31,13 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.PoolTickBudgetUs`](#aiplayerbotpooltickbudgetus) | `22000` | Microseconds per world tick for pool bots. |
 | [`AiPlayerbot.CombatTickBudgetUs`](#aiplayerbotcombattickbudgetus) | `15000` | Microseconds per world tick added to the pool budget. |
 | [`AiPlayerbot.PoolBudgetWhenTickOverMs`](#aiplayerbotpoolbudgetwhentickoverms) | `0` | Only use the budgets when the previous tick was slower than this. |
+| [`AiPlayerbot.TickBudgetMaxUs`](#aiplayerbottickbudgetmaxus) | `60000` | How far the self-tuning budget may grow past the two ceilings when the tick has room. |
 | [`AiPlayerbot.TargetWorldTickMs`](#aiplayerbottargetworldtickms) | `100` | The tick length the self-tuning budget aims for. |
 | [`AiPlayerbot.ValueRefreshAtInterval`](#aiplayerbotvaluerefreshatinterval) | `0` | Refreshes cached values at their full interval to save CPU. |
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
 | [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
+| [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
+| [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Longest time per bot pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
@@ -155,9 +158,25 @@ The controller smooths the measured world tick over about eight ticks and moves 
 
 - Over `TargetWorldTickMs + 10 ms`, and only when the pool's own turns are what keep the tick over the line, both budgets shrink to 70 % per tick. If the core and the other services alone keep the tick over, the budgets hold instead of starving bots.
 - At or under the target, both budgets grow back by 1 ms per tick, up to the configured ceilings.
+- Past the ceilings (see `TickBudgetMaxUs`): only while the last pass was cut short and the smoothed tick is at least 10 % (5 ms at least) under the target, an extra share grows by 1 ms per tick. Over the target that extra is given back first.
 - Neither budget goes below 2 ms.
 
 Setting this to `0` locks the budgets to their configured ceilings.
+
+`.tb perf` shows the budget and how long ready pool bots waited for their turn (`turn wait`, combat and the rest apart: average, 95th percentile, max). On a machine that keeps up, a ready bot in combat is served within a tick or two.
+
+</details>
+
+### `AiPlayerbot.TickBudgetMaxUs`
+The most the combined pool budget may grow to, past `PoolTickBudgetUs + CombatTickBudgetUs`, on a machine with headroom.
+**Default:** `60000` · **Values:** microseconds (`0` = never past the ceilings, up to `200000`) · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The two ceilings fit a typical machine. On a fast one, the world tick can stay well under `TargetWorldTickMs` while pool bots still wait for turns, because the ceilings stop the pass. While that happens (the previous pass was cut by the budget, and the smoothed tick is at least 10 % under the target), the controller adds 1 ms per tick on top of the pool share, up to this total. Bots make the same decisions; they get their turns closer to when their AI asked.
+
+When the tick goes over the target again, the extra is the first thing taken back (70 % per tick), before the ceilings themselves shrink. A machine without headroom (a handheld, a busy server) never reaches the line, so for it nothing changes. A value at or below the sum of the two ceilings, or `0`, keeps the old fixed ceilings.
 
 </details>
 
@@ -192,7 +211,35 @@ Runs travel destination searches as background work.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, the search over map partitions runs asynchronously instead of on the world thread. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+With this on, the search over map partitions runs asynchronously instead of on the world thread. Searches for quest givers, objectives and takers stay on the world thread either way, so a quest reload is safe. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+
+</details>
+
+### `AiPlayerbot.TravelPathWorkers`
+Searches the long travel routes of pool bots on several threads, while the world is still.
+**Default:** `-1` · **Values:** `-1` from the CPU count, `0` off, `1`-`16` threads · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot that sets out on a long trip (another zone, another continent, a corpse far away) plans its route over the travel network. One such plan can take a hundred navigation-mesh searches; built in the bot's own turn it held the whole server for a quarter of a second.
+
+With this on, the bot's turn only asks for the route and the bot goes on with what it was doing (a walk in progress keeps going). At the start of every bot pass, before any bot thinks and while the maps are not updating, the server opens a short slice in which these threads search the waiting routes, several at once. A route that takes longer than one slice continues in the next one. The bot gets its route on one of its next turns and follows it exactly as if it had planned it itself: the same search, on the same data, gives the same route. Only when it arrives changes (usually within a few passes).
+
+A route is thrown away and asked again when the bot logged out, changed map, was teleported, joined a group or moved far from where it asked. A bot in a group plans in its own turn, as before, because its plan reads its party members.
+
+`-1` uses one thread less than the machine has cores, at most four (a 4-core machine or a Steam Deck gets three). `0` turns this off: every route is planned in the bot's own turn, as before. `.tb perf` reports how many routes were searched and handed out, the slices and the longest wait.
+
+</details>
+
+### `AiPlayerbot.TravelPathSliceUs`
+The longest time one bot pass gives the travel route threads, in microseconds.
+**Default:** `8000` · **Values:** `1000`-`50000` · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The slice ends as soon as no route is waiting, so an idle server spends nothing here. Its time counts against the pool budget of that pass (`PoolTickBudgetUs`), so it never makes the world tick longer than the budget allows; a longer slice hands routes out sooner, a shorter one leaves more of the pass for bot turns. A search in progress when the slice ends finishes its current navigation-mesh step first, which can add a few milliseconds.
 
 </details>
 
@@ -366,7 +413,9 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 - `free`: masterless bots (the pool).
 - `pool`: bots counted as the pool.
 - `paths`, `travel`: the most navigation-mesh (`pathfind`) and travel-graph (`travel`) calls any one completed module pass made in the window. Both are counted only while `AiPlayerbot.PerfSlowStepMs` or `AiPlayerbot.PerfWatchdogMs` is on.
-- `worst`: the slowest completed pass in the window with the work it ended in, as `<phase>/<step>/<detail>:<ms>`; `-` before the first pass ends.
+- `worst` shows the slowest completed pass as `<phase>/<step>/<detail>:<ms>`, or `-` before the first pass ends. The milliseconds cover the whole pass. The name identifies its longest uninterrupted stretch of work, including `pass/botmgr/-` for time between bots.
+
+  Nested work gets its own time. If an action spends 25 ms preparing, 40 ms in `pathfind` and another 25 ms finishing, `worst` names `pathfind` when those are the longest stretches in the pass. The two parts of the action count separately.
 
 **Reading it:** a high `passUs` with a lot of `pool` bots means the module is doing a lot of AI work; a high `coreMs` means the bottleneck is elsewhere in the server. If bots feel slow, raise `PoolTickBudgetUs` first, or run fewer bots.
 
@@ -377,8 +426,8 @@ TortoiseBots: BOTPERF passUs=<us> maxUs=<us> ticks=<n> coreMs=<ms> bots=<n> engi
 `BOTPERF` says a window was slow, not what made it slow. One world-thread window of several seconds inside the module pass is usually a few single huge bot steps. Two lines name them:
 
 ```text
-TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee
-TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=pathfind detail=follow
+TortoiseBots: BOTSLOW ms=4210 bot=Karg guid=1234 map=389 phase=engine step=action detail=reach_melee queue=3 checks=-
+TortoiseBots: BOTHANG ms=8120 bot=Karg guid=1234 map=389 phase=engine step=triggers.isactive detail=master_target_active queue=3 checks=14
 ```
 
 - **`BOTSLOW`**: one bot's update step, or one piece of work inside it, took more than `AiPlayerbot.PerfSlowStepMs`. At most one line per bot per 10 seconds, so a bot repeating the same slow step does not flood the log.
@@ -391,8 +440,9 @@ The fields are the same in both lines:
 | `ms` | The time the named work took (`BOTSLOW`) or the pass's elapsed time (`BOTHANG`). A `BOTSLOW` line with `step=total` names no work: `phase`, `step` and `detail` are `-` because it is the whole step's time, its pieces each having stayed under the threshold. |
 | `bot`, `guid`, `map` | The bot the world thread was in. `-` when the stall is between bots. |
 | `phase` | `session`, `login`, `master-away`, `entry`, `think`, `errands`, `engine` or `pass`; `-` on a `step=total` line, which names no work. |
-| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr`/`services` for the parts of the pass outside a bot. |
-| `detail` | What the named work was doing: the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+| `step` | What was running: `session`, `ai`, `deliver`, `values`, `triggers.isactive`, `triggers.stale`, `triggers.handlers`, `triggers.queue`, `defaults`, `revalidate`, `why`, `select`, `check`, `action`, `pathfind`, `travel`, `movement`, `walk`, `tick`, `total`, `worldport`, `teleport-hook`, `teleport-near`, `map-changed`, `brain-build`, `reset`, or `botmgr` and the pass's service names (`hire`, `altbots`, `abandoned`, `pool-reset`, `passing-buffs`, `pool-scheduler`, `pool-create`, `lineage`, `bg`, `ahbot`, `dashboard`, `resistgear` and the services after them) for the parts of the pass outside a bot. |
+| `detail` | What the named work was doing: the trigger name on `triggers.isactive` and `triggers.stale`, the action name on `triggers.handlers`, `triggers.queue`, `defaults` and `select`, the action the engine ran (spaces become `_`), the bot state at the tick (`combat`, `non_combat`, `dead`, `reaction`), the entry phase, or `tick` for a session's own bookkeeping. |
+| `queue`, `checks` | On the BOTHANG line (and on the same marks for BOTSLOW): the engine action queue size and the number of trigger checks run in the current trigger pass; `-` when the mark did not read them. |
 
 So `phase=engine step=action detail=follow` is an engine action walking the bot, and `step=pathfind` inside it is the navigation-mesh query that action made. A stall in the login burst of a cold start reads `phase=login`.
 

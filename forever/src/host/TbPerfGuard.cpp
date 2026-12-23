@@ -9,6 +9,7 @@
 #include <limits>
 #include <mutex>
 #include <thread>
+#include <string>
 
 #include "Config.h"
 #include "Log.h"
@@ -34,6 +35,45 @@ std::int64_t* g_lastSlowLogMs = nullptr;
 // thread only; the pass opens and closes them).
 WindowCounters g_counters;
 AckLimiter g_ackLimiter;
+
+// When the mark running in the pass began: each change closes the stretch and offers it to the pass's
+// longest-work record, so `worst=` names the slowest piece of work, not the mark left at the pass's end.
+std::int64_t g_markStartMs = 0;
+
+// Where a slow pass spent its time, by phase/step: a pass can be long without one long stretch (many medium ones).
+// Filled on mark changes (a short linear table, no allocation); written as one BOTPASS line when the pass ran over
+// AiPlayerbot.PerfSlowStepMs, at most one line a second.
+struct PassShare
+{
+    char phase[kPhaseLen] = {};
+    char step[kStepLen] = {};
+    std::uint32_t ms = 0;
+    std::uint32_t count = 0;
+};
+constexpr std::size_t kPassShares = 48;
+PassShare g_passShares[kPassShares];
+std::size_t g_passShareCount = 0;
+
+void AddPassShare(Mark const& mark, std::uint32_t ms)
+{
+    for (std::size_t i = 0; i < g_passShareCount; ++i)
+    {
+        PassShare& share = g_passShares[i];
+        if (std::strncmp(share.phase, mark.phase, kPhaseLen) == 0 && std::strncmp(share.step, mark.step, kStepLen) == 0)
+        {
+            share.ms += ms;
+            ++share.count;
+            return;
+        }
+    }
+    if (g_passShareCount == kPassShares)
+        return;
+    PassShare& share = g_passShares[g_passShareCount++];
+    std::memcpy(share.phase, mark.phase, kPhaseLen);
+    std::memcpy(share.step, mark.step, kStepLen);
+    share.ms = ms;
+    share.count = 1;
+}
 
 // The pass: the start time is published before the flag, so a reader that sees the flag also sees it.
 std::atomic<std::int64_t> g_passStartMs{0};
@@ -97,11 +137,36 @@ void PopSpan(std::int64_t nowMs)
         TC_LOG_INFO("tortoisebots", "{}", Line("BOTSLOW", g_mark, ms));
 }
 
+// The mark changed at `nowMs`: the stretch that just ended is a candidate for the pass's slowest work.
+void NoteMark(std::int64_t nowMs)
+{
+    if (!Recording())
+        return;
+    std::int64_t const elapsedMs = nowMs - g_markStartMs;
+    g_markStartMs = nowMs;
+    if (elapsedMs < 0)
+        return;
+    std::uint32_t const stretchMs = static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL));
+    g_counters.NoteStep(stretchMs, g_mark);
+    AddPassShare(g_mark, stretchMs);
+    // Any stretch between two marks over AiPlayerbot.PerfSlowStepMs, bot or not: BOTSLOW only covers spans with a bot, so a
+    // slow login or service stretch (no bot on the mark) left no line. At most one line a second.
+    std::uint32_t const threshold = g_slowStepMs.load(std::memory_order_relaxed);
+    static std::int64_t lastStretchLogMs = 0;
+    if (threshold && stretchMs > threshold && nowMs - lastStretchLogMs >= 1000)
+    {
+        lastStretchLogMs = nowMs;
+        TC_LOG_INFO("tortoisebots", "{}", Line("BOTSTRETCH", g_mark, stretchMs));
+    }
+}
+
 // The step alone changes without closing the span: the system is part of the work already running.
 void SetStepNow(char const* step)
 {
     if (!t_inPass || !Recording())
         return;
+    std::int64_t const now = NowMs();
+    NoteMark(now);
     CopyField(g_mark.step, kStepLen, step);
     Commit();
 }
@@ -194,23 +259,42 @@ void Stop()
 PassScope::PassScope()
 {
     t_inPass = true;
-    g_passStartMs.store(NowMs(), std::memory_order_relaxed);
+    std::int64_t const now = NowMs();
+    g_passStartMs.store(now, std::memory_order_relaxed);
     g_passActive.store(true, std::memory_order_release);
     g_passEpoch.fetch_add(1, std::memory_order_release);
     g_counters.BeginPass();
     g_ackLimiter.BeginPass();
+    g_passShareCount = 0;
     ClearMark();
+    g_markStartMs = now;
     Work("pass", "botmgr", "");
 }
 
 PassScope::~PassScope()
 {
-    std::int64_t const elapsedMs = NowMs() - g_passStartMs.load(std::memory_order_relaxed);
+    std::int64_t const now = NowMs();
+    std::int64_t const elapsedMs = now - g_passStartMs.load(std::memory_order_relaxed);
     if (Recording())
     {
         std::uint32_t const elapsed = elapsedMs > 0
             ? static_cast<std::uint32_t>(std::min<std::int64_t>(elapsedMs, 4294967295LL)) : 0;
-        g_counters.EndPass(elapsed, g_mark);
+        NoteMark(now);   // the work the pass ended in still counts as its slowest stretch
+        g_counters.EndPass(elapsed);
+        std::uint32_t const threshold = g_slowStepMs.load(std::memory_order_relaxed);
+        static std::int64_t lastPassLogMs = 0;
+        if (threshold && elapsed > threshold && now - lastPassLogMs >= 1000)
+        {
+            lastPassLogMs = now;
+            std::sort(g_passShares, g_passShares + g_passShareCount, [](PassShare const& a, PassShare const& b) { return a.ms > b.ms; });
+            std::string line = "TortoiseBots: BOTPASS ms=" + std::to_string(elapsed) + " top=";
+            for (std::size_t i = 0; i < std::min<std::size_t>(g_passShareCount, 6); ++i)
+            {
+                PassShare const& share = g_passShares[i];
+                line += (i ? ", " : "") + std::string(share.phase) + "/" + share.step + " " + std::to_string(share.ms) + "ms x" + std::to_string(share.count);
+            }
+            TC_LOG_INFO("tortoisebots", "{}", line);
+        }
     }
     g_passActive.store(false, std::memory_order_release);
     g_passEpoch.fetch_add(1, std::memory_order_release);
@@ -218,14 +302,18 @@ PassScope::~PassScope()
     t_inPass = false;
 }
 
-void Work(char const* phase, char const* step, char const* detail)
+void Work(char const* phase, char const* step, char const* detail, std::int32_t queue, std::int32_t checks)
 {
     if (!t_inPass || !Recording())
         return;
-    CloseSpan(NowMs());
+    std::int64_t const now = NowMs();
+    CloseSpan(now);
+    NoteMark(now);
     CopyField(g_mark.phase, kPhaseLen, phase);
     CopyField(g_mark.step, kStepLen, step);
     CopyField(g_mark.detail, kDetailLen, detail);
+    g_mark.queue = queue;
+    g_mark.checks = checks;
     Commit();
 }
 
@@ -302,8 +390,12 @@ ScopedWork::ScopedWork(char const* phase, char const* step, char const* detail)
     std::memcpy(_phase, g_mark.phase, kPhaseLen);
     std::memcpy(_step, g_mark.step, kStepLen);
     std::memcpy(_detail, g_mark.detail, kDetailLen);
+    _queue = g_mark.queue;
+    _checks = g_mark.checks;
     _active = true;
-    _nested = g_tracker.Push(NowMs());
+    std::int64_t const now = NowMs();
+    _nested = g_tracker.Push(now);
+    NoteMark(now);
     CopyField(g_mark.phase, kPhaseLen, phase);
     CopyField(g_mark.step, kStepLen, step);
     CopyField(g_mark.detail, kDetailLen, detail);
@@ -314,11 +406,15 @@ ScopedWork::~ScopedWork()
 {
     if (!_active)
         return;
+    std::int64_t const now = NowMs();
     if (_nested)
-        PopSpan(NowMs());
+        PopSpan(now);
+    NoteMark(now);
     std::memcpy(g_mark.phase, _phase, kPhaseLen);
     std::memcpy(g_mark.step, _step, kStepLen);
     std::memcpy(g_mark.detail, _detail, kDetailLen);
+    g_mark.queue = _queue;
+    g_mark.checks = _checks;
     Commit();
 }
 
@@ -327,6 +423,8 @@ StepScope::StepScope(std::uint32_t guidLow, char const* bot, std::uint32_t mapId
 {
     if (!t_inPass || !Recording())
         return;
+    _startMs = NowMs();
+    NoteMark(_startMs);   // the work before this bot ends where the bot's step begins
     g_mark = Mark();
     g_mark.guid = guidLow;
     g_mark.mapId = mapId;
@@ -334,7 +432,6 @@ StepScope::StepScope(std::uint32_t guidLow, char const* bot, std::uint32_t mapId
     CopyField(g_mark.phase, kPhaseLen, "session");
     CopyField(g_mark.step, kStepLen, "tick");
     Commit();
-    _startMs = NowMs();
     _active = true;
     g_tracker.rule.thresholdMs = g_slowStepMs.load(std::memory_order_relaxed);
     g_tracker.Begin(_startMs);
@@ -359,7 +456,10 @@ StepScope::~StepScope()
     bool total = false;
     if (g_tracker.End(now, _lastSlowLogMs, ms, total))
         TC_LOG_INFO("tortoisebots", "{}", Line("BOTSLOW", total ? TotalMark(g_mark) : g_mark, ms));
-    ClearMark();
+    NoteMark(now);
+    // Publish the gap in one write so it never carries the previous bot's identity.
+    g_mark = kBotMgrMark;
+    Commit();
     g_lastSlowLogMs = nullptr;
     _active = false;
 }

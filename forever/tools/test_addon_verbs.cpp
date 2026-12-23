@@ -29,13 +29,13 @@ int main()
         for (char const* verb : {"add", "logout", "remove", "summon", "invite", "revive", "stats", "who", "maintenance",
                                  "autogear", "hire", "formation", "strategy", "downtime", "armory", "role", "talents",
                                  "status", "lease", "command", "cc", "ready", "loot", "focus", "release", "corpse",
-                                 "corpserun", "learn"})
+                                 "corpserun", "learn", "dungeon"})
             CHECK(v::IsPassthroughVerb(verb));
         for (char const* verb : {"roster", "list", "alts", "action", "uninvite",
                                  "run", "features", "config", "help",
                                  "follow", "stay", "attack", "flee"})
             CHECK(!v::IsPassthroughVerb(verb));
-        CHECK(v::PassthroughVerbs().size() == 28);
+        CHECK(v::PassthroughVerbs().size() == 29);
     }
 
     // A revive of one bot acks that bot; the `all` aggregate line acks the party and counts the bots it raised, and the
@@ -158,6 +158,19 @@ int main()
         CHECK(!empty.answered);
         v::Outcome const help = v::Summarize("who", {"TortoiseBots: help: .bot who [all] - the bots you may order, one line each"});
         CHECK(!help.answered);
+    }
+
+    // Dynamic capability tokens follow the live switches cleanly.
+    // case: dynamic_feature_caps
+    {
+        std::vector<std::string> caps;
+        v::AppendFeatureCaps(caps, false, false, false);
+        CHECK(caps.empty());
+        v::AppendFeatureCaps(caps, true, false, true);
+        CHECK(caps.size() == 2 && caps[0] == "downtime" && caps[1] == "upkeep");
+        caps.clear();
+        v::AppendFeatureCaps(caps, true, true, true);
+        CHECK(caps.size() == 3 && caps[0] == "downtime" && caps[1] == "autogear" && caps[2] == "upkeep");
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

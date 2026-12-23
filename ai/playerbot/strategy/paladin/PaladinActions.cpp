@@ -25,6 +25,34 @@ bool CastTemplarsBulwarkAction::isUseful()
     return CastBuffSpellAction::isUseful();
 }
 
+// Divine Shield, Divine Protection and self-cast Lay on Hands apply Forbearance,
+// and the core refuses the next self-cast while it is up (SPELL_FAILED_CASTER_AURASTATE).
+// Stand the row down so the emergency chain falls through to its heal instead of
+// probing a refused cast every tick.
+bool CastLayOnHandsAction::isUseful()
+{
+    if (ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastHealingSpellAction::isUseful();
+}
+
+bool CastDivineShieldAction::isUseful()
+{
+    if (ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastBuffSpellAction::isUseful();
+}
+
+bool CastDivineProtectionAction::isUseful()
+{
+    if (ai->HasAura("forbearance", bot))
+        return false;
+
+    return CastBuffSpellAction::isUseful();
+}
+
 bool CastConsecrationAction::isUseful()
 {
     if (!CastSpellAction::isUseful())
@@ -45,6 +73,15 @@ bool CastConsecrationAction::isUseful()
 
     if (inReach >= 3)
         return true;
+
+    // #1296: a tanking paladin on a boss or an elite keeps its threat up with Consecration too while it has half its
+    // mana (Aku'mai: 121 of ~150 tank turns chose nothing, and the leader out-threatened the tank).
+    if (inReach >= 1 && mana >= 50 && PlayerbotAI::IsTank(bot, true))
+        if (Unit* const target = AI_VALUE(Unit*, "current target"))
+            if (Creature* const creature = target->ToCreature())
+                if (bot->GetDistance(creature) <= 8.0f &&
+                    (creature->IsDungeonBoss() || creature->isWorldBoss() || creature->IsElite()))
+                    return true;
 
     return inReach == 2 && mana >= 70;
 }
@@ -504,23 +541,8 @@ Unit* CastBlessingOnPartyAction::GetTarget()
             return member;
     }
 
-    // Pets come after every player. Greater blessings never reach pets.
-    if (!greater)
-    {
-        for (Player* member : order)
-        {
-            Pet* pet = member->GetPet();
-            if (!pet || !pet->IsInWorld() || !pet->IsAlive())
-                continue;
-            if (sServerFacade.GetDistance2d(pet, bot) > 30.0f)
-                continue;
-            if (GetBlessingForTarget(pet).empty())
-                continue;
-            if (sServerFacade.IsWithinLOSInMap(bot, pet))
-                return pet;
-        }
-    }
-
+    // No pets: the Forever core lands no blessing on a pet (the cast leaves no aura), so offering one made the paladin
+    // recast at it forever (PartyMemberValue::includePets).
     return nullptr;
 }
 

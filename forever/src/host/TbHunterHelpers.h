@@ -5,22 +5,22 @@
 #pragma once
 
 // Stop a unit's melee swing (SwitchToRangedAction, CombatActions.cpp:45: a hunter leaving its melee kit). T `Unit::AttackStop(bool targetSwitch, bool includingCast,
-// bool includingCombo)`; F `Unit::AttackStop()` (Unit.h:747, Unit.cpp:6461): no arguments. T's `targetSwitch = true` marks "a target change, not a real combat stop" and only
-// skips the creature-only reset at the end of the call; F's body has that reset commented out (Unit.cpp:6425-6427). The only caller is a Player, where
+// bool includingCombo)`; F `Unit::AttackStop()` (Unit.h:747, Unit.cpp:6541): no arguments. T's `targetSwitch = true` marks "a target change, not a real combat stop" and only
+// skips the creature-only reset at the end of the call; F's body has that reset commented out (Unit.cpp:6505-6507). The only caller is a Player, where
 // both sides do the same: drop the victim, clear the target, interrupt the melee swing, send the stop packet. NOTE: package K10 (branch s10/k, TbCompat_S10.h) adds the
 // same helper under the same name and body for BalanceDruidStrategy.cpp; the two wrappers are never in one translation unit, and at the merge one definition stays (the
 // same name, signature and answer).
 inline bool AttackStopCompat(Unit* unit, bool /*targetSwitch*/) { return unit->AttackStop(); }
 
 // Make `itemId` the ammo the ranged weapon draws from. T writes the PLAYER_AMMO_ID field and refreshes the ranged damage
-// (`UpdateDamagePhysical(RANGED_ATTACK)`), and always reports success. F `Player::SetAmmo` (Player.cpp:10816) refuses an item that is not
+// (`UpdateDamagePhysical(RANGED_ATTACK)`), and always reports success. F `Player::SetAmmo` (Player.cpp:10876) refuses an item that is not
 // a projectile, that the bot does not hold or cannot use (false: nothing changed), and refreshes the ranged damage itself when the ammo
 // changed. A refusal makes the equip-ammo action answer false (nothing done), which is the "do less" side.
 inline bool SetAmmoCompat(Player* bot, uint32 itemId) { return bot->SetAmmo(itemId); }
 
 // Is this creature a beast the hunter could tame. T `CreatureInfo::isTameable()` (beast type, a family, the tameable flag; no player test).
 // F `CreatureTemplate::IsTameable(canTameExotic, difficulty)` (CreatureData.h:552): the same three tests plus the exotic rule, which the
-// core asks of the CASTER (`Player::CanTameExoticPets`, Player.h:2621: a GM or an aura), exactly as Spell.cpp:6858 does. A bot that cannot
+// core asks of the CASTER (`Player::CanTameExoticPets`, Player.h:2631: a GM or an aura), exactly as Spell.cpp:6897 does. A bot that cannot
 // tame exotic beasts reads them as not tameable (less). A creature without a template or a difficulty row reads false.
 inline bool IsTameableCompat(Player const* player, Creature const* creature)
 {

@@ -6,8 +6,11 @@
 #include "playerbot/CombatSpreadPolicy.h"
 #include "playerbot/TravelRouteCachePolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
+#include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
+#include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 
 namespace ai
@@ -35,6 +38,8 @@ namespace ai
         MOVE_FAIL_MAGMA = 13,         // MoveTo2: end point in magma, or magma right ahead (MagmaHazardPolicy.h)
         MOVE_FAIL_BOUND_RUN_MAP = 14, // MoveTo2: a bound run's bot never leaves the plan's map (BoundRunMapGuard.h)
         MOVE_FAIL_NO_LAND_PATH = 15,  // WalkChecked: no real navmesh path (NOPATH/shortcut/no progress)
+        MOVE_FAIL_SUPPORT_WALK_PACK = 16, // DispatchMovement: the member's route crosses an idle pack during a stand pull (StandPullLeashPolicy.h)
+        MOVE_FAIL_STAND_LEASH = 17,   // MoveTo2: the stand-leash policy holds this move (StandLeashJudgeMove)
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -56,6 +61,8 @@ namespace ai
             case MOVE_FAIL_MAGMA: return "magma";
             case MOVE_FAIL_BOUND_RUN_MAP: return "bound-run-map";
             case MOVE_FAIL_NO_LAND_PATH: return "no-land-path";
+            case MOVE_FAIL_SUPPORT_WALK_PACK: return "support-walk-pack";
+            case MOVE_FAIL_STAND_LEASH: return "stand-leash";
             default: return "none";
         }
     }
@@ -76,6 +83,12 @@ namespace ai
             lastAreaTrigger = other.lastAreaTrigger;
             lastTransportEntry = other.lastTransportEntry;
             lastPath = other.lastPath;
+            plannedRouteEnd = other.plannedRouteEnd;
+            plannedRouteEndSet = other.plannedRouteEndSet;
+            plannedRouteEndFull = other.plannedRouteEndFull;
+            plannedRouteSplineId = other.plannedRouteSplineId;
+            plannedRouteSplineEnd = other.plannedRouteSplineEnd;
+            plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             routeCache = other.routeCache;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
@@ -89,7 +102,17 @@ namespace ai
             memberFleeRefusedKey = other.memberFleeRefusedKey;
             moveFailReason = other.moveFailReason;
             movePathType = other.movePathType;
+            splineId = other.splineId;
+            splineTravel = other.splineTravel;
+            splineWalk = other.splineWalk;
+            travelDestSet = other.travelDestSet;
+            travelDestMapId = other.travelDestMapId;
+            travelDestX = other.travelDestX;
+            travelDestY = other.travelDestY;
+            travelDestZ = other.travelDestZ;
+            cachedMovePathType = other.cachedMovePathType;
             positionMoveFailMs = other.positionMoveFailMs;
+            routePending = other.routePending;
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
             swimHandoffLogAt = other.swimHandoffLogAt;
@@ -103,15 +126,24 @@ namespace ai
             breathSeenLogMs = other.breathSeenLogMs;
             routeReplayLogAt = other.routeReplayLogAt;
             magmaRefusal = other.magmaRefusal;
+            shaftRefusal = other.shaftRefusal;
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            movementReasonLog = other.movementReasonLog;
+            rangedLosSearch = other.rangedLosSearch;
             moveEvent = Event();
         }
 
         void clear()
         {
             lastPath.clear();
+            plannedRouteEnd = WorldPosition();
+            plannedRouteEndSet = false;
+            plannedRouteEndFull = false;
+            plannedRouteSplineId = 0;
+            plannedRouteSplineEnd = WorldPosition();
+            plannedRouteSplineEndSet = false;
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
@@ -129,7 +161,17 @@ namespace ai
             nextTeleport = 0;
             moveFailReason = 0;
             movePathType = 0;
+            splineId = 0;
+            splineTravel = false;
+            splineWalk = false;
+            travelDestSet = false;
+            travelDestMapId = 0;
+            travelDestX = 0.0f;
+            travelDestY = 0.0f;
+            travelDestZ = 0.0f;
+            cachedMovePathType = 0;
             positionMoveFailMs = 0;
+            routePending = false;
             moveEvent = Event();
         }
 
@@ -139,7 +181,12 @@ namespace ai
             this->lastFollow = lastFollow;
         }
 
-        void setPath(TravelPath path) { lastPath = path; }
+        void setPath(TravelPath path)
+        {
+            lastPath = path;
+            if (lastPath.empty())
+                cachedMovePathType = 0;
+        }
 
         // The bot was moved somewhere its route was not planned from (a teleport): the stored leg and the cache that
         // seeds a rebuild are geometry from the old position, and ResolveMovePath keeps a leg whose END still matches
@@ -149,6 +196,7 @@ namespace ai
         {
             lastPath.clear();
             routeCache = TravelRouteCacheEntry();
+            cachedMovePathType = 0;
         }
     public:
         std::vector<uint32> taxiNodes;
@@ -179,6 +227,17 @@ namespace ai
         uint32 memberFleeRefusedMs = 0;
         uint64 memberFleeRefusedKey = 0; // the refused member (a guid key): another member is read at once
         TravelPath lastPath;
+        // The full route end MoveTo2 resolved before ClipPath shortened or DispatchMovement trimmed the walked leg
+        // (TortoiseBots.Run.ChasePathCache: a guarded walk settles or falls back only at the route's own end).
+        WorldPosition plannedRouteEnd;
+        bool plannedRouteEndSet = false;
+        // The dispatched route's tail before DispatchMovement's height clamp matched plannedRouteEnd in 3D.
+        bool plannedRouteEndFull = false;
+        // The spline a successful DispatchMovement launch created and its end point, recorded together so a guarded walk's
+        // end is only read from the spline the dispatch actually launched.
+        uint32 plannedRouteSplineId = 0;
+        WorldPosition plannedRouteSplineEnd;
+        bool plannedRouteSplineEndSet = false;
         // What the last long-route rebuild was asked and produced (TravelRouteCachePolicy.h):
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.
@@ -191,13 +250,32 @@ namespace ai
         // navmesh probe bucket; cleared on success paths.
         uint32 moveFailReason;
         // The core PathFinder's type for MoveTo2's own route on its last try
-        // (WorldPosition::LastPathStepType; 0 = no pathfinding on that try, the
-        // route was reused). The FAILED action-log line shows it (MoveFailNotePolicy.h).
+        // (WorldPosition::LastPathStepType; 0 = no pathfinding on that try).
+        // The FAILED action-log line shows it (MoveFailNotePolicy.h).
         uint32 movePathType = 0;
+        // Spline id launched by DispatchMovement's own MovebyPath, so a travel leg still in flight can be told
+        // from another movement owning the spline (TravelLegChainDue). 0 = none / not our leg.
+        uint32 splineId = 0;
+        // True when the stamped spline was launched by an actual travel dispatch (MoveToTravelTargetAction):
+        // only such a leg may be chained (TravelLegChainDue); other module legs keep splineId above for swim state.
+        bool splineTravel = false;
+        // Walk/run mode the stamped spline was launched with: a dispatch that wants the other mode never retains it.
+        bool splineWalk = false;
+        // Destination of the last travel dispatch, recorded by MoveToTravelTargetAction::Execute, so a replacement
+        // travel order (a new destination) can interrupt the leg still walking to the previous one.
+        bool travelDestSet = false;
+        uint32 travelDestMapId = 0;
+        float travelDestX = 0.0f, travelDestY = 0.0f, travelDestZ = 0.0f;
+        // Cached PathType matching lastPath so route-cache hits preserve live-navmesh
+        // classification across subsequent DispatchMovement calls.
+        uint32 cachedMovePathType = 0;
         // WorldTimer ms of the last "move to position" (a stay, guard or pull
         // anchor) that failed; 0 = the last one did not. The run leader reads it
         // for the lead bot (DungeonRun::Facts::leadMoveFailed, PositionMoveFailing).
         uint32 positionMoveFailMs = 0;
+        // The last MoveTo2 left the bot waiting for its long route from the travel path workers: no move was made, so
+        // the travel action's no-progress watch does not count this wait as a stand.
+        bool routePending = false;
         // MoveTo2 / MoveTo(Unit*) tries so far (each resets moveFailReason and movePathType
         // first); the FAILED line's note shows a reason only when a try happened during
         // that Execute (MoveFailNoteReason). clear() leaves it alone.
@@ -233,6 +311,10 @@ namespace ai
         // MoveTo2 refuses it again from memory, without terrain queries, for
         // kMagmaRefusalSeconds. clear() leaves it alone too.
         MagmaRefusal magmaRefusal;
+        // The destination refused at a shaft (RouteReplayPolicy.h): MoveTo2
+        // backs off from the same origin->destination cell for kShaftRefusalMs.
+        // clear() leaves it alone so StopMoving cannot erase the back-off.
+        ShaftRefusal shaftRefusal;
         // The navmesh-island unstick clock and cooldown (PlaceUnstickPolicy.h), fed by MoveTo2's
         // dispatch result (MovementAction::TryPlaceUnstick); clear() leaves it alone (a move's clear
         // must not restart the clock or end the cooldown).
@@ -245,6 +327,12 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        // The movement reason log's rate limit (MovementReasonLogPolicy.h).
+        // clear() leaves it alone so a move's clear cannot reset the throttle.
+        MovementReasonLogState movementReasonLog;
+        // Out-of-LOS spot search rate limit and retry counter (RangedApproachPolicy.h);
+        // clear() leaves it alone so MoveTo2 arrival clears do not wipe the retry count.
+        RangedLosSearchState rangedLosSearch;
         Event moveEvent;
     };
 

@@ -87,6 +87,11 @@ FOREVER_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.HireBagsByLevel":
+        "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
+        "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
+    "AiPlayerbot.IsolatedStartZones":
+        "read once at boot (the start-zone cache is built then); a change needs a server restart, `.reload config` does not apply it",
     "AiPlayerbot.DungeonRunResumeLiveGate":
         "1 (a safety fix): the first move after a `.tb run resume` or a wipe return reads the live hostiles at its point and pauses, naming the "
         "pack and the point, when a live pack not yet pulled holds it. 0: the old walk, no gate",
@@ -106,10 +111,20 @@ TEMPLATE_NOTES = {
         "off: no bot sells between runs. 1 lets a bot sell grey and unneeded gear to a vendor between dungeon runs; "
         "it never sells the copies a quest in its log still awaits a turn-in for (unfinished or ready to turn in), "
         "a quest-starting item, soulbound gear, or stock the other keep rules protect.",
+    "AiPlayerbot.MovementReasonLog":
+        "off (default): no per-move reason line. 1: out of combat, a grouped bot logs each point move it issues "
+        "(action name, target point and distance), at most one line per second per bot",
     "AiPlayerbot.SubstituteTank":
         "1 (default): a party with no warrior tank and another healer may give the tank role to a paladin or druid with "
         "no tank talents. 0: only a talented tank is read from its Righteous Fury / Bear Form (a protection paladin, a "
         "druid in Bear Form); a retribution or holy paladin wearing the aura is not the tank.",
+    "AiPlayerbot.TravelPathWorkers":
+        "-1 (default): from the CPU count (one less than the cores, at most 4). Threads that search a bot's long travel "
+        "route while the world is still, at the start of the bot pass; the bot waits for its route instead of the whole "
+        "server waiting for it. 0: the route is searched in the bot's own turn, as before",
+    "AiPlayerbot.TravelPathSliceUs":
+        "the longest time in microseconds one bot pass gives the travel path workers (8000 by default); the slice ends "
+        "early once no route is waiting, and it counts against the pool budget",
 }
 
 # Keys whose behaviour the census cannot show in a "consumed by" column, and that a reader needs in words.
