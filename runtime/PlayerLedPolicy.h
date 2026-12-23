@@ -279,6 +279,7 @@ inline bool CommandsBot(bool playerLed, bool commanderControls)
 struct State
 {
     bool on = false;   // this run is player-led
+    bool guide = false; // ... and the player is its tank: the run only names the steps (host/run/TbRunGuidePure.h)
     std::string tank;  // the tank bot's name (the binding's lead bot)
     // S2: the player's orders. stay: the bots stand on his `stay` (no new pull until his `follow` or `come`);
     // playerFight: his own fight order (attack, pull, ...) since the last tick: the run's pending pull is dropped
@@ -435,6 +436,8 @@ inline std::string ModeText(const State& pl, bool runExists)
 {
     if (!runExists)
         return "no run";
+    if (pl.guide)
+        return "guide: you tank and pull, the run names the next step";
     if (!pl.on)
         return "bot-led: the lead bot walks the plan";
     return "player-led: you walk, the run pulls" + (pl.tank.empty() ? std::string() : " (tank " + pl.tank + ")");
