@@ -227,6 +227,28 @@ static void TestLedgeStepOutNextPick()
     CHECK(dispatched.size() == 1 && !leftOut);
 }
 
+// A landing whose launch the core dropped (duration 0): the next one, and the line left nothing out.
+static void TestLedgeStepOutNextAfterNoLaunch()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    std::vector<AoeHazardCircle> const none;
+    std::vector<float> dispatched;
+    bool leftOut = false;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out) { out.push_back({stepYd, 0.0f, 0.0f}); };
+    auto second = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l.x);
+        return dispatched.size() < 2 ? ai::AoeDispatch::NotLaunched : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, second));
+    CHECK(!leftOut && dispatched.size() == 2 && dispatched[1] == kAoeFallbackStepYd);
+    dispatched.clear();
+    auto never = [&](AoeLanding const& l) { dispatched.push_back(l.x); return ai::AoeDispatch::NotLaunched; };
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, collect, never));
+    CHECK(!leftOut && dispatched.size() == 3);                  // at most three, and no short ring: the line left nothing out
+}
+
 static void TestLedgeStepOutGate()
 {
     using ai::LedgeHoldGate;
@@ -260,6 +282,7 @@ int main()
     TestLedgeStepOutSearch();
     TestLedgeStepOutShortRing();
     TestLedgeStepOutNextPick();
+    TestLedgeStepOutNextAfterNoLaunch();
     TestLedgeStepOutShortRingForAMine();
     TestLedgeStepOutDefersCastCut();
     TestLedgeStepOutGate();

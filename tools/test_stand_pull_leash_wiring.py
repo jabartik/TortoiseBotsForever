@@ -872,7 +872,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("bool const castCutWaits = supportWalkRouteGuard ||", fn)    # and a ledge row's step out (#1265)
         before = fn.index("if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))")
         dispatch = fn.index("if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,")
-        after = fn.index("if (castCutWaits && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))")
+        after = fn.index("if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))")
         refused = fn.index("return false; // nowhere to go", dispatch)
         self.assertLess(before, dispatch)
         self.assertGreater(after, refused)                  # the guarded interrupt comes only after the dispatch refusal returned

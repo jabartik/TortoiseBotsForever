@@ -237,8 +237,9 @@ namespace ai
         // BOTPERF window counters for ResolveMovePath: a call answered from the cached
         // route is a reuse, a call that plans the route again is a rebuild. BotManager
         // reads and resets both when it writes the BOTPERF line.
+        // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
-            char const* actionName = "land walk");
+            char const* actionName = "land walk", int32* launchMsOut = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -312,6 +313,8 @@ namespace ai
         virtual bool LeavesDamagingLiquid() const { return false; }
         // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
         bool ledgeStepRefused = false;
+        // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
+        bool dispatchLaunched = false;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
