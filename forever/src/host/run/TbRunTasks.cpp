@@ -1697,6 +1697,16 @@ static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai
     return std::string();
 }
 
+// The same check for a spot that is no portal row: the dead-lead raise's landing (TbRunFacts.cpp).
+std::string LandingHostileAt(std::vector<Player*> const& bots, Map* map, float x, float y, float z)
+{
+    ai::PlanStep spot;
+    spot.x = x;
+    spot.y = y;
+    spot.z = z;
+    return LandingHostile(bots, map, spot);
+}
+
 // The crossings the core has no way for (kBringRoutes: Behemoth to Varrox, Omokk's hall to the Spire's pit). This is a
 // bot-led run order only, onto the route's fixed landing in the same copy.
 static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> const& bots, ai::PlanStep const& gate)

@@ -471,6 +471,24 @@ struct RezBodyRead
     std::vector<StandPackReach> packs;   // the live hostiles the glue read around it
 };
 
+// Where the dead-lead raise may land (Run::raiseSpots, Run::ghostRescueAt): beside the living member `anchor`, or, with
+// atPoint, on the point of plan step `step`, reached in the anchor's copy.
+struct RaiseSpot
+{
+    std::string anchor;                 // empty (Run::ghostRescueAt): beside the lead bot, as every other rescue
+    bool atPoint = false;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::size_t step = static_cast<std::size_t>(-1);
+};
+
+// The glue's read of one asked spot (Facts::raiseLandings): the party landing's own check. hostile empty: clear.
+struct RaiseLanding
+{
+    std::string anchor;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::string hostile;
+};
+
 // A living body of a stand-pull pull row's own formation (Facts::standPullOwnBodies), read with the row's own creatures
 // and the off-lap locate: the body's position, entry and pull eligibility when no unit of the formation is in the read.
 struct StandPullOwnBody
@@ -1552,6 +1570,13 @@ constexpr std::uint32_t kReviveBringMemberCombatMs = 120000;
 // `bring` teleports of one member for one revive: the third time pauses naming it (kReviveBringMemberCombatMs bounds the
 // member's own fight). These are not the far bring's, so they count neither toward its step cap nor a step's budget.
 constexpr std::uint32_t kReviveBringTries = 2;
+// The lead bot dead with a member waiting for its bring, out of combat, this long: the dead are raised beside that member
+// (DeadLeadRaiseTick).
+constexpr std::uint32_t kDeadLeadRaiseMs = 30000;
+// A full wipe's return still owed keeps the dead this long out of combat before the dead-lead raise takes them.
+constexpr std::uint32_t kOwedReturnRaiseMs = 45000;
+// A step this far outside a living, skipped boss's waking reach is still too near him (BossSkipSettle).
+constexpr float kBossSkipMarginYd = 5.0f;
 // A dead member's body this close to a live, unpulled pack (or the unit's own aggro reach plus kLiveHostileMarginYd when
 // that is more: the same clearance the run's walks and stands keep): no revive and no resurrection raises the member
 // there, the deaths loop otherwise (Maraudon purple: a mage raised on its own body 9.9 yd from a live trickster camp
@@ -2948,6 +2973,12 @@ struct Facts
     // member a live, unpulled pack can reach (kRezBodyClearYd). rezBodiesRead false: not read (no body is held).
     bool rezBodiesRead = false;
     std::vector<RezBodyRead> rezBodies;
+    // The landings Run::raiseSpots asked for on the tick before (a spot not listed was not read).
+    std::vector<RaiseLanding> raiseLandings;
+    // A boss step's own living boss as the glue found him: where he stands (his home while he fights or runs back) and
+    // the largest waking reach any of the party's bots has on him.
+    bool bossWakeRead = false;
+    float bossWakeX = 0.0f, bossWakeY = 0.0f, bossWakeZ = 0.0f, bossWakeYd = 0.0f;
     std::vector<ai::ApproachPoint> fetchSpots;
     // AiPlayerbot.DungeonRunFightForward (default 1): FightForwardTick may leave the moves to a close pack out.
     bool fightForward = true;
@@ -5896,6 +5927,23 @@ struct Run
     std::vector<std::string> ghostRescues;
     std::unordered_map<std::string, std::uint64_t> ghostRescuedAt;
     std::unordered_map<std::string, std::uint32_t> ghostRescueTries;
+    // The dead-lead raise (DeadLeadRaiseTick): where this tick's ghostRescues land (anchor empty: beside the lead bot), how
+    // long the lead bot has lain dead with a member waiting for its bring, the landings asked of the glue, not asked
+    // again before raiseAskAtMs, and why the raise did not go or did not hold (the 240 s pause names it).
+    RaiseSpot ghostRescueAt;
+    std::uint32_t deadLeadMs = 0;
+    std::vector<RaiseSpot> raiseSpots;
+    std::uint64_t raiseAskAtMs = 0;
+    std::string raiseWhy;
+    // The skip of a living boss (BossSkipArm, BossSkipSettle): the boss row whose living boss was last read, where and how far he wakes;
+    // the row whose skip waits for the party's return to the last clear point, and whether that return was started; the
+    // row the run already paused once for (no second pause), and whether it stands in that pause now.
+    std::size_t bossAliveRow = static_cast<std::size_t>(-1);
+    float bossAliveX = 0.0f, bossAliveY = 0.0f, bossAliveZ = 0.0f, bossAliveYd = 0.0f;
+    std::size_t bossSkipRow = static_cast<std::size_t>(-1);
+    bool bossSkipArmed = false;
+    std::size_t bossSkipAskedRow = static_cast<std::size_t>(-1);
+    bool bossSkipPaused = false;
     bool walkBack = false;
     bool walkBackDirect = false; // straight to the last point in hops (before a replay of every point)
     std::size_t walkBackStart = 0; // the plan step the walk back began at (the straight target, or the replay's start)
@@ -11637,6 +11685,10 @@ inline void BeginRegroup(Run& r)
     r.wipeFightAfterUp = false;
     r.wipeFightBeforeUp = false;
     r.wipeDeadSeen = false;
+    r.deadLeadMs = 0; // the dead-lead raise's clock, asked landings and reason are the regroup's
+    r.raiseSpots.clear();
+    r.raiseAskAtMs = 0;
+    r.raiseWhy.clear();
     // A new regroup judges its own ghosts; a far body's rescue queued on this very tick (FarGhostRaise runs before the regroup
     // opens) keeps its try, so the cap and the spacing count every attempt.
     for (auto it = r.ghostRescueTries.begin(); it != r.ghostRescueTries.end();)
@@ -11960,6 +12012,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.wipeReturnDue = false;
     r.wipeReturnStandRow = false;
     r.standRefused = false;
+    r.bossSkipRow = static_cast<std::size_t>(-1); // a skip of a living boss ends with its row
+    r.bossSkipPaused = false;
     r.pendingMissing = 0;
     // #940: the loot fight-cut marker belongs to the step it was set in: a step done by any route drops it, so a later
     // return to that step (a wipe go-back) does not name a fight of the earlier visit in its note.
@@ -12942,6 +12996,9 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
         r.note = UnreachableMoveStopNote(r);
         return false;
     }
+    r.bossSkipPaused = false; // #1265: a resume of the skip's question takes him on
+    if (kind == ResumeKind::Player)
+        r.bossSkipRow = static_cast<std::size_t>(-1); // ... and so does one of a return that was refused
     // A run holding in escort mode (Run::escortWait, EscortWaitDue) has no row of its own: the wait goes on where it
     // stands (EscortWaitTick), the party at the event's NPC, with no step to reset and no route to regroup (the plan's
     // last point would walk it away from him). Every other pause needs its row.
@@ -13221,6 +13278,14 @@ TB_RUN_FN bool Skip(Run& r)
     if (r.state == State::Done || !s)
         return false;
     bool const wasPaused = r.state == State::Paused;
+    // #1265: a boss who lives. The first skip brings the party back to the last clear point before it goes on
+    // (BossSkipArm, BossSkipSettle); a skip while that return is under way, or from the pause it ends in, goes on at
+    // once, the party walking the plan's way from where it stands. A skip through a held fight stays one, and a
+    // player-led run skips as before (the player leads the way).
+    bool const fromBack = r.bossSkipRow == r.step || (wasPaused && r.bossSkipPaused && r.bossSkipAskedRow == r.step);
+    bool const backFirst = !fromBack && s->kind == PlanStepKind::Boss && r.bossAliveRow == r.step && !r.playerLed &&
+        !HeldFightSkipAllowed(r);
+    r.bossSkipPaused = false;
     // A skip a held fight allowed (the pause for a unit that cannot die now, or the running step whose whole fight is
     // such units, HeldFightSkipAllowed) lets those units go for the leg: they are no event fight, so the next step does
     // not pause on them again (the watch stays, CannotDieNow still reads them held).
@@ -13253,7 +13318,7 @@ TB_RUN_FN bool Skip(Run& r)
         r.missing.insert(r.pendingMissing);
     if (s->kind == PlanStepKind::Open)
         r.skippedOpenStep = r.step;
-    if (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss)
+    if (!backFirst && (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss))
         r.notCleared.insert(r.step);
     // The step's pull state goes with the step (NextStep -> ResetStep); a
     // target refused as invalid-target is already out of reach for the run.
@@ -13277,9 +13342,22 @@ TB_RUN_FN bool Skip(Run& r)
         r.deathBaselineDue = true; // ... and the dead found on the next tick are its baseline, not new deaths
     }
     r.resumesByItself = false;
+    if (backFirst)
+    {
+        r.bossSkipRow = r.step;
+        r.bossSkipArmed = false;
+        r.fighting = false;
+        ResetStep(r);
+        r.note = "skip of a living boss: the party goes back to the last clear point first, then on";
+        return true;
+    }
     NextStep(r, "skipped step " + std::to_string(skipped));
-    if (wasPaused && r.state == State::Running)
+    if ((wasPaused || fromBack) && r.state == State::Running)
+    {
         BeginRegroup(r);
+        if (fromBack)
+            r.walkBackDue = true;
+    }
     return true;
 }
 
@@ -29791,6 +29869,19 @@ inline std::string RezBodyHeldText(const Run& r, const Facts& f)
     return text;
 }
 
+// The 240 s pause of a regroup whose dead stay down (kRegroupReviveMs), with why the dead-lead raise did not help.
+inline std::string RegroupStillDeadText(const Run& r, const Facts& f)
+{
+    // A body a live pack holds is no "still dead after": the pause names the pack the member lies by.
+    std::string const why = !r.rezBodyHeld.empty()
+        ? "regroup: " + RezBodyHeldText(r, f) +
+            ": no revive there while the pack is alive and not pulled (clear it, or move the party out of its reach), "
+            "then .bot run resume"
+        : "regroup: " + std::to_string(f.dead) + " still dead after " + std::to_string(kRegroupReviveMs / 1000) +
+            " s (cmd revive <bot>, then .bot run resume)";
+    return r.raiseWhy.empty() ? why : why + "; " + r.raiseWhy;
+}
+
 // Every dead member the party's revive would raise (a body, not a ghost: `revive party` leaves a ghost to its own run
 // back, and an absent member is out of the world) lies in a live pack's reach: the revive has nothing to do this tick.
 inline bool ReviveBodyHeldAll(const Run& r, const Facts& f)
@@ -31832,7 +31923,9 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     r.strandWaits = 0;
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
-    r.step = target;
+    // #1265: the return of a skipped living boss leaves the run on the boss row (BossSkipSettle pauses or goes on).
+    if (r.bossSkipRow != r.step)
+        r.step = target;
     // #1104 follow-up (1212 review): a landing at or past the stand a return settled short of was read clear there, so
     // that guard is done. A landing short of it keeps it (StandRefusedWalkTick): the route still has to walk the
     // stand.
@@ -49886,6 +49979,185 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
     return false;
 }
 
+// Ticket #1265 (live Dire Maul North 184: the tank and the hunter dead for 9 minutes, the priest 82 yd away, healthy,
+// on `stay`): the revive bring takes a member only to a LIVING lead bot, and the regroup waits for the bring, so with
+// the lead bot dead neither moves. With the lead bot dead, nobody of the party in a fight and a living member waiting
+// for its bring for kDeadLeadRaiseMs, the dead bots are raised beside that member by the far-body rescue's
+// raise-and-teleport (Run::ghostRescues, Run::ghostRescueAt), with its tries and spacing. The landing is read by the
+// party landing's own check (Run::raiseSpots, Facts::raiseLandings): the first waiting member that stands clear, else
+// the last clear point; neither: no raise, and the 240 s pause names why (Run::raiseWhy). Bot-only, never a raid. A real
+// player is never teleported.
+// A full wipe's return owns its own dead, but only for kOwedReturnRaiseMs out of combat (the real night: the party up
+// again where it fell, the tank and hunter dead once more, the priest held for a bring, and the return, which needs
+// everybody alive, never able to start). After that any living member is a spot to raise beside, bring owed or not. The
+// return stays owed and goes on once everybody lives.
+inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (f.leadAlive || f.dead == 0)
+        r.raiseWhy.clear();
+    bool const owed = WipeReturnRaisesAtEntrance(r);
+    bool quiet = f.reviveRouteReturn && f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on &&
+        r.state == State::Running && r.plan && !f.leadAlive && !f.anyInCombat && !f.leadInCombat && !EngagedPlanBoss(r, f);
+    for (MemberFact const& m : f.members)
+        if (m.inCombat || m.attackers > 0)
+            quiet = false;
+    // The members a raise can land beside: alive, in the lead bot's copy, on dry ground. Those waiting for their bring
+    // first; with a wipe's return owed, every other living member too.
+    std::vector<RaiseSpot> spots;
+    auto beside = [&](std::string const& name)
+    {
+        const MemberFact* m = MemberNamed(f, name);
+        if (m && !m->offPlanMap && !m->otherCopy && !m->airborne && !m->frozen && !m->inWater && !MemberInWater(f, *m))
+            spots.push_back({name, false, m->x, m->y, m->z});
+    };
+    if (quiet)
+    {
+        for (auto const& entry : r.reviveBring)
+            beside(entry.first);
+        if (owed)
+            for (MemberFact const& m : f.members)
+                if (!r.reviveBring.count(m.name))
+                    beside(m.name);
+    }
+    if (spots.empty())
+    {
+        r.deadLeadMs = 0;
+        r.raiseAskAtMs = 0;
+        r.raiseSpots.clear();
+        return;
+    }
+    r.deadLeadMs += dt;
+    std::vector<std::string> due;
+    for (std::string const& name : f.deadNames)
+    {
+        auto const tries = r.ghostRescueTries.find(name);
+        auto const last = r.ghostRescuedAt.find(name);
+        if (!name.empty() && std::find(f.absentNames.begin(), f.absentNames.end(), name) == f.absentNames.end() &&
+            (tries == r.ghostRescueTries.end() || tries->second < kStrandTries) &&
+            (last == r.ghostRescuedAt.end() || r.runMs >= last->second + kReviveSummonWaitMs))
+            due.push_back(name);
+    }
+    if (r.deadLeadMs < (owed ? kOwedReturnRaiseMs : kDeadLeadRaiseMs) || r.runMs < r.raiseAskAtMs || due.empty())
+    {
+        r.raiseSpots.clear();
+        return;
+    }
+    std::size_t const last = LastReachedBefore(r, r.step);
+    if (last < r.plan->steps.size())
+        if (std::size_t const safe = SafePointAtOrBefore(r, f.team, last, &f); safe < r.plan->steps.size())
+        {
+            const PlanStep& p = r.plan->steps[safe];
+            spots.push_back({spots.front().anchor, true, p.x, p.y, p.z, safe});
+        }
+    auto where = [](RaiseSpot const& s)
+    {
+        return s.atPoint ? "at the point of step " + std::to_string(s.step + 1) : "beside " + s.anchor;
+    };
+    std::string held;
+    for (RaiseSpot const& s : spots)
+    {
+        auto const read = std::find_if(f.raiseLandings.begin(), f.raiseLandings.end(), [&](RaiseLanding const& l)
+        {
+            return l.anchor == s.anchor && ai::PlanDistance(l.x, l.y, l.z, s.x, s.y, s.z) <= kArriveYd;
+        });
+        if (read == f.raiseLandings.end())
+        {
+            r.raiseSpots = spots; // not read yet, or the member moved: asked for the next tick
+            return;
+        }
+        if (!read->hostile.empty())
+        {
+            held += "; " + where(s) + ": " + read->hostile;
+            continue;
+        }
+        std::string names;
+        for (std::string const& name : due)
+        {
+            ++r.ghostRescueTries[name];
+            r.ghostRescuedAt[name] = r.runMs;
+            r.ghostRescues.push_back(name);
+            names += (names.empty() ? "" : ", ") + name;
+        }
+        r.ghostRescueAt = s;
+        r.raiseSpots.clear();
+        r.raiseWhy = "the raise " + where(s) + " did not bring " + names + " up";
+        r.note = "the lead bot lies dead: raising " + names + " " + where(s);
+        return;
+    }
+    r.raiseSpots.clear();
+    r.raiseAskAtMs = r.runMs + kReviveSummonWaitMs;
+    r.raiseWhy = "no raise, there is no clear landing" + held;
+}
+
+// Ticket #1265 (live Dire Maul North 185-190: Kromcrush and two Reavers lived on in the way to the king; each skip
+// revived the party beside them, 38 more deaths and 5 pauses). The boss row's living boss as the last read showed him
+// (Facts::bossWake*), kept while he is not read and dropped on the evidence that he is down.
+inline void BossAliveTick(Run& r, const Facts& f)
+{
+    PlanStep const* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Boss || FactStep(r) != s)
+        return;
+    if (BossDownEvidence(r, f))
+        r.bossAliveRow = static_cast<std::size_t>(-1);
+    else if (f.bossWakeRead)
+    {
+        r.bossAliveRow = r.step;
+        r.bossAliveX = f.bossWakeX;
+        r.bossAliveY = f.bossWakeY;
+        r.bossAliveZ = f.bossWakeZ;
+        r.bossAliveYd = f.bossWakeYd;
+    }
+}
+
+// The first tick of a skip of a living boss: the full wipe's return takes the bots back to the last clear point, the
+// run still on the boss row (WipeReturnLanded). A party the return is not for (a real player, a raid, the walk-back
+// rescue off) is moved by nobody.
+inline void BossSkipArm(Run& r, const Facts& f)
+{
+    if (r.state != State::Running || r.bossSkipRow != r.step || r.bossSkipArmed)
+        return;
+    r.bossSkipArmed = true;
+    if (!WipeReturnApplies(f))
+        return;
+    BeginRegroup(r);
+    r.wipeReturnDue = true;
+    r.wipeReturnOwed = true;
+    r.walkBackDue = true;
+    r.strandStep = static_cast<std::size_t>(-1); // this return is the skip's own: an earlier one of the row spends nothing
+    r.strandTries = 0;
+}
+
+// The party is back from the skip of a living boss (or was not moved). A step up to and including the next rest within
+// his waking reach + kBossSkipMarginYd pauses once on the boss row: resume fights him, a second skip goes on. Else, or
+// with that question asked before, or him down by now, the skip goes on.
+inline void BossSkipSettle(Run& r, const Facts& f)
+{
+    std::size_t const row = r.step;
+    // The return landed with the run still on this row: a later wipe's return here is not spent by it.
+    r.strandStep = static_cast<std::size_t>(-1);
+    r.strandTries = 0;
+    if (r.plan && r.bossAliveRow == row && r.bossSkipAskedRow != row)
+        for (std::size_t i = row + 1; i < r.plan->steps.size(); ++i)
+        {
+            const PlanStep& s = r.plan->steps[i];
+            if (!ai::StepForTeam(s, f.team) || InSkippedLegAt(r, i))
+                continue;
+            float const yd = ai::PlanDistance(s.x, s.y, s.z, r.bossAliveX, r.bossAliveY, r.bossAliveZ);
+            if (yd <= r.bossAliveYd + kBossSkipMarginYd)
+            {
+                r.bossSkipRow = static_cast<std::size_t>(-1);
+                r.bossSkipAskedRow = row;
+                Pause(r, "skip of a living boss: he stands " + Num(yd) + " yd from step " + std::to_string(i + 1) +
+                    ": kill him, or skip again to go on");
+                r.bossSkipPaused = true;
+                return;
+            }
+            if (s.kind == PlanStepKind::Rest)
+                break;
+        }
+    Skip(r); // the pending row is this one: it goes on at once
+}
+
 // A member revived away from the party walks to the lead bot (AiPlayerbot.DungeonRunReviveRouteReturn, issue #313): one
 // `walk` to the lead bot's own spot, re-sent while the member is not there, never the plan's earlier points and never a
 // `follow` through packs the party never cleared. The member is a fallen one the run waits for (Run::waitFor: seen dead
@@ -55784,6 +56056,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // gather's ceiling waits for them meanwhile (HeldStragglerWait). The bound for the whole party (HeldCombatDropTick)
     // covers a member no per-bot drop can name (a flag a unit only holds on its threat list).
     r.ghostRescues.clear(); // this tick's revive+teleports only (the glue carries them out after Tick)
+    r.ghostRescueAt = RaiseSpot();
     std::string const dropNote = CombatDropTick(r, in, dt);
     HeldCombatDropTick(r, in, dt);
     const Facts& beforeRelease = quietFlags ? quiet : src;
@@ -57848,6 +58121,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (MemberDeathLoopTick(r, f, combatForRounds))
         return order;
     NoteLeadDeath(r, f);
+    // #1265: the lead bot dead with a bring owed. Before the bring's own hold, so no tick of its 30 s is missed.
+    DeadLeadRaiseTick(r, f, dt);
+    // #1265: the living boss of a boss row, and the first tick of a skip of him.
+    BossAliveTick(r, f);
+    BossSkipArm(r, f);
     // A member the run's own revive raised at the graveyard is brought to the lead bot instead of walking back (#898):
     // it waits where it stands for its drink and the teleport's gates, before the route return would start a walk for
     // it (ReviveBringTick, and Run::reviveBring keeps the route return, the summons and the gathers off it).
@@ -58057,7 +58335,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     (!r.ghostRescueTries.empty() ||
                         (f.ghosts > 0 && (f.ghosts == f.dead ||
                             r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)));
-                if ((wipeReturnReleases || ghostOnly) && WipeGhostReturn(r, f))
+                // #1265: once the dead-lead raise has taken the dead (raiseWhy), this return's ghost raise, to a lead
+                // bot that lies dead, stands aside: the two never act together. The return itself stays owed.
+                if ((wipeReturnReleases || ghostOnly) && (f.leadAlive || r.raiseWhy.empty()) && WipeGhostReturn(r, f))
                 {
                     // A member lying as a body still releases (the group revive); a ghost is left to its own run back.
                     if (f.dead > f.ghosts && !f.rezInProgress && (!r.reviveSent || r.regroupMs % 60000 < dt))
@@ -58087,6 +58367,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             for (auto const& entry : r.reviveBring)
                 names += (names.empty() ? "" : ", ") + entry.first + " (revived away from the lead, brought to the lead bot)";
             r.note = "regroup: waiting for " + names;
+            // #1265: the 240 s "still dead" pause counts while a bring is owed too; a raise just sent gets its time to land.
+            bool const raising = std::any_of(r.ghostRescuedAt.begin(), r.ghostRescuedAt.end(),
+                [&](auto const& sent) { return r.runMs < sent.second + kReviveSummonWaitMs; });
+            if (!r.reviveBring.empty() && !raising && (f.dead > 0 || !f.leadAlive) &&
+                r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)
+            {
+                Pause(r, RegroupStillDeadText(r, f));
+                return order;
+            }
             // The walk is no reason to leave a member still dead where it lies: the revive goes out as the regroup's own would (first, then each minute).
             if ((f.dead > 0 || !f.leadAlive) && (!r.reviveSent || r.regroupMs % 60000 < dt))
             {
@@ -58286,16 +58575,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             else if (!heldAll)
                 SummonRevived(r, f, order); // one already up far away: before its corpse run
             if (r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)
-            {
-                // A body a live pack holds is no "still dead after": the pause names the pack the member lies by.
-                if (!r.rezBodyHeld.empty())
-                    Pause(r, "regroup: " + RezBodyHeldText(r, f) +
-                        ": no revive there while the pack is alive and not pulled (clear it, or move the party out of "
-                        "its reach), then .bot run resume");
-                else
-                    Pause(r, "regroup: " + std::to_string(f.dead) + " still dead after " +
-                        std::to_string(kRegroupReviveMs / 1000) + " s (cmd revive <bot>, then .bot run resume)");
-            }
+                Pause(r, RegroupStillDeadText(r, f));
             return order;
         }
         if (!PartyGathered(f) && !f.anyInCombat && !r.gatherWaived)
@@ -60454,6 +60734,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
 
     if (WalkBack(r, f, dt, order))
         return order;
+
+    // #1265: the party is back from a skipped living boss: pause once, or go on past him.
+    if (r.bossSkipRow == r.step && r.bossSkipArmed && !r.regroup && !r.walkBackDue && !r.walkBack)
+    {
+        BossSkipSettle(r, f);
+        return order;
+    }
 
     // A raid member wedged on another floor goes before the runaway and the step's own waits: the runaway would
     // never reach it below its distance, and whichever wait is current cannot take turns with it and leave it there.

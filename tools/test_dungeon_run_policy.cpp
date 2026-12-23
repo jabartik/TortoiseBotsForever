@@ -13483,6 +13483,563 @@ static void TestMemberDeathLoopEdges()
 
 // A dead lead bot whose party cannot raise it does not spin: the regroup sends `revive party` and its own revive
 // clock (kRegroupReviveMs) ends in the pause a resume rescues from.
+// Ticket #1265 (live Dire Maul North 184): the tank and the hunter lay dead for 9 minutes while the priest stood 82 yd away,
+// healthy, with full mana, on `stay`. The revive bring takes a member only to a living lead bot, and while a bring is
+// owed the regroup returns before the resurrection step and before the 240 s pause. Now the dead are raised beside a
+// waiting member after 30 s, on a landing the party landing's own check reads clear.
+static DungeonPlan DeadLeadPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), Step(PlanStepKind::Move, 90.0f),
+        PullStep(300.0f, {4442}), Step(PlanStepKind::Move, 340.0f)};
+    return plan;
+}
+
+static Facts DeadLeadFacts()
+{
+    Facts f = Party(0.0f);
+    f.reviveRouteReturn = true;
+    f.leadAlive = false;
+    f.dead = 2;
+    f.alive = 3;
+    f.deadNames = {"Tanky", "Cy"};
+    f.members = {MemberAt("Ann", 82.0f, 0.0f, 0.0f, 82.0f), MemberAt("Bo", 84.0f, 30.0f, 0.0f, 89.0f),
+        MemberAt("Di", 85.0f, 0.0f, 0.0f, 85.0f)};
+    f.maxMemberYd = 89.0f;
+    return f;
+}
+
+static Run DeadLeadRun(const DungeonPlan& plan, std::initializer_list<const char*> waiting)
+{
+    Run r = Start(&plan, 3);
+    for (char const* name : waiting)
+    {
+        r.reviveBring[name] = Run::ReviveBring();
+        r.waitFor.insert(name);
+    }
+    return r;
+}
+
+// One tick with the glue's part played: every spot the run asked for is read, `held` naming what stands by it.
+template <class Held> static std::string RaiseTick(Run& r, Facts& f, Held held)
+{
+    f.raiseLandings.clear();
+    for (RaiseSpot const& s : r.raiseSpots)
+        f.raiseLandings.push_back({s.anchor, s.x, s.y, s.z, held(s)});
+    return Tick(r, f, kTickMs);
+}
+
+static std::string RaiseClear(RaiseSpot const&) { return std::string(); }
+
+// Ticks until a raise is named or `ms` passed; returns the time it took.
+template <class Held> static std::uint32_t UntilRaise(Run& r, Facts& f, Held held, std::uint32_t ms)
+{
+    std::uint32_t at = 0;
+    while (at <= ms && r.state == State::Running)
+    {
+        RaiseTick(r, f, held);
+        at += kTickMs;
+        if (!r.ghostRescues.empty())
+            break;
+    }
+    return at;
+}
+
+static void TestDeadLeadWithAWaitingMemberIsRaisedBesideHim()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    std::vector<std::string> const dead = {"Tanky", "Cy"};
+    // (a) The lead dead by a live pack, the priest waiting for his bring: the dead are raised beside him at 30 s, once.
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        Facts f = DeadLeadFacts();
+        std::uint32_t const at = UntilRaise(r, f, RaiseClear, 60000);
+        CHECK(at >= kDeadLeadRaiseMs && at <= kDeadLeadRaiseMs + 3 * kTickMs);
+        CHECK(r.ghostRescues == dead);
+        CHECK(r.ghostRescueAt.anchor == "Ann" && !r.ghostRescueAt.atPoint);
+        // Once, not every tick: one try a kReviveSummonWaitMs, kStrandTries in all.
+        std::uint32_t raises = 1;
+        std::uint64_t lastAt = r.runMs;
+        for (int i = 0; i < 120 && r.state == State::Running; ++i)
+        {
+            RaiseTick(r, f, RaiseClear);
+            if (!r.ghostRescues.empty())
+            {
+                CHECK(r.runMs >= lastAt + kReviveSummonWaitMs);
+                lastAt = r.runMs;
+                ++raises;
+            }
+        }
+        CHECK(raises == kStrandTries);
+    }
+    // (b) That teleport refused (the body stays down): the 240 s pause counts while the bring is owed and names the pack.
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        Facts f = DeadLeadFacts();
+        f.rezBodiesRead = true;
+        RezBodyRead body;
+        body.name = "Tanky";
+        StandPackReach pack;
+        pack.entry = 11;
+        pack.x = 2.0f;
+        pack.reachYd = 10.0f;
+        body.packs = {pack};
+        f.rezBodies = {body};
+        for (std::uint32_t ms = 0; ms <= kRegroupReviveMs + 30000 && r.state == State::Running; ms += kTickMs)
+            RaiseTick(r, f, RaiseClear);
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("live pack (11)") != std::string::npos);
+        CHECK(r.note.find("beside Ann") != std::string::npos);
+    }
+    // (c) The lead bot alive: the bring as today, nothing is raised.
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        Facts f = DeadLeadFacts();
+        f.leadAlive = true;
+        f.dead = 1;
+        f.alive = 4;
+        f.deadNames = {"Cy"};
+        bool brought = false;
+        for (int i = 0; i < 60 && r.state == State::Running; ++i)
+        {
+            brought = RaiseTick(r, f, RaiseClear) == "bring Ann" || brought;
+            CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
+        }
+        CHECK(brought);
+    }
+    // (d) Someone of the party in combat: nothing, and the 30 s start over after it.
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        Facts f = DeadLeadFacts();
+        f.anyInCombat = true;
+        for (int i = 0; i < 90 && r.state == State::Running; ++i)
+        {
+            RaiseTick(r, f, RaiseClear);
+            CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
+        }
+        Run q = DeadLeadRun(plan, {"Ann"});
+        Facts g = DeadLeadFacts();
+        g.members[2].attackers = 1;
+        for (int i = 0; i < 90 && q.state == State::Running; ++i)
+        {
+            RaiseTick(q, g, RaiseClear);
+            CHECK(q.ghostRescues.empty());
+        }
+    }
+}
+
+static void TestDeadLeadRaiseLandsOnlyOnAClearSpot()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    // Two waiting members in different places: the one a hostile stands by is passed over.
+    {
+        Run r = DeadLeadRun(plan, {"Ann", "Bo"});
+        Facts f = DeadLeadFacts();
+        UntilRaise(r, f, [](RaiseSpot const& s) { return s.anchor == "Ann" && !s.atPoint ? "a hostile (entry 5)" : ""; }, 60000);
+        CHECK(!r.ghostRescues.empty());
+        CHECK(r.ghostRescueAt.anchor == "Bo" && !r.ghostRescueAt.atPoint);
+    }
+    // No waiting member stands clear: beside the last clear point.
+    {
+        Run r = DeadLeadRun(plan, {"Ann", "Bo"});
+        Facts f = DeadLeadFacts();
+        UntilRaise(r, f, [](RaiseSpot const& s) { return s.atPoint ? "" : "a hostile (entry 5)"; }, 60000);
+        CHECK(!r.ghostRescues.empty());
+        CHECK(r.ghostRescueAt.atPoint && r.ghostRescueAt.step == 2 && r.ghostRescueAt.x == 90.0f);
+    }
+    // Neither: no raise, and the 240 s pause names the reason.
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        Facts f = DeadLeadFacts();
+        std::uint32_t asked = 0;
+        for (std::uint32_t ms = 0; ms <= kRegroupReviveMs + 30000 && r.state == State::Running; ms += kTickMs)
+        {
+            asked += r.raiseSpots.empty() ? 0u : 1u;
+            RaiseTick(r, f, [](RaiseSpot const&) { return "a hostile (entry 5)"; });
+            CHECK(r.ghostRescues.empty());
+        }
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("still dead after") != std::string::npos);
+        CHECK(r.note.find("no clear landing") != std::string::npos && r.note.find("entry 5") != std::string::npos);
+        CHECK(asked > 0 && asked <= (kRegroupReviveMs + 30000) / kReviveSummonWaitMs); // not read every tick
+    }
+}
+
+// The same deadlock in a near wipe's return to the stand (boss row, three dead, the lead bot dead off its stand): that
+// return is no full wipe's, the held bodies stay held, and only the dead-lead raise gets the lead bot up. Reached from
+// the wipe itself: the free body is released, revived away and waits for its bring.
+static void TestDeadLeadIsRaisedDuringAStandRowReturn()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 130.0f);
+    boss.entry = 11488;
+    boss.radius = 5.0f;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), Step(PlanStepKind::Move, 90.0f), boss,
+        Step(PlanStepKind::Move, 170.0f)};
+    auto held = [](char const* name)
+    {
+        RezBodyRead body;
+        body.name = name;
+        body.x = 130.0f;
+        StandPackReach pack;
+        pack.entry = 11;
+        pack.x = 132.0f;
+        pack.reachYd = 10.0f;
+        body.packs = {pack};
+        return body;
+    };
+    auto facts = [&](bool diUp)
+    {
+        Facts f = Party(130.0f);
+        f.reviveRouteReturn = true;
+        f.leadAlive = false;
+        f.rezzer = true;
+        f.rezzerAlive = true;
+        f.dead = diUp ? 2 : 3;
+        f.alive = diUp ? 3 : 2;
+        f.deadNames = {"Tanky", "Cy"};
+        f.members = {MemberAt("Ann", 80.0f, 0.0f, 0.0f, 50.0f), MemberAt("Bo", 85.0f, 0.0f, 0.0f, 45.0f)};
+        if (diUp)
+            f.members.push_back(MemberAt("Di", 10.0f, 0.0f, 0.0f, 120.0f));
+        else
+            f.deadNames.push_back("Di");
+        f.maxMemberYd = diUp ? 120.0f : 50.0f;
+        f.rezBodiesRead = true;
+        f.rezBodies = {held("Tanky"), held("Cy")};
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        return f;
+    };
+    auto wiped = [&](Run& r)
+    {
+        // The fight on the row: the lead bot is seen alive, then three die with it.
+        Facts fight = Party(130.0f);
+        fight.anyInCombat = true;
+        fight.leadInCombat = true;
+        fight.members = {Mem("Ann", 50.0f), Mem("Bo", 45.0f), Mem("Cy", 3.0f), Mem("Di", 4.0f)};
+        Tick(r, fight);
+        Facts down = facts(false);
+        down.anyInCombat = true;
+        Tick(r, down);
+        down.anyInCombat = false;
+        CHECK(Tick(r, down).empty());
+        CHECK(r.regroup && r.wipeReturnOwed && r.wipeReturnStandRow);
+        CHECK(Tick(r, down) == "revive party");
+    };
+    // Raised beside the member that waits, then everybody is alive and the run goes on without a pause.
+    {
+        Run r = Start(&plan, 3);
+        wiped(r);
+        Facts waiting = facts(true);
+        std::uint32_t const at = UntilRaise(r, waiting, RaiseClear, 60000);
+        CHECK(r.reviveBring.count("Di") == 1);
+        CHECK(at >= kDeadLeadRaiseMs && at <= kDeadLeadRaiseMs + 3 * kTickMs);
+        CHECK((r.ghostRescues == std::vector<std::string>{"Tanky", "Cy"}));
+        CHECK(r.ghostRescueAt.anchor == "Di");
+        CHECK(r.wipeReturnOwed && r.wipeReturnStandRow);
+        Facts up = Party(10.0f);
+        up.reviveRouteReturn = true;
+        up.members = {Mem("Ann", 3.0f), Mem("Bo", 4.0f), Mem("Cy", 5.0f), Mem("Di", 2.0f)};
+        up.maxMemberYd = 5.0f;
+        up.pointLiquid = [](float, float, float) { return false; };
+        up.pointFloorZ = [](float, float, float z) { return z; };
+        // Everybody is up: the return to the stand takes the party on (its `rescue` teleports land on the stand).
+        for (int i = 0; i < 300 && r.state == State::Running && (r.regroup || r.wipeReturnOwed || r.strandOn || r.strandDue); ++i)
+        {
+            if (r.rescueScanWanted)
+                RescueReadAt(up, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+            std::string const order = Tick(r, up);
+            if (order.compare(0, 12, "rescue from ") == 0)
+                up.leadX = 90.0f;
+            CHECK(r.ghostRescues.empty());
+        }
+        CHECK(r.state == State::Running && !r.regroup && !r.wipeReturnOwed && r.step == 2); // back on the stand
+    }
+    // The raise refused (the bodies stay down): the stand-row return's own ghost raise never acts beside it, and the
+    // 240 s pause names both.
+    {
+        Run r = Start(&plan, 3);
+        wiped(r);
+        Facts waiting = facts(true);
+        for (std::uint32_t ms = 0; ms <= kRegroupReviveMs + 60000 && r.state == State::Running; ms += kTickMs)
+        {
+            RaiseTick(r, waiting, RaiseClear);
+            CHECK(r.ghostRescues.empty() || r.ghostRescueAt.anchor == "Di");
+        }
+        CHECK(r.state == State::Paused);
+        CHECK(r.note.find("live pack (11)") != std::string::npos && r.note.find("beside Di") != std::string::npos);
+    }
+}
+
+// The real night (live Dire Maul North, step 184, 2026-12-23 02:37-02:51): a full wipe on Captain Kromcrush owes its
+// return; the party is up again where it fell and the tank and the hunter die once more beside him. The priest, revived
+// away, waits for a bring to a lead bot that lies dead, and the return waits for everybody: nobody ever moved. The
+// return keeps its first right for 45 s out of combat, then the dead are raised beside a living member; it stays owed.
+static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 130.0f);
+    boss.entry = 14325;
+    boss.radius = 5.0f;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), Step(PlanStepKind::Move, 90.0f), boss,
+        Step(PlanStepKind::Move, 170.0f)};
+    auto facts = [](float leadX, std::vector<std::string> dead, std::vector<MemberFact> members)
+    {
+        Facts f = Party(leadX);
+        f.reviveRouteReturn = true;
+        f.leadAlive = std::find(dead.begin(), dead.end(), "Tanky") == dead.end();
+        f.dead = static_cast<std::uint32_t>(dead.size());
+        f.alive = 5 - f.dead;
+        f.deadNames = std::move(dead);
+        f.members = std::move(members);
+        for (MemberFact const& m : f.members)
+            f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+        f.seen = false;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        return f;
+    };
+    Run r = Start(&plan, 3);
+    Facts fight = facts(130.0f, {}, {Mem("Ann", 3.0f), Mem("Bo", 4.0f), Mem("Hun", 5.0f), Mem("Di", 5.0f)});
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    Tick(r, fight);
+    Facts all = facts(130.0f, {"Tanky", "Ann", "Bo", "Hun", "Di"}, {});
+    Tick(r, all);
+    Tick(r, all);
+    CHECK(r.wipeReturnOwed && !r.wipeReturnStandRow);
+    // Up again in part: the priest (Ann), the mage and the rogue 80 yd off, the tank and the hunter dead by the boss.
+    Facts part = facts(130.0f, {"Tanky", "Hun"},
+        {MemberAt("Ann", 48.0f, 0.0f, 0.0f, 82.0f), MemberAt("Bo", 46.0f, 0.0f, 0.0f, 84.0f), MemberAt("Di", 44.0f, 0.0f, 0.0f, 86.0f)});
+    Pause(r, "a back-off: paused by the test");
+    CHECK(Resume(r));
+    std::uint32_t at = 0;
+    for (; at <= 120000 && r.state == State::Running && r.ghostRescues.empty(); at += kTickMs)
+    {
+        std::string const order = RaiseTick(r, part, RaiseClear);
+        CHECK(order.compare(0, 7, "rescue ") != 0);
+    }
+    CHECK(at >= kOwedReturnRaiseMs && at <= kOwedReturnRaiseMs + 4 * kTickMs);
+    CHECK((r.ghostRescues == std::vector<std::string>{"Tanky", "Hun"}));
+    CHECK(r.ghostRescueAt.anchor == "Ann");
+    CHECK(r.wipeReturnOwed);
+    // Half raised: the tank is up beside the priest, the hunter still down: no teleport of the return yet.
+    Facts half = facts(48.0f, {"Hun"}, {Mem("Ann", 2.0f), Mem("Bo", 3.0f), Mem("Di", 4.0f)});
+    for (int i = 0; i < 6; ++i)
+        CHECK(RaiseTick(r, half, RaiseClear).compare(0, 7, "rescue ") != 0);
+    CHECK(r.wipeReturnOwed && r.state == State::Running);
+    // Everybody alive: the owed return takes the party to its point and is settled.
+    Facts up = facts(48.0f, {}, {Mem("Ann", 2.0f), Mem("Bo", 3.0f), Mem("Di", 4.0f), Mem("Hun", 5.0f)});
+    bool rescued = false;
+    for (int i = 0; i < 300 && r.state == State::Running && (r.regroup || r.wipeReturnOwed || r.strandOn || r.strandDue); ++i)
+    {
+        if (r.rescueScanWanted)
+            RescueReadAt(up, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        std::string const order = RaiseTick(r, up, RaiseClear);
+        rescued = rescued || order.compare(0, 7, "rescue ") == 0;
+        if (order.compare(0, 12, "rescue from ") == 0)
+            up.leadX = 90.0f;
+        CHECK(r.ghostRescues.empty());
+    }
+    CHECK(rescued);
+    CHECK(r.state == State::Running && !r.wipeReturnOwed && !r.regroup && r.step == 2);
+}
+
+static void TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    // The only living member is a real player: today's rule, nobody is teleported.
+    {
+        Run r = DeadLeadRun(plan, {});
+        Facts f = DeadLeadFacts();
+        f.members.clear();
+        f.maxMemberYd = 0.0f;
+        f.total = 3;
+        f.alive = 0;
+        f.players.resize(1);
+        f.players[0].name = "Human";
+        f.players[0].alive = true;
+        f.players[0].onMap = true;
+        for (int i = 0; i < 90 && r.state == State::Running; ++i)
+        {
+            RaiseTick(r, f, RaiseClear);
+            CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
+        }
+    }
+    // A full wipe's return owns its own dead for its first 45 s out of combat.
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        Facts f = DeadLeadFacts();
+        r.wipeReturnOwed = true;
+        for (std::uint32_t ms = 0; ms + kTickMs < kOwedReturnRaiseMs && r.state == State::Running; ms += kTickMs)
+        {
+            RaiseTick(r, f, RaiseClear);
+            CHECK(r.ghostRescueAt.anchor.empty() && r.raiseSpots.empty());
+            r.wipeReturnOwed = true;
+        }
+    }
+}
+
+// Ticket #1265 (live Dire Maul North 185-190): Kromcrush and two Reavers lived on in the way to the king; each skip
+// revived the party beside them (38 more deaths, 5 pauses). A skip of a boss row whose boss lives now first returns the
+// party to the last clear point, then goes on; a step before the next rest within his waking reach + 5 yd pauses once.
+static DungeonPlan BossSkipPlan(float nextX)
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 100.0f);
+    boss.entry = 11488;
+    boss.radius = 5.0f;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 20.0f), Step(PlanStepKind::Move, 40.0f), boss,
+        Step(PlanStepKind::Move, nextX), Step(PlanStepKind::Rest, 300.0f), Step(PlanStepKind::Move, 340.0f)};
+    return plan;
+}
+
+static Facts BossSkipFacts(float leadX, bool alive)
+{
+    Facts f = Party(leadX);
+    f.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    f.maxMemberYd = 5.0f;
+    f.seen = false;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    if (alive)
+    {
+        f.bossWakeRead = true;
+        f.bossWakeX = 100.0f;
+        f.bossWakeYd = 25.0f;
+    }
+    return f;
+}
+
+// The party beside the boss (x 80) on his row; then the pause a wipe or the player leaves.
+static Run BossSkipRun(const DungeonPlan& plan, bool alive)
+{
+    Run r = Start(&plan, 3);
+    Tick(r, BossSkipFacts(80.0f, alive));
+    Pause(r, "paused by the test");
+    return r;
+}
+
+// Plays the run after a skip until the step changes or it pauses: the glue's rescue reads are clear, and a `rescue` order
+// lands the party on the clear point. True when a rescue went out before the step left the boss row.
+static bool BossSkipPlay(Run& r, bool alive)
+{
+    float x = 80.0f;
+    bool rescued = false;
+    for (int i = 0; i < 400 && r.state == State::Running && r.step == 3; ++i)
+    {
+        Facts f = BossSkipFacts(x, alive);
+        if (r.rescueScanWanted)
+            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 7, "rescue ") == 0)
+        {
+            rescued = true;
+            if (order.compare(0, 12, "rescue from ") == 0) // the lead bot's own teleport names nobody
+                x = 40.0f;
+        }
+        CHECK(order.compare(0, 9, "pullback ") != 0 && order.compare(0, 7, "attack ") != 0);
+    }
+    return rescued;
+}
+
+static void TestSkipOfALivingBossReturnsFirst()
+{
+    // Alive, and the next step is within his reach: back to the clear point, then one pause naming both.
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(r.step == 3 && r.state == State::Running);
+        CHECK(BossSkipPlay(r, true));
+        CHECK(r.state == State::Paused && r.step == 3);
+        CHECK(r.note.find("he stands 20.0 yd from step 5: kill him, or skip again to go on") != std::string::npos);
+        // The second skip goes on without another pause.
+        CHECK(Skip(r));
+        CHECK(r.step == 4 && r.state == State::Running);
+        CHECK(r.notCleared.count(3) == 1);
+        Tick(r, BossSkipFacts(40.0f, true));
+        CHECK(r.step >= 4 && r.note.find("kill him") == std::string::npos);
+    }
+    // Alive, and no step before the next rest is within his reach: back first, then on without a pause.
+    {
+        DungeonPlan const plan = BossSkipPlan(200.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(r.step == 3);
+        CHECK(BossSkipPlay(r, true));
+        CHECK(r.step == 4 && r.state == State::Running);
+        CHECK(r.notCleared.count(3) == 1);
+    }
+    // A step past the next rest within reach is no reason.
+    {
+        DungeonPlan plan = BossSkipPlan(200.0f);
+        plan.steps[6].x = 110.0f;
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        BossSkipPlay(r, true);
+        CHECK(r.step == 4 && r.state == State::Running);
+    }
+    // The boss of a row of a leg with a skippable need is a boss like any other (an optional row).
+    {
+        DungeonPlan plan = BossSkipPlan(120.0f);
+        for (std::size_t i = 3; i < plan.steps.size(); ++i)
+            plan.steps[i].leg = 1;
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(r.step == 3);
+        BossSkipPlay(r, true);
+        CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
+        // "Kill him": the resume keeps the row, and a later skip of it brings the party back again but asks no more.
+        CHECK(Resume(r));
+        CHECK(r.step == 3);
+        Tick(r, BossSkipFacts(80.0f, true));
+        Pause(r, "paused by the test");
+        CHECK(Skip(r));
+        CHECK(r.step == 3);
+        BossSkipPlay(r, true);
+        CHECK(r.step == 4 && r.state == State::Running);
+    }
+    // A second skip while the party is still on its way back goes on at once (a return that cannot go holds nobody).
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(Skip(r));
+        CHECK(r.step == 4);
+    }
+    // A resume of a paused return takes him on: the skip is dropped.
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        Pause(r, "paused by the test");
+        CHECK(Resume(r));
+        CHECK(r.step == 3 && r.bossSkipRow == static_cast<std::size_t>(-1));
+    }
+    // Dead, or never read: as today.
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, false);
+        CHECK(Skip(r));
+        CHECK(r.step == 4);
+        Run led = BossSkipRun(plan, true);
+        led.playerLed = true; // a player-led run: the player leads the way
+        CHECK(Skip(led));
+        CHECK(led.step == 4);
+        Run q = BossSkipRun(plan, true);
+        q.state = State::Running;
+        Facts down = BossSkipFacts(80.0f, false);
+        down.bossDeadNearSpot = true;
+        down.anyInCombat = true;
+        Tick(q, down);
+        CHECK(q.step == 3);
+        Pause(q, "paused by the test");
+        CHECK(Skip(q));
+        CHECK(q.step == 4);
+    }
+}
+
 static void TestDeadLeadPausesOnTheRegroupsRevive()
 {
     DungeonPlan plan;
@@ -118600,6 +119157,12 @@ int main()
     TestMemberDeathLoopEdges();
     TestLiquidDeathRoundsPauseAtTheSecond();
     TestDeadLeadPausesOnTheRegroupsRevive();
+    TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
+    TestDeadLeadRaiseLandsOnlyOnAClearSpot();
+    TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
+    TestDeadLeadIsRaisedDuringAStandRowReturn();
+    TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart();
+    TestSkipOfALivingBossReturnsFirst();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
     TestRezHoldStaysThroughTheStandRowReturn();

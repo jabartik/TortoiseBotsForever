@@ -710,6 +710,57 @@ void ReadRezBodyFacts(Ctx& c, DungeonRun::Facts& f)
     f.rezBodiesRead = true;
 }
 
+// The dead-lead raise's asked landings (Run::raiseSpots): each judged by the party landing's own check, in the anchor
+// member's map, by the waking reach of every bot there, the dead to be raised among them. The anchor is one of them, so
+// the check never answers "clear" with nobody to judge by.
+void ReadRaiseLandings(Ctx& c, DungeonRun::Facts& f)
+{
+    std::vector<Player*> party = c.bots;
+    if (Group* const group = c.lead->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid);
+                member && h3::IsHostBot(member) && !member->IsAlive())
+                party.push_back(member);
+    for (DungeonRun::RaiseSpot const& spot : c.rec->run.raiseSpots)
+    {
+        Player* anchor = nullptr;
+        for (Player* bot : c.bots)
+            if (bot && bot->IsAlive() && spot.anchor == bot->GetName())
+                anchor = bot;
+        Map* const map = anchor ? anchor->FindMap() : nullptr;
+        if (!map || !c.rec->run.plan || map->GetId() != c.rec->run.plan->map)
+            continue; // no read for this spot: the policy asks again
+        f.raiseLandings.push_back({spot.anchor, spot.x, spot.y, spot.z,
+            tasks::LandingHostileAt(party, map, spot.x, spot.y, spot.z)});
+    }
+}
+
+constexpr float kBossWakeSearchYd = 150.0f;
+
+// The boss row's living boss (Facts::bossWake*, the policy's skip of a living boss): where he stands (his home while he
+// fights or runs back) and the largest waking reach any of the party's living bots has on him.
+void ReadStepBossWake(Ctx& c, std::uint32_t entry, DungeonRun::Facts& f)
+{
+    Creature* const boss = c.lead->FindNearestCreature(entry, kBossWakeSearchYd, true);
+    // A friendly or script-held NPC of the row's entry wakes on nobody.
+    if (!boss || c.lead->IsFriendlyTo(boss) || boss->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE_2 | UNIT_FLAG_IMMUNE_TO_PC) ||
+        boss->HasUnitFlag(UNIT_FLAG_NOT_ATTACKABLE_1))
+        return;
+    float reach = 0.0f;
+    for (Player* bot : c.bots)
+        if (bot && bot->IsAlive())
+            reach = std::max(reach, ai::AggroWakeRangeYd(boss->GetAttackDistance(bot), boss->m_CombatDistance,
+                boss->GetCombatReach(), bot->GetCombatReach()));
+    if (reach <= 0.0f)
+        return;
+    bool const away = boss->IsInCombat() || boss->IsInEvadeMode();
+    f.bossWakeX = away ? boss->GetHomePosition().GetPositionX() : boss->GetPositionX();
+    f.bossWakeY = away ? boss->GetHomePosition().GetPositionY() : boss->GetPositionY();
+    f.bossWakeZ = away ? boss->GetHomePosition().GetPositionZ() : boss->GetPositionZ();
+    f.bossWakeYd = reach;
+    f.bossWakeRead = true;
+}
+
 fx::Config ReadConfig()
 {
     fx::Config c;
@@ -5366,6 +5417,11 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     // live, unpulled pack still holds.
     if (rec.run.rezBodyScanWanted)
         ReadRezBodyFacts(c, f);
+    if (!rec.run.raiseSpots.empty() && rec.run.state == DungeonRun::State::Running)
+        ReadRaiseLandings(c, f);
+    if (ai::PlanStep const* const row = DungeonRun::Current(rec.run);
+        row && row->kind == ai::PlanStepKind::Boss && row->entry && c.lead->IsInWorld())
+        ReadStepBossWake(c, row->entry, f);
     // The stand pull's shot (#942, Commander.cpp ReadPullStand): the lead bot's ranged opening range from its own pull
     // strategy, on an authored stand-pull step and a sweeping data hold's step once its sweep is near due (DungeonRun::HoldSweepNearDue:
     // its ranged sweep pull, TBF #977) only (fx::LeadShotYd); 0 everywhere else, so plain pulls are unchanged.

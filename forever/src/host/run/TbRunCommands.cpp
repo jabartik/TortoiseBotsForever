@@ -1094,6 +1094,8 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             return Fail(handler, args, "run", skipped.code, skipped.detail);
         Rec end("run");
         end.S("verb", "skip");
+        if (rec->run.bossSkipRow != static_cast<std::size_t>(-1))
+            end.T("msg", rec->run.note); // #1265: a living boss: the party goes back first
         ReplyRun(handler, args, *rec, nowMs, end);
         return true;
     }
