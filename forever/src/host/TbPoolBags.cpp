@@ -310,7 +310,8 @@ bool ReplaceStarterAmmoBag(Player* bot, std::vector<Candidate const*> const& amm
                 {
                     Item* stack = bag->GetItemByPos(k);
                     ItemTemplate const* stackProto = stack ? stack->GetTemplate() : nullptr;
-                    if (stackProto && stackProto->GetClass() == ITEM_CLASS_PROJECTILE &&
+                    if (stackProto && !RunGivenItems::Has(stack->GetGUID().GetCounter()) &&
+                        stackProto->GetClass() == ITEM_CLASS_PROJECTILE &&
                         hirebags::MayDropStarterAmmo(stackProto->GetSubClass() == usable))
                         bot->DestroyItem(slot, std::uint8_t(k), true);
                 }
