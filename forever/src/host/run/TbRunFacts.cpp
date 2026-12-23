@@ -14,6 +14,7 @@
 #include "host/run/TbRun.h"
 #include "host/run/TbRunPlan.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunOrdersPure.h"
@@ -5288,6 +5289,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     c.state = &StateOf(rec.leader);
     fx::Config const cfg = ReadConfig();
     fx::ApplyConfig(f, cfg);
+    // No AiPlayerbot.DungeonRunAutoCc line: a five-man run marks nothing, a raid run as before (AutoCcKeyOn).
+    f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet, true, rec.raid);
+    f.autoCcRisky = f.autoCc && cfg.autoCcRisky;
     // The core's active family assistance radius (CreatureFamilyAssistanceRadius; 0 disables it).
     f.standAssistRadiusYd = sWorld ? std::max(0.0f, sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS))
                                    : DungeonRun::kStandClearAssistYd;

@@ -14,6 +14,7 @@
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "../../../../runtime/CcOrderFamily.h"
 #include "../../../../runtime/BossPlanQuery.h"
+#include "host/TbAutoCc.h"
 #include "host/TbGuidKey.h"
 #include "host/TbSpellHelpers.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -170,7 +171,7 @@ public:
             // not go out. Banish and Fear are exempt, as the legacy pick below
             // is: a banished unit is immune while the banish lasts, and damage
             // never breaks a fear.
-            if (sPlayerbotAIConfig.dungeonRunAutoCc && spell != "fear" && spell != "banish")
+            if (TortoiseBots::autocc::KeyOn(bot) && spell != "fear" && spell != "banish")
             {
                 CcGuard ccGuard(ai);
                 if (ccGuard.PartyDotOn(creature))
