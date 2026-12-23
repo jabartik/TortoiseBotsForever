@@ -5372,6 +5372,7 @@ struct Run
     // #1013 (AiPlayerbot.DungeonRunResumeLiveGate): set by Resume and by a landed wipe return; the first plain move after it reads the live
     // hostiles at its point before the walk (ResumeLiveGateTick) and pauses, naming the pack, when a live pack not yet pulled holds it. Used
     // by that move, or dropped when the run goes on to a step that is no move (NextStep). Not a per-step state: ResetStep keeps it.
+    std::uint8_t gateHold = 0; // #1265: a gate's hold of this step's resume (PauseGateHold)
     bool resumeGateOn = false;
     std::uint32_t resumeGateMs = 0;                                   // waited for the point's read
     std::uint32_t resumeGateHeldMs = 0;                               // the point read held, and read again (kResumeGateRecheckMs)
@@ -7970,6 +7971,7 @@ inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
     r.adjustAsk = AdjustAsk{};
+    r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
     r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
     ClearStrandSwimWait(r);
@@ -12046,6 +12048,7 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.hopCrossedRow = static_cast<std::size_t>(-1);
     r.hopOrderedRow = static_cast<std::size_t>(-1);
     r.hopCrossedAll = false;
+    r.gateHold = 0; // #1265: a step done
     // A run holding in escort mode past its plan has no step to move to: a late caller must not end the wait as `done`.
     if (r.untilHit || r.escortWait)
         return;
@@ -13052,6 +13055,8 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
         r.note = UnreachableMoveStopNote(r);
         return false;
     }
+    if (kind == ResumeKind::Player && (r.gateHold == 1 || r.gateHold == 2))
+        r.gateHold += 2; // #1265: the player resumed a gate's hold: the next hold of it on this step is lifted
     r.bossSkipPaused = false; // #1265: a resume of the skip's question takes him on
     if (kind == ResumeKind::Player)
         r.bossSkipRow = static_cast<std::size_t>(-1); // ... and so does one of a return that was refused
@@ -40859,6 +40864,34 @@ inline bool EscortClearAheadTick(Run& r, const Facts& f)
     return false;
 }
 
+// #1265: a gate's hold of a resume (Run::gateHold: 1 the walk's live-pack gate, 2 the fight-back gate; 3 and 4: the player
+// has resumed that hold) names the way on, and the player's second resume lifts that gate once, never with a dead member or a
+// fight on. Any other pause, a step done and a wipe start over.
+inline void PauseGateHold(Run& r, const std::string& why, std::uint8_t gate)
+{
+    Pause(r, why + "; resume again to go on anyway");
+    r.gateHold = gate;
+}
+inline bool GateHoldLifted(Run& r, const Facts& f, std::uint8_t gate)
+{
+    if (r.gateHold != gate + 2 || f.dead > 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return false;
+    r.gateHold = 0;
+    return true;
+}
+// The fight-back gate lifted: the walk goes on as after a pass, and the stand pull is the existing plain pull.
+inline bool FightBackGateLifted(Run& r)
+{
+    r.standPullStep = r.standFightBackStandStep;
+    MarkStandPullSpent(r);
+    r.standFightBackStandStep = static_cast<std::size_t>(-1);
+    r.resumeGateOn = false;
+    r.ResumeGateClear();
+    r.rescueScanWanted = false;
+    r.note = "resumed again: going on past the pack; the stand pull goes as a plain pull";
+    return false;
+}
+
 // #1013 (AiPlayerbot.DungeonRunResumeLiveGate): the first move after a resume or a wipe return does not walk the party into a live pack. The
 // point is judged on the glue's live read of exactly that point (RescueLiveReach, requested here), by the rule the wipe's return uses
 // (PointNearLivePack with wipeLiveOnly: a live unit within its own aggro reach plus kLiveHostileMarginYd, an outline holds nothing on a read
@@ -40928,8 +40961,12 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
         r.ResumeGateClear();
         r.rescueScanWanted = false;
         if (!heldBy.empty())
-            Pause(r, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
-                "): pull it or skip (.tb run skip), or .tb run stop ends the run");
+        {
+            if (GateHoldLifted(r, f, 1))
+                return false;
+            PauseGateHold(r, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
+                "): pull it or skip (.tb run skip), or .tb run stop ends the run", 1);
+        }
         else
             Pause(r, "resume: the walk to " + point + " (" + which + ") did not start within " + std::to_string(kResumeGateCapMs / 1000) +
                 " s of its live-pack check: resume again, or .tb run skip leaves the step out");
@@ -41013,8 +41050,13 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
     r.resumeGateOn = false;
     r.ResumeGateClear();
     r.rescueScanWanted = false;
-    Pause(r, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
-        "): pull it or skip (.tb run skip), or .tb run stop ends the run");
+    if (GateHoldLifted(r, f, 1))
+    {
+        r.note = "resumed again: going on past the pack that holds " + which;
+        return false;
+    }
+    PauseGateHold(r, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
+        "): pull it or skip (.tb run skip), or .tb run stop ends the run", 1);
     return true;
 }
 
@@ -41254,11 +41296,13 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
         {
             const StandPackReach& held = directBlocker ? *directBlocker : *blocker;
             float const dist = ai::PlanDistance(s.x, s.y, s.z, held.x, held.y, held.z);
-            Pause(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
+            if (GateHoldLifted(r, f, 2))
+                return FightBackGateLifted(r);
+            PauseGateHold(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
                 " is held by entry " + std::to_string(held.entry) + " (handle " + GuidArg(held.guid) + ") at " +
                 Num(held.x) + " " + Num(held.y) + " " + Num(held.z) + ", " + Num(dist) +
                 " yd from the stand (reach " + Num(held.reachYd) + " + margin " + Num(kLiveHostileMarginYd) +
-                " yd): the party does not walk back into it");
+                " yd): the party does not walk back into it", 2);
             r.rescueScanWanted = false;
             return true;
         }
@@ -41275,8 +41319,10 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
                     " " + Num(u.y) + " " + Num(u.z) + " beside it";
                 break;
             }
-        Pause(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
-            " (the party does not walk back into it)" + standing);
+        if (GateHoldLifted(r, f, 2))
+            return FightBackGateLifted(r);
+        PauseGateHold(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
+            " (the party does not walk back into it)" + standing, 2);
         return true;
     }
     if (StandPullReturnPatrol(r, f, s, StandPullClearYd(pull), returnPathYd, returnNearPath) != nullptr)
@@ -56393,6 +56439,8 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
     HopCrossingTick(r, raw); // issue #1265: the crossings noted per member (a fight on the landing never undoes them)
+    if (raw.dead >= kWipeDead)
+        r.gateHold = 0; // #1265: a wipe starts over
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
     // starts without one, so a refused or superseded bring never labels another.
     r.bringWhy.clear();

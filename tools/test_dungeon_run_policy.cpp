@@ -72982,7 +72982,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
     heldStand.rescueReach = {unit};
     CHECK(noteFor(heldStand) == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
         "(handle 0x0000000000000014) at 393.3 320.0 9.9, 0.0 yd from the stand (reach 18.0 + margin 8.0 yd): "
-        "the party does not walk back into it");
+        "the party does not walk back into it; resume again to go on anyway");
 
     auto beyondStand = [&](float dist)
     {
@@ -73025,7 +73025,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         CHECK(r.state == State::Paused);
         CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
             "(handle 0x0000000000000016) at 393.3 292.0 9.9, 28.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
-            "the party does not walk back into it");
+            "the party does not walk back into it; resume again to go on anyway");
     }
     {
         Run r = Start(&plan, 2);
@@ -73037,7 +73037,7 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         CHECK(!r.rescueScanWanted);
         CHECK(r.note == "fight-back move clear: the firing stand of step 3 is held by entry 11368 "
             "(handle 0x0000000000000016) at 393.3 301.0 9.9, 19.0 yd from the stand (reach 20.0 + margin 8.0 yd): "
-            "the party does not walk back into it");
+            "the party does not walk back into it; resume again to go on anyway");
     }
 
     // A pack holds the way to the firing stand; the stand itself is clear.
@@ -73352,6 +73352,113 @@ static void TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone()
     NoteOrderWindow(r, counter + 1); // a later tick without an order keeps the window
     OrderRefused(r, second, lost, &f, secondNo);
     CHECK(r.walkInterrupted && r.phase != Phase::Walk);
+}
+
+// #1265: a gate's hold of a resume names the way on: the player's second resume at the same step lifts that gate once. A player's
+// own pause, a wipe or a step done start the count over.
+static void TestSecondResumeLiftsTheResumeGate()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 30, 0, 0), Step(PlanStepKind::Move, 60, 0, 0)};
+    for (std::size_t i = 0; i < plan.steps.size(); ++i)
+        plan.steps[i].seq = static_cast<std::uint16_t>(i + 1);
+    Facts f = Party(0);
+    f.resumeLiveGate = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    auto const play = [&](Run& r) // ticks until the walk to step 2 goes out or the run pauses
+    {
+        for (int i = 0; i < 120 && r.state == State::Running; ++i)
+        {
+            f.rescueRead = r.rescueScanWanted;
+            f.rescueReadGate = r.rescueScanGate;
+            f.rescueReadX = r.rescueScanX;
+            f.rescueReadY = r.rescueScanY;
+            f.rescueReadZ = r.rescueScanZ;
+            StandPackReach u; // the Maraudon shape: one unit standing 21 yd beside the walk's point
+            u.entry = 13323;
+            u.guid = 400;
+            u.x = 30.0f;
+            u.y = 21.0f;
+            u.reachYd = 20.0f;
+            f.rescueReach = {u};
+            if (Tick(r, f).rfind("move 30.0 0.0 0.0", 0) == 0)
+                return true;
+        }
+        return false;
+    };
+    Run r = Start(&plan, 1);
+    Pause(r, "test");
+    CHECK(Resume(r));
+    CHECK(!play(r) && r.state == State::Paused);
+    CHECK(Has(r.note, "resume would walk into a live pack") && Has(r.note, "; resume again to go on anyway"));
+    Run own = r;
+    PausePlayer(own, "a player's own pause");
+    CHECK(Resume(own));
+    CHECK(!play(own) && own.state == State::Paused);
+    Run wiped = r;
+    CHECK(Resume(wiped));
+    Facts dead = f;
+    dead.dead = 3;
+    dead.alive = 2;
+    Tick(wiped, dead);
+    CHECK(wiped.gateHold == 0);
+    CHECK(Resume(r));
+    CHECK(play(r) && r.state == State::Running);
+    CHECK(r.gateHold == 0 && !r.resumeGateOn);
+}
+
+static void TestSecondResumeLiftsTheFightBackGate()
+{
+    DungeonPlan plan;
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+    Facts f = DmnEdgeFacts(); // the Blackrock Depths shape: a unit on the way back to the firing stand
+    f.leadX = kDmnS2bX;
+    f.leadY = kDmnS2bY + 30.0f;
+    f.leadZ = kDmnS2bZ;
+    f.units.clear();
+    f.members = {DmnMember("Tanky", f.leadX, f.leadY), DmnMember("Prist", f.leadX - 1.0f, f.leadY)};
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.rescueRead = true;
+    f.rescueReadX = kDmnTX;
+    f.rescueReadY = kDmnTY;
+    f.rescueReadZ = kDmnTZ;
+    StandPackReach u;
+    u.entry = 11368;
+    u.guid = 21;
+    u.x = kDmnTX;
+    u.y = kDmnTY + 25.0f;
+    u.z = kDmnTZ;
+    u.reachYd = 10.0f;
+    f.rescueReach = {u};
+    auto const play = [&](Run& r)
+    {
+        for (int i = 0; i < 40 && r.state == State::Running; ++i)
+            if (Tick(r, f).rfind("move 393.3 320.0 9.9", 0) == 0)
+                return true;
+        return false;
+    };
+    Run r = Start(&plan, 2);
+    r.standFightBackStandStep = 3;
+    CHECK(!play(r) && r.state == State::Paused);
+    CHECK(Has(r.note, "a pack holds the way to the firing stand of step 3") && Has(r.note, "; resume again to go on anyway"));
+    CHECK(Resume(r));
+    CHECK(play(r) && r.state == State::Running);
+    CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+    // The stand pull goes as the existing plain pull, and stays so on its row.
+    CHECK(r.standPullStep == 3 && r.standPullNoWalkAsked);
+    f.leadX = kDmnTX;
+    f.leadY = kDmnTY;
+    f.leadZ = kDmnTZ;
+    for (int i = 0; i < 10 && r.step == 2; ++i)
+        Tick(r, f);
+    CHECK(r.step == 3 && r.standPullNoWalkAsked && r.gateHold == 0);
 }
 
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
@@ -121718,6 +121825,8 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
+    TestSecondResumeLiftsTheResumeGate();
+    TestSecondResumeLiftsTheFightBackGate();
     TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
     TestRescueUnitStandsOnlyWhenNothingMovesIt();
     TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();
