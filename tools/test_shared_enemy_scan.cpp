@@ -175,6 +175,12 @@ int main()
                     }
                 }
                 CHECK(on.wideScans <= 120, "key on: at most one wide scan a second");
+                // The 8 yd list ("nearest adds") takes the stored scan when a 60 yd list reads before it. Read first, it
+                // may scan its own range on top of the wide scan of that second, never more.
+                if (order == 2)
+                    CHECK(on.shortScans <= 120, "key on: at most one short scan a second");
+                else
+                    CHECK(on.shortScans == 0, "key on: a short list read after a 60 yd list never scans");
             }
 
     // An 8 yd scan never counts as the 60 yd scan.
@@ -344,6 +350,20 @@ int main()
             else
                 CHECK(follower.copy.dataMs == 100000, "key off: the standing follower keeps its list, as today");
         }
+    }
+
+    // "nearest adds" with nothing fresh stored: read first it costs one scan of its own on top of the wide one (two where
+    // key off does one), read second it costs nothing; a second read of either list costs nothing.
+    for (bool addsFirst : { true, false })
+    {
+        Bot bot(true, 500);
+        List targets{ 60.0f }, adds{ 8.0f };
+        bot.Read(addsFirst ? adds : targets, 100000, 1, false);
+        bot.Read(addsFirst ? targets : adds, 100000, 1, false);
+        CHECK(bot.wideScans == 1 && bot.shortScans == (addsFirst ? 1u : 0u), "nearest adds: scans of the first update");
+        bot.Read(adds, 100050, 2, false);
+        bot.Read(targets, 100050, 2, false);
+        CHECK(bot.wideScans == 1 && bot.shortScans == (addsFirst ? 1u : 0u), "nearest adds: no scan for a second read");
     }
 
     // The filter between the stored scan and a list.
