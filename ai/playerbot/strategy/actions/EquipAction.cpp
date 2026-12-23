@@ -606,7 +606,7 @@ bool EquipUpgradesAction::Execute(Event& event)
     if (!sPlayerbotAIConfig.autoEquipUpgradeLoot && !sRandomBotFacade.IsRandomBot(bot))
         return false;
 
-    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
+    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(bot->GetGUID().GetCounter());
     if (!TortoiseBots::MayClaimedBotSelfEquip(bot->GetLevel(), isClaimed, sPlayerbotAIConfig.claimedBotSelfEquip))
         return false;
     // Issue #490: level-60 hires at tier >= 1 wear a static set; loot

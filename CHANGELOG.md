@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A pool reset or purge stops when the database gives no answer about guild bots.
 - Run: `.tb run status` no longer lists the next boss as dead the moment the boss before it dies (in Scholomance, Darkmaster Gandling read dead while he stood there).
 - Pool: a database question without an answer is no longer read as "no": a reset or purge stops instead of deleting on it, and an unanswered pause check keeps the pool paused.
 - Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows; a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)

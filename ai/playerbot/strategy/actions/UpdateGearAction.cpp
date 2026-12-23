@@ -69,7 +69,7 @@ bool UpdateGearAction::isUseful()
         sPlayerbotAIConfig.randomGearProgression,
         tbs_poolgear::IsPoolBot(bot),
         tbs_poolgear::IsHired(bot),
-        TortoiseBots::ClaimLifecycle::Instance().IsClaimed(uint32(bot->GetGUID().GetCounter())),
+        TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(uint32(bot->GetGUID().GetCounter())),
         master && isRealPlayer_Helper(master),
         master && IsInGroup_Helper(bot, master),
         bot->GetLevel());

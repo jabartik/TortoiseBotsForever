@@ -211,6 +211,9 @@ public:
     std::vector<uint64> moduleDbStoreGuids;
     std::vector<uint64> moduleCustomStrategyOwners;
     std::vector<uint64> moduleCommanderGuids;
+    std::vector<uint64> claimedBotGuids;    // `tortoise_bots_claimed`
+    bool failClaimSelect = false;
+    bool failClaimCount = false;
     std::vector<uint64> moduleOrderBotGuids;
     std::vector<uint64> moduleDisenchantBotGuids;
     std::map<std::string, std::set<std::string>> extraTables = {
@@ -276,6 +279,22 @@ public:
                 return nullptr;
             }
             return SchemaAnswer(sql);
+        }
+        if (sql.find("FROM `tortoise_bots_claimed`") != std::string::npos)
+        {
+            std::vector<std::vector<Field>> out;
+            if (sql.find("SELECT COUNT(*)") == 0)
+            {
+                if (failClaimCount)
+                    return nullptr;
+                out.push_back({ Num(claimedBotGuids.size()) });
+                return MakeResult(std::move(out));
+            }
+            if (failClaimSelect)
+                return nullptr;
+            for (uint64 const guid : claimedBotGuids)
+                out.push_back({ Num(guid), Num(1), Num(900), Num(5) });
+            return MakeResult(std::move(out));
         }
         if (failPoolReads && sql.find("`tb_pool_") != std::string::npos)
             return nullptr;

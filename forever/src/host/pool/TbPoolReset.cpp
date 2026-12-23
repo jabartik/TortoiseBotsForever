@@ -1019,6 +1019,14 @@ bool BuildPurgePlan(PurgePlan& plan, bool confirm, PurgeReport& report)
         return false;
     }
 
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+    {
+        report.lines.push_back("the guild bot claims could not be read, so a player's guild bot cannot be told apart; nothing is purged");
+        world::DecidePoolPurge(facts);
+        return false;
+    }
+
     // Every ready row is a target. A guild-claimed bot is included (not hidden) and counted, because the claim is a
     // player's guild obligation the purge must leave alone.
     std::set<std::uint32_t> accountIds;
@@ -1271,6 +1279,10 @@ PairsFixReport FixPairs(bool dryRun)
     if (!dryRun && !CreatePerMinute())
         return fail("TortoiseBots.Pool.CreatePerMinute is 0, so the repaired bots could not be re-created");
 
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+        return fail("the guild bot claims could not be read, so a player's guild bot cannot be told apart: nothing was changed");
+
     std::vector<Account> const accounts = Accounts();
     std::map<std::uint32_t, std::string> usernames;
     for (Account const& account : accounts)
@@ -1486,6 +1498,14 @@ void PlanAtStartup(std::string const& configuredValue)
     if (!plan.refillPossible)
     {
         failure = "TortoiseBots.Pool.CreatePerMinute is 0, so a reset could not refill the pool";
+        Abort(failure);
+        return;
+    }
+
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+    {
+        failure = "the guild bot claims could not be read, so a player's guild bot cannot be told apart; the next start tries again";
         Abort(failure);
         return;
     }

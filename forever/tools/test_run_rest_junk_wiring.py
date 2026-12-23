@@ -117,7 +117,7 @@ class RestJunkWiring(unittest.TestCase):
     def test_a_players_bot_is_never_cleaned(self):
         clear = function_body(LOOT, "uint32 ai::ClearRunRestJunk(")
         # a claimed guild bot sits on a pool account, so the account check alone lets it through
-        self.assertIn("who.claimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(", clear)
+        self.assertIn("who.claimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(", clear)
         body = function_body(HOST, "void ClearRunRestJunk(RunRec& rec, std::uint32_t")
         self.assertIn("auto const bound = rec.bound.find(guid);", body)
         self.assertIn("holders.beforeRun = bound != rec.bound.end() && RealPlayer(bound->second.master);", body)

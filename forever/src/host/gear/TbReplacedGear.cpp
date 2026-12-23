@@ -164,7 +164,7 @@ ReplacedGearOutcome ReleaseReplacedItem(Player* bot, Item* item)
     bool const isBot = BotMgr::Instance().IsBot(botGuid);
     if (!KeepsReplacedGear(isBot, BotMgr::Instance().IsPoolBot(botGuid), HasLiveRealPlayerMaster(botGuid),
             HireLifecycle::Instance().IsHired(botGuid),
-            ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
+            ClaimLifecycle::Instance().MayBeClaimed(bot->GetGUID().GetCounter()),
             GroupHasRealPlayer(bot)))
     {
         bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);

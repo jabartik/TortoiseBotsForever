@@ -77,6 +77,7 @@ void Reset()
     fakeOwnedBots.clear();
     fakeBotMasters.clear();
     TortoiseBots::fakeClaimedBots.clear();
+    TortoiseBots::fakeClaimsKnown = false;
     TortoiseBots::fakeHiredBots.clear();
     TortoiseBots::hire::fakeHireAccounts.clear();
     TortoiseBots::fakeBotNames.clear();
@@ -492,6 +493,60 @@ void TestAPurgeRefusesARegistryThatDoesNotAnswer()
     CHECK(fakeDeletes.empty());
     CHECK(CharacterDatabase.lineageRows.size() == 1);
     CHECK(!pool::Reset::PurgePaused());
+}
+
+std::set<std::string> const kClaimColumns = { "bot_guid", "owner_account_id", "owner_player_guid", "guild_id" };
+
+// The claims read got no answer: a player's guild bot cannot be told apart, so nothing is deleted, by the reset, the
+// purge or the pair repair. The next attempt asks again, and then the guild bot stays.
+void TestAFailedClaimsReadDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    CharacterDatabase.claimedBotGuids = { 101 };
+    CharacterDatabase.failClaimSelect = true;
+    pool::Reset::PlanAtStartup("once:t-claims");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(!HasStateRow("t-claims"));
+    pool::Reset::Shutdown();
+    pool::Reset::PurgeReport const purge = pool::Reset::StartPurge();
+    CHECK(!purge.started);
+    CHECK(!pool::Reset::FixPairs(false).ok);
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+
+    CharacterDatabase.failClaimSelect = false;
+    pool::Reset::PlanAtStartup("once:t-claims");
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 102);
+    CHECK(HasCoreCharacter(101));
+}
+
+// An empty claims answer that the count does not confirm is no empty table.
+void TestAnUnconfirmedEmptyClaimsReadDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    CharacterDatabase.failClaimCount = true;
+    pool::Reset::PlanAtStartup("once:t-count");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+}
+
+void TestNoClaimsAtAllStillResets()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    pool::Reset::PlanAtStartup("once:t-none");
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 2);
+    CHECK(HasStateRow("t-none"));
 }
 
 // The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
@@ -1048,6 +1103,9 @@ int main()
     TestAnUnansweredGuildGoldProbeDeletesNothing();
     TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken();
     TestAPurgeRefusesARegistryThatDoesNotAnswer();
+    TestAFailedClaimsReadDeletesNothing();
+    TestAnUnconfirmedEmptyClaimsReadDeletesNothing();
+    TestNoClaimsAtAllStillResets();
 
     if (g_fail)
     {

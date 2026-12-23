@@ -322,6 +322,7 @@ class Behaviour(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             for rel in ("forever/tools/pool_reset_check.cpp",
                         "forever/src/host/pool/TbPoolReset.h", "forever/src/host/pool/TbPoolReset.cpp",
+                        "forever/src/host/claim/TbClaimRead.h",
                         "forever/src/host/pool/TbPoolRegistry.h", "forever/src/host/pool/TbPoolRegistry.cpp",
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
                         "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",
