@@ -48,6 +48,18 @@ int main()
     sameNoSpell.canShoot = false;
     CHECK("the same kind of weapon changes nothing", ShootsAfterRangedSwap(sameNoSpell));
 
+    // Ammunition the server refills after the swap (the item cheat outside a dungeon run) need not lie in the bags first.
+    RangedFacts supplied = Facts(bow, gun, 400, 0);
+    supplied.ammoSupplied = true;
+    CHECK("refilled ammunition lets a bow give way to a gun", ShootsAfterRangedSwap(supplied));
+    CHECK("and the gun still cannot shoot this moment", !RangedShootsNow(supplied));
+    RangedFacts suppliedThrown = Facts(thrown, bow, 0, 0);
+    CHECK("without the refill a thrown weapon keeps the slot from a bow with no arrows", !ShootsAfterRangedSwap(suppliedThrown));
+    suppliedThrown.ammoSupplied = true;
+    CHECK("with it the bow takes the slot", ShootsAfterRangedSwap(suppliedThrown));
+    suppliedThrown.trained = false;
+    CHECK("the refill teaches no weapon skill", !ShootsAfterRangedSwap(suppliedThrown));
+
     CHECK("a bow with arrows shoots now", RangedShootsNow(Facts(none, bow, 1, 0)));
     CHECK("a gun with only arrows does not", !RangedShootsNow(Facts(none, gun, 400, 0)));
     CHECK("a thrown weapon does", RangedShootsNow(Facts(none, thrown, 0, 0)));

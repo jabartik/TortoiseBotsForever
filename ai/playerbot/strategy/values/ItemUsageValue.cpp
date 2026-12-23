@@ -12,6 +12,7 @@
 #include "runtime/policy/provision/AmmoCheatPolicy.h"
 #include "BudgetValues.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
@@ -856,6 +857,11 @@ RangedFacts ReadRangedFacts(Player* bot, PlayerbotAI* ai, ItemTemplate const* pr
         facts.trained = blocker != PullRangedBlocker::Untrained;
         facts.canShoot = bot->GetClass() == CLASS_HUNTER || blocker != PullRangedBlocker::NoSpell;
     }
+    // PlayerbotAI's item cheat refills a hunter's, warrior's or rogue's ammunition for whatever weapon he wears, after
+    // the swap. In a dungeon run it does not count: there the bot needs the rounds in the bags.
+    facts.ammoSupplied = ai && ai->HasCheat(BotCheatMask::item) &&
+        (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_ROGUE) &&
+        !TortoiseBots::run::BotInLiveRun(bot);
     auto count = [bot, &facts](Item* item)
     {
         ItemTemplate const* ammo = item ? item->GetTemplate() : nullptr;

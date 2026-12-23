@@ -26,6 +26,7 @@ namespace ai
         bool canShoot = true;                      // its shoot spell (a hunter has Auto Shot)
         uint32_t arrows = 0;                       // usable rounds in the bags
         uint32_t bullets = 0;
+        bool ammoSupplied = false;                 // the server hands the new weapon's ammunition out after the swap
     };
 
     inline bool RangedSubUsesArrows(uint32_t sub) { return sub == kRangedSubBow || sub == kRangedSubCrossbow; }
@@ -48,14 +49,17 @@ namespace ai
 
     // May the bot swap its ranged slot to the new weapon by itself? Only the pull's weapons are judged (a wand or a
     // relic always passes), and the same kind as the worn one changes nothing. Another kind needs the skill, the shoot
-    // spell and a supply of its ammunition; where the worn weapon cannot shoot either, a few rounds are enough, and a
-    // bot with an empty slot and no ammunition at all has nothing to lose (a new bot before its ammunition).
+    // spell and its ammunition: refilled by the server after the swap, or a supply already in the bags; where the worn
+    // weapon cannot shoot either, a few rounds are enough, and a bot with an empty slot and no ammunition at all has
+    // nothing to lose (a new bot before its ammunition).
     inline bool ShootsAfterRangedSwap(RangedFacts const& f)
     {
         if (!IsShotWeaponSub(f.newSubClass) || f.newSubClass == f.wornSubClass)
             return true;
         if (!f.trained || !f.canShoot)
             return false;
+        if (f.ammoSupplied)
+            return true;
         bool const sameAmmunition = RangedSubUsesArrows(f.newSubClass) && RangedSubUsesArrows(f.wornSubClass);
         uint32_t const rounds = RangedRounds(f, f.newSubClass);
         if (sameAmmunition || rounds >= kRangedAmmoEnough)
