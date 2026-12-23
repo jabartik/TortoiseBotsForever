@@ -525,10 +525,10 @@ namespace
 bool PullShotStopReady(PlayerbotAI* ai, Player* bot, PullStrategy* strategy, Unit* target)
 {
     constexpr uint32 kPullShotStopTries = 3;
+    if (!TortoiseBots::DungeonRun::Tuning().pullShotStop && !TortoiseBots::run::BotRunPullShotStop(bot))
+        return false;
     if (strategy->IsPullPlayerOrdered() || strategy->IsCommandStationary() ||
         strategy->GetPullShotStops() >= kPullShotStopTries || strategy->GetPullActionName() != "shoot")
-        return false;
-    if (!TortoiseBots::DungeonRun::Tuning().pullShotStop && !TortoiseBots::run::BotRunPullShotStop(bot))
         return false;
     float const distance = target->GetDistance(bot);
     return distance <= strategy->GetRange() && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
