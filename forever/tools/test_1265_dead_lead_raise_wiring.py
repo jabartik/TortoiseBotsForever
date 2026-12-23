@@ -1,0 +1,44 @@
+"""Wiring pins for #1265: the lead bot dead with a member waiting for its bring raises the dead beside that member.
+
+tools/test_dungeon_run_policy.cpp (TestDeadLead*) proves the rule. The pins here prove what no standalone test can run:
+the policy runs it before the revive bring, the glue reads each asked landing with the party landing's own check and
+carries the raise out by the one teleport path.
+
+Run: python3 -m unittest forever/tools/test_1265_dead_lead_raise_wiring.py
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+def text(rel):
+    return (ROOT / rel).read_text()
+
+
+class DeadLeadRaiseWiring(unittest.TestCase):
+    def test_the_policy_runs_it_before_the_revive_bring(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertLess(policy.index("    DeadLeadRaiseTick(r, f, dt);"), policy.index("if (ReviveBringTick(r, f, dt, order))"))
+
+    def test_the_glue_reads_the_landing_with_the_party_landings_check(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        read = facts[facts.index("void ReadRaiseLandings("):facts.index("fx::Config ReadConfig()")]
+        self.assertIn("tasks::LandingHostileAt(party, map,", read)
+        self.assertIn("!member->IsAlive()", read)  # the dead to be raised wake units too
+        self.assertIn("ReadRaiseLandings(c, f);", facts)
+        tasks = text("forever/src/host/run/TbRunTasks.cpp")
+        at = tasks[tasks.index("std::string LandingHostileAt("):]
+        self.assertIn("return LandingHostile(bots, map, spot);", at[:at.index("\n}\n")])
+
+    def test_the_glue_raises_beside_the_anchor_by_the_one_teleport(self):
+        glue = text("forever/src/host/run/TbRun.cpp")
+        body = glue[glue.index("void ApplyGhostRescues("):]
+        raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
+        self.assertIn("GhostOwnedByRun(rec, lead, guid)", raise_)
+        self.assertIn("h4::TeleportBotNextTo(bot, anchor, true, line, spot.atPoint ? &point : nullptr,", raise_)
+        self.assertIn("rec.run.raiseWhy =", raise_)  # a refused teleport is named by the 240 s pause
+
+
+if __name__ == "__main__":
+    unittest.main()

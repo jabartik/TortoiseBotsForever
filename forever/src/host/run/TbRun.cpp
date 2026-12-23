@@ -808,6 +808,31 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         // would leave it alive there with its corpse gone. It keeps its corpse run.
         if (lead && bot != lead && bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId())
             continue;
+        // #1265: the lead bot lies dead and a member waits for its bring (the policy's DeadLeadRaiseTick): raised BY the
+        // teleport beside that member, or onto the point the policy read clear, in that member's copy. A refused
+        // teleport leaves the body where it lay, and the 240 s pause names the refusal.
+        DungeonRun::RaiseSpot const& spot = rec.run.ghostRescueAt;
+        if (!spot.anchor.empty())
+        {
+            Player* const anchor = ObjectAccessor::FindPlayerByName(spot.anchor.c_str());
+            if (!anchor || anchor == bot || !anchor->IsInWorld() || !anchor->IsAlive() || !rec.run.plan ||
+                anchor->GetMapId() != rec.run.plan->map || anchor->GetInstanceId() != rec.instanceId ||
+                !GhostOwnedByRun(rec, lead, anchor->GetGUID()) || !GhostOwnedByRun(rec, lead, guid) || bot->IsAlive() ||
+                bot->IsBeingTeleported())
+                continue;
+            WorldLocation const point(rec.run.plan->map, spot.x, spot.y, spot.z, anchor->GetOrientation());
+            std::string const where = spot.atPoint ? "onto the last clear point" : "beside " + spot.anchor;
+            h3::Rec line("teleport");
+            h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, anchor, true, line, spot.atPoint ? &point : nullptr,
+                false, false, true, false, false);
+            std::string const refusal = moved.code.empty() ? std::string("no answer") : moved.code;
+            if (!moved)
+                rec.run.raiseWhy = "the teleport of " + name + " " + where + " was refused (" + refusal + ")";
+            Note(rec, nowMs, "revive", int32(at), moved
+                ? name + ": raised by the teleport " + where + " (the lead bot lay dead)"
+                : name + ": still dead, its corpse kept (the teleport " + where + " was refused: " + refusal + ")");
+            continue;
+        }
         // #1045: a released member whose corpse lies far from the living lead bot (the policy's FarGhostRaise; a full wipe's
         // return owns its own ghosts) is raised BY the teleport (the core's revive at the teleport), so a teleport the host
         // refuses (a fight, an entry refusal) leaves the ghost and its corpse as they were and the policy tries again later:
