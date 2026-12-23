@@ -36,8 +36,8 @@ class Dalaran(unittest.TestCase):
 
     def test_grate_resurrection_uses_inside_location(self):
         mgr = read("TbBotMgr.cpp").split("void BotMgr::EnsureEntrance(", 1)[1].split("uint32 BotMgr::InstanceEntrance", 1)[0]
-        self.assertIn("mapId == 2959", mgr)
-        self.assertLess(mgr.index("safeLocId = 1104130"), mgr.index("GetWorldSafeLoc(safeLocId)"))
+        self.assertIn("{ 2959, 1104130 },", read("host/TbEntrancePure.h"))
+        self.assertLess(mgr.index("entrance::SafeLocFor"), mgr.index("GetWorldSafeLoc(safeLocId)"))
         self.assertLess(mgr.index("loc->Loc.GetMapId() != mapId"), mgr.index("SetEntranceLocation(safeLocId)"))
 
     def test_lyn_done_without_live_sighting(self):

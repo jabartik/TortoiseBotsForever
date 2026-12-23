@@ -2,6 +2,7 @@
 #include "TbBotMgr.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/TbHostCatchUpPure.h"
+#include "host/TbEntrancePure.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
@@ -2102,26 +2103,21 @@ void BotMgr::EnsureEntrance(Bot const& bot, Player* me)
         _entranceFailLogged.erase(key);
         return;
     }
-    uint32 safeLocId = 0;
+    uint32 usedByEntry = 0;
     if (auto const itr = _entryTriggerByInstance.find(key); itr != _entryTriggerByInstance.end())
         if (AreaTriggerTeleport const* used = sObjectMgr->GetAreaTrigger(itr->second); used && used->Loc.GetMapId() == mapId)
-            safeLocId = used->ID;
-    // The scripted Sewer Grate has no area trigger. The inside location
-    // is the pinned core's 2026_11_22_71 sewer landing (1104131 is outside).
-    if (!safeLocId && mapId == 2959)
-        safeLocId = 1104130;
-    // Blackmaw Hold's entrance is a server-side area trigger (areatrigger_template_actions 326 -> safe loc 1104126, map 2974, in the
-    // pinned core's 2026_11_19_70 SQL). It has no client trigger row, so the fallback below cannot find it: a wipe would revive at the zone.
-    if (!safeLocId && mapId == 2974)
-        safeLocId = 1104126;
-    if (!safeLocId)
-        if (AreaTriggerTeleport const* first = sObjectMgr->GetMapEntranceTrigger(mapId); first && first->Loc.GetMapId() == mapId)
-            safeLocId = first->ID;
+            usedByEntry = used->ID;
+    // The entry's trigger, else the core's own entrance trigger of this map, else the listed landing (host/TbEntrancePure.h).
+    uint32 const safeLocId = entrance::SafeLocFor(mapId, usedByEntry, [mapId]() -> uint32
+    {
+        AreaTriggerTeleport const* first = sObjectMgr->GetMapEntranceTrigger(mapId);
+        return first && first->Loc.GetMapId() == mapId ? first->ID : 0;
+    });
     WorldSafeLocsEntry const* loc = safeLocId ? sObjectMgr->GetWorldSafeLoc(safeLocId) : nullptr;
     if (!loc || loc->Loc.GetMapId() != mapId)
     {
         if (_entranceFailLogged.insert(key).second)
-            TC_LOG_WARN("tortoisebots", "BotMgr: map {} (instance {}): no area trigger leads into it, so no entrance is set (a release there is held, relhold=no-entrance; retried at every think)", mapId, instanceId);
+            TC_LOG_WARN("tortoisebots", "BotMgr: map {} (instance {}): no area trigger leads into it and no landing is listed for it, so no entrance is set (a release there is held, relhold=no-entrance; retried at every think)", mapId, instanceId);
         return;
     }
     script->SetEntranceLocation(safeLocId);
