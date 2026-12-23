@@ -95,6 +95,7 @@
 #endif
 #include "host/TbLootBoost.h"
 #include "host/TbPartyCopy.h"
+#include "host/TbOwnedReturn.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
@@ -626,6 +627,7 @@ public:
         // The abandoned-instance and orphaned-party sweeps (host/TbHostAbandoned.cpp), every 15 s.
         TortoiseBots::perfguard::Work("pass", "abandoned", "");
         tbhost::abandoned::Update(diff);
+        TortoiseBots::ownedreturn::Update(diff);
 #endif
         TortoiseBots::perfguard::Work("pass", "pool-reset", "");
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
@@ -1078,6 +1080,7 @@ public:
         // A hire's master is back inside the disconnect grace: its companions rejoin the party (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().OnMasterLogin(player);
 #endif
+        TortoiseBots::ownedreturn::NoteLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::addonhint::NoteLogin(player);   // a real player whose client has not spoken TBM yet
         // An alt that logged out because its player came back greets that player with its summary; the rest answer the last
@@ -1204,6 +1207,8 @@ public:
         // A hire's master logs out: the disconnect grace starts, and the companions wait (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().OnMasterLogout(player);
 #endif
+        // A lost connection (ReturnBotsMinutes): what to bring back is read while his bots still stand in the party and the run is live.
+        TortoiseBots::ownedreturn::NoteLogout(player);
         // Before the Player is deleted: the engine brain (PlayerbotAI) must be gone by then.
         BotMgr::Instance().OnPlayerLogout(player);
     }
