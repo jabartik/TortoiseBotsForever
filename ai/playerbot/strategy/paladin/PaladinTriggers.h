@@ -543,6 +543,7 @@ namespace ai
     {
     public:
         HammerOfJusticeSnareTrigger(PlayerbotAI* ai) : SnareTargetTrigger(ai, "hammer of justice") {}
+        bool IsActive() override;
     };
 
     class HammerOfJusticeOnEnemyTrigger : public Trigger

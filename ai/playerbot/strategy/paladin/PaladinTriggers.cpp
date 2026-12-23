@@ -463,8 +463,36 @@ bool ChoiceAuraTrigger::IsActive()
     return target && !ai->HasMyAura(ordered, bot);
 }
 
+namespace
+{
+// A protection paladin with a mana user among the enemies keeps the stun for a
+// cast: its 60 s cooldown is otherwise gone before the first one.
+bool StunKeptForCast(PlayerbotAI* ai)
+{
+    if (!ai->HasStrategy("protection", BotState::BOT_STATE_COMBAT))
+        return false;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->IsCreature() && unit->GetPowerType() == POWER_MANA &&
+            unit->GetMaxPower(POWER_MANA) > 0)
+            return true;
+    }
+    return false;
+}
+}
+
+bool HammerOfJusticeSnareTrigger::IsActive()
+{
+    return !StunKeptForCast(ai) && SnareTargetTrigger::IsActive();
+}
+
 bool HammerOfJusticeOnEnemyTrigger::IsActive()
 {
+    // The action stuns the current target, so the cast is asked of it.
+    if (StunKeptForCast(ai))
+        return ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", true, true);
+
     Unit* target = GetTarget();
     if (!target)
         return false;
