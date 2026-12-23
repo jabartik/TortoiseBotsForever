@@ -97,13 +97,27 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   public offline `PlaceBid`, so the module writes the auctionhouse row and the bidder-history row itself (the
   columns the core's own `CHAR_UPD_AUCTION_BID` writes, plus `INSERT IGNORE` into `auction_bidders`). A listing a seller
   character already bids on is never bid on again (`bidderIsSeller`).
-- **One purchase, one transaction** (`TbHostAhBotPurchase.h`, TBF #1385), one purchase at a time, the way the
-  core's own `AuctionBotBuyer` writes its own. A buyout: the outbid bidder's refund (`SendAuctionOutbid`), the
+- **The buyer compares a listing with the database before it buys** (`TbHostAhBotPurchase.h`, TBF #1385), one
+  purchase at a time. The listing leaves the live house, and one asynchronous read on the one database worker (so
+  behind every transaction queued before it) takes its row, item links and item rows: auction house, owner,
+  bidder, bid amount, minimum bid, buyout or unit price, deposit, end time, server flags, and each item's guid,
+  entry, count and owner. All equal: the transaction is written. Anything else, no row, or a read that failed:
+  nothing is written, the listing goes back as it was, one log line names the listing and the field, and the buyer
+  leaves it alone until the next server start. Both parties are asked about before the listing is held and again
+  before the write (a mailed party is offline and has a character); if that changed, the listing just goes back.
+  Nothing is written before the commit, so a crash in the check phase changes nothing.
+- **`.reload auctions` meanwhile.** The core's loader adds every listing through `AddAuction`, which tells the
+  module's `AuctionHouseScript`: a held listing is taken out again at once, before anything else runs. Its items
+  are then in no registry and are the buyer's to free. The loaded copy goes back after a refused check (it is the
+  newer reading), ours after a committed bid; the other is freed. A listing or item that is there already is never
+  added a second time.
+- **One purchase, one transaction,** the way the core's own `AuctionBotBuyer` writes its own. A buyout: the outbid bidder's refund (`SendAuctionOutbid`), the
   removal (`RemoveAuction`: auction, item-link and bidder rows), the seller's sold mail (`SendAuctionSold`) and the
   item rows (`FSetState(ITEM_REMOVED)`/`SaveToDB`, which destroys the objects). `SendAuctionWon` is not called: it
-  would mail the items to a seller character. A bid: the listing leaves the live house first (`RemoveAuction` on a
-  transaction that is never committed), then the refund, `CHAR_UPD_AUCTION_BID` and the bidder row are committed,
-  and only a yes puts the listing back (`AddAuction` without a transaction) and tells a connected owner.
+  would mail the items to a seller character. A buyout's removal is the transaction the listing was taken out
+  with, not committed before the check has passed. A bid: that transaction is never committed; the refund,
+  `CHAR_UPD_AUCTION_BID` and the bidder row are, and only a yes puts the listing back (`AddAuction` without a
+  transaction) and tells a connected owner.
 - **The answer is all the buyer learns.** `AsyncCommitTransaction` gives a `future<bool>` that the world tick asks
   for. A yes counts the purchase (`Bought=`, `Spent=`, `Bids=`). A no is a transaction that did not apply, or a
   connection lost during `COMMIT`, where it may have; nothing is restored, retried or read back (a read could run
@@ -116,7 +130,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   twice. `CMakeLists.txt` looks for `_LostOpenTransaction`; without it, or with
   `CharacterDatabase.WorkerThreads` above 1 (a player's own bid and a purchase could then commit out of order),
   the buyer does not start and says why (`buyer-stopped=` in `.tb ahbot status`).
-- **While a listing is out** (the time of one commit; until restart after a no) its seller does not see it and
+- **While a listing is out** (the check and one commit; until restart after a no) its seller does not see it and
   cannot cancel it (the core answers a database error and logs a cheat line), a bid on it is "item not found", its
   bidders do not see it, and it does not expire.
 - **The old journal.** `tortoise_bots_ahbot_buyout` is renamed to `tortoise_bots_ahbot_buyout_old`

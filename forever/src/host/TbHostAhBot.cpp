@@ -21,6 +21,8 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/policy/ah/AhBotServicePolicy.h"
 
+#include "host/TbCharStore.h"
+
 #include "CharacterCache.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -29,6 +31,9 @@
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "QueryCallback.h"
+#include "QueryResult.h"
+#include "ScriptMgr.h"
 #include "StringFormat.h"
 
 #include <algorithm>
@@ -94,6 +99,13 @@ struct PendingBuy
 
 AuctionHouseObject* HouseById(std::uint32_t houseId);
 
+// The check's read of one listing, on its way through the database worker.
+struct CoreRead
+{
+    std::shared_ptr<QueryResult> answer;  // filled by the callback; null when the database did not answer
+    QueryCallback query;
+};
+
 // The core's side of one purchase (TbHostAhBotPurchase.h).
 struct CoreBuy
 {
@@ -102,6 +114,7 @@ struct CoreBuy
     using Guid = ObjectGuid;
     using Trans = CharacterDatabaseTransaction;
     using Node = std::map<std::uint32_t, AuctionPosting>::node_type;
+    using Read = CoreRead;
 
     Trans Begin() { return CharacterDatabase.BeginTransaction(); }
 
@@ -113,6 +126,70 @@ struct CoreBuy
 
     bool IsSeller(Guid const& guid) { return Seller::Instance().IsSeller(guid); }
     House* HouseById(std::uint32_t houseId) { return tbhost::ahbot::HouseById(houseId); }
+
+    // Queued on the one database worker, so it runs after every transaction a player's action queued before it.
+    // Core tables. It starts from a row of its own, so an answer without the listing is told apart from none.
+    Read StartRead(std::uint32_t auctionId)
+    {
+        std::shared_ptr<QueryResult> answer = std::make_shared<QueryResult>();
+        QueryCallback query = TbCharStore::QueryAsync("SELECT a.`id`, a.`auctionHouseId`, a.`owner`, a.`bidder`, "
+            "a.`bidAmount`, a.`minBid`, a.`buyoutOrUnitPrice`, a.`deposit`, a.`endTime`, a.`serverFlags`, "
+            "ai.`itemGuid`, ii.`itemEntry`, ii.`count`, ii.`owner_guid` FROM (SELECT 1) AS `answered` "
+            "LEFT JOIN `auctionhouse` a ON a.`id` = " + std::to_string(auctionId) +
+            " LEFT JOIN `auction_items` ai ON ai.`auctionId` = a.`id` "
+            "LEFT JOIN `item_instance` ii ON ii.`guid` = ai.`itemGuid`");
+        query.WithCallback([answer](QueryResult result) { *answer = std::move(result); });
+        return Read{ answer, std::move(query) };
+    }
+
+    ReadAnswer TakeRead(Read& read, ListingFacts& stored)
+    {
+        if (!read.query.InvokeIfReady())
+            return ReadAnswer::Waiting;
+        QueryResult const result = *read.answer;
+        if (!result)
+            return ReadAnswer::Failed;
+        Field* fields = result->Fetch();
+        if (fields[0].IsNull())
+            return ReadAnswer::NoRow;
+        stored.house = fields[1].GetUInt32();
+        stored.owner = fields[2].GetUInt64();
+        stored.bidder = fields[3].GetUInt64();
+        stored.bidAmount = fields[4].GetUInt64();
+        stored.minBid = fields[5].GetUInt64();
+        stored.buyoutOrUnitPrice = fields[6].GetUInt64();
+        stored.deposit = fields[7].GetUInt64();
+        stored.endTime = fields[8].GetInt64();
+        stored.serverFlags = fields[9].GetUInt8();
+        do
+        {
+            fields = result->Fetch();
+            if (!fields[10].IsNull())  // an item link; an item without a row reads as entry 0
+                stored.items.push_back(ItemFacts{ fields[10].GetUInt64(), fields[11].GetUInt32(),
+                    fields[12].GetUInt32(), fields[13].GetUInt64() });
+        } while (result->NextRow());
+        return ReadAnswer::Found;
+    }
+
+    // Both can be paid and mailed: the core hands a connected player his mail before the commit, so whoever is mailed
+    // is offline (a bid mails the seller nothing), and nobody without a character can be mailed at all.
+    bool PartiesReady(Posting const& posting, bool bid)
+    {
+        if (!posting.Bidder.IsEmpty() && (ObjectAccessor::FindConnectedPlayer(posting.Bidder) ||
+                !sCharacterCache->HasCharacterCacheEntry(posting.Bidder)))
+            return false;
+        return sCharacterCache->HasCharacterCacheEntry(posting.Owner) &&
+            (bid || !ObjectAccessor::FindConnectedPlayer(posting.Owner));
+    }
+
+    bool Registered(Item const* item) { return sAuctionMgr->GetAItem(item->GetGUID()) != nullptr; }
+
+    // An object the auction manager does not know belongs to the listing held here and to nothing else.
+    void FreeItem(Item* item)
+    {
+        if (sAuctionMgr->GetAItem(item->GetGUID()) != item)
+            delete item;
+    }
 
     // ITEM_REMOVED: SaveToDB appends the item's row deletes and destroys the object.
     void DeleteItem(Item* item, Trans& trans)
@@ -543,11 +620,12 @@ void ForgetScanPosition(State& state, std::uint32_t auctionId)
             scan.indexResume = false;
 }
 
-// The answer of the purchase in flight, asked once a world tick. It is all the buyer ever learns about it.
+// The next step of the purchase in flight, asked once a world tick: the check's answer, then the commit's.
 void FinishPurchase(State& state)
 {
     PurchaseSlot<CoreBuy>::Terms terms;
-    switch (state.purchase.Poll(state.core, terms))
+    char const* why = nullptr;
+    switch (state.purchase.Poll(state.core, terms, why))
     {
         case PurchaseAnswer::Done:
             if (terms.bid)
@@ -557,6 +635,11 @@ void FinishPurchase(State& state)
                 ++state.bought;
                 state.copperSpent += terms.amount;
             }
+            break;
+        case PurchaseAnswer::Refused:
+            TC_LOG_WARN("tortoisebots",
+                "TortoiseBots: AhBot did not take auction {} in house {} and leaves it alone until the next server start: "
+                "its check against the database failed ({})", terms.auctionId, terms.houseId, why);
             break;
         case PurchaseAnswer::Failed:
             state.pendingBuy.clear();
@@ -599,7 +682,7 @@ bool StepBuyOne(State& state)
         state.pendingBuy.pop_front();
 
     AuctionHouseObject* house = HouseById(houseId);
-    if (!house)
+    if (!house || state.purchase.LeftAlone(auctionId))
         return true;
 
     AuctionPosting* posting = house->GetAuction(auctionId);
@@ -655,9 +738,6 @@ bool StepBuyOne(State& state)
     ObjectGuid const buyer = Seller::Instance().PickGuid(houseId);
     if (buyer.IsEmpty() || buyer == posting->Owner)
         return true;
-    // No mailbox to pay the seller: the sale would pay nobody, so the listing is left alone.
-    if (!sCharacterCache->HasCharacterCacheEntry(posting->Owner))
-        return true;
 
     if (act == tbhost::ahbot::BuyerAct::Bid)
     {
@@ -667,9 +747,6 @@ bool StepBuyOne(State& state)
             return true;
         }
         if (!tbhost::ahbot::BidStateBiddable(posting->BidAmount, posting->MinBid, !posting->Bidder.IsEmpty()))
-            return true;
-        // A bidder without a character cache entry can never be paid back: the listing waits instead.
-        if (!posting->Bidder.IsEmpty() && !sCharacterCache->HasCharacterCacheEntry(posting->Bidder))
             return true;
         if (posting->Bidder == buyer)
             return true;
@@ -960,8 +1037,8 @@ void EnqueueBuyCycle(State& state, std::chrono::steady_clock::time_point const& 
         }
 
         AuctionPosting* posting = house->GetAuction(auctionId);
-        if (!posting)
-            continue;  // removed since the index was read
+        if (!posting || state.purchase.LeftAlone(auctionId))
+            continue;  // removed since the index was read, or refused by the check
         BuyCandidateFacts const facts = CandidateFactsFor(state, *posting, now, bidAgainstPlayers);
         if (IsBuyerCandidate(facts, includeBotListings, minAge, bidAgainstPlayers))
             scan.candidates.push_back(auctionId);
@@ -1056,6 +1133,19 @@ void RunBudgetedSlice(State& state)
     state.maxSliceUs = std::max(state.maxSliceUs, state.lastSliceUs);
 }
 
+// Every listing added to a house, the ones `.reload auctions` loads included: a held one goes straight out again.
+class BuyerAuctionScript : public AuctionHouseScript
+{
+public:
+    BuyerAuctionScript() : AuctionHouseScript("tortoisebots_ahbot_buyer") { }
+
+    void OnAuctionAdd(AuctionHouseObject* house, AuctionPosting* auction) override
+    {
+        State& state = Get();
+        state.purchase.Reloaded(state.core, *house, *auction);
+    }
+};
+
 std::uint32_t CountHouseListings(std::uint32_t houseId)
 {
     AuctionHouseObject* house = HouseById(houseId);
@@ -1068,6 +1158,11 @@ std::uint32_t CountHouseListings(std::uint32_t houseId)
 }
 
 } // namespace
+
+void RegisterScripts()
+{
+    new BuyerAuctionScript();
+}
 
 bool Enabled()
 {
