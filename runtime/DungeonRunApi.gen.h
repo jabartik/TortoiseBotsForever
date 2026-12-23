@@ -489,7 +489,7 @@ int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool i
 
 int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
-    const std::function<void(std::size_t)>& recheck, bool& pending);
+    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed);
 
 std::string PhaseText(const Run& r);
 
