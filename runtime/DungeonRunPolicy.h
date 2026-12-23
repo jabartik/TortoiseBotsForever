@@ -3861,7 +3861,7 @@ struct Run
     std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
     std::uint32_t playerRaiseWalkMs = 0;
     bool playerRaiseSaid = false;
-    bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove)
+    bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove); tried again later
     std::string playerRaiseOrder;         // ... that walk, the one DoMove checks against the read packs
     std::string playerLine;               // what the player is to be told now (the glue says and clears it)
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
@@ -16649,6 +16649,9 @@ inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
     return orderNo == 0 || (r.orderPass == r.stepPass && r.orderRow == CrossingRow(r) && orderNo >= r.orderFirstNo);
 }
 
+// #1265: a refused walk back to a dead player (PlayerRaiseTick) is tried again after this.
+constexpr std::uint32_t kPlayerRaiseRetryMs = 20000;
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
     std::uint32_t orderNo = 0)
 {
@@ -16659,6 +16662,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (!r.playerRaiseOrder.empty() && order == r.playerRaiseOrder)
     {
         r.playerRaiseBlocked = true;
+        r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseRetryMs;
         r.note = order + " refused: " + answer;
         return;
     }
@@ -55972,12 +55976,13 @@ inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             if (ai::RunnerBesidePack(0, dead->x, dead->y, dead->z, r.corpseWayPacks, none, kLiveHostileMarginYd) ||
                 PackOnTheWay(r, f, f.corpseReach, f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z))
                 why = "a live pack is by your body or on the way to it";
-            else if (r.playerRaiseBlocked)
+            else if (r.playerRaiseBlocked && r.playerRaiseMs < r.playerRaiseWalkMs)
                 why = "the way back to your body is not safe to walk";
             else if (order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)
             {
                 order = MoveOrder(dead->x, dead->y, dead->z, false);
                 r.playerRaiseOrder = order;
+                r.playerRaiseBlocked = false;
                 r.RestartRegroupClock(); // the walk back is no gather that failed
                 r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseWalkEveryMs;
             }
