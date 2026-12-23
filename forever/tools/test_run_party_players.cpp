@@ -449,10 +449,37 @@ static void TestTick()
     }
 }
 
+// A player whose bots stand in another copy of the dungeon (on the map, but not their map): the run names the copy and what to do,
+// never the stand-in yards.
+static void TestOtherCopy()
+{
+    for (bool alive : {true, false})
+    {
+        dr::PlayerFact p;
+        p.name = "Celena";
+        p.alive = alive;
+        p.onMap = true;
+        p.otherCopy = true;
+        p.yd = 1000.0f;
+        dr::Facts f;
+        f.players = {p};
+        dr::Run run = dr::Start(&Plan());
+        run.phase = dr::Phase::Begin;
+        std::string const hold = dr::PlayerHoldNote(run, f, Plan().steps[0]);
+        CHECK(Has(hold, "another copy of the dungeon: walk out and in again"));
+        CHECK(!Has(hold, "1000.0 yd"));
+        dr::Run regroup = dr::Start(&Plan());
+        CHECK(dr::RegroupPlayerWait(regroup, f, 1000));
+        CHECK(Has(regroup.note, "another copy of the dungeon: walk out and in again"));
+        CHECK(!Has(regroup.note, "1000.0 yd"));
+    }
+}
+
 int main()
 {
     TestJudge();
     TestTick();
+    TestOtherCopy();
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

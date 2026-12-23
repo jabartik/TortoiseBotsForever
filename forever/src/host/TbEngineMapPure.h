@@ -2,6 +2,8 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
+#include <cstdint>
+
 namespace TortoiseBots
 {
 // An ALIVE bot outside its master's map keeps its engine inside an instance its own party stands in (the engine follows the group's leader there and
@@ -40,5 +42,12 @@ inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool mast
 inline bool BetterPortal(float botYd, float playerFromFarSideYd, float bestFarSideYd)
 {
     return botYd <= kPortalFollowYd && playerFromFarSideYd < bestFarSideYd;
+}
+
+// Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the
+// party itself owns (never another group's), and only when the record says otherwise.
+inline bool RemembersCopy(bool partyHasPlayer, bool ownedByParty, std::uint32_t instanceId, std::uint32_t recentId)
+{
+    return partyHasPlayer && ownedByParty && instanceId != 0 && instanceId != recentId;
 }
 }

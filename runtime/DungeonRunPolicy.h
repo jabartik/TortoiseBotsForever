@@ -2411,6 +2411,7 @@ struct PlayerFact
     bool alive = true;           // not dead (a body or a ghost)
     bool ghost = false;          // ... released: a ghost on its way back
     bool onMap = true;           // in the world on the plan's map (in the instance)
+    bool otherCopy = false;      // ... but in another copy of it than the lead bot (yd reads 1000)
     bool online = true;          // ... logged in (a member who logged out stays in the group's slots: onMap false)
     bool inCombat = false;       // a living player in a fight: the party is in it too (ApplyPlayerFacts)
     bool gm = false;             // a GameMaster account (IsBotAdministrator): the core keeps his hp at 1, he does not die
@@ -55837,6 +55838,14 @@ TB_RUN_FN void ApplyPlayerFacts(Facts& f)
 // The glue's distance for a player on the map but in another copy of it.
 constexpr float kOtherCopyYd = 1000.0f;
 
+// Where a real player is, for a note that waits for him: yards only inside the lead bot's own copy of the dungeon.
+inline std::string PlayerWhere(const PlayerFact& p)
+{
+    if (p.otherCopy)
+        return "in another copy of the dungeon: walk out and in again";
+    return p.onMap ? Num(p.yd) + " yd from the lead bot" : std::string("not in the instance");
+}
+
 // Why the run holds the step for a real player, or "" (2026-10-23). Out of combat, outside an event, before an order
 // of the step goes out (Begin, Gather, Walk; never mid-pull, mid-task, in a rest or a wait):
 //   - a dead player (a body or a ghost) holds every step: the party stays where he fell, as it does for a fallen bot,
@@ -55855,8 +55864,7 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
         return std::string();
     for (const PlayerFact& p : f.players)
         if (!p.alive && p.online)
-            return "holding: " + p.name + (p.ghost ? " is a ghost" : " is dead") + " (" +
-                (p.onMap ? Num(p.yd) + " yd from the lead bot" : std::string("not in the instance")) + "): " +
+            return "holding: " + p.name + (p.ghost ? " is a ghost" : " is dead") + " (" + PlayerWhere(p) + "): " +
                 (p.ghost ? "back to the body (or a resurrection) first" : "a resurrection in the party or a release first");
     // A walk whose next point has hostiles near it pulls them first (Facts::hopUnits): that is a pull too.
     bool const hopPull = (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect) && !HopUnitsAtReach(r, f).empty();
@@ -55872,8 +55880,8 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
     bool const bait = StealthBaitRow(&s) && ai::StepForTeam(s, f.team) && (StealthBaitActive(r) || StandPullStealthedDecision(r, f));
     for (const PlayerFact& p : f.players)
         if (p.yd > kPlayerPullYd && !bait)
-            return "holding the pull: " + p.name + " is " + Num(p.yd) + " yd from the lead bot (the pull goes out within " +
-                Num(kPlayerPullYd) + " yd)";
+            return "holding the pull: " + p.name + " is " + PlayerWhere(p) +
+                (p.otherCopy ? std::string() : " (the pull goes out within " + Num(kPlayerPullYd) + " yd)");
     return std::string();
 }
 
@@ -55956,8 +55964,7 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
         if (!p.alive && p.online)
         {
             r.playerHoldMs += dt;
-            std::string const why = p.name + (p.ghost ? " (a ghost, " : " (dead, ") +
-                (p.onMap ? Num(p.yd) + " yd from the lead bot)" : std::string("not in the instance)"));
+            std::string const why = p.name + (p.ghost ? " (a ghost, " : " (dead, ") + PlayerWhere(p) + ")";
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
@@ -55983,10 +55990,10 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
     {
         r.playerGatherMs = 0;
         PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerGatherWaitMs / 1000) + " s for " + farthest->name + " (" +
-            Num(farthest->yd) + " yd from the lead bot)", ": come to the party, then .bot run resume", true);
+            PlayerWhere(*farthest) + ")", ": come to the party, then .bot run resume", true);
         return true;
     }
-    r.note = "regroup: waiting for " + farthest->name + " (" + Num(farthest->yd) + " yd from the lead bot)";
+    r.note = "regroup: waiting for " + farthest->name + " (" + PlayerWhere(*farthest) + ")";
     return true;
 }
 

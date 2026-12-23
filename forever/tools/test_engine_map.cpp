@@ -7,6 +7,7 @@
 using TortoiseBots::EngineKeptOnOtherMap;
 using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
+using TortoiseBots::RemembersCopy;
 using TortoiseBots::PartyMemberOnMap;
 
 namespace
@@ -79,6 +80,15 @@ int main()
     Check(BetterPortal(30.0f, 5.0f, 1400.0f), "the door the player used wins over a nearer door");
     Check(!BetterPortal(7.0f, 1400.0f, 5.0f), "the nearer door into another wing does not");
     Check(!BetterPortal(41.0f, 5.0f, 1400.0f), "a door out of reach is none");
+
+    // A party that formed inside a dungeon has no copy written down (args: a real player in the party, the copy is the party's own,
+    // the copy's id, the id the party has): its copy is recorded, and nobody else's ever.
+    Check(RemembersCopy(true, true, 3, 0), "formed inside: record the copy");
+    Check(RemembersCopy(true, true, 4, 3), "the party's own newer copy replaces the old record");
+    Check(!RemembersCopy(true, true, 3, 3), "already recorded");
+    Check(!RemembersCopy(true, false, 3, 0), "a copy another party owns (the other group's bots, a party he left): never");
+    Check(!RemembersCopy(true, true, 0, 0), "no instance id");
+    Check(!RemembersCopy(false, true, 3, 0), "a bot party with a parked commander: unchanged");
 
     std::printf("%s: %d checks, %d failed\n", failures ? "FAIL" : "RESULT: PASS", checks, failures);
     return failures ? 1 : 0;

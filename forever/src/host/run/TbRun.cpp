@@ -1,6 +1,7 @@
 // Slice 5, host package H5: see TbRun.h. Built with TORTOISEBOTS_SLICE1 only.
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
+#include "host/TbPartyCopy.h"
 #include "host/run/TbRun.h"
 #include <atomic>
 #include <cstdio>
@@ -2956,6 +2957,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
         std::string const warn = plan ? CheckStartNeeds(lead, *plan, run.step).warn : std::string();
         DungeonRun::Pause(run, partyplayers::TakenItemsNote(party.bindingPlayer, warn));
     }
+
+    // The run's copy is the party's: a player who walks out and in again, or one split off already, comes back into it.
+    RememberPartyCopy(group, lead);
 
     // ---- paused: only the pauses that end by themselves are watched ----
     if (run.state == State::Paused)

@@ -1756,6 +1756,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.alive = bot->IsAlive();
             p.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             p.onMap = InWorldPlayer(bot) && plan && bot->GetMapId() == plan->map;
+            p.otherCopy = p.onMap && bot->GetMap() != lead->GetMap();
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
             p.canResurrect = h3::MemberKnowsOocResurrection(bot);
