@@ -119,6 +119,10 @@ inline uint32 fakeNextAccountId = 1;
 // The auth database does not answer: every read below answers "nothing there", exactly what the core's AccountMgr says for an
 // account that does not exist (its readers return false for both).
 inline bool fakeAuthDown = false;
+// Synchronous reads the module waits for: every Query of either fake database, and the account manager's name reads (one query each
+// in the core).
+inline int fakeQueries = 0;
+inline int fakeNameReads = 0;
 class FakePoolDatabase
 {
 public:
@@ -243,6 +247,39 @@ public:
     QueryResult Query(char const* text)
     {
         std::string const sql(text ? text : "");
+        ++fakeQueries;
+        std::string const byId = "SELECT `id`, `username` FROM `account` WHERE `id` IN (";
+        if (sql.rfind(byId, 0) == 0)
+        {
+            if (fakeAuthDown || sql.size() <= byId.size() || sql.back() != ')')
+                return nullptr;
+            std::set<uint32> ids;
+            for (std::string const& part : Split(sql.substr(byId.size(), sql.size() - byId.size() - 1)))
+                ids.insert(uint32(std::strtoul(part.c_str(), nullptr, 10)));
+            std::vector<std::vector<Field>> out;
+            for (auto const& a : fakeAccounts)
+                if (ids.count(a.id))
+                    out.push_back({ Num(a.id), Text(a.name) });
+            return MakeResult(std::move(out));
+        }
+        std::string const perAccount = "SELECT `account`, COUNT(*) FROM `characters` WHERE `account` IN (";
+        if (sql.rfind(perAccount, 0) == 0)
+        {
+            std::string const tail = ") GROUP BY `account`";
+            if (failCoreReads || sql.size() <= perAccount.size() + tail.size() || sql.compare(sql.size() - tail.size(), tail.size(), tail) != 0)
+                return nullptr;
+            std::set<uint32> ids;
+            for (std::string const& part : Split(sql.substr(perAccount.size(), sql.size() - perAccount.size() - tail.size())))
+                ids.insert(uint32(std::strtoul(part.c_str(), nullptr, 10)));
+            std::map<uint32, uint64> counts;
+            for (CoreCharacterRow const& row : coreCharacters)
+                if (ids.count(row.accountId))
+                    ++counts[row.accountId];
+            std::vector<std::vector<Field>> out;
+            for (auto const& entry : counts)
+                out.push_back({ Num(entry.first), Num(entry.second) });
+            return MakeResult(std::move(out));
+        }
         if (sql.find("FROM `account` WHERE `username` LIKE 'TBPOOL____'") != std::string::npos)
         {
             if (fakeAuthDown)

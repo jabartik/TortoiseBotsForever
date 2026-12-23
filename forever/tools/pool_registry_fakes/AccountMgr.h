@@ -84,6 +84,7 @@ public:
 
     static bool GetName(uint32 accountId, std::string& name)
     {
+        ++fakeNameReads;
         if (fakeAuthDown)
             return false;
         for (FakeAccount const& account : fakeAccounts)

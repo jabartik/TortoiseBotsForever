@@ -148,7 +148,8 @@ class Creation(unittest.TestCase):
         self.assertIn("kCharactersPerAccount = world::kPoolCharactersPerAccount", REG_H)
         room = func(REG, "std::uint32_t AccountWithRoom(")
         self.assertIn("world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount)", room)
-        self.assertIn("CharactersOnAccountNow(account.id, present)", room)
+        # The database's own count, one set read for all accounts.
+        self.assertIn("TbPoolDb::CharactersByAccount(ids, held)", room)
         self.assertIn("60000 / rate", func(CREATE, "CreateStart StartJob("))
         self.assertIn("s.nextMs = s.intervalMs;", func(CREATE, "void CreateUpdate("))
         # One character per tick at most: MakeOne is called once, from the update, and the job never loops inside it.

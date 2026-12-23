@@ -12,6 +12,7 @@
 #include "host/pool/TbPoolRegistry.h"
 
 #include "host/pool/TbPoolDb.h"
+#include "host/TbPoolAuth.h"
 #include "AccountMgr.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <set>
 #include <string>
 
@@ -566,11 +568,19 @@ std::uint32_t AccountWithRoom()
 {
     // The first account with room is the one creation fills. A copy: the reads below can re-read the registry.
     std::vector<Account> const accounts = Accounts();
+    std::set<std::uint32_t> ids;
+    for (Account const& account : accounts)
+        if (account.id)
+            ids.insert(account.id);
+    std::map<std::uint32_t, std::uint64_t> held;          // one set read, not one per account
+    if (!TbPoolDb::CharactersByAccount(ids, held))
+        return 0;                                         // no answer is no room
     for (Account const& account : accounts)
     {
-        std::uint32_t present = 0;
-        if (!CharactersOnAccountNow(account.id, present))
-            continue;                                     // no answer is no room
+        if (!account.id)
+            continue;
+        auto const found = held.find(account.id);
+        std::uint32_t const present = found == held.end() ? 0 : std::uint32_t(std::min<std::uint64_t>(found->second, 0xffffffffull));
         if (world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount))
             return account.id;
     }
@@ -684,19 +694,13 @@ std::uint32_t PoolCharacters()
     if (!accountsAnswered || !charactersAnswered)
         return kPoolCountUnknown;                          // a failed row read is unknown, never an empty table
     std::set<std::uint32_t> ids;
-    auto const consider = [&ids](std::uint32_t id)
-    {
-        if (!id)
-            return;
-        std::string name;
-        if (AccountMgr::GetName(id, name) && !name.empty() && !world::IsPoolAccountName(name))
-            return;
-        ids.insert(id);
-    };
     for (Account const& account : accounts)
-        consider(account.id);
+        if (account.id)
+            ids.insert(account.id);
     for (Character const& character : characters)
-        consider(character.accountId);
+        if (character.accountId)
+            ids.insert(character.accountId);
+    DropForeignAccounts(ids);
     std::uint64_t total = 0;
     if (!TbPoolDb::CharactersOnAccounts(ids, total, true))
         return kPoolCountUnknown;
