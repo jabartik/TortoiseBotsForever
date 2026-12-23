@@ -218,6 +218,7 @@ inline constexpr MultiFight kMultiFights[] =
     { 3052, "Ravus and Darlissa",     { 8387023, 8387024, 259905, 259906 } },
     { 2981, "Council of Thorns",      { 8387011, 8387012, 8387013, 250082, 250083, 250084, 250085 } },
     { 2981, "Time-Lost Battalion",    { 263564, 250081, 250080, 261790 } },
+    { 2981, "Sylvestris and Stormwraith", { 257638, 8387004, 250071 } },
 };
 
 inline MultiFight const* MultiFightOf(std::uint32_t map, std::uint32_t entry)
@@ -284,6 +285,48 @@ inline std::uint32_t FightKey(std::uint32_t map, std::uint32_t entry)
 {
     MultiFight const* const fight = MultiFightOf(map, entry);
     return fight ? fight->entries[0] : entry;
+}
+
+// ---- plans stored before the core renumbered a boss ----
+// ForeverCore 0.1.44 gave these raid stand-ins their live ids. A multi-boss fight keeps its first (old) id as the key, so
+// only a boss that moved on its own needs its stored plan carried over; 8387004 also covers a plan of Stormwraith alone.
+
+struct Renumbered
+{
+    std::uint32_t map;
+    std::uint32_t oldEntry;
+    std::uint32_t newEntry;
+};
+
+inline constexpr Renumbered kRenumbered[] =
+{
+    { 2981, 8387004, 250071 },     // Stormwraith
+    { 2981, 8387015, 250079 },     // the Wild King
+    { 3052, 8387025, 259911 },     // Del'lynar Songwood
+    { 3052, 8387026, 259912 },     // Sonya Darkhallow
+    { 3052, 8387027, 259913 },     // Umbrinoth
+};
+
+struct StoredKey
+{
+    std::uint32_t key = 0;   // the key the stored plan belongs under with this core
+    int rank = 0;            // when two rows name one key the lower wins: stored under it, another live id, a renumbered one
+};
+
+// `has(entry)`: this core has that creature. A core that still has the old creature keeps the old plan where it is.
+template <class Has>
+inline StoredKey CurrentKey(std::uint32_t map, std::uint32_t stored, Has has)
+{
+    std::uint32_t entry = stored;
+    bool renumbered = false;
+    for (Renumbered const& row : kRenumbered)
+        if (row.map == map && row.oldEntry == stored && has(row.newEntry) && !has(row.oldEntry))
+        {
+            entry = row.newEntry;
+            renumbered = true;
+        }
+    std::uint32_t const key = FightKey(map, entry);
+    return { key, key == stored ? 0 : (renumbered ? 2 : 1) };
 }
 
 // ---- which order decides a damage dealer's target ----

@@ -164,6 +164,19 @@ static void Fights()
     CHECK(FightKey(3052, 259905) == 8387023 && FightKey(3052, 259906) == 8387023 && FightKey(3052, 8387024) == 8387023);
     CHECK(FightKey(2981, 250082) == 8387011 && FightKey(2981, 250085) == 8387011 && FightKey(2981, 8387013) == 8387011);
     CHECK(FightKey(2981, 250081) == 263564 && FightKey(2981, 250080) == 263564 && FightKey(2981, 261790) == 263564);
+    // Sylvestris and Stormwraith are one fight with alternating protection (the core's own script): no kill order.
+    CHECK(MultiFightOf(2981, 250071) && FightKey(2981, 250071) == 257638 && FightKey(2981, 8387004) == 257638);
+    // A plan stored under a renumbered boss moves to the live id, on a core that has the new creature and not the old one.
+    auto live = [](std::uint32_t entry) { return entry < 8387000; };
+    auto standIns = [](std::uint32_t entry) { return entry >= 8387000; };
+    CHECK(CurrentKey(3052, 8387025, live).key == 259911 && CurrentKey(3052, 8387026, live).key == 259912);
+    CHECK(CurrentKey(3052, 8387025, standIns).key == 8387025 && CurrentKey(3052, 8387025, standIns).rank == 0);
+    CHECK(CurrentKey(3052, 259911, live).key == 259911 && CurrentKey(3052, 259911, live).rank == 0);
+    CHECK(CurrentKey(2981, 8387015, live).key == 250079 && CurrentKey(3052, 8387027, live).key == 259913);
+    // Stormwraith alone and the pair name one fight: the pair's own row wins, then a live id, then a stand-in.
+    CHECK(CurrentKey(2981, 257638, live).rank < CurrentKey(2981, 250071, live).rank);
+    CHECK(CurrentKey(2981, 250071, live).rank < CurrentKey(2981, 8387004, live).rank);
+    CHECK(CurrentKey(2981, 8387004, live).key == 257638 && CurrentKey(36, 639, live).key == 639);
     CHECK(FightKey(36, 639) == 639 && !MultiFightOf(36, 639) && !MultiFightOf(533, 0) && !MultiFightOf(36, 16063));
 }
 
