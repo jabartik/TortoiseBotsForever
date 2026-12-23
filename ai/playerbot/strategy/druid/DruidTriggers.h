@@ -270,7 +270,6 @@ namespace ai
     {
     public:
         TreeFormTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "tree of life form") {}
-        virtual bool IsActive() override { return !ai->HasAura("tree of life form", bot); }
     };
 
     class MoonkinFormTrigger : public BuffTrigger
