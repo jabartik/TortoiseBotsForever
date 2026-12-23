@@ -95,6 +95,7 @@ public:
     // #1314: item guids this hire received (a player's trade, his own loot); only these may leave him. Memory only.
     void NoteReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);
     bool IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) const;
+    void ForgetReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);   // bought back: the hire's own purchase
     // #1314: the purse the hire began with, recorded once when it is provisioned; it gives back only what came on top.
     void SetStartMoney(ObjectGuid botGuid, uint64_t copper);
     uint64_t StartMoney(ObjectGuid botGuid) const;   // hiretrade::kStartMoneyUnknown until recorded

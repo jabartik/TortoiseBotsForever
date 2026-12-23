@@ -411,6 +411,13 @@ bool HireLifecycle::IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) con
     return it != m_hired.end() && it->second.received.count(itemGuidCounter) != 0;
 }
 
+void HireLifecycle::ForgetReceived(ObjectGuid botGuid, uint64_t itemGuidCounter)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        hiretrade::NoteBoughtBack(it->second.received, itemGuidCounter);
+}
+
 void HireLifecycle::SetStartMoney(ObjectGuid botGuid, uint64_t copper)
 {
     auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));

@@ -785,7 +785,7 @@ bool PlaceGold(Player* bot, Player* requester, std::uint64_t copper, std::string
     if (!poolbags::HireMoneyMayLeave(bot, copper))
     {
         code = "kit-money";
-        detail = "I can only give gold I was handed or looted.";
+        detail = hiretrade::kHireMoneyRefusal;
         return false;
     }
 

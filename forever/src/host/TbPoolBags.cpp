@@ -482,6 +482,38 @@ bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
     return hiretrade::MoneyMayLeave(life.IsHired(bot->GetGUID()), copper, bot->GetMoney(), life.StartMoney(bot->GetGUID()));
 }
 
+namespace
+{
+thread_local Player const* t_serviceCharge = nullptr;
+} // namespace
+
+HireServiceCharge::HireServiceCharge(Player const* bot) : _outer(t_serviceCharge) { t_serviceCharge = bot; }
+HireServiceCharge::~HireServiceCharge() { t_serviceCharge = _outer; }
+
+void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || !life.IsHired(bot->GetGUID()))
+        return;
+    life.ForgetReceived(bot->GetGUID(), itemGuidCounter);
+    // The bought-back stack merged into a held one: which part was bought cannot be told, so no stack of the entry counts.
+    if (bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidCounter)))
+        return;
+    auto forget = [&](Item* item)
+    {
+        if (item && item->GetEntry() == entry)
+            life.ForgetReceived(bot->GetGUID(), item->GetGUID().GetCounter());
+    };
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        forget(item);
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                forget(bag->GetItemByPos(i));
+    }
+}
+
 void NoteHireMoneyChange(Player* bot, std::int64_t amount)
 {
     HireLifecycle& life = HireLifecycle::Instance();
@@ -489,7 +521,10 @@ void NoteHireMoneyChange(Player* bot, std::int64_t amount)
         return;
     std::uint64_t const spent = std::uint64_t(-amount);
     std::uint64_t const purse = bot->GetMoney() > spent ? bot->GetMoney() - spent : 0;
-    life.SetStartMoney(bot->GetGUID(), hiretrade::StartMoneyAfter(life.StartMoney(bot->GetGUID()), purse));
+    hiretrade::HireSpend const spend =
+        t_serviceCharge == bot ? hiretrade::HireSpend::ServerCharge : hiretrade::HireSpend::Purchase;
+    life.SetStartMoney(bot->GetGUID(),
+        hiretrade::StartMoneyAfter(spend, life.StartMoney(bot->GetGUID()), bot->GetMoney(), purse));
 }
 
 void NoteHireReceived(Player* bot, Item* item)
@@ -811,6 +846,9 @@ bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
 bool HireMoneyMayLeave(Player* /*bot*/, std::uint64_t /*copper*/) { return true; }
 void NoteHireMoneyChange(Player* /*bot*/, std::int64_t /*amount*/) {}
+void NoteHireBoughtBack(Player* /*bot*/, std::uint64_t /*itemGuidCounter*/, std::uint32_t /*entry*/) {}
+HireServiceCharge::HireServiceCharge(Player const* /*bot*/) : _outer(nullptr) {}
+HireServiceCharge::~HireServiceCharge() {}
 void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}
 void OnMasterLootPacket(WorldSession* /*session*/, WorldPacket const& /*packet*/) {}
 void TickMasterGives() {}

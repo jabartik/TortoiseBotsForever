@@ -1,11 +1,13 @@
 #pragma once
 
 // Trading with a hired companion (#1314). The player who hired it may open a trade with it and hand it items and money.
-// The hire gives back only what may leave it (HireBagPolicy.h, with the stock list of HireStockPolicy.h), and money only
-// above what it began its service with. Nobody else gains a right here.
+// The hire gives back only what may leave it (HireBagPolicy.h, with the stock list of HireStockPolicy.h). The money it began
+// its service with is protected: it is never handed over and never spent on anything bought. Nobody else gains a right here.
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <unordered_set>
 
 namespace TortoiseBots
 {
@@ -31,13 +33,32 @@ inline std::uint64_t TradingHirer(bool hired, bool dismissing, bool playersSessi
     return hired && playersSession && !HireTradesNobody(hired, dismissing, false, false, startMoney) ? recordedHirer : 0;
 }
 
-// The start money a hire still has to keep once its purse went down to `purse`: what it spent of it is gone.
-inline std::uint64_t StartMoneyAfter(std::uint64_t startMoney, std::uint64_t purse)
+// The one plain line a refused spend answers with.
+inline constexpr char const* kHireMoneyRefusal = "I can only spend gold I was handed or looted.";
+
+// What a hire's money went to: a repair, a flight or a trainer's fee the server itself charges, or anything it bought.
+enum class HireSpend : std::uint8_t
 {
-    return startMoney == kStartMoneyUnknown || purse >= startMoney ? startMoney : purse;
+    ServerCharge,
+    Purchase,
+};
+
+// The start money the hire still has to keep after a spend took its purse from `before` to `after`. Only a server charge
+// lowers it, by the part of the charge that came out of the start money; nothing bought ever does.
+inline std::uint64_t StartMoneyAfter(HireSpend spend, std::uint64_t startMoney, std::uint64_t before, std::uint64_t after)
+{
+    if (spend != HireSpend::ServerCharge || startMoney == kStartMoneyUnknown || after >= before)
+        return startMoney;
+    return startMoney - (std::min(startMoney, before) - std::min(startMoney, after));
 }
 
-// May the bot put `offered` copper on its side of a trade, out of `purse`?
+// An item the hire bought back is its own purchase, no longer something it received.
+inline void NoteBoughtBack(std::unordered_set<std::uint64_t>& received, std::uint64_t itemGuid)
+{
+    received.erase(itemGuid);
+}
+
+// May the bot hand over or spend `offered` copper out of `purse`? Asked for a trade and for every purchase.
 inline bool MoneyMayLeave(bool hired, std::uint64_t offered, std::uint64_t purse, std::uint64_t startMoney)
 {
     if (!hired || offered == 0)

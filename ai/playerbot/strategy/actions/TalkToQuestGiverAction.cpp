@@ -101,6 +101,13 @@ bool TalkToQuestGiverAction::TurnInQuest(Player* requester, Quest const* quest, 
         return false;
     }
 
+    int32 const money = tbhost::quest::RewardOrRequiredMoney(quest);
+    if (money < 0 && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, uint64(-money)))
+    {
+        ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
+        return false;
+    }
+
     if (sPlayerbotAIConfig.globalSoundEffects)
     {
         bot->PlayDistanceSound(621);

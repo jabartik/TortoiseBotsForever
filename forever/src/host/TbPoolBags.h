@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include "runtime/policy/hire/HireTradePolicy.h"
+
 class Item;
 class Player;
 class WorldPacket;
@@ -38,10 +40,27 @@ void BindHireInventory(Player* bot);
 // never what we stock for it. See HireBagPolicy.h.
 bool HireItemMayLeave(Player* bot, Item* item);
 void NoteHireReceived(Player* bot, Item* item);
-// The same question for money in a trade: a hire hands over only what is above the purse it began with (HireTradePolicy.h).
+// The same question for money, asked by the trade and by every purchase: a hire hands over or buys with only what is above
+// the purse it began with (HireTradePolicy.h). Always yes for a bot that is not a hire.
 bool HireMoneyMayLeave(Player* bot, std::uint64_t copper);
-// PlayerScript::OnMoneyChanged, before the change applies: a hire that spends its start money keeps that much less of it.
+// PlayerScript::OnMoneyChanged, before the change applies: only what the server charges inside a HireServiceCharge lowers
+// the protected start money.
 void NoteHireMoneyChange(Player* bot, std::int64_t amount);
+// An item bought back is the hire's own purchase: it is not "received" any more.
+void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry);
+
+// While one lives, what the server charges `bot` is a service: a repair, a flight, a trainer's fee.
+class HireServiceCharge
+{
+public:
+    explicit HireServiceCharge(Player const* bot);
+    ~HireServiceCharge();
+    HireServiceCharge(HireServiceCharge const&) = delete;
+    HireServiceCharge& operator=(HireServiceCharge const&) = delete;
+
+private:
+    Player const* _outer;
+};
 void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack of an entry (a quest reward)
 
 // ServerScript::OnPacketReceive (world thread, right before the core's handler): a real player's CMSG_MASTER_LOOT_ITEM to a

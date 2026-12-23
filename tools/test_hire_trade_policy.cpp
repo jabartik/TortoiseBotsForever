@@ -4,12 +4,14 @@
 
 #include "../forever/src/host/player/TbPlayerAuthPure.h"
 #include "../runtime/policy/hire/HireTradePolicy.h"
+#include "../runtime/policy/hire/HireBagPolicy.h"
 
 #include <cstdio>
 #include <cstdlib>
 
 using namespace TortoiseBots;
 using namespace TortoiseBots::hiretrade;
+using TortoiseBots::hirebags::HireItemMayLeave;
 
 static int checks = 0;
 #define CHECK(cond) do { \
@@ -68,12 +70,37 @@ int main()
     CHECK(HireTradesNobody(true, true, false, false, 0));       // dismissal under way
     CHECK(!HireTradesNobody(false, false, false, false, kStartMoneyUnknown));   // pool bot, alt
 
-    // Start money the hire has spent is gone: what it loots afterwards is its to give.
-    CHECK(StartMoneyAfter(100, 40) == 40);
-    CHECK(StartMoneyAfter(100, 150) == 100);
-    CHECK(StartMoneyAfter(kStartMoneyUnknown, 40) == kStartMoneyUnknown);
-    CHECK(MoneyMayLeave(true, 30, 70, StartMoneyAfter(100, 40)));    // spent down to 40, then looted 30
-    CHECK(!MoneyMayLeave(true, 31, 70, StartMoneyAfter(100, 40)));
+    // The whole sequence on a hire that began with 100.
+    {
+        std::uint64_t floor = 100, purse = 100;
+        std::unordered_set<std::uint64_t> received{ 5 };     // the hirer handed over item 5, worth 30
+        purse += 30;                                          // ordered to sell it
+        CHECK(MoneyMayLeave(true, 30, purse, floor));         // hands the 30 to the hirer
+        purse -= 30;
+        CHECK(!MoneyMayLeave(true, 30, purse, floor));        // no buyback out of the start money
+        CHECK(!MoneyMayLeave(true, 1, purse, floor));         // nor any other purchase
+        // Were such a purchase to go through anyway, it frees none of the start money.
+        floor = StartMoneyAfter(HireSpend::Purchase, floor, purse, purse - 30);
+        CHECK(floor == 100);
+        CHECK(!MoneyMayLeave(true, 1, purse - 30, floor));
+        purse += 30;                                          // loots 30
+        CHECK(MoneyMayLeave(true, 30, purse, floor));         // now the buyback is its own money
+        floor = StartMoneyAfter(HireSpend::Purchase, floor, purse, purse - 30);
+        purse -= 30;                                          // the buyback
+        NoteBoughtBack(received, 5);
+        CHECK(floor == 100);
+        CHECK(received.count(5) == 0);                        // its own purchase now, not received
+        CHECK(!HireItemMayLeave(true, received.count(5) != 0, false, false));
+        CHECK(!MoneyMayLeave(true, 1, purse, floor));         // the start money is all that is left
+    }
+
+    // Only what the server charges for a service comes off the start money, by the part taken from it.
+    CHECK(StartMoneyAfter(HireSpend::ServerCharge, 100, 100, 60) == 60);     // a repair out of the start money
+    CHECK(StartMoneyAfter(HireSpend::ServerCharge, 100, 150, 120) == 100);   // paid from what came on top
+    CHECK(StartMoneyAfter(HireSpend::ServerCharge, 100, 150, 80) == 80);     // partly from each
+    CHECK(StartMoneyAfter(HireSpend::ServerCharge, 100, 40, 39) == 99);      // only the charge itself
+    CHECK(StartMoneyAfter(HireSpend::Purchase, 100, 100, 70) == 100);        // nothing bought lowers it
+    CHECK(StartMoneyAfter(HireSpend::ServerCharge, kStartMoneyUnknown, 100, 40) == kStartMoneyUnknown);
 
     // An ended hire's number counts only on a hire account: a player's own character may have been given it again.
     CHECK(HireTradesNobody(false, false, true, true, kStartMoneyUnknown));
