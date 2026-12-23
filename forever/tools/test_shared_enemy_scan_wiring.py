@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""AiPlayerbot.SharedEnemyScan: every enemy list reads the bot's one stored scan, and the key is off by default."""
+import pathlib
+import re
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+VALUES = "ai/playerbot/strategy/values/"
+TARGETS = read(VALUES + "PossibleTargetsValue.cpp")
+
+
+def body(source, signature):
+    start = source.index(signature)
+    return source[start:source.index("\n}\n", start)]
+
+
+class SharedEnemyScanWiringTest(unittest.TestCase):
+    def test_key_on_reads_the_shared_scan_and_key_off_keeps_the_clock(self):
+        calculate = body(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()")
+        on, off = calculate.split("if (sPlayerbotAIConfig.sharedEnemyScan)", 1)[1].split("    else\n", 1)
+        self.assertIn("SharedUnits(rangeCheck, targets);", on)
+        self.assertNotIn("ShouldReuseSpatialScan", on)
+        self.assertNotIn("FindPossibleTargets", on)
+        self.assertIn("if (ai->ShouldReuseSpatialScan())", off)
+        self.assertIn("FindPossibleTargets(bot, targets, rangeCheck);", off)
+        # The clock of the key-off path is not set by a shared read.
+        self.assertRegex(calculate, r"if \(!sPlayerbotAIConfig\.sharedEnemyScan\)\s+ai->NoteSpatialScan\(\);")
+        shared = body(TARGETS, "void PossibleTargetsValue::SharedUnits(")
+        self.assertIn("PlanEnemyScan(store.stamp, read, sharedRange)", shared)
+        self.assertIn("inRange(unit)", shared)
+        self.assertNotIn("NoteSpatialScan", shared)
+
+    def test_every_variant_uses_that_calculate(self):
+        for header in ("PossibleTargetsValue.h", "NearestAdsValue.h"):
+            text = read(VALUES + header)
+            for name in ("AllTargetsValue", "NearestAddsValue"):
+                match = re.search(r"class %s : public PossibleTargetsValue(.*?)\n\t?\s*};" % name, text, re.S)
+                if match:
+                    self.assertNotIn("Calculate", match.group(1), name)
+        creators = {
+            "possible targets": "new PossibleTargetsValue(ai)",
+            "possible targets no los": "new PossibleTargetsValue(ai, \"possible targets\"",
+            "all targets": "new AllTargetsValue(ai)",
+            "nearest adds": "new NearestAddsValue(ai)",
+        }
+        for context in (VALUES + "ValueContext.h", "forever/src/slice/SliceAiObjectContext.cpp"):
+            text = read(context)
+            for key, construction in creators.items():
+                line = re.search(r"creators\[\"%s\"\] = .*" % key, text)
+                self.assertIsNotNone(line, (context, key))
+                self.assertIn(construction, line.group(0), (context, key))
+
+    def test_no_other_code_shares_the_clock(self):
+        users = set()
+        for folder in ("ai", "forever/src", "runtime", "host"):
+            for path in (ROOT / folder).rglob("*.cpp"):
+                if re.search(r"(ShouldReuseSpatialScan|NoteSpatialScan)\(\)", path.read_text(errors="replace")):
+                    users.add(path.name)
+        self.assertEqual(users, {"PossibleTargetsValue.cpp", "PlayerbotAIActivity.cpp"})
+
+    def test_key_is_off_by_default(self):
+        self.assertIn('sharedEnemyScan = config.GetBoolDefault("AiPlayerbot.SharedEnemyScan", false);',
+                      read("ai/playerbot/PlayerbotAIConfig.cpp"))
+        self.assertIn("AiPlayerbot.SharedEnemyScan = 0\n", read("forever/conf/aiplayerbot.conf.dist"))
+
+    def test_counters_only_with_perf_on_and_tb_perf_shows_them(self):
+        uses = [m.start() for m in re.finditer(r"EnemyScanWindow\(\)\.", TARGETS)]
+        self.assertEqual(len(uses), 4)
+        for at in uses:
+            self.assertIn("if (sPlayerbotAIConfig.perfMonEnabled)", TARGETS[at - 100:at])
+        scripts = read("forever/src/TbScripts.cpp")
+        self.assertIn("ai::EnemyScanStats& scans = ai::EnemyScanWindow();", scripts)
+        self.assertIn("scans = ai::EnemyScanStats();", scripts)
+
+
+if __name__ == "__main__":
+    unittest.main()

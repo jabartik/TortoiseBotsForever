@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Bots: with `AiPlayerbot.SharedEnemyScan = 1` (default off) bots see enemies around them without delay: all of a bot's enemy lists are filled from one shared search, where all but the one that searched could be many seconds old. With `AiPlayerbot.PerfMonEnabled`, `.tb perf` shows the searches and the age of each list
 - Run: in dungeon runs the tank now finishes the walk back to the fight point before attacking again (a mob on a healer is still taken at once); off by default, `TortoiseBots.Run.StandHoldOwnsTank = 1` turns it on (#1265)
 - Dungeon runs: with `TortoiseBots.Run.RestSettleMs` a full rest waits until the healer's buffs are cast and his mana is back (default off) (#1265)
 - Dungeon runs: a plain weapon-shot pull (not a pull spell) can stop the walking tank for his shot instead of walking on into the pack, on plan `pull` rows with flag `1048576`, or on every such pull that is not a player's own with `TortoiseBots.Run.PullShotStop = 1` (default off) (#1265)

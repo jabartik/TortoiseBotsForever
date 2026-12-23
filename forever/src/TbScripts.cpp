@@ -13,6 +13,7 @@
 #include "host/pool/TbPoolLineage.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolReset.h"
+#include "ai/playerbot/SharedEnemyScanPolicy.h"
 #include "ai/playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "ai/playerbot/policy/world/PoolPurgePolicy.h"
 #include "ai/playerbot/policy/world/PoolPairsFixPolicy.h"
@@ -2349,6 +2350,20 @@ public:
         else
             handler->PSendSysMessage("TortoiseBots: travel paths: built in the bot's own turn (AiPlayerbot.TravelPathWorkers = 0).");
 #endif
+        // The bots' enemy lists since the last `.tb perf`; counted only while AiPlayerbot.PerfMonEnabled is on.
+        ai::EnemyScanStats& scans = ai::EnemyScanWindow();
+        char const* const listNames[] = { "possible targets", "possible targets no los", "possible targets (ranged)",
+            "all targets", "nearest adds" };
+        static_assert(sizeof(listNames) / sizeof(listNames[0]) == static_cast<size_t>(ai::EnemyScanList::Count));
+        for (int list = 0; list < static_cast<int>(ai::EnemyScanList::Count); ++list)
+        {
+            ai::EnemyScanListStats const& stats = scans.lists[list];
+            if (stats.scans || stats.shared || stats.served)
+                handler->PSendSysMessage("TortoiseBots: enemy list %s: %llu scan(s), %llu from the shared scan; served %llu time(s), age avg %u ms, max %u ms.",
+                    listNames[list], (unsigned long long)stats.scans, (unsigned long long)stats.shared,
+                    (unsigned long long)stats.served, stats.AverageAgeMs(), stats.ageMaxMs);
+        }
+        scans = ai::EnemyScanStats();
         TortoiseBots::perfguard::ResetCounters();
         perf.Reset();
         return true;

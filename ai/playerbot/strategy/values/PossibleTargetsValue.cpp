@@ -57,10 +57,14 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     // inside ShouldReuseSpatialScan() force full 100ms rate. Throttling only
     // delays *discovery* of new grind candidates: attackers/threat, current
     // targets and explicit commands bypass this value entirely.
+    // AiPlayerbot.SharedEnemyScan puts the same cadence on one raw scan per bot
+    // instead: with one clock for every list, all but the list that scanned
+    // kept their own old result.
     if (ai->IsSpatialScanIdle())
+    {
+        dataMs = WorldTimer::getMSTime();
         return std::list<ObjectGuid>();
-    if (ai->ShouldReuseSpatialScan())
-        return LazyGet();
+    }
 
     float rangeCheck = range;
     bool shouldIgnoreValidate = false;
@@ -71,7 +75,21 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     std::list<Unit*> targets;
-    FindPossibleTargets(bot, targets, rangeCheck);
+    if (sPlayerbotAIConfig.sharedEnemyScan)
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported())
+            return LazyGet();
+        SharedUnits(rangeCheck, targets);
+    }
+    else
+    {
+        if (ai->ShouldReuseSpatialScan())
+            return LazyGet();
+        FindPossibleTargets(bot, targets, rangeCheck);
+        dataMs = WorldTimer::getMSTime();
+        if (sPlayerbotAIConfig.perfMonEnabled)
+            EnemyScanWindow().Scan(ListKind());
+    }
 
     std::list<ObjectGuid> results;
     for (std::list<Unit*>::iterator i = targets.begin(); i != targets.end(); ++i)
@@ -84,8 +102,66 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     Set(results);
-    ai->NoteSpatialScan();
+    if (!sPlayerbotAIConfig.sharedEnemyScan)
+        ai->NoteSpatialScan();
     return results;
+}
+
+void PossibleTargetsValue::SharedUnits(float rangeCheck, std::list<Unit*>& targets)
+{
+    PlayerbotAI::EnemyScanStore& store = ai->EnemyScan();
+    EnemyScanRead const read = ai->NewEnemyScanRead(rangeCheck);
+    float const sharedRange = sPlayerbotAIConfig.sightDistance;
+    EnemyScanPlan const plan = PlanEnemyScan(store.stamp, read, sharedRange);
+    // The scan's own test, with where the units are and what they are now.
+    MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck inRange(bot, bot, rangeCheck);
+    if (plan == EnemyScanPlan::UseStored)
+    {
+        for (ObjectGuid const& guid : store.guids)
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (unit && unit->IsInWorld() && unit->InSamePhase(bot->GetPhaseShift()) && inRange(unit))
+                targets.push_back(unit);
+        }
+        dataMs = store.stamp.timeMs;
+        if (sPlayerbotAIConfig.perfMonEnabled)
+            EnemyScanWindow().Shared(ListKind());
+        return;
+    }
+
+    bool const keep = plan == EnemyScanPlan::ScanStored;
+    FindPossibleTargets(bot, targets, keep ? sharedRange : rangeCheck);
+    if (keep)
+    {
+        store.stamp = EnemyScanStamp{ read.nowMs, read.update, read.mapId, read.instanceId, sharedRange };
+        store.guids.clear();
+        for (Unit* unit : targets)
+            store.guids.push_back(unit->GetGUID());
+        if (rangeCheck < sharedRange)
+            targets.remove_if([&inRange](Unit* unit) { return !inRange(unit); });
+    }
+    dataMs = read.nowMs;
+    if (sPlayerbotAIConfig.perfMonEnabled)
+        EnemyScanWindow().Scan(ListKind());
+}
+
+EnemyScanList PossibleTargetsValue::ListKind() const
+{
+    if (name == "nearest adds")
+        return EnemyScanList::Adds;
+    if (name == "all targets")
+        return EnemyScanList::All;
+    if (!qualifier.empty())
+        return EnemyScanList::Ranged;
+    return ignoreLos ? EnemyScanList::NoLos : EnemyScanList::Targets;
+}
+
+std::list<ObjectGuid> PossibleTargetsValue::Get()
+{
+    std::list<ObjectGuid> units = NearestUnitsValue::Get();
+    if (sPlayerbotAIConfig.perfMonEnabled)
+        EnemyScanWindow().Served(ListKind(), WorldTimer::getMSTimeDiff(dataMs, WorldTimer::getMSTime()));
+    return units;
 }
 
 void PossibleTargetsValue::FindUnits(std::list<Unit*> &targets)

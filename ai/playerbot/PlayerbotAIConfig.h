@@ -1567,6 +1567,8 @@ public:
     // Mirrored into ai::gValueRefreshAtInterval (strategy/ValueRefreshPolicy.h)
     // so the per-read check does no config lookup.
     bool valueRefreshAtInterval = false;
+    // One raw enemy scan per bot, filtered by every enemy list (SharedEnemyScanPolicy.h).
+    bool sharedEnemyScan = false;
     // Issue #84: bounded failure backoff tuning. Zero base/max disables.
     uint32 failedActionRetryBaseMs;
     uint32 failedActionRetryMaxMs;

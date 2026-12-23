@@ -15,8 +15,6 @@ using namespace ai;
 // returning an empty candidate set from PossibleTargetsValue::Calculate.
 namespace
 {
-constexpr uint32 kGrindScanIntervalMs = 1000;
-constexpr uint32 kGrindScanMaxStaleMs = 1500;
 constexpr float kHumanWakeDistanceYd = 50.0f;
 bool HasNetworkHumanNearby(Player* bot)
 {
@@ -316,16 +314,11 @@ bool PlayerbotAI::IsSpatialScanIdle() const
     return false;
 }
 
-bool PlayerbotAI::ShouldReuseSpatialScan()
+bool PlayerbotAI::SpatialScanNeedsFullRate()
 {
-    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
-        return true;
-    // Dead bots (corpse run, release, revive) must never be throttled.
-    if (!bot->IsAlive())
-        return false;
     // Combat runs at full 100ms rate.
     if (sServerFacade.IsInCombat(bot))
-        return false;
+        return true;
     // Sudden damage / mana spend wakes the scan immediately. Scalar field
     // reads only; the grid scan they gate is the ~60% tick cost.
     uint32 hp = bot->GetHealth();
@@ -334,7 +327,7 @@ bool PlayerbotAI::ShouldReuseSpatialScan()
     if (hpPct < 80.0f || (m_lastMana && mana < m_lastMana))
     {
         m_lastMana = mana;
-        return false;
+        return true;
     }
     m_lastMana = mana;
     uint32 nowMs = WorldTimer::getMSTime();
@@ -343,19 +336,42 @@ bool PlayerbotAI::ShouldReuseSpatialScan()
     // (wraparound-safe: diff grace->now is huge).
     if (WorldTimer::getMSTimeDiff(m_reviveGraceUntilMs, nowMs) > (UINT32_MAX / 2) ||
         WorldTimer::getMSTimeDiff(m_teleportGraceUntilMs, nowMs) > (UINT32_MAX / 2))
-        return false;
+        return true;
     // Human in sight: full rate.
-    if (HasNetworkHumanNearby(bot))
+    return HasNetworkHumanNearby(bot);
+}
+
+bool PlayerbotAI::ShouldReuseSpatialScan()
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        return true;
+    // Dead bots (corpse run, release, revive) must never be throttled.
+    if (!bot->IsAlive())
         return false;
-    // Max-stale fallback: never older than 1.5s. First scan always runs.
-    uint32 staleMs = WorldTimer::getMSTimeDiff(m_lastSpatialScanMs, nowMs);
-    if (!m_lastSpatialScanMs || staleMs >= kGrindScanMaxStaleMs)
+    if (SpatialScanNeedsFullRate())
         return false;
     // Staggered 1s cadence: per-bot phase from the GUID spreads 1000 bots
     // across the second so they never all scan on the same tick boundary.
-    uint32 phaseMs = bot->GetGUID().GetCounter() % kGrindScanIntervalMs;
-    return staleMs < kGrindScanIntervalMs &&
-        ((nowMs + phaseMs) % kGrindScanIntervalMs) >= 100;
+    // Never older than 1.5s; the first scan always runs.
+    uint32 nowMs = WorldTimer::getMSTime();
+    return EnemyScanClockFresh(m_lastSpatialScanMs != 0, WorldTimer::getMSTimeDiff(m_lastSpatialScanMs, nowMs), nowMs,
+        bot->GetGUID().GetCounter() % kEnemyScanIntervalMs);
+}
+
+ai::EnemyScanRead PlayerbotAI::NewEnemyScanRead(float range)
+{
+    // Dead bots (corpse run, release, revive) are never put off either.
+    if (!bot->IsAlive() || SpatialScanNeedsFullRate())
+        m_enemyScanFullRateUpdate = aiUpdateTick;
+    ai::EnemyScanRead read;
+    read.nowMs = WorldTimer::getMSTime();
+    read.update = aiUpdateTick;
+    read.mapId = bot->GetMapId();
+    read.instanceId = bot->GetInstanceId();
+    read.phaseMs = bot->GetGUID().GetCounter() % kEnemyScanIntervalMs;
+    read.range = range;
+    read.fullRate = m_enemyScanFullRateUpdate == aiUpdateTick;
+    return read;
 }
 
 bool PlayerbotAI::HasPlayerRelation()

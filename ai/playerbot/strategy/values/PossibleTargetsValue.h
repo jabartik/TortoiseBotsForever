@@ -16,9 +16,11 @@ namespace ai
 	{
 	public:
         PossibleTargetsValue(PlayerbotAI* ai, std::string name = "possible targets", float range = sPlayerbotAIConfig.sightDistance, bool ignoreLos = false) :
-          NearestUnitsValue(ai, name, range, ignoreLos), Qualified() { this->keepLegacyRefresh = true; }
+          NearestUnitsValue(ai, name, range, ignoreLos), Qualified(), dataMs(WorldTimer::getMSTime()) { this->keepLegacyRefresh = true; }
 
         std::list<ObjectGuid> Calculate() override;
+        // With PerfMonEnabled, notes how old the units it serves are (`.tb perf`).
+        std::list<ObjectGuid> Get() override;
         static bool IsValid(Unit* target, Player* player, bool ignoreLos = false);
 
     protected:
@@ -28,6 +30,14 @@ namespace ai
         static void FindPossibleTargets(Player* player, std::list<Unit*>& targets, float range);
         static bool IsFriendly(Unit* target, Player* player);
         static bool IsAttackable(Unit* target, Player* player);
+
+    private:
+        // AiPlayerbot.SharedEnemyScan: the units within `rangeCheck`, from the bot's stored raw scan or a new one.
+        void SharedUnits(float rangeCheck, std::list<Unit*>& targets);
+        EnemyScanList ListKind() const;
+
+        // When the units of the current result were searched.
+        uint32 dataMs;
 	};
 
     class AllTargetsValue : public PossibleTargetsValue
