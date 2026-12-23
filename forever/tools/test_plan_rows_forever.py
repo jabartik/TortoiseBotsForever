@@ -2980,6 +2980,13 @@ def _parse_creature_guard(inner, source, stmt):
     return (guid, id_eq, z_guard[0], z_guard[1])
 
 
+# `INSERT INTO t (cols) SELECT <one row> FROM DUAL WHERE @guard = 1 [OR @other = 1]`: a box whose rows differ gets nothing
+# (and no duplicate key). Groups: the INSERT head, the row, the guard.
+_GUARDED_INSERT = re.compile(
+    r"^(INSERT(?:\s+IGNORE)?\s+INTO\s+`?\w+`?\s*\([^)]*\))\s*SELECT\s+(.+?)\s+FROM\s+DUAL\s+WHERE\s+"
+    r"(@\w+\s*=\s*\d+(?:\s+OR\s+@\w+\s*=\s*\d+)*)$", re.I | re.S)
+
+
 def apply_migration(rows, units, text, name, source='<migration>', creatures=None):
     """Apply every DELETE, INSERT and UPDATE of `ai_dungeon_step` / `ai_dungeon_step_unit` for plan `name`.
 
@@ -3130,6 +3137,11 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                                  and _guards_match(tbl, u, extras, vars_map, source))]
             continue
 
+        if (m_sel := _GUARDED_INSERT.match(stmt)):
+            # A guarded one-row insert: it loads that row when one of its guard variables holds, else nothing.
+            if not any(vars_map.get(var) == int(n) for var, n in re.findall(r"@(\w+)\s*=\s*(\d+)", m_sel.group(3))):
+                continue
+            stmt = f"{m_sel.group(1)} VALUES ({m_sel.group(2)})"
         m_ins = re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s+(.+)$", stmt, re.I | re.S)
         if m_ins:
             tbl = m_ins.group(1)
@@ -3561,8 +3573,9 @@ def _statements_write_plan_steps(statements, name):
         if not re.search(r"\b(?:ai_dungeon_step|ai_dungeon_step_unit)\b", stmt, re.I):
             continue
         if re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
-            if not re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
-                            stmt, re.I | re.S):
+            if not _GUARDED_INSERT.match(stmt) and not re.match(
+                    r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
+                    stmt, re.I | re.S):
                 return True   # INSERT ... SELECT or another form the parser cannot read: apply_migration raises
             if _statement_names_plan(stmt, name):
                 return True
@@ -37394,6 +37407,17 @@ def test_lbrs_omokk_bring_1223():
     again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
     if again != rows or len(again_units) != len(units):
         problems.append('the migration is not idempotent')
+    # A box with other rows: the guard fails, nothing is deleted and nothing is inserted (no duplicate key).
+    other = {k: dict(v) for k, v in before.items()}
+    other[(0, 87)]['entries'] = '9201'
+    try:
+        kept, kept_units = apply_migration(other, before_units, text, 'lower_blackrock_spire', source=name)
+        if kept != other or len(kept_units) != len(before_units):
+            problems.append('on a box whose seq 87 differs the migration changes rows')
+    except ValueError as e:
+        problems.append(f'on a box whose seq 87 differs the migration fails: {str(e)[:160]}')
+    if re.search(r'INSERT[^;]*?\bVALUES\b', re.sub(r'^--.*$', '', text, flags=re.M), re.S):
+        problems.append('an unguarded INSERT ... VALUES: every insert takes the guard in its WHERE')
     # Omokk joins the pull of his two adds: meant so, passed live (lbrsomokk-1223 try 2, 0 deaths).
     # The two lanes by the walk from the stairs on to leg 1: NOT PROVEN, the pit pulls that clear them are not in the plan yet.
     pins = {(0, 90, 'pack', 20043518): (4.4, 'Omokk joins the adds pull'),
