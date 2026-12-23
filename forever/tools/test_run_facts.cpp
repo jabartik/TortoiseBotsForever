@@ -3512,6 +3512,23 @@ int main(int argc, char** argv)
     }
     std::printf("plan %s: %zu steps\n", name.c_str(), plan->steps.size());
 
+    // TortoiseBots.Run.PatrolGateDirection: the point of a walk the gate reads. Lead at (0, 0), the patrol 45 yd out.
+    {
+        using P = fx::PatrolPoint;
+        auto const read = [](std::vector<P> const& ahead, bool loops)
+        { return fx::PatrolWalkPoint(45.0f, 0.0f, ahead, loops, 0.0f, 0.0f).x; };
+        if (read({P{60.0f, 0.0f, 0.0f}}, false) != 60.0f)
+            fail("patrol walk point: a straight leg reads as its end");
+        if (read({P{35.0f, 0.0f, 0.0f}, P{60.0f, 10.0f, 0.0f}}, false) != 35.0f)
+            fail("patrol walk point: a bend toward the party is read, not the farther end");
+        if (read({P{50.0f, 0.0f, 0.0f}, P{55.0f, 0.0f, 0.0f}, P{40.0f, 0.0f, 0.0f}}, false) != 40.0f)
+            fail("patrol walk point: a later point of a merged path coming nearer is read");
+        if (read({P{55.0f, 0.0f, 0.0f}, P{70.0f, 0.0f, 0.0f}, P{30.0f, 0.0f, 0.0f}, P{90.0f, 0.0f, 0.0f}}, false) != 90.0f)
+            fail("patrol walk point: a point past the approach band's walk does not count; the end does");
+        if (read({P{70.0f, 0.0f, 0.0f}, P{75.0f, 0.0f, 0.0f}, P{5.0f, 0.0f, 0.0f}}, true) != 70.0f)
+            fail("patrol walk point: a looping walk is never judged by its end");
+    }
+
     // ---- the scenarios ----
     for (char const* scn : { "happy", "rest", "death", "wipe", "pack", "hop", "critter" })
     {

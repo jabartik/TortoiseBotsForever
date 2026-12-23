@@ -5640,14 +5640,25 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 o.level = creature->GetLevel();
                 o.normalRank = CreatureRankCompat(creature) == 0;
                 o.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
-                // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
+                // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): the way its walk goes now.
                 if (DungeonRun::Tuning().patrolGateDirection && creature->movespline && !creature->movespline->Finalized())
                 {
-                    G3D::Vector3 const end = creature->movespline->FinalDestination();
-                    o.nextKnown = true;
-                    o.nextX = end.x;
-                    o.nextY = end.y;
-                    o.nextZ = end.z;
+                    auto const& spline = creature->movespline->_Spline();
+                    std::vector<fx::PatrolPoint> ahead;
+                    for (int32 i = creature->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
+                    {
+                        G3D::Vector3 const& p = spline.getPoint(i);
+                        ahead.push_back(fx::PatrolPoint{p.x, p.y, p.z});
+                    }
+                    if (!ahead.empty())
+                    {
+                        fx::PatrolPoint const next = fx::PatrolWalkPoint(o.x, o.y, ahead,
+                            creature->movespline->isCyclic(), c.lead->GetPositionX(), c.lead->GetPositionY());
+                        o.nextKnown = true;
+                        o.nextX = next.x;
+                        o.nextY = next.y;
+                        o.nextZ = next.z;
+                    }
                 }
                 seen.push_back(o);
             }
