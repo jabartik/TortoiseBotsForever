@@ -143,6 +143,7 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | Command | What it does |
 | :--- | :--- |
 | `.tb status` | Module enabled state and the number of bot sessions. |
+| `.tb version` | The module's version and commit and the core commit, the line a fault report needs (see [Checking the build](install.md#checking-the-build)). |
 | `.tb addonhint status <character>` / `.tb addonhint reset <character>` | Whether the character was already told where to get the add-on (`told`, `not-told pending` while the login waits out the delay, or `not-told -`), or clear that flag so the line can be shown again. Refuses while `TortoiseBots.Player.AddonHint = 0`. |
 | `.tb unported` | Every `not ported yet` feature and how many times the engine reached it. |
 | `.tb perf` | Reset and print the module's per-tick timings, the pathing calls per pass and the slowest pass. |

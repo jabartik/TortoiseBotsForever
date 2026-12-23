@@ -130,10 +130,17 @@ Most SQL files do not name their database in their statements, so always pipe ea
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
 | Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
-| `.bot version` | `TortoiseBots: version: forever-port (core <core version>)`, the addon line `TBM:VERSION|forever-port`, and the author line. |
+| `.bot version` | `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the addon line `TBM:VERSION|<version>`, and the author line. |
+| `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
 
-There is no release semver in the module itself: the build identifies itself as `forever-port` plus the core revision the module was compiled against.
+The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
+
+- only a build of a release tag from a git checkout says the release alone, for example `0.4.1`;
+- any other commit, for example on `dev`, says the last release plus the short commit: `0.4.1+0123456789`, with `-modified` added when tracked files differ from that commit;
+- when no commit can be read (a source archive, also one of a release, a copy without `.git`, or a build machine without git) it says `0.4.1+unknown`.
+
+`core unknown` means that the core was built without git.
 
 ## Updating
 

@@ -13,6 +13,7 @@
 #include "host/cmd/TbCmdFeeds.h"
 #include "host/run/TbRun.h"
 #include "TbBotMgr.h"
+#include "TbVersion.h"
 
 #include "Config.h"
 #include "GameTime.h"
@@ -268,6 +269,7 @@ bool EnqueueSummary(State& s, P::RunView const& view)
     if (s.summaryDir.empty() || !view.ended)
         return false;
     P::SummaryMeta meta;
+    meta.moduleVersion = BuildVersion();
     meta.coreRevision = GitRevision::GetHash();
     P::SummaryJob job;
     job.leaderGuid = view.leaderGuid;
