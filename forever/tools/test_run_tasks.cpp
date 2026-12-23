@@ -547,6 +547,24 @@ static void TestLoot()
 
 // #1265, live on Uldaman's Baelog chest: the retry after a fight was refused too-far 11 yd out. Every try is a task of its own, so it starts
 // with the walk; a too-far act on a loot object or corpse is answered by one more walk, and a second one is the answer the run pauses on.
+// #1265: "nobody has the quest" is only said of a ready chest with every member read: a chest not ready yet answers no
+// member's quest use, so the order is asked as before and the member who has the quest loots it once the chest is ready.
+static void TestQuestChestJudgedOnlyWhenReadyAndAllRead()
+{
+    tk::QuestChestMember const none{true, true, false};
+    tk::QuestChestMember const has{true, true, true};
+    tk::QuestChestMember const unread;
+    std::vector<tk::QuestChestMember> const nobody{none, none}, one{none, has}, away{none, unread},
+        dead{none, {true, false, true}};
+    // Not ready yet: the core answers false for everybody.
+    CHECK(!tk::QuestChestNobodyCanUse(tk::kLootStateNotReady, nobody));
+    // Ready now, and one member has the quest: looted.
+    CHECK(!tk::QuestChestNobodyCanUse(tk::kLootStateReady, one));
+    CHECK(tk::QuestChestNobodyCanUse(tk::kLootStateReady, nobody));
+    CHECK(!tk::QuestChestNobodyCanUse(tk::kLootStateReady, away));
+    CHECK(tk::QuestChestNobodyCanUse(tk::kLootStateReady, dead));
+}
+
 static void TestLootTooFarWalksOnce()
 {
     tk::Obs away = Walking(11.2f);
@@ -1195,6 +1213,7 @@ int main()
     TestGoober();
     TestUseItem();
     TestLoot();
+    TestQuestChestJudgedOnlyWhenReadyAndAllRead();
     TestLootTooFarWalksOnce();
     TestLootRetryWalksWhateverTheAnswer();
     TestLootRefusalText();
