@@ -28,6 +28,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Warrior tank bots now use Last Stand at low health and keep Shield Wall for critical health; only a tank without Last Stand uses the Wall at low health.
 - Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, down to 20 % mana (40 % inside dungeons and raids).
 - Bear and cat druid bots now put Faerie Fire on their target in a fight; before, they only did it on the pull.
+- Shadow priest bots finish a dying enemy with Shadow Word: Death, only when the hit is sure to kill it and they are above half health
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
@@ -57,6 +58,16 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bear druid bots now use Barkskin at medium health.
 - Bear druid bots now keep Demoralizing Roar on a single elite or boss too, not only on groups of three.
 - Balance druid bots now cast Starfire when Eclipse has stored a faster one, and Wrath otherwise, instead of Starfire every five seconds.
+- Warlock bots keep Bane of Agony up beside their own or an ordered Curse
+- Run leader: a pause because a pack holds a resume (`would walk into a live pack`, `a pack holds the way to the firing stand`) now says `resume again to go on anyway`; a second resume lifts that gate once for the step, a stand pull then going as a plain pull (#1265)
+- Run: in dungeon runs the tank now finishes the walk back to the fight point before attacking again (a mob on a healer is still taken at once); off by default, `TortoiseBots.Run.StandHoldOwnsTank = 1` turns it on (#1265)
+- Dungeon runs: with `TortoiseBots.Run.RestSettleMs` a full rest waits until the healer's buffs are cast and his mana is back (default off) (#1265)
+- Affliction warlock bots put Curse of the Elements on bosses for the party's casters
+- Dungeon runs: a plain weapon-shot pull (not a pull spell) can stop the walking tank for his shot instead of walking on into the pack, on plan `pull` rows with flag `1048576`, or on every such pull that is not a player's own with `TortoiseBots.Run.PullShotStop = 1` (default off) (#1265)
+- Run: a fish that joined a fight and hurts nobody is no longer chased into the water, waited for or a reason to refuse the wipe return (#1265)
+- Run: a loot step walks the looter into the loot code's own range of a chest before opening it, and a chest refused as too far is walked to once more before the run pauses (#1265)
+- Run leader: a plan `pull` or `boss` row can set a kill order (flag `32768`, five-man parties): the skull then follows the pull row's own `entries` order, or on a boss row the `kill_first` boss-tactic priorities, instead of going to a mana user first, and crowd control may still hold one mob of such a type while another stays free. Rows without the flag play as before (#1265)
+- Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows (where the server refills its ammunition, outside a dungeon run, it still changes kinds); a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
 - Cat druid bots now use Ferocious Bite at five points while Rip still has four seconds and energy is 60 or more.
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)

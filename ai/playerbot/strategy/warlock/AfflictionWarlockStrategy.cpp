@@ -398,6 +398,11 @@ void AfflictionWarlockPetRaidStrategy::InitNonCombatTriggers(std::list<TriggerNo
 void AfflictionWarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     WarlockCursesStrategy::InitCombatTriggers(triggers);
+
+    // The Curse slot beside the Bane: below Agony, above the DoT upkeep.
+    triggers.push_back(new TriggerNode(
+        "curse of the elements for casters",
+        NextAction::array(0, new NextAction("curse of the elements", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void AfflictionWarlockCursesPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

@@ -228,6 +228,7 @@ namespace ai
                 creators["curse of recklessness"] = [](PlayerbotAI* ai) { return new CurseOfRecklessnessTrigger(ai); };
                 creators["curse of recklessness on attacker"] = [](PlayerbotAI* ai) { return new CurseOfRecklessnessOnAttackerTrigger(ai); };
                 creators["curse of recklessness raid"] = [](PlayerbotAI* ai) { return new CurseOfRecklessnessRaidTrigger(ai); };
+                creators["curse of the elements for casters"] = [](PlayerbotAI* ai) { return new CurseOfTheElementsForCastersTrigger(ai); };
                 creators["curse of weakness"] = [](PlayerbotAI* ai) { return new CurseOfWeaknessTrigger(ai); };
                 creators["curse of weakness on attacker"] = [](PlayerbotAI* ai) { return new CurseOfWeaknessOnAttackerTrigger(ai); };
                 creators["curse of tongues"] = [](PlayerbotAI* ai) { return new CurseOfTonguesTrigger(ai); };

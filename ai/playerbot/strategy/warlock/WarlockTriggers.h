@@ -80,6 +80,17 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Affliction's own Curse of the Elements on bosses, for the party's casters
+    // (runtime/policy/class/WarlockElementsPolicy.h). DebuffTrigger keeps it
+    // off a target that any warlock has already cursed with it.
+    class CurseOfTheElementsForCastersTrigger : public DebuffTrigger
+    {
+    public:
+        CurseOfTheElementsForCastersTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "curse of the elements") {}
+        bool IsActive() override;
+        std::string getName() override { return "curse of the elements for casters"; }
+    };
+
     class NoCurseOnAttackerTrigger : public Trigger
     {
     public:
