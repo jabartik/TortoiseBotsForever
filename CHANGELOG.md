@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
@@ -23,7 +24,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: before a pull the run now waits for the mana of a player who heals, for at most 90 seconds (`AiPlayerbot.DungeonRunPullHealerWaitSec`), and says in chat whom it waits for. A player who tanks and types `.bot run start` is now told that the run needs a bot as tank and how to get one, instead of being sent in a circle
 - New setting `TortoiseBots.Player.ReturnBotsMinutes` for a player's own bots after a lost connection; off by default.
 - Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
-- Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
+- Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do, and a way refused once is tried again after 20 seconds (#1265)
 - Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
 - Dungeon runs: a pause that only waited for you (too far off or offline) now ends by itself once you are back with your bots, and says so in chat
@@ -59,7 +60,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a quest-only chest that nobody in the party has the quest for is left at once, without asking every bot in turn (#1265)
 - `.tb plan <plan> check` and the loot-ahead pack check no longer read a pooled spawn that its pool has not spawned as alive (#1265)
 - Run: a `sneak` row waits out a potion cooldown, one a bot's own mana or healing potion started too, instead of pausing (#1265)
-- Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish (#1265)
+- Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish; after 90 seconds in which nothing else attacks the party and nobody of the party attacks it, it is sent home, so the party is not held in combat for ever (#1265)
 - Run: the run status, events and report now count a full wipe even when the dead bots released and were up again before the run's next read (#1265)
 - The hire recruiters and the hire contract quests now write the player's name as it is spelled, not in capitals
 - New key `AiPlayerbot.AoeIgnoresLooseTrash` (default off): one loose non-elite enemy no longer keeps the bots from casting area spells on a pack (#1265)

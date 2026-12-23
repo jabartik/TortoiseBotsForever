@@ -11915,6 +11915,17 @@ static void TestDeadPlayerIsGoneBackFor()
             CHECK(Tick(r, f) != back);
         }
         CHECK(r.playerLine.find("the way back to your body is not safe") != std::string::npos);
+        // ... and one refusal is not for ever: after kPlayerRaiseRetryMs the way is tried again (the pack in it may have moved).
+        bool again = false;
+        for (std::uint32_t ms = 0; ms <= kPlayerRaiseRetryMs && !again; ms += kTickMs)
+        {
+            read(r, f, -1.0f);
+            again = Tick(r, f) == back;
+        }
+        CHECK(again);
+        OrderRefused(r, back, "pack: the way passes a live, unpulled pack"); // refused once more: held again
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) != back);
     }
     // A unit no plan row knows beside the body, or on the straight way: the line, and nobody walks into it.
     for (float const packX : {80.0f, 40.0f})
@@ -11956,6 +11967,20 @@ static void TestDeadPlayerIsGoneBackFor()
         Run r = regroup();
         Facts f = scene(75.0f, false, "");
         CHECK(Tick(r, f) != back && r.playerLine.find("no bot alive can resurrect") != std::string::npos);
+    }
+    // Two dead players: the nearer body is walked to, whichever is read last (one in another copy must not hide the other).
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        PlayerFact other = f.players.front(); // not `far`: a Windows header macro
+        other.name = "Rogue";
+        other.yd = 1000.0f;
+        other.x = 500.0f;
+        f.players.push_back(other);
+        Tick(r, f);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+        CHECK(r.playerLine.empty());
     }
     // A released ghost runs back by himself; a party with no player is as before.
     {

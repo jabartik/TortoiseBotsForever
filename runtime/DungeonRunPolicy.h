@@ -3861,7 +3861,7 @@ struct Run
     std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
     std::uint32_t playerRaiseWalkMs = 0;
     bool playerRaiseSaid = false;
-    bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove)
+    bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove); tried again later
     std::string playerRaiseOrder;         // ... that walk, the one DoMove checks against the read packs
     std::string playerLine;               // what the player is to be told now (the glue says and clears it)
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
@@ -16619,7 +16619,7 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
         return;
     }
     // #1265: a member who is casting, stunned or on the global cooldown is asked again, everybody kept quiet, and only past
-    // the busy cap does the row pause naming him (nobody has drunk yet).
+    // the busy cap does the row pause naming him.
     if (sent.compare(0, 12, "sneak drink ") == 0 && answer.compare(0, 5, "busy:") == 0 &&
         r.sneakState.phaseMs < sneak::kBusyCapMs)
     {
@@ -16649,6 +16649,9 @@ inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
     return orderNo == 0 || (r.orderPass == r.stepPass && r.orderRow == CrossingRow(r) && orderNo >= r.orderFirstNo);
 }
 
+// #1265: a refused walk back to a dead player (PlayerRaiseTick) is tried again after this.
+constexpr std::uint32_t kPlayerRaiseRetryMs = 20000;
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
     std::uint32_t orderNo = 0)
 {
@@ -16659,6 +16662,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (!r.playerRaiseOrder.empty() && order == r.playerRaiseOrder)
     {
         r.playerRaiseBlocked = true;
+        r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseRetryMs;
         r.note = order + " refused: " + answer;
         return;
     }
@@ -55933,9 +55937,9 @@ constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
 constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
 inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
-    const PlayerFact* dead = nullptr;
+    const PlayerFact* dead = nullptr; // the nearest: one in another copy must not hide one the bots can reach
     for (const PlayerFact& p : f.players)
-        if (!p.alive && p.online && p.onMap && !p.ghost)
+        if (!p.alive && p.online && p.onMap && !p.ghost && (!dead || p.yd < dead->yd))
             dead = &p;
     if (!dead)
     {
@@ -55968,12 +55972,13 @@ inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             if (ai::RunnerBesidePack(0, dead->x, dead->y, dead->z, r.corpseWayPacks, none, kLiveHostileMarginYd) ||
                 PackOnTheWay(r, f, f.corpseReach, f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z))
                 why = "a live pack is by your body or on the way to it";
-            else if (r.playerRaiseBlocked)
+            else if (r.playerRaiseBlocked && r.playerRaiseMs < r.playerRaiseWalkMs)
                 why = "the way back to your body is not safe to walk";
             else if (order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)
             {
                 order = MoveOrder(dead->x, dead->y, dead->z, false);
                 r.playerRaiseOrder = order;
+                r.playerRaiseBlocked = false;
                 r.RestartRegroupClock(); // the walk back is no gather that failed
                 r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseWalkEveryMs;
             }

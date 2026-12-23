@@ -12,15 +12,18 @@
 // The rule: a live creature in combat with the bot that has had no victim for kStaleCombatMobMs is sent home (evade),
 // like retail drops an unreachable mob. Never a boss (a scripted phase can hold a boss with no victim), never one the
 // players cannot attack (IMMUNE_TO_PC: a scripted wall caster), never a crowd-controlled or fleeing one (no victim on
-// purpose: the core's run for help at low health drops the victim too, #1265), and never one already evading. Never a passive
-// creature with a script of its own while a living party member is near: it has no victim by design (UpdateVictim drops it)
-// and its script owns the fight (Blackmaw Hold's Unbound Spirit, #1265). Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
+// purpose: the core's run for help at low health drops the victim too, #1265), and never one already evading. A passive
+// creature with a script of its own, while a living party member is near, has no victim by design (UpdateVictim drops it)
+// and its script owns the fight (Blackmaw Hold's Unbound Spirit, #1265): no clock runs while something attacks the party
+// (the script's waves) or a member of the group attacks or damages the creature itself (a quest rift, a pylon, an egg), and
+// it goes home only after kStaleScriptedQuietMs in which neither did, so the party is not held in combat for ever. Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
 
 namespace ai
 {
     inline constexpr std::uint32_t kStaleCombatMobMs = 10000;       // no victim this long: stale
     inline constexpr std::uint32_t kStaleCombatCheckMs = 2000;      // how often a bot in combat looks
     inline constexpr float kStaleScriptedNearYd = 80.0f;            // a scripted passive creature's fight: the party this near
+    inline constexpr std::uint32_t kStaleScriptedQuietMs = 90000;   // and this long with no attack either way: home
 
     struct StaleCombatMobFacts
     {
@@ -36,19 +39,35 @@ namespace ai
         bool searchedAssistance = false;  // Creature::HasSearchedAssistance: it has run for help in this fight
         bool scripted = false;          // it has a script of its own (Creature::GetScriptId; SmartAI has none)
         bool partyNear = false;         // a living party member within kStaleScriptedNearYd of it
+        bool partyAttacked = false;     // something attacks such a member or its pet
+        bool partyAttacksIt = false;    // a member (or his pet) attacks it, or damage over time of the group ticks on it
         std::uint32_t msWithoutVictim = 0;
     };
+
+    // One group member's part of the facts: any one member counts, however large the group.
+    inline void StaleCombatMobNoteMember(StaleCombatMobFacts& f, bool underAttack, bool attacksIt)
+    {
+        f.partyAttacked = f.partyAttacked || underAttack;
+        f.partyAttacksIt = f.partyAttacksIt || attacksIt;
+    }
+
+    // A scripted passive creature with the party near: it waits for its script, not for a victim.
+    inline bool StaleCombatMobHeldByScript(StaleCombatMobFacts const& f)
+    {
+        return f.passive && f.scripted && !f.searchedAssistance && f.partyNear;
+    }
 
     // True while the mob counts as a candidate: the clock runs only while this holds.
     inline bool StaleCombatMobCandidate(StaleCombatMobFacts const& f)
     {
         return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading &&
-            !(f.passive && f.scripted && !f.searchedAssistance && f.partyNear);
+            !(StaleCombatMobHeldByScript(f) && (f.partyAttacked || f.partyAttacksIt));
     }
 
     inline bool StaleCombatMobEvades(StaleCombatMobFacts const& f)
     {
-        return StaleCombatMobCandidate(f) && f.msWithoutVictim >= kStaleCombatMobMs;
+        return StaleCombatMobCandidate(f) &&
+            f.msWithoutVictim >= (StaleCombatMobHeldByScript(f) ? kStaleScriptedQuietMs : kStaleCombatMobMs);
     }
 
     // The core makes a mob passive when it runs for help (MotionMaster::MoveSeekAssistance) and aggressive again only when
