@@ -2166,7 +2166,13 @@ inline PatrolPoint PatrolWalkPoint(const PatrolPoint& at, const std::vector<Patr
 // wants his body: the row's own reads and search find where it lies, and ending first would lose the place.
 inline bool BossFoughtBeforeHisRow(const DungeonRun::Run& r, const DungeonRun::PlanStep& s)
 {
-    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry || !r.bossFoughtEarly.count(s.entry))
+    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry)
+        return false;
+    // A replayed row this run already ended down: the instance is asked as for a boss fought early (its corpse is marked).
+    for (std::size_t const down : r.bossStepsDown)
+        if (down < r.plan->steps.size() && &r.plan->steps[down] == &s)
+            return true;
+    if (!r.bossFoughtEarly.count(s.entry))
         return false;
     bool later = false;
     for (const DungeonRun::PlanStep& other : r.plan->steps)

@@ -78700,6 +78700,13 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     CHECK((ns.waivedBosses == std::vector<std::size_t>{0}));
     CHECK(ns.note.find("for 60 s; the instance was not searched: he has no spawn row on this map (a script summons him): "
         "skipped, not cleared (he is not in the instance after his wait)") != std::string::npos);
+    // The same facts on a row this run already ended down (a wipe return replays it): done, nothing skipped.
+    Run nsd = Start(&plan);
+    nsd.bossStepsDown.insert(0);
+    toWindow(nsd, f);
+    Tick(nsd, noSpawn);
+    CHECK(nsd.state == State::Running && nsd.step == 1 && !nsd.notCleared.count(0));
+    CHECK(nsd.note.find("already down in this run") != std::string::npos);
     // A summoning boss a door needs (the loader's own 262144, or a hand-set row) pauses.
     plan.steps[0].flags = ai::kPlanFlagNoSkip;
     Run nsn = Start(&plan);

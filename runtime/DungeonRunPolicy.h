@@ -4501,6 +4501,7 @@ struct Run
     // read never saw him alive (the r1 walk fought Thekal on the move step before his boss step). Never
     // cleared by ResetStep (the same step across pauses) or a resume; a new run starts it over.
     std::set<std::uint32_t> bossFoughtEarly;
+    std::set<std::size_t> bossStepsDown; // boss rows this run ended "boss down": a wipe or route return replays them
     // A boss step past BossAwayWaitMs with the boss neither alive nor dead in sight asked the glue for the
     // instance-wide search (Facts::bossSearchRead, next tick); one per window (ResetStep clears it).
     bool bossSearchWanted = false;
@@ -39818,6 +39819,7 @@ inline void BossSearchDown(Run& r, const Facts& f, const PlanStep& s, std::uint3
 {
     ClearDeathRoundArea(r);
     r.stealthPassed.erase(r.step);
+    r.bossStepsDown.insert(r.step);
     std::string const after = " (an instance search after " + std::to_string(awayMs / 1000) + " s)";
     if (!f.bossSearchCorpseGuid)
     {
@@ -40011,6 +40013,7 @@ inline void FinishBossRow(Run& r, const Facts& f, const PlanStep& s)
     bool const fought = r.pulls > 0;
     ClearDeathRoundAreaWon(r);
     r.stealthPassed.erase(r.step);
+    r.bossStepsDown.insert(r.step);
     NextStep(r, "boss down" + diedAs);
     r.fightForwardDue = fought; // FightForwardTick
 }
@@ -40943,6 +40946,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         if (f.bossSearchRead && f.bossSearchEventOff)
         {
             NextStep(r, BossEventOffNote(f.bossSearchEventId, f.bossSearchEventName));
+            return;
+        }
+        // A replayed row of a script-summoned boss this run saw die: there is no spawn to find, and nothing to skip.
+        if (r.bossStepsDown.count(r.step) && f.bossSearchRead && f.bossSearchNoSpawn)
+        {
+            NextStep(r, "boss " + std::to_string(s.entry) + " already down in this run: a script summons him and the run saw his kill");
             return;
         }
         // Searched with a spawn in an unloaded grid: the note says only the loaded parts were looked at.
