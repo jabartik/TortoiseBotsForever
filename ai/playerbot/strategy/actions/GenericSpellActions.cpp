@@ -425,10 +425,16 @@ bool CastInterruptSpellAction::Execute(Event& event)
     // The victim's live cast before the kick: the rotation keys its cast by
     // this spell, and the bar changing is the landing check below.
     uint32 const targetCast = CastingSpellOf(target);
+    bool const measured = sPlayerbotAIConfig.reactionMetrics;
+    ObjectGuid const castId = measured ? ai->ReactionCastId(target) : ObjectGuid();
 
     bool const executed = CastSpellAction::Execute(event);
     if (!executed || !target || !targetCast)
         return executed;
+
+    // Interrupt latency, before the group check: a bot alone counts too.
+    if (measured)
+        ai->NoteReactionKick(target, castId, CastingSpellOf(target) != targetCast);
 
     Group* group = bot->GetGroup();
     if (!group)

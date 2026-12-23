@@ -41,7 +41,7 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.RaidBossDiagnostics`](#aiplayerbotraidbossdiagnostics) | `0` | Writes boss threat samples, boss spell hits and cast cancels to `bot_events.csv`. |
 | [`AiPlayerbot.CastEvents`](#aiplayerbotcastevents) | `0` | Writes how often each bot cast each spell, per window, to `bot_events.csv`. |
 | [`AiPlayerbot.CastEventWindowSeconds`](#aiplayerbotcasteventwindowseconds) | `60` | Length of the window one `Cast` row counts. |
-| [`AiPlayerbot.ReactionMetrics`](#aiplayerbotreactionmetrics) | `0` | Logs per-role GCD reaction latency buckets once a minute. |
+| [`AiPlayerbot.ReactionMetrics`](#aiplayerbotreactionmetrics) | `0` | Logs per-role GCD gap and interrupt latency buckets once a minute. |
 | [`AiPlayerbot.RunTrace.Enabled`](#aiplayerbotruntraceenabled) | `0` | Allows a GM to record a party's run as a trace file. |
 | [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | `500` | Milliseconds between two frames of a trace. |
 | [`AiPlayerbot.RunTrace.Dir`](#aiplayerbotruntracedir) | `traces` | Folder for trace files, relative to `LogsDir`. |
@@ -266,7 +266,7 @@ Length of the window that one `Cast` row counts. Each bot's window runs from thi
 A longer window gives fewer rows and a coarser time resolution.
 
 ### `AiPlayerbot.ReactionMetrics`
-Logs per-role GCD gap latency buckets (`[REACTION] gcd`) once a minute to the `tortoisebots` server log.
+Logs per-role GCD gap (`[REACTION] gcd`) and interrupt latency (`[REACTION] interrupt`) buckets once a minute to the `tortoisebots` server log.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
@@ -278,7 +278,13 @@ Once a minute, each active role (`tank`, `healer`, `dps`) with at least one meas
 
 `[REACTION] gcd role=<role> n=<samples> mean=<ms> max=<ms> b50=<n> b100=<n> b150=<n> b250=<n> b500=<n> gt500=<n> nocast=<n> ooc=<n> long=<n>`
 
-Cost: when off (`0`), adds a single boolean check on accepted casts and AI turn ends with no aggregation or logging.
+The interrupt line measures, for each cast a bot picks to interrupt, the time from that first pick to the bot's own interrupt ending the cast. Each role with something to report writes one line:
+
+`[REACTION] interrupt role=<role> n=<samples> mean=<ms> max=<ms> b50=<n> b100=<n> b150=<n> b250=<n> b500=<n> gt500=<n> missed=<n> seen=<ms>`
+
+`missed` counts picked casts that ended without this bot's interrupt, also when a teammate interrupted them or the target died. `seen` is the mean time from the start of a cast to the bot's first pick of it (the bot only looks on its own turn). Not counted: an interrupt that is accepted but has not ended the cast at once (a spell with travel time, a resisted interrupt), casts still pending when the bot dies or leaves combat, Spell Lock, and the separate enemy-healer interrupts (a picked cast ended by one of those counts as `missed`). The same holds for an ordered interrupt the bot casts directly (not through its own interrupt action): it ends the cast but can count as `missed`.
+
+Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt picks and AI turn ends with no aggregation or logging.
 
 </details>
 
