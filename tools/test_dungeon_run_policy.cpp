@@ -51528,6 +51528,51 @@ static void TestLandMineNeverHoldsTheRowAndTheAgentStillDoes()
     CHECK(r2.step == 0);
 }
 
+// Live Shadowfang Keep step 5 (#1265): the fight went down to Deathstalker Vincent (4444), whose script holds him at 1 %
+// and never lets him die. He enters no fight record and holds no row; the row's own unit still does.
+static void TestVincentNeverHoldsTheRow()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(50.0f, {3861, 3851});
+    pull.radius = 13.7f;
+    plan.steps = {pull, Step(PlanStepKind::Move, 90.0f)};
+    Facts f = Party(0);
+    f.packClearRepulls = 3;
+    f.units = {Unit(0x101, 3861, 50.0f)};
+    UnitFact vincent = Unit(0x303, 4444, 2.0f);
+    vincent.x = 2.0f;
+    vincent.health = 100;
+    vincent.maxHealth = 100;
+    UnitFact wolf = Unit(0x101, 3861, 3.0f);
+    wolf.x = 3.0f;
+    wolf.health = 100;
+    wolf.maxHealth = 100;
+    Facts fight = Party(0);
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    fight.engagedUnits = {vincent, wolf};
+    for (bool const wolfDies : {true, false})
+    {
+        Run r = Start(&plan);
+        Tick(r, f);
+        Tick(r, fight);
+        CHECK(!r.stepFoughtGuids.count(0x303) && !r.stepOwnFought.count(0x303));
+        CHECK(r.stepOwnFought.count(0x101));
+        Facts after = Party(0);
+        after.packClearRepulls = 3;
+        after.stepFightRead = true;
+        after.stepFightUnits = {Held(0x101, 3861, 0, OwnUnitState::Dead), Held(0x303, 4444, 100, OwnUnitState::Alive)};
+        after.packResidue = {vincent};
+        if (!wolfDies)
+            after.stepFightUnits = RecordAlive(r, 3861, 20, 60.0f);
+        std::string const order = Tick(r, after);
+        if (wolfDies)
+            CHECK(order.compare(0, 9, "pullback ") != 0 && r.step == 1 && r.state == State::Running);
+        else
+            CHECK(order.compare(0, 9, "pullback ") == 0 && r.step == 0);
+    }
+}
+
 // BRD 47 (1265): an enemy of ANOTHER pack that joined the fight and ran out of the loaded area no longer keeps a finished pull
 // open for the full kFledUnreadLetGoMs: unread for kJoinedUnreadLetGoMs with nobody in combat and the row's own pack dead, it is
 // let go. The row's own runner (the pull's pack) keeps the 60 s, and a living own unit keeps the row held.
@@ -120400,6 +120445,7 @@ int main()
     TestHoldTextOnlyWhenTheReadListsNothingOpen();
     TestPackMemberFirstSeenAtTheStandIsTheRowsAndHoldsWhenItFlees();
     TestLandMineNeverHoldsTheRowAndTheAgentStillDoes();
+    TestVincentNeverHoldsTheRow();
     TestFledAgentOutOfTheLookupHoldsTheRowThenLetsItGo();
     TestJoinedStrangerOutOfTheLookupIsLetGoSooner();
     TestReleasedForeignGaps();

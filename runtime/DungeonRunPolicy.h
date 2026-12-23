@@ -34394,9 +34394,10 @@ inline bool BigPackWalkGate(Run& r, const Facts& f, std::uint32_t dt, std::strin
 // run must not give, and it despawns by itself; the agent that summons it is the unit the row waits for (the fight
 // record holds 6212 like any survivor). Named here, not guessed: a unit of another entry is the row's like any other.
 constexpr std::uint32_t kDarkIronLandMine = 8035;
+constexpr std::uint32_t kDeathstalkerVincent = 4444; // Shadowfang Keep: his script holds him at 1 %, he never dies
 inline bool FightRecordIgnoresEntry(std::uint32_t entry)
 {
-    return entry == kDarkIronLandMine;
+    return entry == kDarkIronLandMine || entry == kDeathstalkerVincent;
 }
 
 TB_RUN_FN bool SpawnOwned(const PullReadIn& in, float radius)
@@ -39013,7 +39014,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             ? (r.fledLetGo.count(u.guid) ? "a runner the run let go" : "a runner the resume went on past")
             : !u.hostile ? "not hostile"
             : !u.attackable ? "not attackable"
-            : FightRecordIgnoresEntry(u.entry) ? "a summon the row never waits for"
+            : FightRecordIgnoresEntry(u.entry) ? "a unit the row never waits for"
             : r.passed.count(u.guid) ? "passed"
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
