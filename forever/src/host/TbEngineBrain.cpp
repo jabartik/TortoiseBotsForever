@@ -1484,7 +1484,11 @@ std::vector<std::string> TakeReactionMetricLines()
 {
     if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
         return {};
-    return ai::reaction::FormatWindowLines(ai::reaction::GlobalReactionAggregator().TakeSnapshot());
+    ai::reaction::ReactionAggregator& agg = ai::reaction::GlobalReactionAggregator();
+    std::vector<std::string> lines = ai::reaction::FormatWindowLines(agg.TakeSnapshot());
+    for (std::string& line : ai::reaction::FormatKickWindowLines(agg.TakeKickSnapshot()))
+        lines.push_back(std::move(line));
+    return lines;
 }
 }
 }

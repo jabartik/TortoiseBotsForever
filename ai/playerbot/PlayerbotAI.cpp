@@ -3558,6 +3558,8 @@ void PlayerbotAI::Reset(bool full)
     LastSpellCast & lastSpell = AI_VALUE(LastSpellCast&,"last spell cast");
     lastSpell.Reset();
     m_reactionGcd.Reset();
+    if (sPlayerbotAIConfig.reactionMetrics)
+        m_reactionKick.Reset();
 
     if (bot->GetTradeData())
         bot->TradeCancel(true);
@@ -4103,6 +4105,7 @@ void PlayerbotAI::TickReactionMetrics()
         : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
     m_reactionGcd.OnTurnEnd(WorldTimer::getMSTime(), bot->IsInCombat(), bot->IsAlive(),
         bot->IsNonMeleeSpellCast(true), role, ai::reaction::GlobalReactionAggregator());
+    TickReactionKicks(role);
 }
 
 void PlayerbotAI::NoteSpellGlobalCooldown(SpellInfo const* spellInfo)

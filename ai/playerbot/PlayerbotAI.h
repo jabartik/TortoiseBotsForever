@@ -1581,7 +1581,18 @@ protected:
     void NoteReactionMetricCast(SpellInfo const* info, int32 castOrChannelMs);
     void TickReactionMetrics();
 
+    // Interrupt latency (same key): the casts picked and not yet seen end. Defined in InterruptTargetValue.cpp.
+    ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
+    void TickReactionKicks(ai::reaction::Role role);
+
 public:
+    // The "interrupt target" pick returned `target`.
+    void NoteReactionKickPick(Unit* target);
+    // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.
+    ObjectGuid ReactionCastId(Unit* target) const;
+    // The core accepted the bot's interrupt of that cast; `landed`: the cast bar is gone or changed.
+    void NoteReactionKick(Unit* target, ObjectGuid const& castId, bool landed);
+
     enum class CampPhase : uint8
     {
         Idle = 0,

@@ -1277,6 +1277,7 @@ Server-side diagnostics:
   the bot already wears when its engine starts, or one the core casts for it, is counted too, so forms show in the
   report; removing a form is not a cast and is not counted. `tools/cast_coverage.py` counts them per class and spec.
 * `[REACTION] gcd` lines — with `AiPlayerbot.ReactionMetrics = 1`, logs one line per minute per active role (`tank`, `healer`, `dps`) to `tortoisebots` with `n`, `mean`, `max` and latency buckets (`b50`, `b100`, `b150`, `b250`, `b500`, `gt500` ms), counting out-of-combat and nothing-castable turns apart (`nocast`, `ooc`, `long`).
+* `[REACTION] interrupt` lines — with the same key, one line per minute per role with the time from a bot's first pick of an interruptible cast to its own interrupt ending it (same buckets), `missed=` (picked casts that ended without this bot's interrupt) and `seen=` (mean ms from cast start to the first pick); see `docs/server/settings/logging.md` for what is not counted.
 
 ## Add-on hint (#46)
 
