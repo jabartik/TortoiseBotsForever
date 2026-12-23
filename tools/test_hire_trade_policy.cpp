@@ -5,6 +5,7 @@
 #include "../forever/src/host/player/TbPlayerAuthPure.h"
 #include "../runtime/policy/hire/HireTradePolicy.h"
 #include "../runtime/policy/hire/HireBagPolicy.h"
+#include "../runtime/policy/hire/HireStockPolicy.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -101,6 +102,21 @@ int main()
     CHECK(StartMoneyAfter(HireSpend::ServerCharge, 100, 40, 39) == 99);      // only the charge itself
     CHECK(StartMoneyAfter(HireSpend::Purchase, 100, 100, 70) == 100);        // nothing bought lowers it
     CHECK(StartMoneyAfter(HireSpend::ServerCharge, kStartMoneyUnknown, 100, 40) == kStartMoneyUnknown);
+
+    // At the auction house: a restocked stack (stock, unbound, never received) is not for sale, however much money the
+    // hire has, and what a sale pays in is handed over only above the start money, like any other coin.
+    {
+        std::uint64_t const floor = 100;
+        std::uint64_t purse = 500;                                    // well above the start money
+        CHECK(TortoiseBots::hirestock::IsStockEntry(159));            // the ration water
+        CHECK(MoneyMayLeave(true, 30, purse, floor));                 // the deposit is no obstacle
+        CHECK(!HireItemMayLeave(true, false, true, false));           // the fresh stack stays
+        CHECK(!HireItemMayLeave(true, true, true, false));            // also when a player once topped it up
+        purse += 70;                                                  // proceeds of a sale come in
+        CHECK(StartMoneyAfter(HireSpend::Purchase, floor, purse - 70, purse) == floor);
+        CHECK(MoneyMayLeave(true, purse - floor, purse, floor));
+        CHECK(!MoneyMayLeave(true, purse - floor + 1, purse, floor));
+    }
 
     // An ended hire's number counts only on a hire account: a player's own character may have been given it again.
     CHECK(HireTradesNobody(false, false, true, true, kStartMoneyUnknown));
