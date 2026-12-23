@@ -72707,6 +72707,57 @@ static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
     }
 }
 
+// #1265: the same over the run's own ticks, with the glue's numbering: after each tick the window opens at the next number,
+// then the tick's order takes it. The first jump's late "not landed" arrives while the second jump is under way.
+static void TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone()
+{
+    std::string const lost =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {ExactStep(0, 1, 5), DirectExact(14, 1, 5), ExactStep(14, 1, 5), DirectExact(28, 1, 5),
+        Step(PlanStepKind::Rest)};
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    std::uint32_t counter = 100;
+    std::uint32_t firstNo = 0, secondNo = 0;
+    std::string first, second;
+    for (int i = 0; i < 60 && second.empty() && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f);
+        NoteOrderWindow(r, counter + 1);
+        if (order.empty())
+            continue;
+        ++counter;
+        if (order == "move 14.0 1.0 5.0 direct" && first.empty())
+        {
+            first = order;
+            firstNo = counter;
+            // The party lands.
+            f.leadX = 14.0f;
+            f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 1)};
+            f.maxMemberYd = 1;
+        }
+        else if (order == "move 28.0 1.0 5.0 direct")
+        {
+            second = order;
+            secondNo = counter;
+        }
+    }
+    CHECK(!first.empty() && !second.empty() && r.step == 3 && r.phase == Phase::Walk);
+    OrderRefused(r, first, lost, &f, firstNo);
+    CHECK(r.step == 3 && r.phase == Phase::Walk && !r.walkInterrupted);
+    CHECK(r.notLandedRow == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "late-answer-dropped") == 1);
+    NoteOrderWindow(r, counter + 1); // a later tick without an order keeps the window
+    OrderRefused(r, second, lost, &f, secondNo);
+    CHECK(r.walkInterrupted && r.phase != Phase::Walk);
+}
+
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
 // WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
 // probe nothing.
@@ -119849,6 +119900,7 @@ int main()
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
     TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
+    TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();
     TestLateRefusalOfAnEarlierOrderIsDropped();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
     TestStandPullFightBackDefersToLeashAfterArrival();

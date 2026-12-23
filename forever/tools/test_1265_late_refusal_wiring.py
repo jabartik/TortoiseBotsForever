@@ -35,6 +35,9 @@ def main():
         bad.append("the tick opens no order window")
     elif not 0 <= tick < window < send < leg:
         bad.append("the order window is not opened between the policy's tick and the tick's orders")
+    after = run.find("DecisionCaptureService::Instance().AfterTick(captureKey, run, order);")
+    if not 0 <= tick < after < window:
+        bad.append("the order window is opened before the capture has taken the tick's result: a replay would not reproduce it")
 
     for line in bad:
         print("FAIL: " + line)

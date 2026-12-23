@@ -2985,8 +2985,6 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
-    // #1265: before anything this tick sends: the orders from the next number on are the open step's and crossing row's.
-    DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);
     // #1265: the stays of an exact hop row that ended on this tick, lifted before the tick's own order goes out.
     ReleaseHopStaysOf(rec, run.hopStayLift);
     // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold
@@ -3003,6 +3001,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
         perfguard::ScopedWork perfCaptureAfter("pass", "run", "capture-after");
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
     }
+    // #1265: before anything this tick sends: the orders from the next number on are the open step's and crossing row's. After
+    // the capture has taken the tick's result: these fields are the glue's, and a replay runs the tick alone.
+    DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);
     // Drop the departure stays before dispatch, including a manual landing or a timeout.
     if (!run.portalGatherMs || run.state != DungeonRun::State::Running)
         tasks::ReleasePortalWalks(rec.leader);
