@@ -143,7 +143,7 @@ inline bool HasInArcCompat(WorldObject const* self, WorldObject const* target, f
 
 // Whether a melee SPELL of `bot` (a spell whose range is the combat range) reaches `target` now. T ReachTargetActions.h
 // (before R3) asked Unit::CanReachWithMeleeSpellAttack with a modifier built from the caster's range spell mods and range
-// auras; F answers it where the cast does: Spell::CalcMinMaxRange (Spell.cpp:7787), the numbers CheckRange tests, which
+// auras; F answers it where the cast does: Spell::CalcMinMaxRange (Spell.cpp:7796), the numbers CheckRange tests, which
 // start from the caster's melee range to this target and apply the range spell mods itself.
 
 // The weapon in a hand. T Player.h:1281 `GetWeaponForAttack(type, nonbroken, useable)`, F Player.h:1518 `GetWeaponForAttack(type,
@@ -154,7 +154,7 @@ inline Item* GetWeaponForAttackCompat(Player const* player, WeaponAttackType att
 }
 
 // Whether the creature carries a weapon. T Creature.cpp:3981 reads the item class of its main-hand virtual item; F keeps the
-// virtual item as an item id (Unit.h:1921), whose template has the class.
+// virtual item as an item id (Unit.h:1924), whose template has the class.
 inline bool CreatureHasWeaponCompat(Creature const* creature)
 {
     uint32 const itemId = creature->GetVirtualItemId(0);
@@ -296,7 +296,7 @@ inline std::vector<std::string> StrSplit(std::string const& src, std::string con
 char* strstri(std::string const& s1, std::string const& s2);
 
 // The faction template a unit wears. T `Unit::GetFactionTemplateId()` (the field on the unit); F `Unit::GetFaction()`
-// (Unit.h:898 returns m_unitData->FactionTemplate, the same number).
+// (Unit.h:901 returns m_unitData->FactionTemplate, the same number).
 inline uint32 GetFactionTemplateIdCompat(Unit const* unit) { return unit ? unit->GetFaction() : 0; }
 
 // The faction template row by id. T `sObjectMgr.GetFactionTemplateEntry(id)`, F the DB2 store (DB2Stores.h).
@@ -353,7 +353,7 @@ inline char const* CStrCompat(std::string const& text) { return text.c_str(); }
 inline uint32 PlayerXPCompat(Player const* player) { return player->GetXP(); }
 inline uint32 PlayerLifetimeHonorableKillsCompat(Player const* player) { return player->m_activePlayerData->LifetimeHonorableKills; }
 
-// A unit's main-hand damage range. T reads UNIT_FIELD_MINDAMAGE / UNIT_FIELD_MAXDAMAGE; F GetWeaponDamageRange (Unit.h:1630),
+// A unit's main-hand damage range. T reads UNIT_FIELD_MINDAMAGE / UNIT_FIELD_MAXDAMAGE; F GetWeaponDamageRange (Unit.h:1633),
 // the unit's base damage range for the attack type.
 inline float UnitMinDamageCompat(Unit const* unit) { return unit->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE); }
 inline float UnitMaxDamageCompat(Unit const* unit) { return unit->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE); }
@@ -426,7 +426,7 @@ inline ObjectGuid GroupMainTankGuidCompat(Group const* group) { return GroupFlag
 inline ObjectGuid GroupMainAssistGuidCompat(Group const* group) { return GroupFlagHolderCompat(group, MEMBER_FLAG_MAINASSIST); }
 
 // A player flag (T `HasFlag(PLAYER_FLAGS, flag)` on the object, F Player::HasPlayerFlag, Player.h:1310) and a unit flag (T
-// `HasFlag(UNIT_FIELD_FLAGS, flag)`, F Unit.h:872 HasUnitFlag). The flag names the bot uses (PLAYER_FLAGS_GHOST, UNIT_FLAG_NOT_SELECTABLE)
+// `HasFlag(UNIT_FIELD_FLAGS, flag)`, F Unit.h:875 HasUnitFlag). The flag names the bot uses (PLAYER_FLAGS_GHOST, UNIT_FLAG_NOT_SELECTABLE)
 // exist on both cores with the same meaning. A non-player object has no player flags.
 inline bool HasPlayerFlagCompat(WorldObject const* obj, uint32 flag)
 {
@@ -470,7 +470,7 @@ enum CreatureEliteType
 };
 
 // The rank of a creature. T creature_template.rank (CreatureEliteType); F: the classification mapped to the same numbers, the world
-// boss being the boss type flag of the creature's difficulty (Creature.cpp:2681 isWorldBoss) which F keeps apart.
+// boss being the boss type flag of the creature's difficulty (Creature.cpp:2694 isWorldBoss) which F keeps apart.
 inline uint32 CreatureRankCompat(Creature const* creature)
 {
     if (creature->isWorldBoss())
@@ -520,11 +520,11 @@ inline bool IsWithinLOSCompat(WorldObject const* from, float x, float y, float z
 // ---------------------------------------------------------------------------------------------------------------
 // 9. SMALL SHAPE DIFFERENCES found in the actions, triggers and warrior files.
 // ---------------------------------------------------------------------------------------------------------------
-// "Is the unit under water". T Unit.h:679 IsUnderwater(), F Unit.h:1130 IsUnderWater() (the bot's ServerFacade has a member
+// "Is the unit under water". T Unit.h:679 IsUnderwater(), F Unit.h:1133 IsUnderWater() (the bot's ServerFacade has a member
 // IsUnderwater of its own, so the name cannot be a macro).
 inline bool IsUnderwaterCompat(Unit const* unit) { return unit->IsUnderWater(); }
 // "Is the unit rooted by an aura". T Unit.h:930 IsInRoots() (HasAuraType(SPELL_AURA_MOD_ROOT)); F has no IsInRoots, its own name for the question is
-// HasRootAura() (Unit.h:1123), which also counts SPELL_AURA_MOD_ROOT_2 and the gravity-less root (R9: the bot no longer carries a copy of the T body).
+// HasRootAura() (Unit.h:1126), which also counts SPELL_AURA_MOD_ROOT_2 and the gravity-less root (R9: the bot no longer carries a copy of the T body).
 // DIFFERENT ANSWER: a root of the two extra kinds reads as rooted on F.
 inline bool RootedCompat(Unit const* unit) { return unit->HasRootAura(); }
 

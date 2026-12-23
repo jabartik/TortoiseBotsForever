@@ -49,7 +49,7 @@ inline bool KillLowersReputationCompat(uint32 entry)
 }
 
 // Whether the unit offers a service (UNIT_NPC_FLAG_*): a vendor, trainer, quest giver, flight master or innkeeper. T reads the update
-// field the old names use; F has Unit::HasNpcFlag (Unit.h:1026) over the same flag.
+// field the old names use; F has Unit::HasNpcFlag (Unit.h:1029) over the same flag.
 inline bool UnitHasNpcFlagW1Compat(Unit* unit, uint32 flag)
 {
     return unit && unit->HasNpcFlag(static_cast<NPCFlags>(flag));
@@ -118,7 +118,7 @@ inline float SafeLocZCompat(WorldSafeLocsEntry const* entry)
 
 // The area id of the player's home bind (T Turtle Player::GetHomeBindAreaId, F the public m_homebindAreaId,
 // Player.h:2859). F fills it from the bound position: SetHomebind(*this, GetAreaId()) at init (Player.cpp:472), the
-// character_homebind load (Player.cpp:22233-22241) and a terrain read of m_homebind on the save/refresh path (Player.cpp:19849-19855).
+// character_homebind load (Player.cpp:22235-22243) and a terrain read of m_homebind on the save/refresh path (Player.cpp:19850-19856).
 // 0 when the player is null (no area).
 inline uint32 HomeBindAreaIdCompat(Player* bot)
 {
@@ -229,7 +229,7 @@ inline bool ReclaimCorpseCompat(Player* bot)
     return bot->IsAlive();
 }
 
-// F revives a ghost through the core's spirit-healer handler (sickness, 25% durability, bones, NPCHandler.cpp:300-318) instead of a
+// F revives a ghost through the core's spirit-healer handler (sickness, 25% durability, bones, NPCHandler.cpp:322-340) instead of a
 // direct ResurrectPlayer. Turtle keeps the direct revive: this answers false there and the legacy block runs.
 inline bool SpiritHealerCoreHandlerCompat()
 {

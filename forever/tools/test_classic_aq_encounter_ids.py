@@ -10,7 +10,7 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CORE = 'f065b0df797349ac82314c88b3902a3be3a6dd1e'
+CORE = 'c5ae5c0074ca28d1a380c208ff801afdd9893347'
 IDS = {'TYPE_VISCIDUS': 7, 'TYPE_OURO': 8}
 
 class ClassicEncounterIds(unittest.TestCase):

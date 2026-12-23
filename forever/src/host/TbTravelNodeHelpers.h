@@ -33,7 +33,7 @@
 // THE NODE STORE (TravelNodeMap::loadNodeStore, saveNodeStore)
 // ===============================================================================================================
 // A read of ai_playerbot_travelnode, _link or _path. The guard first asks information_schema whether the table and every column
-// the query names exist: ForeverCore's connection ABORTS THE SERVER on a missing table or column (MySQLConnection.cpp:703-705),
+// the query names exist: ForeverCore's connection ABORTS THE SERVER on a missing table or column (MySQLConnection.cpp:804-806),
 // Turtle logs and answers null. A missing table therefore reads as "no rows" here (schemaMissing), which is what the loader
 // already handles: the travel graph stays empty and travel does nothing.
 inline QueryResult TravelNodeQueryCompat(char const* sql, bool* schemaMissing = nullptr)

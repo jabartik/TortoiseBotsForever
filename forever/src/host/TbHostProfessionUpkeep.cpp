@@ -58,7 +58,7 @@ namespace
 using TortoiseBots::GuildOrders::EnchantEntry;
 
 // The client's Disenchant, the same spell the mail service casts (the core
-// validates the effect and the item at Spell.cpp:8259).
+// validates the effect and the item at Spell.cpp:8268).
 constexpr uint32_t kSpellDisenchant = 13262;
 // The strongest rod: the enchanting totem requirement accepts its category,
 // so one rod covers every enchant the catalogue holds.

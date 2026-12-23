@@ -1,5 +1,5 @@
 // The core's closest-graveyard lookup asserts the AreaTable row of the zone it resolves
-// (sAreaTableStore.AssertEntry(zoneId), ObjectMgr.cpp:7374). Below the map with no zone (z <= -500) it skips
+// (sAreaTableStore.AssertEntry(zoneId), ObjectMgr.cpp:7380). Below the map with no zone (z <= -500) it skips
 // its default-graveyard answer and asserts row 0 instead, which takes the whole worldserver down; a non-zero
 // zone with no row asserts the same way (a custom zone id without a DB2 row). Every module lookup, and every
 // module release that ends in Player::RepopAtGraveyard, asks here first and keeps its homebind path instead.
@@ -17,7 +17,7 @@
 
 #include "TbPetHelpers.h"
 
-// Would ObjectMgr::GetClosestGraveyard assert on this zone? ObjectMgr.cpp:7368-7374: a zero zone at or below
+// Would ObjectMgr::GetClosestGraveyard assert on this zone? ObjectMgr.cpp:7374-7380: a zero zone at or below
 // -500 is not replaced by the default graveyard, and any zone id without an AreaTableEntry is asserted.
 inline bool GraveyardLookupWouldAssert(uint32 zoneId, float z)
 {

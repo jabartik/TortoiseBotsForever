@@ -27,7 +27,7 @@ namespace TortoiseBots
 namespace readycheck
 {
 // The group a check runs in: the session's party index names the group category (Player::GetGroup(Optional<uint8>),
-// ForeverCore src/server/game/Entities/Player/Player.cpp:27180-27196); -1 is the bot's own party, which a manual
+// ForeverCore src/server/game/Entities/Player/Player.cpp:27186-27202); -1 is the bot's own party, which a manual
 // `.bot action ready` uses.
 inline Group* GroupOf(Player* bot, int8 partyIndex)
 {
