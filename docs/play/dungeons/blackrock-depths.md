@@ -51,7 +51,8 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 The plan's first step stands at 467.846 -14.689 -68.216.
 
 - **Give every member coin for Rocknot's Ale.** The live plan buys it at the bar (quest 4295); the dev plan has no quest or vendor row for it. The recorded setups gave each member 10,000 copper or more, and the progress notes record a segment that stopped at step 703 for lack of that money.
-- **Older notes name a key that does not exist on dev.** `TortoiseBots.Run.LootAheadInCombat` appears in some run notes; it is not in the dev config, so it is not listed above.
+- **`TortoiseBots.Run.LootAheadInCombat`**, which some run notes name, is on by default since 1.0 and is not listed
+  above.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 **Run keys.** The recorded runs set these. Keys not listed stay at their shipped values.
@@ -59,14 +60,14 @@ The plan's first step stands at 467.846 -14.689 -68.216.
 | Key | Recorded value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `1` | Set it to `0`: every recorded run used `0`. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `0` | Turned on for the runs. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | `0` | Turned on for the runs. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `180` | The runs used 720 (one earlier run used 420). The progress notes put a full run at about five hours. |
-| `TortoiseBots.Run.TetherIdleGuard` | `1` | `0` | Turned on for the runs. |
-| `TortoiseBots.Run.LootAheadOnDeath` | `1` | `0` | Turned on for the runs (the torch loot of leg 8). |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | `0` | Every recorded run used `0`; nothing to set. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | Shipped at this value since 1.0. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The runs used 720 (one earlier run used 420). The progress notes put a full run at about five hours. |
+| `TortoiseBots.Run.TetherIdleGuard` | `1` | `1` | Shipped at this value since 1.0. |
+| `TortoiseBots.Run.LootAheadOnDeath` | `1` | `1` | Turned on for the runs (the torch loot of leg 8). |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `1` in the dev `aiplayerbot.conf.dist`, but every recorded run used `0`. Set it to `0`; the recorded runs used `0`. Keep `AiPlayerbot.DungeonSelfClear` on.
+`AiPlayerbot.DungeonRunAutoCc` ships as `0`, as every recorded run used it. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 
@@ -108,7 +109,7 @@ The shipped boss-tactic SQL carries no row for the bosses of this map: a boss st
 Leg 1 now fights pull group 14 on a point away from a patrol's lap after a full rest, and rests before the arena packs.
 Leg 8 opens brazier 174745 straight after 174744 with the same torch, which lives 300 seconds; the old rows between
 them stay behind as the fallback when the torch is missing, and the walk north after the braziers is gone. This order
-needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (it ships as `0`). With the key on, a later torch row is passed once no
+needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (the shipped default since 1.0). With the key on, a later torch row is passed once no
 brazier still needs a torch.
 
 The braziers and Magmus are proven in three tries of 3 at level 60 (both braziers lit, Magmus dead, 0 wipes, 0 pauses;
@@ -146,7 +147,7 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 - **The dev plan lacks the live fixes.** The Rocknot's Ale quest rows, the leg 2 stand design and the leg 8 refills are on a branch, not on dev, so a run of the dev plan differs from the recorded runs.
 - **The Emperor fight also kills Princess Moira.** The group finishes the throne room fight and kills her as well. A Horde player who needs the quest *The Royal Rescue* should not let the bots finish that fight; there is no option to spare her yet.
 - **Respawns can outlast a slow run.** The packs of this map respawn after two hours; a run that takes longer between the leg 1 kills and the bar can meet the same patrols again.
-- **The time cap matters.** A full run takes hours; keep `AiPlayerbot.DungeonRunMaxMinutes` at 720 or the run stops at the 180 shipped.
+- **The time cap matters.** A full run takes hours; the default `AiPlayerbot.DungeonRunMaxMinutes = 720` covers it, so do not set it lower.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
 See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

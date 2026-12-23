@@ -57,49 +57,12 @@ right before the final Shade of the Archmage boss step 174 (seq 19).
 version. In the proof run you and the whole party stood together on 294.8 370.8 when the run started. Check after the
 start that all five are inside.
 
-**Run keys.** The proof run used these `aiplayerbot.conf` lines:
-
-```text
-AiPlayerbot.DungeonRunStallGuards = 1
-AiPlayerbot.DungeonRunMaxMinutes = 720
-AiPlayerbot.DungeonRunLosPull = 1
-AiPlayerbot.DungeonRunLowKillFirstPct = 35
-AiPlayerbot.DungeonRunAutoCc = 0
-AiPlayerbot.DungeonRunGiveItems = 1
-AiPlayerbot.DungeonRunInterruptOrder = 1
-AiPlayerbot.DungeonRunAuraTactics = 1
-```
-
-and these `tortoisebots.conf` lines:
-
-```text
-TortoiseBots.Run.LootAheadOnDeath = 1
-TortoiseBots.Run.LootAheadInCombat = 1
-TortoiseBots.Run.StandHoldRecallSec = 6
-TortoiseBots.Run.StandPullBodyAfterLap = 1
-TortoiseBots.Run.RepullSharedSpawns = 1
-TortoiseBots.Run.LedgeHold = 1
-TortoiseBots.Run.HazardRest = 1
-TortoiseBots.Run.StandPullWanderWaitSec = 20
-TortoiseBots.Run.TetherIdleGuard = 1
-TortoiseBots.Run.StandPullAdoptArrival = 1
-TortoiseBots.Run.PostClearTetherYd = 12
-TortoiseBots.Run.BodyPullFloorFilter = 1
-TortoiseBots.Run.FightBackRangedFollow = 1
-TortoiseBots.Run.PatrolGateDirection = 1
-TortoiseBots.Run.ChasePathCache = 1
-TortoiseBots.Run.DeferredOpenAnyStep = 1
-TortoiseBots.Run.PatrolGateEndPull = 1
-TortoiseBots.Run.StandHoldOwnsTank = 1
-TortoiseBots.Run.StockPotions = 1
-TortoiseBots.Run.PackMopUp = 1
-```
-
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). Most of the other keys ship off; this is the set the run was
-played with, not a list of what this plan needs.
+**Run keys.** Nothing to set: the values the proof run used are the defaults since 1.0. `AiPlayerbot.DungeonSelfClear`
+must be on (default `1`). The proof ran without the rest's buff wait, which is on by default now
+(`TortoiseBots.Run.RestSettleMs = 4000`).
 
 **Supplies.** Give the tank a ranged weapon in slot 17 with ammunition (the proof used 600) and give mana
-users water. With `TortoiseBots.Run.StockPotions = 1` the run lends the party its potions. Keep 12 free bag slots per member: a run refuses to start with fewer.
+users water. The run lends the party its potions (`TortoiseBots.Run.StockPotions`, on by default). Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 ## The route
 

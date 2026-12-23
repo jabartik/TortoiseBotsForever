@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for the post-clear stand tether (TortoiseBots.Run.PostClearTetherYd, default 0 = off; #1265).
+"""Wiring checks for the post-clear stand tether (TortoiseBots.Run.PostClearTetherYd, default 12 since 1.0; #1265).
 
 The behaviour is tested in C++ (tools/test_dungeon_run_policy.cpp and tools/test_fight_tether_policy.cpp). This file pins the
 pieces that connect it: the reloadable key read by the loader with its clamp and default, the shipped conf and docs, the
@@ -34,7 +34,7 @@ def function_body(source, signature):
     raise AssertionError("unbalanced braces")
 
 
-class KeyIsReadAndDefaultsOff(unittest.TestCase):
+class KeyIsReadAndDefaultsOn(unittest.TestCase):
     def test_loader_reads_the_key_with_default_zero_and_clamp(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
         self.assertIn(f'GetFloatDefault("{KEY}", defaults.postClearTetherYd)', loader)
@@ -45,20 +45,20 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
         self.assertIn("0.0f, 30.0f", line[:500])
         self.assertIn("defaults.postClearTetherYd", line[:500])
 
-    def test_policy_tuning_field_defaults_off(self):
+    def test_policy_tuning_field_defaults_to_twelve(self):
         tuning = text("runtime/DungeonRunTuning.h")
-        self.assertIn("float postClearTetherYd = 0.0f;", tuning)
+        self.assertIn("float postClearTetherYd = 12.0f;", tuning)
         self.assertIn("a.postClearTetherYd == b.postClearTetherYd", tuning)
         policy = text("runtime/DungeonRunPolicy.h")
-        self.assertIn("static_assert(RunTuning{}.postClearTetherYd == 0.0f", policy)
+        self.assertIn("static_assert(RunTuning{}.postClearTetherYd == 12.0f", policy)
 
-    def test_shipped_conf_default_is_zero(self):
+    def test_shipped_conf_default_is_twelve(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 12$")
 
     def test_docs_rows_present(self):
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `12` |", docs)
         settings = text("docs/server/settings/dungeons-raids.md")
         self.assertIn(KEY, settings)
 

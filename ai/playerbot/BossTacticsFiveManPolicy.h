@@ -24,6 +24,9 @@ inline bool RaidTacticsMap(uint32_t map)
 }
 // A map whose boss rows may run: the five-man subset keeps its own mechanics, a raid map takes every ported kind.
 inline bool BossTacticsMap(uint32_t map) { return FiveManMap(map) || RaidTacticsMap(map); }
+// The aura tactics on this map: a five-man map needs AiPlayerbot.DungeonRunAuraTactics (`key`) alone, every other map, the
+// raids among them, AiPlayerbot.DungeonRunRaidAuraTactics (`raidKey`, default off) too: the proof runs were five-man only.
+inline bool AuraTacticsOnMap(uint32_t map,bool key,bool raidKey) { return key && (FiveManMap(map) || raidKey); }
 inline bool FiveManKind(BossTacticKind kind)
 {
     return kind==BossTacticKind::Interrupt || kind==BossTacticKind::KillFirst ||

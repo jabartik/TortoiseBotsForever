@@ -139,11 +139,12 @@ rows. Proof: one full run on core 0.1.44: 384 of 384 steps, all five bosses, 106
   its proof value (`0`) changes nothing. The plan's own eight authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, shipped default `0`): when a pack's
+- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in. Leg 5's group 8 is a
   plain pull that relies on it: its waiting point has no line of sight to the Shadowmage (4813), so the tank opens
   from where it has sight.
-- **The run's time cap was raised for the proof** (`AiPlayerbot.DungeonRunMaxMinutes = 230`, shipped default `180`).
+- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 230`); the default is `720` since 1.0,
+  so there is nothing to raise.
   The run took about 103 minutes.
 - **The swim mode is on for this map whatever the key says.** The plan's 40 deep-water rows (flag `524288`) switch
   the swim mode on for map 48 even with `AiPlayerbot.DungeonRunSwim` at its shipped default `0`.
@@ -163,10 +164,10 @@ rows. Proof: one full run on core 0.1.44: 384 of 384 steps, all five bosses, 106
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | The run's own time cap, from its shipped default of `180`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 | `AiPlayerbot.DungeonRunSwim` | `0` | The shipped default; not needed for this map, because the plan's 40 deep-water rows switch the swim mode on for map 48 whatever the key says. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

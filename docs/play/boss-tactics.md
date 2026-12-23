@@ -51,7 +51,7 @@ fire no rule until their rows land.
   only stops further movement. In a dungeon run a stand pull gives no seat from the pull order until the fight is
   over: the party stays at the stand. Where the pull releases its members to follow the tank, the seats apply again.
 - **One mover at a time**: with any of `DungeonRunTankPost`, `DungeonRunTankPostHealers`, `DungeonRunSeekAura`,
-  `DungeonRunBossSpread` or `DungeonRunAuraTactics` on, a bot obeys one boss mover per tick, in this order: survival
+  `DungeonRunBossSpread` or `DungeonRunAuraTactics` (in a raid with `DungeonRunRaidAuraTactics` too) on, a bot obeys one boss mover per tick, in this order: survival
   (freeze, flee, avoid cast, step behind), tank post, post healer, gather (until the buff lands), the walk to its
   kill-first pick when that pick is out of reach from its seat, its seat, the spread. A lower mover waits instead of
   walking the bot back (`ai/playerbot/BossMovementOwnerPolicy.h`). All five off: each mover acts as before.
@@ -92,7 +92,7 @@ written; his trash-mob rows and the spells our table has no kind for stay out.
 |:---|:---|:---|
 | The Stockade | Hamhock (1717) | interrupt Chain Lightning 421 |
 | Shadowfang Keep | Archmage Arugal (4275) | interrupt Void Bolt 7588 |
-| Blackfathom Deeps | Twilight Lord Kelris (4832) | interrupt Sleep 8399; cleanse Sleep 8399 from a party member (needs `AiPlayerbot.DungeonRunAuraTactics`) |
+| Blackfathom Deeps | Twilight Lord Kelris (4832) | interrupt Sleep 8399; cleanse Sleep 8399 from a party member (needs `AiPlayerbot.DungeonRunAuraTactics`, on by default) |
 
 A boss with no row (Dextren Ward, Kam Deepfury, Targorr, Bazil Thredd, the rest of Shadowfang Keep's bosses,
 Ghamoo-ra, Lady Sarevess, Gelihast, Lorgus Jett, Old Serra'kis, Aku'mai) has nothing his table counters with a
@@ -187,7 +187,9 @@ The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
 `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
-opt-in keys, off by default: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window),
+keys, off by default except the first: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window; on by default
+since 1.0 in five-man dungeons only: in a raid it also needs `AiPlayerbot.DungeonRunRaidAuraTactics = 1`, off by default
+because the raid behaviour is unproven),
 `AiPlayerbot.DungeonRunTankSwap` (the swap itself), `AiPlayerbot.DungeonRunTankPost` (the posts; `DungeonRunTankPostHoldSpot` enables dragging a held subject back to its post),
 `AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunLinkedDeath`, `AiPlayerbot.DungeonRunSeekAura` and
 `AiPlayerbot.RaidReactions` (the ground-cloud dodge). Kill-first, behind and the stand seats need only `DungeonTactics`.

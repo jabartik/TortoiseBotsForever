@@ -13,6 +13,7 @@
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/BossMovementOwnerPolicy.h"
 #include "playerbot/BossPlanTarget.h"
+#include "playerbot/BossTacticsFiveManPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/BossTacticsStand.h"
 #include "playerbot/GroupMembers.h"
@@ -246,7 +247,7 @@ Unit* PickUnit(PlayerbotAI* ai, Player* bot, Fight const& fight, std::string& re
     // it does leave for its kill pick (BossMover::KillPickReach), and that rule asks PickKill itself: it must not be asked from here.
     bool const mayLeaveSeat = ai::BossMovementOwnershipOn(sPlayerbotAIConfig.dungeonRunTankPost,
         sPlayerbotAIConfig.dungeonRunTankPostHealers, sPlayerbotAIConfig.dungeonRunSeekAura, sPlayerbotAIConfig.dungeonRunBossSpread,
-        sPlayerbotAIConfig.dungeonRunAuraTactics);
+        ai::AuraTacticsOnMap(bot->GetMapId(), sPlayerbotAIConfig.dungeonRunAuraTactics, sPlayerbotAIConfig.dungeonRunRaidAuraTactics));
     bool const seated = !mayLeaveSeat && ai->IsRanged(bot) && ai::FindBossStand(ai, bot).valid;
     ai::BeginDamageDealerPick();
     float const spellRange = ai->GetRange("spell");

@@ -64,7 +64,7 @@ bool BossSpreadJoinsBot(PlayerbotAI*,Player*){return true;}
 bool BossSeeking(PlayerbotAI*,Player*){return false;}
 bool BossSpreadSlotApplies(bool joins,bool seeks,bool crowded){return joins&&!seeks&&crowded;}
 bool SpreadSlotClear(float yd,float limit){return yd>=limit;}
-bool OwnershipOn(){return on;} bool Ready(PlayerbotAI*,Player*){return true;} bool ScanScopeOpen(){return true;}
+bool OwnershipOn(Player*){return on;} bool Ready(PlayerbotAI*,Player*){return true;} bool ScanScopeOpen(){return true;}
 """
 pre += "constexpr unsigned kViscidusEncounterType="+re.search(r"kViscidusEncounterType\s*=\s*(\d+)",source)[1]+";\n"
 main=r"""

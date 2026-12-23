@@ -148,11 +148,11 @@ the navmesh.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own authored stand pulls, moves and rest are the rows that happen.
 - **The stall guards and the sight pull were on in the proof** (`AiPlayerbot.DungeonRunStallGuards = 1` and
-  `AiPlayerbot.DungeonRunLosPull = 1`, shipped defaults `0`). With the guards on, a walk re-sent without motion is
+  `AiPlayerbot.DungeonRunLosPull = 1`, both on by default since 1.0). With the guards on, a walk re-sent without motion is
   named and a partial route pauses as `stall:partial`; with the sight pull on, a pack's ranged units that stand and
   shoot are pulled by stepping the party out of their sight and holding.
 - **The run stayed inside the default time cap.** The proof took about 34 minutes against
-  `AiPlayerbot.DungeonRunMaxMinutes = 180`, so the shipped value fits this plan.
+  `AiPlayerbot.DungeonRunMaxMinutes = 180`; the default is `720` since 1.0.
 - **No deaths and no wipe.** The proof had 0 member deaths, 0 wipes, 0 pauses and 0 helps; the tank stayed alive for
   the whole run.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
@@ -171,8 +171,8 @@ the navmesh.
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

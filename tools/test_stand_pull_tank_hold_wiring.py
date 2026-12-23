@@ -171,17 +171,17 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("sServerFacade.GetChaseTarget(bot) == target", held)
         self.assertIn("mm.Clear();", held)
 
-    def test_stand_hold_recall_key_ships_off_and_reads_live(self):
+    def test_stand_hold_recall_key_ships_on_and_reads_live(self):
         tb = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
-        self.assertRegex(tb, r"(?m)^TortoiseBots\.Run\.StandHoldRecallSec = 0$")
-        block = tb[:tb.index("TortoiseBots.Run.StandHoldRecallSec = 0")]
+        self.assertRegex(tb, r"(?m)^TortoiseBots\.Run\.StandHoldRecallSec = 6$")
+        block = tb[:tb.index("TortoiseBots.Run.StandHoldRecallSec = 6")]
         block = block[block.rindex("#    TortoiseBots.Run.StandHoldRecallSec"):]
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
         loader = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
         self.assertIn('SecondsOf("TortoiseBots.Run.StandHoldRecallSec", defaults.standHoldRecallMs, 0, 20, clamped)', loader)
         tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
-        self.assertIn("std::uint32_t standHoldRecallMs = 0;", tuning)
+        self.assertIn("std::uint32_t standHoldRecallMs = 6000;", tuning)
 
     def test_stand_hold_ranged_hit_key_ships_off_and_reads_live(self):
         tb = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()

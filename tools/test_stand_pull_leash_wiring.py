@@ -1394,22 +1394,22 @@ class StandPullAdoptWiringTest(unittest.TestCase):
         self.assertNotRegex(fn, r"\b(pulls|pullTries|pullGuid|joiner\w*)\s*(\+\+|\+=|=[^=])")
         self.assertNotRegex(fn, r"\bstatic\b")
 
-    def test_key_is_read_default_off_and_in_the_tuning_equality(self):
+    def test_key_is_read_default_on_and_in_the_tuning_equality(self):
         self.assertIn('GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival)', self.TUNING_LOADER)
-        self.assertIn("bool standPullAdoptArrival = false;", self.TUNING_H)
+        self.assertIn("bool standPullAdoptArrival = true; ", self.TUNING_H)
         self.assertIn("a.standPullAdoptArrival == b.standPullAdoptArrival", self.TUNING_H)
-        self.assertIn("static_assert(RunTuning{}.standPullAdoptArrival == false", RUN_POLICY)
+        self.assertIn("static_assert(RunTuning{}.standPullAdoptArrival == true", RUN_POLICY)
 
-    def test_template_ships_the_key_off_with_a_reload_block(self):
-        m = re.search(r"^TortoiseBots\.Run\.StandPullAdoptArrival = 0$", self.CONF, re.M)
-        self.assertIsNotNone(m, "TortoiseBots.Run.StandPullAdoptArrival is not shipped as 0")
+    def test_template_ships_the_key_on_with_a_reload_block(self):
+        m = re.search(r"^TortoiseBots\.Run\.StandPullAdoptArrival = 1$", self.CONF, re.M)
+        self.assertIsNotNone(m, "TortoiseBots.Run.StandPullAdoptArrival is not shipped as 1")
         block = self.CONF[:m.start()]
         block = block[block.rindex("#    TortoiseBots.Run.StandPullAdoptArrival"):]
-        self.assertIn("Default:     0", block)
+        self.assertIn("Default:     1", block)
         self.assertIn(".reload config", block)
 
     def test_configuration_doc_lists_the_key(self):
-        self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.StandPullAdoptArrival` \| `0` \|")
+        self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.StandPullAdoptArrival` \| `1` \|")
 
 
 class ChasePathCacheWiringTest(unittest.TestCase):
@@ -1425,9 +1425,9 @@ class ChasePathCacheWiringTest(unittest.TestCase):
     CONFIG_DOC = (ROOT / "docs/server/configuration.md").read_text()
     CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
 
-    def test_key_is_read_on_use_default_off(self):
+    def test_key_is_read_on_use_default_on(self):
         fn = body(self.REACH, "bool ai::StandLeashChasePathCacheOn()", "\n}\n")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", false', fn)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", true', fn)
         self.assertIn("#include \"Config.h\"", self.REACH)
         self.assertIn("bool StandLeashChasePathCacheOn();", self.HEADER)
 
@@ -1775,14 +1775,14 @@ class ChasePathCacheWiringTest(unittest.TestCase):
         self.assertIn("return keptNonEmpty && keptX == routeX && keptY == routeY && keptZ == routeZ;", policy)
 
     def test_template_docs_and_changelog_carry_the_key(self):
-        m = re.search(r"^TortoiseBots\.Run\.ChasePathCache = 0$", self.CONF, re.M)
-        self.assertIsNotNone(m, "TortoiseBots.Run.ChasePathCache is not shipped as 0")
+        m = re.search(r"^TortoiseBots\.Run\.ChasePathCache = 1$", self.CONF, re.M)
+        self.assertIsNotNone(m, "TortoiseBots.Run.ChasePathCache is not shipped as 1")
         block = self.CONF[:m.start()]
         block = block[block.rindex("#    TortoiseBots.Run.ChasePathCache"):]
-        self.assertIn("Default:     0", block)
+        self.assertIn("Default:     1", block)
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
-        self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.ChasePathCache` \| `0` \|")
+        self.assertRegex(self.CONFIG_DOC, r"\| `TortoiseBots\.Run\.ChasePathCache` \| `1` \|")
         self.assertIn("TortoiseBots.Run.ChasePathCache", self.CHANGELOG)
 
 

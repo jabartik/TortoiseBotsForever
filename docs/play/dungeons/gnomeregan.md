@@ -82,7 +82,7 @@ listed trash unit when it joins a pull.
 
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   The two Gnomeregan trash interrupt rows (the Irradiated Pillager's Radiation Bolt and the Holdout Medic's Heal) need
-  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it is off by default and was off in the proof, so a kick is then only
+  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it was off in the proof (on by default since 1.0), so a kick is then only
   the class AI's own.
 - **The land mines are the real hazard.** A Dark Iron Agent summons a Dark Iron Land Mine (8035) at its feet; it arms
   for about 11 seconds, then blows up on anyone within 10 yards. Every bot but a tank in combat steps out of its
@@ -117,7 +117,7 @@ listed trash unit when it joins a pull.
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Off, the shipped default: a stand pull's approach row does not hold outside the pack's reach for pre-pull crowd control. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

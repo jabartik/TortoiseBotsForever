@@ -148,7 +148,7 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn('config.GetIntDefault("AiPlayerbot.DungeonRunAutoCcAbove", 2)', config)
         conf = (ROOT / "forever" / "conf" / "aiplayerbot.conf.dist").read_text()
         self.assertIn("AiPlayerbot.DungeonRunAutoCcAbove = 2", conf)
-        self.assertIn("AiPlayerbot.DungeonRunAutoCc = 1", conf)   # #1296: on by default in dungeons
+        self.assertIn("AiPlayerbot.DungeonRunAutoCc = 0", conf)   # off since 1.0: the proofs ran without it
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         self.assertIn("std::uint32_t autoCcAbove = 2;", policy)
 
