@@ -3238,10 +3238,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
             (run.phase == Phase::Rest || rec.seenPhase == Phase::Rest)))
     {
         RefillRunAmmo(rec, nowMs);
-        ClearRunRestJunk(rec, nowMs);      // TortoiseBots.Run.JunkAtRests: once per rest, nobody in combat
         if (!facts.anyInCombat)
             StockRunPotions(rec, false);
     }
+    ClearRunRestJunk(rec, nowMs);      // TortoiseBots.Run.JunkAtRests: once per rest, nobody in combat
     Observe(rec, nowMs, &facts);
     if (run.state == State::Done)
         Finish(rec, nowMs, false, run.note);
