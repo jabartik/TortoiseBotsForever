@@ -64393,6 +64393,320 @@ static std::size_t CountEvents(const Run& r, const std::string& name)
     return n;
 }
 
+// ---- TortoiseBots.Run.PatrolGateEndPull (#1265): the patrol gate's hold that ends without a clear way ----
+struct PatrolGateEndKeys
+{
+    RunTuning const saved = Tuning();
+    PatrolGateEndKeys(bool endPull, bool direction = false)
+    {
+        RunTuning tuned = saved;
+        tuned.patrolGateEndPull = endPull;
+        tuned.patrolGateDirection = direction;
+        SetTuning(tuned);
+    }
+    ~PatrolGateEndKeys() { SetTuning(saved); }
+};
+
+// The row's unit 22 yd east of the stand (the pull's way runs from it to the lead bot), a level 60 party.
+static Facts GateEndFacts()
+{
+    Facts f = PatrolPullFacts(22.0f);
+    f.units.front().x = -12228.0f;
+    f.units.front().y = -1497.5f;
+    f.standPatrols.clear();
+    f.standPartyLevel = 60;
+    return f;
+}
+
+// An elite patrol of another formation, dx/dy yd from the lead bot.
+static UnitFact GatePatrol(std::uint64_t guid, float dx, float dy = 0.0f, std::uint32_t entry = 10471)
+{
+    UnitFact u = PatrolUnit(guid, entry, std::hypot(dx, dy), 200);
+    u.x = -12250.0f + dx;
+    u.y = -1497.5f + dy;
+    u.level = 60;
+    return u;
+}
+
+// The first hold of a patrol on the pull's way: 180 ticks, the last one the tick it ends on. No order, no pause.
+static void GateEndFirstHold(Run& r, Facts& f)
+{
+    for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+}
+
+// Cathedral 26's geometry: the patrol stays 38 yd from the tank, 25 yd from the pull's way. The first hold ends: one
+// more hold with 20 yd clear, and the shot goes out in it.
+static void TestPatrolGateEndShootsPastAFarPatrol()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.standPatrols = {GatePatrol(20, 30.0f, 24.0f)};
+    GateEndFirstHold(r, f);
+    CHECK(Has(r.note, "one more hold with 20.0 yd clear"));
+    CHECK(CountEvents(r, "patrol-gate-narrow") == 1);
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.standPullCounted.empty());
+    CHECK(CountEvents(r, "patrol-gate-second-over") == 0 && CountEvents(r, "patrol-gate-counted") == 0);
+}
+
+// The target walked out of shot when the first hold ended and is back 10 s later: shot, no pause.
+static void TestPatrolGateEndWaitsForTheTargetInTheSecondHold()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.standPatrols = {GatePatrol(20, -25.0f)};
+    for (std::uint32_t i = 0; i < 180000 / kTickMs - 1; ++i)
+        CHECK(Tick(r, f).empty());
+    f.units.front().distLead = 30.0f;
+    for (std::uint32_t i = 0; i < 10; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    f.units.front().distLead = 22.0f;
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+// The patrol stays 15 yd away through both holds: its two units count into the pull (2 of the pack + 2 = the limit
+// of 4), and the shot goes out.
+static void TestPatrolGateEndCountsThePatrolIn()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.units.push_back(PatrolUnit(10, 11368, 23.0f, 100));
+    f.units.front().packGuids = {10}; // the pick's group, as the glue reads it
+    // The second patrol unit is 27 yd off: it walks with the first, so it counts too.
+    f.standPatrols = {GatePatrol(20, -15.0f), GatePatrol(21, -27.0f)};
+    GateEndFirstHold(r, f);
+    for (std::uint32_t i = 0; i < 180000 / kTickMs - 1; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.standPullCounted.empty());
+    CHECK(Tick(r, f).empty()); // the second hold ends: counted in
+    CHECK(r.state == State::Running);
+    CHECK(r.standPullCounted.size() == 2 && r.standPullCounted.count(20) && r.standPullCounted.count(21));
+    CHECK(Has(r.note, "4 units") && Has(r.note, "limit of 4"));
+    CHECK(CountEvents(r, "patrol-gate-narrow") == 1 && CountEvents(r, "patrol-gate-second-over") == 1 &&
+        CountEvents(r, "patrol-gate-counted") == 1);
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.joinerPack.count(20) && r.joinerPack.count(21));
+
+    // The fight: the counted units are this pull's, no joiners.
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    fight.stepFightRead = true;
+    fight.standPatrols.clear();
+    fight.standPullOwnRead = {100};
+    for (std::uint64_t guid : {9, 10, 20, 21})
+    {
+        UnitFact u = guid < 20 ? PatrolUnit(guid, 11368, 5.0f, 100) : GatePatrol(guid, -5.0f);
+        u.engaged = u.hitsParty = true;
+        fight.engagedUnits.push_back(u);
+    }
+    Tick(r, fight);
+    Tick(r, fight);
+    CHECK(r.joinerAdds.empty());
+    CHECK(r.stepOwnFought.count(20) && r.stepOwnFought.count(21));
+
+    // The pack is dead, one patrol unit walked home alive: the row is not done.
+    Facts after = fight;
+    after.anyInCombat = false;
+    after.units.clear();
+    after.engagedUnits.clear();
+    after.packClearRepulls = 3; // a survivor is pulled again before the row pauses on it
+    for (std::uint64_t guid : {9, 10, 20, 21})
+    {
+        OwnUnitFact u = Held(guid, guid < 20 ? 11368 : 10471, 50, guid == 20 ? OwnUnitState::Alive : OwnUnitState::Dead);
+        u.x = -12262.0f;
+        u.y = -1497.5f;
+        u.z = 132.8f;
+        u.formation = guid < 20 ? 100 : 200;
+        u.formationRead = true;
+        after.stepFightUnits.push_back(u);
+    }
+    for (std::uint32_t i = 0; i < 5; ++i)
+        Tick(r, after);
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(Has(r.note, "for 10471 0x0000000000000014")); // re-pulled as the row's own survivor
+    for (OwnUnitFact& u : after.stepFightUnits)
+    {
+        u.state = OwnUnitState::Dead;
+        u.health = 0;
+    }
+    for (std::uint32_t i = 0; i < 5 && r.step == 1; ++i)
+        Tick(r, after);
+    CHECK(r.step == 2);
+}
+
+// Four patrol units with the pack's two: 6 units, over the row's 4: the pause names the sum and the units.
+static void TestPatrolGateEndPausesOverTheLimit()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.units.push_back(PatrolUnit(10, 11368, 23.0f, 100));
+    f.standPatrols = {GatePatrol(20, -15.0f), GatePatrol(21, -16.0f), GatePatrol(22, -17.0f), GatePatrol(23, -18.0f)};
+    GateEndFirstHold(r, f);
+    for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1);
+    CHECK(r.note == "patrol pull: patrol 10471 0x0000000000000014 never left in two holds: 6 units would "
+        "come with this pull, over the row's limit of 4 (2 of this pack and 4 of the patrol: 10471 0x0000000000000014, "
+        "10471 0x0000000000000015, 10471 0x0000000000000016, 10471 0x0000000000000017): pull them, then .bot run resume "
+        "(the step then pulls as a plain pull), or .bot run skip");
+    CHECK(r.standPullCounted.empty());
+    CHECK(CountEvents(r, "patrol-gate-second-over") == 1 && CountEvents(r, "patrol-gate-counted") == 0);
+}
+
+// ... and with the row's own `item` 6 the same six are pulled.
+static void TestPatrolGateEndTakesTheRowsLimit()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].item = 6;
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.units.push_back(PatrolUnit(10, 11368, 23.0f, 100));
+    f.standPatrols = {GatePatrol(20, -15.0f), GatePatrol(21, -16.0f), GatePatrol(22, -17.0f), GatePatrol(23, -18.0f)};
+    GateEndFirstHold(r, f);
+    for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.standPullCounted.size() == 4);
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+// One patrol unit 25 yd off that may or may not be counted in. Never counted: a boss, a unit a boss row lists, an
+// elite 3 or more levels above the party: it keeps the full clearance and the row pauses as before.
+static void GateEndNeverCounted(UnitFact const& patrol, bool never)
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    PlanStep boss = BossStep(0, 15000);
+    boss.entries = {15001};
+    plan.steps.push_back(boss);
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.standPatrols = {patrol};
+    GateEndFirstHold(r, f);
+    if (!never)
+    {
+        CHECK(Tick(r, f) == "pullback 9");
+        return;
+    }
+    for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1);
+    CHECK(Has(r.note, "stayed within 30.0 yd of the pull's way for 180 s"));
+    CHECK(r.standPullCounted.empty());
+    CHECK(CountEvents(r, "patrol-gate-second-over") == 1 && CountEvents(r, "patrol-gate-counted") == 0);
+}
+
+static void TestPatrolGateEndNeverCountsABossOrAHighElite()
+{
+    GateEndNeverCounted(GatePatrol(20, -25.0f, 0.0f, 15000), true);
+    GateEndNeverCounted(GatePatrol(20, -25.0f, 0.0f, 15001), true);
+    UnitFact core = GatePatrol(20, -25.0f);
+    core.coreBoss = true;
+    GateEndNeverCounted(core, true);
+    UnitFact high = GatePatrol(20, -25.0f);
+    high.level = 63;
+    GateEndNeverCounted(high, true);
+    UnitFact below = high;
+    below.level = 62;
+    GateEndNeverCounted(below, false);
+    UnitFact trash = high;
+    trash.normalRank = true;
+    GateEndNeverCounted(trash, false);
+}
+
+// Between the holds the shot goes out the first moment the patrol is farther than 20 yd and not walking toward the
+// party: with the direction key on a patrol walking closer holds, one walking away or standing does not.
+static void TestPatrolGateEndReadsTheWalkInTheSecondHold()
+{
+    for (bool const direction : {true, false})
+    {
+        PatrolGateEndKeys const keys(true, direction);
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = GateEndFacts();
+        f.standPatrols = {GatePatrol(20, -30.0f)};
+        GateEndFirstHold(r, f);
+        UnitFact& patrol = f.standPatrols.front();
+        patrol.nextKnown = true;
+        patrol.nextX = -12275.0f;
+        patrol.nextY = -1497.5f;
+        patrol.nextZ = f.leadZ;
+        if (direction)
+        {
+            CHECK(Tick(r, f).empty());
+            CHECK(r.state == State::Running);
+            patrol.nextKnown = false; // it stands: not walking toward the party
+        }
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+}
+
+// The units that walk no patrol (the plain pull): the same two holds, and the pull is not held again at its dispatch.
+static void TestPatrolGateEndReleasesThePlainPull()
+{
+    for (float const patrolDx : {-25.0f, -15.0f})
+    {
+        PatrolGateEndKeys const keys(true);
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(40.0f);
+        f.standPartyLevel = 60;
+        f.units.front().patrols = false;
+        f.units.front().x = -12210.0f;
+        f.units.front().y = -1497.5f;
+        f.standPatrols.clear();
+        CHECK(Tick(r, f).empty()); // the one-tick note
+        f.standPatrols = {GatePatrol(20, patrolDx)};
+        std::uint32_t const holds = patrolDx < -20.0f ? 1 : 2;
+        for (std::uint32_t i = 0; i < holds * (180000 / kTickMs); ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+        Tick(r, f); // released to the plain pull
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.shotStandFor == 9 && r.note.find("patrol pull") == std::string::npos);
+        CHECK(r.standPullCounted.size() == (holds == 2 ? 1u : 0u));
+    }
+}
+
+// No patrol: the key changes nothing.
+static void TestPatrolGateEndWithoutAPatrol()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    CHECK(Tick(r, f) == "pullback 9");
+    CHECK(r.standPullEndStage == 0 && CountEvents(r, "patrol-gate-narrow") == 0);
+}
+
+// The key off: the first hold's end pauses with today's text.
+static void TestPatrolGateEndKeyOffPausesAsBefore()
+{
+    PatrolGateEndKeys const keys(false);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.standPatrols = {GatePatrol(20, 30.0f, 24.0f)};
+    for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.step == 1);
+    CHECK(r.note == "patrol pull: patrol 10471 0x0000000000000014 stayed within 30.0 yd of the pull's way for 180 s: pull it, "
+        "then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+    CHECK(r.standPullEndStage == 0 && CountEvents(r, "patrol-gate-narrow") == 0);
+}
+
 static MemberFact StandMember(const std::string& name, float dx)
 {
     MemberFact m = Mem(name, std::fabs(dx));
@@ -119405,6 +119719,16 @@ int main()
     TestPatrolGateDirectionHoldsATurningPatrol();
     TestPatrolGateDirectionOffKeepsDistanceOnly();
     TestPatrolGateDirectionUnreadWalkHolds();
+    TestPatrolGateEndShootsPastAFarPatrol();
+    TestPatrolGateEndWaitsForTheTargetInTheSecondHold();
+    TestPatrolGateEndCountsThePatrolIn();
+    TestPatrolGateEndPausesOverTheLimit();
+    TestPatrolGateEndTakesTheRowsLimit();
+    TestPatrolGateEndNeverCountsABossOrAHighElite();
+    TestPatrolGateEndReadsTheWalkInTheSecondHold();
+    TestPatrolGateEndReleasesThePlainPull();
+    TestPatrolGateEndWithoutAPatrol();
+    TestPatrolGateEndKeyOffPausesAsBefore();
     TestPatrolWalksAwayReadsTheWay();
     TestPatrolStandPullWaitsForAPatrolNearThePullsWay();
     TestPatrolStandPullIgnoresAnotherFloor();
