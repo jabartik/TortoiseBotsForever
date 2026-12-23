@@ -5775,6 +5775,7 @@ struct Run
     std::unordered_map<int, std::uint64_t> ccIconPrev;
     std::uint64_t focusGuid = 0;              // the kill-first unit focused in this fight
     std::uint64_t focusSentMs = 0;            // runMs of the focus order last sent for it (kTotemRefocusMs)
+    std::uint64_t focusEngagedMs = 0;         // runMs the focused unit was last read in the fight (KillOrderHeld)
     // Kill-first units whose focus was refused (kFocusRefusedIgnoreMs): unit ->
     // runMs until which PickKillFirst passes it over. focusUnstayed: such a
     // refusal this fight (CommanderFocus takes every bot off "stay" before it
@@ -24729,6 +24730,7 @@ inline std::string IssueKillFirstFocus(Run& r, const UnitFact& k, bool movesSkul
     }
     r.focusGuid = k.guid;
     r.focusSentMs = r.runMs;
+    r.focusEngagedMs = r.runMs;
     r.note = "fighting: kill " + std::to_string(k.entry) + " first";
     return "focus " + std::to_string(k.guid);
 }
@@ -25134,6 +25136,43 @@ inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
     return true;
 }
 
+// The focused unit a kill order step holds on to: one the order names that still passes the focus's vetoes (alive in the
+// read, not evading home, not crowd-controlled, protected or refused), in the fight or out of it for at most
+// kFightKillGraceMs (Run::focusEngagedMs): a unit that drops out of the engaged list for a moment must not send the skull
+// to a higher priority number and back. `priority` is its own. Null for none.
+inline const UnitFact* KillOrderHeld(const Run& r, const Facts& f, const std::vector<std::uint32_t>& keys,
+    const std::unordered_set<std::uint64_t>& protectedGuids, int& priority)
+{
+    if (!r.focusGuid)
+        return nullptr;
+    const UnitFact* held = nullptr;
+    bool engaged = false;
+    for (const UnitFact& u : f.engagedUnits)
+        if (u.guid == r.focusGuid)
+        {
+            held = &u;
+            engaged = u.engaged;
+            break;
+        }
+    if (!held)
+        for (const UnitFact& u : f.units)
+            if (u.guid == r.focusGuid)
+            {
+                held = &u;
+                break;
+            }
+    if (!held || IsProtectedPartyUnit(*held, protectedGuids) || !held->hostile || !held->attackable || held->evading ||
+        held->stealthed || held->polymorphed || FleeingFocusVetoed(r, f, *held) || r.ccSent.count(held->guid))
+        return nullptr;
+    auto const refused = r.focusRefused.find(held->guid);
+    if (refused != r.focusRefused.end() && r.runMs < refused->second)
+        return nullptr;
+    if (!engaged && r.runMs > r.focusEngagedMs + kFightKillGraceMs)
+        return nullptr;
+    priority = KillOrderPriority(r, keys, held->entry);
+    return priority >= 0 ? held : nullptr;
+}
+
 // The pack's own focus. The run's skull otherwise comes from the plan's kill_first list alone, so a wing whose list
 // names one entry (scarlet_library: 4291, its Scarlet Diviner) had a skull on that entry's pulls and none on the
 // others — "the tank only marks the Scarlet Diviners". When no kill_first unit of this fight is eligible, the step's
@@ -25147,10 +25186,11 @@ inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
 // AiPlayerbot.DungeonRunPackFocusSparesTacticUnits leaves every unit the boss tactics own out on every step kind
 // (PackFocusSparesEntry): a boss engaged before his boss step is skulled on a move step otherwise, and that skull's
 // attack order takes every bot's target off the unit its row's seek needs.
-// A row with kPlanFlagKillOrder (KillOrderStep): a unit its order names (KillOrderPriority: a pull row's `entries` list,
-// a boss row's open kill_first tactic rows) that passes the same vetoes is picked ahead of all of the above, the step's boss and the rows' own adds included: the lowest
-// priority number, then the focused one, then the nearest. None such: the rule without the flag. The plan's own
-// kill_first skull stays first.
+// A row with kPlanFlagKillOrder (KillOrderStep): a unit its order names (KillOrderPriority: a pull row's `entries`
+// list, a boss row's open kill_first tactic rows) that passes the same vetoes is picked ahead of all of the above, the
+// step's boss and the rows' own adds included: the lowest priority number, then the focused one, then the nearest. The
+// focused one of them stays through a short gap in the engaged read (KillOrderHeld). None such: the rule without the
+// flag. The plan's own kill_first skull stays first.
 inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
@@ -25225,6 +25265,14 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
             best = &u;
             bestClass = cls;
         }
+    }
+    if (killOrder)
+    {
+        // The held unit stays unless a unit of a strictly lower priority number is there (returned as it is: the same
+        // guid sends no order and drops no focus).
+        int heldPriority = -1;
+        if (const UnitFact* const h = KillOrderHeld(r, f, orderKeys, protectedGuids, heldPriority))
+            return ordered && orderedPriority < heldPriority ? ordered : h;
     }
     if (ordered)
         return ordered;
@@ -59517,6 +59565,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         if (r.focusGuid != 0 && CannotDieNow(r, r.focusGuid))
             DropFocus(r);
         SettleFocusIcons(r, f);
+        for (const UnitFact& u : f.engagedUnits)
+            if (u.guid == r.focusGuid && u.engaged)
+                r.focusEngagedMs = r.runMs;
         if (const UnitFact* const h = PlayerSkullFocus(r, f))
         {
             // Its focus was refused a moment ago (kFocusRefusedIgnoreMs): left alone for the window, like any

@@ -117979,6 +117979,69 @@ static void TestKillOrderLeavesTheUnflaggedWarlockPulls()
     }
 }
 
+// A held unit that leaves the engaged list for a moment, alive and attackable, keeps the skull against a higher priority
+// number; it is given up when it evades home.
+static void TestKillOrderTickKeepsTheHeldBossThroughAGap()
+{
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 14325;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    ai::BossTacticTable table;
+    CHECK(table.Add(KillRow(14325, 14325, 1)));
+    CHECK(table.Add(KillRow(14325, 11450, 2)));
+    table.Seal();
+    Facts both = Party(0);
+    both.anyInCombat = true;
+    both.engagedUnits = {Engaged(Unit(1, 14325, 8)), Engaged(Unit(2, 11450, 3))};
+    both.units = both.engagedUnits;
+    Facts gap = both;
+    gap.engagedUnits.erase(gap.engagedUnits.begin());
+    gap.units[0].engaged = false;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    CHECK(Tick(r, both) == "focus 1");
+    CHECK(Tick(r, gap).empty());
+    CHECK(r.focusGuid == 1 && r.focusIconGuid == 1);
+    CHECK(Tick(r, both).empty());
+    CHECK(r.focusGuid == 1);
+    Facts home = gap;
+    home.units[0].evading = true;
+    CHECK(Tick(r, home) == "focus 2");
+}
+
+// The same for a Reaver held on a pull row, and a unit out of the fight for longer than the grace is given up.
+static void TestKillOrderTickKeepsTheHeldReaverThroughAGap()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts units = Party(0);
+    units.units = {Unit(1, 11448, 3), Unit(2, 11450, 6)};
+    units.units[0].caster = true;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Tick(r, units); // the pull
+    Facts both = DmnPackFight();
+    both.engagedUnits.pop_back();
+    both.units = both.engagedUnits;
+    Facts gap = both;
+    gap.engagedUnits.pop_back();
+    gap.units[1].engaged = false;
+    CHECK(Tick(r, both) == "focus 2");
+    CHECK(Tick(r, gap).empty());
+    CHECK(r.focusGuid == 2);
+    CHECK(Tick(r, both).empty());
+    std::string order;
+    std::uint64_t const left = r.runMs;
+    while (order.empty() && r.runMs < left + 3 * kFightKillGraceMs)
+        order = Tick(r, gap);
+    CHECK(order == "focus 1");
+    CHECK(r.runMs - left > kFightKillGraceMs);
+}
+
 // The automatic crowd control's boss-tactics exclusion on a flagged step: an entry the kill order names keeps the ones
 // that are not needed for the focus holdable, so one Reaver is still sheeped.
 static Facts DmnCcFacts()
@@ -120558,6 +120621,8 @@ int main()
     TestKillOrderTickAndEventLine();
     TestKillOrderTickMovesTheSkullToTheArrivingReaver();
     TestKillOrderLeavesTheUnflaggedWarlockPulls();
+    TestKillOrderTickKeepsTheHeldBossThroughAGap();
+    TestKillOrderTickKeepsTheHeldReaverThroughAGap();
     TestKillOrderKeepsOneReaverForTheSheep();
     TestKillOrderSheepInTheFight();
     std::cout << "test_dungeon_run_policy: ok\n";
