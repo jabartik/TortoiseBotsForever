@@ -46,7 +46,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
                         station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
-        self.assertIn("return FormationPackSeen(bot, x, y, z, pack);", station)
+        self.assertIn("return FormationPackSeen(bot, px, py, pz, pack);", station)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
         read = read[:read.index("\n}\n")]

@@ -874,7 +874,7 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::St
     StandLeashIdlePacksOf(ai, bot, out);
 }
 
-// Whether the slot (x, y, z) has sight of the enemy: one behind a wall does not refuse it.
+// Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
 bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
 {
     return PointSeesPoint(bot, x, y, z, pack.x, pack.y, pack.z);

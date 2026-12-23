@@ -620,8 +620,8 @@ namespace ai
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), WorldTimer::getMSTime(), [&](float& x, float& y, float& z) {
                     return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
-                        taken.data(), taken.size(), [&](StandPullIdlePack const& pack) {
-                            return FormationPackSeen(bot, x, y, z, pack);
+                        taken.data(), taken.size(), [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                            return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
                         });
                 });
             if (!memory.wantWalk)
