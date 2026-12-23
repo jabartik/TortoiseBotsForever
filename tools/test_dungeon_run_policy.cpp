@@ -14183,6 +14183,48 @@ static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
     CHECK(r.state == State::Running && !r.wipeReturnOwed && !r.regroup && r.step == 2);
 }
 
+// The owed return's raise does not stop at the first living member: with a hostile by Ann it lands beside Bo, and
+// nobody is owed a bring here, so both spots come from the owed return's own rule.
+static void TestOwedReturnRaisePassesOverAHeldFirstMember()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 130.0f);
+    boss.entry = 14325;
+    boss.radius = 5.0f;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), Step(PlanStepKind::Move, 90.0f), boss,
+        Step(PlanStepKind::Move, 170.0f)};
+    auto facts = [](std::vector<std::string> dead, std::vector<MemberFact> members)
+    {
+        Facts f = Party(130.0f);
+        f.reviveRouteReturn = true;
+        f.leadAlive = std::find(dead.begin(), dead.end(), "Tanky") == dead.end();
+        f.dead = static_cast<std::uint32_t>(dead.size());
+        f.alive = 5 - f.dead;
+        f.deadNames = std::move(dead);
+        f.members = std::move(members);
+        for (MemberFact const& m : f.members)
+            f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+        f.seen = false;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        return f;
+    };
+    Run r = Start(&plan, 3);
+    Facts fight = facts({}, {Mem("Ann", 3.0f), Mem("Bo", 4.0f), Mem("Hun", 5.0f), Mem("Di", 5.0f)});
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    Tick(r, fight);
+    Facts all = facts({"Tanky", "Ann", "Bo", "Hun", "Di"}, {});
+    Tick(r, all);
+    Tick(r, all);
+    Facts part = facts({"Tanky", "Hun"},
+        {MemberAt("Ann", 48.0f, 0.0f, 0.0f, 82.0f), MemberAt("Bo", 46.0f, 0.0f, 0.0f, 84.0f), MemberAt("Di", 44.0f, 0.0f, 0.0f, 86.0f)});
+    UntilRaise(r, part, [](RaiseSpot const& s) { return !s.atPoint && s.anchor == "Ann" ? "a hostile (entry 5)" : ""; }, 120000);
+    CHECK(r.wipeReturnOwed && r.reviveBring.empty());
+    CHECK((r.ghostRescues == std::vector<std::string>{"Tanky", "Hun"}));
+    CHECK(r.ghostRescueAt.anchor == "Bo" && !r.ghostRescueAt.atPoint && r.ghostRescueAt.x == 46.0f);
+}
+
 // The raise lands where the landing was read: a member 2 yd on since is read again, 0.5 yd changes nothing.
 static void TestDeadLeadRaiseLandsWhereTheLandingWasRead()
 {
@@ -120210,6 +120252,95 @@ static void TestWetWayKeepsTheHopPullOfAFish()
     CHECK(!StepFightRecordHolds(r, f, rec));
 }
 
+// The pool pull row (it lists 4810) with one unlisted 4827 in its fight record; `reads` adds what the party's reads hold.
+template <class Reads> static std::size_t PoolRowStepWith(Reads reads)
+{
+    DungeonPlan plan;
+    PlanStep pull = Step(PlanStepKind::Pull, 40);
+    pull.entry = 4810;
+    pull.radius = 7;
+    plan.steps = {pull, Step(PlanStepKind::Move, 80)};
+    Facts f = Party(40);
+    MemberFact war = Mem("Tanky", 0);
+    war.x = 40.0f;
+    f.members = {war};
+    OwnUnitFact rec = Held(7, 4827, 95);
+    rec.x = 56.0f;
+    rec.z = -1.0f;
+    rec.aquatic = true;
+    f.stepFightUnits = {rec};
+    f.stepFightRead = true;
+    PoolSpot(f);
+    reads(f);
+    Run r = Start(&plan);
+    for (int i = 0; i < 40 && r.step == 0 && r.state == State::Running; ++i)
+        Tick(r, f);
+    return r.step;
+}
+
+// A fish that bites holds the row whichever read shows the bite and whatever shape it has, not only a melee hit in the
+// engaged read.
+static void TestFishBiteOnAnyReadHoldsTheRow()
+{
+    auto const bite = [] { UnitFact u = DeepUnit(7, 4827, -1.0f); u.x = 56.0f; return u; };
+    CHECK(PoolRowStepWith([](Facts&) {}) == 1); // nothing bites: the row is done
+    CHECK(PoolRowStepWith([&](Facts& f) { UnitFact u = bite(); u.reachesTarget = true; f.partyAttackers = {u}; }) == 0);
+    CHECK(PoolRowStepWith([&](Facts& f) { UnitFact u = bite(); u.castingAtRange = true; f.members[0].engaged = {u}; }) == 0);
+    CHECK(PoolRowStepWith([&](Facts& f) { UnitFact u = bite(); u.hitting = true; f.raid.walkAttackers = {u}; }) == 0);
+}
+
+// A member walking deep in the pool does not switch the rule off: a fish that hurts nobody still holds no row.
+static void TestMemberDeepInThePoolLeavesAnIdleFishIdle()
+{
+    CHECK(PoolRowStepWith([](Facts& f)
+    {
+        MemberFact wet = MemberAt("Bo", 56.0f, 0.0f, -10.0f, 18.0f);
+        wet.inWater = true;
+        f.members.push_back(wet);
+    }) == 1);
+}
+
+// The stand's and the wipe return's read, point by point: only a dry landing of a row with no swim flag leaves the idle
+// fish out. A wet landing, a swum row, a walker deep in the pool and a biting fish keep the whole read.
+static void TestIdleFishReadViewKeepsAWetLandingAndADeepWalker()
+{
+    auto const left = [](bool flagged, float readX, float readZ, bool aquatic, float unitZ, bool biting)
+    {
+        DungeonPlan plan;
+        PlanStep pull = PullStep(40.0f, {4810});
+        if (flagged)
+            pull.flags |= ai::kPlanFlagSwimOk;
+        plan.steps = {pull};
+        Run r = Start(&plan);
+        Facts f = Party(40);
+        PoolSpot(f);
+        f.rescueRead = true;
+        f.rescueReadX = readX;
+        f.rescueReadZ = readZ;
+        StandPackReach unit;
+        unit.entry = 4827;
+        unit.guid = 7;
+        unit.x = 56.0f;
+        unit.z = unitZ;
+        unit.reachYd = 20.0f;
+        unit.aquatic = aquatic;
+        f.rescueReach = {unit};
+        if (biting)
+        {
+            UnitFact bite = DeepUnit(7, 4827, unitZ);
+            bite.hitting = true;
+            f.engagedUnits = {bite};
+        }
+        Facts out;
+        return IdleFishReadView(r, f, out) ? out.rescueReach.size() : f.rescueReach.size();
+    };
+    CHECK(left(false, 45.0f, 0.0f, true, -1.0f, false) == 0);   // the dry landing: the idle fish is left out
+    CHECK(left(false, 56.0f, -1.0f, true, -1.0f, false) == 1);  // the landing lies in the pool
+    CHECK(left(true, 45.0f, 0.0f, true, -1.0f, false) == 1);    // the row is swum
+    CHECK(left(false, 45.0f, 0.0f, false, -12.0f, false) == 1); // deep, but it can walk out
+    CHECK(left(false, 45.0f, 0.0f, true, -1.0f, true) == 1);    // it bites
+}
+
 int main()
 {
     TestIdleFishHoldsNoRowAndIsNotPulled();
@@ -120217,6 +120348,9 @@ int main()
     TestIdleFishHoldsNoStand();
     TestIdleFishIsNoHopPull();
     TestWetWayKeepsTheHopPullOfAFish();
+    TestFishBiteOnAnyReadHoldsTheRow();
+    TestMemberDeepInThePoolLeavesAnIdleFishIdle();
+    TestIdleFishReadViewKeepsAWetLandingAndADeepWalker();
     TestFinalBossWithFallenMember();
     TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
@@ -120908,6 +121042,7 @@ int main()
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
     TestDeadLeadIsRaisedDuringAStandRowReturn();
     TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart();
+    TestOwedReturnRaisePassesOverAHeldFirstMember();
     TestDeadLeadRaiseLandsWhereTheLandingWasRead();
     TestDeadLeadClockRestartsOnAFightTickThatEndsEarly();
     TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn();
