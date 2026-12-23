@@ -39,6 +39,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.ShareTargets`](#aiplayerbotsharetargets) | `1` | Lets nearby friendly bots share their list of attackers. |
 | [`AiPlayerbot.GlobalCooldown`](#aiplayerbotglobalcooldown) | `1500` | Milliseconds between rapid spell casts. |
 | [`AiPlayerbot.InterruptIgnoresThreat`](#aiplayerbotinterruptignoresthreat) | `0` | Lets pure interrupts ignore the threat back-off. |
+| [`AiPlayerbot.InterruptKeepForListed`](#aiplayerbotinterruptkeepforlisted) | `0` | Keeps one kick back for a dangerous cast that is listed. |
 | [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | One loose non-elite no longer holds area spells back. |
 | [`AiPlayerbot.InterruptAllowStun`](#aiplayerbotinterruptallowstun) | `0` | Counts a stun as an interrupt. |
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
@@ -277,6 +278,17 @@ Lets area damage go on while a loose non-elite enemy attacks somebody else.
 <summary>How it works in detail</summary>
 
 A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other area spells back while its threat on any enemy it could hit is 50 % of the tank's or more. An enemy the tank never touched counts as 100 %, so one loose add stops every area spell. With this on, a non-elite creature that is attacking somebody who is not a tank of the group no longer counts. Elites and bosses, enemies the tank holds, enemies under crowd control, enemies attacking nobody and enemies attacking a bot that is below medium health (`AiPlayerbot.MediumHealth`) count for that bot as before, and the separate checks that keep an area spell away from sleeping enemies and unpulled packs are unchanged. The line for the bot's current target (80 %) also stays.
+
+</details>
+
+### `AiPlayerbot.InterruptKeepForListed`
+Keeps one kick back for the casts that matter.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>How it works in detail</summary>
+
+Some enemies have a listed cast that takes a member out of the fight (a Polymorph on the healer), listed by a hand `ai_boss_tactic` `interrupt` row. Without this key a bot spends its interrupt on the first cast it sees, often a damage spell of the same enemy, and has none left for the listed one. With it on, while such an enemy is alive in the fight, the party's best kicker that is ready and reaches it (nearest first) does not spend its interrupt on a cast nobody lists. With several listed casters the first one (by id) that has such a kicker counts. A caster that cannot be interrupted, or that no ready kicker reaches, holds nobody back (line of sight is not checked). The other kickers kick as before, and so does everybody once no listed caster is left. A heal or a crowd-control cast is never held, nor is a player's ordered interrupt. Only hand rows make a listed caster (a plan's `interrupt_spells` list does not), the key works with `AiPlayerbot.DungeonRunInterruptOrder` on or off, stuns do not count while `AiPlayerbot.InterruptAllowStun` is off, and a sheeped, sapped or confused caster is passed over (a short stun on it changes nothing). Shaman damage shocks share Earth Shock's cooldown and are not held back.
 
 </details>
 

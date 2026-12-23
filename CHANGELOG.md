@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Protection paladin bots keep Hammer of Justice for a cast when a mana user is among the attackers, instead of spending it on the walk to the pull
 - Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
 - Rogue bots no longer go into Stealth in the middle of a party fight and then stand idle. Cat druid bots no longer start Prowl in the middle of one.
+- New key `AiPlayerbot.InterruptKeepForListed` (default off): while an enemy with a listed dangerous cast is in the fight, one kick is kept for it (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
 - Dungeon runs: when enemies still attack the party as a run ends, the bots keep fighting and are told to stay only once nothing has attacked them for 3 seconds, or after 60 seconds (#1265)
 - A dead lead bot no longer ends your run: it pauses after three minutes, a body beside a live pack is brought back to the entrance once the fight is over, and your chat says what happened (#1265)
