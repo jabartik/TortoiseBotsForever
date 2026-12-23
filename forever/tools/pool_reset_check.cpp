@@ -421,6 +421,79 @@ void TestALineageColumnProbeThatAnswersTheRetryStillResets()
     CHECK(HasStateRow("t-column2"));
 }
 
+// A probe without an answer is never read as "no". The pause column: the pool stays paused.
+void TestAnUnansweredPauseColumnProbeReadsAsPaused()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.failSchemaMatch = "'pool_name', 'pool_paused'";
+    CharacterDatabase.failSchemaTimes = 100;
+    CHECK(pool::Reset::PurgePaused());
+    pool::Reset::PlanAtStartup("once:t-pause");
+    CHECK(!pool::Reset::Active());
+    CHECK(fakeDeletes.empty());
+}
+
+// A module table's probe: the character is not deleted, or its rows would stay for the next character with its guid.
+void TestAnUnansweredModuleTableProbeDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.moduleCommanderGuids = { 101 };
+    CharacterDatabase.failSchemaMatch = "TABLE_NAME = 'tb_commander_binding'";
+    CharacterDatabase.failSchemaTimes = 100;
+    pool::Reset::PlanAtStartup("once:t-rows");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(HasCoreCharacter(101) && HasCoreCharacter(102));
+    CHECK(CharacterDatabase.moduleCommanderGuids.size() == 1);
+    CHECK(!HasStateRow("t-rows"));
+}
+
+// A guild gold table's probe: it is not "this install has no such table, so nothing is owed".
+void TestAnUnansweredGuildGoldProbeDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.failSchemaMatch = "'bot_guid', 'guild_gold_held'";
+    CharacterDatabase.failSchemaTimes = 100;
+    pool::Reset::PlanAtStartup("once:t-gold");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(!HasStateRow("t-gold"));
+}
+
+// Both registry reads empty because neither answered: that is no empty pool. The token is not used up.
+void TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.failPoolCharacterReads = true;
+    pool::Reset::PlanAtStartup("once:t-empty");
+    CharacterDatabase.failPoolCharacterReads = false;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(!HasStateRow("t-empty"));
+}
+
+void TestAPurgeRefusesARegistryThatDoesNotAnswer()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedLineageRow(101, "Poolone");
+    CharacterDatabase.failPoolCharacterReads = true;
+    pool::Reset::PurgeReport const report = pool::Reset::StartPurge();
+    CharacterDatabase.failPoolCharacterReads = false;
+    CHECK(!report.started);
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+    CHECK(CharacterDatabase.lineageRows.size() == 1);
+    CHECK(!pool::Reset::PurgePaused());
+}
+
 // The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
 void SeedGroup(uint32 group, std::initializer_list<uint64> members)
 {
@@ -970,6 +1043,11 @@ int main()
     TestAReconciledLineageClaimRecordsItsLineageRow();
     TestAnOldCharacterTableGetsTheClaimColumns();
     TestPairsFixRepairsOnlyEligiblePoolBots();
+    TestAnUnansweredPauseColumnProbeReadsAsPaused();
+    TestAnUnansweredModuleTableProbeDeletesNothing();
+    TestAnUnansweredGuildGoldProbeDeletesNothing();
+    TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken();
+    TestAPurgeRefusesARegistryThatDoesNotAnswer();
 
     if (g_fail)
     {
