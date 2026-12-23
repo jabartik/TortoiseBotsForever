@@ -54,6 +54,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 ## Following and catching up
 
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
+- Standing beside an instance exit that takes whoever stands in it, you do not lose your bots: they keep their follow and formation spots outside it, and follow you out when you leave.
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.
 

@@ -565,7 +565,10 @@ public:
     static GameObject* GetGameObject(std::pair<ObjectGuid::LowType const, GameObjectData> const* gameObjectDataPair);
     WorldObject* GetWorldObject(ObjectGuid guid);
     std::vector<Player*> GetPlayersInGroup();
-    void DropQuest(uint32 questId);
+    // True when the quest left the log; false when it is kept (lent item, or the core refused) or was not there.
+    bool DropQuest(uint32 questId);
+    // The player's answer for a quest DropQuest kept.
+    char const* WhyQuestKept(uint32 questId);
     std::vector<const Quest*> GetAllCurrentQuests();
     std::vector<const Quest*> GetCurrentIncompleteQuests();
     std::set<uint32> GetAllCurrentQuestIds();

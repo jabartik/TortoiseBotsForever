@@ -340,6 +340,20 @@ namespace ai
         return before == FormationSlotRead::Clear && now != FormationSlotRead::Clear;
     }
 
+    // #1265: a slot in an instance exit is none. Judged on the stored point, where the walk goes: the tick turns the
+    // formation's checked spot to the settled facing. True when it was dropped.
+    template <class InExit>
+    inline bool FormationStationDropExitSlot(FormationStationMemory& memory, InExit const& inExit)
+    {
+        if ((memory.slotRead != FormationSlotRead::Clear && memory.slotRead != FormationSlotRead::Replaced) ||
+            !inExit(memory.slotX, memory.slotY, memory.slotZ))
+            return false;
+        memory.slotRead = FormationSlotRead::NoSpot;
+        memory.walking = false;
+        memory.wantWalk = false;
+        return true;
+    }
+
     // The trigger owns the "where and when" half: it stamps this tick's slot
     // and decides whether a walk should be issued now. A new formation serial
     // starts the memory over. The bot settles inside kExit; a bot inside the

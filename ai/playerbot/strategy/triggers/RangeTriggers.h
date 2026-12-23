@@ -648,7 +648,10 @@ namespace ai
                     return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
                         taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
                 });
-            if (FormationStationDropsSlot(before, memory.slotRead))
+            bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
+                return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
+            });
+            if (exitSlot || FormationStationDropsSlot(before, memory.slotRead))
                 FormationEndSlotMove(bot, followTarget, memory);
             if (!memory.wantWalk)
                 return false;

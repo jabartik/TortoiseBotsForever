@@ -19,6 +19,7 @@
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/TbRunLent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -780,6 +781,9 @@ ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
     if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE) && !npc->hasInvolvedQuest(questId))
         return ActFailed("not-ender", "The NPC does not end quest " + std::to_string(questId) +
             " (it is not the quest's turn-in NPC).");
+    // A lent item is not handed in, as on the other hand-in paths. Before the accept: a quest can complete with it.
+    if (TortoiseBots::HandsInLent(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
     bool accepted = false;
     if (status == QUEST_STATUS_NONE)
     {

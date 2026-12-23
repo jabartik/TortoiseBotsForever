@@ -380,6 +380,8 @@ namespace ai
         // no hazard. Shared by point moves that must not end inside geometry.
         bool IsValidPosition(const WorldPosition& position, const WorldPosition& visibleFromPosition);
         bool IsHazardNearPosition(const WorldPosition& position, HazardPosition* outHazard = nullptr);
+        // Beside an instance exit: walks (or holds) a checked follow spot in place of the core follow. True when it did.
+        bool HoldFollowOutOfExit(Unit* target, float distance, float angle);
         // AiPlayerbot.AvoidCreatureAuras: when the follow goal lies inside a
         // listed creature's hazard, approach, hold or back off outside it
         // (PlanCreatureAuraFollow) instead of following in. True when it

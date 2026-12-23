@@ -58,6 +58,10 @@ inline bool HandsInLent(Player* bot, Quest const* quest)
     for (QuestObjective const& objective : quest->GetObjectives())
         if (objective.Type == QUEST_OBJECTIVE_ITEM && objective.ObjectID > 0 && HoldsLent(bot, std::uint32_t(objective.ObjectID)))
             return true;
+    // Drop items too, also where the core would keep them: strict on purpose, it only waits until the loan is back.
+    for (std::uint32_t i = 0; i < QUEST_ITEM_DROP_COUNT; ++i)
+        if (HoldsLent(bot, quest->ItemDrop[i]))
+            return true;
     return HoldsLent(bot, quest->GetSrcItemId());
 }
 

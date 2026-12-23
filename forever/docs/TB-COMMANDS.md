@@ -788,7 +788,7 @@ One host bot. Replies `quest-begin`, `quest` record(s), `quest-end` (grammar v2;
 * `accept <questId|*>`: accepts a vanilla-eligible quest (`Expansion == 0` or `91xxx`/`99xxx` with spawned giver & ender) from a nearby giver (`status=accepted|refused`, `code=filtered` when refused by the vanilla filter).
 * `turnin [questId]`: turns in completed quests to a nearby quest taker (`status=ok|no-turnin`), picking multi-item rewards via `ItemUsageValue` + `RandomItemMgr::ItemStatWeight`.
 * `share <questId>`: shares a quest with the bot's party (`WorldPackets::Quest::PushQuestToParty`, `status=shared|refused`).
-* `drop <questId|all>`: abandons the quest (`Player::AbandonQuest`, `status=dropped|refused`).
+* `drop <questId|all>`: abandons the quest (`Player::AbandonQuest`, `status=dropped|refused`). A quest that uses an item lent for a dungeon run is kept and answers `refused`; with `all`, one kept quest makes the answer `refused` while the others are still dropped.
 * `reward <auto|list|ask|reset|?>`: sets or queries the bot's `quest reward` option (`mode=auto|list|ask|config`).
 
 ## 16. The leave-it-alone list: `.tb ignore`

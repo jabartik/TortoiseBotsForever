@@ -1,4 +1,5 @@
 // Slice 4, host package H4: see TbH4.h. Core headers only (no legacy header), so this file builds with and without TORTOISEBOTS_SLICE1.
+#include "ai/playerbot/ExitTriggerSpotPolicy.h"
 #include "host/TbH4.h"
 #include "host/TbEnterPure.h"
 #include "host/TbSummonPartyPure.h"
@@ -105,6 +106,8 @@ uint32 TriggerIdOf(AreaTriggerTeleport const* entry)
 // never repeated per request.
 std::unordered_map<uint32, enterpure::AtCandidate> g_serverAtIndex;
 bool g_serverAtIndexBuilt = false;
+// The exits: per map, the spawns whose teleport action leads off it. Built with the index above, ids only for the same reason.
+std::unordered_map<uint32, std::vector<uint32>> g_serverExits;
 
 void CollectServerAtCandidates(std::vector<enterpure::AtCandidate>& candidates)
 {
@@ -271,7 +274,48 @@ void BuildServerAtIndex()
     std::vector<enterpure::AtCandidate> candidates;
     CollectServerAtCandidates(candidates);
     g_serverAtIndex = enterpure::BuildServerAtIndex(candidates);
+    g_serverExits.clear();
+    for (enterpure::AtCandidate const& candidate : candidates)
+        if (AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(candidate.spawnId))
+            if (spawn->mapId != candidate.safeLocMap)
+                g_serverExits[spawn->mapId].push_back(candidate.spawnId);
     g_serverAtIndexBuilt = true;
+}
+
+bool InExitTrigger(uint32 mapId, float x, float y, float z, float reach)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    auto const itr = g_serverExits.find(mapId);
+    if (itr == g_serverExits.end())
+        return false;
+    for (uint32 const spawnId : itr->second)
+    {
+        AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+        enterpure::AtShape shape;
+        if (spawn && BuildServerAtShape(*spawn, shape) && enterpure::ShapeContains(shape, { x, y, z }, reach))
+            return true;
+    }
+    return false;
+}
+
+bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach, float unitReach)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    auto const itr = g_serverExits.find(mapId);
+    if (itr == g_serverExits.end())
+        return false;
+    for (uint32 const spawnId : itr->second)
+    {
+        AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+        enterpure::AtShape shape;
+        if (spawn && BuildServerAtShape(*spawn, shape) &&
+            ai::ExitWithinFollow(x, y, reach, shape.origin.x, shape.origin.y, enterpure::ShapeFootprintRadius(shape),
+                unitReach))
+            return true;
+    }
+    return false;
 }
 
 bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId)
@@ -1600,6 +1644,8 @@ bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { re
 // This build has no entry job that walks or teleports (the command above answers engine-not-built): nothing to index, and
 // the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
 void BuildServerAtIndex() { }
+bool InExitTrigger(uint32, float, float, float, float) { return false; }
+bool ExitTriggerWithin(uint32, float, float, float, float) { return false; }
 bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
 {
     spawnId = 0;
