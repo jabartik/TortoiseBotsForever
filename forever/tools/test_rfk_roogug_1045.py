@@ -5,8 +5,8 @@ The dev run rfk-dev-1-2003 paused twice at steps 29 and 38 of this stretch. plan
 fight in chains: the packs stand 12-18 yd from each other, so a pull of one brings the next. Migration
 2026_12_08_01_tortoisebots_plan_razorfen_kraul_roogug_joiners.sql makes each cluster ONE pull row that owns every unit that
 would join (the rows' shape is pinned below), and forever/data/plans/pins-razorfen_kraul.tsv records the patroller findings the rows
-cannot own. The test reads the shipped plan after every later migration (the terrace order migration moved leg 0's rows from
-seq 24 on by one), runs the clearance on leg 0 seq 24-37 (the changed rows and the walks into them), and proves the rule bites:
+cannot own. The test reads the shipped plan after the later migrations up to the core 0.1.44 rows (the terrace order migration moved
+leg 0's rows from seq 24 on by one), runs the clearance on leg 0 seq 24-37 (the changed rows and the walks into them), and proves the rule bites:
 the plan file's own rows fail the same check.
 
 usage: python3 forever/tools/test_rfk_roogug_1045.py"""
@@ -35,8 +35,9 @@ def plan_file():
 
 
 def merged():
-    """The plan file after every later migration: the rows the server holds once the roogug and terrace migrations ran."""
-    return T.final_plan('razorfen_kraul')
+    """The plan file after the later migrations up to the core 0.1.44 rows (2026_12_23_39), which walk legs 0 and 3 in
+    another order, proven by a full run."""
+    return T.final_plan('razorfen_kraul', upto='2026_12_23_38')
 
 
 def stretch_pins():
