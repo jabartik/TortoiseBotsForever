@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Reloading quests while the module is switched off no longer leaves bots with outdated quest data (codeofthelich)
+- Reloading quests while the module is switched off no longer leaves bots holding freed quest data, which could crash the server after it is switched on again (codeofthelich).
 - Bots ignore creatures and objects whose data is missing instead of stopping the server.
 - Docs: the hire guide says when a hire leaving disbands the party: the game does it as for any member, whichever of the owner and a friend is offline (#1314)
 - Hunter bots do not use Summon Hawk for now: a fault in the server core could stop the server.
