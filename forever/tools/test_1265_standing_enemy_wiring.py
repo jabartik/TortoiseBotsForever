@@ -25,7 +25,10 @@ def main():
         bad.append("the rescue read does not say which units only stand")
     stands = body(text, "bool StandsStill(Creature* creature)\n{")
     for need in ("IsInCombat()", "GetVictim()", "IsInEvadeMode()", "isMoving()", "RANDOM_MOTION_TYPE",
-                 "WalksWaypointPath(creature)", "WalksWaypointPath(leader)", "leader->isMoving()"):
+                 "WalksWaypointPath(creature)", "WalksWaypointPath(leader)", "leader->isMoving()",
+                 "creature->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE",
+                 "leader->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE",
+                 "o.leaderRead = leader != nullptr", "return fx::StandsOnly(o);"):
         if need not in stands:
             bad.append("StandsStill does not read " + need)
 

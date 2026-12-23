@@ -1362,19 +1362,32 @@ float ReadCreatureHomeYd(Unit const* unit)
     return fx::HomeYd2d(creature->GetPositionX(), creature->GetPositionY(), rx, ry);
 }
 
-// #1265: whether a creature only stands where it is: out of combat with no victim, not evading, not moving, its default
-// movement neither a walked waypoint path nor a wander, and following no formation leader that walks or wanders (a patrol's
-// member stands only until the patrol goes on).
+// #1265: whether a creature only stands where it is (fx::StandsOnly): out of combat with no victim, not evading, not moving,
+// its default movement neither a walked waypoint path nor a wander, the generator it runs now idle (a script walks a path under
+// a default of idle and pauses at its turning point), and the same for the living formation leader it follows. A leader that
+// cannot be read holds it back.
 bool StandsStill(Creature* creature)
 {
-    if (creature->IsInCombat() || creature->GetVictim() || creature->IsInEvadeMode() || creature->isMoving() ||
-        creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE || WalksWaypointPath(creature))
-        return false;
+    fx::StandObs o;
+    o.inCombat = creature->IsInCombat();
+    o.hasVictim = creature->GetVictim() != nullptr;
+    o.evading = creature->IsInEvadeMode();
+    o.moving = creature->isMoving();
+    o.walksOrWanders = creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE || WalksWaypointPath(creature);
+    o.currentIdle = creature->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE;
     if (CreatureGroup* group = creature->GetFormation())
-        if (Creature* leader = group->GetLeader())
-            if (leader != creature && leader->IsAlive())
-                return !leader->isMoving() && leader->GetDefaultMovementType() != RANDOM_MOTION_TYPE && !WalksWaypointPath(leader);
-    return true;
+    {
+        Creature* const leader = group->GetLeader();
+        o.followsLeader = !leader || (leader != creature && leader->IsAlive());
+        o.leaderRead = leader != nullptr;
+        if (leader && o.followsLeader)
+        {
+            o.leaderMoving = leader->isMoving();
+            o.leaderWalksOrWanders = leader->GetDefaultMovementType() == RANDOM_MOTION_TYPE || WalksWaypointPath(leader);
+            o.leaderCurrentIdle = leader->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE;
+        }
+    }
+    return fx::StandsOnly(o);
 }
 
 // Whether a creature's default movement is random (RANDOM_MOTION_TYPE): the stand-pull wander wait only waits for such a unit

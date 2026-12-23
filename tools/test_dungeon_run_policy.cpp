@@ -72707,6 +72707,41 @@ static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
     }
 }
 
+// #1265: a unit only stands when nothing moves it now: neither its default movement nor the generator it runs (a script walks
+// a path under a default of idle and pauses at its turning point), and the same for the formation leader it follows. A leader
+// that cannot be read holds it back.
+static void TestRescueUnitStandsOnlyWhenNothingMovesIt()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::StandObs idle;
+    idle.currentIdle = true;
+    CHECK(fx::StandsOnly(idle));
+    for (bool fx::StandObs::* const moving : {&fx::StandObs::inCombat, &fx::StandObs::hasVictim, &fx::StandObs::evading,
+             &fx::StandObs::moving, &fx::StandObs::walksOrWanders})
+    {
+        fx::StandObs o = idle;
+        o.*moving = true;
+        CHECK(!fx::StandsOnly(o));
+    }
+    fx::StandObs scripted = idle;
+    scripted.currentIdle = false;
+    CHECK(!fx::StandsOnly(scripted));
+    fx::StandObs follower = idle;
+    follower.followsLeader = true;
+    CHECK(!fx::StandsOnly(follower)); // the leader was not read
+    follower.leaderRead = true;
+    follower.leaderCurrentIdle = true;
+    CHECK(fx::StandsOnly(follower));
+    for (bool fx::StandObs::* const moving : {&fx::StandObs::leaderMoving, &fx::StandObs::leaderWalksOrWanders})
+    {
+        fx::StandObs o = follower;
+        o.*moving = true;
+        CHECK(!fx::StandsOnly(o));
+    }
+    follower.leaderCurrentIdle = false;
+    CHECK(!fx::StandsOnly(follower));
+}
+
 // #1265: the same over the run's own ticks, with the glue's numbering: after each tick the window opens at the next number,
 // then the tick's order takes it. The first jump's late "not landed" arrives while the second jump is under way.
 static void TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone()
@@ -119900,6 +119935,7 @@ int main()
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
     TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
+    TestRescueUnitStandsOnlyWhenNothingMovesIt();
     TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();
     TestLateRefusalOfAnEarlierOrderIsDropped();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
