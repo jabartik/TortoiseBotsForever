@@ -50723,6 +50723,7 @@ inline void BossSkipArm(Run& r, const Facts& f)
     BeginRegroup(r);
     r.wipeReturnDue = true;
     r.wipeReturnOwed = true;
+    r.entranceWay = true; // nobody is raised where he lies, beside the living boss
     r.walkBackDue = true;
     r.strandStep = static_cast<std::size_t>(-1); // this return is the skip's own: an earlier one of the row spends nothing
     r.strandTries = 0;

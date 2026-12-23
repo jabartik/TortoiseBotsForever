@@ -14481,6 +14481,40 @@ static void TestSkipOfALivingBossReturnsFirst()
     }
 }
 
+// #1265: a skip of a living boss with two dead beside him and a living resurrector: the return it owes takes the entrance
+// way like a resume's, so no `revive party` raises the bodies where the boss stands.
+static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
+{
+    DungeonPlan const plan = BossSkipPlan(120.0f);
+    Run r = BossSkipRun(plan, true);
+    CHECK(Skip(r));
+    std::vector<std::string> dead = {"Ann", "Bo"};
+    std::set<std::string> raised;
+    for (std::uint32_t ms = 0; ms <= 60000 && !dead.empty() && r.state == State::Running; ms += kTickMs)
+    {
+        Facts f = BossSkipFacts(80.0f, true);
+        f.reviveRouteReturn = true;
+        f.rezzer = true;
+        f.rezzerAlive = true;
+        f.members = {Mem("Cy", 5), Mem("Di", 5)};
+        for (std::string const& name : {std::string("Ann"), std::string("Bo")})
+            if (std::find(dead.begin(), dead.end(), name) == dead.end())
+                f.members.push_back(Mem(name, 5));
+        f.dead = static_cast<std::uint32_t>(dead.size());
+        f.alive = 5 - f.dead;
+        f.deadNames = dead;
+        if (r.rescueScanWanted)
+            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        CHECK(Tick(r, f) != "revive party");
+        for (std::string const& name : r.ghostRescues)
+        {
+            raised.insert(name);
+            dead.erase(std::remove(dead.begin(), dead.end(), name), dead.end());
+        }
+    }
+    CHECK(raised.size() == 2 && dead.empty());
+}
+
 // #1265 (live Zul'Farrak step 81): the run paused with a full wipe's return still owed, and the resume sent `revive party`
 // while the dead lay among the mobs: two more wipes. Every such resume takes the entrance way of the full wipe: nobody is
 // raised where he lies, every dead member rises at the instance entrance (WipeGhostReturn), then the return goes on.
@@ -120815,6 +120849,7 @@ int main()
     TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn();
     TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn();
     TestSkipOfALivingBossReturnsFirst();
+    TestSkipOfALivingBossWithDeadTakesTheEntranceWay();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
     TestRezHoldStaysThroughTheStandRowReturn();
