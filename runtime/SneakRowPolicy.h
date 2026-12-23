@@ -231,6 +231,7 @@ struct Member
     std::uint32_t cooldownMs = 0;  // what is left of the item's or its category's cooldown
     std::uint32_t auraLeftMs = 0;  // what is left of the invisibility the item's spell gives (0: none)
     bool bagsFull = false;         // holds no item and has no room for one: the run's give cannot reach it
+    float wayYd = -1.0f;           // the length of the way he will walk to the end point; < 0: no route (or not read yet)
 };
 
 struct In
@@ -250,6 +251,7 @@ struct In
     std::vector<std::string> deadNames;
     std::vector<Member> members;        // the living bots (the lead bot too) and the real players
     bool realPlayer = false;            // a real player is in the party
+    std::uint32_t auraMaxMs = 0;        // how long the item's invisibility lasts when fresh (0: not known)
 };
 
 enum class Act : std::uint8_t { None, GoEnd, GoStart, PetsAway, Drink, Walk, End, QuietOff, Back };
@@ -330,9 +332,12 @@ inline std::uint32_t WalkTimeMs(const In& in)
 }
 
 // The invisibility a walker needs before the walk starts: the walk from where he stands, at the walking pace, plus a margin.
-inline std::uint32_t NeedAuraMs(const In& in, const Member& m)
+// The straight line is no measure (a way round a wall is longer): the host reads each walker's real way. No route: never enough.
+inline std::uint32_t NeedAuraMs(const Member& m)
 {
-    return static_cast<std::uint32_t>(Dist3(m.x, m.y, m.z, in.endX, in.endY, in.endZ) / kWalkYdPerSec * 1000.0f) + kWalkMarginMs;
+    if (m.wayYd < 0.0f)
+        return 0xffffffffu;
+    return static_cast<std::uint32_t>(m.wayYd / kWalkYdPerSec * 1000.0f) + kWalkMarginMs;
 }
 
 inline std::string Place(const Member& m)
@@ -597,9 +602,29 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 {
                     if (m.player || AtEnd(in, m))
                         continue;
+                    // The way he will walk decides, before anybody drinks: none, no start; longer than the item can ever last, the
+                    // row is wrong and waiting helps nobody.
+                    if (m.wayYd < 0.0f)
+                    {
+                        if (s.phaseMs >= kGatherCapMs)
+                        {
+                            o.pause = true;
+                            o.text = "sneak: " + m.name + " has no way to the other side after " + Secs(kGatherCapMs) + " s; then .bot run resume";
+                            return o;
+                        }
+                        o.note = "sneak: waiting for " + m.name + ": no way to the other side";
+                        return o;
+                    }
+                    if (in.auraMaxMs && NeedAuraMs(m) > in.auraMaxMs)
+                    {
+                        o.pause = true;
+                        o.text = "sneak: plan fault: the way of " + m.name + " to the other side is " + Num1(m.wayYd) + " yd (" +
+                            Secs(NeedAuraMs(m)) + " s), longer than " + in.itemName + " lasts (" + Secs(in.auraMaxMs) + " s); change the row";
+                        return o;
+                    }
                     // Invisible with time to spare for the whole walk: neither the item nor the cooldown matters. Anybody with less
                     // waits out the cooldown, so a second round goes out only when everybody still has enough.
-                    if (m.auraLeftMs >= std::max(KeepAuraMs(WalkTimeMs(in)), NeedAuraMs(in, m)))
+                    if (m.auraLeftMs >= std::max(KeepAuraMs(WalkTimeMs(in)), NeedAuraMs(m)))
                         continue;
                     if (!m.hasItem)
                     {
@@ -671,7 +696,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             {
                 if (m.player || AtEnd(in, m))
                     continue;
-                if (m.auraLeftMs < NeedAuraMs(in, m))
+                if (m.auraLeftMs < NeedAuraMs(m))
                 {
                     all = false;
                     missing += (missing.empty() ? "" : ", ") + m.name;

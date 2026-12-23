@@ -166,6 +166,47 @@ void Settle(std::map<ObjectGuid, std::map<ObjectGuid, Lent>>::iterator leader)
         Ledger().erase(leader);
 }
 
+// The length of the way `bot` will walk from where it stands to the row's end; < 0: no complete route.
+float WayYd(Player* bot, ai::PlanStep const& end)
+{
+    PathGenerator path(bot);
+    if (!PathCalculateCompat(path, end.x, end.y, end.z, false))
+        return -1.0f;
+    if (PathTypeCompat(path) & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT | PATHFIND_NOT_USING_PATH))
+        return -1.0f;
+    G3D::Vector3 at(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    float yd = 0.0f;
+    for (G3D::Vector3 const& next : PathPointsCompat(path))
+    {
+        yd += (next - at).length();
+        at = next;
+    }
+    return yd;
+}
+
+// One way read a bot, kept while it stands where it was read (the gather), read again every tick of the use order (just before the start).
+struct Way
+{
+    std::size_t row = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f, yd = -1.0f;
+};
+
+std::map<ObjectGuid, Way>& Ways()
+{
+    static std::map<ObjectGuid, Way> ways;
+    return ways;
+}
+
+float WayOf(Player* bot, ai::PlanStep const& end, std::size_t row, bool again)
+{
+    Way& way = Ways()[bot->GetGUID()];
+    float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
+    float const dx = x - way.x, dy = y - way.y, dz = z - way.z;
+    if (again || way.row != row || way.yd < 0.0f || dx * dx + dy * dy + dz * dz > 4.0f)
+        way = Way{ row, x, y, z, WayYd(bot, end) };
+    return way.yd;
+}
+
 // The walk from the line's start to its end, and the hostiles whose waking reach comes within the margin of any point of it. False: not
 // read (no complete way, or a part of it that cannot be scanned), which is never "clear".
 bool ReadLine(Player* lead, ai::PlanStep const& start, ai::PlanStep const& end, uint32& near)
@@ -368,6 +409,9 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         }
     }
     uint32 const spellId = UseSpellOfEntry(row.item);
+    if (SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr)
+        f.sneakAuraMaxMs = info->GetMaxDuration() > 0 ? uint32(info->GetMaxDuration()) : 0;
+    bool const starting = rec.run.sneakState.phase == DungeonRun::sneak::Phase::Drink;
     for (DungeonRun::MemberFact& m : f.members)
     {
         Player* bot = nullptr;
@@ -380,6 +424,7 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
                 }
         if (!Ready(bot))
             continue;
+        m.sneakWayYd = WayOf(bot, row, rec.run.step, starting);
         m.sneakHasItem = bot->GetItemByEntry(row.item, ItemSearchLocation::Inventory) != nullptr;
         if (!m.sneakHasItem)
         {
