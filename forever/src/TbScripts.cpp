@@ -796,15 +796,12 @@ public:
         tbhost::botai::NoteDamager(victim, attacker);
 #endif
     }
-    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 /*outcome*/, uint32 /*damage*/) override
+    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 /*damage*/) override
     {
+        TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (victim && victim->IsPlayer())
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
-#else
-        (void)attacker;
-        (void)victim;
-        (void)spellId;
 #endif
     }
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).

@@ -128,6 +128,38 @@ int main()
         CHECK(chat.find("Frostbolt 74.3%") != std::string::npos);
     }
 
+    // A crit is rolled before its damage: one hit, one crit. A miss is no hit, and a pet's miss stays on the pet's row.
+    {
+        bn::BenchTally t;
+        t.RecordCrit(78, "Heroic Strike", false);
+        t.RecordDamage(78, "Heroic Strike", 200, false, false);
+        t.RecordMiss(0, "melee", false);
+        t.RecordMiss(0, "pet_melee", true);
+        CHECK(t.TotalHits() == 1);
+        CHECK(t.TotalCrits() == 1);
+        CHECK(t.TotalMisses() == 2);
+        CHECK(t.TotalDamage() == 200);
+        std::vector<bn::SpellRow> const r = t.SortedRows();
+        CHECK(r.size() == 3);
+        CHECK(r[0].spellId == 78 && r[0].hits == 1 && r[0].crits == 1 && r[0].misses == 0);
+        CHECK(r[1].name == "melee" && !r[1].isPet && r[1].hits == 0 && r[1].misses == 1);
+        CHECK(r[2].name == "pet_melee" && r[2].isPet && r[2].hits == 0 && r[2].misses == 1);
+    }
+
+    // A missed swing still reaches the damage hook with 0; a swing absorbed whole also does 0 but was no miss.
+    {
+        bn::SwingMiss<int> swing;
+        swing.Roll(1, true);
+        CHECK(!swing.Take(2, 0));
+        CHECK(swing.Take(1, 0));
+        CHECK(!swing.Take(1, 0));
+        swing.Roll(1, false);
+        CHECK(!swing.Take(1, 0));
+        swing.Roll(1, true);
+        CHECK(!swing.Take(1, 50));
+        CHECK(!swing.Take(1, 0));
+    }
+
     // Zero duration / zero damage must not divide by zero.
     {
         bn::BenchTally empty;
