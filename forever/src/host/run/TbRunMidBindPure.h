@@ -96,27 +96,43 @@ inline std::size_t LastReached(std::vector<StepObs> const& steps)
     return last;
 }
 
-// A use_item step is undone when a later step still needs the item it makes: the party does not carry it (that reads
-// done before this) and that later step is not proven done. A scripted hold's row names no later step, so it is not marked.
+// Item chains, read from the end back (A makes what B uses, B makes what a lock needs). A use_item or item loot row
+// whose later users are all finished is spent: done. A use_item row with an unfinished user is undone (live; the party
+// carrying its item already reads done). A row no later row uses keeps its own reading, as do open rows (their own
+// object) and scripted holds (their rows name no later step).
 inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& plan)
 {
-    for (std::size_t i = 0; i < steps.size() && i < plan.steps.size(); ++i)
+    std::size_t const count = steps.size() < plan.steps.size() ? steps.size() : plan.steps.size();
+    std::size_t lastDone = static_cast<std::size_t>(-1);
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        if (steps[i].state == StepState::Done || steps[i].state == StepState::Ignored)
+            lastDone = i;
+    for (std::size_t i = count; i-- > 0;)
     {
         ai::PlanStep const& made = plan.steps[i];
-        if (made.kind != ai::PlanStepKind::UseItem || !made.item || steps[i].state != StepState::Unknown)
+        if ((made.kind != ai::PlanStepKind::UseItem && made.kind != ai::PlanStepKind::Loot) || !made.item ||
+            steps[i].state == StepState::Ignored)
             continue;
-        for (std::size_t j = i + 1; j < steps.size() && j < plan.steps.size(); ++j)
+        bool used = false, unfinished = false;
+        for (std::size_t j = i + 1; j < count && !unfinished; ++j)
         {
             ai::PlanStep const& later = plan.steps[j];
             bool const needs = ((later.kind == ai::PlanStepKind::UseOn || later.kind == ai::PlanStepKind::Open) &&
                                    later.item == made.item) ||
                 (later.kind == ai::PlanStepKind::UseItem && later.entry == made.item);
-            if (needs && steps[j].state != StepState::Done && steps[j].state != StepState::Ignored)
-            {
-                steps[i].state = StepState::Live;
-                break;
-            }
+            if (!needs)
+                continue;
+            used = true;
+            // Unread counts as ChooseStart reads it: cleared before the last done step, live after it.
+            unfinished = steps[j].state == StepState::Live || (steps[j].state == StepState::Unknown &&
+                (lastDone == static_cast<std::size_t>(-1) || j > lastDone));
         }
+        if (!used)
+            continue;
+        if (!unfinished)
+            steps[i].state = StepState::Done;
+        else if (steps[i].state == StepState::Unknown)
+            steps[i].state = StepState::Live;
     }
 }
 

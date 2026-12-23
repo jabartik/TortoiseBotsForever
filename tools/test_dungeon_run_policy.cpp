@@ -106887,6 +106887,36 @@ static void TestMidBindReadRules()
         MB::MarkNeededItems(v, plan);
         CHECK(v[0].state == S::Unknown);
     }
+    {
+        // A chain A -> B -> open, then a pack. Door open: the spent chain is done. Door shut: living from the first
+        // missing link.
+        ai::DungeonPlan plan;
+        plan.steps.resize(4);
+        plan.steps[0].kind = PlanStepKind::UseItem; plan.steps[0].entry = 1; plan.steps[0].item = 2;
+        plan.steps[1].kind = PlanStepKind::UseItem; plan.steps[1].entry = 2; plan.steps[1].item = 3;
+        plan.steps[2].kind = PlanStepKind::Open; plan.steps[2].item = 3;
+        plan.steps[3].kind = PlanStepKind::Pull;
+        std::vector<MB::StepObs> v(4);
+        v[2].state = S::Done; v[3].state = S::Live;
+        MB::MarkNeededItems(v, plan);
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 3);
+        std::vector<MB::StepObs> shut(4);
+        shut[2].state = S::Live; shut[3].state = S::Done;
+        MB::MarkNeededItems(shut, plan);
+        CHECK(shut[0].state == S::Live && shut[1].state == S::Live);
+        shut[0].state = S::Done; shut[1].state = S::Unknown;
+        MB::MarkNeededItems(shut, plan);
+        CHECK(MB::ChooseStart(shut, true, 0, 0, 0).start == 1);
+        // A loot row whose item is already spent is done, one still needed keeps its own reading.
+        plan.steps[0].kind = PlanStepKind::Loot;
+        std::vector<MB::StepObs> loot(4);
+        loot[0].state = S::Live; loot[2].state = S::Done; loot[3].state = S::Live;
+        MB::MarkNeededItems(loot, plan);
+        CHECK(loot[0].state == S::Done);
+        loot[0].state = S::Live; loot[1].state = S::Unknown; loot[2].state = S::Live;
+        MB::MarkNeededItems(loot, plan);
+        CHECK(loot[0].state == S::Live);
+    }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 
