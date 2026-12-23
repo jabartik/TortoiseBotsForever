@@ -84,7 +84,16 @@ void ClaimLifecycle::Initialize()
     std::vector<claim::StoredClaim> rows;
     if (!claim::ReadStoredClaims(rows))
     {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the guild bot claims could not be read: no bot's items are sold or destroyed and no pool reset or purge runs until they are");
+        static bool toldMissingColumns = false;     // under m_mutex
+        std::string const missing = claim::MissingClaimColumns();
+        if (missing.empty())
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: the guild bot claims could not be read: no bot's items are sold or destroyed and no pool reset or purge runs until they are");
+        else if (!toldMissingColumns)
+        {
+            toldMissingColumns = true;
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: table `{}` lacks the column(s) {}: guild bots are off, no bot's items are sold or destroyed and no pool reset or purge runs. "
+                "Add them as forever/sql/characters/2026_11_28_01_tb_guild_bots.sql defines them (running that file does not change an existing table), then restart the server.", kTable, missing);
+        }
         return;
     }
     m_initialized = true;
@@ -232,7 +241,7 @@ void LoadAtStartup()
         TbCharStore::Execute(kCreate);
         s_storeReady = TbCharStore::HasColumns(kTable, kColumns);
     }
-    if (!s_storeReady)
+    if (!s_storeReady && claim::MissingClaimColumns().empty())     // a table lacking a column: Initialize says what to do
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: `{}` is missing or lacks a column: guild bots are off. Apply forever/sql/characters/2026_11_28_01_tb_guild_bots.sql.", kTable);
     ClaimLifecycle::Instance().Initialize();
 }
