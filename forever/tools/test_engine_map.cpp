@@ -12,7 +12,8 @@ using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
-using TortoiseBots::OrderWord;
+using TortoiseBots::GoesBackToHold;
+using TortoiseBots::MovementEdits;
 using TortoiseBots::PlayersMovementOrder;
 using TortoiseBots::SavedMovement;
 using TortoiseBots::StaysOutside;
@@ -79,30 +80,51 @@ void TestThePlayersMovementOrder()
     {   // Told to stay on one map, it caught up with its player on another: the stay is over, also back on the first map.
         MovementOrder order;
         order.Given("stay", 0, 1.0f, 2.0f, 3.0f);
-        order.WentAlong(0, true);
+        order.WentAlong(0, true, false);
         Check(order.On(0) == "stay", "still there: it stays");
-        order.WentAlong(1, false);
+        order.WentAlong(1, false, false);
         Check(order.On(0) == "stay", "a dead bot's ghost on another map went along with nobody");
-        order.WentAlong(1, true);
+        order.WentAlong(1, true, false);
         Check(order.On(1) == "follow" && order.On(0) == "follow", "it went along: it follows there and back here");
         MovementOrder none;
-        none.WentAlong(1, true);
+        none.WentAlong(1, true, false);
         Check(none.word.empty(), "nothing told, nothing written");
     }
-    {   // An order by strategy edit (`nc`), as chat, `.bot` and an emote give it.
+    {   // Summoned from another map, then told to stay: Think runs before the landing is noted, and the stay is for the landing.
         MovementOrder order;
-        order.Given(OrderWord("nc", "+stay"), 0, 1.0f, 2.0f, 3.0f);
-        Check(order.word == "stay", "nc +stay");
-        order.Given(OrderWord("nc", "+food,-stay"), 0, 1.0f, 2.0f, 3.0f);
-        Check(order.word == "follow", "an edit among others");
-        order.Given(OrderWord("nc", "-follow,+stay"), 0, 1.0f, 2.0f, 3.0f);
-        Check(order.word == "stay", "the emote's edit");
-        order.Given(OrderWord("nc", "+follow"), 0, 1.0f, 2.0f, 3.0f);
-        Check(order.word == "follow", "nc +follow");
-        order.Given(OrderWord("co", "+stay"), 0, 1.0f, 2.0f, 3.0f);
-        Check(order.word == "follow", "a combat edit moves nobody");
-        order.Given(OrderWord("stay", ""), 0, 1.0f, 2.0f, 3.0f);
-        Check(order.word == "stay", "any other order is its verb");
+        order.Given("stay", 0, 1.0f, 2.0f, 3.0f);
+        order.WentAlong(1, true, true);
+        order.Given("landed", 1, 7.0f, 8.0f, 9.0f);
+        order.WentAlong(1, true, false);
+        Check(order.On(1) == "stay" && order.x == 7.0f, "it stays where it landed");
+        order.WentAlong(2, true, false);
+        Check(order.On(2) == "follow", "the summon is over: the next map ends the hold");
+    }
+    {   // An order by strategy edit (`nc`): each sign as the engine takes it. `engine` is the bot's movement strategy after the edit.
+        struct Row { char const* before; char const* edit; char const* engine; char const* after; };
+        Row const rows[] = {
+            { "follow", "+stay", "stay", "stay" },
+            { "stay", "+food,-stay", "", "follow" },
+            { "follow", "-follow,+stay", "stay", "stay" },
+            { "stay", "+follow", "follow", "follow" },
+            { "follow", "~stay", "stay", "stay" },      // the toggle put it on
+            { "stay", "~stay", "", "follow" },          // the toggle took it off
+            { "guard", "~guard", "", "follow" },
+            { "follow", "stay", "follow", "follow" },   // no sign: the engine does nothing
+            { "stay", "follow", "stay", "stay" },
+            { "stay", "?", "stay", "stay" },
+            { "stay", "?follow", "stay", "stay" },
+            { "follow", " +stay", "follow", "follow" }, // a space is no sign either
+            { "stay", ",,+food,", "stay", "stay" },
+            { "follow", "", "follow", "follow" },
+        };
+        for (Row const& row : rows)
+        {
+            MovementOrder order;
+            order.Given(row.before, 0, 1.0f, 2.0f, 3.0f);
+            order.Given(MovementEdits(row.edit, [&row](std::string const& name) { return name == row.engine; }), 0, 1.0f, 2.0f, 3.0f);
+            Check(order.word == row.after, row.edit);
+        }
     }
     {   // Review 1: giving a role back undid a newer stay; it ends on the one value.
         Host h;
@@ -173,6 +195,21 @@ void TestThePlayersMovementOrder()
         h.Tell("follow", false);
         Check(h.order.word == "stay", "a failed follow changes nothing");
     }
+    // An attack on a friendly unit: the stay was taken off the engine before the attack was refused.
+    for (char const* verb : { "attack", "assist", "focus", "pull", "pullback" })
+    {
+        Host h;
+        h.Tell("stay");
+        h.Tell(verb, false);
+        Check(h.order.word == "stay" && h.Outside() && h.Rebuild() == "stay", "a failed attack is no order to follow");
+        h.Tell(verb);
+        Check(h.order.word == "follow", "one that worked ends the stay");
+    }
+    Check(GoesBackToHold(false, true, false, true), "refused, and the stay is off the engine: it goes back on");
+    Check(!GoesBackToHold(false, true, false, false), "the attack worked: the stay is over");
+    Check(!GoesBackToHold(false, true, true, true), "a failed repair took nothing off");
+    Check(!GoesBackToHold(false, false, false, true), "it stood on no hold before");
+    Check(!GoesBackToHold(true, true, false, true), "a run's order is the run's to mend");
     // Orders that end a stay in the engine end it here; what moves nobody changes nothing.
     for (char const* verb : { "attack", "pull", "pullback", "assist", "focus", "-stay", "flee", "free", "+follow" })
     {

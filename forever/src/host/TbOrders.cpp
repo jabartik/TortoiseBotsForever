@@ -2544,6 +2544,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     // Any other order's claim ends here too; one that turns out to edit no movement mode gets the mark back below.
     bool const runStay = !holdOrder && ai->RunHoldActive();
     uint32 const movement = ai->MovementEpoch();
+    MovementOrder const told = BotMgr::Instance().MovementOrderOf(bot->GetGUID());
+    auto const onHold = [&] { return told.Holds() && !ai->RunHoldActive() && ai->HasStrategy(told.word, BotState::BOT_STATE_NON_COMBAT); };
+    bool const heldBefore = onHold();
     if (!holdOrder && !sightOwned && !keepsRunStay)
     {
         ai->SetRunHoldActive(false);
@@ -2574,8 +2577,11 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (!untouched)
             ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::NewerMovementOrder);
     }
+    if (GoesBackToHold(o.fromRun, heldBefore, onHold(), result.compare(0, 5, "fail:") == 0))
+        engine::HoldMovement(bot, told);
     if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
-        BotMgr::Instance().NoteMovementOrder(bot, OrderWord(o.verb, o.arg));
+        BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : MovementEdits(o.arg,
+            [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
     return result;
 }
 
