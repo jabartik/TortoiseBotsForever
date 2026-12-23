@@ -741,6 +741,14 @@ inline bool AutoBindsParty(std::string const& verb, bool bound, bool inGroup, RC
         RC::BindingKindEnabled(RC::BindingKind::InParty, gates) && RC::RunAllowed(RC::BindingKind::InParty, gates);
 }
 
+// A binding the party has moved on from (bots logged out and added again after a stopped run): its lead stands in the caller's own
+// party, which the caller leads, and may not lead a run there. A start drops it and binds the party as if there were none, when it
+// could bind (`couldBind`: AutoBindsParty with no binding) and no run holds the lead.
+inline bool StaleStartBinding(bool callerLeads, bool leadInParty, bool leadMayLead, bool liveRun, bool couldBind)
+{
+    return callerLeads && leadInParty && !leadMayLead && !liveRun && couldBind;
+}
+
 enum class StartPath : std::uint8_t
 {
     WordsRefused,    // the start's own words (a modifier, the named plan, `from`) are wrong: nothing was bound

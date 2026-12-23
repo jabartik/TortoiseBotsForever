@@ -1437,6 +1437,17 @@ int main()
         CHECK(w::SayDue(wait, "another pack", 5000));
     }
 
+    // case: stale_binding_at_a_start -- after a relog the old binding names a lead that leads no party: the start binds the party anew.
+    {
+        // args: the caller leads his party, the bound lead is in it, the lead may lead a run there, a run is live on it, the start could bind.
+        CHECK(c::StaleStartBinding(true, true, false, false, true));
+        CHECK(!c::StaleStartBinding(false, true, false, false, true)); // somebody else leads the party
+        CHECK(!c::StaleStartBinding(true, false, false, false, true)); // the lead is elsewhere: a Remote binding stays
+        CHECK(!c::StaleStartBinding(true, true, true, false, true));   // the binding works
+        CHECK(!c::StaleStartBinding(true, true, false, true, true));   // a run holds it
+        CHECK(!c::StaleStartBinding(true, true, false, false, false)); // nothing could be bound in its place
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

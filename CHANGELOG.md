@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot run status` now says what a player-led run waits for and why a run is paused; a player-led run says a wait of 20 s on you in chat once, and a pack a floor away is named `one floor down` or `up`
 - A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way)
 - `.bot stay` / `follow` / `attack` / `flee` refused because of a dungeon run now say why and what works (`.bot run pause` or `stop`)
+- `.bot run start` after bots were logged out and added again no longer answers `not-leader` for the old binding's lead: that binding is dropped and your party is bound anew
 - Docs: your own `.bot add` characters log out with you at once; only hired companions wait for you
 - `.bot run`: `from step N` now takes the step number the status line shows (it started one step later and skipped that step), and its `too-far` refusal, notes and events count from 1 too; `.tb run` is unchanged
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)

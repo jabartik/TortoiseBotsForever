@@ -23,6 +23,7 @@
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunMidBind.h"
+#include "host/run/TbRunOrders.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/PlayerLedPolicy.h"
 
@@ -736,6 +737,16 @@ bool HandleRunCommand(Player* player, std::string_view tail)
                     Say(player, line);
             }
         } ops{ player, args.w, lead, members };
+        Group* const own = facts.bound ? player->GetGroup() : nullptr;
+        run::RunRec const* const held = own ? run::Find(lead) : nullptr;
+        bool const theseBots = own && own->IsMember(lead) &&
+            std::all_of(members.begin(), members.end(), [own](ObjectGuid const& guid) { return own->IsMember(guid); });
+        if (own && StaleStartBinding(own->IsLeader(player->GetGUID()), theseBots, run::LeadsRunParty(own, lead),
+                held && !run::Ended(*held), AutoBindsParty(verb, false, true, facts.gates)) && !ReleaseAutoBind(player).empty())
+        {
+            Say(player, "TortoiseBots: commander: your old binding no longer matched your party and is dropped");
+            facts.bound = false;
+        }
         DriveStart(facts, player->GetGroup() != nullptr, ops);
         return true;
     }
