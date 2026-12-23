@@ -2188,8 +2188,10 @@ void BotMgr::RepopDoorWatch(Bot& bot, Player* me)
     Map const* const map = me->IsInWorld() ? me->GetMap() : nullptr;
     bool const inGroupInstance = key && map && map->IsDungeon();
     bot.calmMs = ai::RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1   // the door memo lives in the engine's release action
     if (ai::RepopDoorCalmReached(bot.calmMs))
         ai::RepopDoorDrop(me->GetInstanceId(), key);
+#endif
 }
 
 // N2/N3 (package N): the bounded wait. A dead commanded bot in a dungeon of its group that has lain for DeadBackstopMs releases itself through the core's own
