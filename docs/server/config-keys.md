@@ -385,7 +385,7 @@ relates_to:
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.TankTakesFromPetBelowPct` | `35` | int | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.LowMana` | `15` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/WandPolicy.h`, `ai/playerbot/strategy/actions/GiveItemAction.h` +10 more |
-| `AiPlayerbot.MediumMana` | `40` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/policy/gear/TrinketUsePolicy.h`, `ai/playerbot/policy/pull/PullRegenPolicy.h` +16 more |
+| `AiPlayerbot.MediumMana` | `40` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/policy/gear/TrinketUsePolicy.h`, `ai/playerbot/policy/pull/PullRegenPolicy.h` +17 more |
 | `AiPlayerbot.InnervateManaThreshold` | `25` | int | yes | `ai/playerbot/strategy/druid/DruidActions.h`, `ai/playerbot/strategy/druid/DruidInnervateHelper.h`, `ai/playerbot/strategy/druid/DruidTriggers.h` |
 | `AiPlayerbot.HealerWandManaPct` | `15` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/WandPolicy.h`, `ai/playerbot/strategy/generic/ClassStrategy.cpp` +1 more |
 | `AiPlayerbot.RandomGearMaxLevel` | `100` | int | yes | `ai/playerbot/strategy/actions/AhAction.cpp`, `ai/playerbot/strategy/actions/BuyAction.cpp`, `ai/playerbot/strategy/values/VendorValues.cpp` +3 more |
