@@ -56,7 +56,7 @@ A protection paladin tank plays the protection kit: once it knows Seal of Fury (
 
 Only a GameMaster can reload the plans, and it works with no run going. It re-reads `ai_dungeon_plan`, `ai_dungeon_leg`, `ai_dungeon_step` (every column, the per-row pull overrides and `hook` included), `ai_dungeon_leg_need`, `ai_dungeon_boss` and `ai_boss_tactic` and swaps the new set in only when every row passes. A refused row, a missing plan, a failed query, or a table that changed while it was read keeps the old set. A run in progress keeps the plan it started with.
 
-`.tb plan list` shows the loaded plans, `.tb plan <plan> info` shows one plan's legs and steps and how many database rows the loader skipped, and `.tb plan <plan> check <character>` checks a bot's path through it.
+`.tb plan list` shows the loaded plans, `.tb plan <plan> info` shows one plan's legs and steps and how many database rows the loader skipped, and `.tb plan <plan> check <character>` checks a bot's path through it. A unit line's `alive` is `no` also for a pooled spawn its pool has not spawned.
 
 ### Changing the plan mid-run (`.tb run replan`)
 
