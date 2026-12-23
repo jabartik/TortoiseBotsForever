@@ -1109,7 +1109,7 @@ void NoteEnemy(FightAcc& fight, Unit const* unit)
     auto& entry = fight.engaged[creature->GetEntry()];
     entry.first = creature->GetName();
     entry.second.insert(creature->GetGUID());
-    if (DashBoss(creature) && !fight.boss)
+    if (!fight.boss && DashBoss(creature))
     {
         fight.boss = creature->GetEntry();
         fight.bossName = creature->GetName();
