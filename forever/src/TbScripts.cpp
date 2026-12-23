@@ -3,6 +3,7 @@
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
+#include "TbVersion.h"
 #include "host/TbCoreRulesPure.h"
 #include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
@@ -1279,6 +1280,7 @@ public:
             { "where",  HandleWhere,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "engine", HandleEngine, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "status", HandleStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "version", HandleVersion, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "rage",   HandleRage,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "perf",   HandlePerf,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "spells", HandleSpells, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -2644,6 +2646,13 @@ public:
     {
         handler->PSendSysMessage("TortoiseBots: %s, %u bot session(s).", BotMgr::Instance().Enabled() ? "enabled" : "disabled",
             uint32(BotMgr::Instance().Count()));
+        return true;
+    }
+
+    // .tb version: the line `.bot version` shows, for the console too.
+    static bool HandleVersion(ChatHandler* handler)
+    {
+        handler->PSendSysMessage("TortoiseBots: version: %s", TortoiseBots::VersionReport().c_str());
         return true;
     }
 
