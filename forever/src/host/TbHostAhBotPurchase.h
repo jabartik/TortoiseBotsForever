@@ -113,20 +113,18 @@ inline char const* FirstDifference(ListingFacts live, ListingFacts stored)
     return sameItems ? nullptr : "items";
 }
 
-// The first statement of a purchase's transaction. It reads the listing under a lock and, unless the row and its
-// items are still as checked, selects two rows into one variable: MySQL error 1242, which makes the core roll the
-// whole transaction back. It returns no result set and changes nothing. Core tables.
+// The transaction runs only while the listing still ends this far ahead of the database's clock. Both clocks count
+// Unix epoch seconds (the core's end times come from system_clock, UNIX_TIMESTAMP() takes no time zone).
+inline constexpr std::int64_t kGuardMarginSec = 30;
+
+// The first statement of a purchase's transaction. It reads the listing under a lock and, unless the row is still as
+// checked, ends at least kGuardMarginSec ahead, links as many items as checked and has every one of them (guid,
+// entry, owner, count), selects two rows into one variable: MySQL error 1242, which makes the core roll the whole
+// transaction back. It returns no result set and changes nothing. Core tables.
 inline std::string GuardSql(std::uint32_t auctionId, ListingFacts const& checked)
 {
-    std::uint64_t count = 0;
-    for (ItemFacts const& item : checked.items)
-        count += item.count;
-    std::string const items = std::to_string(checked.items.size());
-    std::string const links = "FROM `auction_items` AS `ai` WHERE `ai`.`auctionId` = `a`.`id`";
-    std::string const rows = "FROM `auction_items` AS `ai` JOIN `item_instance` AS `ii` ON `ii`.`guid` = `ai`.`itemGuid` "
-        "WHERE `ai`.`auctionId` = `a`.`id`";
-    return "SET @tb_ahbot_guard = (SELECT `two`.`n` FROM (SELECT 1 AS `n` UNION ALL SELECT 2) AS `two` WHERE NOT EXISTS ("
-        "SELECT 1 FROM `auctionhouse` AS `a` WHERE `a`.`id` = " + std::to_string(auctionId) +
+    std::string sql = "SET @tb_ahbot_guard = (SELECT `two`.`n` FROM (SELECT 1 AS `n` UNION ALL SELECT 2) AS `two` "
+        "WHERE NOT EXISTS (SELECT 1 FROM `auctionhouse` AS `a` WHERE `a`.`id` = " + std::to_string(auctionId) +
         " AND `a`.`owner` = " + std::to_string(checked.owner) +
         " AND `a`.`bidder` = " + std::to_string(checked.bidder) +
         " AND `a`.`bidAmount` = " + std::to_string(checked.bidAmount) +
@@ -134,10 +132,16 @@ inline std::string GuardSql(std::uint32_t auctionId, ListingFacts const& checked
         " AND `a`.`buyoutOrUnitPrice` = " + std::to_string(checked.buyoutOrUnitPrice) +
         " AND `a`.`deposit` = " + std::to_string(checked.deposit) +
         " AND `a`.`endTime` = " + std::to_string(checked.endTime) +
-        " AND (SELECT COUNT(*) " + links + ") = " + items +
-        " AND (SELECT COUNT(*) " + rows + ") = " + items +
-        " AND (SELECT COALESCE(SUM(`ii`.`count`), 0) " + rows + ") = " + std::to_string(count) +
-        " FOR UPDATE))";
+        " AND `a`.`endTime` >= UNIX_TIMESTAMP() + " + std::to_string(kGuardMarginSec) +
+        " AND (SELECT COUNT(*) FROM `auction_items` AS `ai` WHERE `ai`.`auctionId` = `a`.`id` FOR UPDATE) = " +
+        std::to_string(checked.items.size());
+    for (ItemFacts const& item : checked.items)
+        sql += " AND EXISTS (SELECT 1 FROM `auction_items` AS `ai` JOIN `item_instance` AS `ii` ON `ii`.`guid` = "
+            "`ai`.`itemGuid` WHERE `ai`.`auctionId` = `a`.`id` AND `ai`.`itemGuid` = " + std::to_string(item.guid) +
+            " AND `ii`.`itemEntry` = " + std::to_string(item.entry) +
+            " AND `ii`.`owner_guid` = " + std::to_string(item.owner) +
+            " AND `ii`.`count` = " + std::to_string(item.count) + " FOR UPDATE)";
+    return sql + " FOR UPDATE))";
 }
 
 // Nothing is written for a listing that ends within this: the core expires listings ahead of their end.

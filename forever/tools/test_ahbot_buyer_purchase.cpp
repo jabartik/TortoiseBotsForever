@@ -348,27 +348,24 @@ struct Env
     // unless the database still has the listing as it was checked.
     void AppendGuard(Trans& trans, std::uint32_t id, ListingFacts const& checked)
     {
-        trans->push_back([id, checked](Db& db)
+        trans->push_back([this, id, checked](Db& db)
         {
             auto const row = db.auctions.find(id);
             if (row == db.auctions.end())
                 return false;
             Row const& r = row->second;
-            std::size_t rows = 0;
-            std::uint64_t counted = 0;
-            std::uint64_t expected = 0;
-            for (std::uint64_t guid : r.items)
-                if (db.items.count(guid))
-                {
-                    ++rows;
-                    counted += db.items.at(guid).count;
-                }
             for (ItemFacts const& item : checked.items)
-                expected += item.count;
+            {
+                auto const stored = db.items.find(item.guid);
+                if (std::find(r.items.begin(), r.items.end(), item.guid) == r.items.end() || stored == db.items.end() ||
+                    stored->second.entry != item.entry || stored->second.owner != item.owner ||
+                    stored->second.count != item.count)
+                    return false;
+            }
             return r.owner == checked.owner && r.bidder == checked.bidder && r.amount == checked.bidAmount &&
                 r.minBid == checked.minBid && r.price == checked.buyoutOrUnitPrice && r.deposit == checked.deposit &&
-                r.end == checked.endTime && r.items.size() == checked.items.size() && rows == checked.items.size() &&
-                counted == expected;
+                r.end == checked.endTime && r.end >= now + tbhost::ahbot::kGuardMarginSec &&
+                r.items.size() == checked.items.size();
         });
     }
     // The database worker runs transaction n as it stands and says what came of it.

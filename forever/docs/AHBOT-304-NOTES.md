@@ -106,8 +106,10 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   within 60 s is not written (the core expires it). Nothing is written before the commit, so a crash in the check
   phase changes nothing.
 - **The transaction proves it too** (`GuardSql`). Its first statement reads the listing under a lock and selects
-  two rows into a variable unless the row (owner, bidder, bid amount, minimum bid, price, deposit, end time) and
-  the number of its item links, item rows and items are still as checked. That is MySQL error 1242: the core
+  two rows into a variable unless the row (owner, bidder, bid amount, minimum bid, price, deposit, end time) is
+  still as checked, it ends at least 30 s after the database's clock (`UNIX_TIMESTAMP()`; the core's end times are
+  the same Unix seconds), it links as many items as checked and each of them is there with the same guid, entry,
+  owner and count. That is MySQL error 1242: the core
   neither aborts nor retries on it, it rolls the whole transaction back and reports it as not committed. It cannot
   be told from a commit of unknown outcome, so the buyer stops.
 - **Back into the house only when proven:** the check passed and nothing was written (a party or the end time in
@@ -117,8 +119,10 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   on, except after an unconfirmed commit.
 - **`.reload auctions`.** The core's loader adds every listing through `AddAuction`, which tells the module's
   `AuctionHouseScript`: a listing that is held, or held out, is taken out again at once, before anything else
-  runs, and that copy's items are freed. A reload that could not read the items tells nobody; the guard above is
-  what stops a write for a listing it deleted.
+  runs, and that copy's items are freed. A reload whose item query fails while its auction query succeeds makes
+  the core queue the deletion of every auction, the buyer's concern or not (`AuctionHouseMgr.cpp:598-605`,
+  committed at `:631`), and tells no script. The buyer does not repair that; the guard above only keeps it from
+  writing a purchase over such a deletion.
 - **One purchase, one transaction,** the way the core's own `AuctionBotBuyer` writes its own. A buyout: the outbid bidder's refund (`SendAuctionOutbid`), the
   removal (`RemoveAuction`: auction, item-link and bidder rows), the seller's sold mail (`SendAuctionSold`) and the
   item rows (`FSetState(ITEM_REMOVED)`/`SaveToDB`, which destroys the objects). `SendAuctionWon` is not called: it
