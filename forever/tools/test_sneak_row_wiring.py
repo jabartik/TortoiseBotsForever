@@ -176,6 +176,17 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId, itemEntry))', drink)
         self.assertLess(drink.index('NeedsDrink('), drink.index('"cooldown"'))
 
+    def test_a_refused_use_is_logged_with_the_cores_own_reason(self):
+        sneak = read('TbRunSneak.cpp')
+        drink = function(sneak, 'Answer Drink(')
+        self.assertLess(drink.index('ai->ClearLastCastCheckFail();'), drink.index('CastItemSpell('))
+        self.assertLess(drink.index('CastItemSpell('), drink.index('NoteRefusedUse('))
+        self.assertLess(drink.index('NoteRefusedUse('), drink.index('"cooldown", NameOf(bot) + "\'s item " + std::to_string(itemEntry) + " went'))
+        note = function(sneak, 'void NoteRefusedUse(')
+        self.assertIn('if (lent.refusalLogged)', note)      # once per member and row
+        for part in ('GetLastCastCheckFail()', 'EnumUtils::ToString(result).Constant', 'bot->GetName()', 'itemEntry', 'int32(result)'):
+            self.assertIn(part, note)
+
     def test_the_cooldown_read_counts_the_items_category(self):
         # #1265 Scholomance 171: a mana potion shares the invisibility potion's category, which the spell alone does not carry.
         sneak = read('TbRunSneak.cpp')

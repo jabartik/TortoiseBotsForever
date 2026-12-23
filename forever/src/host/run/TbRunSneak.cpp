@@ -22,6 +22,7 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
+#include "SmartEnum.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 
@@ -228,6 +229,17 @@ char const* BusyWhy(Player* bot, uint32 spellId)
     return nullptr;
 }
 
+// Why the core did not take a use, in its own words, for the log: once per member while the row lends him anything.
+void NoteRefusedUse(Lent& lent, Player* bot, PlayerbotAI* ai, uint32 itemEntry)
+{
+    if (lent.refusalLogged)
+        return;
+    lent.refusalLogged = true;
+    SpellCastResult const result = ai->GetLastCastCheckFail();
+    TC_LOG_INFO("tortoisebots", "sneak: the core did not start {}'s item {}: {} ({})", bot->GetName(), itemEntry, int32(result),
+        result == SPELL_CAST_OK || !EnumUtils::IsValid(result) ? "no refusal reported" : EnumUtils::ToString(result).Constant);
+}
+
 Answer Refused(char const* code, std::string const& text)
 {
     Answer a;
@@ -423,10 +435,13 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
         Item* const item = lentStack ? lentStack : bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
         auto* const session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
         tbhost::itemcast::ItemSpellUse used;
+        ai->ClearLastCastCheckFail();   // the use below notes the core's refusal of it, if it gets one
         {
             TortoiseBots::BotSession::EngineTickScope tick(session);
             used = tbhost::itemcast::CastItemSpell(ai, bot, spellId, itemEntry, 0, item, nullptr, nullptr, nullptr, false);
         }
+        if (!used.cast)
+            NoteRefusedUse(Ledger()[leader][bot->GetGUID()], bot, ai, itemEntry);
         if (!used.cast && CooldownLeftMs(bot, spellId, itemEntry))
             return Refused("cooldown", NameOf(bot) + "'s item " + std::to_string(itemEntry) + " went on cooldown before its use.");
         if (!used.cast)

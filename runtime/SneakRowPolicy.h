@@ -157,6 +157,7 @@ struct Owed
     bool duePet = false;
     bool block = false;         // nothing may be summoned: from the pets-away order until the pets are due back
     bool starter = false;       // a hunter's first pet was refused while blocked: given after the release
+    bool refusalLogged = false; // the core's refusal of this member's potion is in the log
 };
 
 // Tries every due give-back and drops an entry only when nothing is lent any more: `give(key, owed)` clears `passive` / `pet`
