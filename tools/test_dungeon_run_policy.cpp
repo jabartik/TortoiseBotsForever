@@ -11972,11 +11972,11 @@ static void TestDeadPlayerIsGoneBackFor()
     {
         Run r = regroup();
         Facts f = scene(75.0f, false, "Prist");
-        PlayerFact far = f.players.front();
-        far.name = "Rogue";
-        far.yd = 1000.0f;
-        far.x = 500.0f;
-        f.players.push_back(far);
+        PlayerFact other = f.players.front(); // not `far`: a Windows header macro
+        other.name = "Rogue";
+        other.yd = 1000.0f;
+        other.x = 500.0f;
+        f.players.push_back(other);
         Tick(r, f);
         read(r, f, -1.0f);
         CHECK(Tick(r, f) == back);
