@@ -39370,10 +39370,10 @@ static void TestHopLandedSlopedLandingWithAWalkablePathCounts()
         Run r = HopLanded(plan, f, {});
         f.leadZ = 7.4f;
         MemberFact slope = MemberAt("Slope", 10.0f, 1, 5.0f, 4.0f);
-        slope.pathToLead = true;
-        slope.pathLeadKind = NavWay::Reaches;
-        slope.pathLeadAgeMs = 500;
-        slope.pathLenYd = pathYd;
+        slope.landPathRead = true;
+        slope.landPathReaches = true;
+        slope.landPathAgeMs = 0;
+        slope.landPathLenYd = pathYd;
         f.members = {MemberAt("Tanky", 14, 1, 7.4f, 0), slope};
         f.pointFloorZ = [](float, float, float z) { return z < 6.0f ? z : 7.4f; };
         std::size_t const row = r.step;
@@ -39586,9 +39586,10 @@ static void TestHopCrossedKnockedLowerNeedsAWalkablePath()
         Tick(r, f);
         CHECK(r.hopCrossed.count("Mage") == 1);
         float lx = 0, ly = 0, lz = 0;
-        CHECK(!HopLandingPathWanted(r, "Mage", 5.0f, lx, ly, lz)); // noted and on the landing's height: no read
+        bool fresh = false;
+        CHECK(!HopLandingPathWanted(r, "Mage", 5.0f, lx, ly, lz, fresh)); // noted and on the landing's height: no read
         MemberFact mage = MemberAt("Mage", 12.0f, 1, 2.6f, 2.0f);
-        CHECK(HopLandingPathWanted(r, "Mage", 2.6f, lx, ly, lz) && lx == 14.0f && ly == 1.0f && lz == 5.0f); // the glue is asked to read
+        CHECK(HopLandingPathWanted(r, "Mage", 2.6f, lx, ly, lz, fresh) && lx == 14.0f && ly == 1.0f && lz == 5.0f); // the glue is asked to read
         mage.landPathRead = variant != 2;
         mage.landPathReaches = variant == 1;
         mage.landPathLenYd = variant == 1 ? 20.0f : 0.0f;
@@ -39597,7 +39598,7 @@ static void TestHopCrossedKnockedLowerNeedsAWalkablePath()
         CHECK((r.hopCrossed.count("Mage") == 1) == (variant != 0)); // read without a way: not across; a 20 yd path, or no read yet: kept
         f.members[2] = MemberAt("Stay", 14.0f, 1, 5, 0.0f); // the last one lands: the row is done only with the mage across
         Tick(r, f);
-        CHECK((r.step != row) == (variant != 0));
+        CHECK((r.step != row) == (variant == 1)); // done only on a way read: with no read yet he is kept, the row waits
     }
 }
 
@@ -39787,6 +39788,83 @@ static void TestHopStaysEndWithTheRowNotWithAnOrderSent()
             CHECK(r.state == State::Paused && r.hopStayWho.count("Lsrog") == 1); // the host releases it at the pause
         }
     }
+}
+
+// Issue #1265 round 9: the lead bot lands with a short way read and drops 2.4 yd onto a floor without a connection one second later, just
+// as the last follower lands: the kept read never declares the row done; the glue is asked for this tick's read, which says no way.
+static void TestHopLeadDroppedSinceTheKeptReadIsNotAcross()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    std::size_t const row = r.step;
+    Tick(r, f);
+    Tick(r, f);
+    MemberFact lead = MemberAt("Tanky", 14.0f, 1, 2.6f, 0);
+    lead.landPathRead = true;
+    lead.landPathReaches = true;
+    lead.landPathLenYd = 3.0f;
+    lead.landPathAgeMs = 1000; // read before the drop
+    f.leadZ = 2.6f;
+    f.members = {lead, MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Stay", 14.0f, 1, 5, 0.0f)};
+    Tick(r, f);
+    CHECK(r.step == row);
+    f.members[0].landPathAgeMs = 0; // this tick's read: no way up
+    f.members[0].landPathReaches = false;
+    Tick(r, f);
+    CHECK(r.step == row && r.hopCrossed.count("Tanky") == 0);
+}
+
+static void TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop()
+{
+    CHECK(HopLandReadStale(14, 1, 5, 14, 1, 2.6f));   // 2.4 yd down
+    CHECK(HopLandReadStale(14, 1, 5, 15.6f, 1, 5));   // 1.6 yd aside
+    CHECK(!HopLandReadStale(14, 1, 5, 15.0f, 1, 4.5f));
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    std::size_t const row = r.step;
+    Tick(r, f);
+    Tick(r, f);
+    MemberFact mage = MemberAt("Mage", 13.0f, 1, 2.6f, 1.0f);
+    mage.landPathRead = true;
+    mage.landPathReaches = true;
+    mage.landPathLenYd = 8.0f;
+    mage.landPathAgeMs = 1000;
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), mage, MemberAt("Stay", 14.0f, 1, 5, 0.0f)};
+    Tick(r, f);
+    float x = 0, y = 0, z = 0;
+    bool fresh = false;
+    CHECK(r.step == row && HopLandingPathWanted(r, "Mage", 2.6f, x, y, z, fresh) && fresh);
+    f.members[1].landPathAgeMs = 0;
+    Tick(r, f);
+    CHECK(r.step != row); // the way still holds, read this tick: done
+}
+
+// Issue #1265 round 10: the plan's z is 0.5 yd above the landing's real floor and a noted member stands 1.3 yd up the slope from the floor
+// (0.8 yd from the plan's z): the glue is still asked for his way, the read passes him and the row is done, no false pause.
+static void TestHopReadAskedByTheRealFloorNotThePlanHeight()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 12.0f, 1, 5.8f, 2.0f)});
+    f.pointFloorZ = [](float x, float, float z) { return x == 14.0f ? 4.5f : z; };
+    f.leadZ = 4.5f;
+    f.members[0] = MemberAt("Tanky", 14, 1, 4.5f, 0);
+    std::size_t const row = r.step;
+    for (int i = 0; i < 30 && r.state == State::Running && r.step == row; ++i)
+    {
+        float x = 0, y = 0, z = 0;
+        bool fresh = false;
+        bool const wanted = HopLandingPathWanted(r, "Mage", 5.8f, x, y, z, fresh);
+        f.members[1].landPathRead = wanted; // the glue: a way read only where the policy asks
+        f.members[1].landPathReaches = wanted;
+        f.members[1].landPathLenYd = wanted ? 3.0f : 0.0f;
+        Tick(r, f);
+    }
+    CHECK(r.state == State::Running && r.step != row);
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -116785,6 +116863,9 @@ int main()
     TestHopLeadBelowTheRampDoesNotEndTheRow();
     TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack();
     TestHopStaysEndWithTheRowNotWithAnOrderSent();
+    TestHopLeadDroppedSinceTheKeptReadIsNotAcross();
+    TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop();
+    TestHopReadAskedByTheRealFloorNotThePlanHeight();
     TestHopCrossedFightOnTheLandingRowDoneAtOnce();
     TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();

@@ -1250,17 +1250,18 @@ void ReadMemberWayBack(Ctx& c, Player* bot, Player* lead, MemberFact& m)
 // ---- a member's own walk to the exact hop's landing point (MemberFact::landPath*) ----
 // Asked by the policy (DungeonRun::HopLandingPathWanted) for a member not noted across, or noted but off the landing's height:
 // the core's path from where he stands to the landing point, complete or not. One read a member at most every kLandPathReadMs,
-// and again at once when he moved more than DungeonRun::kFellWayMoveYd or changed map or copy. A bot aboard a transport reads none.
-void ReadMemberLandPath(Ctx& c, Player* bot, float tx, float ty, float tz, MemberFact& m)
+// and again at once when he left the place it was read from (DungeonRun::HopLandReadStale), changed map or copy, or the policy asks
+// for this tick's read before it declares the row done. A bot aboard a transport reads none.
+void ReadMemberLandPath(Ctx& c, Player* bot, float tx, float ty, float tz, bool fresh, MemberFact& m)
 {
     MemberLandRead& read = c.state->memberLandWay[bot->GetGUID()];
     float const botX = bot->GetPositionX();
     float const botY = bot->GetPositionY();
     float const botZ = bot->GetPositionZ();
     bool const aboard = bot->GetTransport() != nullptr;
-    bool const stale = read.atMs == 0 || read.mapId != bot->GetMapId() || read.instanceId != bot->GetInstanceId() ||
+    bool const stale = fresh || read.atMs == 0 || read.mapId != bot->GetMapId() || read.instanceId != bot->GetInstanceId() ||
         (c.nowMs >= read.atMs ? c.nowMs - read.atMs : 0) >= kLandPathReadMs ||
-        ai::PlanDistance(read.botX, read.botY, read.botZ, botX, botY, botZ) > DungeonRun::kFellWayMoveYd;
+        DungeonRun::HopLandReadStale(read.botX, read.botY, read.botZ, botX, botY, botZ);
     if (aboard)
     {
         read = MemberLandRead();
@@ -1691,8 +1692,9 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         {
             // Issue #1265: an exact hop's row under way reads each member's walk to the landing point (the policy's cue).
             float landX = 0.0f, landY = 0.0f, landZ = 0.0f;
-            if (sameMap && DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ))
-                ReadMemberLandPath(c, bot, landX, landY, landZ, m);
+            bool fresh = false;
+            if (sameMap && DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ, fresh))
+                ReadMemberLandPath(c, bot, landX, landY, landZ, fresh, m);
         }
         m.inCombat = e.inCombat;
         if (DungeonRun::Tuning().hazardRest && sameMap && !e.inCombat)
