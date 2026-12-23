@@ -100,6 +100,8 @@ namespace TortoiseBots
 {
 namespace run
 {
+// Defined with the point reads below (TortoiseBots.Run.BodyPullFloorFilter).
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 namespace
 {
 using DungeonRun::Facts;
@@ -409,8 +411,6 @@ fx::HoldSpot CreatureHoldSpot(Creature const* creature)
     return fx::RescueHoldSpot(creature->IsInEvadeMode(), now, home);
 }
 
-// Defined with the point reads below (TortoiseBots.Run.BodyPullFloorFilter).
-bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 // Defined beside WalksWaypointPath.
 std::uint64_t FormationOf(Ctx& c, Creature* creature);
 bool StandsStill(Creature* creature);
