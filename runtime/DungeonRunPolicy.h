@@ -4477,7 +4477,8 @@ struct Run
     // without a break (0: not there): only a patrol standing there ends the wait in a pause, never one merely crossing it.
     std::uint32_t standPullPathMs = 0;
     // TortoiseBots.Run.PatrolGateEndPull: how far the ended hold has gone (0: the first hold; 1: the second, with the
-    // narrow clearance; 2: the second is over too), and the counted-in patrol units, part of this step's pull.
+    // narrow clearance; 2: the second is over too; 3: a count was cut at the shot, the row counts no more), and the
+    // counted-in patrol units, part of this step's pull.
     std::uint8_t standPullEndStage = 0;
     std::unordered_set<std::uint64_t> standPullCounted;
     // The wait for the row's own unit that is running home or cannot be pulled yet (kStandPullEvadeWaitMs): its own clock,
@@ -36806,6 +36807,7 @@ inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target)
     {
         r.standPullShotGuid = 0; // the pull never went out
         r.standPullCounted.clear();
+        r.standPullEndStage = 3; // nothing is counted on this row again: a count and a cut could repeat without end
         r.note = "patrol pull: the patrol read is incomplete: nothing is counted into the pull, waiting again";
         return false;
     }
@@ -36833,8 +36835,8 @@ inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target)
 inline bool PatrolGateHoldEnd(Run& r, const Facts& f, const PlanStep& s, const std::vector<const UnitFact*>& pulls,
     const UnitFact& other, float clearYd, float pathClearYd, std::uint32_t dt)
 {
-    if (f.standPatrolsCut)
-        return false; // nothing is narrowed or counted from an incomplete patrol read
+    if (f.standPatrolsCut || r.standPullEndStage == 3)
+        return false; // nothing is narrowed or counted from an incomplete patrol read, or after a count was cut at the shot
     std::string const who = std::to_string(other.entry) + " " + GuidArg(other.guid);
     auto const held = [&]()
     {
