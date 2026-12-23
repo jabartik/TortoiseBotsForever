@@ -17,7 +17,7 @@ namespace DungeonRun {
 // A crossing the run may make with no walkable way: a portal row with kPlanFlagPartyBring brings the bot party, but only
 // between a listed (map, from point, landing) pair. A third route is one line below; plan rows cannot add one.
 constexpr float kBringArriveYd = 3.0f; // a guarded bring has landed a member only this near the landing
-constexpr float kBringRetryYd = 5.0f;  // a second order only with every member at the start point or this near the landing
+constexpr float kBringRetryYd = 8.0f;  // a second order only with every member at the start point or on the landing (the row radius)
 struct BringRoute
 {
     std::uint32_t map;
