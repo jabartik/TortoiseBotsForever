@@ -5557,6 +5557,8 @@ struct Run
     // How long the stand-pull gate has held the pull because only crowd-controlled units are left (kCcOnlyHoldMs): one
     // clock for that state, whichever unit is nearest; a fight or a unit not held ends it.
     std::uint32_t ccOnlyHoldMs = 0;
+    // ... and the unit given up when it ran out: the pull stays on it until it is gone.
+    std::uint64_t ccOnlyHoldUnit = 0;
     // Who holds which unit (issue #1159): one unit per bot and per mark while
     // that unit lives among the step's units; a unit is never given a second bot.
     struct CcHold
@@ -8387,6 +8389,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.ccRefusals.clear();
     r.ccRefusalSinceMs.clear();
     r.ccOnlyHoldMs = 0;
+    r.ccOnlyHoldUnit = 0;
     r.joinerHeld.clear();
     r.joinerRest = false;
     r.restForJoiners = false;
@@ -36262,10 +36265,13 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     const UnitFact* pick = nullptr;
     const UnitFact* prospectivePick = nullptr;
     const UnitFact* heldPick = nullptr;
+    const UnitFact* givenUp = nullptr; // the unit a crowd-control hold already gave up (Run::ccOnlyHoldUnit), still held
     auto consider = [&](const UnitFact& u)
     {
         if (!Pullable(r, f, u))
             return;
+        if (u.guid == r.ccOnlyHoldUnit)
+            givenUp = &u;
         const UnitFact*& best = gateCc && u.guid == gateCc->guid ? prospectivePick
             : CcReservedUnit(r, u) ? heldPick : pick;
         if (!best || betterPull(u, *best))
@@ -36427,7 +36433,10 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     }
     // A unit that is not held ends the crowd-control hold below.
     if (pick || prospectivePick || deferredPlainPullable() || deferredProspectivePullable())
+    {
         r.ccOnlyHoldMs = 0;
+        r.ccOnlyHoldUnit = 0;
+    }
     if (!pick && !deferredPlainPullable() && !deferredProspectivePullable())
     {
         // A unit the run is about to mark (no order sent yet) stays the fallback: nothing holds it, and it is the pack's only
@@ -36443,15 +36452,19 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             if (r.ccOnlyHoldMs == 0)
                 r.note = "pull waits: only units under crowd control or assigned to a crowd controller are left (nearest " +
                     unit + ")";
-            if (r.ccOnlyHoldMs >= kCcOnlyHoldMs)
-                pick = heldPick;
-            else
+            if (r.ccOnlyHoldMs < kCcOnlyHoldMs)
+                r.ccOnlyHoldMs += dt;
+            else if (givenUp)
+                pick = givenUp; // the pull stays on it, whichever held unit is nearer now
+            if (!pick)
             {
                 held = true;
                 r.standPullShotGuid = 0; // the pull never went out
-                r.ccOnlyHoldMs += dt;
+                // The time is out and no given-up unit is left (none yet, or it was pulled, died or is out of reach): one
+                // unit is given up, its assignment and watch cleared before any shot at it.
                 if (r.ccOnlyHoldMs >= kCcOnlyHoldMs)
                 {
+                    r.ccOnlyHoldUnit = guid;
                     r.ccGaveUp.insert(guid);
                     auto const hold = r.ccHolds.find(guid);
                     if (hold != r.ccHolds.end())
@@ -56107,7 +56120,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     FledReleaseTick(r, f);
     RunnerClocksTick(r, f);
     if (f.anyInCombat)
+    {
         r.ccOnlyHoldMs = 0; // a fight ends the stand-pull gate's crowd-control hold: the next one gets its full time
+        r.ccOnlyHoldUnit = 0;
+    }
     // ... and a queued host clear is this tick's order alone: another rule setting one would overwrite it and the bot
     // would keep the released runner's mark. One a tick, so the run skips a tick of its own rules per clear, never an
     // order.
