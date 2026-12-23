@@ -59,7 +59,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 - Supports party damage via the `+offdps` strategy per [healer off-DPS rules](overview.md#shared-bot-behaviors), staying in caster form to cast *Moonfire*, *Wrath*, and *Starfire* (the `offdps` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Balance (Ranged DPS)
-- Maintains *Moonkin Form* (when talented) and attacks from range with *Moonfire*, *Wrath*, *Starfire*, and *Insect Swarm*.
+- Maintains *Moonkin Form* (when talented) and attacks from range with *Moonfire*, *Wrath*, *Starfire*, and *Insect Swarm*. *Starfire* is cast while *Eclipse* has stored a faster cast; otherwise *Wrath* is the filler.
 - Casts *Hurricane* against packs of 3 or more clustered enemies, cancelling the channel when a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep) or when no enemy that fights the group has stood in it for 1 second, looked at every half second. It is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
 - When mana falls to 5% or less, walks into melee and auto-attacks in caster or Moonkin form (no Bear or Cat Form needed), saving regenerated mana; returns to ranged casting at 30% mana. A cast in progress finishes first. Turn it off with `co -oom melee` (`co +oom melee` to turn it back on).
 - Honors [party threat back-off](overview.md#shared-bot-behaviors), pausing AoE spells if holding 50% or more of tank threat.
