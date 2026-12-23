@@ -171,7 +171,7 @@ namespace ai
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
     // open_proof only: the proof entry is a creature (alive). Taken: 128 kPlanFlagStandPullPathParam, 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard, 67108864 kPlanFlagStandPullFightBack, 134217728 kPlanFlagLandingOnly, 268435456 kPlanFlagPartyBring, 536870912 kPlanFlagStandPullBody, 1073741824 kPlanFlagDoneAttackable, 2147483648 kPlanFlagStealthBait; no free bit left (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
     // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
-    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull on a rest row and kPlanFlagStandPullAssistClear on a pull row).
+    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull on a rest row, reserved on a pull row).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
     // boss only: the boss may stand out of the party's reach by design (Stormwrought Ruins' Eldermaw 62661 swims a
     // pool whose bed is the only navmesh, cut off from the shore; specs/sw-eldermaw.md). Where the step would pause on
@@ -252,12 +252,8 @@ namespace ai
     // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
     // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
     constexpr std::uint32_t kPlanFlagRestFull = 1048576;
-    // pull only, together with kPlanFlagStandPull and kPlanFlagStandPullNoWalk, without kPlanFlagStandPullBody or
-    // kPlanFlagStealthBait (the same bit as kPlanFlagRestFull; the loader and every reader check the row's kind): with
-    // TortoiseBots.Run.StandPullAssistClear on, the stand pull holds its shot while another eligible creature outside
-    // the authored pack (not an exact row member) can assist the target now or at its predicted impact, and pauses
-    // after 120 s blocked. Any other kind, or a pull without those two flags or with body/stealth-bait, is refused.
-    constexpr std::uint32_t kPlanFlagStandPullAssistClear = 1048576;
+    // Bit 20 (1048576) on a `pull` row is reserved: it switched a removed shot hold on. Never give it a meaning on a pull,
+    // so an old plan row cannot switch on something new; the loader refuses it there (BadParam), like any kind but rest.
     // hold with kPlanFlagDoneData, no kPlanFlagEncounter: the data's own value only ever rises through the script's phases
     // (Zul'Farrak's pyramid event, data 1: 3 wave 1 ... 7 wave 3, 8 all trolls dead), so the hold is done when the data reads
     // `param` OR MORE, not only exactly `param`. Without it a hold that is entered after the event already passed its phase
@@ -945,13 +941,8 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
             return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagStandPullAssistClear) && step.kind != PlanStepKind::Rest &&
-            step.kind != PlanStepKind::Pull)
-            return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagStandPullAssistClear) && step.kind == PlanStepKind::Pull &&
-            (!(step.flags & kPlanFlagStandPull) || !(step.flags & kPlanFlagStandPullNoWalk) ||
-             (step.flags & kPlanFlagStandPullBody) || (step.flags & kPlanFlagStealthBait)))
-            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest)
+            return PlanStepRefusal::BadParam; // on a pull the bit is reserved (see kPlanFlagRestFull)
         if ((step.flags & kPlanFlagDoneDataAtLeast) &&
             (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
             return PlanStepRefusal::BadParam;

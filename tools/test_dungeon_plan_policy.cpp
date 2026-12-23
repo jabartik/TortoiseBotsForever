@@ -1323,7 +1323,6 @@ static void TestPullRowItemIsTheBodiesCeiling()
 static void TestRestFullFlag()
 {
     CHECK(kPlanFlagRestFull == 1048576);
-    CHECK(kPlanFlagStandPullAssistClear == 1048576);
     PlanStep rest = Step(0, 40, PlanStepKind::Rest, -690.0f, 526.0f, -276.4f);
     rest.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && (rest.flags & kPlanFlagRestFull));
@@ -1332,25 +1331,18 @@ static void TestRestFullFlag()
     PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
     move.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
-    // Bit 20 on a pull is kPlanFlagStandPullAssistClear: only Pull + StandPull + NoWalk, never Body or StealthBait.
+    // Bit 20 on a pull is reserved (it switched a removed shot hold on): refused with every pull shape that carried it.
     PlanStep pull = Step(0, 42, PlanStepKind::Pull);
     pull.entries = {7286};
     pull.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
-    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullAssistClear;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam); // NoWalk missing
-    pull.flags = kPlanFlagStandPullNoWalk | kPlanFlagStandPullAssistClear;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam); // StandPull missing
-    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk | kPlanFlagStandPullAssistClear;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None &&
-        (pull.flags & kPlanFlagStandPullAssistClear));
-    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk | kPlanFlagStandPullAssistClear | kPlanFlagStandPullBody;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam); // Body excluded
-    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk | kPlanFlagStandPullAssistClear | kPlanFlagStealthBait;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam); // StealthBait excluded
+    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk | 1048576u;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
     PlanStep boss = Step(0, 43, PlanStepKind::Boss, 1.0f, 2.0f, 3.0f);
     boss.entry = 7286;
-    boss.flags = kPlanFlagStandPullAssistClear;
+    boss.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(boss) == PlanStepRefusal::BadParam);
 }
 
