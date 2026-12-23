@@ -1571,6 +1571,7 @@ TortoiseBots.Run.RescueArrivalCancel = 0
 #        Description: A run placed on a pull step (`.tb run replan <leader> from step N`, or `start ... from step N`) whose stand
 #                     is the move row right before it in the same leg walks the party to that stand row's point before its first
 #                     pull. Off skips the stand row and pulls from where the party stands.
+#                     The walk looks for no enemies on the way: use it only where the way to the stand is cleared.
 #                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #

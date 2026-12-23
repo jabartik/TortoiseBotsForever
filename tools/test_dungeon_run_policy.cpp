@@ -106150,6 +106150,117 @@ struct TuningGuard
 };
 } // namespace
 
+// TortoiseBots.Run.FleeFinishJoinerPct: 0 finishes a fleeing joiner at 10 % or under, 25 also at 20 %.
+static void TestRunTuningFleeFinishJoiner()
+{
+    TuningGuard guard;
+    DungeonPlan plan;
+    plan.steps = {PullStep(30.0f, {4442})};
+    Run r = Start(&plan);
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    Facts f = Party(0);
+    UnitFact larva = Unit(0x77, 13533, 12.0f);
+    larva.x = 12.0f;
+    larva.hostile = larva.attackable = larva.engaged = larva.fleeing = true;
+    larva.maxHealth = 100;
+    larva.health = 20;
+    f.engagedRead = true;
+    f.engagedUnits = {larva};
+    CHECK(FleeFinishTarget(r, f) == nullptr);
+    RunTuning tuned = Tuning();
+    tuned.fleeFinishJoinerPct = 25;
+    SetTuning(tuned);
+    const UnitFact* const pick = FleeFinishTarget(r, f);
+    CHECK(pick && pick->guid == 0x77);
+    f.engagedUnits[0].health = 30;
+    CHECK(FleeFinishTarget(r, f) == nullptr);
+}
+
+// TortoiseBots.Run.RescueArrivalCancel: a pending rescue is dropped unspent when the lead bot already reached its point at
+// the walk's swim-adjusted goal height; never an off-floor rescue, and off (0) neither the drop nor the kept height.
+static void TestRunTuningRescueArrivalCancel()
+{
+    namespace fx = TortoiseBots::run::facts;
+    for (int mode = 0; mode < 3; ++mode) // 0: key off; 1: on; 2: on, an off-floor rescue
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.rescueArrivalCancel = mode != 0;
+        SetTuning(tuned);
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 50.0f, 0.0f, 0.0f), Step(PlanStepKind::Move, 80.0f, 0.0f, 0.0f)};
+        Run r = Start(&plan);
+        r.restDue = false;
+        r.phase = Phase::Begin;
+        r.walkBack = true;
+        r.walkBackIdx = r.walkBackStart = 0;
+        r.strandDue = true;
+        r.strandIdx = 0;
+        r.strandOffFloor = mode == 2;
+        r.walkX = 50.0f;
+        r.walkY = 0.0f;
+        r.walkZ = 0.0f;
+        r.walkGoalZ = 6.24f;
+        Facts f = Party(50.0f);
+        f.leadY = 0.0f;
+        f.leadZ = 6.24f;
+        f.swim = true;
+        f.leadFloorUnread = mode == 2; // an unread floor keeps the off-floor rescue armed
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        CHECK(fx::KeepWalkSwimGoal(r, f) == (mode != 0));
+        RescueReadClear(f, r);
+        std::string order;
+        WalkBack(r, f, kTickMs, order);
+        CHECK((r.note.find("the pending rescue is dropped unspent") != std::string::npos) == (mode == 1));
+        if (mode == 1)
+            CHECK(!r.strandDue && !r.strandOn && order.empty());
+        if (mode == 0)
+            CHECK(order == "rescue from 50.0 0.0 6.2 to 50.0 0.0 0.0");
+    }
+}
+
+// TortoiseBots.Run.ReplanWalkToStand: a run placed on a pull row walks to the stand row's point first, and the tick it
+// arrives on pulls nothing, so the rest gate is asked before the pull; off, the pull goes out from where it stands.
+static void TestRunTuningReplanWalkToStand()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    auto placed = [&](std::size_t startStep)
+    {
+        Run r = Start(&plan, 1);
+        r.startStep = startStep; // the host sets startStep next to Start for a placed start
+        return r;
+    };
+    auto offStand = [] { Facts f = PatrolPullFacts(22.0f); f.leadX = -12246.0f; return f; };
+    TuningGuard guard;
+    {
+        Run r = placed(1);
+        Facts f = offStand();
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    RunTuning tuned = Tuning();
+    tuned.replanWalkToStand = true;
+    SetTuning(tuned);
+    for (std::uint32_t health : {100u, 40u})
+    {
+        Run r = placed(1);
+        Facts f = offStand();
+        f.minHealthPct = health;
+        CHECK(Tick(r, f) == "move -12250.0 -1497.5 132.8");
+        CHECK(r.step == 1 && r.phase == Phase::Walk && !r.replanStandWalked);
+        f.leadX = -12250.0f;
+        CHECK(Tick(r, f).empty()); // arrived: nothing goes out on this tick
+        CHECK(r.replanStandWalked && r.phase == Phase::Begin);
+        CHECK((Tick(r, f) == "pullback 9") == (health == 100u)); // hurt: the rest comes first
+    }
+    {
+        Run r = placed(0); // walked from the beginning: no placed start, no stand walk
+        Facts f = offStand();
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+}
+
 static void TestRunTuningDefaults()
 {
     RunTuning const tuning{};
@@ -121702,6 +121813,9 @@ int main()
     TestDepartedSwimmerLeavesTheFarBringQueue();
     TestReviveBringPrunesSwimmerTags();
     TestRunTuningDefaults();
+    TestRunTuningFleeFinishJoiner();
+    TestRunTuningRescueArrivalCancel();
+    TestRunTuningReplanWalkToStand();
     TestRunTuningReviveStandRead();
     TestStandPullAwayLocate();
     TestStandPullAwayLocateFixes();

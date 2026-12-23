@@ -32948,7 +32948,8 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     }
     // TortoiseBots.Run.RescueArrivalCancel: any other pending rescue whose lead bot reached its point (at the walk's goal height,
     // WalkGoalZ: the glue keeps the swim-adjusted height through the rescue's Phase::Begin) is dropped unspent.
-    if (Tuning().rescueArrivalCancel && !r.skipApproved && r.skipMembersSent == 0 && !r.strandStand && !WipeSkip(r) &&
+    if (Tuning().rescueArrivalCancel && !r.strandOffFloor && !r.skipApproved && r.skipMembersSent == 0 && !r.strandStand &&
+        !WipeSkip(r) &&
         p.kind == PlanStepKind::Move && !IsExactPoint(r.plan, r.strandIdx) &&
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, WalkGoalZ(f, p.x, p.y, p.z)) <= kArriveYd)
     {
@@ -33939,6 +33940,7 @@ inline bool StandPullGuard(Run& r, const Facts& f, std::uint32_t dt, std::string
     return StandRefusalGate(r, f, dt) || StandArrivalGate(r, f, dt, order);
 }
 
+// The walk to the stand reads no packs (WalkTo alone): meant for ground the run has cleared, as after a `.tb run replan`.
 // TortoiseBots.Run.ReplanWalkToStand: a run placed on a pull row (`.tb run replan ... from step N`, or `start ... from step N`)
 // whose stand is the move row right before it in the same leg never walked that row. On, the party walks to the stand row's
 // point before the first pull; off, the pull goes out from where it stands. Run::replanStandWalked: that walk is made.
@@ -33967,15 +33969,17 @@ inline bool ReplanStandWalk(Run& r, const Facts& f, std::uint32_t dt, std::strin
     if (!ReplanStandWalkOwed(r) || !f.leadAlive || f.anyInCombat || f.leadInCombat)
         return false;
     const PlanStep& stand = r.plan->steps[r.step - 1];
-    if (!ReplanStandWalkPending(r, f) || WalkTo(r, f, stand.x, stand.y, stand.z, false, dt, order))
+    if (ReplanStandWalkPending(r, f) && !WalkTo(r, f, stand.x, stand.y, stand.z, false, dt, order))
     {
-        r.replanStandWalked = true;
-        if (r.phase != Phase::Begin)
-            EnterPhase(r, Phase::Begin);
-        return false;
+        if (r.state == State::Running)
+            r.note = "walking to the stand of step " + std::to_string(r.step) + " before the pull";
+        return true;
     }
-    if (r.state == State::Running)
-        r.note = "walking to the stand of step " + std::to_string(r.step) + " before the pull";
+    r.replanStandWalked = true;
+    if (r.phase == Phase::Begin)
+        return false;
+    // Arrived from the walk: this tick ends here, so the rest gate is asked before the pull goes out.
+    EnterPhase(r, Phase::Begin);
     return true;
 }
 

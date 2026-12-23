@@ -72,7 +72,7 @@ inline bool StepFightRecordOfStep(DungeonRun::Run const& run)
 // runs only during Phase::Walk: keep the walk's recorded goal height for that same point.
 inline bool KeepWalkSwimGoal(DungeonRun::Run const& run, Facts& f)
 {
-    if (!f.swim || !run.strandDue || run.walkGoalZ == run.walkZ)
+    if (!DungeonRun::Tuning().rescueArrivalCancel || !f.swim || !run.strandDue || run.walkGoalZ == run.walkZ)
         return false;
     f.walkSwim = true;
     f.walkSwimX = run.walkX;
