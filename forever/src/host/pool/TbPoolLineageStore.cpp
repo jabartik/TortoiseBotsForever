@@ -140,33 +140,51 @@ void Load()
     } while (result->NextRow());
 }
 
-void Reset(std::vector<std::uint32_t> const& keep, bool poolIsEmpty)
+bool Reset(std::vector<std::uint32_t> const& keep, bool poolIsEmpty)
 {
     if (keep.empty() && !poolIsEmpty)
     {
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: no lineage row deleted: nobody is named to stay and the pool was not said to be empty");
-        return;
+        return false;
     }
+    // Both probes come before anything is cleared: one without an answer is not "no table" or "no `guid` column".
+    auto const probe = [](std::set<std::string> const& columns, bool& there)
+    {
+        bool answered = false;
+        there = TbCharStore::HasColumns(kTableName, columns, &answered);
+        if (!answered)                  // one retry
+            there = TbCharStore::HasColumns(kTableName, columns, &answered);
+        return answered;
+    };
+    bool table = false;
+    bool guidColumn = false;
+    if (!probe({}, table) || (table && !keep.empty() && !probe({ "guid" }, guidColumn)))
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: no lineage row deleted: the columns of `{}` could not be asked", kTableName);
+        return false;
+    }
+    if (table && keep.empty())
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
+    else if (table && guidColumn)       // without `guid` no row says whose it is: the table is left as it is
+    {
+        std::string list;
+        for (std::uint32_t const guid : keep)
+            list += (list.empty() ? "" : ",") + std::to_string(guid);
+        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `guid` NOT IN ({})", kTableName, list));
+    }
+
+    // Memory follows from what it already holds, not from another read that could go unanswered.
     State& s = Get();
+    std::unordered_map<std::uint32_t, Alt> const before = std::move(s.records);
     s.records.clear();
     s.lines.clear();
     s.lastCreatedAt = 0;
     s.pending.clear();
-    if (!TbCharStore::HasColumns(kTableName, {}))
-        return;
-    if (keep.empty())
-    {
-        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
-        return;
-    }
-    // A table without `guid` cannot say whose row is whose: it is left as it is.
-    if (!TbCharStore::HasColumns(kTableName, { "guid" }))
-        return;
-    std::string list;
-    for (std::uint32_t const guid : keep)
-        list += (list.empty() ? "" : ",") + std::to_string(guid);
-    TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `guid` NOT IN ({})", kTableName, list));
-    Load();
+    std::set<std::uint32_t> const stays(keep.begin(), keep.end());
+    for (auto const& [guid, alt] : before)
+        if (stays.count(guid))
+            Index(s, alt);
+    return true;
 }
 
 bool Ready()

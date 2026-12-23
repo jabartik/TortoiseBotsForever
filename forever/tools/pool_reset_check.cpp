@@ -365,6 +365,7 @@ void StartTwoBotResetUpToTheRebuild(char const* setting)
     CharacterDatabase.groupMembers.push_back(FakePoolDatabase::GroupMemberRow{ 7, 900 });
     SeedLineageRow(101, "Poolone");
     SeedLineageRow(102, "Pooltwo");
+    pool::lineage::store::Load();                 // as at world start: both alts are in memory
     pool::Reset::PlanAtStartup(setting);
     for (int i = 0; i < 40 && pool::Reset::StatusLine().find("phase=rebuilding") == std::string::npos; ++i)
         pool::Reset::Update(1000);
@@ -393,6 +394,33 @@ void TestAPoolTurnedOffAtTheRebuildDeletesNoLineageAndKeepsTheToken()
     CHECK(!HasStateRow("t-off"));
 }
 
+char const* const kGuidColumnProbe = "TABLE_NAME = 'tortoise_bots_lineage' AND COLUMN_NAME IN ('guid')";
+
+// A column probe without an answer is not "this table has no `guid`": nothing is cleared and the token stays unused.
+void TestAnUnansweredLineageColumnProbeKeepsTheLineagesAndTheToken()
+{
+    StartTwoBotResetUpToTheRebuild("once:t-column");
+    CharacterDatabase.failSchemaMatch = kGuidColumnProbe;
+    CharacterDatabase.failSchemaTimes = 100;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(CharacterDatabase.lineageRows.size() == 2);
+    CHECK(pool::lineage::store::IsAlt(101) && pool::lineage::store::IsAlt(102));
+    CHECK(!HasStateRow("t-column"));
+}
+
+void TestALineageColumnProbeThatAnswersTheRetryStillResets()
+{
+    StartTwoBotResetUpToTheRebuild("once:t-column2");
+    CharacterDatabase.failSchemaMatch = kGuidColumnProbe;
+    CharacterDatabase.failSchemaTimes = 1;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=complete") != std::string::npos);
+    CHECK(OnlyLineageRow(101));
+    CHECK(pool::lineage::store::IsAlt(101) && !pool::lineage::store::IsAlt(102));
+    CHECK(HasStateRow("t-column2"));
+}
+
 // The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
 void SeedGroup(uint32 group, std::initializer_list<uint64> members)
 {
@@ -412,6 +440,7 @@ void TestASavedGroupWithAnOfflinePlayerKeepsTheBot()
     SeedGroup(7, { 101, 900 });                   // the player is offline: only the saved party says so
     SeedLineageRow(101, "Poolone");
     SeedLineageRow(102, "Pooltwo");
+    pool::lineage::store::Load();
 
     pool::Reset::PlanAtStartup("once:t-saved");
     CHECK(pool::Reset::StatusLine().find("targets=1") != std::string::npos);
@@ -936,6 +965,8 @@ int main()
     TestAnEmptyPoolStillRecordsTheGeneration();
     TestAnUnreadableRegistryAtTheRebuildDeletesNoLineageAndKeepsTheToken();
     TestAPoolTurnedOffAtTheRebuildDeletesNoLineageAndKeepsTheToken();
+    TestAnUnansweredLineageColumnProbeKeepsTheLineagesAndTheToken();
+    TestALineageColumnProbeThatAnswersTheRetryStillResets();
     TestAReconciledLineageClaimRecordsItsLineageRow();
     TestAnOldCharacterTableGetsTheClaimColumns();
     TestPairsFixRepairsOnlyEligiblePoolBots();

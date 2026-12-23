@@ -1797,7 +1797,11 @@ void Update(std::uint32_t diff)
             // start from rebuilding it.
             if (s.mode == State::Mode::Purge)
             {
-                lineage::store::Reset({}, lineage::store::kPoolIsEmpty);
+                if (!lineage::store::Reset({}, lineage::store::kPoolIsEmpty))
+                {
+                    Fail("the lineage table could not be asked; no lineage row is deleted");
+                    return;
+                }
                 Invalidate();
                 s.phase = Phase::Complete;
                 s.maintenance = false;
@@ -1827,7 +1831,11 @@ void Update(std::uint32_t diff)
                     stays.push_back(std::uint32_t(row.guid));
             // The read above answered, so an empty list here is an empty pool. Before the generation: a stop between
             // the two repeats the delete at the next start, never the other way round.
-            lineage::store::Reset(stays, stays.empty());
+            if (!lineage::store::Reset(stays, stays.empty()))
+            {
+                Fail("the lineage table could not be asked; no lineage row is deleted");
+                return;
+            }
             if (!ApplyGeneration(s.setting))
             {
                 Fail("the applied generation could not be recorded");

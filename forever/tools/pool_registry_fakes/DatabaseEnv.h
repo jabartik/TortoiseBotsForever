@@ -218,6 +218,8 @@ public:
         { "characters", { "guid", "account", "name", "online", "race", "class", "gender", "deleteDate" } }
     };
     bool failGuildReads = false;
+    std::string failSchemaMatch;     // an information_schema probe holding this text does not answer, `failSchemaTimes` times
+    int failSchemaTimes = 0;
     bool failAuctionReads = false;
     std::vector<GroupMemberRow> groupMembers;   // the saved parties (`group_member`)
     bool failGroupJoin = false;                 // the members joined with their accounts do not answer
@@ -266,7 +268,14 @@ public:
             return MakeResult(std::move(out));
         }
         if (sql.find("information_schema.COLUMNS") != std::string::npos)
+        {
+            if (failSchemaTimes > 0 && sql.find(failSchemaMatch) != std::string::npos)
+            {
+                --failSchemaTimes;
+                return nullptr;
+            }
             return SchemaAnswer(sql);
+        }
         if (failPoolReads && sql.find("`tb_pool_") != std::string::npos)
             return nullptr;
         if (sql == "SELECT COUNT(*) FROM `tb_pool_account`" || sql == "SELECT COUNT(*) FROM `tb_pool_character`")
