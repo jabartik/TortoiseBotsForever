@@ -371,6 +371,7 @@ ai::EnemyScanRead PlayerbotAI::NewEnemyScanRead(float range)
     read.phaseMs = bot->GetGUID().GetCounter() % kEnemyScanIntervalMs;
     read.range = range;
     read.fullRate = m_enemyScanFullRateUpdate == aiUpdateTick;
+    read.transition = transitionGeneration;
     return read;
 }
 

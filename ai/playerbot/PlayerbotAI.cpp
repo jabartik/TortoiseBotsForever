@@ -3359,6 +3359,8 @@ void PlayerbotAI::HandleTeleportAck()
     // flows through (UpdateBots skips AI updates this tick). Engines compare
     // this counter to drain stale queues on arrival, however short the hop.
     ++transitionGeneration;
+    // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
+    m_enemyScan.stamp = {};
     // Phase 2: 15s full-rate scan grace after any teleport (spawn-camp guard).
     m_teleportGraceUntilMs = WorldTimer::getMSTime() + PlayerbotAI::kReviveTeleportGraceMs;
     if (IsRealPlayer() && bot->IsBeingTeleportedFar())

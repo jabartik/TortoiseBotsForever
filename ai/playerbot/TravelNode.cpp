@@ -1332,8 +1332,9 @@ void TravelPath::ClipBeforePack(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
     AiObjectContext* context = ai->GetAiObjectContext();
     // Standing at a hold point the resume check only needs the cached GUIDs
     // (dead, gone or pulled shows on the units themselves); refresh the list
-    // only while walking, where a new pack can come into sight.
-    std::list<ObjectGuid> nearby = reuseTargets ? AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets")
+    // only while walking, where a new pack can come into sight. With
+    // SharedEnemyScan it refreshes standing too, to see a patrol arrive.
+    std::list<ObjectGuid> nearby = EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(std::list<ObjectGuid>, "possible targets")
                                                 : AI_VALUE(std::list<ObjectGuid>, "possible targets");
     if (nearby.empty())
         return;

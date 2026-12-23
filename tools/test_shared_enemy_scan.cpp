@@ -7,11 +7,14 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
+// Every failed check is named; the run fails at the end.
+static int failed = 0;
 #define CHECK(x, what) do { \
     if (!(x)) { \
         std::cerr << "Assertion failed at line " << __LINE__ << ": " << what << "\n"; \
-        std::exit(1); \
+        ++failed; \
     } \
 } while (0)
 
@@ -24,76 +27,104 @@ namespace
     struct List
     {
         float range;
-        std::time_t checked;
-        std::uint32_t dataMs;
-        std::uint32_t maxAgeMs;
+        std::time_t checked = 0;
+        EnemyScanCopy copy;
+        std::uint32_t maxAgeMs = 0;
+    };
+
+    // One bot's enemy lists as PossibleTargetsValue runs them: the real value cache, then the real policy.
+    struct Bot
+    {
+        bool keyOn;
+        std::uint32_t phaseMs;
+        EnemyScanStamp stored;
+        std::uint64_t transition = 0;
+        std::uint32_t lastScanMs = 0;
+        std::uint32_t wideScans = 0;    // grid scans at the shared range
+        std::uint32_t shortScans = 0;   // grid scans at a list's own shorter range
+
+        Bot(bool on, std::uint32_t phase) : keyOn(on), phaseMs(phase) {}
+
+        void Read(List& list, std::uint32_t now, std::uint32_t update, bool fullRate)
+        {
+            std::time_t const second = static_cast<std::time_t>(now / 1000);
+            bool const due = ValueNeedsRefresh(second, list.checked, 2, false, true);
+            EnemyScanReuse const reuse = keyOn ? PlanEnemyScanReuse(list.copy, stored, transition, now)
+                                               : EnemyScanReuse::Serve;
+            if (due || reuse != EnemyScanReuse::Serve)
+            {
+                list.checked = second;
+                if (keyOn)
+                {
+                    EnemyScanRead const read{ now, update, 1, 0, phaseMs, list.range, fullRate, transition,
+                        !due && reuse == EnemyScanReuse::Refilter };
+                    std::uint32_t dataMs = now;
+                    switch (PlanEnemyScan(stored, read, kShared))
+                    {
+                        case EnemyScanPlan::UseStored:
+                            dataMs = stored.timeMs;
+                            break;
+                        case EnemyScanPlan::ScanStored:
+                            stored = EnemyScanStamp{ now, update, 1, 0, kShared, transition };
+                            ++wideScans;
+                            break;
+                        case EnemyScanPlan::ScanOwn:
+                            ++(list.range < kShared ? shortScans : wideScans);
+                            break;
+                    }
+                    list.copy = EnemyScanCopy{ dataMs, transition, stored };
+                }
+                else if (fullRate || !EnemyScanClockFresh(lastScanMs != 0, now - lastScanMs, now, phaseMs))
+                {
+                    lastScanMs = now;
+                    list.copy.dataMs = now;
+                    ++(list.range < kShared ? shortScans : wideScans);
+                }
+            }
+            list.maxAgeMs = std::max(list.maxAgeMs, now - list.copy.dataMs);
+        }
     };
 
     struct Result
     {
         std::uint32_t maxAgeMs[3];
-        std::uint32_t wideScans;    // grid scans at the shared range
-        std::uint32_t shortScans;   // grid scans at a list's own shorter range
+        std::uint32_t wideScans;
+        std::uint32_t shortScans;
     };
 
-    // `stepMs` between AI updates, `seconds` long. Each update reads the three lists in order: two 60 yd lists and one of
-    // 8 yd (`order` rotates who reads first).
-    Result Run(bool keyOn, bool fullRate, std::uint32_t stepMs, std::uint32_t seconds, std::uint32_t phaseMs, int order)
+    // `stepMs` between AI updates, `seconds` long: two 60 yd lists and one of 8 yd. Each update reads list i when it is
+    // its turn (every `every[i]` updates); `order` rotates who reads first.
+    Result Run(bool keyOn, bool fullRate, std::uint32_t stepMs, std::uint32_t seconds, std::uint32_t phaseMs, int order,
+        std::vector<std::uint32_t> const& every = { 1, 1, 1 })
     {
-        List lists[3] = { { 60.0f, 0, 0, 0 }, { 60.0f, 0, 0, 0 }, { 8.0f, 0, 0, 0 } };
-        EnemyScanStamp stored;
-        std::uint32_t lastScanMs = 0;
+        List lists[3] = { { 60.0f }, { 60.0f }, { 8.0f } };
+        Bot bot(keyOn, phaseMs);
         std::uint32_t const start = 100000;
         std::uint32_t update = 0;
-        Result result{ { 0, 0, 0 }, 0, 0 };
         for (List& list : lists)
-            list.dataMs = start;
+            list.copy.dataMs = start;
         for (std::uint32_t now = start; now < start + seconds * 1000; now += stepMs)
         {
             ++update;
-            std::time_t const second = static_cast<std::time_t>(now / 1000);
             for (int i = 0; i < 3; ++i)
             {
                 int const index = (i + order) % 3;
-                List& list = lists[index];
-                if (ValueNeedsRefresh(second, list.checked, 2, false, true))
-                {
-                    list.checked = second;
-                    if (keyOn)
-                    {
-                        EnemyScanRead const read{ now, update, 1, 0, phaseMs, list.range, fullRate };
-                        switch (PlanEnemyScan(stored, read, kShared))
-                        {
-                            case EnemyScanPlan::UseStored:
-                                list.dataMs = stored.timeMs;
-                                break;
-                            case EnemyScanPlan::ScanStored:
-                                stored = EnemyScanStamp{ now, update, 1, 0, kShared };
-                                list.dataMs = now;
-                                ++result.wideScans;
-                                break;
-                            case EnemyScanPlan::ScanOwn:
-                                list.dataMs = now;
-                                ++(list.range < kShared ? result.shortScans : result.wideScans);
-                                break;
-                            default:
-                                break;
-                        }
-                    }
-                    else if (fullRate || !EnemyScanClockFresh(lastScanMs != 0, now - lastScanMs, now, phaseMs))
-                    {
-                        lastScanMs = now;
-                        list.dataMs = now;
-                        ++(list.range < kShared ? result.shortScans : result.wideScans);
-                    }
-                }
-                list.maxAgeMs = std::max(list.maxAgeMs, now - list.dataMs);
+                if (update % every[index] == 0)
+                    bot.Read(lists[index], now, update, fullRate);
             }
         }
-        for (int i = 0; i < 3; ++i)
-            result.maxAgeMs[i] = lists[i].maxAgeMs;
-        return result;
+        return Result{ { lists[0].maxAgeMs, lists[1].maxAgeMs, lists[2].maxAgeMs }, bot.wideScans, bot.shortScans };
     }
+
+    // The filter's view of a unit.
+    struct FakeUnit
+    {
+        bool inWorld;
+        int phase;
+        bool passes;
+        bool IsInWorld() const { return inWorld; }
+        bool InSamePhase(int const& other) const { return phase == other; }
+    };
 }
 
 int main()
@@ -204,6 +235,80 @@ int main()
         CHECK(stats.Of(EnemyScanList::Targets).served == 0 && stats.Of(EnemyScanList::Targets).AverageAgeMs() == 0, "per list");
     }
 
+    // A same-instance teleport: the movement check before the next AI update takes nothing from before it, neither the
+    // stored scan of this update nor a list filtered from it.
+    {
+        Bot bot(true, 500);
+        List before{ 60.0f }, check{ 60.0f };
+        bot.Read(before, 100000, 7, false);
+        ++bot.transition;
+        bot.Read(check, 100020, 7, true);
+        CHECK(check.copy.dataMs == 100020, "teleport: a list calculated after the landing scans the landing");
+        Bot again(true, 500);
+        List cached{ 60.0f };
+        again.Read(cached, 100000, 7, false);
+        ++again.transition;
+        again.Read(cached, 100020, 7, true);
+        CHECK(cached.copy.dataMs == 100020, "teleport: a list cached before the landing is not served after it");
+    }
+
+    // No list is ever served older than the cap, however the reads are spread over the updates.
+    {
+        std::uint32_t oldest = 0;
+        for (std::uint32_t step : { 50u, 130u, 370u, 700u, 1000u, 1300u })
+            for (std::uint32_t phase : { 0u, 500u, 950u })
+                for (std::vector<std::uint32_t> const& every : { std::vector<std::uint32_t>{ 1, 1, 1 },
+                         std::vector<std::uint32_t>{ 1, 3, 2 }, std::vector<std::uint32_t>{ 7, 1, 5 },
+                         std::vector<std::uint32_t>{ 3, 11, 1 } })
+                {
+                    Result const on = Run(true, false, step, 120, phase, 0, every);
+                    for (std::uint32_t age : on.maxAgeMs)
+                        oldest = std::max(oldest, age);
+                    // In combat a newer scan is filtered, never searched again: no more scans than today.
+                    Result const fight = Run(true, true, step, 60, phase, 0, every);
+                    Result const today = Run(false, true, step, 60, phase, 0, every);
+                    CHECK(fight.wideScans + fight.shortScans <= today.wideScans + today.shortScans,
+                        "combat: never more scans than today");
+                    for (std::uint32_t age : fight.maxAgeMs)
+                        oldest = std::max(oldest, age);
+                }
+        if (oldest >= 1500)
+            std::cerr << "oldest list served: " << oldest << " ms\n";
+        CHECK(oldest < 1500, "key on: no list is served 1.5 s old or older");
+    }
+
+    // A follower standing at a pack hold: the blocking pack goes at 103 s and a patrol takes its place.
+    {
+        for (bool keyOn : { false, true })
+        {
+            Bot bot(keyOn, 500);
+            List follower{ 60.0f };
+            bot.Read(follower, 100000, 1, false);
+            std::uint32_t update = 1;
+            for (std::uint32_t now = 100130; now <= 104600; now += 130)
+                if (!EnemyScanReadsCached(true, keyOn))
+                    bot.Read(follower, now, ++update, false);
+            if (keyOn)
+                CHECK(follower.copy.dataMs >= 103000, "key on: the standing follower sees the patrol");
+            else
+                CHECK(follower.copy.dataMs == 100000, "key off: the standing follower keeps its list, as today");
+        }
+    }
+
+    // The filter between the stored scan and a list.
+    {
+        FakeUnit units[] = { { true, 1, true }, { false, 1, true }, { true, 2, true }, { true, 1, false }, { true, 1, true } };
+        std::vector<int> const guids{ 0, 1, 2, 3, 4, 9 };
+        std::vector<FakeUnit*> out;
+        int const botPhase = 1;
+        auto passes = [](FakeUnit* unit) { return unit->passes; };
+        FilterStoredEnemies(guids, [&](int guid) { return guid < 5 ? &units[guid] : nullptr; }, botPhase, passes, out);
+        CHECK(out.size() == 2 && out[0] == &units[0] && out[1] == &units[4],
+            "gone, out of the world, another phase or failing the scan's test: left out, the rest in order");
+    }
+
+    if (failed)
+        return 1;
     std::cout << "shared enemy scan: PASS\n";
     return 0;
 }

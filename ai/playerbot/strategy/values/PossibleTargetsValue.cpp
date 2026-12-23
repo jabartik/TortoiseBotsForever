@@ -62,7 +62,7 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     // kept their own old result.
     if (ai->IsSpatialScanIdle())
     {
-        dataMs = WorldTimer::getMSTime();
+        NoteCopy(WorldTimer::getMSTime());
         return std::list<ObjectGuid>();
     }
 
@@ -86,7 +86,7 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
         if (ai->ShouldReuseSpatialScan())
             return LazyGet();
         FindPossibleTargets(bot, targets, rangeCheck);
-        dataMs = WorldTimer::getMSTime();
+        NoteCopy(WorldTimer::getMSTime());
         if (sPlayerbotAIConfig.perfMonEnabled)
             EnemyScanWindow().Scan(ListKind());
     }
@@ -110,20 +110,17 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
 void PossibleTargetsValue::SharedUnits(float rangeCheck, std::list<Unit*>& targets)
 {
     PlayerbotAI::EnemyScanStore& store = ai->EnemyScan();
-    EnemyScanRead const read = ai->NewEnemyScanRead(rangeCheck);
+    EnemyScanRead read = ai->NewEnemyScanRead(rangeCheck);
+    read.refilter = refilter;
     float const sharedRange = sPlayerbotAIConfig.sightDistance;
     EnemyScanPlan const plan = PlanEnemyScan(store.stamp, read, sharedRange);
     // The scan's own test, with where the units are and what they are now.
     MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck inRange(bot, bot, rangeCheck);
     if (plan == EnemyScanPlan::UseStored)
     {
-        for (ObjectGuid const& guid : store.guids)
-        {
-            Unit* unit = ai->GetUnit(guid);
-            if (unit && unit->IsInWorld() && unit->InSamePhase(bot->GetPhaseShift()) && inRange(unit))
-                targets.push_back(unit);
-        }
-        dataMs = store.stamp.timeMs;
+        FilterStoredEnemies(store.guids, [this](ObjectGuid const& guid) { return ai->GetUnit(guid); }, bot->GetPhaseShift(),
+            inRange, targets);
+        NoteCopy(store.stamp.timeMs);
         if (sPlayerbotAIConfig.perfMonEnabled)
             EnemyScanWindow().Shared(ListKind());
         return;
@@ -133,16 +130,37 @@ void PossibleTargetsValue::SharedUnits(float rangeCheck, std::list<Unit*>& targe
     FindPossibleTargets(bot, targets, keep ? sharedRange : rangeCheck);
     if (keep)
     {
-        store.stamp = EnemyScanStamp{ read.nowMs, read.update, read.mapId, read.instanceId, sharedRange };
+        store.stamp = EnemyScanStamp{ read.nowMs, read.update, read.mapId, read.instanceId, sharedRange, read.transition };
         store.guids.clear();
         for (Unit* unit : targets)
             store.guids.push_back(unit->GetGUID());
         if (rangeCheck < sharedRange)
             targets.remove_if([&inRange](Unit* unit) { return !inRange(unit); });
     }
-    dataMs = read.nowMs;
+    NoteCopy(read.nowMs);
     if (sPlayerbotAIConfig.perfMonEnabled)
         EnemyScanWindow().Scan(ListKind());
+}
+
+void PossibleTargetsValue::NoteCopy(uint32 dataMs)
+{
+    copy = EnemyScanCopy{ dataMs, ai->GetTransitionGeneration(), ai->EnemyScan().stamp };
+}
+
+void PossibleTargetsValue::Refresh()
+{
+    if (sPlayerbotAIConfig.sharedEnemyScan)
+    {
+        EnemyScanReuse const reuse = PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),
+            WorldTimer::getMSTime());
+        // Another list's newer scan within this value's own second is only filtered, so full rate searches no more often.
+        refilter = reuse == EnemyScanReuse::Refilter && !ValueNeedsRefresh(time(0), lastCheckTime, checkInterval,
+            ValueRefreshAtIntervalEnabled(), keepLegacyRefresh);
+        if (reuse != EnemyScanReuse::Serve)
+            lastCheckTime = 0;
+    }
+    NearestUnitsValue::Refresh();
+    refilter = false;
 }
 
 EnemyScanList PossibleTargetsValue::ListKind() const
@@ -160,7 +178,7 @@ std::list<ObjectGuid> PossibleTargetsValue::Get()
 {
     std::list<ObjectGuid> units = NearestUnitsValue::Get();
     if (sPlayerbotAIConfig.perfMonEnabled)
-        EnemyScanWindow().Served(ListKind(), WorldTimer::getMSTimeDiff(dataMs, WorldTimer::getMSTime()));
+        EnemyScanWindow().Served(ListKind(), WorldTimer::getMSTimeDiff(copy.dataMs, WorldTimer::getMSTime()));
     return units;
 }
 

@@ -33,8 +33,19 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         self.assertRegex(calculate, r"if \(!sPlayerbotAIConfig\.sharedEnemyScan\)\s+ai->NoteSpatialScan\(\);")
         shared = body(TARGETS, "void PossibleTargetsValue::SharedUnits(")
         self.assertIn("PlanEnemyScan(store.stamp, read, sharedRange)", shared)
-        self.assertIn("inRange(unit)", shared)
+        self.assertIn("FilterStoredEnemies(store.guids,", shared)
+        self.assertIn("bot->GetPhaseShift(),\n            inRange, targets);", shared)
         self.assertNotIn("NoteSpatialScan", shared)
+
+    def test_teleport_age_and_standing_follower(self):
+        ack = body(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::HandleTeleportAck()")
+        self.assertLess(ack.index("m_enemyScan.stamp = {};"), ack.index("IsRealPlayer()"))
+        self.assertIn("read.transition = transitionGeneration;", read("ai/playerbot/PlayerbotAIActivity.cpp"))
+        refresh = body(TARGETS, "void PossibleTargetsValue::Refresh()")
+        self.assertIn("if (sPlayerbotAIConfig.sharedEnemyScan)", refresh)
+        self.assertIn("PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),", refresh)
+        self.assertIn("EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(",
+                      read("ai/playerbot/TravelNode.cpp"))
 
     def test_every_variant_uses_that_calculate(self):
         for header in ("PossibleTargetsValue.h", "NearestAdsValue.h"):

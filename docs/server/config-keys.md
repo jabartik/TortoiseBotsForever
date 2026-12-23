@@ -431,7 +431,7 @@ relates_to:
 | `AiPlayerbot.TickBudgetMaxUs` | `60000` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.TargetWorldTickMs` | `100` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbEngineBrain.cpp` |
 | `AiPlayerbot.ValueRefreshAtInterval` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
-| `AiPlayerbot.SharedEnemyScan` | `0` | bool | yes | `ai/playerbot/strategy/values/PossibleTargetsValue.cpp` |
+| `AiPlayerbot.SharedEnemyScan` | `0` | bool | yes | `ai/playerbot/TravelNode.cpp`, `ai/playerbot/strategy/values/PossibleTargetsValue.cpp` |
 | `AiPlayerbot.FailedActionRetryBase` | `250` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/Engine.cpp` |
 | `AiPlayerbot.FailedActionRetryMax` | `2000` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/Engine.cpp` |
 | `AiPlayerbot.FailedActionCacheTtl` | `30000` | int | yes | `ai/playerbot/strategy/Engine.cpp` |
