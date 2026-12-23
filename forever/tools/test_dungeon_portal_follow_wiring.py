@@ -55,7 +55,11 @@ class PortalFollow(unittest.TestCase):
         orders = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
         self.assertIn("if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))\n        BotMgr::Instance().NoteMovementOrder(bot, o.verb != \"nc\" ? o.verb : MovementEdits(o.arg,", orders)
         actions = ROOT / "ai/playerbot/strategy/actions"
-        for name in ("AttackAction.cpp", "ChangeStrategyAction.cpp", "ChatShortcutActions.cpp", "EmoteAction.cpp"):    # a bot's word is no order
+        attack = (actions / "AttackAction.cpp").read_text()
+        mine = attack[attack.index("bool AttackMyTargetAction::Execute("):attack.index("bool AttackRTITargetAction::Execute(")]
+        self.assertLess(mine.index("if (Attack(requester, tgt, orderDistance, true))"), mine.index('host.NoteMovementOrder(bot, "attack");'))   # only one that worked
+        self.assertIn("if (!host.IsBot(requester->GetGUID()))", mine)
+        for name in ("ChangeStrategyAction.cpp", "ChatShortcutActions.cpp", "EmoteAction.cpp"):    # a bot's word is no order
             self.assertIn("!TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID())", (actions / name).read_text())
         chat = (actions / "ChatShortcutActions.cpp").read_text()
         self.assertIn('source != "tb order" && source != "host summon"', chat)

@@ -126,12 +126,12 @@ bool AttackMyTargetAction::Execute(Event& event)
             Unit* tgt = ai->GetUnit(guid);
             // A whispered "attack" ends a stay like the .bot attack orders do
             // (those already ended it; a second call changes nothing).
+            TortoiseBots::BotMgr& host = TortoiseBots::BotMgr::Instance();
+            TortoiseBots::MovementOrder const told = host.MovementOrderOf(bot->GetGUID());
+            auto const onHold = [&] { return told.Holds() && !ai->RunHoldActive() && ai->HasStrategy(told.word, BotState::BOT_STATE_NON_COMBAT); };
+            bool const heldBefore = onHold();
             if (tgt)
-            {
                 ai->EndStayForOrder();
-                if (!TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
-                    TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, "attack");
-            }
             SC_LOG("attack-cmd target bot=%s tgt=%s tgtMap=%d botMap=%u",
                    (bot ? bot->GetName() : "(null)").c_str(),
                    (tgt ? tgt->GetName() : "(null-unit)").c_str(),
@@ -146,11 +146,16 @@ bool AttackMyTargetAction::Execute(Event& event)
             if (Attack(requester, tgt, orderDistance, true))
             {
                 CommitExplicitAttackTarget(ai, guid);
+                if (!host.IsBot(requester->GetGUID()))
+                    host.NoteMovementOrder(bot, "attack");
                 SC_LOG("attack-cmd OK bot=%s tgt=%s",
                        (bot ? bot->GetName() : "(null)").c_str(),
                        (tgt ? tgt->GetName() : "(null)").c_str());
                 return true;
             }
+            // Refused (a friendly unit, a dead one): what he was told before still holds.
+            if (TortoiseBots::GoesBackToHold(false, heldBefore, onHold(), true))
+                TortoiseBots::engine::HoldMovement(bot, told);
             SC_LOG("attack-cmd FAIL bot=%s — Attack() returned false", (bot ? bot->GetName() : "(null)").c_str());
         }
         else if (verbose)

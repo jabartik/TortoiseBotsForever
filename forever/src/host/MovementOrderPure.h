@@ -1,5 +1,6 @@
 // The player's last movement order to a bot: one value per bot in the host (BotMgr), with no game type (forever/tools/test_engine_map.cpp).
-// Written only by an order of a player (chat word, `.bot`, group order, summon) that was carried out, and cleared when his master changes.
+// Written only by an order that was carried out and is not the host's own upkeep: a player's or a GameMaster's (chat word, `.bot`, `.tb order`,
+// group order, summon), a Lua script's, and the stay `.bot commander unbind` leaves the lead on. Cleared when the bot's master changes.
 // Never by a run's hold, a pull, a placement, a role change or a loaded strategy, and never used up: whoever needs to know how the player
 // wants the bot to move (a new engine, a dungeon door, a run's or a placement's end, a settings save) reads it here.
 #pragma once
@@ -59,6 +60,12 @@ struct MovementOrder
 inline bool PlayersMovementOrder(bool fromRun, bool placement, std::string const& result)
 {
     return !fromRun && !placement && result == "ok";
+}
+
+// Whether a bot goes back to its hold: an attack order takes the stay off before it is known to work, and one that failed changes nothing.
+inline bool GoesBackToHold(bool fromRun, bool heldBefore, bool holdsNow, bool failed)
+{
+    return !fromRun && failed && heldBefore && !holdsNow;
 }
 
 // The edits of a strategy list as the engine takes them (Engine::ChangeStrategy): '+' adds, '-' removes, '~' toggles, and an entry that
