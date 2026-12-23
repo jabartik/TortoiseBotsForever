@@ -7666,10 +7666,11 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
                 float radius = radiusEntry ? radiusEntry->Radius : 0.0f;
                 if (!IsAvoidableAoeRadius(radius))
                     continue;
-                AoeHazardCircle const circle{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), radius};
+                AoeHazardCircle const circle{unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(),
+                    AoeCircleRadius(radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding)};
                 if (!InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
                     continue;
-                outRadius = radius;
+                outRadius = circle.radius;
                 outCenter = WorldPosition(unit->GetMapId(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
                 hazardFound = true;
                 break;
