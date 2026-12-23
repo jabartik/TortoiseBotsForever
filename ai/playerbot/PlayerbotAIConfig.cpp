@@ -1589,6 +1589,7 @@ bool PlayerbotAIConfig::Initialize()
     magmaChaseRouteGuard = config.GetBoolDefault("AiPlayerbot.MagmaChaseRouteGuard", false);
     LoadDungeonRunKeys();
     avoidCreatureAuras = config.GetBoolDefault("AiPlayerbot.AvoidCreatureAuras", true);
+    avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);
     allowRepairedTaxiPaths = config.GetBoolDefault("AiPlayerbot.AllowRepairedTaxiPaths", false);
     botInstantFlight = config.GetBoolDefault("AiPlayerbot.BotInstantFlight", false);
     turnInRpg = config.GetBoolDefault("AiPlayerbot.TurnInRpg", false);

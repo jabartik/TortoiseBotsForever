@@ -18,6 +18,7 @@
 // the rules stay testable in tools/test_avoid_aoe_policy.cpp.
 // No core includes.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -117,6 +118,7 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         std::size_t route = 0;      // the caller's index of the route scored for it (a mine's)
+        float exitYd = 0.0f;        // the walk to leave the effect (AvoidAoePackGuard); 0 for every landing without it
     };
 
     // A step-out's landing must clear every damaging circle, not only the one it
@@ -139,18 +141,21 @@ namespace ai
             out[i] = twoPi * float(i) / float(kAoeFallbackHeadings);
     }
 
-    // The widened search's pick: the first landing, in search order (nearest step
+    // The widened search's pick: the landing with the shortest exit (all equal
+    // without AvoidAoePackGuard), then the first in search order (nearest step
     // first, then heading), that clears every damaging circle and the circle
     // being stepped out of. -1 when every candidate stands in fire - the caller
     // then stays put; a landing in the next fire is not an escape from this one.
     inline int ChooseClearAoeLanding(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current,
         const AoeLanding* landings, int count)
     {
+        int best = -1;
         for (int i = 0; i < count; ++i)
-            if (!InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
+            if ((best < 0 || landings[i].exitYd < landings[best].exitYd) &&
+                !InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
                 !LandingInsideHazard(hazards, landings[i].x, landings[i].y, landings[i].z))
-                return i;
-        return -1;
+                best = i;
+        return best;
     }
 
     // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
@@ -207,6 +212,121 @@ namespace ai
         if (isWalkOut || targetIsSelf || !hasDestination)
             return false;
         return LandingInsideHazard(hazards, x, y, z);
+    }
+
+    // AiPlayerbot.AvoidAoePackGuard (#1265): the step out of a ground effect neither lands by nor walks past a pack nobody has
+    // pulled. Every distance is the sleeper's real wake range (AggroWakeRangeYd, read by the caller) plus the margin.
+    constexpr float kAoePackMarginYd = 2.0f;
+    constexpr float kAoePackFloorDzYd = 6.0f;    // a sleeper farther above or below is on another floor
+    constexpr float kAoePackSampleYd = 3.0f;     // the way is judged every this many yards
+    constexpr float kAoePackTrailBackYd = 30.0f; // how far back along its own trail a bot goes when no heading is free
+    constexpr unsigned kAoePackRetryMs = 1000;   // a search that found nothing is not repeated sooner
+
+    struct AoeSleeper
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float wakeYd = 0.0f; // 0: it never wakes by itself
+    };
+
+    // Mines and creature keep-outs have their own picks, which the key does not change.
+    inline bool AoePackGuardOn(bool key, bool mine, bool keepout)
+    {
+        return key && !mine && !keepout;
+    }
+
+    inline float AoePointDistance(float ax, float ay, float az, float bx, float by, float bz)
+    {
+        float const dx = ax - bx, dy = ay - by, dz = az - bz;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // Whether standing at `p` wakes a sleeper the bot at `from` is not already as near to: a bot inside a margin may walk out
+    // of it, never deeper. `sees(index, p)` is the sleeper's sight of the point, asked only for one near enough.
+    template <class Sees>
+    inline bool AoePointWakes(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& p, Sees sees)
+    {
+        for (std::size_t i = 0; i < sleepers.size(); ++i)
+        {
+            AoeSleeper const& s = sleepers[i];
+            if (s.wakeYd <= 0.0f || std::fabs(p.z - s.z) > kAoePackFloorDzYd)
+                continue;
+            float const dist = AoePointDistance(p.x, p.y, p.z, s.x, s.y, s.z);
+            if (dist >= s.wakeYd + kAoePackMarginYd ||
+                dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - 0.5f)
+                continue;
+            if (sees(i, p))
+                return true;
+        }
+        return false;
+    }
+
+    // `way`: the walk's points, the bot's own first. Every kAoePackSampleYd of it, each corner and the end are judged.
+    template <class Sees>
+    inline bool AoeWalkWakes(std::vector<AoeSleeper> const& sleepers, std::vector<AoePoint> const& way, Sees sees)
+    {
+        if (sleepers.empty())
+            return false;
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            AoePoint const& b = way[n];
+            int const samples = 1 + int(AoePointDistance(a.x, a.y, a.z, b.x, b.y, b.z) / kAoePackSampleYd);
+            for (int k = 1; k <= samples; ++k)
+            {
+                float const t = float(k) / float(samples);
+                AoePoint const p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+                if (AoePointWakes(sleepers, way.front(), p, sees))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // How far a walk goes before it has left `current`; a walk that never leaves it ranks last.
+    inline float AoeExitYd(AoeHazardCircle const& current, std::vector<AoePoint> const& way)
+    {
+        float walked = 0.0f;
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            AoePoint const& b = way[n];
+            if (!InsideAoeHazard(current, a.x, a.y, a.z))
+                return walked;
+            float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+            float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (!InsideAoeHazard(current, b.x, b.y, b.z) && length > 0.0f)
+            {
+                // Where the segment crosses the circle: |a + u * d - centre| = radius, the root ahead of a.
+                float const ox = a.x - current.x, oy = a.y - current.y, oz = a.z - current.z;
+                float const along = (ox * dx + oy * dy + oz * dz) / length;
+                float const outside = ox * ox + oy * oy + oz * oz - current.radius * current.radius;
+                return walked + std::sqrt(std::max(0.0f, along * along - outside)) - along;
+            }
+            walked += length;
+        }
+        return 1.0e6f;
+    }
+
+    // Back along the bot's own trail (oldest first): the newest point `passes` takes, at most kAoePackTrailBackYd of walking
+    // back from `bot`. -1: none.
+    template <class Point, class Passes>
+    inline int AoeTrailStep(std::vector<Point> const& trail, AoePoint const& bot, Passes passes)
+    {
+        float along = 0.0f;
+        AoePoint previous = bot;
+        for (std::size_t i = trail.size(); i > 0; --i)
+        {
+            Point const& point = trail[i - 1];
+            along += AoePointDistance(previous.x, previous.y, previous.z, point.x, point.y, point.z);
+            if (along > kAoePackTrailBackYd)
+                break;
+            previous = AoePoint{point.x, point.y, point.z};
+            if (passes(point))
+                return int(i - 1);
+        }
+        return -1;
     }
 
     // Radius gate shared by all three sensor cases.

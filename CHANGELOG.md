@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)
 - Run: in dungeon runs the tank now finishes the walk back to the fight point before attacking again (a mob on a healer is still taken at once); off by default, `TortoiseBots.Run.StandHoldOwnsTank = 1` turns it on (#1265)
 - Dungeon runs: a plain weapon-shot pull (not a pull spell) can stop the walking tank for his shot instead of walking on into the pack, on plan `pull` rows with flag `1048576`, or on every such pull that is not a player's own with `TortoiseBots.Run.PullShotStop = 1` (default off) (#1265)
 - Run: a fish that joined a fight and hurts nobody is no longer chased into the water, waited for or a reason to refuse the wipe return (#1265)

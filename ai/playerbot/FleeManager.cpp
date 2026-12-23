@@ -9,12 +9,14 @@
 #include "strategy/values/MoveStyleValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/PoolFleePolicy.h"
+#include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/policy/move/FleeLandingPolicy.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
 using namespace ai;
 
-IdleMobVeto::IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> const& units, Unit* ignore, float stepLength)
+IdleMobVeto::IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> const& units, Unit* ignore, float stepLength,
+    bool wakeRange)
 {
     std::vector<Sleeper> relevant;
     for (ObjectGuid const& guid : units)
@@ -25,7 +27,10 @@ IdleMobVeto::IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> con
         Creature* creature = unit->ToCreature();
         if (!creature || !unit->IsHostileTo(bot))
             continue;
-        float const radius = creature->GetAttackDistance(bot);
+        float const attack = creature->GetAttackDistance(bot);
+        float const radius = wakeRange
+            ? AggroWakeRangeYd(attack, creature->m_CombatDistance, creature->GetCombatReach(), bot->GetCombatReach())
+            : attack;
         float const toBot = sServerFacade.GetDistance2d(unit, bot);
         if (radius <= 0.0f || !PoolFleeMobInReach(toBot, radius, stepLength))
             continue;

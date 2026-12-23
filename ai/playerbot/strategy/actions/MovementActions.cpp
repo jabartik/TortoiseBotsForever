@@ -42,6 +42,8 @@
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/TravelRouteCachePolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
+#include "playerbot/PullAggroEstimatePolicy.h" // AggroWakeRangeYd: the pack guard of the step out of an effect
+#include "host/run/TbRunPlan.h"            // NoteCloudStep
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/PoolFleePolicy.h"
@@ -6485,6 +6487,9 @@ bool MovementAction::Flee(Unit *target)
     // dungeon get the same protection. A member standing inside such a pack's reach (a tank fighting at its edge, a
     // healer that ran ahead) is no refuge, nor is one behind a sleeping pack: the flee goes on to the step-away below,
     // which refuses those landings too.
+    // AiPlayerbot.AvoidAoePackGuard: `flee from area` out of a fight keeps the same wake range as the step out of an effect, so
+    // the two do not send the bot back and forth.
+    bool const fullWake = sPlayerbotAIConfig.avoidAoePackGuard && !bot->IsInCombat() && getName() == "flee from area";
     IdleMobVeto const* memberVeto = nullptr;
     std::optional<IdleMobVeto> memberVetoStore;
     if (fleeTarget && instanceMap && instanceMap->IsDungeon())
@@ -6507,7 +6512,7 @@ bool MovementAction::Flee(Unit *target)
                      .getPathStepFrom(WorldPosition(bot), bot))
                 pathPoints.emplace_back(step.getX(), step.getY());
             float const walkYd = ai::PoolFleeWalkLength(pathPoints, bot->GetPositionX(), bot->GetPositionY(), memberX, memberY);
-            memberVetoStore.emplace(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, walkYd);
+            memberVetoStore.emplace(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, walkYd, fullWake);
             memberVeto = &*memberVetoStore;
             // The veto keeps the 16 nearest sleepers; a relevant one cut beyond them (Saturated) means nothing found is no proof of a clear
             // way, which refuses it.
@@ -6585,7 +6590,8 @@ bool MovementAction::Flee(Unit *target)
 
         // Around a corner the next pack has no line of sight to the bot yet,
         // so the list without the sight filter is the one that knows it.
-        IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, fleeDistance);
+        IdleMobVeto const idleMobs(ai, bot, AI_VALUE(std::list<ObjectGuid>, "possible targets no los"), target, fleeDistance,
+            fullWake);
         if (FleeAlongLeadTrail(target, fleeDistance, idleMobs, nowMs))
             return true;
         manager.SetIdleMobVeto(&idleMobs);
@@ -7547,8 +7553,43 @@ bool AvoidAoeAction::AvoidTriggerNpc(float& outRadius, WorldPosition& outCenter)
     return false;
 }
 
+void AvoidAoeAction::NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,
+    std::vector<AoeSleeper> const& sleepers, std::vector<Creature*> const& units)
+{
+    // One line per member per 2 s: the reaction pick runs the action again every tick.
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    if (packStepLogMs && WorldTimer::getMSTimeDiff(packStepLogMs, nowMs) < 2000)
+        return;
+    packStepLogMs = nowMs;
+    // The idle hostile with the least room past its wake range at the step's end.
+    int nearest = -1;
+    float slack = 0.0f;
+    for (std::size_t i = 0; i < sleepers.size(); ++i)
+    {
+        float const dx = sleepers[i].x - toX, dy = sleepers[i].y - toY;
+        float const room = std::sqrt(dx * dx + dy * dy) - sleepers[i].wakeYd;
+        if (nearest < 0 || room < slack)
+        {
+            nearest = int(i);
+            slack = room;
+        }
+    }
+    char why[256];
+    snprintf(why, sizeof(why),
+        "member=%s branch=%s effect=(%.1f, %.1f) r=%.1f from=(%.1f, %.1f) to=(%.1f, %.1f) hostile=%u slack=%.1f",
+        bot->GetName().c_str(), branch, centre.getX(), centre.getY(), radius, bot->GetPositionX(), bot->GetPositionY(), toX, toY,
+        nearest < 0 ? 0u : uint32(units[nearest]->GetEntry()), slack);
+    TortoiseBots::run::NoteCloudStep(bot, why);
+    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), std::string("cloud-step ") + why);
+}
+
 bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome)
 {
+    // AiPlayerbot.AvoidAoePackGuard (#1265): no step lands by, or walks past, a pack nobody has pulled. A search that found
+    // no way is not repeated at once: its path queries are not free.
+    bool const packGuard = AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard, hazardIsMine, !keepoutSource.IsEmpty());
+    if (packGuard && packNoWayMs && WorldTimer::getMSTimeDiff(packNoWayMs, WorldTimer::getMSTime()) < kAoePackRetryMs)
+        return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     // Ordered offsets (policy): strafes off the target first, straight
     // lines after; straight landings must stay in the combat band.
@@ -7645,6 +7686,39 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                         unit->GetPositionZ(), unit->GetCombatReach(), bot->GetCombatReach()));
         }
     }
+    // The pack guard's one read for every candidate: the idle hostiles, with no grid scan of its own, and each one's real wake
+    // range on this bot. A mob already fighting wakes nothing more by the step.
+    std::vector<AoeSleeper> sleepers;
+    std::vector<Creature*> sleeperUnits;
+    if (packGuard)
+        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
+        {
+            Unit* unit = ai->GetUnit(guid);
+            Creature* const creature = unit ? unit->ToCreature() : nullptr;
+            if (!creature || !sServerFacade.IsAlive(creature) || creature->IsInCombat() || creature->GetVictim() ||
+                !sServerFacade.IsHostileTo(creature, bot) || FindProximityMine(creature->GetMapId(), creature->GetEntry()))
+                continue;
+            float const wakeYd = AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
+                creature->GetCombatReach(), bot->GetCombatReach());
+            sleepers.push_back({ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(), wakeYd });
+            sleeperUnits.push_back(creature);
+        }
+    auto wayTo = [&](std::vector<WorldPosition> const& route)
+    {
+        std::vector<AoePoint> way{ AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() } };
+        for (WorldPosition const& p : route)
+            way.push_back(AoePoint{ p.getX(), p.getY(), p.getZ() });
+        return way;
+    };
+    // Sight is the sleeper's of the point walked, not the bot's of the sleeper: a pack round a corner counts.
+    auto wakesPack = [&](std::vector<AoePoint> const& way)
+    {
+        return AoeWalkWakes(sleepers, way, [&](std::size_t i, AoePoint const& p)
+        {
+            return IsWithinLOSCompat(sleeperUnits[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
+        });
+    };
+    std::list<ObjectGuid> const noFlatGuard;
     // #1265 ledge hold: a landing or a mine's route over the row's line is no candidate (ai::LedgeHoldStepOutCrosses), so the
     // search finds an allowed step instead of being refused at the dispatch.
     bool ledgeLeftOut = false;
@@ -7815,10 +7889,17 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 if (mineExitYd < 0.0f)
                     continue;
             }
+            else if (packGuard)
+            {
+                route = botPos.getPathTo(out, bot);
+                if (!out.isPathTo(route) || stepOverLedge(out) || wakesPack(wayTo(route)))
+                    continue;
+            }
             else if (!botPos.canPathTo(out, bot) || stepOverLedge(out))
                 continue;
             bool nearUnpulled = false;
-            for (ObjectGuid const& guid : possibleTargets)
+            // The pack guard above reads the real wake ranges, the way too, in place of the flat landing distance.
+            for (ObjectGuid const& guid : packGuard ? noFlatGuard : possibleTargets)
             {
                 Unit* unit = ai->GetUnit(guid);
                 if (!unit || !sServerFacade.IsAlive(unit) || unit == bot)
@@ -7864,6 +7945,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(out),
                 target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
+            if (packGuard)
+                NotePackStep("ordinary", hazardCenter, radius, out.getX(), out.getY(), sleepers, sleeperUnits);
             if (outcome)
                 *outcome = AoeStepOutcome::Moved;
             return true;
@@ -7921,7 +8004,22 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
                     continue;
                 std::vector<WorldPosition> route;
-                if (hazardIsMine)
+                float packExitYd = 0.0f;
+                if (packGuard)
+                {
+                    // A landing still in an effect is refused below anyway: no path query for it.
+                    if (InsideAoeHazard(hazardCircle, cand.getX(), cand.getY(), cand.getZ()) ||
+                        LandingInsideHazard(damagingHazards, cand.getX(), cand.getY(), cand.getZ()))
+                        continue;
+                    route = botPos.getPathTo(cand, bot);
+                    if (!cand.isPathTo(route) || stepOverLedge(cand))
+                        continue;
+                    std::vector<AoePoint> const way = wayTo(route);
+                    if (wakesPack(way))
+                        continue;
+                    packExitYd = AoeExitYd(hazardCircle, way);
+                }
+                else if (hazardIsMine)
                 {
                     route = botPos.getPathTo(cand, bot);
                     if (!cand.isPathTo(route) || routeOverLedge(route))
@@ -7937,7 +8035,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 }
                 else if (!botPos.canPathTo(cand, bot) || stepOverLedge(cand))
                     continue;
-                landings.push_back(AoeLanding{ cand.getX(), cand.getY(), cand.getZ(), landingRoutes.size() });
+                landings.push_back(AoeLanding{ cand.getX(), cand.getY(), cand.getZ(), landingRoutes.size(), packExitYd });
                 if (hazardIsMine)
                     landingRoutes.push_back(std::move(route));
             }
@@ -7960,6 +8058,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
                 target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
+            if (packGuard)
+                NotePackStep("ring", hazardCenter, radius, out.x, out.y, sleepers, sleeperUnits);
             return ai::AoeDispatch::Moved;
         };
         AoeHazardCircle const current{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
@@ -7985,6 +8085,32 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     }
     if (!bestMineRoute.empty())
         refusedOverLedge(bestMineOut.getX(), bestMineOut.getY(), bestMineOut.getZ());
+    // No heading is free: back along the bot's own steps, else it stays in the effect. It never walks into a pack.
+    if (packGuard)
+    {
+        std::vector<FollowTrailPoint> const& trail = ai->GetOwnTrail();
+        int const back = AoeTrailStep(trail, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() },
+            [&](FollowTrailPoint const& point)
+        {
+            if (InsideAoeHazard(hazardCircle, point.x, point.y, point.z) ||
+                LandingInsideHazard(damagingHazards, point.x, point.y, point.z) ||
+                !bot->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight()))
+                return false;
+            WorldPosition const to(bot->GetMapId(), point.x, point.y, point.z);
+            std::vector<WorldPosition> const route = botPos.getPathTo(to, bot);
+            return to.isPathTo(route) && !stepOverLedge(to) && !wakesPack(wayTo(route)) &&
+                MoveTo(bot->GetMapId(), point.x, point.y, point.z, false, IsReaction(), false, true);
+        });
+        if (back >= 0)
+        {
+            NotePackStep("trail", hazardCenter, radius, trail[back].x, trail[back].y, sleepers, sleeperUnits);
+            if (outcome)
+                *outcome = AoeStepOutcome::Moved;
+            return true;
+        }
+        packNoWayMs = nowMs ? nowMs : 1;
+        NotePackStep("stays", hazardCenter, radius, botPos.getX(), botPos.getY(), sleepers, sleeperUnits);
+    }
     if (ledgeLeftOut && outcome)
         *outcome = AoeStepOutcome::LedgeHeld;
     return false;

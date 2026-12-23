@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/AvoidAoePolicy.h"
 
 #include "playerbot/strategy/Action.h"
 #include "playerbot/strategy/NamedObjectContext.h"
@@ -604,6 +605,11 @@ namespace ai
         ObjectGuid keepoutSource;
         CreatureAuraKeepout const* keepoutRow = nullptr; // the row of keepoutSource
         uint32 keepoutNoLandingUntilMs = 0;
+        // AiPlayerbot.AvoidAoePackGuard: the last search that found no way, and the last `cloud-step` line.
+        uint32 packNoWayMs = 0;
+        uint32 packStepLogMs = 0;
+        void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,
+            std::vector<AoeSleeper> const& sleepers, std::vector<Creature*> const& units);
         // The hazard this step-out leaves is a proximity mine: its escape must
         // not cut across the mine (a landing on the far side stays inside the
         // detonation range longer than the lead time covers).
