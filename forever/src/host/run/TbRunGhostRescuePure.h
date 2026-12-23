@@ -28,6 +28,7 @@ struct TargetFacts
     bool alive = false;
     bool teleporting = false;
     bool inRunInstance = false; // the intended run map and instance copy
+    bool bodyAllowed = false; // #1265: the entrance way also takes a body that was never released
     bool atEntrance = false;    // within kEntranceArriveYd of the entrance point
     bool entranceClear = false; // live read answered, no hostile holding the entrance
     std::uint32_t sinceSentMs = 0; // elapsed since the entrance teleport was sent
@@ -82,7 +83,7 @@ inline Arrival DecideArrival(TargetFacts const& t)
 {
     if (!t.resolved || !t.inWorld || !t.owned)
         return Arrival::Drop; // left the party / gone / another commander's: drop the pending recovery
-    if (t.alive || !t.ghost)
+    if (t.alive || (!t.ghost && !t.bodyAllowed))
         return Arrival::Drop; // already up, or not a released ghost any more
     if (t.sinceSentMs >= kEntrancePendingMaxMs)
         return Arrival::Drop; // bounded pending recovery: the next policy retry checks and teleports fresh

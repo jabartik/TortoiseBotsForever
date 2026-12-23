@@ -35,6 +35,8 @@ import gen_decision_capture as gen  # noqa: E402
 #   missingCredited    a flag: a creature that left the read already counted as progress ("Credited" holds "cred")
 #   skip               a count of dry points one member's walk passed over ("skip" ends in ip)
 PRIVACY_ALLOW = {
+    "bossWakeY": "bossPoint",
+    "bossWakeYd": "bossReach",
     "respawnPassed": "pullPassed",
     "savedPassed": "pullPassed",
     "savedRespawnPassed": "pullPassed",

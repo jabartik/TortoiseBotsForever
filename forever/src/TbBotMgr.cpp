@@ -36,6 +36,7 @@
 #include "host/TbHostRelocate.h"
 #include "host/TbHostSocial.h"
 #include "runtime/GuildOrderStore.h"
+#include "runtime/RunReleaseHold.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerDataStore.h"
@@ -2209,7 +2210,7 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     if (!map || !map->ToInstanceMap() || !map->IsDungeon() || !IsCommandedHere(bot, me))
         return;
     if (me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsResurrectRequested() || me->IsBeingTeleported() || !me->GetSession() || !ReleaseHasEntrance(me) ||
-        tbhost::pet::PetLoadPending(me))
+        tbhost::pet::PetLoadPending(me) || RunReleaseHold::HeldByRun(me)) // #1265: the run's entrance way has it
         return;
     TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in map {} (instance {}) with nothing raising it: it releases (the bounded wait); it comes back at the entrance",
         me->GetName(), bot.deadMs / 1000, map->GetId(), me->GetInstanceId());

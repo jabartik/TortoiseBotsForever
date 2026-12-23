@@ -137,7 +137,7 @@ class Review(unittest.TestCase):
             self.assertLess(body.index("ReleasePendingOver(party, nowMs)"), body.index(roles))
         stop2 = function_body(self.run, r"StopOutcome StopRun\(RunRec& rec, uint32 nowMs, std::string const& reason\)\s*\{")
         self.assertIn("stoppolicy::StopForcesRelease(Ended(rec), rec.releasePending)", stop2)
-        lease = function_body(self.run, r"bool LiveRunMember\(ObjectGuid bot\)\s*\{")
+        lease = function_body(self.run, r"bool LiveRunMember\(ObjectGuid bot, bool entranceHeld\)\s*\{")
         self.assertIn("stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending)", lease)
         # a hand order after the stop is the newer decision: baseline at the deferral, release without stay when it shows
         finish2 = function_body(self.run, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")

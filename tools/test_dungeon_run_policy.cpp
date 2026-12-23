@@ -14151,8 +14151,6 @@ static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
     // Up again in part: the priest (Ann), the mage and the rogue 80 yd off, the tank and the hunter dead by the boss.
     Facts part = facts(130.0f, {"Tanky", "Hun"},
         {MemberAt("Ann", 48.0f, 0.0f, 0.0f, 82.0f), MemberAt("Bo", 46.0f, 0.0f, 0.0f, 84.0f), MemberAt("Di", 44.0f, 0.0f, 0.0f, 86.0f)});
-    Pause(r, "a back-off: paused by the test");
-    CHECK(Resume(r));
     std::uint32_t at = 0;
     for (; at <= 120000 && r.state == State::Running && r.ghostRescues.empty(); at += kTickMs)
     {
@@ -14480,6 +14478,86 @@ static void TestSkipOfALivingBossReturnsFirst()
         Pause(q, "paused by the test");
         CHECK(Skip(q));
         CHECK(q.step == 4);
+    }
+}
+
+// #1265 (live Zul'Farrak step 81): the run paused with a full wipe's return still owed, and the resume sent `revive party`
+// while the dead lay among the mobs: two more wipes. Every such resume takes the entrance way of the full wipe: nobody is
+// raised where he lies, every dead member rises at the instance entrance (WipeGhostReturn), then the return goes on.
+static Facts ResumeOwedFacts(std::vector<std::string> const& dead, float x)
+{
+    Facts f = Party(x);
+    f.reviveRouteReturn = true;
+    f.seen = false;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.leadAlive = std::find(dead.begin(), dead.end(), "Tanky") == dead.end();
+    f.dead = static_cast<std::uint32_t>(dead.size());
+    f.alive = 5 - f.dead;
+    f.deadNames = dead;
+    for (char const* name : {"Ann", "Bo", "Cy", "Di"})
+        if (std::find(dead.begin(), dead.end(), name) == dead.end())
+            f.members.push_back(MemberAt(name, x, 0.0f, 0.0f, 0.0f));
+    return f;
+}
+
+// One tick with the glue's part played: the rescue read, when asked.
+static std::string ResumeOwedTick(Run& r, Facts& f)
+{
+    if (r.rescueScanWanted)
+        RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+    return Tick(r, f, kTickMs);
+}
+
+static void TestResumeOwedTakesTheEntranceWay()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 20.0f), Step(PlanStepKind::Move, 40.0f),
+        PullStep(100.0f, {7246})};
+    std::vector<std::string> const down = {"Tanky", "Ann", "Bo", "Cy"};
+    for (bool const lastDies : {false, true})
+    {
+        // The night: a full wipe on the pull, the pause with its return owed, the resume in the middle of the fight.
+        Run r = Start(&plan, 3);
+        Facts wipe = ResumeOwedFacts({"Tanky", "Ann", "Bo", "Cy", "Di"}, 95.0f);
+        ResumeOwedTick(r, wipe);
+        CHECK(r.wipeReturnOwed);
+        Pause(r, "a back-off: 8 member deaths in the last 5 min");
+        CHECK(Resume(r));
+        CHECK(r.entranceWay);
+        Facts fight = ResumeOwedFacts(down, 95.0f);
+        fight.anyInCombat = true;
+        for (int i = 0; i < 5; ++i)
+            CHECK(ResumeOwedTick(r, fight) != "revive party");
+        std::vector<std::string> dead = down;
+        if (lastDies)
+            dead.push_back("Di"); // the survivor dies: the regroup starts again inside the same return
+        float x = 95.0f;
+        std::set<std::string> raised;
+        std::size_t const all = dead.size();
+        for (std::uint32_t ms = 0; ms <= 60000 && !dead.empty() && r.state == State::Running; ms += kTickMs)
+        {
+            Facts f = ResumeOwedFacts(dead, x);
+            CHECK(ResumeOwedTick(r, f) != "revive party");
+            for (std::string const& name : r.ghostRescues)
+            {
+                raised.insert(name);
+                dead.erase(std::remove(dead.begin(), dead.end(), name), dead.end());
+                x = 0.0f; // the entrance
+            }
+        }
+        CHECK(raised.size() == all && dead.empty());
+        // Everybody up: the owed return walks as always.
+        bool rescued = false;
+        for (int i = 0; i < 300 && r.state == State::Running && (r.regroup || r.wipeReturnOwed || r.strandOn || r.strandDue); ++i)
+        {
+            Facts f = ResumeOwedFacts({}, x);
+            std::string const order = ResumeOwedTick(r, f);
+            rescued = rescued || order.compare(0, 7, "rescue ") == 0;
+            if (order.compare(0, 12, "rescue from ") == 0)
+                x = 40.0f;
+        }
+        CHECK(rescued && r.state == State::Running && !r.wipeReturnOwed && !r.entranceWay);
     }
 }
 
@@ -120616,6 +120694,7 @@ int main()
     TestMemberDeathLoopEdges();
     TestLiquidDeathRoundsPauseAtTheSecond();
     TestDeadLeadPausesOnTheRegroupsRevive();
+    TestResumeOwedTakesTheEntranceWay();
     TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
