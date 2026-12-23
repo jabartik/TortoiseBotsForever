@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include "FollowDeadZonePolicy.h"
+#include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
 
 namespace ai
 {
@@ -108,6 +109,7 @@ namespace ai
         unsigned int slotMap = 0;
         bool slotFresh = false;
         bool wantWalk = false;      // issue a walk to the slot this tick
+        bool slotRefused = false;   // an idle enemy would wake at the slot: slotX/Y/Z is the spot that replaced it
     };
 
     // 2D distance between two points. The caller passes the bot and slot
@@ -176,16 +178,53 @@ namespace ai
         memory.settleBotY = botY;
     }
 
+    // #1265: in a server-led dungeon run a slot inside an idle enemy's waking range plus this is refused.
+    constexpr float kFormationStationPackMarginYd = 3.0f;
+    constexpr float kFormationStationSafeStepYd = 1.0f;
+
+    inline bool FormationStationPointClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count)
+    {
+        return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
+    }
+
+    // Replaces a refused slot: the clear point nearest to it on its line to the leader, else the leader's own spot. true: the
+    // slot was refused and (x, y, z) is the replacement.
+    inline bool FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY, float leaderZ,
+        StandPullIdlePack const* packs, std::size_t count)
+    {
+        if (FormationStationPointClear(x, y, z, packs, count))
+            return false;
+        float const dx = leaderX - x, dy = leaderY - y, dz = leaderZ - z;
+        int const steps = static_cast<int>(std::ceil(std::sqrt(dx * dx + dy * dy + dz * dz) / kFormationStationSafeStepYd));
+        for (int i = 1; i < steps; ++i)
+        {
+            float const t = static_cast<float>(i) / steps;
+            if (FormationStationPointClear(x + dx * t, y + dy * t, z + dz * t, packs, count))
+            {
+                x += dx * t;
+                y += dy * t;
+                z += dz * t;
+                return true;
+            }
+        }
+        x = leaderX;
+        y = leaderY;
+        z = leaderZ;
+        return true;
+    }
+
     // The trigger owns the "where and when" half: it stamps this tick's slot
     // and decides whether a walk should be issued now. A new formation serial
     // starts the memory over. The bot settles inside kExit; a bot inside the
     // band but past kEnter keeps its old walk (hysteresis); a slot that moves
     // is re-aimed on the throttle above, and a walk that stopped short of the
     // slot is re-sent once the bot has stopped moving.
+    // `refuse(x, y, z)` may replace the slot (FormationStationSafeSlot) once it stands on the station's facing; true when it did.
+    template <class Refuse>
     inline void FormationStationTick(FormationStationMemory& memory, unsigned int formation,
         float botX, float botY, float leaderX, float leaderY, float leaderFacing,
         float slotX, float slotY, float slotZ, unsigned int slotMap,
-        bool botMoving, std::uint32_t nowMs)
+        bool botMoving, std::uint32_t nowMs, Refuse&& refuse)
     {
         if (memory.formation != formation)
         {
@@ -206,6 +245,7 @@ namespace ai
         float const facingCorrection = FormationStationNormalizeAngle(memory.stableLeaderFacing - leaderFacing);
         if (std::fabs(facingCorrection) > 1e-4f)
             FormationStationRotatePoint(leaderX, leaderY, slotX, slotY, facingCorrection, slotX, slotY);
+        memory.slotRefused = refuse(slotX, slotY, slotZ);
 
         memory.leaderX = leaderX;
         memory.leaderY = leaderY;
@@ -334,6 +374,15 @@ namespace ai
         }
     }
 
+    inline void FormationStationTick(FormationStationMemory& memory, unsigned int formation,
+        float botX, float botY, float leaderX, float leaderY, float leaderFacing,
+        float slotX, float slotY, float slotZ, unsigned int slotMap,
+        bool botMoving, std::uint32_t nowMs)
+    {
+        FormationStationTick(memory, formation, botX, botY, leaderX, leaderY, leaderFacing, slotX, slotY, slotZ, slotMap,
+            botMoving, nowMs, [](float&, float&, float&) { return false; });
+    }
+
     // The action reports the walk it just sent. A walk that closes the gap
     // resets the retry budget; a refusal spends it, and after
     // kFormationStationAims failures (refused, or accepted and stopped short,
@@ -392,6 +441,15 @@ namespace ai
         float const slotX = memory.walking ? memory.slotX : memory.settleSlotX;
         float const slotY = memory.walking ? memory.slotY : memory.settleSlotY;
         return FormationStationDistance(botX, botY, slotX, slotY) <= kFormationStationEnterYd;
+    }
+
+    // #1265: the follow action leaves a bot on the spot that replaced a refused slot while the leader stands where the bot
+    // settled by him: its own follow would take the bot back toward the slot.
+    inline bool FormationStationKeepsRefusedSpot(FormationStationMemory const& memory, unsigned int formation,
+        unsigned int botMap, float botX, float botY, float leaderX, float leaderY, float leaderFacing)
+    {
+        return memory.slotRefused && memory.settled && FormationStationHoldsSlot(memory, formation, botMap, botX, botY) &&
+            FormationStationLeaderStill(memory, leaderX, leaderY, leaderFacing);
     }
 
     // Whether a collision with another unit should unstack the bot. A party

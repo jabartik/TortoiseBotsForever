@@ -859,6 +859,16 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
     return true;
 }
 
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
+// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
+void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
+{
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
+        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return;
+    StandLeashIdlePacksOf(ai, bot, out);
+}
+
 // The plain keep-out check (no clear radius): the walks of a member no stand pull holds (the fight tether, any party walk outside a
 // pull) keep the row's own radius; the wider clear radius is the stand pull's, where the pack's auras overlap the stand.
 bool ai::StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z)

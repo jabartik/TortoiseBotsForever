@@ -459,8 +459,58 @@ static void TestSettledSlotNotUnstackedByParty()
     CHECK(!FormationStationHoldsSlot(gaveUp, formation, 0, slotX, slotY));
 }
 
+// #1265: try 1 of the stand pull at the boss: the tank on the stand (112, 171), the mage's slot (113.9, 164.2), an idle
+// construct 12 yd from the slot (taken straight past it from the tank, waking range 13 yd).
+static void TestIdleEnemyRefusesSlot()
+{
+    float const leaderX = 112.0f, leaderY = 171.0f;
+    float const slotX = 113.9f, slotY = 164.2f;
+    float const awayX = (slotX - leaderX) / 7.06f, awayY = (slotY - leaderY) / 7.06f;
+    StandPullIdlePack const construct{slotX + 12.0f * awayX, slotY + 12.0f * awayY, 13.0f, 0.0f};
+    auto refuseBy = [&](StandPullIdlePack const* packs, std::size_t count) {
+        return [=](float& x, float& y, float& z) {
+            return FormationStationSafeSlot(x, y, z, leaderX, leaderY, 0.0f, packs, count);
+        };
+    };
+
+    // The slot is inside the range plus 3 yd: he is sent to the clear point nearest it toward the leader.
+    CHECK(!FormationStationPointClear(slotX, slotY, 0.0f, &construct, 1));
+    FormationStationMemory memory;
+    FormationStationTick(memory, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000,
+        refuseBy(&construct, 1));
+    CHECK(memory.slotRefused && memory.wantWalk);
+    CHECK(FormationStationPointClear(memory.slotX, memory.slotY, memory.slotZ, &construct, 1));
+    CHECK(FormationStationDistance(memory.slotX, memory.slotY, slotX, slotY) <= 5.1f);
+    CHECK(FormationStationDistance(memory.slotX, memory.slotY, leaderX, leaderY) < 7.06f);
+
+    // Standing on it beside a still leader, the follow action leaves him there; the leader moving on frees him.
+    float const spotX = memory.slotX, spotY = memory.slotY;
+    FormationStationTick(memory, 3, spotX, spotY, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1100,
+        refuseBy(&construct, 1));
+    CHECK(!memory.walking && memory.settled);
+    CHECK(FormationStationKeepsRefusedSpot(memory, 3, 0, spotX, spotY, leaderX, leaderY, 0.0f));
+    CHECK(!FormationStationKeepsRefusedSpot(memory, 3, 0, spotX, spotY, leaderX + 5.0f, leaderY, 0.0f));
+    CHECK(!FormationStationKeepsRefusedSpot(memory, 4, 0, spotX, spotY, leaderX, leaderY, 0.0f));
+
+    // No clear point on the line: the leader's own spot.
+    StandPullIdlePack const wide{construct.x, construct.y, 30.0f, 0.0f};
+    FormationStationMemory crowded;
+    FormationStationTick(crowded, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000,
+        refuseBy(&wide, 1));
+    CHECK(crowded.slotRefused);
+    CHECK(Near(crowded.slotX, leaderX) && Near(crowded.slotY, leaderY));
+
+    // No idle enemy, or one far off: the slot as it was.
+    FormationStationMemory open;
+    FormationStationTick(open, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000,
+        refuseBy(nullptr, 0));
+    CHECK(!open.slotRefused && Near(open.slotX, slotX) && Near(open.slotY, slotY));
+    CHECK(!FormationStationKeepsRefusedSpot(open, 3, 0, slotX, slotY, leaderX, leaderY, 0.0f));
+}
+
 int main()
 {
+    TestIdleEnemyRefusesSlot();
     std::printf("Starting TortoiseBots formation station policy tests...\n");
 
     CHECK(Near(FormationStationDistance(0.0f, 0.0f, 3.0f, 4.0f), 5.0f));

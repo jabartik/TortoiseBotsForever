@@ -59,6 +59,9 @@ namespace ai
     // false with no running run, no leash, or the leash not holding.
     bool StandPullSafeDistanceWalkOffFor(PlayerbotAI* ai, Player* bot);
     bool StandPullHealerPassesWaitFor(PlayerbotAI* ai, Player* bot);
+    // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
+    struct StandPullIdlePack;
+    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     // #1080/#1088 r4: whether the walk the party's leash or the fight tether is about to make goes into the ring of a live
     // hostile proximity mine (AvoidAoePolicy.h's table). The host's one walk-allowed point (TbOrders.cpp PartyWalkAllowed)
     // asks it for both party walks, so a leash point re-picked by its own sight fallback is checked before the move too.
