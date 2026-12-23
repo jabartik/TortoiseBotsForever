@@ -46,6 +46,19 @@ class RationsAreBound(unittest.TestCase):
         self.assertLess(scripts.index("run::ForgetGivenItems(player->GetGUID())"),
                         scripts.index('autofood::Sync(player, "login")'))
 
+    def test_a_level_gain_writes_no_mark_on_a_map_thread(self):
+        scripts = code(ROOT / "forever" / "src" / "TbScripts.cpp")
+        hook = scripts[scripts.index("void OnLevelChanged("):scripts.index("void OnFreeTalentPointsChanged(")]
+        self.assertNotIn("autofood::", hook)
+        self.assertNotIn("poolbags::", hook)
+        self.assertIn("NoteLevelUp(player->GetGUID())", hook)
+        mgr = ROOT / "forever" / "src" / "TbBotMgr.cpp"
+        think = cut(mgr, "void BotMgr::Think(Bot& bot, Player* me)")
+        self.assertIn('autofood::Sync(me, "level");', think)
+        self.assertIn('poolbags::Sync(me, "level");', think)
+        note = cut(mgr, "void BotMgr::NoteLevelUp(")
+        self.assertNotIn("::Sync", note)
+
     def test_scenarios(self):
         food = HOST / "TbAutoFood.cpp"
         orders = HOST / "TbHostGuildOrders.cpp"

@@ -82,6 +82,7 @@ static Player* Bot()
     RunGivenItems::All().clear();
     gSpellMgr.spells.clear();
     gSpellMgr.spells[1].Reagent[0] = kWater;
+    gSpellMgr.spells[1].ReagentCount[0] = 2;
     gSpellMgr.spells[2].Targets = TARGET_FLAG_ITEM;
     return AddPlayer(1);
 }
@@ -132,9 +133,28 @@ static void ARationIsNoReagentAndNoQuestHandInButMayBeFedToAPet()
     Quest quest;
     quest.Objectives = { { QUEST_OBJECTIVE_ITEM, int32(kWater) } };
     EXPECT(SpendsLentItem(bot, 1, nullptr), "a craft would use a ration");
-    EXPECT(HandsInLent(bot, &quest), "a quest would take a ration");
+    EXPECT(HandsInRation(bot, &quest), "a quest would take a ration");
+    EXPECT(!HandsInLent(bot, &quest), "a ration keeps the quest from being dropped");
     EXPECT(!SpendsLentItem(bot, 2, Ration(bot)), "a cast on a ration was refused");
     EXPECT(!RunGivenItems::Barred(Ration(bot)->guid.GetCounter(), 1), "the bot may not drink its ration");
+}
+
+// The bot's own stacks alone count: with too few the craft and the hand-in wait, with enough the free stacks go first.
+static void OnlyOwnUnitsCountForACraftOrAQuest()
+{
+    Quest quest;
+    quest.Objectives = { { QUEST_OBJECTIVE_ITEM, int32(kWater), 2 } };
+    for (bool craft : { true, false })
+    {
+        Player* bot = Bot();
+        bot->Loot(kWater, 1);
+        GiveRation(bot, kWater, 20);
+        EXPECT(craft ? SpendsLentItem(bot, 1, nullptr) : HandsInRation(bot, &quest), "a free unit made up the number");
+        EXPECT(Ration(bot) && Ration(bot)->count == 19, "a refusal threw the ration out");
+        bot->Loot(kWater, 1);
+        EXPECT(craft ? !SpendsLentItem(bot, 1, nullptr) : !HandsInRation(bot, &quest), "the bot's own units were refused");
+        EXPECT(!Ration(bot) && Own(bot) == 2, "the core could still take the ration");
+    }
 }
 
 static void BoughtFoodNeverJoinsARation()
@@ -251,6 +271,7 @@ int main()
     ARationCarriesTheMarkTheCoreRefuses();
     ARationIsNeverSoldNorGivenAway();
     ARationIsNoReagentAndNoQuestHandInButMayBeFedToAPet();
+    OnlyOwnUnitsCountForACraftOrAQuest();
     BoughtFoodNeverJoinsARation();
     ATopUpKeepsOneRationStack();
     NothingIsThrownOutBetweenTwoPlaces();
