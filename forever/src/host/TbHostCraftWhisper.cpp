@@ -2,6 +2,7 @@
 // window is driven here, so the reagent hand-over and the fee never race the generic addon `trade` driver (which asks
 // HandlesTrade before it acts). All state is world-thread only; the tick walks the open plans, never all bots.
 #include "host/TbHostCraftWhisper.h"
+#include "host/TbRunLent.h"
 #include "host/TbCraftWhisperPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -291,7 +292,7 @@ bool PlaceItem(Player* bot, TradeData* mine, Item* item)
 
 void CastCraft(Player* bot, std::uint32_t spellId)
 {
-    if (!bot || !bot->GetSession())
+    if (!bot || !bot->GetSession() || TortoiseBots::SpendsLentItem(bot, spellId, nullptr))
         return;
     if (bot->IsMounted())
         bot->Dismount();

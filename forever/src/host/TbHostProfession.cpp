@@ -1,4 +1,5 @@
 #include "host/TbHostProfession.h"
+#include "host/TbRunLent.h"
 #include "TbBotSession.h"
 #include "host/TbWorldQueryHelpers.h"
 #include "host/TbHostFishing.h"
@@ -893,6 +894,8 @@ void CastCraftSpell(Player* bot, uint32_t spellId)
 {
     if (!bot || !bot->GetSession())
         return;
+    if (TortoiseBots::SpendsLentItem(bot, spellId, nullptr))
+        return;     // the craft would take a stack a dungeon run lent this bot
     if (bot->IsMounted())
         bot->Dismount();
     // The core refuses a cast begun on moving feet, and the errand then reads

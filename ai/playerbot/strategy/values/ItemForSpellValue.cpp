@@ -4,6 +4,7 @@
 #include "playerbot/ServerFacade.h"
 #include "host/TbSpellHelpers.h"
 #include "Containers.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 
 using namespace ai;
 
@@ -94,6 +95,9 @@ Item* ItemForSpellValue::Calculate()
 
     for(auto& item: items)
     {
+        // A dungeon run's lent item is never what a spell is cast on.
+        if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+            continue;
         if (GetItemFitsToSpellRequirements(item, spellInfo))
             return item;
     }
