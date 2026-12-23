@@ -493,6 +493,11 @@ void EnhancementShamanBuffRaidStrategy::InitNonCombatTriggers(std::list<TriggerN
 void EnhancementShamanBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ShamanBoostStrategy::InitCombatTriggers(triggers);
+
+    // Faster attacks for 25 s, 3 min cooldown: bosses and strong fights.
+    triggers.push_back(new TriggerNode(
+        "rage of the farseer",
+        NextAction::array(0, new NextAction("rage of the farseer", ACTION_HIGH + 1), NULL)));
 }
 
 void EnhancementShamanBoostStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

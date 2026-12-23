@@ -4,6 +4,8 @@
 #include "playerbot/policy/class/ShamanStoneclawPolicy.h"
 #include "playerbot/policy/class/ShamanChainLightningPolicy.h"
 #include "playerbot/policy/class/ShamanEarthShockPolicy.h"
+#include "playerbot/policy/class/ShamanRageOfTheFarseerPolicy.h"
+#include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/policy/class/ShamanRecallPolicy.h"
 #include "ShamanTotemGroupPolicy.h"
 #include "playerbot/policy/class/ShamanTankPolicy.h"
@@ -1146,4 +1148,27 @@ namespace ai
 
     CAN_CAST_TRIGGER(StormstrikeTrigger, "stormstrike");
     BUFF_TRIGGER(ElementalMasteryTrigger, "elemental mastery");
+
+    // Forever's enhancement cooldown (ShamanRageOfTheFarseerPolicy.h). It is
+    // faster attacks, so it also waits for the target in melee reach.
+    class RageOfTheFarseerTrigger : public BuffTrigger
+    {
+    public:
+        RageOfTheFarseerTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "rage of the farseer", 3) {}
+
+        virtual bool IsActive() override
+        {
+            if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !BuffTrigger::IsActive())
+                return false;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || !bot->IsWithinMeleeRange(target))
+                return false;
+            uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
+            if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
+                return false;
+            Creature* creature = target->ToCreature();
+            bool boss = creature && (creature->IsDungeonBoss() || creature->isWorldBoss());
+            return ShamanRageOfTheFarseerFight(boss, target->IsPlayer(), AI_VALUE(uint8, "balance"));
+        }
+    };
 }

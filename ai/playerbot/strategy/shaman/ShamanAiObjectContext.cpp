@@ -339,6 +339,7 @@ namespace ai
                 creators["elemental mastery"] = [](PlayerbotAI* ai) { return new ElementalMasteryTrigger(ai); };
                 creators["ancestral swiftness"] = [](PlayerbotAI* ai) { return new AncestralSwiftnessTrigger(ai); };
                 creators["ancestral swiftness active"] = [](PlayerbotAI* ai) { return new AncestralSwiftnessAuraTrigger(ai); };
+                creators["rage of the farseer"] = [](PlayerbotAI* ai) { return new RageOfTheFarseerTrigger(ai); };
                 creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessTrigger(ai); };
                 creators["nature's swiftness active"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessActiveTrigger(ai); };
                 creators["ancestral swiftness heal"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ancestral swiftness active", "party member low health"); };
@@ -423,6 +424,7 @@ namespace ai
                 creators["cure poison"] = [](PlayerbotAI* ai) { return new CastCurePoisonAction(ai); };
                 creators["cure poison on party"] = [](PlayerbotAI* ai) { return new CastCurePoisonOnPartyAction(ai); };
                 creators["ghost wolf"] = [](PlayerbotAI* ai) { return new CastGhostWolfAction(ai); };
+                creators["rage of the farseer"] = [](PlayerbotAI* ai) { return new CastRageOfTheFarseerAction(ai); };
                 // NOTE: `call of the elements/ancestors/spirits` are WotLK
                 // totem-bar spells with no 1.18.1 spell rows; their actions
                 // are deleted (only Totemic Recall refunds mana here).
