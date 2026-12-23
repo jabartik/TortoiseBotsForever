@@ -37499,6 +37499,72 @@ def test_lbrs_omokk_bring_1223():
     return problems
 
 
+def test_blackmaw_zulfarrak_core0143():
+    """#1265: the Zul'Farrak pulls of leg 3 seq 9 and leg 9 seq 4 are stand pulls from the move before them, the rows
+    as played: the two units that come along stay in their later rows (287 steps, 133 unit rows), a second run writes
+    nothing and a changed old row leaves its spot alone; Blackmaw Hold marks Withermaw."""
+    m = '2026_12_23_03_tortoisebots_plan_blackmaw_zulfarrak_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('zulfarrak', skip=m, upto=path)
+    rows, units = final_plan('zulfarrak', upto=path)
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (287, 287, 133, 133):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    for leg, seq, stand, entries, members in (
+            (3, 9, (1627.0, 887.0), '5648,7247', [5648, 7247]),
+            (9, 4, (1636.0, 1193.0), '7246,8095', [7246, 7246, 8095])):
+        pull, move = rows[(leg, seq)], rows[(leg, seq - 1)]
+        if (move['kind'], float(move['x']), float(move['y'])) != ('move',) + stand:
+            problems.append(f'leg {leg} seq {seq - 1} is not the stand {stand}')
+        if (pull['kind'], int(pull['flags']), str(pull['entries'])) != ('pull', 8192, entries):
+            problems.append(f'leg {leg} seq {seq} is not the stand pull of {entries}')
+        have = sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (leg, seq))
+        if have != members:
+            problems.append(f'leg {leg} seq {seq} units {have}')
+    for key, unit in (((3, 12), (7246, 1662.34)), ((9, 5), (5649, 1652.06))):
+        have = [(int(u['entry']), round(float(u['x']), 2)) for u in units if (int(u['leg']), int(u['seq'])) == key]
+        if rows[key] != old[key] or unit not in have:
+            problems.append(f'the later row {key} lost the unit that comes along, or changed')
+    text = _sql_text(path)
+    again, again_units = apply_migration(rows, units, text, 'zulfarrak', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(9, 4)]['flags'] = 1
+    got, _got_units = apply_migration(wrong, old_units, text, 'zulfarrak', source=m)
+    if any(got[(9, s)] != wrong[(9, s)] for s in (3, 4)):
+        problems.append('leg 9 changed although an old row was not the expected one')
+    if "`kill_first` = '258668,247996,247195'\n  WHERE `plan` = 'blackmaw_hold' AND `kill_first` = '258668,247996';" not in text:
+        problems.append('Blackmaw Hold does not mark Withermaw, guarded on the old value')
+    return problems
+
+
+def test_gnomeregan_core0143():
+    """#1265: the Gnomeregan pulls of leg 3 seq 29 and 31 are plain pulls (flags 8192 to 0), nothing else changes, a
+    second run writes nothing and both rows stay when one old row is not the expected one."""
+    m = '2026_12_23_04_tortoisebots_plan_gnomeregan_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('gnomeregan', skip=m, upto=path)
+    rows, units = final_plan('gnomeregan', upto=path)
+    problems = []
+    changed = sorted(k for k in set(old) | set(rows) if old.get(k) != rows.get(k))
+    if (len(rows), changed, units == old_units) != (180, [(3, 29), (3, 31)], True):
+        problems.append(f'{len(rows)} steps, changed rows {changed}, units unchanged: {units == old_units}')
+    for key in ((3, 29), (3, 31)):
+        if (rows[key]['kind'], int(old[key]['flags']), int(rows[key]['flags'])) != ('pull', 8192, 0):
+            problems.append(f'{key} is not a stand pull made plain')
+    text = _sql_text(path)
+    again, again_units = apply_migration(rows, units, text, 'gnomeregan', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(3, 31)]['entries'] = '1'
+    got, _got_units = apply_migration(wrong, old_units, text, 'gnomeregan', source=m)
+    if got != wrong:
+        problems.append('a row changed although one old row was not the expected one')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37585,6 +37651,18 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_gnomeregan_core0143()
+    print('gnomeregan core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_blackmaw_zulfarrak_core0143()
+    print('blackmaw and zulfarrak core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_zulfarrak_leg9_and_chest_fix()
     print('zulfarrak leg 9 and chest fix:', 'PASS' if not problems else 'FAIL')
     for problem in problems:

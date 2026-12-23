@@ -29,6 +29,12 @@ finished all 287 steps, with 0 wipes, 0 helps and 0 pauses; one lead death at st
 Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
 Zul'Farrak, so the plan walks his altar and moves on.
 
+Since that run two spots changed for the newer core: at step 26 (the amphitheatre) and step 105 (the altar) the party
+now waits at a fixed spot and pulls the pack to it, so it no longer chases into the next packs. Each spot was tried
+twice on its own, with no death at those two pulls. Every time one creature of a later pack came along on its own; the
+later pull then has one creature fewer. There is no full run with the changed spots. A group of four creatures north of
+the altar belongs to no pull and can still join the fight there.
+
 - **Recommended level:** 48 (44-50 range). The proof ran a level-48 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `zulfarrak` (18 legs, 287 steps, 88 pulls).

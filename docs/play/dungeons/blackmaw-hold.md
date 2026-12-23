@@ -83,7 +83,7 @@ The plan carries eight boss steps.
 | :--- | :---: | :--- |
 | Impaan the Imprisoner (247206) | 0 / 65 | Boss step with adds 247235, 255347 and 255394 (timeout 300 s). |
 | Tunnelweb Matriarch (250034) | 1 / 72 | Boss step (timeout 300 s). |
-| Withermaw (247195) | 2 / 7 | Boss step with add 268865 (timeout 300 s). |
+| Withermaw (247195) | 2 / 7 | Boss step with add 268865 (timeout 300 s). The skull goes on Withermaw, not only on the maggots he keeps summoning. |
 | Bonesnout the Unbroken (247198) | 3 / 50 | Boss step (timeout 300 s). |
 | Unbound Spirit (247231) | 4 / 101 | Preceded by a hold (up to 600 s) that defends Elder Bramblesnap until the Spirit can be attacked; the boss step has add 248781 (timeout 300 s). |
 | Elder Shaman Bloodmane (247209) | 5 / 46 | Boss step with add 277474 (timeout 300 s). |
@@ -95,6 +95,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 ## Known weak spots
 
 - **The Unbound Spirit event starts by itself.** In the proof it began while the lead was still walking to its step; Elder Bramblesnap stands nearby and a living player within 15 yd is needed. The run fought Ethereal Spiders (10 kills, party minimum 63%), the encounter completed, and the plan moved on.
+- **Withermaw's skull is newer than the full run.** On the newer core the party could spend the fight on the maggots, so the plan now marks Withermaw. That stretch was tried twice on its own, with no death; no full run has used the change.
 - **The bring after the Behemoth.** The plan's portal step brings the whole living party to the cave and checks every landing. All five arrived; the commander stayed upstairs. No player crossing is provided.
 - **Not tested.** The proof run did not force a Varrox wipe or a refused bring.
 
