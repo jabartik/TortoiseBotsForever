@@ -45,7 +45,7 @@ LEGACY_EXCEPTION = {"forever/src/host/TbUnported.h": 2}
 # journal and its settlement evidence go through the same helpers, so they add none. The stores themselves make none, and
 # forever/tools/test_cmd_p2_wiring.py pins where every one of them stands.
 CHAR_GUARD_FILE = "forever/src/host/TbCharStore.h"
-CHAR_GUARD_CALLS = 5
+CHAR_GUARD_CALLS = 6   # + QueryAsync (the async group-row read of a dismissed hire, #1314)
 # W0-A + surnames: the core's own prepared statements for the realm's character count (LOGIN_REP_REALM_CHARACTERS)
 # and character surname (CHAR_UPD_CHAR_SURNAME), both core tables the server cannot run without, appended to the
 # transactions in BotMgr exactly as CharacterHandler.cpp does. Two calls, in forever/src/TbBotMgr.cpp.

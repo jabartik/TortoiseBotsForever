@@ -7,10 +7,28 @@
 #include "playerbot/strategy/Value.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
+#include "playerbot/policy/combat/AutoCcHoldPolicy.h"
 #include <map>
 
 namespace ai
 {
+    // The mobs the group's bots reserved for automatic crowd control
+    // (AutoCcHoldPolicy.h). Any thread; a raid icon on the mob suspends its
+    // reservation at once and the chooser then drops it.
+    namespace autocc
+    {
+        // False when `mob` is free for the group.
+        bool FindReservation(Group* group, Unit* mob, AutoCcHold& hold);
+        bool ReservedBy(Player* caster, Unit* mob);
+        // The guid key of the caster's reserved mob, 0 for none.
+        std::uint64_t ReservedMob(Player* caster);
+        bool ReservesAnother(Player* caster, Unit* mob);
+        bool Reserve(Player* caster, Unit* mob);
+        void ReservationLanded(Player* caster, Unit* mob, std::uint32_t leftMs);
+        void ReleaseReservation(Player* caster, bool auraUp = false);
+        std::uint8_t ReservationBreaks(Unit* mob);
+    }
+
     class FindTargetStrategy
     {
     public:
@@ -69,7 +87,8 @@ namespace ai
         static bool IsCcSpell(SpellInfo const* info);
 
     protected:
-        // Moon or a bot's assigned "rti cc" mark, crowd-controlled or not.
+        // Moon, a bot's assigned "rti cc" mark or a mob reserved for
+        // automatic crowd control, crowd-controlled or not.
         bool IsCcMark(Unit* attacker);
         // A CC mark the party leaves alone: a mark that is crowd-controlled,
         // has a group member's CC cast bar on it, is not fighting yet, or is
