@@ -137,7 +137,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunStandPullLosPause` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunStandPullLeash` | `1` | bool | yes | `forever/src/host/run/TbRun.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunStandPullPetStay` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericActions.cpp` |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/AttackerWithoutAuraTargetValue.cpp`, `ai/playerbot/strategy/values/CcTargetValue.cpp` +2 more |
+| `AiPlayerbot.DungeonRunAutoCc` | `off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere` | bool | yes | `forever/src/host/run/TbRunFacts.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.DungeonRunAutoCcAbove` | `2` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunAutoCcRisky` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
