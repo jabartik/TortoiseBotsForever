@@ -47,6 +47,14 @@ class StandHoldOwnsTankWiringTest(unittest.TestCase):
                       "DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run))\n                continue;", party_wide)
         self.assertEqual(attack.count("StandHoldOwnsTankNow"), 1)
 
+    def test_the_runs_follow_leaves_his_return_point_alone_and_is_accepted_with_nobody_left(self):
+        self.assertIn("bool const tankWalksBack = botLed && ctx.runRec && "
+                      "DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run);", ORDERS)
+        self.assertIn("run::RunFollowVerb(botLed, bot == party.lead, tankWalksBack)", ORDERS)
+        party_wide = body("OrderAnswer DoPartyWide(")
+        self.assertRegex(party_wide, r"if \(verb\.empty\(\)\)\s*\{\s*leftOut = true;\s*continue;")
+        self.assertIn('if (batch.items.empty() && leftOut)\n        return Accept(OrderAnswer(), "party", 0);', party_wide)
+
     def test_the_condition_is_the_live_hold_and_the_key_reaches_it(self):
         self.assertIn("return r.standHoldOwnsTank && StandTankHoldKeeps(r);", POLICY)
         self.assertIn("r.standHoldOwnsTank = Tuning().standHoldOwnsTank && f.leadIsTank && !f.raid.on && !InEvent(r);", POLICY)
