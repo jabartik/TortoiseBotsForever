@@ -376,6 +376,7 @@ private:
         uint32 followBlockedMap = 0;
         uint32 followBlockedInstance = 0;
         uint32 followRetryMs = 0;
+        uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
         std::string followBlockedWhy;
@@ -426,6 +427,8 @@ private:
         bool practiceSawCombat = false;
     };
 
+    // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
+    bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
     void Think(Bot& bot, Player* me);
 public:
     // N1: the one guarded call of Map::PlayerCannotEnter: "" = no objection, else the reason (see TbBotMgr.cpp).

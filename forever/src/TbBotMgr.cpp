@@ -66,6 +66,7 @@
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
+#include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
 #include "host/travel/TbAsyncTravelPath.h"
@@ -3200,6 +3201,49 @@ void BotMgr::TickQuestGroups(uint32 diff)
     }
 }
 
+bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // Told to stay or guard (an order, or a chat word only the engine knows) or walking somewhere of its own: it stays outside.
+    std::string const verb = h3::LastOrder(me->GetGUID()).verb;
+    bool const stays = verb == "stay" || verb == "guard" || engine::ToldToStay(me) || engine::HasPinnedTravelTarget(me) ||
+        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    bool const tried = bot.portalTriedInstance == master->GetInstanceId();
+    auto const follows = [&](float portalYd)
+    {
+        return FollowsThroughPortal(!IsBot(master->GetGUID()), master->GetMap()->Instanceable(), me->GetMap()->Instanceable(), me->IsAlive(),
+            me->IsInCombat(), stays, tried, portalYd);
+    };
+    if (!follows(0.0f))
+        return false;
+    // The portal by the bot that leads to the player's map: the nearest area trigger with such a target.
+    uint32 triggerId = 0;
+    float portalYd = kPortalFollowYd + 1.0f;
+    for (AreaTriggerEntry const* at : sAreaTriggerStore)
+    {
+        if (uint32(at->ContinentID) != me->GetMapId())
+            continue;
+        AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(at->ID);
+        if (!target || target->Loc.GetMapId() != master->GetMapId())
+            continue;
+        float const yd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
+        if (yd < portalYd)
+        {
+            triggerId = at->ID;
+            portalYd = yd;
+        }
+    }
+    if (!triggerId || !follows(portalYd))
+        return false;
+    bot.portalTriedInstance = master->GetInstanceId();
+    EntryStart const started = StartEntry(me->GetGUID(), triggerId, ObjectGuid::Empty, false);
+    if (started.code.empty())
+        return true;
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} does not follow {} through area trigger {}: {}", me->GetName(), master->GetName(), triggerId, started.text);
+#endif
+    return false;
+}
+
 void BotMgr::Think(Bot& bot, Player* me)
 {
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
@@ -3277,6 +3321,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     {
         bot.placed = true;
         bot.followBlocked = false;
+        bot.portalTriedInstance = 0;
     }
     else
     {
@@ -3338,7 +3383,13 @@ void BotMgr::Think(Bot& bot, Player* me)
         else if (sameMapId && (inInstance || masterInInstance))
             reason = "commander in another instance";
         else if (masterInInstance)
+        {
+            // Through the dungeon's portal with the player: an entry, never a teleport. The engine that could have walked in is
+            // dropped below for a bot on another map, so the bot that was a step behind would stay outside.
+            if (!inInstance && FollowThroughPortal(bot, me, master))
+                return;
             reason = "commander in an instance (a bot enters one by its own entry or a console command)";
+        }
         else if (inInstance && !instanceExitHere)
             reason = "bot in an instance";
         else if (sameMap && !bot.placed && !far)

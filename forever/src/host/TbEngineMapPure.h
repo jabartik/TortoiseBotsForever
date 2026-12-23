@@ -22,4 +22,14 @@ inline bool PartyMemberOnMap(bool isTheBot, bool inWorld, bool teleporting, bool
 {
     return !isTheBot && inWorld && !teleporting && sameMap;
 }
+
+// A bot's player went from the open world through a dungeon portal the bot stands by: the bot walks in after him (the host's own entry
+// job, so the core's entry rules apply). Not one told to stay, not from farther off (`.bot summon` brings that one), and tried once per
+// copy of the dungeon, so a refusal is not asked again every pass.
+constexpr float kPortalFollowYd = 40.0f;
+inline bool FollowsThroughPortal(bool masterIsPlayer, bool masterInInstance, bool botInInstance, bool alive, bool inCombat, bool stays,
+    bool tried, float portalYd)
+{
+    return masterIsPlayer && masterInInstance && !botInInstance && alive && !inCombat && !stays && !tried && portalYd <= kPortalFollowYd;
+}
 }

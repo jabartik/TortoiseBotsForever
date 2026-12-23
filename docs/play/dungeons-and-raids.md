@@ -53,6 +53,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Following and catching up
 
+- When you walk through a dungeon portal, a bot that stands within 40 yd of it walks in after you. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it. A bot is never teleported into an instance to catch up.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.
