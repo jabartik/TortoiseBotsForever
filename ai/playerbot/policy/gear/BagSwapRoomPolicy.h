@@ -42,4 +42,28 @@ namespace ai
         plan.fits = plan.moveOut.size() <= freeGeneralSlots;
         return plan;
     }
+
+    // Gives every stack to move a free slot of its own before any of them is taken out. canTake(stack, slot) asks the
+    // core whether that stack may go into that slot; the core's answer does not remember earlier stacks, so the slots
+    // already promised are kept here. False = some stack has none: nothing may move.
+    template <class CanTake>
+    bool ReserveBagSwapSlots(std::size_t stacks, std::size_t slots, CanTake canTake, std::vector<std::size_t>& chosen)
+    {
+        chosen.clear();
+        std::vector<bool> promised(slots, false);
+        for (std::size_t stack = 0; stack < stacks; ++stack)
+        {
+            std::size_t slot = 0;
+            while (slot < slots && (promised[slot] || !canTake(stack, slot)))
+                ++slot;
+            if (slot == slots)
+            {
+                chosen.clear();
+                return false;
+            }
+            promised[slot] = true;
+            chosen.push_back(slot);
+        }
+        return true;
+    }
 }
