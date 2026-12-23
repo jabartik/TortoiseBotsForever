@@ -3758,6 +3758,11 @@ struct Run
     // How many times the run entered the current step (ResetStep counts one): a walk back that
     // revisits a row is a new pass, and the reads cached for the old one are stale.
     std::uint32_t stepPass = 0;
+    // #1265: what the run's queued orders were sent for (NoteOrderWindow): the step pass, the crossing row and the first
+    // order number of theirs. A late answer of an older order is dropped (OrderStillOpen).
+    std::uint32_t orderPass = 0;
+    std::size_t orderRow = static_cast<std::size_t>(-1);
+    std::uint32_t orderFirstNo = 0;
     // Area triggers the plan's move steps name (ArmReachedTriggers): armed from the step on until one
     // fired for the run (NoteTriggerFired), then never again. triggerScan: the next step index to look at.
     std::size_t triggerScan = 0;
@@ -3798,7 +3803,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | late-answer-dropped
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -16450,7 +16455,27 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
     Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
 }
 
-TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
+// #1265: a queued order answers late. Each order has a number (the executor's own order sequence); the glue calls this after
+// every tick, before it sends that tick's order, with the next number: the orders from there on belong to the open step pass
+// and crossing row, until either changes.
+TB_RUN_FN void NoteOrderWindow(Run& r, std::uint32_t nextNo)
+{
+    std::size_t const row = CrossingRow(r);
+    if (r.orderPass == r.stepPass && r.orderRow == row)
+        return;
+    r.orderPass = r.stepPass;
+    r.orderRow = row;
+    r.orderFirstNo = nextNo;
+}
+
+// Whether order `orderNo` was sent for what is open now. 0: the answer given at once to the order just sent.
+inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
+{
+    return orderNo == 0 || (r.orderPass == r.stepPass && r.orderRow == CrossingRow(r) && orderNo >= r.orderFirstNo);
+}
+
+TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
+    std::uint32_t orderNo = 0)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
@@ -16518,7 +16543,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     // A portal refusal means no click was sent. A partially dispatched
     // order is accepted and keeps waiting for the original party instead.
-    if (order == "portal-gather")
+    if (order == "portal-gather" && OrderStillOpen(r, orderNo))
     {
         Pause(r, "portal gather: " + answer);
         return;
@@ -17214,6 +17239,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             return;
         }
         r.note = "back to the stand point refused (" + answer + "): going on from here";
+        return;
+    }
+    // #1265: every rule below answers for what is open now (the not-landed record, a direct step's straggler, the step's
+    // pull, loot or use, the pause). The late answer of an order sent for an earlier step, pass or crossing row is logged and
+    // dropped: a late "not landed" of one jump reset the next one.
+    if (!OrderStillOpen(r, orderNo))
+    {
+        r.note = "late answer to an earlier order dropped: " + order + " (" + answer + ")";
+        r.runEvents.push_back(Run::EventNote{"late-answer-dropped", r.note});
         return;
     }
     const PlanStep* s = Current(r);

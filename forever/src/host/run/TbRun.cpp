@@ -2901,7 +2901,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     {
         // A revived member's run-back refused `unreachable`: beside the lead now, not after the policy's stall budget.
         TeleportRevivedRefused(rec, lead, failure.order, failure.text, nowMs);
-        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts);
+        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts, failure.orderNo);
     }
     // A revived member a teleport is still bringing in is no straggler for this tick's gather (and a water rescue's teleport
     // started above counts too): the policy decides on facts that do not count it, and no resume is needed to undo a pause.
@@ -2985,6 +2985,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
+    // #1265: before anything this tick sends: the orders from the next number on are the open step's and crossing row's.
+    DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);
     // #1265: the stays of an exact hop row that ended on this tick, lifted before the tick's own order goes out.
     ReleaseHopStaysOf(rec, run.hopStayLift);
     // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold

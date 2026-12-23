@@ -72537,6 +72537,73 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         "(the party does not walk back into it)");
 }
 
+// #1265: the late refusal of an order answers for the step, pass and crossing row the order was sent in, never for the one
+// that is open now (a late "not landed" of one jump reset the next one).
+static void TestLateRefusalOfAnEarlierOrderIsDropped()
+{
+    std::string const lost =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    plan.steps.insert(plan.steps.begin() + 2, DirectExact(28, 1, 5)); // the next jump
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    std::string const first = Tick(r, f);
+    CHECK(first == "move 14.0 1.0 5.0 direct");
+    NoteOrderWindow(r, 10);
+
+    // The open jump's own answer counts, by its number and as the answer given at once (no number).
+    for (std::uint32_t const no : {10u, 0u})
+    {
+        Run open = r;
+        OrderRefused(open, first, lost, &f, no);
+        CHECK(open.phase != Phase::Walk && open.note.find("re-reading") != std::string::npos);
+    }
+
+    // The next jump is open: the first one's late answers are logged and dropped, a "not landed" and a plain refusal.
+    Run next = r;
+    NextStep(next, "arrived");
+    CHECK(next.step == 2);
+    NoteOrderWindow(next, 20);
+    Run const before = next;
+    OrderRefused(next, first, lost, &f, 10);
+    CHECK(next.walkInterrupted == before.walkInterrupted);
+    CHECK(next.phase == before.phase && next.notLandedRow == static_cast<std::size_t>(-1));
+    CHECK(Has(next.note, "late answer"));
+    CHECK(CountEvents(next, "late-answer-dropped") == 1);
+    OrderRefused(next, "move 14.0 1.0 5.0", "unreachable: no path", &f, 11);
+    CHECK(next.state == State::Running);
+    CHECK(CountEvents(next, "late-answer-dropped") == 2);
+    OrderRefused(next, first, "too-far: Roguey is not with the lead bot", &f, 10);
+    CHECK(next.state == State::Running && next.summonDue.empty() && next.directWaitFor.empty());
+
+    // The same step entered again (a resume, a skip back): the old orders are not this pass's, before and after its first order.
+    Run again = r;
+    ResetStep(again);
+    OrderRefused(again, first, lost, &f, 10);
+    CHECK(!again.walkInterrupted);
+    NoteOrderWindow(again, 30);
+    OrderRefused(again, first, lost, &f, 10);
+    CHECK(!again.walkInterrupted);
+    OrderRefused(again, first, lost, &f, 30);
+    CHECK(again.walkInterrupted);
+
+    // A walk back's crossing row is its own: its order's answer counts while it replays that row, not after.
+    DungeonPlan const hop = HopPlan(14, 1, 5);
+    Facts g;
+    Run back = WalkBackAtHop(hop, g);
+    NoteOrderWindow(back, 40);
+    Run replay = back;
+    OrderRefused(replay, "move 14.0 1.0 5.0 direct", lost, &g, 40);
+    CHECK(Has(replay.note, "direct step: not-landed"));
+    back.walkBack = false;
+    OrderRefused(back, "move 14.0 1.0 5.0 direct", lost, &g, 40);
+    CHECK(back.state == State::Running && CountEvents(back, "late-answer-dropped") == 1);
+}
+
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
 // WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
 // probe nothing.
@@ -119678,6 +119745,7 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
+    TestLateRefusalOfAnEarlierOrderIsDropped();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
     TestStandPullFightBackDefersToLeashAfterArrival();
     TestStandPullTankHoldReleases();
