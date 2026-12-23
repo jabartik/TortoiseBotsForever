@@ -900,6 +900,28 @@ void ai::FormationTakenSpotsRead(Player* bot, std::vector<ai::FormationStationSp
     }
 }
 
+// The slot was just taken away (FormationStationDropsSlot): a follow started toward it, or the station's own walk to it, ends.
+// The follow action then takes the bot by the leader himself.
+void ai::FormationEndSlotMove(Player* bot, Unit* leader, ai::FormationStationMemory const& station)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    bool const follows = mm.GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == leader;
+    bool walks = false;
+    if (bot->movespline && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        walks = FormationWalkInFlight(station, true, end.x, end.y);
+    }
+    if (!follows && !walks)
+        return;
+    bot->StopMoving();
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+}
+
 // The plain keep-out check (no clear radius): the walks of a member no stand pull holds (the fight tether, any party walk outside a
 // pull) keep the row's own radius; the wider clear radius is the stand pull's, where the pack's auras overlap the stand.
 bool ai::StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z)

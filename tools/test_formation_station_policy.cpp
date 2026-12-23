@@ -478,7 +478,7 @@ static void TestIdleEnemyRefusesSlot()
     float const awayX = (slotX - leaderX) / 7.06f, awayY = (slotY - leaderY) / 7.06f;
     StandPullIdlePack const construct{slotX + 12.0f * awayX, slotY + 12.0f * awayY, 13.0f, 0.0f};
     auto refuseBy = [&](StandPullIdlePack const* packs, std::size_t count) {
-        return [=](float& x, float& y, float& z) {
+        return [=](float& x, float& y, float& z, bool) {
             FormationSightMemory sight;
             return FormationStationSafeSlot(x, y, z, leaderX, leaderY, 0.0f, packs, count, nullptr, 0, sight,
                 [](StandPullIdlePack const&, float, float, float) { return true; });
@@ -488,7 +488,7 @@ static void TestIdleEnemyRefusesSlot()
     // The slot is inside the range plus 3 yd: he is sent to the clear point nearest it toward the leader.
     CHECK(!FormationStationPointClear(slotX, slotY, 0.0f, &construct, 1));
     FormationStationMemory memory;
-    FormationStationTick(memory, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000,
+    FormationStationTick(memory, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000, false,
         refuseBy(&construct, 1));
     CHECK(memory.slotRead == FormationSlotRead::Replaced && memory.wantWalk);
     CHECK(FormationStationPointClear(memory.slotX, memory.slotY, memory.slotZ, &construct, 1));
@@ -497,7 +497,7 @@ static void TestIdleEnemyRefusesSlot()
 
     // Standing on it beside a still leader, the follow action leaves him there; the leader moving on frees him.
     float const spotX = memory.slotX, spotY = memory.slotY;
-    FormationStationTick(memory, 3, spotX, spotY, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1100,
+    FormationStationTick(memory, 3, spotX, spotY, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1100, false,
         refuseBy(&construct, 1));
     CHECK(!memory.walking && memory.settled);
     CHECK(FormationStationKeepsRefusedSpot(memory, 3, 0, spotX, spotY, leaderX, leaderY, 0.0f));
@@ -523,7 +523,7 @@ static void TestIdleEnemyRefusesSlot()
 
     // No idle enemy, or one far off: the slot as it was.
     FormationStationMemory open;
-    FormationStationTick(open, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000,
+    FormationStationTick(open, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000, false,
         refuseBy(nullptr, 0));
     CHECK(open.slotRead == FormationSlotRead::Clear && Near(open.slotX, slotX) && Near(open.slotY, slotY));
     CHECK(!FormationStationKeepsRefusedSpot(open, 3, 0, slotX, slotY, leaderX, leaderY, 0.0f));
@@ -625,8 +625,8 @@ static int WalkRejectedSlot(float slotX, float packX, float& walkX)
     FormationStationMemory memory;
     for (int tick = 1; tick <= 6; ++tick)
     {
-        FormationStationTick(memory, 3, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, slotX, 0.0f, 0.0f, 0, false, 1000 + 100 * tick,
-            [&](float& x, float& y, float& z) {
+        FormationStationTick(memory, 3, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, slotX, 0.0f, 0.0f, 0, false, 1000 + 100 * tick, false,
+            [&](float& x, float& y, float& z, bool) {
                 return FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, memory.sight,
                     [](StandPullIdlePack const&, float, float, float) { return true; });
             });
@@ -678,8 +678,97 @@ static void TestEighthSpotOnTheSecondTick()
     CHECK(WalkRejectedSlot(10.0f, 26.0f, x) == 2 && Near(x, 2.0f));
 }
 
+// The leader walks 7 yd/s (1.4 yd a tick) along y = 0 past two idle enemies at y = 22 that wake at 20 yd, the slot 8 yd to
+// his side toward them, the bot 7 yd/s too. The bot's motion is modelled as the game has it: the station's walk, else the
+// follow action, whose running core follow keeps the spot it was started toward until something ends it.
+static void TestLeaderWalksPastPacks()
+{
+    StandPullIdlePack const packs[] = {{10.0f, 22.0f, 20.0f, 0.0f}, {28.0f, 22.0f, 20.0f, 0.0f}};
+    enum class Follows { Nothing, TheSlot, TheLeader };
+    Follows follow = Follows::TheSlot;
+    FormationStationMemory memory;
+    float botX = 0.0f, botY = 8.0f;
+    std::uint32_t now = 1000;
+    auto const inView = [](StandPullIdlePack const&, float, float, float) { return true; };
+    auto const clear = [&](float x, float y) { return FormationStationPointClear(x, y, 0.0f, packs, 2); };
+    auto const tick = [&](float leaderX, bool moving) {
+        now += 200;
+        float const slotX = leaderX, slotY = 8.0f;
+        FormationSlotRead const before = memory.slotRead;
+        memory.slotFresh = false;
+        memory.wantWalk = false;
+        if (!FormationStationInReach(FormationStationDistance(botX, botY, leaderX, 0.0f), 8.0f))
+        {
+            float x = slotX, y = slotY, z = 0.0f;
+            memory.walking = false;
+            memory.slotRead = FormationStationMovingRead(x, y, z, packs, 2, inView);
+        }
+        else
+            FormationStationTick(memory, 3, botX, botY, leaderX, 0.0f, 0.0f, slotX, slotY, 0.0f, 0, true, now, moving,
+                [&](float& x, float& y, float& z, bool stands) {
+                    return stands ? FormationStationSafeSlot(x, y, z, leaderX, 0.0f, 0.0f, packs, 2, nullptr, 0, memory.sight,
+                                        inView)
+                                  : FormationStationMovingRead(x, y, z, packs, 2, inView);
+                });
+        if (FormationStationDropsSlot(before, memory.slotRead))
+            follow = Follows::Nothing;
+        if (memory.wantWalk)
+        {
+            follow = Follows::Nothing;
+            FormationStationAimed(memory, botX, botY, now, true);
+        }
+        float aimX = botX, aimY = botY;
+        if (memory.walking)
+        {
+            aimX = memory.aimX;
+            aimY = memory.aimY;
+            CHECK(clear(aimX, aimY) || memory.slotRead == FormationSlotRead::Replaced); // never to a refused slot
+        }
+        else
+        {
+            bool const standsAside = FormationStationKeepsRefusedSpot(memory, 3, 0, botX, botY, leaderX, 0.0f, 0.0f);
+            if (!standsAside && follow == Follows::Nothing)
+                follow = memory.slotRead == FormationSlotRead::Clear ? Follows::TheSlot : Follows::TheLeader;
+            if (follow == Follows::TheSlot)
+            {
+                CHECK(clear(slotX, slotY)); // never at a refused or unread slot
+                aimX = slotX;
+                aimY = slotY;
+            }
+            else if (follow == Follows::TheLeader)
+            {
+                aimX = leaderX;
+                aimY = 0.0f;
+            }
+        }
+        float const way = FormationStationDistance(botX, botY, aimX, aimY);
+        float const step = way > 1.4f ? 1.4f / way : 1.0f;
+        botX += (aimX - botX) * step;
+        botY += (aimY - botY) * step;
+    };
+
+    float leaderX = 0.0f;
+    for (int i = 0; i < 28; ++i)
+    {
+        leaderX += 1.4f;
+        tick(leaderX, true);
+        CHECK(FormationStationDistance(botX, botY, leaderX, 0.0f) <= 9.5f); // within follow distance
+    }
+
+    // He stops: a clear spot in the slot's place within three ticks.
+    int found = 0;
+    for (int i = 1; i <= 3 && !found; ++i)
+    {
+        tick(leaderX, false);
+        if (memory.slotRead == FormationSlotRead::Replaced && clear(memory.slotX, memory.slotY))
+            found = i;
+    }
+    CHECK(found != 0);
+}
+
 int main()
 {
+    TestLeaderWalksPastPacks();
     TestEighthSpotOnTheSecondTick();
     TestRaysRunOut();
     TestSightForgotten();

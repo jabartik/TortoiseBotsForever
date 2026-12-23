@@ -48,6 +48,10 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
         self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
         self.assertIn("memory.slotRead != FormationSlotRead::Waiting", station)
+        # while the leader walks no spot is looked for, and what moves toward a slot just taken away is ended
+        self.assertIn("sServerFacade.isMoving(followTarget),", station)
+        self.assertIn("return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);", station)
+        self.assertEqual(station.count("FormationEndSlotMove(bot, followTarget, memory);"), 2)
         self.assertIn("return FormationPackSeen(bot, px, py, pz, pack);", station)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
@@ -55,6 +59,10 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()", read)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
+        end = reach[reach.index("void ai::FormationEndSlotMove("):]
+        end = end[:end.index("\n}\n")]
+        self.assertIn("FOLLOW_MOTION_TYPE", end)
+        self.assertIn("FormationWalkInFlight(station, true, end.x, end.y)", end)
         follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
         self.assertIn("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())", follow)
         self.assertIn("FormationStationKeepsRefusedSpot(", follow)
