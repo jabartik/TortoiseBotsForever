@@ -50,8 +50,9 @@ struct Totals
 // by a pool reset's rebuild.
 void Load();
 
-// A pool reset is a new world: every row goes and the memory is cleared. No-op when the table is missing.
-void Reset();
+// A pool reset is a new world: every row goes and the memory is cleared. `keep` names the characters that outlive the
+// reset: their rows stay, in the table and in memory. No-op when the table is missing.
+void Reset(std::vector<std::uint32_t> const& keep = {});
 
 bool Ready();
 

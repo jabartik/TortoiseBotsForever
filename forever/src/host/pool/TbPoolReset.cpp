@@ -703,7 +703,13 @@ std::string LeaveOutReason(State const& s, ObjectGuid guid)
 // Notes a left-out target once (the drain and the delete step both reach it).
 void NoteLeftOut(State& s, Target const& target, std::string const& reason)
 {
-    if (s.leftOut.insert(target.guid).second)
+    if (!s.leftOut.insert(target.guid).second)
+        return;
+    // A `once:` token is recorded although bots were left out, so the next start does not look at them.
+    if (s.setting.mode == PoolResetMode::Once)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} ({}) {}: left out of this reset; it is looked at again only by a reset with a new token",
+            target.name, target.guid, reason);
+    else
         TC_LOG_INFO("tortoisebots", "TortoiseBots: pool character {} ({}) {}: left out of tonight's reset, the next reset looks again",
             target.name, target.guid, reason);
 }
@@ -1437,7 +1443,7 @@ void PlanAtStartup(std::string const& configuredValue)
 
     if (!plan.generationPending)
     {
-        TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool generation '{}' already applied; reset skipped", applied);
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool generation '{}' already applied; reset skipped (this token is used: the next reset needs a new token)", applied);
         return;
     }
 
@@ -1806,8 +1812,13 @@ void Update(std::uint32_t diff)
             }
             if (s.setting.mode == PoolResetMode::Once)
                 s.applied = s.setting.token;
-            // The new world has no lineage history: the rows and their memory go with the pool's characters.
-            lineage::store::Reset();
+            // The deleted characters' lineage rows and their memory go with them; a bot that stays (left out, or
+            // guild-claimed) still has its registry row and keeps its history.
+            std::vector<std::uint32_t> stays;
+            for (Character const& row : ReadRows().characters)
+                if (row.guid)
+                    stays.push_back(std::uint32_t(row.guid));
+            lineage::store::Reset(stays);
             Invalidate();
             s.phase = Phase::Complete;
             s.maintenance = false;

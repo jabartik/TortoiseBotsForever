@@ -663,7 +663,19 @@ public:
             fakePoolEvents.push_back("DELETE tortoise_bots_lineage");
             if (!HasExtraTable("tortoise_bots_lineage"))
                 return false;
-            lineageRows.clear();
+            std::string const keepHead = " WHERE `guid` NOT IN (";
+            std::size_t const keepAt = sql.find(keepHead);
+            if (keepAt == std::string::npos)
+            {
+                lineageRows.clear();
+                return true;
+            }
+            std::set<uint64> keep;
+            std::size_t const from = keepAt + keepHead.size();
+            for (std::string const& part : Split(sql.substr(from, sql.find(')', from) - from)))
+                keep.insert(uint64(std::strtoull(part.c_str(), nullptr, 10)));
+            lineageRows.erase(std::remove_if(lineageRows.begin(), lineageRows.end(),
+                [&](LineageRow const& row) { return !keep.count(row.guid); }), lineageRows.end());
             return true;
         }
         if (sql.rfind("CREATE TABLE IF NOT EXISTS `tortoise_bots_lineage`", 0) == 0)
