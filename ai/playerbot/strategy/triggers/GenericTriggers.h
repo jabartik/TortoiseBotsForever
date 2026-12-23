@@ -1372,6 +1372,15 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1265: the stay walk back is due, and the run has called this member back to its fight point (RunRecallPolicy.h).
+    class RunRecallTrigger : public ReturnToStayPositionTrigger
+    {
+    public:
+        RunRecallTrigger(PlayerbotAI* ai) : ReturnToStayPositionTrigger(ai) {}
+
+        virtual bool IsActive() override;
+    };
+
     class ReturnToPullPositionTrigger : public Trigger
     {
     public:

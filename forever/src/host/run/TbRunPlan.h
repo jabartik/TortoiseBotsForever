@@ -65,6 +65,10 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFig
 // read as StandLeashOfMember.
 bool StandLeashLeadOfMember(Player* member);
 
+// #1265: whether the running run's stand hold has this member's recall walk to its fight point out now; `backYd` is the
+// distance within which the run reads the member as back. Same lock-free read as StandLeashOfMember.
+bool RunRecallOf(Player* member, float& backYd);
+
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same
 // lock-free read as StandLeashOfMember.

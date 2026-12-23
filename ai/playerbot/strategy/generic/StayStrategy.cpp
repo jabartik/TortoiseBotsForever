@@ -34,6 +34,10 @@ void StayStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 void StayStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     InitNonCombatTriggers(triggers);
+    // #1265: a member the run calls back to its fight point walks before its next cast (TortoiseBots.Run.RecallWalkFirst).
+    triggers.push_back(new TriggerNode(
+        "run recall",
+        NextAction::array(0, new NextAction("return to stay position", 95.0f), NULL)));
 }
 
 void SitStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)

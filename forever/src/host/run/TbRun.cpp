@@ -5101,6 +5101,26 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFight
     return false;
 }
 
+bool RunRecallOf(Player* member, float& backYd)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || !rec->bound.count(guid) || rec->leader == guid)
+            continue;
+        DungeonRun::Run const& run = rec->run;
+        if (run.state != DungeonRun::State::Running || !run.standHoldRecallWalkMs ||
+            run.standHoldRecallName != member->GetName() || !DungeonRun::StandTankHoldKeeps(run))
+            return false;
+        backYd = DungeonRun::kHoldReturnYd;
+        return true;
+    }
+    return false;
+}
+
 bool StandLeashLeadOfMember(Player* member)
 {
     if (!member)

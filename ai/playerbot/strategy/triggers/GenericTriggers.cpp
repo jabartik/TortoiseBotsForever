@@ -25,6 +25,10 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "host/run/TbRunPlan.h"   // #1265: the run's member recall
+#include "playerbot/policy/combat/RunRecallPolicy.h"
+#include "../../../../runtime/StayArrivalPolicy.h"
+#include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
@@ -1943,6 +1947,35 @@ bool ReturnToStayPositionTrigger::IsActive()
     }
 
     return false;
+}
+
+bool RunRecallTrigger::IsActive()
+{
+    // The key first: off (the default) no run table is read and the walk keeps its weight.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true))
+        return false;
+    ai::RunRecallFacts f;
+    f.keyOn = true;
+    f.recalled = TortoiseBots::run::RunRecallOf(bot, f.backYd);
+    if (!f.recalled)
+        return false;
+    for (Unit* attacker : bot->getAttackers())
+        if (attacker && attacker->IsAlive())
+        {
+            f.hasAttacker = true;
+            break;
+        }
+    f.casting = bot->IsNonMeleeSpellCast(false, false, true);
+    if (PlayerbotAI::IsHeal(bot))
+    {
+        Unit* const hurt = AI_VALUE(Unit*, "party member to heal");
+        f.healNeeded = hurt && hurt->GetHealthPct() < sPlayerbotAIConfig.criticalHealth;
+    }
+    PositionEntry const stay = AI_VALUE(PositionMap&, "position")["stay"];
+    f.fromPointYd = TortoiseBots::StayPointDistance(bot->GetPositionX() - stay.x, bot->GetPositionY() - stay.y,
+        bot->GetPositionZ() - stay.z);
+    // The stay walk's own rule last (hazards, magma, a walk that rests after failures).
+    return ai::RunRecallWalksFirst(f) && ReturnToStayPositionTrigger::IsActive();
 }
 
 bool ReturnToPullPositionTrigger::IsActive()
