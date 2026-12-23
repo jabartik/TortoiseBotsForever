@@ -155,6 +155,7 @@ struct Owed
     bool duePassive = false;    // to be given back
     bool duePet = false;
     bool block = false;         // nothing may be summoned: from the pets-away order until the pets are due back
+    bool starter = false;       // a hunter's first pet was refused while blocked: given after the release
 };
 
 // Tries every due give-back and drops an entry only when nothing is lent any more: `give(key, owed)` clears `passive` / `pet`
@@ -167,13 +168,13 @@ inline void SettleOwed(Book& book, Give give)
         Owed& o = it->second;
         if (o.duePet)
             o.block = false;        // the pets are due back: they may be called again, whether or not the give-back works yet
-        if ((o.duePassive && o.passive) || (o.duePet && o.pet))
+        if ((o.duePassive && o.passive) || (o.duePet && o.pet) || (o.starter && !o.block))
             give(it->first, o);
         if (!o.passive)
             o.duePassive = false;
         if (!o.pet)
             o.duePet = false;
-        if (!o.passive && !o.pet && !o.block)
+        if (!o.passive && !o.pet && !o.block && !o.starter)
             it = book.erase(it);
         else
             ++it;

@@ -85,6 +85,22 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('CREATURE_TYPE_NON_COMBAT_PET', function(sneak, 'bool IsCompanion('))
         self.assertIn('m.sneakPets = SummonsOut(bot)', function(sneak, 'void ReadFacts('))
 
+    def test_a_starter_pet_waits_for_the_release(self):
+        factory = (ROOT / 'forever/src/host/TbHostPetFactory.cpp').read_text()
+        give = function(factory, 'GiveResult GiveHunterPet(Player* bot, bool saveToDb)')
+        self.assertLess(give.index('sneakrow::HoldsStarterPet(bot)'), give.index('CreateTamedPetFrom('))
+        sneak = read('TbRunSneak.cpp')
+        holds = function(sneak, 'bool HoldsStarterPet(Player* bot)')
+        self.assertIn('.block', holds)
+        self.assertIn('.starter = true', holds)
+        self.assertIn('autohunterpet::Sync(bot,', function(sneak, 'void GiveBack('))
+
+    def test_the_plan_check_asks_the_gates_own_summon_rule(self):
+        self.assertIn('IsSummonSpell(', function(read('TbRunSneak.cpp'), 'bool ItemUseSummons(std::uint32_t itemEntry)'))
+        loader = (ROOT / 'ai/playerbot/DungeonPlanMgr.cpp').read_text()
+        self.assertIn('world.itemSummons = ', loader)
+        self.assertIn('sneakrow::ItemUseSummons(', loader)
+
     def test_no_summon_is_cast_while_the_row_holds_the_pets(self):
         sneak = read('TbRunSneak.cpp')
         block = function(sneak, 'bool BlocksSummon(PlayerbotAI* ai')

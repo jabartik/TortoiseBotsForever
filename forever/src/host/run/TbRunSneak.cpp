@@ -6,6 +6,7 @@
 
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
+#include "host/TbAutoHunterPet.h"
 #include "host/TbUnitHelpers.h"
 
 #include "PathGenerator.h"
@@ -231,6 +232,11 @@ void GiveBack(ObjectGuid botGuid, Lent& lent)
         bot->ResummonPetTemporaryUnSummonedIfAny();
         if (bot->GetTemporaryUnsummonedPetNumber() == 0)
             lent.pet = false;
+    }
+    if (lent.starter && !lent.block && bot->IsAlive())
+    {
+        lent.starter = false;       // before the call: it asks HoldsStarterPet again
+        autohunterpet::Sync(bot, "sneak row release");
     }
 }
 
@@ -467,6 +473,28 @@ bool BlocksSummon(PlayerbotAI* ai, std::uint32_t spellId)
     return false;
 }
 
+bool HoldsStarterPet(Player* bot)
+{
+    if (!bot)
+        return false;
+    for (auto& leader : Ledger())
+    {
+        auto const entry = leader.second.find(bot->GetGUID());
+        if (entry != leader.second.end() && entry->second.block)
+        {
+            entry->second.starter = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ItemUseSummons(std::uint32_t itemEntry)
+{
+    uint32 const spellId = UseSpellOfEntry(itemEntry);
+    return spellId && IsSummonSpell(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
+}
+
 WalkerPoint WalkerPointOf(Player* bot, float x, float y, float z, size_t row, bool again)
 {
     Way& way = Ways()[bot->GetGUID()];
@@ -563,6 +591,8 @@ namespace sneakrow
 {
 Answer PetsAway(ObjectGuid, std::vector<Player*> const&) { return Answer(); }
 bool BlocksSummon(PlayerbotAI*, std::uint32_t) { return false; }
+bool HoldsStarterPet(Player*) { return false; }
+bool ItemUseSummons(std::uint32_t) { return false; }
 Answer Drink(ObjectGuid, std::vector<Player*> const&, uint32) { return Answer(); }
 Answer QuietOff(ObjectGuid) { return Answer(); }
 Answer End(ObjectGuid) { return Answer(); }

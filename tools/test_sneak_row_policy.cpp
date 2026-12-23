@@ -894,6 +894,28 @@ void TestSummonBlockLifted()
     CHECK(book.count(2) == 1 && !book[2].block && book[2].pet);
 }
 
+// A starter pet refused while the block is on is given once, after the release, and the entry stays until that has worked.
+void TestStarterPetOwedUntilTheRelease()
+{
+    std::map<std::uint64_t, sneak::Owed> book;
+    book[1].block = book[1].starter = true;
+    int asked = 0;
+    bool ready = false;
+    auto const give = [&](std::uint64_t, sneak::Owed& o) {
+        ++asked;
+        if (ready && !o.block)
+            o.starter = false;
+    };
+    sneak::SettleOwed(book, give);
+    CHECK(asked == 0 && book.count(1) == 1);
+    book[1].duePet = true;                      // the release
+    sneak::SettleOwed(book, give);
+    CHECK(asked == 1 && book.count(1) == 1);    // not ready yet: kept
+    ready = true;
+    sneak::SettleOwed(book, give);
+    CHECK(asked == 2 && book.empty());
+}
+
 // ---- 8. the plan loader ----
 void TestLoaderRefusals()
 {
@@ -1033,6 +1055,7 @@ int main()
     RUN(TestPetBeforeTheWalkHoldsIt);
     RUN(TestPetOnTheWayIsSentAway);
     RUN(TestSummonBlockLifted);
+    RUN(TestStarterPetOwedUntilTheRelease);
     RUN(TestLoaderRefusals);
     RUN(TestItemNeed);
     if (gFailures)
