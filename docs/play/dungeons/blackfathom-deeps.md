@@ -121,7 +121,7 @@ end note as a kill. This proof killed all five boss steps.
 ## Rows for core 0.1.44
 
 Rows for the places that failed on core 0.1.44: stands and pull order where packs or a fleeing enemy joined. The plan has 384 steps with them; step numbers in the runs described on this page are those of the earlier
-rows. Proof: PROOF-PENDING.
+rows. Proof: one full run on core 0.1.44: 384 of 384 steps, all five bosses, 106 minutes, 0 deaths, 0 wipes, 0 pauses.
 
 ## Known limits
 
