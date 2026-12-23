@@ -115,6 +115,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("s.phase = Phase::Complete;", rebuilding)
         self.assertIn("s.maintenance = false;", rebuilding)
         self.assertLess(rebuilding.index("ApplyGeneration("), rebuilding.index("StartCreate("))
+        self.assertLess(rebuilding.index("lineage::store::Reset(stays,"), rebuilding.index("ApplyGeneration("))
 
     def test_the_preflight_refuses_before_maintenance_and_deletes_nothing(self):
         start = func(RESET, "void PlanAtStartup(")
@@ -255,7 +256,7 @@ class PurgeWiring(unittest.TestCase):
         purge_branch = update[update.index("if (s.mode == State::Mode::Purge)"):update.index("if (!ApplyGeneration(s.setting))")]
         self.assertNotIn("StartCreate(", purge_branch)
         self.assertNotIn("ApplyGeneration(", purge_branch)
-        self.assertIn("lineage::store::Reset();", purge_branch)
+        self.assertIn("lineage::store::Reset({}, lineage::store::kPoolIsEmpty);", purge_branch)
 
     def test_a_guild_claim_is_shown_and_refuses(self):
         build = func(RESET, "bool BuildPurgePlan(")

@@ -1797,7 +1797,7 @@ void Update(std::uint32_t diff)
             // start from rebuilding it.
             if (s.mode == State::Mode::Purge)
             {
-                lineage::store::Reset();
+                lineage::store::Reset({}, lineage::store::kPoolIsEmpty);
                 Invalidate();
                 s.phase = Phase::Complete;
                 s.maintenance = false;
@@ -1805,6 +1805,29 @@ void Update(std::uint32_t diff)
                     std::uint32_t(s.targets.size()));
                 return;
             }
+            // The deleted characters' lineage rows and their memory go with them; a bot that stays (left out, or
+            // guild-claimed) still has its registry row and keeps its history. The registry also answers an empty list
+            // for a failed read and for a pool a config reload has just turned off, so an empty list counts only when
+            // the database counted no row.
+            std::vector<Character> registry;
+            auto const readRegistry = [&registry]()
+            {
+                registry = ReadRows().characters;
+                std::uint64_t count = 0;
+                return !registry.empty() || (TbPoolDb::RowCount("tb_pool_character", count) && count == 0);
+            };
+            if (!readRegistry() && !readRegistry())     // one retry
+            {
+                Fail("the pool registry could not be read back; no lineage row is deleted");
+                return;
+            }
+            std::vector<std::uint32_t> stays;
+            for (Character const& row : registry)
+                if (row.guid)
+                    stays.push_back(std::uint32_t(row.guid));
+            // The read above answered, so an empty list here is an empty pool. Before the generation: a stop between
+            // the two repeats the delete at the next start, never the other way round.
+            lineage::store::Reset(stays, stays.empty());
             if (!ApplyGeneration(s.setting))
             {
                 Fail("the applied generation could not be recorded");
@@ -1812,13 +1835,6 @@ void Update(std::uint32_t diff)
             }
             if (s.setting.mode == PoolResetMode::Once)
                 s.applied = s.setting.token;
-            // The deleted characters' lineage rows and their memory go with them; a bot that stays (left out, or
-            // guild-claimed) still has its registry row and keeps its history.
-            std::vector<std::uint32_t> stays;
-            for (Character const& row : ReadRows().characters)
-                if (row.guid)
-                    stays.push_back(std::uint32_t(row.guid));
-            lineage::store::Reset(stays);
             Invalidate();
             s.phase = Phase::Complete;
             s.maintenance = false;

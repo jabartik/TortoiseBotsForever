@@ -140,8 +140,13 @@ void Load()
     } while (result->NextRow());
 }
 
-void Reset(std::vector<std::uint32_t> const& keep)
+void Reset(std::vector<std::uint32_t> const& keep, bool poolIsEmpty)
 {
+    if (keep.empty() && !poolIsEmpty)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: no lineage row deleted: nobody is named to stay and the pool was not said to be empty");
+        return;
+    }
     State& s = Get();
     s.records.clear();
     s.lines.clear();
