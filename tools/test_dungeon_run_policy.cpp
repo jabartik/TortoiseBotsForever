@@ -106827,10 +106827,11 @@ static void TestMidBindReadRules()
     }
     {
         std::vector<MB::StepObs> v(3);
-        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = -100.0f;
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = -40.0f;
         v[1].state = S::Done;
         v[2].state = S::Live; v[2].x = 200.0f;
         CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == 0);
+        v[0].x = 10.0f;
         CHECK(MB::ChooseStart(v, true, 150, 0, 0).walkFrom == npos);
     }
     {
