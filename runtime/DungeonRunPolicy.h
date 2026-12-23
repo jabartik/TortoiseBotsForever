@@ -3820,6 +3820,12 @@ struct Run
     std::vector<std::uint64_t> portalPlayers; // manual crossings only
     bool portalDispatched = false; // a manual crossing can pin the roster before any bot clicks
     bool caveBringPending = false; // the crossing roster survives a refused order, the dispatch does not
+    bool bringRetried = false;     // a guarded bring's one second order went out
+    std::uint32_t bringRefusedMs = 0; // since a guarded bring's order was first refused; 0: none
+    // A guarded bring's crossings taken back on portal row bringBackRow. No step change clears it (the return and the way
+    // forward change the step): only all five on the landing, or a player's resume.
+    std::uint32_t bringBacks = 0;
+    std::size_t bringBackRow = static_cast<std::size_t>(-1);
     std::uint32_t portalGatherMs = 0;
     std::size_t portalRow = static_cast<std::size_t>(-1);
     std::uint32_t portalWaitMs = 0;
@@ -11951,6 +11957,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.portalDispatched = false;
     r.portalPlayers.clear();
     r.caveBringPending = false;
+    r.bringRetried = false;
+    r.bringRefusedMs = 0;
     r.portalGatherMs = 0;
     r.portalWaitMs = 0;
     // A wipe return replays earlier rows. Only advancing past the item spends its receipt.
@@ -12061,15 +12069,77 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     }
 }
 
+// The listed route a plan's portal row takes (kBringRoutes, runtime/DungeonRunApi.h); null for any other row.
+TB_RUN_FN BringRoute const* BringRouteAt(const DungeonPlan& plan, std::size_t index, const PlanStep& s)
+{
+    if (!index || index >= plan.steps.size() || s.flags != ai::kPlanFlagPartyBring ||
+        s.kind != PlanStepKind::Portal || s.entry)
+        return nullptr;
+    auto const& from = plan.steps[index - 1];
+    for (BringRoute const& route : kBringRoutes)
+    {
+        if (plan.map != route.map || s.radius != route.radius ||
+            !(ai::PlanDistance(s.x, s.y, s.z, route.x, route.y, route.z) < 0.01f))
+            continue;
+        if (route.boss
+                ? from.kind == PlanStepKind::Boss && from.entry == route.boss
+                : (from.kind == PlanStepKind::Rest || from.kind == PlanStepKind::Move) &&
+                    ai::PlanDistance(from.x, from.y, from.z, route.fromX, route.fromY, route.fromZ) < 0.01f)
+            return &route;
+    }
+    return nullptr;
+}
+
 inline bool CaveBringAt(const DungeonPlan& plan, std::size_t index, const PlanStep& s)
 {
-    if (plan.name != "blackmaw_hold" || plan.map != 2974 || !index ||
-        index >= plan.steps.size() || s.flags != ai::kPlanFlagPartyBring ||
-        s.kind != PlanStepKind::Portal || s.entry || s.radius != 8)
+    return BringRouteAt(plan, index, s) != nullptr;
+}
+
+constexpr std::uint32_t kBringGatherMs = 60000; // a guarded bring waits this long for the living party at its start point
+constexpr std::uint32_t kBringLandMs = 10000;   // ... and this long for each landing try (two tries)
+constexpr std::uint32_t kBringAgainMs = 3000;   // a refused order goes out again after this long, for kBringGatherMs
+constexpr float kBringWalkYd = 80.0f;           // the lead bot walks to the start point from no farther, on its floor
+constexpr float kBringWalkDz = 10.0f;
+constexpr float kBringFloorsYd = 10.0f;         // two ends this far apart in height tell the sides apart by height
+constexpr float kBringTogetherYd = 40.0f;       // past the landing: a party this near the lead bot on the far side goes on
+
+// A guarded bring's order the host refused (a patrol passes the landing, a fight starts that tick) waits and goes out
+// again. False: no guarded bring, or refused for kBringGatherMs: the caller pauses with the answer.
+inline bool BringRefusedWaits(Run& r, const std::string& answer)
+{
+    PlanStep const* const s = r.plan && r.step < r.plan->steps.size() ? &r.plan->steps[r.step] : nullptr;
+    BringRoute const* const route = s ? BringRouteAt(*r.plan, r.step, *s) : nullptr;
+    if (!route || !route->guarded || !r.caveBringPending || r.bringRefusedMs >= kBringGatherMs)
+    {
+        r.bringRefusedMs = 0;
         return false;
-    auto const& from = plan.steps[index - 1];
-    return from.kind == PlanStepKind::Boss && from.entry == 247207 &&
-        ai::PlanDistance(s.x, s.y, s.z, 3508, 3030, -60.687f) < 0.01f;
+    }
+    if (!r.bringRefusedMs)
+        r.bringRefusedMs = 1;
+    if (r.bringRetried)
+    {
+        r.bringRetried = false; // the second order is still owed
+        r.portalWaitMs = kBringLandMs - kBringAgainMs;
+    }
+    else
+    {
+        r.caveBringPending = false;
+        r.portalDispatched = false;
+        r.portalWaitMs = 0;
+    }
+    r.note = "bring: waiting: " + answer;
+    return true;
+}
+
+// Whether plan step `idx` is a guarded bring's portal row and the run's checkpoint: the party has crossed, and the
+// landing is where its way back ends. A wipe's revive at the entrance leaves the route unknown (CheckRoute): the last
+// noted checkpoint still says which side the party had reached.
+inline bool GuardedLandingCheckpoint(const Run& r, std::size_t idx)
+{
+    if (!r.plan || idx != r.checkpoint || idx >= r.plan->steps.size())
+        return false;
+    BringRoute const* const route = BringRouteAt(*r.plan, idx, r.plan->steps[idx]);
+    return route && route->guarded;
 }
 
 // A portal row describes the destination. A placed start downstairs
@@ -12893,6 +12963,7 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     if (kind == ResumeKind::Player)
     {
         r.driftWalkBacks = 0; // only the operator's own resume gives the party's walk back fresh tries (DriftWalkBackTick)
+        r.bringBacks = 0;     // ... and a guarded bring its one crossing taken back
         r.unreachableMovePaused = false;
         r.unreachableMovePauses = 0;
     }
@@ -16417,6 +16488,8 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     if (order == "portal" && r.portalRow == r.step)
     {
+        if (BringRefusedWaits(r, answer))
+            return;
         r.portalDispatched = false;
         if (r.caveBringPending)
             r.caveBringPending = false; // retry only with the original identities
@@ -30170,6 +30243,8 @@ inline std::size_t ClearPointBefore(const Run& r, std::uint32_t team, std::size_
         const PlanStep& p = r.plan->steps[j];
         if (p.kind == PlanStepKind::MoveDirect && !wipeLiveOnly)
             break; // never back over a hole (a teleport of the wipe's return passes it: see above)
+        if (p.kind == PlanStepKind::Portal && !wipeLiveOnly && !InSkippedLegAt(r, j))
+            break; // ... nor back over a crossing: the points before it are on the other floor
         if (p.kind != PlanStepKind::Move)
             continue;
         if (minYd > 0.0f && ai::PlanDistance(p.x, p.y, p.z, t.x, t.y, t.z) < minYd)
@@ -31504,13 +31579,37 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
         out.why = "the step's teleport tries are spent";
         return out;
     }
-    std::size_t const last = WipeReturnReached(r);
+    std::size_t last = WipeReturnReached(r);
+    // #1265: across a guarded bring, with no point reached past it yet, the landing is the point.
+    if (r.checkpoint < r.step && GuardedLandingCheckpoint(r, r.checkpoint) &&
+        (last == static_cast<std::size_t>(-1) || last < r.checkpoint))
+        last = r.checkpoint;
     if (last == static_cast<std::size_t>(-1))
     {
         out.why = "no point was reached before the wipe's step";
         return out;
     }
-    out.target = WipeReturnTarget(r, f, &r.wipeReturnTried);
+    if (GuardedLandingCheckpoint(r, last))
+    {
+        // #1265: across a guarded bring the return goes to the landing and nowhere else, on the bring's own conditions.
+        const PlanStep& l = r.plan->steps[last];
+        const std::vector<StandPackReach>* const read = RescueLiveReach(f, l.x, l.y, l.z);
+        if (f.dead || f.alive != f.total || f.anyInCombat || f.leadInCombat)
+            out.why = "the party is not all up and out of combat";
+        else if (!read)
+            out.why = "the landing is not read yet";
+        else if (LiveHostileNearPoint(*read, l.x, l.y, l.z))
+            out.why = "a live hostile holds the landing";
+        if (!out.why.empty())
+        {
+            RequestRescueScan(r, last);
+            out.waits = true;
+            return out;
+        }
+        out.target = last;
+    }
+    else
+        out.target = WipeReturnTarget(r, f, &r.wipeReturnTried);
     if (out.target == static_cast<std::size_t>(-1))
     {
         out.why = "no point before the wipe's step is clear of every live pack";
@@ -41533,15 +41632,15 @@ inline void PortalAnchor(Run& r, const Facts& f)
     r.walkBackDirect = false;
 }
 
-// Only the disconnected room after Behemoth. Never turn arbitrary plan coordinates into a bring.
+// Only a listed route (kBringRoutes). Never turn arbitrary plan coordinates into a bring.
 TB_RUN_FN bool CaveBringGate(const Run& r, const PlanStep& s)
 {
     return r.plan && CaveBringAt(*r.plan, r.step, s);
 }
 
-TB_RUN_FN bool AtBehemothRoom(float x, float y, float z)
+TB_RUN_FN bool AtBringSource(const BringRoute& route, float x, float y, float z)
 {
-    return ai::PlanDistance(x, y, z, 3479.572f, 2961.972f, 136.644f) <= 60.0f;
+    return ai::PlanDistance(x, y, z, route.fromX, route.fromY, route.fromZ) <= route.fromYd;
 }
 
 // The host may pause after reading party slots but before Tick. Keep the first
@@ -41565,10 +41664,233 @@ TB_RUN_FN void PinCheckpointRoster(Run& r, const std::vector<std::uint64_t>& slo
     r.portalWaitMs = 0;
 }
 
+// Past a guarded bring at plan row `idx`: the lead bot and every member on the far side (by height, where the two ends
+// lie kBringFloorsYd or more apart; else none nearer to the start point than to the landing) and within kBringTogetherYd of the lead. Such a party needs no way back.
+inline bool TogetherAcrossBring(const Run& r, const Facts& f, std::size_t idx)
+{
+    PlanStep const& landing = r.plan->steps[idx];
+    BringRoute const* const route = BringRouteAt(*r.plan, idx, landing);
+    if (!route || !route->guarded)
+        return false;
+    bool const byHeight = std::fabs(route->fromZ - landing.z) >= kBringFloorsYd;
+    auto across = [&](float x, float y, float z)
+    {
+        if (byHeight)
+            return std::fabs(z - landing.z) < std::fabs(z - route->fromZ);
+        return ai::PlanDistance(x, y, z, route->fromX, route->fromY, route->fromZ) >=
+            ai::PlanDistance(x, y, z, landing.x, landing.y, landing.z);
+    };
+    return across(f.leadX, f.leadY, f.leadZ) &&
+        std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+        { return !m.offPlanMap && !m.otherCopy && m.yd <= kBringTogetherYd && across(m.x, m.y, m.z); }) &&
+        std::all_of(f.players.begin(), f.players.end(), [](PlayerFact const& p) { return p.yd <= kBringTogetherYd; });
+}
+
+// A guarded route's row before its order: a party that is down, fighting or regrouping is the run's own rules' business
+// (the raise, the fight, the gather), so the row does not hold the tick for itself yet. Never with a member already
+// across: a gather from the hall would walk the lead bot's side over the gap.
+inline bool GuardedBringHeld(const Run& r, const Facts& f, const PlanStep& s)
+{
+    BringRoute const* const route = r.plan ? BringRouteAt(*r.plan, r.step, s) : nullptr;
+    return route && route->guarded && !(r.portalRow == r.step && r.caveBringPending) &&
+        (WipeReturnInFlight(r) || // the way back to the start side: a teleport, whoever is across
+            ((f.dead || f.anyInCombat || f.leadInCombat || r.regroup || r.walkBackDue || r.walkBack) &&
+                std::none_of(f.members.begin(), f.members.end(),
+                    [&](MemberFact const& m) { return OnPortalLanding(m, s); })));
+}
+
+// A guarded route (BringRoute::guarded, Lower Blackrock Spire past Omokk): wait for the whole bot party at the start
+// point, order the bring once, once more for a member that did not land, then pause naming him.
+inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const BringRoute& route, std::string& order,
+    std::uint32_t dt)
+{
+    std::string const landing = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
+    std::vector<std::uint64_t> members;
+    std::size_t landed = 0;
+    bool across = false; // someone is on the landing's side already
+    std::string away;    // the members not on the landing
+    for (MemberFact const& m : f.members)
+    {
+        members.push_back(m.portalGuid);
+        across = across || OnPortalLanding(m, s);
+        if (OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kBringArriveYd)
+            ++landed;
+        else
+            away += (away.empty() ? "" : ", ") + m.name;
+    }
+    std::sort(members.begin(), members.end());
+    PinCheckpointRoster(r, !f.checkpointRoster.empty() || f.unreadMemberSlots || members.size() != f.total
+        ? f.checkpointRoster : members);
+    bool const together = f.total && members.size() == f.total && f.alive == f.total && !f.dead && !f.unreadMemberSlots &&
+        f.leadAlive && members == r.portalMembers;
+    bool const playersDown = std::all_of(f.players.begin(), f.players.end(),
+        [](const PlayerFact& p) { return p.portalLanded; });
+    if (r.bringRefusedMs)
+        r.bringRefusedMs += dt;
+    // A wipe's return placed the run back on this row with the checkpoint already at the landing: beside it is enough.
+    bool const back = GuardedLandingCheckpoint(r, r.step) &&
+        std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m) { return OnPortalLanding(m, s); });
+    if (together && playersDown && (back || (landed == members.size() &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kBringArriveYd)))
+    {
+        PortalAnchor(r, f);
+        NoteCheckpoint(r, r.step); // a wipe's return goes to the landing from here on
+        r.bringBacks = 0;
+        r.regroup = false;
+        NextStep(r, "bring: the whole party reached the landing");
+        return;
+    }
+    if (!f.players.empty() || r.playerLed)
+    {
+        std::string const who = f.players.empty() ? std::string("a player leads the run") :
+            f.players.front().name + " is a real player";
+        Pause(r, "bring: " + who + " and the run moves bot parties only. Bring everyone to " + landing +
+            " by hand, then .tb run resume; or .tb run skip");
+        return;
+    }
+    if (r.caveBringPending)
+    {
+        r.portalWaitMs += dt;
+        r.note = "bring: waiting for " + (away.empty() ? std::string("the party") : away) + " to land";
+        if (r.portalWaitMs < kBringLandMs)
+            return;
+        bool const fighting = f.anyInCombat || f.leadInCombat;
+        if (fighting && r.portalWaitMs < kBringGatherMs)
+            return; // the fight ends one way or the other first
+        bool const inPlace = together && std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+        {
+            return AtBringSource(route, m.x, m.y, m.z) || ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kBringRetryYd;
+        });
+        if (!inPlace && !fighting)
+        {
+            // Dead, or raised and standing somewhere else: a second order would send him across from there. This is a
+            // wipe's return: back to the last point of the start side, and the whole crossing again.
+            if (r.bringBackRow != r.step)
+            {
+                r.bringBackRow = r.step;
+                r.bringBacks = 0;
+            }
+            if (r.bringBacks)
+            {
+                std::string who; // the members who are at neither end
+                for (MemberFact const& m : f.members)
+                    if (!AtBringSource(route, m.x, m.y, m.z) &&
+                        ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) > kBringRetryYd)
+                        who += (who.empty() ? "" : ", ") + m.name;
+                Pause(r, "bring: the crossing failed twice, " + (who.empty() ? std::string("a member is dead") :
+                    who + " did not cross") + ". Gather the party at the start point, then .tb run resume");
+                return;
+            }
+            ++r.bringBacks;
+            r.caveBringPending = false;
+            r.bringRetried = false;
+            r.portalDispatched = false;
+            r.portalWaitMs = 0;
+            bool const owed = WipeReturnApplies(f);
+            BeginRegroup(r);
+            r.walkBackDue = true;
+            r.wipeReturnDue = owed;
+            r.wipeReturnOwed = owed;
+            r.note = "bring: not everyone crossed or is at the start point: the party goes back and crosses again";
+            return;
+        }
+        if (!r.bringRetried && inPlace && !fighting)
+        {
+            r.bringRetried = true;
+            r.portalWaitMs = 0;
+            order = "portal";
+            return;
+        }
+        Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " did not reach the landing" +
+            (r.bringRetried ? " (two tries)" : "") + ". Bring the named to " + landing + " by hand, then .tb run resume");
+        return;
+    }
+    if (across)
+    {
+        // Part of the party is across already: nobody is walked or gathered back over the gap.
+        Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " still not at the landing. Bring the named to " +
+            landing + " by hand, then .tb run resume");
+        return;
+    }
+    if (f.anyInCombat || f.leadInCombat)
+    {
+        r.note = "bring: waiting for the fight to end";
+        return;
+    }
+    if (f.dead)
+    {
+        // The dead get up first: the run's own regroup raises and gathers them (GuardedBringHeld lets it run).
+        if (r.regroup)
+            return;
+        if (r.autoRegroups >= kAutoRegroupsPerStep)
+        {
+            Pause(r, "bring: a member is still dead. Raise the dead, then .tb run resume");
+            return;
+        }
+        ++r.autoRegroups;
+        BeginRegroup(r);
+        r.note = "bring: waiting for the dead to be back up";
+        return;
+    }
+    std::string waiting;
+    for (MemberFact const& m : f.members)
+    {
+        std::string why;
+        if (m.offPlanMap || m.otherCopy || !(m.yd < 1000))
+            why = " (not in this instance)";
+        else if (m.inCombat)
+            why = " (in combat)";
+        else if (!AtBringSource(route, m.x, m.y, m.z))
+            why = " (" + Num(ai::PlanDistance(m.x, m.y, m.z, route.fromX, route.fromY, route.fromZ)) +
+                " yd from the start point)";
+        if (!why.empty())
+            waiting += (waiting.empty() ? "" : ", ") + m.name + why;
+    }
+    if (!together && waiting.empty())
+        waiting = "the original party";
+    if (waiting.empty())
+    {
+        if (r.bringRefusedMs && r.bringRefusedMs % kBringAgainMs >= dt)
+            return; // the refused order's note stands until it goes out again
+        EnterPhase(r, Phase::Wait);
+        r.caveBringPending = true;
+        r.bringRetried = false;
+        r.portalDispatched = true;
+        r.portalWaitMs = 0;
+        r.portalGatherMs = 0;
+        r.note = "bring: waiting for the party to land";
+        order = "portal";
+        return;
+    }
+    // The party stands where the last fight left it: the lead bot walks to the start point, the others follow.
+    float const lead = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, route.fromX, route.fromY, route.fromZ);
+    if (lead > kArriveYd && lead <= kBringWalkYd && std::fabs(f.leadZ - route.fromZ) <= kBringWalkDz)
+    {
+        if (!r.portalGatherMs || r.portalGatherMs / 3000 != (r.portalGatherMs + dt) / 3000)
+            order = MoveOrder(route.fromX, route.fromY, route.fromZ, false);
+        r.portalGatherMs += dt;
+    }
+    r.note = "bring: waiting for " + waiting;
+    r.portalWaitMs += dt;
+    if (r.portalWaitMs >= kBringGatherMs)
+    {
+        order.clear();
+        r.portalWaitMs = 0;
+        r.portalGatherMs = 0;
+        Pause(r, "bring: waited " + std::to_string(kBringGatherMs / 1000) + " s for " + waiting +
+            ". Gather the party, then .tb run resume");
+    }
+}
+
 // A portal script may decline the click without reporting a failure. Only
 // positions on the destination floor prove passage, including on resume.
 inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& order, std::uint32_t dt)
 {
+    if (BringRoute const* const route = r.plan ? BringRouteAt(*r.plan, r.step, s) : nullptr; route && route->guarded)
+    {
+        GuardedBringStep(r, f, s, *route, order, dt);
+        return;
+    }
     std::vector<std::uint64_t> members;
     std::size_t landed = 0;
     for (MemberFact const& m : f.members)
@@ -41691,9 +42013,10 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
                 Pause(r, "cave bring: restore the original party at the landing before resuming");
             return;
         }
-        if (landed || f.anyInCombat || f.leadInCombat || !AtBehemothRoom(f.leadX, f.leadY, f.leadZ) ||
-            std::any_of(f.members.begin(), f.members.end(), [](MemberFact const& m)
-            { return m.inCombat || !AtBehemothRoom(m.x, m.y, m.z); }))
+        BringRoute const& route = *BringRouteAt(*r.plan, r.step, s);
+        if (landed || f.anyInCombat || f.leadInCombat || !AtBringSource(route, f.leadX, f.leadY, f.leadZ) ||
+            std::any_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+            { return m.inCombat || !AtBringSource(route, m.x, m.y, m.z); }))
         {
             Pause(r, "cave bring: gather the living party out of combat in Behemoth's room");
             return;
@@ -57204,11 +57527,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.portalPlayers.clear();
         r.portalDispatched = false;
         r.caveBringPending = false;
+        r.bringRetried = false;
+        r.bringRefusedMs = 0;
         r.portalWaitMs = 0;
     }
     // Resolve an outstanding crossing before regroup or walk-back can send
     // anyone across disconnected floors. This also handles a manual crossing.
-    if (s->kind == PlanStepKind::Portal && ((s->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)) || !r.portalMembers.empty() ||
+    if (s->kind == PlanStepKind::Portal && !GuardedBringHeld(r, f, *s) && ((s->flags & (ai::kPlanFlagLandingOnly | ai::kPlanFlagPartyBring)) || !r.portalMembers.empty() ||
         std::any_of(f.players.begin(), f.players.end(), [](const PlayerFact& p) { return p.portalPending || p.portalLanded; }) ||
         std::any_of(f.members.begin(), f.members.end(), [&](const MemberFact& m) { return OnPortalLanding(m, *s); })))
     {
@@ -57216,7 +57541,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         return order;
     }
     if (r.step && r.plan->steps[r.step - 1].kind == PlanStepKind::Portal &&
-        (r.regroup || r.walkBackDue || r.walkBack) && f.leadAlive && !f.dead && !f.anyInCombat)
+        (r.regroup || r.walkBackDue || r.walkBack) && f.leadAlive && !f.dead && !f.anyInCombat &&
+        // #1265: past a guarded bring a wipe's return brings the party back to the landing itself (WipeReturnWhy), and a
+        // party together on the far side goes on from where it stands.
+        !(WipeReturnInFlight(r) && WipeReturnApplies(f) && GuardedLandingCheckpoint(r, r.step - 1)) &&
+        !TogetherAcrossBring(r, f, r.step - 1))
     {
         PlanStep const& landing = r.plan->steps[r.step - 1];
         // A wipe can leave the party at the entrance. Require a manual
@@ -57227,7 +57556,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             Pause(r, "portal: return the party to the destination landing before resuming");
             return order;
         }
+        bool const across = GuardedLandingCheckpoint(r, r.step - 1);
         PortalAnchor(r, f);
+        if (across)
+            NoteCheckpoint(r, r.step - 1); // a later wipe's return still goes to the guarded landing
     }
     StandLeashTick(r, f, dt); // #945
     PostClearTetherTick(r, f, dt); // #1265: the stand's post-clear tether
