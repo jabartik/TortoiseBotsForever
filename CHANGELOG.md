@@ -11,6 +11,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a resting run's host bots with fewer than 8 free bag slots throw out grey junk, cheapest first, with the run start's keep-list, behind `TortoiseBots.Run.JunkAtRests` (default off; #1265)
 - Run: a member standing in, or within 3 yd of, a hostile damaging ground effect (a dead ghoul's poison cloud) is walked 4 yd clear of it while the run waits or rests, and no rest starts or runs meanwhile, behind `TortoiseBots.Run.HazardRest` (default off; events `hazard-rest`, `hazard-rest-end`)
 - Run leader: after a full wipe the return no longer refuses with `a direct step has not been crossed` for a direct step the lead bot had already crossed before it died; the party is teleported to the last reached point beyond it. A direct step never crossed still refuses (#1265)
+- Reloading quests while the module is switched off no longer leaves bots holding freed quest data, which could crash the server after it is switched on again (codeofthelich).
 - Bots ignore creatures and objects whose data is missing instead of stopping the server.
 - Docs: the hire guide says when a hire leaving disbands the party: the game does it as for any member, whichever of the owner and a friend is offline (#1314)
 - Hunter bots do not use Summon Hawk for now: a fault in the server core could stop the server.
