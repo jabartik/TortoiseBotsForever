@@ -111,7 +111,7 @@ played with these rows.
   No boss step carries a per-boss order from the boss-tactics tables.
 - **The kill-first list is the plan's own.** It runs in this order: entry 12224, then the Deeprot Tangler (13142),
   then entry 12220, then entry 12217. It orders the focus inside a fight; it does not make a pack hit the party at once.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The plan's
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The plan's
   `cc_priority` names the Celebrian Dryad (11793) and the Sister of Celebrian (11794); the run placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
@@ -135,7 +135,7 @@ played with these rows.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
