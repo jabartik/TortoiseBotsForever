@@ -1664,8 +1664,29 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
 }
 }
 
-// The pinned core has no transition from Behemoth to Varrox. This is a
-// bot-led run order only, using a fixed same-copy landing after encounter 5.
+// The living hostile that would wake on the landing (its waking reach plus 5 yd), as a refusal's text; empty when the
+// landing is clear. Entries the portal row lists are expected there. A read that fails is no clear landing.
+static std::string LandingHostile(Player* lead, Map* map, ai::PlanStep const& gate)
+{
+    map->LoadGridsInRange(gate.x, gate.y, DungeonRun::kFleeScanYd);
+    std::vector<RunnerPackFact> packs;
+    if (!ReadRunnerPacks(lead, ObjectGuid::Empty, gate.x, gate.y, gate.z, packs))
+        return "the hostiles round the landing could not be read";
+    for (RunnerPackFact const& pack : packs)
+    {
+        // A passive, unattackable or already engaged unit wakes on nobody.
+        if (pack.inert || std::find(gate.entries.begin(), gate.entries.end(), pack.entry) != gate.entries.end())
+            continue;
+        float const yd = ai::PlanDistance(gate.x, gate.y, gate.z, pack.x, pack.y, pack.z);
+        if (yd < pack.reachYd + 5.0f)
+            return "a hostile (entry " + std::to_string(pack.entry) + ") stands " + DungeonRun::Num(yd) +
+                " yd from the landing";
+    }
+    return std::string();
+}
+
+// The crossings the core has no way for (kBringRoutes: Behemoth to Varrox, Omokk's hall to the Spire's pit). This is a
+// bot-led run order only, onto the route's fixed landing in the same copy.
 static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> const& bots, ai::PlanStep const& gate)
 {
     auto const& r = rec.run;
@@ -1673,48 +1694,75 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     Map* map = lead->FindMap();
     auto* instance = map ? map->ToInstanceMap() : nullptr;
     InstanceScript* script = RitualScript(lead);
+    DungeonRun::BringRoute const* const route = r.plan ? DungeonRun::BringRouteAt(*r.plan, r.step, gate) : nullptr;
     if (!rec.commander.IsEmpty() || r.state != DungeonRun::State::Running || !r.caveBringPending ||
-        r.portalRow != r.step || !DungeonRun::CaveBringGate(r, gate) ||
-        !rt.byBot.empty() || rt.ritual.active || !instance || map->GetId() != 2974 ||
+        r.portalRow != r.step || !DungeonRun::CaveBringGate(r, gate) || !route ||
+        !rt.byBot.empty() || rt.ritual.active || !instance || map->GetId() != route->map ||
         !rec.instanceId || map->GetInstanceId() != rec.instanceId || instance->GetOwningGroup() != lead->GetGroup() ||
-        !script || script->GetBossState(5) != DONE)
-        return Refuse("unavailable", "Cave bring requires the owning bot party and a defeated Blackmaw Behemoth.");
+        (route->boss && (!script || script->GetBossState(route->bossState) != DONE)))
+        return Refuse("unavailable", route && route->guarded ? "The bring requires the owning bot party on the listed route."
+            : "Cave bring requires the owning bot party and a defeated Blackmaw Behemoth.");
 
-    WorldLocation const landing(2974, 3508.0f, 3030.0f, -60.687f, 4.0f);
+    WorldLocation const landing(route->map, route->x, route->y, route->z, 4.0f);
     if (!MapManager::IsValidMapCoord(landing) ||
         !(std::abs(GetHeightCompat(map, gate.x, gate.y, gate.z + 2.0f, true, 5.0f) - gate.z) <= 1.5f))
-        return Refuse("unreachable", "The cave floor could not be confirmed.");
+        return Refuse("unreachable", route->guarded ? "The floor at the landing could not be confirmed."
+            : "The cave floor could not be confirmed.");
+    if (route->guarded)
+        if (std::string const hostile = LandingHostile(lead, map, gate); !hostile.empty())
+            return Refuse("unavailable", "The bring waits: " + hostile + ".");
 
     h3::OrderSpec stay;
     stay.verb = "stay";
     stay.fromRun = true;
+    // A guarded route's second order leaves the members already down where they are.
+    auto down = [&](Player* bot)
+    {
+        return route->guarded && r.bringRetried && bot->FindMap() == map &&
+            (bot->IsBeingTeleported() || bot->GetExactDist(route->x, route->y, route->z) <= route->radius);
+    };
     auto ready = [&](Player* bot)
     {
         // Mirror the same-map TeleportTo refusal checks for every member first.
-        if (!RitualOwns(rec, bot, lead) || (bot != lead && !rec.bound.count(bot->GetGUID())) ||
-            !bot->GetSession() || bot->GetTransport() || bot->GetVehicle() ||
+        if (!RitualOwns(rec, bot, lead) || (bot != lead && !rec.bound.count(bot->GetGUID())) || !bot->GetSession())
+            return false;
+        if (down(bot))
+            return true;
+        if (bot->GetTransport() || bot->GetVehicle() ||
             bot->IsInCombat() || bot->IsFalling() || (bot->GetPet() && bot->GetPet()->IsInCombat()) ||
-            !DungeonRun::AtBehemothRoom(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()) ||
+            (!(route->guarded && r.bringRetried) &&
+                !DungeonRun::AtBringSource(*route, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ())) ||
             bot->GetSession()->GetExpansion() < map->GetEntry()->Expansion() ||
-            DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, 2974, bot))
+            DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, route->map, bot))
             return false;
         std::string code, detail;
         return h3::PreflightOrder(bot, stay, code, detail);
     };
     auto send = [&](Player* bot)
     {
+        if (down(bot))
+            return true;
         // TeleportBotNextTo refuses a self target. The lead uses the same
         // core primitive and explicit instance as the followers.
         if (bot == lead)
         {
+            Pet* const pet = route->guarded ? bot->GetPet() : nullptr;
+            bool const petFollows = pet && ai::SummonTeleportMovesPet(true, pet->IsAlive(),
+                bot->GetTemporaryUnsummonedPetNumber() == 0, !bot->IsPetNeedBeTemporaryUnsummoned());
+            if (petFollows)
+                bot->UnsummonPetTemporaryIfAny();
             if (!bot->TeleportTo(landing, TELE_TO_NONE, map->GetInstanceId()))
+            {
+                if (petFollows)
+                    bot->ResummonPetTemporaryUnSummonedIfAny();
                 return false;
-            BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", 2974);
+            }
+            BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", route->map);
         }
         else
         {
             h3::Rec record("bring");
-            if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing))
+            if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing, false, false, route->guarded))
                 return false;
         }
         if (PlayerbotAI* ai = AiOf(bot))
@@ -1727,7 +1775,8 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     auto identify = [](Player* bot) { return bot ? GuidKeyCompat(bot->GetGUID()) : 0; };
     uint32 const sent = BringPortalParty(r.portalMembers, bots, lead, identify, ready, send);
     if (!sent)
-        return Refuse("unavailable", "The original bot party must be ready together in Behemoth's room.");
+        return Refuse("unavailable", route->guarded ? "The original bot party must be ready together at the start point."
+            : "The original bot party must be ready together in Behemoth's room.");
     return Accepted("party", sent);
 }
 
