@@ -8,6 +8,7 @@
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
 #include "host/hire/TbHireRaidPure.h"
+#include "host/hire/TbHireAccessPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -300,9 +301,11 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
     std::vector<HireRaidPreset> presets;
     if (!ParseHireRaidPresets(sPlayerbotAIConfig.hireRaidPresets, presets))
         ParseHireRaidPresets(kHireRaidPresetsDefault, presets);
+    std::string preset = tokens.front();   // the raid a preset names: its entry rule is checked below
     if (!ExpandHireRaidPreset(presets, tokens))
     {
         NormalizeRaidPresetAlias(tokens);
+        preset = tokens.front();
         ExpandHireRaidPreset(presets, tokens);
     }
 
@@ -375,6 +378,18 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
         out.code = plan.code;
         out.message = plan.message;
         return out;
+    }
+
+    // Refused before the party is converted or anything queued: companions could not enter the raid with the hirer.
+    if (uint32_t const raidMap = RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset))
+    {
+        std::string const refusal = AttunementRefusal(hirer, raidMap);
+        if (!refusal.empty())
+        {
+            out.code = "attunement";
+            out.message = refusal;
+            return out;
+        }
     }
 
     if (plan.convertParty)

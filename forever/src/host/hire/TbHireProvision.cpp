@@ -10,6 +10,7 @@
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
+#include "host/hire/TbHireAccessPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -61,6 +62,7 @@
 #include <cmath>
 #include <cstdint>
 #include <ctime>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -123,6 +125,9 @@ struct Pending
     float portalY = 0.0f;
     float portalZ = 0.0f;
     time_t started = 0;
+    // What the core asks at instance entry and the hirer holds: read when the hirer is charged, given at provisioning.
+    std::set<uint32_t> grantItems;
+    std::set<uint32_t> grantQuests;
 };
 
 constexpr uint32_t kSummonPortalEntry = 179944; // Meeting Stone Summoning Portal
@@ -238,6 +243,75 @@ void Abort(Pending& pending, std::string const& why)
         (pending.charged ? " Your fee was returned." : " No gold was taken."));
 }
 
+// The attunement half of the core's access row for this map and difficulty; all zero when nothing is asked. With
+// Instance.IgnoreAttunement the core reads no item or quest, only the leader's achievement.
+AccessNeed NeedFor(uint32 mapId, Difficulty difficulty)
+{
+    AccessNeed need;
+    AccessRequirement const* const row = sObjectMgr->GetAccessRequirement(mapId, difficulty);
+    if (!row)
+        return need;
+    if (!sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_ATTUNEMENT))
+    {
+        need.item = row->item;
+        need.item2 = row->item2;
+        need.questAlliance = row->quest_A;
+        need.questHorde = row->quest_H;
+    }
+    need.achievement = row->achievement;
+    return need;
+}
+
+// What the hirer holds of it, judged as the core judges an entry: a game master passes, the achievement is the group
+// leader's.
+AccessHeld HeldBy(Player* hirer, AccessNeed const& need)
+{
+    AccessHeld held;
+    if (hirer->IsGameMaster())
+    {
+        held.item = held.item2 = held.quest = held.achievement = true;
+        return held;
+    }
+    held.item = need.item && hirer->HasItemCount(need.item);
+    held.item2 = need.item2 && hirer->HasItemCount(need.item2);
+    uint32 const quest = need.TeamQuest(hirer->GetTeam() == ALLIANCE);
+    held.quest = !quest || hirer->GetQuestRewardStatus(quest);
+    Group const* const group = hirer->GetGroup();
+    Player* const leader = group && group->GetLeaderGUID() != hirer->GetGUID()
+        ? ObjectAccessor::FindPlayer(group->GetLeaderGUID()) : hirer;
+    held.achievement = !need.achievement || (leader && leader->HasAchieved(need.achievement));
+    return held;
+}
+
+// Every entry row of the realm's own maps the hirer meets: the companion gets the same key item and its team's quest.
+void CollectCompanionAccess(Player* hirer, Pending& pending)
+{
+    bool const alliance = Player::TeamForRace(pending.race) == ALLIANCE;
+    for (MapDifficultyEntry const* row : sMapDifficultyStore)
+    {
+        MapEntry const* const map = sMapStore.LookupEntry(row->MapID);
+        if (!map || map->Expansion() != 0)
+            continue;
+        AccessNeed const need = NeedFor(row->MapID, Difficulty(row->DifficultyID));
+        CompanionGrant const grant = GrantFor(need, HeldBy(hirer, need), alliance);
+        if (grant.item)
+            pending.grantItems.insert(grant.item);
+        if (grant.quest)
+            pending.grantQuests.insert(grant.quest);
+    }
+}
+
+void GrantCompanionAccess(Player* bot, Pending const& pending)
+{
+    for (uint32_t const quest : pending.grantQuests)
+        if (!bot->GetQuestRewardStatus(quest))
+            bot->SetRewardedQuest(quest);
+    for (uint32_t const item : pending.grantItems)
+        if (!bot->HasItemCount(item) && !bot->AddItem(item, 1))
+            LogAt("tortoisebots", LOG_LEVEL_ERROR, "hire: no room for entry item {} on {}; an instance may turn it away",
+                item, bot->GetName());
+}
+
 void Provision(Player* bot, Pending const& pending)
 {
     if (bot->GetLevel() != pending.level)
@@ -280,6 +354,7 @@ void Provision(Player* bot, Pending const& pending)
     // Field kit after the kit and the tier set: a bag slot the gear pass filled is not taken by a stack, and the
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
+    GrantCompanionAccess(bot, pending);   // before the bind: the key item is as unsellable to the hirer as the rest
     poolbags::BindHireInventory(bot);   // everything it holds came from us: bound, whatever the bag key says
     HireLifecycle::Instance().SetStartMoney(bot->GetGUID(), bot->GetMoney());   // never handed back in a trade
     bot->SetFullHealth();
@@ -375,6 +450,7 @@ bool StepCreate(Pending& pending)
         }
     }
 
+    CollectCompanionAccess(hirer, pending);
     // Charged only now, with the character confirmed and the ledger written.
     if (pending.cost)
     {
@@ -596,6 +672,28 @@ uint32_t QuoteFee(Player* hirer, uint8_t level, uint8_t gearTier)
     return ChargeableHireFee(quoted, SecurityOf(hirer), sPlayerbotAIConfig.hireFreeMinSecurity);
 }
 
+std::string AttunementRefusal(Player* hirer, uint32_t mapId)
+{
+    MapEntry const* const entry = hirer ? sMapStore.LookupEntry(mapId) : nullptr;
+    if (!entry)
+        return std::string();
+    Group const* const group = hirer->GetGroup();
+    Difficulty const wanted = hirer->GetMapId() == mapId && hirer->GetMap()->Instanceable()
+        ? hirer->GetMap()->GetDifficultyID()
+        : group ? group->GetDifficultyID(entry) : hirer->GetDifficultyID(entry);
+    MapDifficultyEntry const* const difficulty = sDB2Manager.GetDownscaledMapDifficultyData(mapId, wanted);
+    if (!difficulty)
+        return std::string();
+    Difficulty const id = Difficulty(difficulty->DifficultyID);
+    AccessNeed const need = NeedFor(mapId, id);
+    if (MeetsAccess(need, HeldBy(hirer, need)))
+        return std::string();
+    AccessRequirement const* const row = sObjectMgr->GetAccessRequirement(mapId, id);
+    std::string const why = row && !row->questFailedText.empty() ? row->questFailedText
+        : std::string("You cannot enter ") + entry->MapName[sWorld->GetDefaultDbcLocale()] + " yet.";
+    return why + " Companions could not follow you there, so none was hired and no gold was taken.";
+}
+
 Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
 {
     Outcome outcome;
@@ -710,6 +808,19 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
                 TierName(highest) + " (tier " + std::to_string(highest) + ").";
         outcome.cost = cost;
         return outcome;
+    }
+
+    // Hired from inside an instance the hirer does not meet the entry rule of: the companion could not follow.
+    if (hirer->GetMap()->Instanceable())
+    {
+        std::string const refusal = AttunementRefusal(hirer, hirer->GetMapId());
+        if (!refusal.empty())
+        {
+            outcome.status = Status::Failed;
+            outcome.message = refusal;
+            outcome.cost = cost;
+            return outcome;
+        }
     }
 
     std::string accountError;

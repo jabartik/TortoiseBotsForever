@@ -6,7 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Works with ForeverCore 0.1.44, where dungeon enemies, some bosses and many spells have the live game's damage values. Elite trash in dungeons mostly hits much less hard than before, some bosses hit harder, and casters (bots and players) do less damage with many spells. Update the core together with its database files.
 - Herbalist bots keep gathering Peacebloom and Silverleaf on the new core, also when they need nothing from them for a quest.
-- Boss plans: the Barrow Deeps and Hyjal Summit bosses are found under their new creature ids, and the Time-Lost Battalion is one fight.
+- Hired companions get the raid attunements and key items you have yourself (Onyxia's Lair, Blackwing Lair, Naxxramas, new on this core). A raid you cannot enter yet is refused before any gold is taken.
+- Boss plans: the Barrow Deeps and Hyjal Summit bosses are found under their new creature ids, the Time-Lost Battalion is one fight and so are Sylvestris and Stormwraith. Saved plans of the renumbered bosses move to the new ids by themselves.
 - Hunter bots still do not use Summon Hawk: ForeverCore 0.1.44 does not have the fix yet.
 - Bots ignore creatures and objects whose data is missing instead of stopping the server.
 - Docs: the hire guide says when a hire leaving disbands the party: the game does it as for any member, whichever of the owner and a friend is offline (#1314)

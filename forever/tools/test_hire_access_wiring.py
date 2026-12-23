@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Wiring pins for raid entry of hired companions (ForeverCore 0.1.44 entry requirements).
+
+The pure rules are forever/tools/test_hire_access.cpp. This file pins the seams: a hire the companions could not follow
+is refused before anything is charged, both outside (a raid preset) and inside the instance; a companion is given what
+the hirer holds, as the core's access table asks; the hirer is never given anything.
+
+Run:
+  python3 -m unittest forever/tools/test_hire_access_wiring.py
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+HIRE = ROOT / "forever" / "src" / "host" / "hire"
+
+
+def read(path):
+    return path.read_text()
+
+
+def between(text, start, end):
+    begin = text.index(start)
+    return text[begin:text.index(end, begin)]
+
+
+class HireAccessWiring(unittest.TestCase):
+    def setUp(self):
+        self.provision = read(HIRE / "TbHireProvision.cpp")
+        self.raid = read(HIRE / "TbHireRaid.cpp")
+
+    def test_a_hire_inside_an_instance_is_refused_before_a_character_or_a_fee(self):
+        hire = between(self.provision, "Outcome Hire(Player* hirer", "void Update(uint32_t diff)")
+        refusal = hire.index("AttunementRefusal(hirer, hirer->GetMapId())")
+        self.assertLess(refusal, hire.index("AcquireHireAccount("))
+        self.assertIn("hirer->GetMap()->Instanceable()", hire[:refusal])
+
+    def test_a_raid_preset_is_refused_before_the_job_is_queued(self):
+        raid = between(self.raid, "RaidOutcome Raid(Player* hirer", "void UpdateRaid(")
+        refusal = raid.index("AttunementRefusal(hirer, raidMap)")
+        self.assertIn("RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset)", raid[:refusal])
+        self.assertLess(refusal, raid.index("group->ConvertToRaid();"))
+        self.assertLess(refusal, raid.index("g_raidJobs.push_back("))
+
+    def test_companions_get_what_the_hirer_holds_and_the_hirer_nothing(self):
+        create = between(self.provision, "bool StepCreate(Pending& pending)", "bool PlaceBesideHirer(")
+        self.assertLess(create.index("CollectCompanionAccess(hirer, pending);"), create.index("hirer->ModifyMoney("))
+        provision = between(self.provision, "void Provision(Player* bot", "void SendParty(")
+        self.assertLess(provision.index("GrantCompanionAccess(bot, pending);"),
+                        provision.index("poolbags::BindHireInventory(bot);"))
+        for write in ("hirer->SetRewardedQuest", "hirer->AddItem", "hirer->StoreNewItem"):
+            self.assertNotIn(write, self.provision)
+
+    def test_the_requirements_are_the_core_s(self):
+        self.assertIn("sObjectMgr->GetAccessRequirement(", self.provision)
+        self.assertIn("sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_ATTUNEMENT)", self.provision)
+        for quest_or_item in ("16309", "7761", "9378"):
+            self.assertNotIn(quest_or_item, self.provision + self.raid)
+
+
+if __name__ == "__main__":
+    unittest.main()
