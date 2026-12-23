@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A warlock you ordered to keep a curse up now swaps it onto a second enemy too when that enemy is full of debuffs (#210)
+- Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
+- Warrior bots no longer use Hamstring on a runner their Piercing Howl already slows (#210)
 - Protection paladin bots keep Hammer of Justice for a cast when a mana user is among the attackers, instead of spending it on the walk to the pull
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out

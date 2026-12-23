@@ -573,7 +573,8 @@ namespace ai
         // the engine would then queue the Hamstring alternative and its
         // reach walk. Raid positioning refuses that fallback whatever
         // stopped the cast; a dungeon keeps it.
-        bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()); }
+        // A runner the Howl already slows gets no Hamstring on top either.
+        bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()) && !RunnerDazed(); }
 
     protected:
         // The same unit Gate reads: the base usefulness check finds the daze
@@ -588,6 +589,12 @@ namespace ai
         {
             Group* group = bot->GetGroup();
             return group && group->isRaidGroup();
+        }
+
+        bool RunnerDazed()
+        {
+            Unit* snare = GetTarget();
+            return snare && ai->HasAura("piercing howl", snare, false, true);
         }
 
         // Actions are cached singletons: the id resolved at construction
