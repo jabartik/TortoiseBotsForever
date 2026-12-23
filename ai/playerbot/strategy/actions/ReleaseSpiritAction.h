@@ -135,6 +135,8 @@ namespace ai
                 WorldPackets::Movement::MoveTeleportAck ack{ WorldPacket(CMSG_MOVE_TELEPORT_ACK) };
                 ack.MoverGUID = bot->GetGUID();
                 bot->GetSession()->HandleMoveTeleportAck(ack);
+                if (EnemyScanForgetsAtDirectAck(sPlayerbotAIConfig.sharedEnemyScan))
+                    ai->NoteTeleportAcked();
             }
             float const dist = bot->GetDistance(loc->Loc);
             bool const relocate = dist >= 15.0f && !bot->IsBeingTeleported();

@@ -78,7 +78,14 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     if (sPlayerbotAIConfig.sharedEnemyScan)
     {
         if (!bot->IsInWorld() || bot->IsBeingTeleported())
-            return LazyGet();
+        {
+            // No search is possible: a result too old or from before a teleport is dropped, not served again.
+            if (EnemyScanKeepsWithoutScan(PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),
+                    WorldTimer::getMSTime())))
+                return LazyGet();
+            lastCheckTime = 0;  // stays due: the first read after landing searches
+            return std::list<ObjectGuid>();
+        }
         SharedUnits(rangeCheck, targets);
     }
     else
@@ -177,7 +184,8 @@ EnemyScanList PossibleTargetsValue::ListKind() const
 std::list<ObjectGuid> PossibleTargetsValue::Get()
 {
     std::list<ObjectGuid> units = NearestUnitsValue::Get();
-    if (sPlayerbotAIConfig.perfMonEnabled)
+    // A value left due held nothing to serve: it has no age.
+    if (sPlayerbotAIConfig.perfMonEnabled && lastCheckTime)
         EnemyScanWindow().Served(ListKind(), WorldTimer::getMSTimeDiff(copy.dataMs, WorldTimer::getMSTime()));
     return units;
 }

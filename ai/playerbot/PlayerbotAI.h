@@ -512,6 +512,8 @@ public:
     static bool HandlesMasterIncomingOpcode(uint16 opcode);
     static bool HandlesMasterOutgoingOpcode(uint16 opcode);
 	void HandleTeleportAck();
+    // A teleport was acknowledged: the transition generation moves on and the shared enemy scan is forgotten.
+    void NoteTeleportAcked();
     // Any teleport moves the bot off the route it planned from its old position. Drops the stored leg and its rebuild
     // cache (LastMovementValue.h ClearRoute) without a reset, so a Blink or a GM/command teleport is not followed by
     // replaying that leg. HandleTeleportAck calls it for every acknowledged teleport, near or far.

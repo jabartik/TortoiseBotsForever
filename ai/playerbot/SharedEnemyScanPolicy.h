@@ -86,6 +86,19 @@ namespace ai
         return standing && !sharedScan;
     }
 
+    // No search is possible (the bot is between two places): may the list's result still be served?
+    inline bool EnemyScanKeepsWithoutScan(EnemyScanReuse reuse)
+    {
+        return reuse != EnemyScanReuse::Recalculate;
+    }
+
+    // Code that acknowledges a teleport itself, past PlayerbotAI::HandleTeleportAck: does the scan have to be forgotten there?
+    // With the key off the acknowledgement stays as it was: no queue drain for it.
+    inline bool EnemyScanForgetsAtDirectAck(bool sharedScan)
+    {
+        return sharedScan;
+    }
+
     // The filter between the stored scan and a list: each unit still in the world, in the bot's phase, and passing the scan's
     // own test (alive, in range, not friendly) now.
     template <class Guids, class Resolve, class Phase, class Check, class Units>

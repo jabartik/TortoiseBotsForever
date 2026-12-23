@@ -30,6 +30,7 @@ namespace
         std::time_t checked = 0;
         EnemyScanCopy copy;
         std::uint32_t maxAgeMs = 0;
+        bool full = false;      // holds units
     };
 
     // One bot's enemy lists as PossibleTargetsValue runs them: the real value cache, then the real policy.
@@ -42,6 +43,7 @@ namespace
         std::uint32_t lastScanMs = 0;
         std::uint32_t wideScans = 0;    // grid scans at the shared range
         std::uint32_t shortScans = 0;   // grid scans at a list's own shorter range
+        bool pending = false;           // a teleport is not yet acknowledged: nothing can be searched
 
         Bot(bool on, std::uint32_t phase) : keyOn(on), phaseMs(phase) {}
 
@@ -54,7 +56,15 @@ namespace
             if (due || reuse != EnemyScanReuse::Serve)
             {
                 list.checked = second;
-                if (keyOn)
+                if (pending)
+                {
+                    if (keyOn && !EnemyScanKeepsWithoutScan(reuse))
+                    {
+                        list.full = false;
+                        list.checked = 0;   // stays due
+                    }
+                }
+                else if (keyOn)
                 {
                     EnemyScanRead const read{ now, update, 1, 0, phaseMs, list.range, fullRate, transition,
                         !due && reuse == EnemyScanReuse::Refilter };
@@ -73,15 +83,18 @@ namespace
                             break;
                     }
                     list.copy = EnemyScanCopy{ dataMs, transition, stored };
+                    list.full = true;
                 }
                 else if (fullRate || !EnemyScanClockFresh(lastScanMs != 0, now - lastScanMs, now, phaseMs))
                 {
                     lastScanMs = now;
                     list.copy.dataMs = now;
+                    list.full = true;
                     ++(list.range < kShared ? shortScans : wideScans);
                 }
             }
-            list.maxAgeMs = std::max(list.maxAgeMs, now - list.copy.dataMs);
+            if (list.checked)
+                list.maxAgeMs = std::max(list.maxAgeMs, now - list.copy.dataMs);
         }
     };
 
@@ -250,6 +263,44 @@ int main()
         ++again.transition;
         again.Read(cached, 100020, 7, true);
         CHECK(cached.copy.dataMs == 100020, "teleport: a list cached before the landing is not served after it");
+    }
+
+    // A dungeon revival acknowledges its teleport itself: the cached list and a fresh one read after it take nothing from
+    // before it (key off: the acknowledgement changes nothing, as today).
+    {
+        CHECK(!EnemyScanForgetsAtDirectAck(false), "key off: a direct acknowledgement changes nothing");
+        Bot bot(true, 500);
+        List cached{ 60.0f }, fresh{ 60.0f };
+        bot.Read(cached, 100000, 7, false);
+        if (EnemyScanForgetsAtDirectAck(true))
+        {
+            ++bot.transition;
+            bot.stored = {};
+        }
+        bot.Read(fresh, 100020, 7, false);
+        bot.Read(cached, 100040, 7, false);
+        CHECK(fresh.copy.dataMs == 100020, "direct acknowledgement: a fresh list searches the landing");
+        CHECK(cached.copy.dataMs >= 100020, "direct acknowledgement: a cached list is not served from before it");
+    }
+
+    // A teleport is pending and the list's result has expired: nothing to serve, and the first read after landing searches.
+    {
+        for (bool acked : { true, false })
+        {
+            Bot bot(true, 500);
+            List list{ 60.0f };
+            bot.Read(list, 100000, 1, false);
+            bot.pending = true;
+            bot.Read(list, 100400, 2, false);
+            CHECK(list.full, "pending, result still young: kept");
+            bot.Read(list, 102000, 3, false);
+            CHECK(!list.full, "pending, result 2 s old: an empty list, not the old one");
+            bot.pending = false;
+            if (acked)
+                ++bot.transition;
+            bot.Read(list, 102050, 4, false);
+            CHECK(list.full && list.copy.dataMs == 102050, "first read after landing searches, within the same second too");
+        }
     }
 
     // No list is ever served older than the cap, however the reads are spread over the updates.

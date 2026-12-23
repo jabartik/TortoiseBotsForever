@@ -39,13 +39,38 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
 
     def test_teleport_age_and_standing_follower(self):
         ack = body(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::HandleTeleportAck()")
-        self.assertLess(ack.index("m_enemyScan.stamp = {};"), ack.index("IsRealPlayer()"))
+        self.assertLess(ack.index("NoteTeleportAcked();"), ack.index("IsRealPlayer()"))
+        noted = body(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::NoteTeleportAcked()")
+        self.assertIn("++transitionGeneration;", noted)
+        self.assertIn("m_enemyScan.stamp = {};", noted)
         self.assertIn("read.transition = transitionGeneration;", read("ai/playerbot/PlayerbotAIActivity.cpp"))
         refresh = body(TARGETS, "void PossibleTargetsValue::Refresh()")
         self.assertIn("if (sPlayerbotAIConfig.sharedEnemyScan)", refresh)
         self.assertIn("PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),", refresh)
         self.assertIn("EnemyScanReadsCached(reuseTargets, sPlayerbotAIConfig.sharedEnemyScan) ? AI_VALUE_LAZY(",
                       read("ai/playerbot/TravelNode.cpp"))
+
+    def test_every_direct_acknowledgement_forgets_the_scan(self):
+        sites = {}
+        for folder in ("ai", "forever/src", "runtime", "host"):
+            for path in (ROOT / folder).rglob("*"):
+                if path.suffix not in (".h", ".cpp"):
+                    continue
+                text = path.read_text(errors="replace")
+                calls = re.findall(r"(?:HandleMoveTeleportAck|HandleMoveWorldportAck)\(\w*\);|Ack(?:Near|Far)TeleportCompat\(\w+\);", text)
+                if calls:
+                    sites[path.name] = len(calls)
+        # PlayerbotAI: inside HandleTeleportAck. TbBotSession: hands the teleport to HandleTeleportAck through its hook.
+        # TbAiHelpers: the two helpers' own bodies, with no caller.
+        self.assertEqual(sites, {"PlayerbotAI.cpp": 2, "ReleaseSpiritAction.h": 1, "TbBotSession.cpp": 2, "TbAiHelpers.h": 2})
+        release = read("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        self.assertRegex(release, r"HandleMoveTeleportAck\(ack\);\s+if \(EnemyScanForgetsAtDirectAck\(sPlayerbotAIConfig\.sharedEnemyScan\)\)"
+                                  r"\s+ai->NoteTeleportAcked\(\);")
+
+    def test_no_search_possible_drops_an_old_result(self):
+        calculate = body(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()")
+        self.assertIn("EnemyScanKeepsWithoutScan(PlanEnemyScanReuse(copy, ai->EnemyScan().stamp,", calculate)
+        self.assertRegex(calculate, r"lastCheckTime = 0;[^\n]*\n\s+return std::list<ObjectGuid>\(\);")
 
     def test_every_variant_uses_that_calculate(self):
         for header in ("PossibleTargetsValue.h", "NearestAdsValue.h"):
@@ -84,7 +109,7 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         uses = [m.start() for m in re.finditer(r"EnemyScanWindow\(\)\.", TARGETS)]
         self.assertEqual(len(uses), 4)
         for at in uses:
-            self.assertIn("if (sPlayerbotAIConfig.perfMonEnabled)", TARGETS[at - 100:at])
+            self.assertRegex(TARGETS[at - 100:at], r"if \(sPlayerbotAIConfig\.perfMonEnabled\b")
         scripts = read("forever/src/TbScripts.cpp")
         self.assertIn("ai::EnemyScanStats& scans = ai::EnemyScanWindow();", scripts)
         self.assertIn("scans = ai::EnemyScanStats();", scripts)
