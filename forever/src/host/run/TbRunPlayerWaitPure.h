@@ -70,6 +70,69 @@ inline bool SayDue(Wait& wait, std::string const& subject, std::uint32_t dtMs)
     wait.said = true;
     return true;
 }
+
+// #1265: what a player hears about his run without asking: the lead bot died, the party wiped, the run paused or ended by
+// itself. One line per kind in kTellAgainMs; the wipe line stands for the death line that follows it.
+enum class Told : std::uint8_t { Death, Wipe, Pause, End };
+constexpr std::uint32_t kTellAgainMs = 30000;
+constexpr std::uint32_t kWipeCoversDeathMs = 60000; // the death line is due 30 s into a death (kLeadDeadNoteMs)
+
+struct Tell
+{
+    std::uint32_t atMs[4] = {};
+    bool said[4] = {};
+};
+
+inline bool TellDue(Tell& t, Told kind, std::uint32_t nowMs)
+{
+    std::size_t const i = static_cast<std::size_t>(kind);
+    std::size_t const wipe = static_cast<std::size_t>(Told::Wipe);
+    if (kind == Told::Death && t.said[wipe] && nowMs - t.atMs[wipe] < kWipeCoversDeathMs)
+        return false;
+    if (t.said[i] && nowMs - t.atMs[i] < kTellAgainMs)
+        return false;
+    t.said[i] = true;
+    t.atMs[i] = nowMs;
+    return true;
+}
+
+// The player told: a player-led run's commander, else the binding's player while he is in the party; 0 (a bot party): nobody.
+inline std::uint64_t TellTarget(bool playerLed, std::uint64_t commander, bool bindingPlayerInParty, std::uint64_t bindingPlayer)
+{
+    return playerLed ? commander : bindingPlayerInParty ? bindingPlayer : 0;
+}
+
+// His own `.bot run pause` needs no line.
+inline bool PauseIsHisOwn(std::string const& code) { return code == "command"; }
+
+inline std::string DeathLine(std::string const& lead)
+{
+    return "TortoiseBots: " + lead + ", your lead bot, is dead. The run waits. End the fight or get away from it; your bots "
+        "then come back by themselves.";
+}
+
+inline std::string WipeLine()
+{
+    return "TortoiseBots: your bots are dead. The run waits. End the fight or get away from it; your bots then come back "
+        "at the entrance.";
+}
+
+inline std::string PauseLine(std::string const& note)
+{
+    std::string const line = "TortoiseBots: the run is paused: " + note;
+    return note.find(".bot run resume") != std::string::npos ? line : line + ". Type .bot run resume to go on.";
+}
+
+inline std::string DeadLeadPausedLine(std::string const& lead, std::uint32_t minutes)
+{
+    return "TortoiseBots: the run is paused: " + lead + " has been dead for " + std::to_string(minutes) +
+        " minutes. Get out of the fight, type .bot revive all, then .bot run resume.";
+}
+
+inline std::string EndLine(std::string const& reason)
+{
+    return "TortoiseBots: the run has ended: " + reason + ". Start again with .bot run start.";
+}
 } // namespace playerwait
 } // namespace run
 } // namespace TortoiseBots

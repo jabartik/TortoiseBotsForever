@@ -1668,6 +1668,16 @@ void NoteOffMap(RunRec& rec, uint32 nowMs, int32 current, std::set<std::string> 
     rec.offPlanSeen = std::move(offNow);
 }
 
+// #1265: a line in the player's chat about his run (the path of the player-led wait line); a bot party tells nobody.
+void TellPlayer(RunRec& rec, uint32 nowMs, playerwait::Told kind, std::string const& line)
+{
+    uint64 const target = playerwait::TellTarget(IsPlayerLed(rec), rec.commander.GetCounter(), rec.bindingPlayerInParty,
+        rec.bindingPlayer.GetCounter());
+    Player* const player = target ? InWorld(IsPlayerLed(rec) ? rec.commander : rec.bindingPlayer) : nullptr;
+    if (player && playerwait::TellDue(rec.told, kind, nowMs))
+        ChatHandler(player->GetSession()).SendSysMessage(line.c_str());
+}
+
 void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
 {
     perfguard::ScopedWork perfObserve("pass", "run", "observe");
@@ -1728,6 +1738,10 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             CancelRunWork(rec, true);       // R6: a paused run has no order in flight and no pull hold nobody is fighting (the order of this very tick included)
             ReleaseHopStays(rec);           // #1265: the stays the exact hop's walks to its launch left (a paused run gets no policy tick)
             Note(rec, nowMs, "pause", current, rec.pauseCode.empty() ? run.note : rec.pauseCode);
+            if (!playerwait::PauseIsHisOwn(rec.pauseCode))
+                TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
+                    ? playerwait::DeadLeadPausedLine(rec.leaderName, uint32(cmd::store::LeadDeadGraceMs() / 60000))
+                    : playerwait::PauseLine(run.note));
         }
         else if (run.state == State::Running)
             Note(rec, nowMs, "resume", current);
@@ -1874,6 +1888,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     {
         ++rec.wipes;
         Note(rec, nowMs, "wipe", current);
+        TellPlayer(rec, nowMs, playerwait::Told::Wipe, playerwait::WipeLine());
         // The spot is the centroid of the party's dead, and the role of the first one in the run's own order.
         float x = 0.0f, y = 0.0f, z = 0.0f;
         uint32 fallen = 0;
@@ -2009,6 +2024,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
 
 uint32 EndEarly(RunRec& rec, uint32 nowMs, std::string const& note)
 {
+    TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(note));
     DungeonRun::EndRunEarly(rec.run, note);
     return Finish(rec, nowMs, true, note);
 }
@@ -2941,7 +2957,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
+    {
         Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));
+        if (facts.alive > 0)
+            TellPlayer(rec, nowMs, playerwait::Told::Death, playerwait::DeathLine(rec.leaderName));
+    }
     // #1265: the recovery had the binding's grace: a player's run pauses (a paused run sends no `revive party`, so not at once).
     if (stoppolicy::DeadLeadPauseDue(IsPlayerLed(rec) || !facts.players.empty(), run.state == State::Running,
             rec.leadWatch.deadMs, cmd::store::LeadDeadGraceMs()))

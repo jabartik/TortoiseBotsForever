@@ -41,6 +41,16 @@ class PlayerWipeWiring(unittest.TestCase):
         self.assertIn("bool const held = heldRec && BotMgr::Instance().IsBot(offerer->GetGUID()) &&", accept)
         self.assertIn("p.canResurrect = h3::MemberKnowsOocResurrection(bot);", text("forever/src/host/run/TbRunFacts.cpp"))
 
+    def test_the_run_tells_the_player_at_every_event(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        tell = run[run.index("void TellPlayer("):]
+        tell = tell[:tell.index("\n}\n")]
+        self.assertIn("playerwait::TellTarget(IsPlayerLed(rec), rec.commander.GetCounter(), rec.bindingPlayerInParty", tell)
+        self.assertIn("SendSysMessage(", tell)
+        for call in ("playerwait::Told::Death", "playerwait::Told::Wipe", "playerwait::Told::Pause", "playerwait::Told::End"):
+            self.assertIn(call, run)
+        self.assertIn("if (!playerwait::PauseIsHisOwn(rec.pauseCode))", run)
+
 
 if __name__ == "__main__":
     unittest.main()

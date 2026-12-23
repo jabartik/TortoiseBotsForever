@@ -2,6 +2,7 @@
 // lead bot is dead or cannot be read:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_stop_policy.cpp -o /tmp/test_run_stop_policy && /tmp/test_run_stop_policy
 #include "forever/src/host/run/TbRunStopPure.h"
+#include "forever/src/host/run/TbRunPlayerWaitPure.h"
 
 #include <cstdio>
 
@@ -194,6 +195,30 @@ static void TestDeadLeadPause()
     CHECK(sp::DeadLeadPauseDue(true, true, w.deadMs, 180000));
 }
 
+// #1265: a player hears once per event of his run: death, wipe, a pause he did not order, its end.
+static void TestPlayerIsTold()
+{
+    namespace pw = TortoiseBots::run::playerwait;
+    pw::Tell t;
+    CHECK(pw::TellDue(t, pw::Told::Death, 1000));
+    CHECK(!pw::TellDue(t, pw::Told::Death, 2000));             // once per death
+    CHECK(pw::TellDue(t, pw::Told::Death, 1000 + pw::kTellAgainMs));
+    pw::Tell w;
+    CHECK(pw::TellDue(w, pw::Told::Wipe, 5000));
+    CHECK(!pw::TellDue(w, pw::Told::Death, 35000));            // the wipe line stands for the death line after it
+    CHECK(pw::TellDue(w, pw::Told::Pause, 35000));             // each kind has its own clock
+    CHECK(pw::PauseIsHisOwn("command"));
+    CHECK(!pw::PauseIsHisOwn("lead-dead") && !pw::PauseIsHisOwn(""));
+    // Whom: the commander of a player-led run, the binding's player while he is in the party; a bot party tells nobody.
+    CHECK(pw::TellTarget(true, 7, false, 0) == 7);
+    CHECK(pw::TellTarget(false, 0, true, 9) == 9);
+    CHECK(pw::TellTarget(false, 0, false, 9) == 0);           // the proven runs' parked commander, outside the party
+    CHECK(pw::PauseLine("x") == "TortoiseBots: the run is paused: x. Type .bot run resume to go on.");
+    CHECK(pw::PauseLine("kill it, then .bot run resume") == "TortoiseBots: the run is paused: kill it, then .bot run resume");
+    CHECK(pw::DeadLeadPausedLine("Flpwar", 3) == "TortoiseBots: the run is paused: Flpwar has been dead for 3 minutes. "
+        "Get out of the fight, type .bot revive all, then .bot run resume.");
+}
+
 int main()
 {
     TestStop();
@@ -203,6 +228,7 @@ int main()
     TestLeadUnreadable();
     TestLeadDead();
     TestDeadLeadPause();
+    TestPlayerIsTold();
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

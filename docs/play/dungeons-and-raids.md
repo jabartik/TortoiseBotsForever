@@ -70,6 +70,8 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - **Stopped corpse run:** a ghost that makes no headway toward its body for 60 seconds is moved a step toward it and keeps running. The spirit healer is used only after a long dead time (ten minutes with failed runs, twenty minutes always) or when little is lost (already resurrection-sick, badly damaged gear, or three failed runs in a row).
 - The `corpse run` order (or a whisper) sends the dead bot's ghost back to its body now instead of waiting for its master to resurrect it.
 
+In a run with a real player, the run says in your chat when the lead bot dies or the whole party of bots is dead, when it pauses by itself, and when it ends by itself, with what to type. A dead lead bot no longer ends your run: the bots first come back by themselves once the fight is over, and after 180 seconds with the lead bot still dead the run pauses (`.bot run resume` goes on).
+
 ## Loot {#loot}
 
 - Bots in your group take part in the group's loot rolls. They roll for gear they can use; a bot does not Need an item just to fill a bag.
