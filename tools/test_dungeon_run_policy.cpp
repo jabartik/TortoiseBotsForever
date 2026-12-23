@@ -1981,7 +1981,8 @@ static void TestMoveHealerGather()
     };
     auto paused = [](const Run& r)
     {
-        return r.state == State::Paused && r.note.find("took more than 300 s out of combat") != std::string::npos &&
+        return r.state == State::Paused && r.routeCapDueMs == 0 &&
+            r.note.find("took more than 300 s out of combat") != std::string::npos &&
             r.note.find("Healy is 327.0 yd from the lead bot") != std::string::npos;
     };
     CHECK(!paused(capAt(2289, 300000)));  // 327 s of walking
@@ -1990,6 +1991,55 @@ static void TestMoveHealerGather()
     CHECK(!paused(capAt(6300, 599000)));  // 900 s of walking
     CHECK(paused(capAt(6300, 600000)));
     CHECK(paused(capAt(0, 300000)));      // no route
+    // A route under way on a move row: a fight spends none of its allowance, a route that ends keeps only the margin,
+    // and a new step starts without it.
+    DungeonPlan back;
+    back.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 420), Step(PlanStepKind::Move, 600)};
+    Facts away = party({Mem("Tanky", 0), healer("Healy", 327)});
+    away.leadX = 420;
+    away.members[1].x = 0;
+    away.reviveRouteReturn = true;
+    auto walking = [&]()
+    {
+        Run r = Start(&back);
+        r.step = 2;
+        r.restDue = false;
+        r.summonRouteDue.insert("Healy");
+        Tick(r, away); // 420 yd: due 90 s after this tick
+        CHECK(r.routeReturn.count("Healy") == 1u);
+        return r;
+    };
+    auto stateAt = [&](Run r, const Facts& f, std::uint32_t ms)
+    {
+        r.runMs = ms;
+        r.stepIdleMs = 300000;
+        if (r.routeReturn.count("Healy"))
+            r.routeReturn["Healy"].ms = r.routeReturn["Healy"].sentMs = ms;
+        Tick(r, f);
+        return r.state;
+    };
+    {
+        Run r = walking();
+        Facts fight = away;
+        fight.anyInCombat = true;
+        Tick(r, fight, 45000);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(stateAt(r, away, 105000) == State::Running); // 60 s of walking and the 45 s fight
+        CHECK(stateAt(r, away, 135000) == State::Paused);
+    }
+    {
+        Run r = walking();
+        Facts gone = party({Mem("Tanky", 0)});
+        gone.leadX = 420;
+        gone.reviveRouteReturn = true;
+        Tick(r, gone); // the route is cancelled ...
+        Tick(r, gone); // ... and the next tick finds none left
+        CHECK(r.routeReturn.empty() && r.state == State::Running);
+        CHECK(stateAt(r, gone, 20000) == State::Running);
+        CHECK(stateAt(r, gone, 40000) == State::Paused); // the margin is over
+        ResetStep(r); // an unrelated step: its ordinary cap
+        CHECK(r.routeCapDueMs == 0 && stateAt(r, gone, 5000) == State::Paused);
+    }
     key(false);
     CHECK(paused(capAt(2289, 300000)));
     // The step cap's pause names who is far behind.

@@ -8012,6 +8012,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
             r.routeReturnResume.insert(entry.first);
     }
     r.routeReturn.clear();
+    r.routeCapDueMs = 0;
     r.summonRouteDue.clear();
     r.summonWalks.clear();
     r.summonFallPendingMs.clear();
@@ -8296,6 +8297,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standArrivalSendDue = false;
     EnterPhase(r, Phase::Begin);
     r.stepIdleMs = 0;
+    r.routeCapDueMs = 0;
     r.restDue = true;
     r.eatWaitMs = 0;
     r.restRowMs = 0;
@@ -50982,7 +50984,10 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
     for (auto it = r.routeReturnFailed.begin(); it != r.routeReturnFailed.end();)
         it = r.waitFor.count(*it) ? std::next(it) : r.routeReturnFailed.erase(it);
     if (r.routeReturn.empty())
+    {
+        r.routeCapDueMs = std::min(r.routeCapDueMs, r.runMs + kRouteCapMarginMs); // no route left: only its margin
         return false;
+    }
     for (auto it = r.routeReturn.begin(); it != r.routeReturn.end();)
     {
         const MemberFact* m = MemberNamed(f, it->first);
@@ -58709,6 +58714,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (!(f.anyInCombat && r.phase == Phase::Gather &&
             (s->kind == PlanStepKind::Move || s->kind == PlanStepKind::MoveDirect)))
         r.phaseMs += dt;
+    if (f.anyInCombat && r.routeCapDueMs)
+        r.routeCapDueMs += dt; // MoveHealerGather: a fight holds the route walk, so it spends none of its allowance
     StealthBaitClockTick(r, f, dt);
     if (PullStepCapTick(r, f, *s))
         return order;
