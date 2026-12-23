@@ -984,6 +984,20 @@ class Tbf1061(unittest.TestCase):
             named = any(f'living {spawn["entry"]} {spawn["guid"]}' in e for e in errs)
             self.assertEqual(named, spawn['entry'] == 222525, (spawn['guid'], errs))
 
+    def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
+        import test_plan_rows_forever as T
+        steps, units = T.final_plan('the_drowned_city')
+        named = sorted({(int(u['leg']), int(u['seq'])) for u in units if int(u['entry']) == 263229})
+        only = sorted(key for key, step in steps.items() if step['kind'] == 'pull' and
+                      {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
+        self.assertEqual((named, only), ([], []))
+
+    def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
+        import test_plan_rows_forever as T
+        steps, units = T.final_plan('blackrock_depths')
+        pins = PC.load_pins(os.path.join(T.ROOT, 'data', 'plans', 'blackrock-depths-clearance-pins.tsv'))
+        self.assertEqual([e for e in PC.clearance_errors(steps, units, 230, waive=pins) if ' 222525 ' in e], [])
+
     def test_clearance_findings_api(self):
         lane = {7: [(50.0, -30.0, 0.0), (50.0, 30.0, 0.0)]}
         spawns = [self.PACK, dict(guid=2, entry=102, x=100.0, y=0.0, z=0.0, move=0, path=0),

@@ -1,0 +1,6 @@
+# blackrock_depths clearance pins (forever/tools/plan_clearance.py load_pins): a pin holds only while the distance stays at
+# floor_yd or more. The Anvilrage Patrols (222525) of ForeverCore 0.1.44 stand in pairs, so the pull of one pack reaches the
+# patrol of the neighbour pull. Two known joiners, played live on 0.1.44.
+leg	seq	kind	id	floor_yd	class	reason
+0	14	join	48186009	15.0	adjacent	the patrol of the step 56 pull stands 15.1 yd from this pull's pack (want 16.5+); live try from step 0 on 0.1.44, 2026-12-23: steps 14, 36, 37 and 56 'pack cleared', 0 deaths
+0	36	join	48186008	16.3	adjacent	the patrol of the step 37 pull stands 16.4 yd from this pull's pack (want 16.5+); live try from step 0 on 0.1.44, 2026-12-23: steps 14, 36, 37 and 56 'pack cleared', 0 deaths
