@@ -5459,6 +5459,23 @@ bool StandHoldWalkOfLead(Player* bot)
         DungeonRun::StandHoldOwnsTankNow(rec->run) && rec->run.standHoldWalked; // before that his stay point is the firing stand
 }
 
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead)
+{
+    if (!tuning::HoldClearOfIdleOn() || !member || !member->IsInWorld())
+        return false;
+    RunRec const* const rec = RunOfBot(member);
+    // Paused too, as the ledge hold: the stall pause must not end the rule in the middle of the fight.
+    if (!rec || IsPlayerLed(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused) || !rec->run.plan ||
+        !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId) ||
+        !DungeonRun::StandIdleClearNow(rec->run))
+        return false;
+    lead = ObjectAccessor::GetPlayer(*member, rec->leader);
+    if (!lead || (!member->IsInCombat() && !lead->IsInCombat()))
+        return false;
+    fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(rec->run.standHoldGen);
+    return true;
+}
+
 bool RunRecallOf(Player* member)
 {
     if (!member)

@@ -662,6 +662,8 @@ A stand-pull row's fight that opens at the stand before its pullback went out is
 
 A stand-pull row's body pull arms after one lap of the no-sight wait has passed, with the step-off point cached from the last out-of-sight read, when `TortoiseBots.Run.StandPullBodyAfterLap` is on (default `1`); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walking unit the stand sees now but not at its stand-side ahead sample (the step-off point must see both the unit now and the blocked sample) caches the same way and starts the same lap; `0` keeps today's rule that it arms only while the unit is in the no-LOS band and outside the row radius.
 
+With `TortoiseBots.Run.HoldClearOfIdle = 1` (default off, not in raids) a tank or melee bot does not start a chase into a pack nobody has pulled once the row's stand hold has let the tank go, until the fight ends; see [the settings](../server/configuration.md).
+
 ### Totem focus
 
 **Not on ForeverCore yet.** The run does not focus a totem first (`AiPlayerbot.DungeonRunTotemFocus` is not read).

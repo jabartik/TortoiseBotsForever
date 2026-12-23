@@ -1322,6 +1322,20 @@ TortoiseBots.Run.StandHoldWalkFirst = 0
 TortoiseBots.Run.MemberFloorRescue = 0
 
 #
+#    TortoiseBots.Run.HoldClearOfIdle
+#        Description: After a plan's stand pull hold lets the tank go, and until the fight ends, the step changes or the lead
+#                     bot dies, a melee bot or a tank does not start a chase that ends inside the waking range (plus 2 yards)
+#                     of a pack nobody has pulled that has line of sight to that place. Not held: ranged bots and healers, a
+#                     target that is hitting a healer, a player's order, a chase already running. A tank whose chase is held
+#                     takes an enemy in melee reach. When no member has an attacker in reach for 6 s while the party takes
+#                     damage, the rule is off for the rest of that fight (one log line). Off in raids. 0 keeps today's
+#                     behaviour. Read at load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldClearOfIdle = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around

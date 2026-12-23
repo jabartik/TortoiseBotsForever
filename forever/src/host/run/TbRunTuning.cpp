@@ -117,6 +117,7 @@ std::uint32_t SecondsOf(char const* key, std::uint32_t fallbackMs, std::int32_t 
 bool corruptAbort = true;       // TortoiseBots.Run.CorruptAbort; world thread only (the config load and the runs share it)
 bool ledgeHold = true;          // TortoiseBots.Run.LedgeHold; world thread only (read at config load, checked before any run scan)
 bool junkAtRests = false;       // TortoiseBots.Run.JunkAtRests; world thread only (read at config load, checked on each rest tick)
+bool holdClearOfIdle = false;   // TortoiseBots.Run.HoldClearOfIdle; world thread writes at config load, checked before any run read
 
 } // namespace
 
@@ -135,11 +136,17 @@ bool JunkAtRestsOn()
     return junkAtRests;
 }
 
+bool HoldClearOfIdleOn()
+{
+    return holdClearOfIdle;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
     ledgeHold = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeHold", true);
     junkAtRests = sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false);
+    holdClearOfIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearOfIdle", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;
@@ -173,6 +180,7 @@ void LoadConfig()
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.WadeDepthYd", defaults.wadeDepthYd), 0.5f, 5.0f, defaults.wadeDepthYd,
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
+    tuning.holdClearOfIdle = holdClearOfIdle;
     tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop);
     tuning.standHoldOwnsTank = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank);
     tuning.restSettleMs = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.RestSettleMs",

@@ -1535,6 +1535,18 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
         hold->second.epoch = ai->MovementEpoch();
 }
 
+// TortoiseBots.Run.HoldClearOfIdle (the chase is held in ai::IdleClearReachHeld): a tank whose chase is held is not left idle.
+void SuperviseIdleClear(Player* bot, PlayerbotAI* ai)
+{
+    if (!ai::IdleClearEngageDue(ai, bot))
+        return;
+    // The lead engage's own picks (a healer's attacker first, then the nearest), those in melee reach only.
+    std::vector<PartyAttacker> picks = PickPartyAttackersForLead(bot, ai, RunOf(bot));
+    picks.erase(std::remove_if(picks.begin(), picks.end(),
+        [bot](PartyAttacker const& pick) { return !bot->IsWithinMeleeRange(pick.unit); }), picks.end());
+    EngagePartyAttackerForLead(bot, ai, picks);
+}
+
 // A refused or unseen pick must not leave the out-of-fight lead idle for the whole party fight: retry the ranked eligible
 // attackers once a second, bounded, while the lead stays idle and the live run's party still fights. A newer movement order
 // or the run's end/replacement stops it; ResumeLiftedRunHold then puts the hold back or drops it.
@@ -2808,6 +2820,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::LedgeHoldSupervise(ai, bot);
     // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.
     ai::LedgeHoldNet(ai, bot);
+    SuperviseIdleClear(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
     // object: the shape the action reads). At most once per second per bot; the core's accept (ResurrectResponse, Response 0 = accept, MiscHandler.cpp:553-584)
