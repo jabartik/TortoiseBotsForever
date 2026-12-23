@@ -14,6 +14,7 @@
 #include "playerbot/strategy/hunter/HunterActions.h"
 #include "PathGenerator.h"
 #include "host/run/TbRunHooks.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.LedgeLetGo
 #include "host/TbGridHelpers.h"
 #include "host/TbGuidKey.h"
 #include "host/TbSpellTargetingPure.h"
@@ -1172,7 +1173,7 @@ bool AttackersValue::RunnerLetGoAtLedge(Unit* target, Player* bot)
     }
     // The cheap filters first: a ledge candidate of a bot bound to an active
     // dungeon run (random bots and normal groups are never touched).
-    if (!ai::RunnerOverLedge(facts) || !TortoiseBots::run::BotInLiveRun(bot))
+    if (!ai::RunnerOverLedge(facts) || !TortoiseBots::DungeonRun::Tuning().ledgeLetGo || !TortoiseBots::run::BotInLiveRun(bot))
         return false;
     bool complete = true, cliff = false;
     if (entry != book.end() && entry->second.readUntil > now)

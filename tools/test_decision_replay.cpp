@@ -580,6 +580,16 @@ void TestStandHoldOwnsTankTuningRoundTrips()
     CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == false);
 }
 
+// The ledge let-go's key, the same round trip.
+void TestLedgeLetGoTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.ledgeLetGo = true;
+    CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).ledgeLetGo == true);
+    CHECK(DecodeTuning(ParseText("{}")).ledgeLetGo == false);
+    CHECK(tuned != DungeonRun::RunTuning{});
+}
+
 // The run keys the policy reads that the tuning had not carried yet, the same round trip: a capture taken with them
 // replays with them. A record without them keeps the shipped values (pack mop-up on).
 void TestLaterRunKeysTuningRoundTrips()
@@ -1084,6 +1094,7 @@ int main()
     TestFightBackRangedFollowTuningRoundTrips();
     TestLaterRunKeysTuningRoundTrips();
     TestStandHoldOwnsTankTuningRoundTrips();
+    TestLedgeLetGoTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

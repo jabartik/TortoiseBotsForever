@@ -104,9 +104,9 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         self.assertNotIn("HeldByRun", ACTION[:ACTION.index("class AutoReleaseSpiritAction")])
 
     def test_the_ledge_rule_asks_for_the_run_not_the_dead_bots_hold(self):
-        # #1265: the hold's query answers for dead bots only; the ledge let-go is a living bot's question.
+        # #1265: the hold's query answers for dead bots only; the ledge let-go is a living bot's question, behind its own key.
         ledge = body(ATTACKERS, "bool AttackersValue::RunnerLetGoAtLedge(", "\n}\n")
-        self.assertIn("!TortoiseBots::run::BotInLiveRun(bot)", ledge)
+        self.assertIn("!TortoiseBots::DungeonRun::Tuning().ledgeLetGo || !TortoiseBots::run::BotInLiveRun(bot))", ledge)
         self.assertNotIn("HeldByRun", ledge)
 
     def test_a_paused_or_stopped_run_releases_as_before(self):
