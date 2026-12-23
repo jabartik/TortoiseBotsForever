@@ -610,7 +610,7 @@ A skull a player moves onto a living hostile of the fight becomes the focus ahea
 
 ### Crowd control
 
-With `AiPlayerbot.DungeonRunAutoCc = 1` (default `0`), the run marks a pull that brings more than `AiPlayerbot.DungeonRunAutoCcAbove` bodies (default `2`, so a pack of 3 or more) from what the party really has. Before the pull it picks the pack's most dangerous units: a caster or healer first, the plan's `cc_always`/`cc_priority` entries next, then the family's reliability. In the fight it marks a joiner while more than the threshold of units are still unheld. The order names its family, so only that class row casts on the mark, and the run's own icons and the bots' marks come off when the run ends.
+With `AiPlayerbot.DungeonRunAutoCc = 1` (without a line in the config file: off in a five-man run, on in a raid run), the run marks a pull that brings more than `AiPlayerbot.DungeonRunAutoCcAbove` bodies (default `2`, so a pack of 3 or more) from what the party really has. Before the pull it picks the pack's most dangerous units: a caster or healer first, the plan's `cc_always`/`cc_priority` entries next, then the family's reliability. In the fight it marks a joiner while more than the threshold of units are still unheld. The order names its family, so only that class row casts on the mark, and the run's own icons and the bots' marks come off when the run ends.
 
 With `AiPlayerbot.DungeonRunLowKillFirstPct` above `0` (default `35`, clamped `0..60`), an engaged `kill_first` unit at or under that health percent is focused ahead of every rank so fleeing units die before they pull another pack.
 

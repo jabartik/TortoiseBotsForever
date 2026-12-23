@@ -48,7 +48,7 @@ The plan's first step stands at 190.819 126.329 137.227.
 | Key | Recorded value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | `0` | Every recorded run used `0`; nothing to set. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | Shipped at this value since 1.0. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The cap the runs used. |
@@ -62,7 +62,7 @@ The plan's first step stands at 190.819 126.329 137.227.
 | `TortoiseBots.Run.PatrolGateDirection` | `1` | `1` | Shipped at this value since 1.0. |
 | `TortoiseBots.Run.ChasePathCache` | `1` | `1` | Shipped at this value since 1.0. |
 
-`AiPlayerbot.DungeonRunAutoCc` ships as `0`, as every recorded run used it. Keep `AiPlayerbot.DungeonSelfClear` on.
+`AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
 ## The route
 

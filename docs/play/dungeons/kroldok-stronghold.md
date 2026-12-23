@@ -129,7 +129,7 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
   first-kill units on her own row.
 - **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
   page; the plan's own `comment` column changes only when the plan is exported again.
-- **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The
+- **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   run placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its value changes nothing. The plan's own authored floor points are the only stands that happen.
@@ -153,7 +153,7 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored floor points are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
