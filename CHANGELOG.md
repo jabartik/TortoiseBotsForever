@@ -14,6 +14,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Enhancement shaman bots with Maelstrom Weapon cast Lightning Bolt when five charges are up, before Earth Shock.
 - Dungeon runs: with `TortoiseBots.Run.RestSettleMs` a full rest waits until the healer's buffs are cast and his mana is back (default off) (#1265)
 - Dungeon runs: a plain weapon-shot pull (not a pull spell) can stop the walking tank for his shot instead of walking on into the pack, on plan `pull` rows with flag `1048576`, or on every such pull that is not a player's own with `TortoiseBots.Run.PullShotStop = 1` (default off) (#1265)
+- Elemental shaman bots drop Searing Totem against a single enemy and cast Chain Lightning on it while above half mana.
 - Run: a fish that joined a fight and hurts nobody is no longer chased into the water, waited for or a reason to refuse the wipe return (#1265)
 - Run: a loot step walks the looter into the loot code's own range of a chest before opening it, and a chest refused as too far is walked to once more before the run pauses (#1265)
 - Run leader: a plan `pull` or `boss` row can set a kill order (flag `32768`, five-man parties): the skull then follows the pull row's own `entries` order, or on a boss row the `kill_first` boss-tactic priorities, instead of going to a mana user first, and crowd control may still hold one mob of such a type while another stays free. Rows without the flag play as before (#1265)

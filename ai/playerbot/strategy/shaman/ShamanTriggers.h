@@ -2,6 +2,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/policy/class/ShamanStoneclawPolicy.h"
+#include "playerbot/policy/class/ShamanChainLightningPolicy.h"
 #include "playerbot/policy/class/ShamanEarthShockPolicy.h"
 #include "playerbot/policy/class/ShamanRecallPolicy.h"
 #include "ShamanTotemGroupPolicy.h"
@@ -988,6 +989,22 @@ namespace ai
 
 
     CAN_CAST_TRIGGER(ChainLightningTrigger, "chain lightning");
+
+    // Elemental against one enemy (ShamanChainLightningPolicy.h).
+    class ChainLightningSingleTargetTrigger : public Trigger
+    {
+    public:
+        ChainLightningSingleTargetTrigger(PlayerbotAI* ai) : Trigger(ai, "chain lightning single target") {}
+
+        virtual bool IsActive() override
+        {
+            if (!ShamanSingleChainLightningAllows(AI_VALUE(uint8, "attackers count"),
+                    AI_VALUE2(uint8, "mana", "self target")))
+                return false;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            return target && ai->CanCastSpell("chain lightning", target, true, nullptr, true);
+        }
+    };
 
     // Tank pack filler: Chain Lightning only into a 2+ pack provided nothing
     // is hitting the tank. Once mobs reach the tank, hard-casting is
