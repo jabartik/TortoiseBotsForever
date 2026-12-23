@@ -6,7 +6,6 @@
 // Winsock must precede windows.h to avoid the winsock1/winsock2 header collision.
 #ifdef _WIN32
 #include <winsock2.h>
-#include "host/TbLiveKeys.h"
 #include <ws2tcpip.h>
 #include <windows.h>
 #pragma comment(lib, "ws2_32.lib")
@@ -21,6 +20,7 @@ extern char** environ;
 #endif
 
 #include "TbDashboardLauncher.h"
+#include "host/TbLiveKeys.h"
 #include "TbDashboardAutostartPure.h"
 #include "TbDashboardProbe.h"
 #include "TbDashboardWorkerThread.h"
