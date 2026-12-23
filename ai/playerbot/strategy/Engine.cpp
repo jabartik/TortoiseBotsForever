@@ -922,9 +922,10 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             // E2E green: PerformanceMonitor stub
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
             Player* const requester = event.getOwner();
-            action->SetPlayerOrder(ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
+            bool const ordered = ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
                 requester && (!requester->GetSession() || requester->GetSession()->IsBot()),
-                event.getSource() == "tb run order"));
+                event.getSource() == "tb run order");
+            action->SetPlayerOrder(ordered);
             bool isUseful = action->isUseful();
             action->SetPlayerOrder(false);
 // E2E green: pmo stub
@@ -939,7 +940,10 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
                 {
                     action->MakeVerbose(event.getOwner() != nullptr);
                     // E2E green: PerformanceMonitor stub
+                    Spell const* const channelBefore = ai->GetBot()->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
                     bool executionResult = ListenAndExecute(action, event);
+                    if (ordered)
+                        ai->NoteOrderedChannel(channelBefore);
 // E2E green: pmo stub
 
                     MultiplyAndPush(action->getContinuers(), 0.0f, false, event, "cont");

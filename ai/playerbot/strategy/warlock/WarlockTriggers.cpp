@@ -1014,8 +1014,8 @@ bool RainOfFireChannelCheckTrigger::IsActive()
                 CcGuard ccGuard(ai);
                 if (ccGuard.AreaChannelStop(spell))
                     return true;
-                uint8 aoeCount = AoeCountValue::CountFor(bot, spell->m_spellInfo);
-                return aoeCount < 2;
+                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
+                return !ai->OrderedChannelSpared(spell) && AoeCountValue::CountFor(bot, spell->m_spellInfo) < 2;
             }
         }
     }
