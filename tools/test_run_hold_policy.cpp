@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 using TortoiseBots::run::HoldFate;
 using TortoiseBots::run::HoldFateNote;
@@ -184,6 +185,17 @@ int main()
     using TortoiseBots::run::LiftedHoldReplayDirectHold;
     CHECK(!LiftedHoldReplayDirectHold(true));
     CHECK(!LiftedHoldReplayDirectHold(false));
+
+    // TortoiseBots.Run.StandHoldOwnsTank: the run's `attack` chase left the lead on his walk back, then a pack by the runner's
+    // way withdraws it with a party-wide `follow`. For the lead that is a `stay` at his present spot, over his return point:
+    // he is left out; the followers still withdraw.
+    using TortoiseBots::run::RunFollowVerb;
+    CHECK(std::strcmp(RunFollowVerb(true, true, true), "") == 0);
+    CHECK(std::strcmp(RunFollowVerb(true, false, true), "follow") == 0);
+    CHECK(std::strcmp(RunFollowVerb(true, true, false), "stay") == 0);
+    CHECK(std::strcmp(RunFollowVerb(true, false, false), "follow") == 0);
+    // A player-led run and a player's own order: everybody follows.
+    CHECK(std::strcmp(RunFollowVerb(false, true, true), "follow") == 0);
 
     std::printf("ok: %d checks\n", checks);
     return 0;

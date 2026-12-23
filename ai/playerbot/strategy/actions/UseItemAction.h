@@ -10,6 +10,7 @@
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "host/TbBehaviourStats.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 
 namespace ai
 {
@@ -134,12 +135,19 @@ namespace ai
         virtual uint32 GetItemId() override
         {
             std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", getName());
+            // A dungeon run's loan the bot may no longer use is not its item.
+            items.remove_if([this](Item* item) { return TortoiseBots::RunGivenItems::Barred(item->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
             if (items.empty())
             {
                 return sRandomItemMgr.GetRandomPotion(bot->GetLevel(), effect);
             }
 
-            return BestOffCooldownItemId(items);
+            // A dungeon run's potions are drunk before the bot's own.
+            std::list<Item*> given;
+            for (Item* item : items)
+                if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+                    given.push_back(item);
+            return BestOffCooldownItemId(given.empty() ? items : given);
         }
 
         bool Execute(Event& event) override

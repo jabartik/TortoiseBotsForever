@@ -1,4 +1,5 @@
 #include "host/TbAutoFood.h"
+#include "host/TbRunLent.h"
 
 #include "host/TbAutoFoodPure.h"
 
@@ -84,7 +85,7 @@ uint32_t StockItem(Player* bot, uint32_t itemId, std::vector<uint32_t> const& st
     for (uint32_t oldId : staleIds)
     {
         if (uint32_t const oldCount = bot->GetItemCount(oldId, false))
-            bot->DestroyItemCount(oldId, oldCount, true, false);
+            TortoiseBots::DestroyOwnItems(bot, oldId, oldCount);
     }
 
     return needed;

@@ -241,5 +241,13 @@ std::size_t ForEachStillRegistered(Entries const& entries, FindFn&& find, Fn&& f
     }
     return ran;
 }
+// What the run's party-wide `follow` sends one bot. A bot-led run's lead bot has nobody to follow: he holds where he stands
+// ("stay"), which also writes that spot as the point he returns to. "" : he is left out (`tankWalksBack`).
+inline char const* RunFollowVerb(bool botLedRun, bool isLead, bool tankWalksBack)
+{
+    if (!botLedRun || !isLead)
+        return "follow";
+    return tankWalksBack ? "" : "stay";
+}
 }  // namespace run
 }  // namespace TortoiseBots

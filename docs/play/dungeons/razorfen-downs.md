@@ -24,12 +24,12 @@ guide_blurb: "the three legs, the 59 pulls and the three bosses, proven at level
 # Razorfen Downs Guide
 
 Razorfen Downs is a five-man instance on map 129. The `razorfen_downs` plan is proven end to end: a full
-self-driven run finished all 488 steps, cleared 59 of 59 pulls and killed the three bosses, with 0 deaths, 0 wipes,
+self-driven run of the 488-step plan finished all 488 steps, cleared 59 of 59 pulls and killed the three bosses, with 0 deaths, 0 wipes,
 0 pauses and 0 helps, in 4814 seconds (about 80 minutes).
 
 - **Recommended level:** 40 or higher. The proof ran a level-40 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `razorfen_downs` (3 legs, 488 steps, 59 pulls).
+- **Plan:** `razorfen_downs` (3 legs, 489 steps, 59 pulls).
 
 ## Before you start
 
@@ -50,7 +50,7 @@ The plan is three legs, one per boss, and the run plays them in order.
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `mordresh_fire_eye` | 62 | 10 | The outer ring from the instance entrance to Mordresh Fire Eye. |
-| 1 | `glutton` | 150 | 30 | The loop back through the central ring and down into the lower level, to Glutton. |
+| 1 | `glutton` | 151 | 30 | The loop back through the central ring and down into the lower level, to Glutton. |
 | 2 | `amnennar_the_coldbringer` | 276 | 19 | The lower level, then back up to the top ring and Amnennar the Coldbringer. |
 
 Every leg is walk, pull, boss: the run gathers the party, pulls each listed pack, and moves on when the pack is
@@ -71,6 +71,15 @@ party leader watches the fight.
 
 A named caster, Ragglesnout (7354), is on the plan's kill-first list. If he joins a pull, damage dealers switch to
 him until he is down.
+
+## The Glutton floor on core 0.1.43
+
+The proof run above is older than ForeverCore 0.1.43. On that core a move row before pull group 20 ended inside the
+pack while Glutton was on his lap, and the party wiped. The rows now pull group 19 and Glutton together on their lane
+first (run step 122), then walk to a stand and pull group 20 (step 124), resting before both. Run steps 113 to 131
+were played 3 times of 3 at level 40 with these rows: 0 deaths, 0 wipes, 0 pauses. In two of the three tries Glutton
+walked into the party before step 122 and died there; the lowest health was 41 %. This is a segment proof; no full run
+has been played with these rows.
 
 ## Known limits
 

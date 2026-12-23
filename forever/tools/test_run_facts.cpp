@@ -2475,6 +2475,59 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             failures.push_back("#1265: FillStandPatrols must carry the next point onto the kept UnitFact, and leave it unread "
                                "when the obs has none");
     }
+    // #1265 TortoiseBots.Run.PatrolGateEndPull: a kept patrol brings its whole formation past the 16-patrol cut, and a
+    // read that still left a patrol out is never counted from (the hold ends as without the key).
+    {
+        world = {{9, Seen{true, true}}};
+        DungeonRun::RunTuning const saved = DungeonRun::Tuning();
+        DungeonRun::RunTuning tuned = saved;
+        tuned.patrolGateEndPull = true;
+        DungeonRun::SetTuning(tuned);
+        auto patrol = [&](std::uint64_t handle, float dist, std::uint64_t formation)
+        {
+            fx::StandPatrolObs o;
+            o.handle = handle;
+            o.entry = 10471;
+            o.x = stand.x - dist; // west of the lead bot: its distance from the pull's way too
+            o.y = stand.y;
+            o.z = stand.z;
+            o.distLead = dist;
+            o.hostile = true;
+            o.alive = true;
+            o.ownWaypoint = true;
+            o.formation = formation;
+            o.level = 60;
+            return o;
+        };
+        for (std::uint64_t const others : {15u, 16u})
+        {
+            // The blocker on the way, its mate far out, and nearer patrols of other formations that hold nothing.
+            std::vector<fx::StandPatrolObs> seen = {patrol(300, 15.0f, 500), patrol(301, 55.0f, 500)};
+            for (std::uint64_t i = 0; i < others; ++i)
+                seen.push_back(patrol(310 + i, 45.0f + static_cast<float>(i) * 0.1f, 600 + i));
+            Run r = Start(&pullPlan, 1);
+            Facts f = pullFacts(22.0f, true);
+            f.units.front().x = stand.x + 22.0f;
+            f.units.front().y = stand.y;
+            f.standPartyLevel = 60;
+            fx::FillStandPatrols(f, r, pull.z, seen);
+            std::size_t mates = 0;
+            for (UnitFact const& u : f.standPatrols)
+                mates += u.formation == 500 ? 1 : 0;
+            for (int i = 0; i < 400 && r.state == State::Running && r.pulls == 0; ++i)
+                Tick(r, f, kTickMs);
+            // 15 others: the read holds everything, the blocker's two count in and the shot goes out. 16: one is left out.
+            bool const ok = mates == 2 && (others == 15
+                ? r.state == State::Running && r.pulls == 1 && r.standPullCounted.size() == 2
+                : r.state == State::Paused && r.pulls == 0 && r.standPullCounted.empty() &&
+                    r.note.find("of the pull's way for 180 s") != std::string::npos);
+            if (!ok)
+                failures.push_back("#1265: the patrol read must keep a formation whole and count nothing from a cut read; " +
+                    std::to_string(others) + " others: mates " + std::to_string(mates) + ", counted " +
+                    std::to_string(r.standPullCounted.size()) + ", " + r.note);
+        }
+        DungeonRun::SetTuning(saved);
+    }
     // #942 r7: the row's own formations on Forever. (a) The read: a stand-pull row's units carry their formation, the pack
     // spawns' formations fill Facts::standPullOwnRead / standPullOwnAlive, the scope drops another formation walking
     // through the radius; a plain row's units carry none and nothing is read. (b) The DME seq 22 shape through the policy:

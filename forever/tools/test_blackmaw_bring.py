@@ -50,7 +50,7 @@ class BlackmawBring(unittest.TestCase):
         self.assertIn('!DungeonRun::AtBringSource(*route,', bring)
         self.assertIn('UnsummonPetTemporaryIfAny', bring)
         routes = (RUN.parents[2].parent / 'runtime/DungeonRunApi.h').read_text()
-        self.assertIn('{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}', routes)
+        self.assertIn('{229, -20, -352, 31.85f, 8, 57, -530, -5.88f, 8, 0, 0, true}', routes)
 
     def test_landing_read_takes_every_members_waking_range(self):
         # A follower can be woken farther out than the lead bot (lower level, larger reach): each member's own read.

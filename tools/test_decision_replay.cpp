@@ -571,6 +571,15 @@ void TestFightBackRangedFollowTuningRoundTrips()
     CHECK(DecodeTuning(older).fightBackRangedFollow == false);
 }
 
+// The stand hold's key on the tank's walk back, the same round trip.
+void TestStandHoldOwnsTankTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.standHoldOwnsTank = true;
+    CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).standHoldOwnsTank == true);
+    CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == false);
+}
+
 void TestFixtureStatus()
 {
     Fixture fixture;
@@ -1052,6 +1061,7 @@ int main()
     TestPatrollerShotGateTuningRoundTrips();
     TestStallShortStepOffTuningRoundTrips();
     TestFightBackRangedFollowTuningRoundTrips();
+    TestStandHoldOwnsTankTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

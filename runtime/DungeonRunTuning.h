@@ -108,6 +108,7 @@ struct RunTuning
     std::uint32_t standHoldRecallMs = 0;                 // TortoiseBots.Run.StandHoldRecallSec (0: off)
     bool standHoldRangedHitKeep = false;                 // TortoiseBots.Run.StandHoldRangedHitKeep (off: a ranged attacker on a member releases the tank)
     bool ammoForeverCrafted = false;                     // TortoiseBots.Run.AmmoForeverCrafted
+    bool stockPotions = false;                           // TortoiseBots.Run.StockPotions (off: the run gives its bots no potions and raises no drink line)
     std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
     std::uint32_t standPullWanderWaitMs = 0;             // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = false;                  // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
@@ -118,6 +119,7 @@ struct RunTuning
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrolGateDirection = false;                    // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
+    bool patrolGateEndPull = false;                      // TortoiseBots.Run.PatrolGateEndPull (off: a stand pull's patrol hold that ends pauses the row)
     bool repullSharedSpawns = false;                     // TortoiseBots.Run.RepullSharedSpawns (off: a zero-match pull row is skipped not-cleared)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
@@ -137,6 +139,7 @@ struct RunTuning
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
     bool ledgeHold = false;                              // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
     bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
+    bool standHoldOwnsTank = false;                      // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
     std::uint32_t restSettleMs = 0;                      // TortoiseBots.Run.RestSettleMs (0: a full-flag rest row ends the moment its lines are met)
 };
 
@@ -152,12 +155,13 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.idleStallMs == b.idleStallMs && a.walkMovingCapMs == b.walkMovingCapMs &&
         a.deepUnitYd == b.deepUnitYd && a.wadeDepthYd == b.wadeDepthYd &&
         a.standHoldRecallMs == b.standHoldRecallMs && a.standHoldRangedHitKeep == b.standHoldRangedHitKeep &&
-        a.ammoForeverCrafted == b.ammoForeverCrafted &&
+        a.ammoForeverCrafted == b.ammoForeverCrafted && a.stockPotions == b.stockPotions &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
-        a.patrolGateDirection == b.patrolGateDirection && a.repullSharedSpawns == b.repullSharedSpawns &&
+        a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&
+        a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&
         a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
@@ -167,7 +171,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
-        a.restSettleMs == b.restSettleMs;
+        a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

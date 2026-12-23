@@ -198,6 +198,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += tuning.ignoreUnattackable ? "true" : "false";
     out += ",\"standPullAwayLocate\":" + std::string(tuning.standPullAwayLocate ? "true" : "false");
     out += ",\"fightBackRangedFollow\":" + std::string(tuning.fightBackRangedFollow ? "true" : "false");
+    out += ",\"standHoldOwnsTank\":" + std::string(tuning.standHoldOwnsTank ? "true" : "false");
     out += "}";
     return out;
 }

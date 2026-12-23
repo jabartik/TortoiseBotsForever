@@ -19,6 +19,7 @@
 // World thread, from BotMgr's per-bot pass beside TickBotOrder and
 // TickGuildMail. No database call here: the store API owns every query.
 #include "host/TbHostGuildOrderDisenchant.h"
+#include "host/TbRunLent.h"
 #include "host/TbBackpackSlots.h"
 
 #include "host/TbHostCapitalErrands.h"
@@ -276,7 +277,7 @@ bool FindStackForMail(Player* bot, uint32_t itemId, uint32_t want, Item*& out)
 // dismounted first: a moving or mounted bot cannot finish the cast.
 bool StartCast(Player* bot, BotState& st, DisenchantQueueEntry const& head, Item* item)
 {
-    if (!bot->GetSession())
+    if (!bot->GetSession() || TortoiseBots::SpendsLentItem(bot, kSpellDisenchant, item))
         return false;
     if (bot->isMoving())
         bot->StopMoving();

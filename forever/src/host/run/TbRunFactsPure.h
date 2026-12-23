@@ -647,6 +647,7 @@ struct CreatureObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     std::uint32_t spawnId = 0;      // Creature::GetSpawnId (0: none or dynamic); UnitFact::spawnId
     std::uint32_t respawnSec = 0;   // Creature::GetRespawnDelay in seconds (0: none or not read); UnitFact::respawnSec (TortoiseBots.Run.RespawnedPackClears)
     std::uint32_t formOf = 0;       // the entry a script changed it away from: ForeverCore has no such record, so always 0 (not known)
@@ -937,6 +938,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.distLead = c.distLead;
         u.distSpot = fromPoint;
@@ -1067,6 +1069,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
@@ -1173,6 +1176,7 @@ struct HopObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float distLead = 0.0f;
     bool inCombat = false;
@@ -1215,6 +1219,7 @@ inline void ReadHopUnits(Facts& f, DungeonRun::Run const& run, float cx, float c
         UnitFact u;
         u.guid = h.handle;
         u.entry = h.entry;
+        u.aquatic = h.aquatic;
         u.distLead = h.distLead;
         u.x = h.x;   // where it stands: HopUnitsAtReach leaves out the ones deep under the lead bot (bfd-978)
         u.y = h.y;
@@ -2084,6 +2089,10 @@ struct StandPatrolObs
     // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
     bool nextKnown = false;
     float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
+    // #1265: the patrol gate's counted-in pull (TortoiseBots.Run.PatrolGateEndPull) judges what may be counted.
+    std::uint32_t level = 0;
+    bool normalRank = false;
+    bool coreBoss = false; // IsDungeonBoss or isWorldBoss
 };
 
 // One full lap of a patrol's waypoint path by its handle (0: not read), asked by FillStandPatrols for the patrols it keeps.
@@ -2154,9 +2163,10 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
 // kMaxStandPatrols kept: the ones standing on a way a pull can run (kStandPullPathClearYd of it) first, then the nearest.
 // Returns how many.
 inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float rowZ, std::vector<StandPatrolObs> const& seen,
-    StandPatrolLapFn const& lapOf = StandPatrolLapFn())
+    StandPatrolLapFn const& lapOf = StandPatrolLapFn(), bool seenCut = false)
 {
     f.standPatrols.clear();
+    f.standPatrolsCut = false;
     if (!StandPatrolsWanted(f, r))
         return 0;
     float const range = StandPatrolScanYd(f, r);
@@ -2243,9 +2253,31 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
     });
     if (ranked.size() > kMaxStandPatrols)
         ranked.resize(kMaxStandPatrols);
+    std::vector<StandPatrolObs const*> listed;
+    listed.reserve(ranked.size());
     for (RankedPatrol const& entry : ranked)
+        listed.push_back(entry.obs);
+    // #1265 TortoiseBots.Run.PatrolGateEndPull: a kept patrol brings its whole formation, past the cut, the range and the
+    // floor band, so the count never misses a member (the boss among them). A patrol still left out, here or by the scan's
+    // own cut (`seenCut`), marks the read incomplete.
+    if (DungeonRun::Tuning().patrolGateEndPull)
     {
-        StandPatrolObs const* o = entry.obs;
+        std::vector<std::uint64_t> formations;
+        for (StandPatrolObs const* o : listed)
+            if (o->formation)
+                formations.push_back(o->formation);
+        for (StandPatrolObs const& o : seen)
+            if (o.formation && o.handle && o.hostile && o.attackable && o.alive && !o.inCombat && !own(o) &&
+                std::find(formations.begin(), formations.end(), o.formation) != formations.end() &&
+                std::find(listed.begin(), listed.end(), &o) == listed.end())
+                listed.push_back(&o);
+        f.standPatrolsCut = seenCut;
+        for (StandPatrolObs const* o : kept)
+            if (std::find(listed.begin(), listed.end(), o) == listed.end())
+                f.standPatrolsCut = true;
+    }
+    for (StandPatrolObs const* o : listed)
+    {
         UnitFact u;
         u.guid = o->handle;
         u.entry = o->entry;
@@ -2262,6 +2294,9 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
         u.nextX = o->nextX;
         u.nextY = o->nextY;
         u.nextZ = o->nextZ;
+        u.level = o->level;
+        u.normalRank = o->normalRank;
+        u.coreBoss = o->coreBoss;
         f.standPatrols.push_back(u);
     }
     return f.standPatrols.size();
@@ -2626,6 +2661,7 @@ struct EngagedObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float distLead = 0.0f;
     float distSpot = -1.0f;         // distance from the hold spot during a hold (-1: not read; UnitFact::distSpot)
@@ -2666,6 +2702,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     UnitFact u;
     u.guid = e.handle;
     u.entry = e.entry;
+    u.aquatic = e.aquatic;
     u.distLead = e.distLead;
     u.x = e.x;
     u.y = e.y;
@@ -3326,6 +3363,7 @@ inline void ReadHoldUnits(Facts& f, ai::PlanStep const& step, std::vector<Creatu
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
@@ -3573,6 +3611,7 @@ inline void ReadEscortAttackers(Facts& f, StepWorld& w)
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;

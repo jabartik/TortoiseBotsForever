@@ -23,6 +23,7 @@
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "host/run/TbRunSneak.h"
 #include "slice/SliceHybridPolicy.h"
@@ -1598,6 +1599,9 @@ OrderAnswer DoAttack(Party const& ctx, ResolvedParty const& party, od::Parsed co
             Unit* victim = bot->GetVictim();
             if (IsTankMember(bot) && victim && victim != target && victim->IsAlive() && victim->GetVictim() == bot)
                 continue;
+            // TortoiseBots.Run.StandHoldOwnsTank: nor does a lead bot on his walk back chase a fleeing mob.
+            if (ctx.fromRun && ctx.runRec && bot == party.lead && DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run))
+                continue;
         }
         batch.Add(bot, "attack", true, named != nullptr);
         batch.Back().unit = guid;
@@ -1620,13 +1624,28 @@ OrderAnswer DoFocus(Party const& ctx, ResolvedParty const& party, od::Parsed con
     Unit* target = ResolveUnit(ctx, party, p.handle, p.targetToken, guid, judged);
     if (!target)
         return Refuse(judged.ok ? od::Refused("invalid-target", "No unit with that GUID is on the group's map and instance.") : judged);
+    // TortoiseBots.Run.StandHoldOwnsTank: `focus` ends a bot's `stay`, so the run's own focus leaves out a lead bot the
+    // stand hold is walking back. A player's `.tb cmd` is not the run's order and reaches him.
+    bool const tankWalksBack = ctx.fromRun && ctx.runRec && DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run);
+    bool leftOut = false;
     Batch batch(ctx.fromRun);
     for (Player* bot : party.bots)
         if (bot->IsAlive() && !IsRouteOrWalkOwned(ctx, bot))
         {
+            if (tankWalksBack && bot == party.lead)
+            {
+                leftOut = true;
+                continue;
+            }
             batch.Add(bot, "focus", true, false);
             batch.Back().unit = guid;
         }
+    if (batch.items.empty() && leftOut)
+    {
+        // Nobody else to send: the skull alone, which the focus orders would have set.
+        SetPersistentSkull(ctx, party, target);
+        return Accept(OrderAnswer(), "party", 0);
+    }
     OrderAnswer refusal;
     if (batch.items.empty() || !PreflightBatch(batch, refusal))
         return batch.items.empty() ? Refuse("failed", "No bot of the group accepted the focus order.") : refusal;
@@ -1748,6 +1767,7 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
     std::string const& only = std::string())
 {
     Batch batch(ctx.fromRun);
+    bool leftOut = false;
     for (Player* bot : party.bots)
     {
         if (!bot->IsAlive())
@@ -1755,6 +1775,11 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         if (!only.empty() && !StringEqualI(bot->GetName(), only))
             continue;
         std::string const verb = verbFor(bot);
+        if (verb.empty())
+        {
+            leftOut = true;
+            continue;
+        }
         // A `follow` is movement: a member held where it stands for its own revive bring, route return or summon walk
         // keeps that hold (the run's own `stay` there still reaches it).
         if (verb == "follow" && IsRouteOrWalkOwned(ctx, bot))
@@ -1764,6 +1789,8 @@ OrderAnswer DoPartyWide(Party const& ctx, ResolvedParty const& party, std::strin
         batch.Add(bot, verb, true, false);
     }
     OrderAnswer refusal;
+    if (batch.items.empty() && leftOut)
+        return Accept(OrderAnswer(), "party", 0);
     if (batch.items.empty())
         return Refuse(only.empty() ? "failed" : "no-bot",
             only.empty() ? "No bot of the group accepted the order." : std::string("That bot is not in your commanded group."));
@@ -1912,7 +1939,12 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
         case od::Verb::Stay:
             return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("stay"); }, p.bot);
         case od::Verb::Follow:
-            return DoPartyWide(ctx, party, order, nowMs, [&](Player* bot) { return std::string((ctx.fromRun && bot == party.lead && ctx.commander.IsEmpty()) ? "stay" : "follow"); });
+        {
+            // TortoiseBots.Run.StandHoldOwnsTank: the lead's `stay` would replace the point he is walking back to.
+            bool const botLed = ctx.fromRun && ctx.commander.IsEmpty();
+            bool const tankWalksBack = botLed && ctx.runRec && DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run);
+            return DoPartyWide(ctx, party, order, nowMs, [&](Player* bot) { return std::string(run::RunFollowVerb(botLed, bot == party.lead, tankWalksBack)); });
+        }
         case od::Verb::Hold:
             return DoPartyWide(ctx, party, order, nowMs, [](Player*) { return std::string("hold"); });
         case od::Verb::Portal:

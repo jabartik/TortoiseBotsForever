@@ -227,18 +227,12 @@ struct RunRec
     bool preHasItem = false;                    // loot: the carrier, or a party bot, holds the step's item
     std::string preHolder;                       // ... the first bot that does
 
-    // ---- item-leg skip (AiPlayerbot.DungeonRunGiveItems): the item instances the run created for its bots, taken back at the end,
-    // when a bot leaves the party and when a real player joins. `giveRun`: the run hands items out (a bot-only party at the start,
-    // or AiPlayerbot.DungeonRunBotKeysForPlayers = 1). One entry per bot: the entry and the exact instance the run created.
-    struct GivenItem
-    {
-        uint32 item = 0;
-        uint32 itemGuid = 0;
-    };
-    std::map<ObjectGuid, std::vector<GivenItem>> given;
+    // ---- item-leg skip (AiPlayerbot.DungeonRunGiveItems). `giveRun`: the run hands items out (a bot-only party at the start,
+    // or AiPlayerbot.DungeonRunBotKeysForPlayers = 1). What it handed out is in runtime/RunGivenItemRegistry.h, by runId.
     bool giveRun = false;
     std::set<ObjectGuid> bagsFullLogged;        // a bot whose bags refused a needed item: one note per run
     bool restJunkDone = false;                   // TortoiseBots.Run.JunkAtRests: this rest already had its clean-up (cleared when the phase leaves Rest)
+    std::set<ObjectGuid> potionsRefusedLogged;  // TortoiseBots.Run.StockPotions: a bot that could take no stack, one log line per run
 
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
     struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };

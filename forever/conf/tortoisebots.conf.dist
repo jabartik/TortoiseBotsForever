@@ -1454,6 +1454,19 @@ TortoiseBots.Run.StandHoldRecallSec = 0
 TortoiseBots.Run.StandHoldRangedHitKeep = 0
 
 #
+#    TortoiseBots.Run.StandHoldOwnsTank
+#        Description: With 1, while the stand hold of a plan's stand pull is walking the tank back, the run's own engage on
+#                     arrival, pick-up, focus and party-wide attack and follow orders leave him out, so he finishes the walk
+#                     before attacking again. A mob on a healer still goes to him, and so does everything once he is back (the
+#                     row's walk allowance, 8 yd unless the row sets another) or the hold is released. A player's own
+#                     orders, raids, events and a lead bot that is not the tank are not touched. With 0 those orders take
+#                     him off the walk. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldOwnsTank = 0
+
+#
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
@@ -1541,6 +1554,21 @@ TortoiseBots.Run.AmmoForeverCrafted = 0
 #
 
 TortoiseBots.Run.AmmoFreeSlotReserve = 0
+
+#
+#    TortoiseBots.Run.StockPotions
+#        Description: At the start of a dungeon run, and at a rest or step boundary out of combat when fewer than 2 are
+#                     left, every host bot of the party gets 5 healing potions of its level, mana users that are not
+#                     tanks also 5 mana potions. No stack takes one of a bot's last 4 free bag slots. The run takes back
+#                     what is not drunk when it ends; loot of the same potion stays with the bot. Not for hired
+#                     companions or a player's own bots, and nothing with a real player in the party. In a run the server
+#                     leads the tank drinks a healing potion below 30 % health. Each stack lives in memory
+#                     only: it is never saved, so a crash or a logout takes it. Re-read by .reload config; potions already given stay until the
+#                     run ends.
+#        Default:     0
+#
+
+TortoiseBots.Run.StockPotions = 0
 
 #
 #    TortoiseBots.Run.StandPullWanderWaitSec
@@ -1815,6 +1843,20 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 TortoiseBots.Run.PatrolGateDirection = 0
 
 #
+#    TortoiseBots.Run.PatrolGateEndPull
+#        Description: What a stand-pull pull row does when its wait for another patrol ends without a clear way. On: it does
+#                     not pause at once but holds once more with a 20 yd clearance. A patrol still inside after that is
+#                     counted into the pull with its group and the shot goes out, unless the pack and the patrol together
+#                     are more than the row's `item` (4 without one): then the run pauses naming them. A boss, a unit a boss
+#                     row lists and an elite 3 or more levels above the party are never counted in and keep the full
+#                     clearance. Off pauses when the first wait ends. Re-read on .reload config; a running run uses the new
+#                     value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrolGateEndPull = 0
+
+#
 #    TortoiseBots.Run.RepullSharedSpawns
 #        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
 #                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when
@@ -1893,7 +1935,8 @@ TortoiseBots.Run.PullStepCapSec = 0
 #                     player's own stops the walking puller once the target is in the shot's range and in sight, so
 #                     the shot goes out (it is refused while he walks,
 #                     and he can walk on into the pack). With 0 only a dungeon run's pull rows with flag 1048576 do
-#                     this. Stand pulls are not touched. Re-read on .reload config; a running run uses the new value on
+#                     this. Nothing changes while the puller or a party member is in combat. Stand pulls are not
+#                     touched. Re-read on .reload config; a running run uses the new value on
 #                     its next tick.
 #        Default:     0
 #

@@ -235,10 +235,15 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertNotIn("Num(kStandPullPathClearYd)", gate)
         other = body(POLICY, "inline const UnitFact* StandPullOtherPatrol(", "\n}\n")
         self.assertIn("float pathClearYd, float& path, bool& anyNearPath)", other)
-        self.assertIn("py <= pathClearYd", other)
+        self.assertIn("StandPullPatrolNear(r, f, pull, u, clearYd, pathClearYd)", other)
+        near = body(POLICY, "inline PatrolNear StandPullPatrolNear(", "\n}\n")
+        # The row's way clearance, narrowed at most (#1265: the second hold), never widened.
+        self.assertIn("float const wayClearYd = PatrolGateYd(r, f, u, pathClearYd);", near)
+        self.assertIn("n.pathYd <= wayClearYd", near)
+        self.assertIn("std::min(yd, kPatrolGateEndYd) : yd", body(POLICY, "inline float PatrolGateYd(", "\n}\n"))
         way = body(POLICY, "inline bool StandPullWayHeld(", "\n}\n")
         self.assertIn("float const pathClearYd = StandPullPathClearYdOf(*s);", way)
-        self.assertIn("Num(pathClearYd) + \" yd clear", way)
+        self.assertIn("Num(PatrolGateYd(r, f, *other, pathClearYd)) + \" yd clear", way)
         pause = body(POLICY, "inline std::string StandPullPathNeverClearLine(", "\n}\n")
         self.assertIn("Num(pathClearYd)", pause)
 

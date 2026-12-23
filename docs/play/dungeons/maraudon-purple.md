@@ -23,7 +23,7 @@ guide_blurb: "the six legs, 135 pulls and five bosses, run to the end at level 5
 # Maraudon Purple Guide
 
 Maraudon purple is the purple-side wing of map 349. The `maraudon_purple` plan has been run end to end: a full
-self-driven run finished all 1513 steps and all 135 pulls, killed Lord Vyletongue, Celebras the Cursed, Landslide,
+self-driven run of the 1513-step plan finished all 1513 steps and all 135 pulls, killed Lord Vyletongue, Celebras the Cursed, Landslide,
 Tinkerer Gizlock and Princess Theradras, with 0 wipes, 0 pauses, 0 helps and 0 assertions, and one member death at
 step 193. The tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
 
@@ -31,7 +31,7 @@ step 193. The tank never died. Rotgrip and the two lake-floor Thessala Hydras ar
   sludge formations can wipe a party. The proof ran a level-50 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a
   priest, a mage, a rogue and a hunter.
-- **Plan:** `maraudon_purple` (6 legs, 1513 steps, 135 pulls).
+- **Plan:** `maraudon_purple` (6 legs, 1514 steps, 135 pulls).
 
 ## Before you start
 
@@ -55,7 +55,7 @@ The plan is six legs, and the run plays them in order. Steps and pulls are the p
 | 0 | `lord_vyletongue` | 572 | 70 | The purple-side entrance and first caves: sludge, lurker, satyr and trickster packs pulled before the walk reaches them, the two ambush rows, three two-lap patrol waits, authored stand pulls and full rests, then Lord Vyletongue. |
 | 1 | `celebras_the_cursed` | 127 | 15 | The route to Celebras the Cursed and his boss step. |
 | 2 | `landslide` | 209 | 16 | The route down to Landslide and his boss step. |
-| 3 | `tinkerer_gizlock` | 379 | 19 | The long cavern and lake-shore route to Tinkerer Gizlock; it stays off the lake floor. |
+| 3 | `tinkerer_gizlock` | 380 | 19 | The long cavern and lake-shore route to Tinkerer Gizlock; it stays off the lake floor. |
 | 4 | `rotgrip` | 106 | 5 | Five packs and the walk to the dry upper floor before Princess Theradras' chamber; Rotgrip and the lake-floor hydras are left alone, so the leg has no boss step. |
 | 5 | `princess_theradras` | 120 | 10 | The ten packs around the upper chamber and Princess Theradras. |
 
@@ -95,6 +95,13 @@ end note as a kill. This proof killed all five boss steps.
   door: his lane lies below every walk and no stand within 25 yd exists. The two hydras (12207) stand under the lake
   surface; the old leg 3 and leg 4 detours into the lake are now shore points. The route climbs to Princess Theradras
   on the dry upper floor instead.
+
+## The Diemetradon stand on core 0.1.43
+
+The full run is older than ForeverCore 0.1.43. The rows now stop at a new stand in leg 3 and shoot pull group 9, the
+four Diemetradons, from it after a rest to 95 %, before the route walks through them. Run steps 990 to 1003 were played
+3 times of 3 at level 50 with these rows: 0 deaths, 0 wipes, 0 pauses. This is a segment proof; no full run has been
+played with these rows.
 
 ## Known limits
 

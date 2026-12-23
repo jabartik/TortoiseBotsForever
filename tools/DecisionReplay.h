@@ -288,6 +288,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.standPullAwayLocate = found->b;
     if (const MiniJson::Value* found = tune.Find("fightBackRangedFollow"); found && found->kind == MiniJson::Value::Bool)
         tuning.fightBackRangedFollow = found->b;
+    if (const MiniJson::Value* found = tune.Find("standHoldOwnsTank"); found && found->kind == MiniJson::Value::Bool)
+        tuning.standHoldOwnsTank = found->b;
     return tuning;
 }
 

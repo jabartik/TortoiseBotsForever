@@ -460,6 +460,8 @@ struct StandPackReach
     std::uint32_t spawnId = 0;           // its DB spawn id (the body scan's expected-patroller wait); 0: not read
     // #1265: it only stands: idle (no fight, no victim, not evading), not moving, on no walking or wandering path. False: not read.
     bool standing = false;
+    std::uint64_t formation = 0;         // #1265: the formation it walks in (UnitFact::formation's handle); 0: not read
+    bool aquatic = false; // a true fish (UnitFact::aquatic)
 };
 
 // A dead member's body and the live units the glue read around it (Facts::rezBodies): no revive and no resurrection
@@ -469,6 +471,24 @@ struct RezBodyRead
     std::string name;                    // the dead member
     float x = 0.0f, y = 0.0f, z = 0.0f;  // where its body lies
     std::vector<StandPackReach> packs;   // the live hostiles the glue read around it
+};
+
+// Where the dead-lead raise may land (Run::raiseSpots, Run::ghostRescueAt): beside the living member `anchor`, or, with
+// atPoint, on the point of plan step `step`, reached in the anchor's copy.
+struct RaiseSpot
+{
+    std::string anchor;                 // empty (Run::ghostRescueAt): beside the lead bot, as every other rescue
+    bool atPoint = false;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::size_t step = static_cast<std::size_t>(-1);
+};
+
+// The glue's read of one asked spot (Facts::raiseLandings): the party landing's own check. hostile empty: clear.
+struct RaiseLanding
+{
+    std::string anchor;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    std::string hostile;
 };
 
 // A living body of a stand-pull pull row's own formation (Facts::standPullOwnBodies), read with the row's own creatures
@@ -1564,6 +1584,16 @@ constexpr std::uint32_t kReviveBringMemberCombatMs = 120000;
 // `bring` teleports of one member for one revive: the third time pauses naming it (kReviveBringMemberCombatMs bounds the
 // member's own fight). These are not the far bring's, so they count neither toward its step cap nor a step's budget.
 constexpr std::uint32_t kReviveBringTries = 2;
+// The lead bot dead with a member waiting for its bring, out of combat, this long: the dead are raised beside that member
+// (DeadLeadRaiseTick).
+constexpr std::uint32_t kDeadLeadRaiseMs = 30000;
+// A full wipe's return still owed keeps the dead this long out of combat before the dead-lead raise takes them.
+constexpr std::uint32_t kOwedReturnRaiseMs = 45000;
+// A landing's read counts only while the member it lies beside stands this close to where it was read: the raise lands
+// on the read coordinates, and a few yards nearer a unit can break the clearance.
+constexpr float kRaiseReadDriftYd = 1.0f;
+// A step this far outside a living, skipped boss's waking reach is still too near him (BossSkipSettle).
+constexpr float kBossSkipMarginYd = 5.0f;
 // A dead member's body this close to a live, unpulled pack (or the unit's own aggro reach plus kLiveHostileMarginYd when
 // that is more: the same clearance the run's walks and stands keep): no revive and no resurrection raises the member
 // there, the deaths loop otherwise (Maraudon purple: a mage raised on its own body 9.9 yd from a live trickster camp
@@ -1585,6 +1615,7 @@ static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.Refus
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == false, "TortoiseBots.Run.PatrolGateDirection default is off");
+static_assert(RunTuning{}.patrolGateEndPull == false, "TortoiseBots.Run.PatrolGateEndPull default is off");
 static_assert(RunTuning{}.repullSharedSpawns == false, "TortoiseBots.Run.RepullSharedSpawns default is off");
 static_assert(RunTuning{}.deferredOpenAnyStep == false, "TortoiseBots.Run.DeferredOpenAnyStep default is off");
 static_assert(RunTuning{}.torchBodyMarginYd == 8.0f, "TortoiseBots.Run.TorchBodyMarginYd default is 8 (kLiveHostileMarginYd)");
@@ -1642,6 +1673,7 @@ struct UnitFact
     // (ScriptChangedEntry; 0: none). His guid still carries the spawn's entry, so a boss that
     // changes entry mid-fight (Thekal 14599 -> 14509) is still the boss.
     std::uint32_t formOf = 0;
+    bool aquatic = false; // a true fish (Creature::IsAquatic: it lives only in liquid)
     float distLead = 0.0f;
     float x = 0.0f, y = 0.0f; // hold units and patrollers: where it stands (HoldStands: the side the event comes from);
                               // a raid boss fight's attackers: where the add stands (RaidHealerGuard's nearest dps);
@@ -1854,6 +1886,8 @@ struct UnitFact
     // destination, the next waypoint). nextKnown false: not read, or it stands (between splines, at a node).
     bool nextKnown = false;
     float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
+    // Facts::standPatrols: a dungeon or world boss by the core's own flags (never counted into a pull).
+    bool coreBoss = false;
     // Facts::engagedUnits only: a same-group party member a creature holds with a damage-break charm (Possess 17244,
     // CharmYieldPolicy.h). The member's entry is left 0 so no plan row matches it; the charmer's entry names the
     // possession in notes and the member's name is carried for EngagedUnitsNote ("possessed by 10436: Gamag at 62 %").
@@ -2552,6 +2586,7 @@ struct OwnUnitFact
     bool fleeing = false;        // running from the fight (UnitFact::fleeing's rule)
     bool evading = false;        // running home (UnitFact::evading's rule): alive and still the row's, just not attackable now
     bool summon = false;         // a summoned creature (the core's IsSummon): one that leaves the map is never held
+    bool aquatic = false;        // a true fish (UnitFact::aquatic)
     // A dead body's time left before its corpse is removed, from the host's read of the creature's decay and respawn
     // timers: -1 when unread or not a dead creature. A loot-ahead skips a body with under 5 s left.
     std::int32_t corpseRemainSec = -1;
@@ -2963,6 +2998,12 @@ struct Facts
     // member a live, unpulled pack can reach (kRezBodyClearYd). rezBodiesRead false: not read (no body is held).
     bool rezBodiesRead = false;
     std::vector<RezBodyRead> rezBodies;
+    // The landings Run::raiseSpots asked for on the tick before (a spot not listed was not read).
+    std::vector<RaiseLanding> raiseLandings;
+    // A boss step's own living boss as the glue found him: where he stands (his home while he fights or runs back) and
+    // the largest waking reach any of the party's bots has on him.
+    bool bossWakeRead = false;
+    float bossWakeX = 0.0f, bossWakeY = 0.0f, bossWakeZ = 0.0f, bossWakeYd = 0.0f;
     std::vector<ai::ApproachPoint> fetchSpots;
     // AiPlayerbot.DungeonRunFightForward (default 1): FightForwardTick may leave the moves to a close pack out.
     bool fightForward = true;
@@ -3053,6 +3094,10 @@ struct Facts
     // lead bot that walk a waypoint patrol or follow a living waypoint leader (any entry), with distLead, x, y, z and
     // formation (PatrolStandPullGate: no other patrol near when the pull goes out).
     std::vector<UnitFact> standPatrols;
+    // The lowest level of a living party bot, read with standPatrols (0: not read): the patrol gate's counted-in pull.
+    std::uint32_t standPartyLevel = 0;
+    // standPatrols left a patrol out (the list's cut, or the scan's): TortoiseBots.Run.PatrolGateEndPull counts none then.
+    bool standPatrolsCut = false;
     // A stand-pull pull row: the formations of the creatures of its entries whose DB spawn lies in its radius, found by
     // guid on the map wherever they are, alive or dead (ScopeStandPullFacts: the pack is known before any of it is in
     // the read's range, and after the member in the radius died).
@@ -4454,6 +4499,11 @@ struct Run
     // ... and how long this blocker has stood within kStandPullPathClearYd of the pull's way (or by the step-off point)
     // without a break (0: not there): only a patrol standing there ends the wait in a pause, never one merely crossing it.
     std::uint32_t standPullPathMs = 0;
+    // TortoiseBots.Run.PatrolGateEndPull: how far the ended hold has gone (0: the first hold; 1: the second, with the
+    // narrow clearance; 2: the second is over too; 3: a count was cut at the shot, the row counts no more), and the
+    // counted-in patrol units, part of this step's pull.
+    std::uint8_t standPullEndStage = 0;
+    std::unordered_set<std::uint64_t> standPullCounted;
     // The wait for the row's own unit that is running home or cannot be pulled yet (kStandPullEvadeWaitMs): its own clock,
     // so a spent gate (a resume) or a long lap wait is no reason to pause on the first such read.
     std::uint32_t standPullEvadeMs = 0;
@@ -4592,6 +4642,9 @@ struct Run
     std::uint32_t standHoldFightMs = 0;
     std::uint32_t standHoldEngagedMs = 0;
     bool standHoldKeeps = false;
+    // TortoiseBots.Run.StandHoldOwnsTank: the hold keeps a tank still on his way back to the hold point (set each tick by
+    // StandTankHoldTick): the run's own engage, pick-up and focus leave him on the walk (StandHoldOwnsTankNow).
+    bool standHoldOwnsTank = false;
     bool standHoldReleased = false;
     bool standHoldInterceptOn = false;      // Maraudon 286: the tank's meeting point with a ringed pack (latched for the fight)
     float standHoldInterceptX = 0.0f, standHoldInterceptY = 0.0f, standHoldInterceptZ = 0.0f;
@@ -5919,6 +5972,25 @@ struct Run
     std::vector<std::string> ghostRescues;
     std::unordered_map<std::string, std::uint64_t> ghostRescuedAt;
     std::unordered_map<std::string, std::uint32_t> ghostRescueTries;
+    // The dead-lead raise (DeadLeadRaiseTick): where this tick's ghostRescues land (anchor empty: beside the lead bot), how
+    // long the lead bot has lain dead with a member waiting for its bring, the landings asked of the glue, not asked
+    // again before raiseAskAtMs, and why the raise did not go or did not hold (the 240 s pause names it).
+    RaiseSpot ghostRescueAt;
+    std::uint32_t deadLeadMs = 0;
+    std::vector<RaiseSpot> raiseSpots;
+    std::uint64_t raiseAskAtMs = 0;
+    std::string raiseWhy;
+    bool raiseSent = false; // a raise beside a spot went out for these dead (the wipe return's ghost raise stands aside)
+    bool raiseRefused = false; // ... or its teleport was refused (DeadLeadRaiseRefused)
+    // The skip of a living boss (BossSkipArm, BossSkipSettle): the boss row whose living boss was last read, where and how far he wakes;
+    // the row whose skip waits for the party's return to the last clear point, and whether that return was started; the
+    // row the run already paused once for (no second pause), and whether it stands in that pause now.
+    std::size_t bossAliveRow = static_cast<std::size_t>(-1);
+    float bossAliveX = 0.0f, bossAliveY = 0.0f, bossAliveZ = 0.0f, bossAliveYd = 0.0f;
+    std::size_t bossSkipRow = static_cast<std::size_t>(-1);
+    bool bossSkipArmed = false;
+    std::size_t bossSkipAskedRow = static_cast<std::size_t>(-1);
+    bool bossSkipPaused = false;
     bool walkBack = false;
     bool walkBackDirect = false; // straight to the last point in hops (before a replay of every point)
     std::size_t walkBackStart = 0; // the plan step the walk back began at (the straight target, or the replay's start)
@@ -8395,6 +8467,8 @@ TB_RUN_FN void ResetStep(Run& r)
         r.standPullBlockerGuid = 0;
         r.standPullBlockerMs = 0;
         r.standPullPathMs = 0;
+        r.standPullEndStage = 0;
+        r.standPullCounted.clear();
         r.standPullEvadeMs = 0;
         r.standPullHeldTarget = 0;
         r.standPullHeldGuid = 0;
@@ -11665,6 +11739,12 @@ inline void BeginRegroup(Run& r)
     r.wipeFightAfterUp = false;
     r.wipeFightBeforeUp = false;
     r.wipeDeadSeen = false;
+    r.deadLeadMs = 0; // the dead-lead raise's clock, asked landings and reason are the regroup's
+    r.raiseSpots.clear();
+    r.raiseAskAtMs = 0;
+    r.raiseWhy.clear();
+    r.raiseSent = false;
+    r.raiseRefused = false;
     // A new regroup judges its own ghosts; a far body's rescue queued on this very tick (FarGhostRaise runs before the regroup
     // opens) keeps its try, so the cap and the spacing count every attempt.
     for (auto it = r.ghostRescueTries.begin(); it != r.ghostRescueTries.end();)
@@ -11988,6 +12068,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.wipeReturnDue = false;
     r.wipeReturnStandRow = false;
     r.standRefused = false;
+    r.bossSkipRow = static_cast<std::size_t>(-1); // a skip of a living boss ends with its row
+    r.bossSkipPaused = false;
     r.pendingMissing = 0;
     // #940: the loot fight-cut marker belongs to the step it was set in: a step done by any route drops it, so a later
     // return to that step (a wipe go-back) does not name a fight of the earlier visit in its note.
@@ -12970,6 +13052,9 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
         r.note = UnreachableMoveStopNote(r);
         return false;
     }
+    r.bossSkipPaused = false; // #1265: a resume of the skip's question takes him on
+    if (kind == ResumeKind::Player)
+        r.bossSkipRow = static_cast<std::size_t>(-1); // ... and so does one of a return that was refused
     // A run holding in escort mode (Run::escortWait, EscortWaitDue) has no row of its own: the wait goes on where it
     // stands (EscortWaitTick), the party at the event's NPC, with no step to reset and no route to regroup (the plan's
     // last point would walk it away from him). Every other pause needs its row.
@@ -13249,6 +13334,14 @@ TB_RUN_FN bool Skip(Run& r)
     if (r.state == State::Done || !s)
         return false;
     bool const wasPaused = r.state == State::Paused;
+    // #1265: a boss who lives. The first skip brings the party back to the last clear point before it goes on
+    // (BossSkipArm, BossSkipSettle); a skip while that return is under way, or from the pause it ends in, goes on at
+    // once, the party walking the plan's way from where it stands. A skip through a held fight stays one, and a
+    // player-led run skips as before (the player leads the way).
+    bool const fromBack = r.bossSkipRow == r.step || (wasPaused && r.bossSkipPaused && r.bossSkipAskedRow == r.step);
+    bool const backFirst = !fromBack && s->kind == PlanStepKind::Boss && r.bossAliveRow == r.step && !r.playerLed &&
+        !HeldFightSkipAllowed(r);
+    r.bossSkipPaused = false;
     // A skip a held fight allowed (the pause for a unit that cannot die now, or the running step whose whole fight is
     // such units, HeldFightSkipAllowed) lets those units go for the leg: they are no event fight, so the next step does
     // not pause on them again (the watch stays, CannotDieNow still reads them held).
@@ -13281,7 +13374,7 @@ TB_RUN_FN bool Skip(Run& r)
         r.missing.insert(r.pendingMissing);
     if (s->kind == PlanStepKind::Open)
         r.skippedOpenStep = r.step;
-    if (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss)
+    if (!backFirst && (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss))
         r.notCleared.insert(r.step);
     // The step's pull state goes with the step (NextStep -> ResetStep); a
     // target refused as invalid-target is already out of reach for the run.
@@ -13305,9 +13398,22 @@ TB_RUN_FN bool Skip(Run& r)
         r.deathBaselineDue = true; // ... and the dead found on the next tick are its baseline, not new deaths
     }
     r.resumesByItself = false;
+    if (backFirst)
+    {
+        r.bossSkipRow = r.step;
+        r.bossSkipArmed = false;
+        r.fighting = false;
+        ResetStep(r);
+        r.note = "skip of a living boss: the party goes back to the last clear point first, then on";
+        return true;
+    }
     NextStep(r, "skipped step " + std::to_string(skipped));
-    if (wasPaused && r.state == State::Running)
+    if ((wasPaused || fromBack) && r.state == State::Running)
+    {
         BeginRegroup(r);
+        if (fromBack)
+            r.walkBackDue = true;
+    }
     return true;
 }
 
@@ -18956,6 +19062,8 @@ inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, 
 {
     if (m.offPlanMap || m.otherCopy || m.held || m.frozen)
         return true;
+    // A follower 2.5 yd straight below on a separate floor reads as across until the hold is armed: no floor is that low, and
+    // before #1265 nothing checked a plain crossing at all.
     return !m.airborne && m.z >= hop.groundZ - kCrossedFellBelowYd &&
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }
@@ -19858,12 +19966,50 @@ inline bool UnitStalledOutOfReach(const Facts& f, const UnitFact& u)
     return UnitStalledPositionOutOfReach(f, u);
 }
 
-// Facts::hopUnits without the units deep under the water (UnitDeepUnderWater): a walk's hop pull never pulls them.
-inline std::vector<UnitFact> HopUnitsAtReach(const Facts& f)
+// #1265, Blackfathom Deeps step 349: a pool fish joined, held the row after its pack died, was pulled again (the tank swam 130 yd after it)
+// and refused the wipe's return. A true fish (it lives only in liquid: a murloc or naga can walk out and is not one) that the current row
+// does not list and hurting nobody now holds no row, stand or wipe return, and the run does not send the tank after it. It is marked
+// nothing: whoever it bites fights it as always. No liquid read on the fish: a fish is one wherever it reads (over the surface too).
+inline bool IsStepTarget(const PlanStep& s, std::uint32_t entry);
+template <class Unit> inline bool IdleFish(const Run& r, const Facts& f, const Unit& fish)
 {
+    const PlanStep* const s = Current(r);
+    if (!fish.aquatic || !s || IsStepTarget(*s, fish.entry))
+        return false;
+    auto const hurts = [&fish](const std::vector<UnitFact>& units)
+    {
+        for (const UnitFact& u : units)
+            if (u.guid == fish.guid && (u.reachesTarget || u.hitting || u.castingAtRange))
+                return true;
+        return false;
+    };
+    if (hurts(f.engagedUnits) || hurts(f.partyAttackers) || hurts(f.raid.walkAttackers))
+        return false;
+    for (const MemberFact& m : f.members)
+        if (hurts(m.engaged))
+            return false;
+    return true;
+}
+
+// Whether the run is walking into liquid: the point it walks to (the walk back's own, else the current row's) lies in it, or a swim
+// flag says the way does. A fish can bite there, so no fish is left out of the guards of that move, hop or landing.
+inline bool WalkIntoLiquid(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    if (!s)
+        return false;
+    const PlanStep& to = r.walkBack && r.plan && r.walkBackIdx < r.plan->steps.size() ? r.plan->steps[r.walkBackIdx] : *s;
+    return ((s->flags | to.flags) & ai::kPlanFlagSwimOk) != 0 || PointInLiquid(&f, to.x, to.y, to.z);
+}
+
+// Facts::hopUnits without the units deep under the water (UnitDeepUnderWater) and, on a dry walk, the fish hurting nobody (IdleFish): a
+// walk's hop pull never pulls them.
+inline std::vector<UnitFact> HopUnitsAtReach(const Run& r, const Facts& f)
+{
+    bool const wet = WalkIntoLiquid(r, f);
     std::vector<UnitFact> out;
     for (const UnitFact& u : f.hopUnits)
-        if (!UnitDeepUnderWater(f, u))
+        if (!UnitDeepUnderWater(f, u) && (wet || !IdleFish(r, f, u)))
             out.push_back(u);
     return out;
 }
@@ -21399,6 +21545,7 @@ inline bool RunCcBreakTick(Run& r, const Facts& f, std::uint32_t dt, std::string
         return true;
     r.ccBreakGuid = best->guid;
     r.ccBreakMs = 0;
+    // No StandHoldOwnsTankNow exception: this goes out once a unit, so a tank left out would leave the fight stalled.
     order = "attack " + std::to_string(best->guid) + " " + f.carrier;
     r.note = "fighting: only the run's crowd control holds this fight: breaking " + std::to_string(best->entry) +
         " one at a time (" + std::to_string(f.ccHeld.size()) + " held)";
@@ -22462,6 +22609,13 @@ TB_RUN_FN bool StandTankHoldKeeps(const Run& r)
     return r.state == State::Running && r.standHoldKeeps && !r.standHoldReleased && r.standHoldStep == r.step;
 }
 
+// TortoiseBots.Run.StandHoldOwnsTank: the run sends the kept tank no order that would take its own walk back off him. Over
+// once he is back at the hold point (Run::standHoldOwnsTank) or the hold is released.
+TB_RUN_FN bool StandHoldOwnsTankNow(const Run& r)
+{
+    return r.standHoldOwnsTank && StandTankHoldKeeps(r);
+}
+
 inline void ClearStandTankHold(Run& r)
 {
     r.standHoldStep = static_cast<std::size_t>(-1);
@@ -22646,6 +22800,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     bool const keptLastTick = r.standHoldKeeps; // why a recall walk built last tick could not go out
     r.standHoldKeeps = false;
+    r.standHoldOwnsTank = false;
     r.standHoldWalkOrder.clear();
     r.standHoldWalkWhy.clear();
     r.standHoldRecallOrder.clear();
@@ -22949,10 +23104,16 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
     // the roam tolerance above applies as before.
     bool const atStand = anchor != st && !r.standHoldInterceptOn &&
         StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *st, *anchor);
+    // TortoiseBots.Run.StandHoldOwnsTank: the run's own orders leave him on the walk until he has arrived (below, where no
+    // walk is sent). A raid's guard is left as it is.
+    r.standHoldOwnsTank = Tuning().standHoldOwnsTank && f.leadIsTank && !f.raid.on && !InEvent(r);
     if (holdAway <= RowStepOffYd(Current(r) ? *Current(r) : *st))
     {
         if (!atStand)
+        {
+            r.standHoldOwnsTank = false; // arrived: the engage on arrival and the pick-ups are free again
             return;
+        }
     }
     if (r.standHoldWalked && r.runMs - r.standHoldWalkMs < kRunWalkStallMs)
         return;
@@ -25612,6 +25773,8 @@ inline std::unordered_set<std::uint64_t> PullPackOf(const Run& r, const UnitFact
         pack.insert(guid);
     for (std::uint64_t guid : r.ccSent)
         pack.insert(guid);
+    for (std::uint64_t guid : r.standPullCounted)
+        pack.insert(guid); // the patrol the gate counted into this pull is no joiner of it
     if (cc)
         pack.insert(cc->guid);
     return pack;
@@ -25831,6 +25994,8 @@ TB_RUN_FN bool PullHoldHealerKeep(float ydToTank, bool sightToTank, bool pullLan
     return !pullLanded || PullHoldHealerStillHeld(ydToTank, sightToTank);
 }
 
+inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target); // with the patrol gate below
+
 // Gathers the party, crowd-controls the plan's cc targets of the pack (a
 // `cc <mark> <guid> <bot>` each, once per unit and step, PickCcOrder), then
 // sends `pullback <guid>`.
@@ -25867,6 +26032,9 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         r.note = WaitNote(r, f) + ": no pull while a party member is dead";
         return;
     }
+    // TortoiseBots.Run.PatrolGateEndPull: the count of a pull with patrols counted in is read again before it goes out.
+    if (!hop && !walkBack && !PatrolGateShotCheck(r, f, u))
+        return;
     // #1016: the stand cannot see the unit: the tank may step off it for the sight only as far as the row allows, and the run walks
     // it there itself (a pause with the line, once, past that).
     if (StandPullNoLosCheck(r, f, u, hop, body, dt, order))
@@ -29819,6 +29987,19 @@ inline std::string RezBodyHeldText(const Run& r, const Facts& f)
     return text;
 }
 
+// The 240 s pause of a regroup whose dead stay down (kRegroupReviveMs), with why the dead-lead raise did not help.
+inline std::string RegroupStillDeadText(const Run& r, const Facts& f)
+{
+    // A body a live pack holds is no "still dead after": the pause names the pack the member lies by.
+    std::string const why = !r.rezBodyHeld.empty()
+        ? "regroup: " + RezBodyHeldText(r, f) +
+            ": no revive there while the pack is alive and not pulled (clear it, or move the party out of its reach), "
+            "then .bot run resume"
+        : "regroup: " + std::to_string(f.dead) + " still dead after " + std::to_string(kRegroupReviveMs / 1000) +
+            " s (cmd revive <bot>, then .bot run resume)";
+    return r.raiseWhy.empty() ? why : why + "; " + r.raiseWhy;
+}
+
 // Every dead member the party's revive would raise (a body, not a ghost: `revive party` leaves a ghost to its own run
 // back, and an absent member is out of the world) lies in a live pack's reach: the revive has nothing to do this tick.
 inline bool ReviveBodyHeldAll(const Run& r, const Facts& f)
@@ -29875,6 +30056,11 @@ inline bool OwnPullUnit(const Facts& f, const PlanStep& s, const StandPackReach&
             for (const UnitFact& own : *list)
                 if (own.guid == u.guid)
                     return true;
+    // #1265: a living body of the row's own formation, whatever its entry (the row need not list an escort).
+    if (u.guid)
+        for (const StandPullOwnBody& body : f.standPullOwnBodies)
+            if (body.guid == u.guid)
+                return true;
     return IsStepTarget(s, u.entry) && ai::PlanDistance(u.x, u.y, u.z, s.x, s.y, s.z) <= kPullSkipOwnYd;
 }
 
@@ -31830,6 +32016,8 @@ inline void ResetStandPullHold(Run& r)
     r.standPullBlockerGuid = 0;
     r.standPullBlockerMs = 0;
     r.standPullPathMs = 0;
+    r.standPullEndStage = 0;
+    r.standPullCounted.clear();
     r.standPullEvadeMs = 0;
     r.standPullCapMs = 0;
     r.standPullNoWalkAsked = false;
@@ -31860,7 +32048,9 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     r.strandWaits = 0;
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
-    r.step = target;
+    // #1265: the return of a skipped living boss leaves the run on the boss row (BossSkipSettle pauses or goes on).
+    if (r.bossSkipRow != r.step)
+        r.step = target;
     // #1104 follow-up (1212 review): a landing at or past the stand a return settled short of was read clear there, so
     // that guard is done. A landing short of it keeps it (StandRefusedWalkTick): the route still has to walk the
     // stand.
@@ -33671,7 +33861,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         if (r.phase == Phase::AwaitPull)
             return true;
     }
-    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(f);
+    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(r, f);
     if (const UnitFact* hopUnit = PickPull(r, f, hopAtReach, 0, true))
     {
         PullUnit(r, f, *hopUnit, order, nullptr, true, dt);
@@ -35573,6 +35763,8 @@ TB_RUN_FN void ScopeStandPullFacts(Run& r, Facts& f)
 {
     if (!StandPullPullRow(r))
         return;
+    if (!Tuning().patrolGateEndPull)
+        r.standPullCounted.clear(); // the key switched off mid-step: a counted patrol is another patrol again
     if (r.standPullOwnStep != r.step)
     {
         r.standPullOwn.clear();
@@ -36265,6 +36457,73 @@ inline bool PatrolWalksAway(const Facts& f, const UnitFact& pull, const UnitFact
     return true;
 }
 
+// TortoiseBots.Run.PatrolGateEndPull (#1265): the second hold's clearance (an equal-level mob's notice range), the units
+// a pull may bring on a row with no `item` of its own, and the level gap past which an elite patrol never counts in.
+constexpr float kPatrolGateEndYd = ai::kAggroDetectionYd;
+constexpr std::uint32_t kPatrolGateEndUnits = 4;
+constexpr std::uint32_t kPatrolGateEndEliteLevels = 3;
+
+// A patrol unit that is never counted into a pull: a boss, a unit a boss row lists, or an elite that many levels above
+// the party (a level not read proves nothing). It keeps the row's full clearance in every stage.
+inline bool PatrolNeverCounted(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (u.coreBoss || PlanBossEntry(r, u.entry))
+        return true;
+    if (r.plan)
+        for (const PlanStep& s : r.plan->steps)
+            if (s.kind == PlanStepKind::Boss && std::find(s.entries.begin(), s.entries.end(), u.entry) != s.entries.end())
+                return true;
+    return !u.normalRank &&
+        (!u.level || !f.standPartyLevel || u.level >= f.standPartyLevel + kPatrolGateEndEliteLevels);
+}
+
+// Whether the row's first hold has ended: the second hold's clearance is narrow (never on an incomplete patrol read).
+inline bool PatrolGateNarrowed(const Run& r, const Facts& f)
+{
+    return Tuning().patrolGateEndPull && r.standPullEndStage && !f.standPatrolsCut;
+}
+
+// The row's clearance `yd` as the patrol `u` is judged by it: narrow on a narrowed row, unless `u` never counts in.
+inline float PatrolGateYd(const Run& r, const Facts& f, const UnitFact& u, float yd)
+{
+    return PatrolGateNarrowed(r, f) && !PatrolNeverCounted(r, f, u) ? std::min(yd, kPatrolGateEndYd) : yd;
+}
+
+// How one listed patrol unit stands to a pull: near the lead bot, on the pull's way, by the step-off point, or past the
+// clearance and walking back (TortoiseBots.Run.PatrolGateDirection). `clearYd` / `pathClearYd` are the row's own; a
+// narrowed row reads the narrow ones, and then only a walk that was read can hold past them. A unit the gate counted
+// into the pull holds nothing.
+struct PatrolNear
+{
+    bool lead = false, path = false, stepOff = false, turning = false;
+    float pathYd = -1.0f, offYd = -1.0f;
+    bool Holds() const { return lead || path || stepOff || turning; }
+};
+inline PatrolNear StandPullPatrolNear(const Run& r, const Facts& f, const UnitFact& pull, const UnitFact& u,
+    float clearYd, float pathClearYd)
+{
+    PatrolNear n;
+    if (!u.hostile || u.guid == pull.guid || r.passed.count(u.guid) || r.standPullCounted.count(u.guid))
+        return n;
+    if (pull.formation && u.formation == pull.formation)
+        return n; // its own formation comes with it anyway
+    bool const narrow = PatrolGateNarrowed(r, f) && !PatrolNeverCounted(r, f, u);
+    float const leadClearYd = PatrolGateYd(r, f, u, clearYd);
+    float const wayClearYd = PatrolGateYd(r, f, u, pathClearYd);
+    n.pathYd = StandPullWayYd(f, pull, u.x, u.y, u.z);
+    n.path = n.pathYd >= 0.0f && n.pathYd <= wayClearYd;
+    // Near the lead bot only on the lead bot's floor: the stand and the pull row may sit at other heights.
+    n.lead = u.distLead <= leadClearYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd;
+    // ... and the same of the point the tank opens from when the stand cannot see the pack (StandPullNoLosCheck): a
+    // patrol clear of the stand but standing by that point is in the fight the shot starts.
+    n.offYd = pull.stepOffKnown ? std::hypot(u.x - pull.stepOffX, u.y - pull.stepOffY) : -1.0f;
+    n.stepOff = n.offYd >= 0.0f && n.offYd <= leadClearYd && std::fabs(u.z - pull.stepOffZ) <= kPackResidueZYd;
+    n.turning = Tuning().patrolGateDirection && !n.lead && !n.path && !n.stepOff && (!narrow || u.nextKnown) &&
+        u.distLead <= leadClearYd + kPatrolGateApproachYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd &&
+        !PatrolWalksAway(f, pull, u);
+    return n;
+}
+
 // The other patrol that holds a pull: another formation's unit within the clearance (clearYd) of the lead bot on the lead
 // bot's floor, within kStandPullPathClearYd of the way `pull` runs to the lead bot, or within the same clearance of the
 // point the tank steps off the stand to (UnitFact::stepOff*, when the stand cannot see the pack and the tank opens a few
@@ -36276,7 +36535,6 @@ inline bool PatrolWalksAway(const Facts& f, const UnitFact& pull, const UnitFact
 inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const UnitFact& pull, float clearYd,
     float pathClearYd, float& path, bool& anyNearPath)
 {
-    auto pathYd = [&](const UnitFact& u) { return StandPullWayYd(f, pull, u.x, u.y, u.z); };
     const UnitFact* other = nullptr;
     path = -1.0f;
     anyNearPath = false;
@@ -36284,25 +36542,13 @@ inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const 
     float bestWay = 0.0f;
     for (const UnitFact& u : f.standPatrols)
     {
-        if (!u.hostile || u.guid == pull.guid || r.passed.count(u.guid))
-            continue;
-        if (pull.formation && u.formation == pull.formation)
-            continue; // its own formation comes with it anyway
-        float const py = pathYd(u);
-        bool const nearPath = py >= 0.0f && py <= pathClearYd;
-        // Near the lead bot only on the lead bot's floor: the stand and the pull row may sit at other heights.
-        bool const nearLead = u.distLead <= clearYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd;
-        // ... and the same of the point the tank opens from when the stand cannot see the pack (StandPullNoLosCheck): a
-        // patrol clear of the stand but standing by that point is in the fight the shot starts.
-        float const offYd = pull.stepOffKnown ? std::hypot(u.x - pull.stepOffX, u.y - pull.stepOffY) : -1.0f;
-        bool const nearStepOff = offYd >= 0.0f && offYd <= clearYd && std::fabs(u.z - pull.stepOffZ) <= kPackResidueZYd;
-        if (nearPath || nearStepOff)
+        PatrolNear const n = StandPullPatrolNear(r, f, pull, u, clearYd, pathClearYd);
+        if (n.path || n.stepOff)
             anyNearPath = true;
-        bool const turning = Tuning().patrolGateDirection && !nearLead && !nearPath && !nearStepOff &&
-            u.distLead <= clearYd + kPatrolGateApproachYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd &&
-            !PatrolWalksAway(f, pull, u);
-        if (!nearLead && !nearPath && !nearStepOff && !turning)
+        if (!n.Holds())
             continue;
+        float const py = n.pathYd, offYd = n.offYd;
+        bool const nearPath = n.path, nearStepOff = n.stepOff;
         // The pull's way first (the nearest to it), then the step-off point (the nearest to it), else the nearest to the
         // lead bot: the party clears the lane it pulls through, not the ground behind it. Its distance from the way is
         // named only for a unit on the way: one holding by the step-off point or by the party reads -1.
@@ -36338,7 +36584,8 @@ inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const st
     // The note names the reading that held it: its way, else its step-off point (the same bound and floor as the step-off
     // read), else the lead bot.
     float const offYd = u.stepOffKnown ? std::hypot(other->x - u.stepOffX, other->y - u.stepOffY) : -1.0f;
-    bool const byStepOff = offYd >= 0.0f && offYd <= clearYd && std::fabs(other->z - u.stepOffZ) <= kPackResidueZYd;
+    float const unitClearYd = PatrolGateYd(r, f, *other, clearYd);
+    bool const byStepOff = offYd >= 0.0f && offYd <= unitClearYd && std::fabs(other->z - u.stepOffZ) <= kPackResidueZYd;
     std::string where;
     if (pathYd >= 0.0f)
         where = Num(pathYd) + " yd from its way";
@@ -36349,7 +36596,8 @@ inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const st
     r.standPullShotGuid = 0; // the pull never went out
     r.note = "patrol pull: " + subject + " waits: patrol " +
         std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol stands " + where + " again (" +
-        Num(pathClearYd) + " yd clear, " + Num(clearYd) + " yd from the lead bot): waiting, never a pull into "
+        Num(PatrolGateYd(r, f, *other, pathClearYd)) + " yd clear, " + Num(unitClearYd) +
+        " yd from the lead bot): waiting, never a pull into "
         "it; the step's idle ceiling ends the wait";
     return true;
 }
@@ -36432,7 +36680,6 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
     float const ax = f.leadX, ay = f.leadY, az = f.leadZ;
     float const bx = st.x, by = st.y, bz = st.z;
     float const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-    float const pathClearYd = std::min(clearYd, kStandPullPathClearYd);
     const UnitFact* blocker = nullptr;
     approachYd = -1.0f;
     nearApproach = false;
@@ -36440,10 +36687,12 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
     float bestYd = 0.0f;
     for (const UnitFact& u : f.standPatrols)
     {
-        if (!u.hostile || r.passed.count(u.guid) || ownUnit(u))
+        if (!u.hostile || r.passed.count(u.guid) || r.standPullCounted.count(u.guid) || ownUnit(u))
             continue;
+        float const unitClearYd = PatrolGateYd(r, f, u, clearYd);
+        float const pathClearYd = std::min(unitClearYd, kStandPullPathClearYd);
         float const standYd = std::fabs(u.z - st.z) <= kPackResidueZYd ? std::hypot(u.x - st.x, u.y - st.y) : -1.0f;
-        bool const nearStand = standYd >= 0.0f && standYd <= clearYd;
+        bool const nearStand = standYd >= 0.0f && standYd <= unitClearYd;
         float t = len2 > 0.0f ? ((u.x - ax) * dx + (u.y - ay) * dy) / len2 : 1.0f;
         t = std::max(0.0f, std::min(1.0f, t));
         float const wayZ = az + t * (bz - az);
@@ -36465,6 +36714,205 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
         approachYd = onApproach ? wayDist : -1.0f;
     }
     return blocker;
+}
+
+// TortoiseBots.Run.PatrolGateEndPull (#1265): whether a bounded blocker's hold that ended with `verdict` is the patrol
+// gate's to handle. The first hold only where the row would pause; the second whatever ends it, so no patrol inside the
+// narrow clearance goes uncounted.
+inline bool PatrolGateEndDue(const Run& r, StandPullVerdict verdict)
+{
+    if (!Tuning().patrolGateEndPull || r.standPullNoWalkAsked || verdict == StandPullVerdict::Wait)
+        return false;
+    return r.standPullEndStage || verdict == StandPullVerdict::Pause;
+}
+
+// The next hold starts with its own clocks: the time patrols held the row comes off the row's clock.
+inline void PatrolGateNextHold(Run& r)
+{
+    r.standPullMs -= std::min(r.standPullMs, r.standPullOtherMs);
+    r.standPullOtherMs = 0;
+    r.standPullBlockerGuid = 0;
+    r.standPullBlockerMs = 0;
+    r.standPullPathMs = 0;
+    r.standPullHeldTarget = 0;
+    r.standPullHeldGuid = 0;
+    r.standPullHeldEntry = 0;
+    r.standPullHeldDist = 0.0f;
+    r.standPullHeldPath = -1.0f;
+    r.standPullHeldPairMs = 0;
+    r.standPullHeldMs = 0;
+}
+
+inline void PatrolGateEvent(Run& r, const char* name, const std::string& why)
+{
+    Run::EventNote event;
+    event.name = name;
+    event.why = why;
+    r.runEvents.push_back(event);
+}
+
+// The pull as it would go now with patrols counted in: the row's living units, and every patrol unit that is counted in
+// already, holds the pull (`holders`) or walks in the formation of such a unit (`formations`).
+struct PatrolGatePull
+{
+    std::size_t pack = 0;
+    std::vector<std::uint64_t> patrol;
+    const UnitFact* never = nullptr; // one of the patrol that is never counted in
+    std::string units;               // "(2 of this pack and 4 of the patrol: ...)"
+    std::string first;               // the first patrol unit, for the pause line
+    std::size_t Sum() const { return pack + patrol.size(); }
+};
+inline PatrolGatePull PatrolGateBuild(const Run& r, const Facts& f, const std::unordered_set<std::uint64_t>& holders,
+    const std::unordered_set<std::uint64_t>& formations)
+{
+    PatrolGatePull p;
+    std::unordered_set<std::uint64_t> pack;
+    for (const UnitFact& u : f.units)
+        if (u.hostile && !r.passed.count(u.guid))
+            pack.insert(u.guid);
+    for (const UnitFact& u : f.packResidue)
+        if (PackResidueOpenUnit(r, f, u))
+            pack.insert(u.guid);
+    for (const UnitFact& u : f.patrollers)
+        if (PatrollerToWaitFor(r, f, u))
+            pack.insert(u.guid);
+    p.pack = pack.size();
+    std::string list;
+    for (const UnitFact& u : f.standPatrols)
+    {
+        if (!u.hostile || pack.count(u.guid) || r.passed.count(u.guid) ||
+            (!r.standPullCounted.count(u.guid) && !holders.count(u.guid) &&
+                !(u.formation && formations.count(u.formation))))
+            continue;
+        if (!p.never && PatrolNeverCounted(r, f, u))
+            p.never = &u;
+        if (p.patrol.empty())
+            p.first = std::to_string(u.entry) + " " + GuidArg(u.guid);
+        if (p.patrol.size() < 8)
+            list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid);
+        p.patrol.push_back(u.guid);
+    }
+    if (p.patrol.size() > 8)
+        list += " (+" + std::to_string(p.patrol.size() - 8) + " more)";
+    p.units = "(" + std::to_string(p.pack) + " of this pack and " + std::to_string(p.patrol.size()) + " of the patrol: " +
+        list + ")";
+    return p;
+}
+
+// The units a pull with patrols may bring: the row's `item`, else kPatrolGateEndUnits.
+inline std::uint32_t PatrolGateLimit(const PlanStep& s)
+{
+    return s.item ? s.item : kPatrolGateEndUnits;
+}
+
+inline std::string PatrolGateOverLimit(const PlanStep& s, const PatrolGatePull& p)
+{
+    return std::to_string(p.Sum()) + " units would come with this pull, over the row's limit of " +
+        std::to_string(PatrolGateLimit(s)) + " " + p.units;
+}
+
+// The pause of a pull the patrol may not come with: a resume pulls it as a plain pull.
+inline void PatrolGatePause(Run& r, const Facts& f, const PlanStep& s, const std::string& who, const std::string& how,
+    const std::string& why, const UnitFact* unit)
+{
+    MarkStandPullSpent(r);
+    if (StandPullNoWalk(s))
+        StandPullWaitPause(r, f, s, StandPullCannotShootLine(who, why), unit);
+    else
+        Pause(r, "patrol pull: patrol " + who + " " + how + ": " + why +
+            ": pull them, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+}
+
+// The last read before the pull on `target` goes out with patrols counted in: the pack or the patrol may have grown since
+// the count. False: nothing is sent (the run paused; or the patrol read is incomplete, nothing is counted from it and the
+// patrol is waited for again).
+inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || r.standPullCounted.empty() || f.anyInCombat)
+        return true;
+    if (f.standPatrolsCut)
+    {
+        r.standPullShotGuid = 0; // the pull never went out
+        r.standPullCounted.clear();
+        r.standPullEndStage = 3; // nothing is counted on this row again: a count and a cut could repeat without end
+        r.note = "patrol pull: the patrol read is incomplete: nothing is counted into the pull, waiting again";
+        return false;
+    }
+    std::unordered_set<std::uint64_t> formations;
+    for (const UnitFact& u : f.standPatrols)
+        if (u.formation && r.standPullCounted.count(u.guid))
+            formations.insert(u.formation);
+    PatrolGatePull const p = PatrolGateBuild(r, f, {}, formations);
+    if (p.patrol.empty() || (!p.never && p.Sum() <= PatrolGateLimit(*s)))
+        return true;
+    std::string const why = p.never
+        ? std::to_string(p.never->entry) + " " + GuidArg(p.never->guid) + " is never counted into a pull (a boss or a high elite)"
+        : PatrolGateOverLimit(*s, p);
+    r.standPullCounted.clear(); // the player's answer pulls what stands there
+    r.standPullShotGuid = 0;
+    PatrolGatePause(r, f, *s, p.first, "was counted into this pull", why, &target);
+    return false;
+}
+
+// The end of a bounded blocker's hold (`other`) on the pulls `pulls`. After the first hold the row does not pause: the
+// clearance drops to kPatrolGateEndYd for one more. A patrol still holding after that is counted into the pull with its
+// whole formation, and the shot goes out, unless the row's units and the patrol's together are over the row's `item`
+// (kPatrolGateEndUnits without one): then the run pauses naming them. True: this tick is done (the row waits, or it
+// paused). False: the end is handled as without the key (a patrol that is never counted in, or none holding).
+inline bool PatrolGateHoldEnd(Run& r, const Facts& f, const PlanStep& s, const std::vector<const UnitFact*>& pulls,
+    const UnitFact& other, float clearYd, float pathClearYd, std::uint32_t dt)
+{
+    if (f.standPatrolsCut || r.standPullEndStage == 3)
+        return false; // nothing is narrowed or counted from an incomplete patrol read, or after a count was cut at the shot
+    std::string const who = std::to_string(other.entry) + " " + GuidArg(other.guid);
+    auto const held = [&]()
+    {
+        r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the wait is the step's work, not idling
+        return true;
+    };
+    if (!r.standPullEndStage)
+    {
+        PatrolGateNextHold(r);
+        r.standPullEndStage = 1;
+        r.note = "patrol pull: patrol " + who + " never left: one more hold with " +
+            Num(std::min(clearYd, kPatrolGateEndYd)) + " yd clear";
+        PatrolGateEvent(r, "patrol-gate-narrow", r.note);
+        return held();
+    }
+    std::unordered_set<std::uint64_t> holders, formations;
+    for (const UnitFact* pull : pulls)
+        for (const UnitFact& u : f.standPatrols)
+            if (StandPullPatrolNear(r, f, *pull, u, clearYd, pathClearYd).Holds())
+            {
+                holders.insert(u.guid);
+                if (u.formation)
+                    formations.insert(u.formation);
+            }
+    PatrolGatePull const p = PatrolGateBuild(r, f, holders, formations);
+    bool fresh = false; // a unit not counted in yet
+    for (std::uint64_t guid : p.patrol)
+        fresh = fresh || !r.standPullCounted.count(guid);
+    if (!fresh)
+        return false;
+    std::string const sum = std::to_string(p.Sum()) + " units, limit " + std::to_string(PatrolGateLimit(s)) + " " + p.units;
+    if (r.standPullEndStage == 1)
+        PatrolGateEvent(r, "patrol-gate-second-over", "patrol " + who + " still holds after the second hold: " +
+            (p.never ? std::to_string(p.never->entry) + " " + GuidArg(p.never->guid) + " is never counted in" : sum));
+    r.standPullEndStage = 2;
+    if (p.never)
+        return false;
+    if (p.Sum() > PatrolGateLimit(s))
+    {
+        PatrolGatePause(r, f, s, who, "never left in two holds", PatrolGateOverLimit(s, p), pulls.front());
+        return true;
+    }
+    PatrolGateNextHold(r);
+    r.standPullCounted.insert(p.patrol.begin(), p.patrol.end());
+    r.note = "patrol pull: patrol " + who + " never left in two holds: counted into this pull, " + std::to_string(p.Sum()) +
+        " units in all, within the limit of " + std::to_string(PatrolGateLimit(s)) + " " + p.units;
+    PatrolGateEvent(r, "patrol-gate-counted", r.note);
+    return held();
 }
 
 // Whether a body pull's unit is left by the gate to its step-off walk instead of the static pause: the stand's sight is
@@ -36624,10 +37072,10 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 float const clearYd = StandPullClearYd(s);
                 for (const UnitFact& p : f.standPatrols)
                 {
-                    if (!p.hostile || p.guid == u.guid || r.passed.count(p.guid) ||
+                    if (!p.hostile || p.guid == u.guid || r.passed.count(p.guid) || r.standPullCounted.count(p.guid) ||
                         (u.formation && p.formation == u.formation))
                         continue;
-                    if (std::hypot(p.x - u.stepOffX, p.y - u.stepOffY) <= clearYd &&
+                    if (std::hypot(p.x - u.stepOffX, p.y - u.stepOffY) <= PatrolGateYd(r, f, p, clearYd) &&
                         std::fabs(p.z - u.stepOffZ) <= kPackResidueZYd)
                         return false;
                 }
@@ -36704,6 +37152,12 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         StandPullDecision const decision = DecideStandPull(sf);
                         if (decision.capMs > StandPullCapMs(r))
                             r.standPullCapMs = decision.capMs;
+                        // TortoiseBots.Run.PatrolGateEndPull: the first end narrows the clearance instead of pausing, and
+                        // the wait below goes on (it takes back a return in flight). The second end pauses: nothing is
+                        // being pulled here.
+                        bool const narrowed = hold.bounded && !r.standPullEndStage &&
+                            PatrolGateEndDue(r, decision.verdict) &&
+                            PatrolGateHoldEnd(r, f, s, {}, *blocker, clearYd, clearYd, dt);
                         if (decision.verdict == StandPullVerdict::PlainPull)
                         {
                             MarkStandPullSpent(r);
@@ -36714,7 +37168,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                                 " s: plain pull";
                             return nullptr;
                         }
-                        if (decision.verdict == StandPullVerdict::Pause)
+                        if (decision.verdict == StandPullVerdict::Pause && !narrowed)
                         {
                             std::uint32_t const rowMs = r.standPullMs;
                             MarkStandPullSpent(r);
@@ -36748,7 +37202,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         }
                         r.note = "patrol pull: waiting at the fight point for patrol " +
                             std::to_string(blocker->entry) + " " + GuidArg(blocker->guid) +
-                            " to leave the firing stand (clear at " + Num(clearYd) + " yd)";
+                            " to leave the firing stand (clear at " + Num(PatrolGateYd(r, f, *blocker, clearYd)) + " yd)";
                         return nullptr;
                     }
                     r.standPullPathMs = 0;
@@ -37043,7 +37497,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         if (pull.stepOffKnown && std::fabs(other.z - pull.stepOffZ) <= kPackResidueZYd)
         {
             float const offYd = std::hypot(other.x - pull.stepOffX, other.y - pull.stepOffY);
-            if (offYd <= clearYd)
+            if (offYd <= PatrolGateYd(r, f, other, clearYd))
                 text += ", " + Num(offYd) + " yd from the step-off point";
         }
         return text;
@@ -37254,6 +37708,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         const UnitFact* other = nullptr;
         const UnitFact* blocked = nullptr; // the static unit whose pull the patrol stands in the way of
         OtherPatrolHold hold;
+        std::vector<const UnitFact*> staticPulls; // every static unit the plain pull could choose
         bool const reservedFallback = !deferredPlainPullable();
         if (fromStand <= RowStepOffYd(s))
             for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
@@ -37267,6 +37722,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         continue;
                     if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
                         continue;
+                    staticPulls.push_back(&u);
                     float pathYd = -1.0f;
                     bool nearPath = false;
                     const UnitFact* const b = StandPullOtherPatrol(r, f, u, clearYd, pathClearYd, pathYd, nearPath);
@@ -37342,6 +37798,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         StandPullDecision const decision = DecideStandPull(sf);
         if (decision.capMs > StandPullCapMs(r))
             r.standPullCapMs = decision.capMs;
+        if (hold.bounded && PatrolGateEndDue(r, decision.verdict) &&
+            PatrolGateHoldEnd(r, f, s, staticPulls, *other, clearYd, pathClearYd, dt))
+            return nullptr;
         if (decision.verdict == StandPullVerdict::PlainPull)
         {
             // One tick of the note, then the gate is spent (as after a resume): the next tick pulls as a plain pull,
@@ -37362,7 +37821,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             MarkStandPullSpent(r); // the gate is spent: a resume pulls as a plain pull
             if (!hold.bounded)
                 Pause(r, "patrol pull: the units that walk no patrol could not be pulled with no other patrol within " +
-                    Num(clearYd) + " yd in " + std::to_string(StandPullCapMs(r) / 1000) +
+                    Num(PatrolGateYd(r, f, *other, clearYd)) + " yd in " + std::to_string(StandPullCapMs(r) / 1000) +
                     " s: pull them, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
             else if (decision.why == StandPullWhy::PathNeverClear)
             {
@@ -37392,8 +37851,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         // with the path owed and the hold spent.
         r.note = "patrol pull: waiting for " + std::to_string(other->entry) + " " + GuidArg(other->guid) +
             " of another patrol, " + otherWhere(*other, *blocked, otherPathYd) +
-            ", to walk off before the units that walk no patrol are pulled (clear at " + Num(clearYd) + " yd, " +
-            Num(pathClearYd) + " yd from the way)";
+            ", to walk off before the units that walk no patrol are pulled (clear at " +
+            Num(PatrolGateYd(r, f, *other, clearYd)) + " yd, " + Num(PatrolGateYd(r, f, *other, pathClearYd)) +
+            " yd from the way)";
         return nullptr;
     }
     held = true;
@@ -37579,6 +38039,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     std::string const waitTail = waitSource.empty() ? std::string() : " [" + waitSource + "]";
     bool const blockerHolds = other && hold.bounded;
     std::string const capS = std::to_string(StandPullCapMs(r) / 1000);
+    if (blockerHolds && PatrolGateEndDue(r, decision.verdict) &&
+        PatrolGateHoldEnd(r, f, s, {pick}, *other, clearYd, pathClearYd, dt))
+        return nullptr;
     switch (decision.verdict)
     {
         case StandPullVerdict::Pull:
@@ -37745,12 +38208,13 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     else
     {
         std::string where = otherWhere(*other, *pick, otherPathYd);
-        if (Tuning().patrolGateDirection && other->distLead > clearYd && otherPathYd < 0.0f &&
+        if (Tuning().patrolGateDirection && other->distLead > PatrolGateYd(r, f, *other, clearYd) && otherPathYd < 0.0f &&
             !PatrolWalksAway(f, *pick, *other))
             where += ", walking back toward the stand";
         r.note = "patrol pull: " + what + " is in shot (" + Num(shotYdOf(*pick)) + " yd), waiting for " +
             std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol, " + where +
-            ", to walk off (clear at " + Num(clearYd) + " yd, " + Num(pathClearYd) + " yd from the way)" + waitTail;
+            ", to walk off (clear at " + Num(PatrolGateYd(r, f, *other, clearYd)) + " yd, " +
+            Num(PatrolGateYd(r, f, *other, pathClearYd)) + " yd from the way)" + waitTail;
     }
     return nullptr;
 }
@@ -37917,7 +38381,7 @@ inline bool StepFightProtectedOwn(Run const& r, Facts const& f, OwnUnitFact cons
     for (UnitFact const& e : f.engagedUnits)
         if (e.guid == u.guid)
             return true;
-    if (r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid))
+    if (r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid) || r.standPullCounted.count(u.guid))
         return true;
     for (std::vector<UnitFact> const* list : {&f.units, &f.patrollers})
         for (UnitFact const& own : *list)
@@ -37964,6 +38428,15 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
         return false;
     if (u.evading || u.fleeing || StepFightUnitRan(r, u.guid) || u.summon)
         return false;
+    auto const later = [&](float x, float y, float z)
+    {
+        return r.plan && !ai::StepOwnsUnit(*s, u.entry, x, y, z) &&
+            ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team);
+    };
+    // A patrol the gate counted into this pull that a later row owns is that row's again once it is out of the fight:
+    // pulled again from its home it would bring that row's pack.
+    if (r.standPullCounted.count(u.guid) && (u.spawnOfLaterRow || (u.homeRead && later(u.homeX, u.homeY, u.homeZ))))
+        return true;
     if (StepFightProtectedOwn(r, f, u))
         return false;
     // R1: another formation's, on a stand-pull pull row.
@@ -37980,13 +38453,8 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
     bool const seen = firstSeen != r.stepFightFirstSeen.end();
     float const hx = u.homeRead ? u.homeX : u.x, hy = u.homeRead ? u.homeY : u.y, hz = u.homeRead ? u.homeZ : u.z;
-    if (r.plan)
-    {
-        auto const later = [&](float x, float y, float z)
-        { return !ai::StepOwnsUnit(*s, u.entry, x, y, z) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team); };
-        if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
-            return true;
-    }
+    if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
+        return true;
     // R3: read in no formation, both its home and the place it was first read beyond the assist radius of every own spawn's home.
     // A row with no matched enemy of its own has no spawn to measure against: a stranger of an entry the row does not list is
     // released there.
@@ -38038,6 +38506,8 @@ inline bool StepFightRecordHolds(Run const& r, Facts const& f, OwnUnitFact const
     if (StepFightUnitForeign(r, f, u))
         return false;
     if (StepFightReleasedForeign(r, f, u))
+        return false;
+    if (!f.anyInCombat && IdleFish(r, f, u))
         return false;
     if (StepFightUnitHolds(r, u))
     {
@@ -38184,7 +38654,7 @@ inline bool StepFightHolds(Run const& r, Facts const& f)
 // one of the row's own formations is never the step's own, even when its entry matches the row.
 inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid)
 {
-    if (!guid || r.standPullOwnStep != r.step)
+    if (!guid || r.standPullOwnStep != r.step || r.standPullCounted.count(guid))
         return false;
     auto const foreign = r.standPullForeign.find(guid);
     return foreign != r.standPullForeign.end() && !r.standPullOwn.count(foreign->second);
@@ -38500,6 +38970,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
+            : IdleFish(r, f, u) ? "a fish in the water that hurts nobody"
             : "left for the step";
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " +
@@ -38691,7 +39162,7 @@ inline OwnUnitFact const* StepFightHoldPick(Run const& r, Facts const& f)
         // A joined unit out of reach under the water is no re-pull's target (#1265): the pull would send the tank
         // swimming at a fish nobody can hit. A unit whose water release still stands (or a survivor let go this step
         // through a rest) is the same: pulling it again is the fight the release just ended.
-        if (WaterReleasedOutOfReach(r, f, u) || JoinedUnitUnderWater(r, f, u))
+        if (WaterReleasedOutOfReach(r, f, u) || JoinedUnitUnderWater(r, f, u) || IdleFish(r, f, u))
             continue;
         float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
         if (!pick || yd < best)
@@ -40644,12 +41115,16 @@ inline bool UnitHoldsLeadWay(const Facts& f, const PlanStep& to, const StandPack
 }
 
 // A unit the fight-back return does not count: it only stands (StandPackReach::standing), fights nobody of the party, is
-// neither listed by the pull row nor one of its own units, is farther than its reach + kStandingUnitClearYd from the lead
+// neither listed by the pull row nor one of its own units (a living member of a formation the pull row read is one, listed
+// or not), is farther than its reach + kStandingUnitClearYd from the lead
 // bot, every member on this map and the firing stand, and farther than its reach + kLiveHostileMarginYd from the way there
 // outside the stand's own ring. Nearer, it holds the stand or the way as before.
-inline bool StandingUnitHoldsNothing(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
+inline bool StandingUnitHoldsNothing(const Run& r, const Facts& f, const PlanStep& pull, const PlanStep& stand,
+    const StandPackReach& u)
 {
-    if (!u.standing || IsStepTarget(pull, u.entry) || OwnPullUnit(f, pull, u))
+    // Run::standPullOwn is what the pull row read while it was open; the move row before it reads no formations of its own.
+    bool const ownFormation = u.formation && r.standPullOwnStep == r.standFightBackStandStep && r.standPullOwn.count(u.formation);
+    if (!u.standing || ownFormation || IsStepTarget(pull, u.entry) || OwnPullUnit(f, pull, u))
         return false;
     auto const fights = [&u](const std::vector<UnitFact>& units)
     {
@@ -40727,7 +41202,7 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
     for (const StandPackReach& u : *full)
     {
-        if (!StandingUnitHoldsNothing(f, pull, s, u))
+        if (!StandingUnitHoldsNothing(r, f, pull, s, u))
             counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
             leftOut = &u;
@@ -40926,7 +41401,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     // first on every phase of the event).
     if (EscortClearAheadTick(r, f))
         return;
-    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(f);
+    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(r, f);
     if (const UnitFact* hopUnit = PickPull(r, f, hopAtReach, 0, true))
     {
         PullUnit(r, f, *hopUnit, order, nullptr, false, dt, true);
@@ -48720,7 +49195,9 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
         // gate's answer; every other guard order waits those seconds out.
         if (arrival && BossGateTick(r, f, arrival->entry, dt))
             return true;
+        // TortoiseBots.Run.StandHoldOwnsTank: `attack` ends the walk back's stay; only a healer's attacker is worth that.
         if (arrival && arrival->guid != r.engageGuid && r.engageOrders < kGuardOrdersPerFight &&
+            (arrival->victimHealer || !StandHoldOwnsTankNow(r)) &&
             r.fightOrders < kGuardOrdersFightCap &&
             (r.fightOrders == 0 || r.guardSinceOrderMs >= kGuardRepeatMs))
         {
@@ -48812,6 +49289,20 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
     else if (trashGuardOn && u && u->victimHealer)
         if (const UnitFact* const loose = GuardPick(f, 0.0f, &r, &r, true, true, restWatchOn))
             u = loose;
+    // TortoiseBots.Run.StandHoldOwnsTank: the pick is the nearest mob, which may be a damage dealer's in front of one on a
+    // healer; the tank on his way back takes the healer's alone, so that one is the pick.
+    bool const holdOwnsTank = !hold && StandHoldOwnsTankNow(r);
+    if (holdOwnsTank && u && !u->victimHealer)
+    {
+        std::unordered_set<std::uint64_t> const protectedGuids = ProtectedPartyGuids(f, &r);
+        const UnitFact* healers = nullptr;
+        for (const UnitFact& a : f.partyAttackers)
+            if (a.victimHealer && !IsProtectedPartyUnit(a, protectedGuids) && !TankSkipsUnit(r.plan, f, a) &&
+                GuardEligible(a, 0.0f, &r, &r, false, &f, restWatchOn) && (!healers || a.distLead < healers->distLead))
+                healers = &a;
+        if (healers)
+            u = healers;
+    }
     // A hold's pick-ups have their own budget (guardPicks): with it spent, a unit on a party member is no pick for the hold,
     // and the engage (its own budget, guardOrders) still goes on.
     if (hold && r.guardPicks >= kGuardPicksPerFight)
@@ -48894,6 +49385,10 @@ inline bool CheckGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& or
         (hold && r.holdEngageGuid != 0);
     bool const spaced = ordered && r.guardSinceOrderMs < kGuardRepeatMs;
     if ((u && r.guardMs < wait) || (!mainTankLastResort && (spaced || capped)))
+        return false;
+    // The stand hold still walks the tank back: no pick-up. Before every counter; the pick-up's clock runs on, so it goes
+    // out as soon as he is back or let go.
+    if (holdOwnsTank && !u->victimHealer)
         return false;
     if (free.empty() && (healerGuardAdd || trashGuard || (!f.leadAlive && trashOffTank)) && !mainTankLastResort)
         return false;
@@ -49912,6 +50407,219 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         return true;
     }
     return false;
+}
+
+// Anyone of the party in a fight or attacked.
+inline bool DeadLeadFight(const Facts& f)
+{
+    return f.anyInCombat || f.leadInCombat || std::any_of(f.members.begin(), f.members.end(), [](MemberFact const& m)
+    {
+        return m.inCombat || m.attackers > 0;
+    });
+}
+
+// The glue could not carry out a dead-lead raise's teleport: nothing went out, so a wipe return's ghost raise keeps its
+// right (the try still counts towards the cap), and the 240 s pause names why.
+TB_RUN_FN void DeadLeadRaiseRefused(Run& r, std::string const& why)
+{
+    r.raiseWhy = why;
+    r.raiseSent = false;
+    r.raiseRefused = true;
+}
+
+// The dead-lead raise counts quiet time with the lead bot dead. Read at the tick's top: a fight tick that another rule
+// ends early (a walk out of a hazard) restarts it all the same.
+inline void DeadLeadClockReset(Run& r, const Facts& f)
+{
+    if (!f.leadAlive && !DeadLeadFight(f))
+        return;
+    r.deadLeadMs = 0;
+    r.raiseAskAtMs = 0;
+    r.raiseSpots.clear();
+}
+
+// Ticket #1265 (live Dire Maul North 184: the tank and the hunter dead for 9 minutes, the priest 82 yd away, healthy,
+// on `stay`): the revive bring takes a member only to a LIVING lead bot, and the regroup waits for the bring, so with
+// the lead bot dead neither moves. With the lead bot dead, nobody of the party in a fight and a living member waiting
+// for its bring for kDeadLeadRaiseMs, the dead bots are raised beside that member by the far-body rescue's
+// raise-and-teleport (Run::ghostRescues, Run::ghostRescueAt), with its tries and spacing. The landing is read by the
+// party landing's own check (Run::raiseSpots, Facts::raiseLandings): the first waiting member that stands clear, else
+// the last clear point; neither: no raise, and the 240 s pause names why (Run::raiseWhy). Bot-only, never a raid. A real
+// player is never teleported.
+// A full wipe's return owns its own dead, but only for kOwedReturnRaiseMs out of combat (the real night: the party up
+// again where it fell, the tank and hunter dead once more, the priest held for a bring, and the return, which needs
+// everybody alive, never able to start). After that any living member is a spot to raise beside, bring owed or not. The
+// return stays owed and goes on once everybody lives.
+inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (f.leadAlive || f.dead == 0)
+    {
+        r.raiseWhy.clear();
+        r.raiseSent = false;
+        r.raiseRefused = false;
+    }
+    bool const owed = WipeReturnRaisesAtEntrance(r);
+    bool const quiet = f.reviveRouteReturn && f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on &&
+        r.state == State::Running && r.plan && !f.leadAlive && !DeadLeadFight(f) && !EngagedPlanBoss(r, f);
+    // The members a raise can land beside: alive, in the lead bot's copy, on dry ground. Those waiting for their bring
+    // first; with a wipe's return owed, every other living member too.
+    std::vector<RaiseSpot> spots;
+    auto beside = [&](std::string const& name)
+    {
+        const MemberFact* m = MemberNamed(f, name);
+        if (m && !m->offPlanMap && !m->otherCopy && !m->airborne && !m->frozen && !m->inWater && !MemberInWater(f, *m))
+            spots.push_back({name, false, m->x, m->y, m->z});
+    };
+    if (quiet)
+    {
+        for (auto const& entry : r.reviveBring)
+            beside(entry.first);
+        if (owed)
+            for (MemberFact const& m : f.members)
+                if (!r.reviveBring.count(m.name))
+                    beside(m.name);
+    }
+    if (spots.empty())
+    {
+        r.deadLeadMs = 0;
+        r.raiseAskAtMs = 0;
+        r.raiseSpots.clear();
+        return;
+    }
+    r.deadLeadMs += dt;
+    std::vector<std::string> due;
+    for (std::string const& name : f.deadNames)
+    {
+        auto const tries = r.ghostRescueTries.find(name);
+        auto const last = r.ghostRescuedAt.find(name);
+        if (!name.empty() && std::find(f.absentNames.begin(), f.absentNames.end(), name) == f.absentNames.end() &&
+            (tries == r.ghostRescueTries.end() || tries->second < kStrandTries) &&
+            (last == r.ghostRescuedAt.end() || r.runMs >= last->second + kReviveSummonWaitMs))
+            due.push_back(name);
+    }
+    if (r.deadLeadMs < (owed ? kOwedReturnRaiseMs : kDeadLeadRaiseMs) || r.runMs < r.raiseAskAtMs || due.empty())
+    {
+        r.raiseSpots.clear();
+        return;
+    }
+    std::size_t const last = LastReachedBefore(r, r.step);
+    if (last < r.plan->steps.size())
+        if (std::size_t const safe = SafePointAtOrBefore(r, f.team, last, &f); safe < r.plan->steps.size())
+        {
+            const PlanStep& p = r.plan->steps[safe];
+            spots.push_back({spots.front().anchor, true, p.x, p.y, p.z, safe});
+        }
+    auto where = [](RaiseSpot const& s)
+    {
+        return s.atPoint ? "at the point of step " + std::to_string(s.step + 1) : "beside " + s.anchor;
+    };
+    std::string held;
+    for (RaiseSpot const& s : spots)
+    {
+        auto const read = std::find_if(f.raiseLandings.begin(), f.raiseLandings.end(), [&](RaiseLanding const& l)
+        {
+            return l.anchor == s.anchor && ai::PlanDistance(l.x, l.y, l.z, s.x, s.y, s.z) <= kRaiseReadDriftYd;
+        });
+        if (read == f.raiseLandings.end())
+        {
+            r.raiseSpots = spots; // not read yet, or the member moved: asked for the next tick
+            return;
+        }
+        if (!read->hostile.empty())
+        {
+            held += "; " + where(s) + ": " + read->hostile;
+            continue;
+        }
+        std::string names;
+        for (std::string const& name : due)
+        {
+            ++r.ghostRescueTries[name];
+            r.ghostRescuedAt[name] = r.runMs;
+            r.ghostRescues.push_back(name);
+            names += (names.empty() ? "" : ", ") + name;
+        }
+        r.ghostRescueAt = s;
+        r.ghostRescueAt.x = read->x; // the coordinates judged, not wherever the member stands now
+        r.ghostRescueAt.y = read->y;
+        r.ghostRescueAt.z = read->z;
+        r.raiseSent = true;
+        r.raiseSpots.clear();
+        r.raiseWhy = "the raise " + where(s) + " did not bring " + names + " up";
+        r.note = "the lead bot lies dead: raising " + names + " " + where(s);
+        return;
+    }
+    r.raiseSpots.clear();
+    r.raiseAskAtMs = r.runMs + kReviveSummonWaitMs;
+    r.raiseWhy = "no raise, there is no clear landing" + held;
+}
+
+// Ticket #1265 (live Dire Maul North 185-190: Kromcrush and two Reavers lived on in the way to the king; each skip
+// revived the party beside them, 38 more deaths and 5 pauses). The boss row's living boss as the last read showed him
+// (Facts::bossWake*), kept while he is not read and dropped on the evidence that he is down.
+inline void BossAliveTick(Run& r, const Facts& f)
+{
+    PlanStep const* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Boss || FactStep(r) != s)
+        return;
+    if (BossDownEvidence(r, f))
+        r.bossAliveRow = static_cast<std::size_t>(-1);
+    else if (f.bossWakeRead)
+    {
+        r.bossAliveRow = r.step;
+        r.bossAliveX = f.bossWakeX;
+        r.bossAliveY = f.bossWakeY;
+        r.bossAliveZ = f.bossWakeZ;
+        r.bossAliveYd = f.bossWakeYd;
+    }
+}
+
+// The first tick of a skip of a living boss: the full wipe's return takes the bots back to the last clear point, the
+// run still on the boss row (WipeReturnLanded). A party the return is not for (a real player, a raid, the walk-back
+// rescue off) is moved by nobody.
+inline void BossSkipArm(Run& r, const Facts& f)
+{
+    if (r.state != State::Running || r.bossSkipRow != r.step || r.bossSkipArmed)
+        return;
+    r.bossSkipArmed = true;
+    if (!WipeReturnApplies(f))
+        return;
+    BeginRegroup(r);
+    r.wipeReturnDue = true;
+    r.wipeReturnOwed = true;
+    r.walkBackDue = true;
+    r.strandStep = static_cast<std::size_t>(-1); // this return is the skip's own: an earlier one of the row spends nothing
+    r.strandTries = 0;
+}
+
+// The party is back from the skip of a living boss (or was not moved). A step up to and including the next rest within
+// his waking reach + kBossSkipMarginYd pauses once on the boss row: resume fights him, a second skip goes on. Else, or
+// with that question asked before, or him down by now, the skip goes on.
+inline void BossSkipSettle(Run& r, const Facts& f)
+{
+    std::size_t const row = r.step;
+    // The return landed with the run still on this row: a later wipe's return here is not spent by it.
+    r.strandStep = static_cast<std::size_t>(-1);
+    r.strandTries = 0;
+    if (r.plan && r.bossAliveRow == row && r.bossSkipAskedRow != row)
+        for (std::size_t i = row + 1; i < r.plan->steps.size(); ++i)
+        {
+            const PlanStep& s = r.plan->steps[i];
+            if (!ai::StepForTeam(s, f.team) || InSkippedLegAt(r, i))
+                continue;
+            float const yd = ai::PlanDistance(s.x, s.y, s.z, r.bossAliveX, r.bossAliveY, r.bossAliveZ);
+            if (yd <= r.bossAliveYd + kBossSkipMarginYd)
+            {
+                r.bossSkipRow = static_cast<std::size_t>(-1);
+                r.bossSkipAskedRow = row;
+                Pause(r, "skip of a living boss: he stands " + Num(yd) + " yd from step " + std::to_string(i + 1) +
+                    ": kill him, or skip again to go on");
+                r.bossSkipPaused = true;
+                return;
+            }
+            if (s.kind == PlanStepKind::Rest)
+                break;
+        }
+    Skip(r); // the pending row is this one: it goes on at once
 }
 
 // A member revived away from the party walks to the lead bot (AiPlayerbot.DungeonRunReviveRouteReturn, issue #313): one
@@ -53627,6 +54335,22 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
     return true;
 }
 
+// The stand's and the wipe return's live read without the fish that hold nothing (IdleFish). Only for a dry read point of a row with no
+// swim flag: a landing that lies in liquid, or a swum way, is judged on the whole read, as a fish can reach it. False (out untouched):
+// nothing to leave out.
+inline bool IdleFishReadView(const Run& r, const Facts& f, Facts& out)
+{
+    const PlanStep* const s = Current(r);
+    if (!f.rescueRead || !s || (s->flags & ai::kPlanFlagSwimOk) != 0 || PointInLiquid(&f, f.rescueReadX, f.rescueReadY, f.rescueReadZ))
+        return false;
+    auto const idle = [&r, &f](const StandPackReach& u) { return IdleFish(r, f, u); };
+    if (std::none_of(f.rescueReach.begin(), f.rescueReach.end(), idle))
+        return false;
+    out = f;
+    out.rescueReach.erase(std::remove_if(out.rescueReach.begin(), out.rescueReach.end(), idle), out.rescueReach.end());
+    return true;
+}
+
 // How many engaged units a note names; the rest are counted.
 constexpr std::size_t kEngagedNoteMax = 6;
 
@@ -53732,7 +54456,7 @@ inline bool StepOwnEngagedUnit(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.guid)
         return false;
-    if (r.joinerPack.count(u.guid))
+    if (r.joinerPack.count(u.guid) || r.standPullCounted.count(u.guid))
         return true;
     // A body pull's recorded row handles stay the row's own after the walk clears: the extended unseen-row read ends
     // with bodyWalkGuid, so the live lists no longer carry a member that moved out of the read.
@@ -53931,6 +54655,8 @@ inline const UnitFact* FleeFinishTarget(const Run& r, const Facts& f)
             return;
         if (FleeRunnerInLiquid(f, u))
             return; // a runner in a damaging liquid (or whose way is) is no chase (the host's reach action stops there too)
+        if (IdleFish(r, f, u))
+            return; // #1265: nor a fish that hurts nobody
         if (!best)
         {
             best = &u;
@@ -54740,7 +55466,7 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
                 (p.onMap ? Num(p.yd) + " yd from the lead bot" : std::string("not in the instance")) + "): " +
                 (p.ghost ? "back to the body (or a resurrection) first" : "a resurrection in the party or a release first");
     // A walk whose next point has hostiles near it pulls them first (Facts::hopUnits): that is a pull too.
-    bool const hopPull = (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect) && !HopUnitsAtReach(f).empty();
+    bool const hopPull = (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect) && !HopUnitsAtReach(r, f).empty();
     if (s.kind != PlanStepKind::Pull && s.kind != PlanStepKind::Boss && !hopPull)
         return std::string();
     for (const PlayerFact& p : f.players)
@@ -55765,7 +56491,10 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // A bot outside the instance is no part of the party's fight (PlanMapFightView: Dire Maul West r38 slot B).
     Facts view;
     bool const offMap = PlanMapFightView(base, view);
-    const Facts& in = offMap ? view : base;
+    const Facts& onMap = offMap ? view : base;
+    // #1265: a fish hurting nobody holds no stand and no wipe's return (IdleFishReadView).
+    Facts fishView;
+    const Facts& in = IdleFishReadView(r, onMap, fishView) ? fishView : onMap;
     // The units a script holds at 1 hp (or 1 % or less) are watched first, on the party's own read: a unit held
     // long enough is no kill target (CannotDieNow), and a step that lets it go treats its fight as no fight.
     std::string const heldNote = CannotDieTick(r, in, dt);
@@ -55812,6 +56541,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // gather's ceiling waits for them meanwhile (HeldStragglerWait). The bound for the whole party (HeldCombatDropTick)
     // covers a member no per-bot drop can name (a flag a unit only holds on its threat list).
     r.ghostRescues.clear(); // this tick's revive+teleports only (the glue carries them out after Tick)
+    r.ghostRescueAt = RaiseSpot();
     std::string const dropNote = CombatDropTick(r, in, dt);
     HeldCombatDropTick(r, in, dt);
     const Facts& beforeRelease = quietFlags ? quiet : src;
@@ -57659,6 +58389,7 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
+    DeadLeadClockReset(r, f); // #1265: before any rule below can end the tick
     // TortoiseBots.Run.HazardRest: a member standing in a hostile ground effect is walked out of it, in every phase.
     HazardRestSuspend(r, f, lines);
     if (HazardWalkOutTick(r, f, dt, order))
@@ -57878,6 +58609,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (MemberDeathLoopTick(r, f, combatForRounds))
         return order;
     NoteLeadDeath(r, f);
+    // #1265: the lead bot dead with a bring owed. Before the bring's own hold, so no tick of its 30 s is missed.
+    DeadLeadRaiseTick(r, f, dt);
+    // #1265: the living boss of a boss row, and the first tick of a skip of him.
+    BossAliveTick(r, f);
+    BossSkipArm(r, f);
     // A member the run's own revive raised at the graveyard is brought to the lead bot instead of walking back (#898):
     // it waits where it stands for its drink and the teleport's gates, before the route return would start a walk for
     // it (ReviveBringTick, and Run::reviveBring keeps the route return, the summons and the gathers off it).
@@ -58087,8 +58823,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     (!r.ghostRescueTries.empty() ||
                         (f.ghosts > 0 && (f.ghosts == f.dead ||
                             r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)));
-                if ((wipeReturnReleases || ghostOnly) && WipeGhostReturn(r, f))
+                // #1265: once the dead-lead raise has sent the dead somewhere (raiseSent), this return's ghost raise, to
+                // a lead bot that lies dead, stands aside: the two never act together. No clear spot and a refused
+                // teleport are no raise, and the ghosts stay this return's; after a refusal only ghosts do (it cannot
+                // bring a body to a dead lead bot, and would spend the raise's tries). The return itself stays owed.
+                if ((wipeReturnReleases || ghostOnly) &&
+                    (f.leadAlive || (!r.raiseSent && (!r.raiseRefused || f.ghosts > 0))) && WipeGhostReturn(r, f))
                 {
+                    if (!r.ghostRescues.empty())
+                        r.raiseRefused = false; // the return has taken them: its raise landing is waited for
                     // A member lying as a body still releases (the group revive); a ghost is left to its own run back.
                     if (f.dead > f.ghosts && !f.rezInProgress && (!r.reviveSent || r.regroupMs % 60000 < dt))
                     {
@@ -58117,6 +58860,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             for (auto const& entry : r.reviveBring)
                 names += (names.empty() ? "" : ", ") + entry.first + " (revived away from the lead, brought to the lead bot)";
             r.note = "regroup: waiting for " + names;
+            // #1265: the 240 s "still dead" pause counts while a bring is owed too; a raise just sent gets its time to land.
+            bool const raising = std::any_of(r.ghostRescuedAt.begin(), r.ghostRescuedAt.end(),
+                [&](auto const& sent) { return r.runMs < sent.second + kReviveSummonWaitMs; });
+            if (!r.reviveBring.empty() && !raising && (f.dead > 0 || !f.leadAlive) &&
+                r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)
+            {
+                Pause(r, RegroupStillDeadText(r, f));
+                return order;
+            }
             // The walk is no reason to leave a member still dead where it lies: the revive goes out as the regroup's own would (first, then each minute).
             if ((f.dead > 0 || !f.leadAlive) && (!r.reviveSent || r.regroupMs % 60000 < dt))
             {
@@ -58316,16 +59068,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             else if (!heldAll)
                 SummonRevived(r, f, order); // one already up far away: before its corpse run
             if (r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)
-            {
-                // A body a live pack holds is no "still dead after": the pause names the pack the member lies by.
-                if (!r.rezBodyHeld.empty())
-                    Pause(r, "regroup: " + RezBodyHeldText(r, f) +
-                        ": no revive there while the pack is alive and not pulled (clear it, or move the party out of "
-                        "its reach), then .bot run resume");
-                else
-                    Pause(r, "regroup: " + std::to_string(f.dead) + " still dead after " +
-                        std::to_string(kRegroupReviveMs / 1000) + " s (cmd revive <bot>, then .bot run resume)");
-            }
+                Pause(r, RegroupStillDeadText(r, f));
             return order;
         }
         if (!PartyGathered(f) && !f.anyInCombat && !r.gatherWaived)
@@ -60516,6 +61259,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
 
     if (WalkBack(r, f, dt, order))
         return order;
+
+    // #1265: the party is back from a skipped living boss: pause once, or go on past him.
+    if (r.bossSkipRow == r.step && r.bossSkipArmed && !r.regroup && !r.walkBackDue && !r.walkBack)
+    {
+        BossSkipSettle(r, f);
+        return order;
+    }
 
     // A raid member wedged on another floor goes before the runaway and the step's own waits: the runaway would
     // never reach it below its distance, and whichever wait is current cannot take turns with it and leave it there.

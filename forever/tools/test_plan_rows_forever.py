@@ -3462,6 +3462,10 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
         return plan_value, None
     parsed = []
     for clause in guards:
+        if re.fullmatch(r"@\w+\s*=\s*\d+", clause):
+            # a session variable from the step guards: like an untracked column, only harmless without map or comment
+            parsed.append((None, clause))
+            continue
         match = re.fullmatch(r"`?(\w+)`?\s*=\s*('[^']*'|-?\d+(?:\.\d+)?)", clause, re.I)
         if not match:
             raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
@@ -16665,8 +16669,8 @@ def test_maraudon_purple_group55_stand(mig=None):
     want_dels = sorted([('ai_dungeon_step_unit', '0', '>=', '150'), ('ai_dungeon_step', '0', '>=', '150')])
     if dels != want_dels:
         errors.append(f'the migration deletes {dels}, not leg 0 from seq 150 of both tables')
-    steps, units = final_plan('maraudon_purple', skip=('group55_sight_stand', 'crossroads_packs'))
-    before, before_units = final_plan('maraudon_purple', skip=('group55_stand', 'group55_sight_stand', 'crossroads_packs'))
+    steps, units = final_plan('maraudon_purple', skip=('group55_sight_stand', 'crossroads_packs', 'diemetradon_stand'))
+    before, before_units = final_plan('maraudon_purple', skip=('group55_stand', 'group55_sight_stand', 'crossroads_packs', 'diemetradon_stand'))
 
     def sig(r):
         return (r['kind'], int(r['entry']), round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3),
@@ -16874,8 +16878,8 @@ def test_maraudon_purple_group55_sight_stand(mig=None):
     if re.findall(r"\b(?:INSERT|DELETE)\b", code) or \
             re.findall(r"^UPDATE\s+`(\w+)`", code, re.M) != ['ai_dungeon_step']:
         errors.append('the migration is not one UPDATE of ai_dungeon_step')
-    steps, units = final_plan('maraudon_purple', skip='crossroads_packs')
-    before, before_units = final_plan('maraudon_purple', skip=('group55_sight_stand', 'crossroads_packs'))
+    steps, units = final_plan('maraudon_purple', skip=('crossroads_packs', 'diemetradon_stand'))
+    before, before_units = final_plan('maraudon_purple', skip=('group55_sight_stand', 'crossroads_packs', 'diemetradon_stand'))
 
     def sig(r):
         return (r['kind'], int(r['entry']), round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3),
@@ -17015,8 +17019,8 @@ def test_maraudon_purple_crossroads_packs(mig=None):
             set(re.findall(r"`seq` = (\d+)", code)) != {'117', '121', '122', '123', '416', '417', '419'} or \
             set(re.findall(r"^\('(\w+)', (\d+), ", code, re.M)) != {('maraudon_purple', '0')}:
         errors.append('the migration does not write only maraudon_purple leg 0 seq 117, 121, 122, 123, 416, 417 and 419')
-    steps, units = final_plan('maraudon_purple')
-    before, before_units = final_plan('maraudon_purple', skip='crossroads_packs')
+    steps, units = final_plan('maraudon_purple', skip='diemetradon_stand')
+    before, before_units = final_plan('maraudon_purple', skip=('crossroads_packs', 'diemetradon_stand'))
 
     def xyz(r):
         return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
@@ -31235,8 +31239,8 @@ def test_kroldok_leg2_upper_route():
     if not os.path.exists(path):
         return [f'{KROLDOK_LEG2_UPPER_ROUTE} is missing']
     errors = []
-    final_steps, final_units = final_plan('kroldok_stronghold')
-    base_steps, base_units = final_plan('kroldok_stronghold', skip='leg2_upper_route')
+    final_steps, final_units = final_plan('kroldok_stronghold', upto=KROLDOK_LEG2_UPPER_ROUTE)
+    base_steps, base_units = final_plan('kroldok_stronghold', skip='leg2_upper_route', upto=KROLDOK_LEG2_UPPER_ROUTE)
 
     def pos(r):
         return (float(r['x']), float(r['y']), float(r['z']))
@@ -31372,7 +31376,7 @@ def test_kroldok_leg4_upper_route():
     if not os.path.exists(path):
         return [f'{KROLDOK_LEG4_UPPER_ROUTE} is missing']
     errors = []
-    final_steps, final_units = final_plan('kroldok_stronghold')
+    final_steps, final_units = final_plan('kroldok_stronghold', upto=KROLDOK_LEG4_UPPER_ROUTE)
     base_steps, base_units = final_plan('kroldok_stronghold', skip='leg4_upper_route')
 
     def pos(r):
@@ -35848,7 +35852,7 @@ def test_alcaz_prison_cazass_boss_step():
     if not os.path.exists(path):
         return [f'{ALCAZ_CAZASS} is missing: Alcaz Prison still has no boss step for 255997']
     text = open(path, encoding='utf-8').read()
-    rows, units = final_plan('alcaz_prison')
+    rows, units = final_plan('alcaz_prison', upto=ALCAZ_CAZASS)
     was_rows, was_units = final_plan('alcaz_prison', skip='cazass')
 
     def pos(r):
@@ -37663,12 +37667,25 @@ def test_lbrs_omokk_bring_1223():
     if kinds != ['rest', 'rest', 'move', 'pull', 'boss', 'rest', 'portal', None]:
         problems.append(f'leg 0 seq 87-94 are {kinds}')
     gate, hall, pull = rows.get((0, 93)) or {}, rows.get((0, 92)) or {}, rows.get((0, 90)) or {}
+    # The portal row and the run's route table are one landing: the host checks the floor under the ROW (within 1.5 yd) and
+    # teleports to the table's point. The floor probed at 57 -530 is z -5.88.
+    table = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunApi.h'), encoding='utf-8').read()
+    listed = re.search(r'\{229, ([^,]+), ([^,]+), ([^,]+)f, ([^,]+), ([^,]+), ([^,]+), ([^,]+)f, ([^,]+), 0, 0, true\}', table)
+    if not listed:
+        problems.append('kBringRoutes has no map 229 route')
+    else:
+        route = [float(v.rstrip('f')) for v in listed.groups()]
+        row = [float(hall.get(c, 0)) for c in ('x', 'y', 'z')] + [float(gate.get(c, 0)) for c in ('x', 'y', 'z', 'radius')]
+        if any(abs(a - b) > 0.005 for a, b in zip(route[:3] + route[4:], row)):
+            problems.append(f'the route table {route} and the rows before the bring and the portal row {row} differ')
+        if not abs(float(gate.get('z', 0)) - (-5.88)) <= 1.5 or not abs(route[6] - (-5.88)) <= 0.05:
+            problems.append(f'the landing height (row {gate.get("z")}, table {route[6]}) is not the probed floor -5.88')
     # The two points and the radius are the second route of kBringRoutes (runtime/DungeonRunApi.h).
-    if not (_lbrs_at(gate, 57, -530, -4.3) and int(gate.get('flags', 0)) == 268435456 and float(gate.get('radius', 0)) == 8
+    if not (_lbrs_at(gate, 57, -530, -5.88) and int(gate.get('flags', 0)) == 268435456 and float(gate.get('radius', 0)) == 8
             and _lbrs_at(hall, -20, -352, 31.85)):
         problems.append(f'the portal row or the row before it is not on the listed route: {hall!r} {gate!r}')
     route = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunApi.h'), encoding='utf-8').read()
-    if '{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}' not in route:
+    if '{229, -20, -352, 31.85f, 8, 57, -530, -5.88f, 8, 0, 0, true}' not in route:
         problems.append('kBringRoutes does not list the route of this row')
     if str(pull.get('entries')) != '9198,9201' or int(pull.get('flags', 0)) != 67117056:
         problems.append(f'seq 90 is not the stand pull of the two adds: {pull!r}')
@@ -37885,6 +37902,37 @@ def test_zulfarrak_camp():
     again, again_units = apply_migration(rows, units, _sql_text(path), 'zulfarrak', source=m)
     if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
         problems.append('the migration is not idempotent')
+    return problems
+
+
+# (migration, plan, steps before, steps after, unit rows after) of the core 0.1.43 rows of 2026-12-23 (TBF #1265)
+CORE0143_PLAYED_ROWS = (
+    ('2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql', 'city_of_dalaran', 175, 175, 137),
+    ('2026_12_23_23_tortoisebots_plan_kroldok_stronghold_mugg_kill_first.sql', 'kroldok_stronghold', 134, 134, 146),
+    ('2026_12_23_24_tortoisebots_plan_alcaz_prison_cazass_first.sql', 'alcaz_prison', 77, 80, 81),
+    ('2026_12_23_25_tortoisebots_plan_razorfen_downs_glutton_first.sql', 'razorfen_downs', 488, 489, 210),
+    ('2026_12_23_26_tortoisebots_plan_shadowfang_keep_stair_bottom_up.sql', 'shadowfang_keep', 314, 319, 138),
+    ('2026_12_23_27_tortoisebots_plan_maraudon_purple_diemetradon_stand.sql', 'maraudon_purple', 1513, 1514, 392),
+    ('2026_12_23_28_tortoisebots_plan_blackrock_depths_braziers_magmus.sql', 'blackrock_depths', 973, 958, 917),
+)
+
+
+def test_core0143_played_rows_1223():
+    """Each migration applies to the plan before it, gives the played counts, and changes nothing the second time."""
+    problems = []
+    for mig, plan, before, after, unit_count in CORE0143_PLAYED_ROWS:
+        rows, units = final_plan(plan, skip=mig, upto=mig)
+        new_rows, new_units = final_plan(plan, upto=mig)
+        if (len(rows), len(new_rows), len(new_units)) != (before, after, unit_count):
+            problems.append(f'{mig}: steps {len(rows)} -> {len(new_rows)}, units {len(new_units)}, '
+                            f'want {before} -> {after}, units {unit_count}')
+        if new_rows == rows:
+            problems.append(f'{mig}: changes no step row')
+        with open(os.path.join(ROOT, 'sql', 'world', mig), encoding='utf-8') as f:
+            text = f.read()
+        again, again_units = apply_migration(new_rows, list(new_units), text, plan, source=mig)
+        if again != new_rows or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+            problems.append(f'{mig}: a second run changes rows')
     return problems
 
 
@@ -38621,6 +38669,11 @@ def main():
     bad += bool(problems)
     problems = test_maraudon_purple_crossroads_packs()
     print('maraudon purple crossroads packs:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_core0143_played_rows_1223()
+    print('core 0.1.43 played rows of 12-23:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
