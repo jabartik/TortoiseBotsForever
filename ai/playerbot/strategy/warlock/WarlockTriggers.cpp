@@ -4,6 +4,7 @@
 #include "playerbot/strategy/values/AoeValues.h"
 #include "host/TbSpellHelpers.h"
 #include "WarlockTriggers.h"
+#include "../../../../runtime/policy/class/WarlockElementsPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "WarlockActions.h"
 #include "WarlockCurseOrder.h"
@@ -433,6 +434,41 @@ bool CurseOfRecklessnessRaidTrigger::IsActive()
     if (!WarlockDotTargetAllowed(ai, GetTarget(), false, true))
         return false;
     return DebuffTrigger::IsActive() && !HasMyCurseOn(ai, GetTarget());
+}
+
+bool CurseOfTheElementsForCastersTrigger::IsActive()
+{
+    if (!DebuffTrigger::IsActive())
+        return false;
+    Unit* target = GetTarget();
+    Creature* creature = target ? target->ToCreature() : nullptr;
+    Group* group = bot->GetGroup();
+    if (!creature || !group)
+        return false;
+
+    TortoiseBots::WarlockElementsInputs inputs;
+    inputs.eliteTarget = creature->IsElite() || creature->isWorldBoss();
+    if (!inputs.eliteTarget)
+        return false;
+    std::string const ordered = OrderedCurseFor(ai);
+    inputs.curseSlotChosen = !ordered.empty() && !TortoiseBots::WarlockCurseIsBane(ordered);
+    static char const* const curseSlot[] = { "curse of the elements", "curse of weakness",
+        "curse of tongues", "curse of recklessness", "curse of exhaustion" };
+    for (char const* curse : curseSlot)
+        inputs.curseSlotChosen = inputs.curseSlotChosen || CurseManualRowActive(ai, curse);
+    inputs.ownCurseOnTarget = HasMyCurseInSlot(ai, target, "curse of the elements");
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId() ||
+            member->GetDistance(target) > sPlayerbotAIConfig.sightDistance)
+            continue;
+        if (TortoiseBots::WarlockElementsProfits(member->GetClass(), ai->IsRanged(member), PlayerbotAI::IsHeal(member)))
+        {
+            inputs.casterInParty = true;
+            break;
+        }
+    }
+    return TortoiseBots::WarlockElementsByItself(inputs);
 }
 
 bool NoCurseOnAttackerTrigger::IsActive()
