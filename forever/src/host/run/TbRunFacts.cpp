@@ -1732,6 +1732,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.onMap = InWorldPlayer(bot) && plan && bot->GetMapId() == plan->map;
             p.online = bot->IsInWorld();
             p.inCombat = bot->IsInCombat();
+            p.canResurrect = h3::MemberKnowsOocResurrection(bot);
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
             if (InWorldPlayer(bot))
             {

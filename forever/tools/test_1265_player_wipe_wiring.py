@@ -32,6 +32,15 @@ class PlayerWipeWiring(unittest.TestCase):
         self.assertIn('PauseWith(rec, "lead-dead");', pause)
         self.assertIn("rec.leadWatch.deadMs = 0;", pause)
 
+    def test_the_glue_releases_the_held_body_only_for_a_players_party(self):
+        orders = text("forever/src/host/run/TbRunOrders.cpp")
+        held = orders[orders.index("bool RezBodyHeldByRun("):]
+        self.assertIn("ctx.runRec->run.heldBodiesRelease", held[:held.index("\n}\n")])
+        # a bot's raise beside the pack is still declined; a player's is taken
+        accept = text("forever/src/host/TbOrders.cpp")
+        self.assertIn("bool const held = heldRec && BotMgr::Instance().IsBot(offerer->GetGUID()) &&", accept)
+        self.assertIn("p.canResurrect = h3::MemberKnowsOocResurrection(bot);", text("forever/src/host/run/TbRunFacts.cpp"))
+
 
 if __name__ == "__main__":
     unittest.main()

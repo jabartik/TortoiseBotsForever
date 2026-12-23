@@ -2411,6 +2411,7 @@ struct PlayerFact
     bool online = true;          // ... logged in (a member who logged out stays in the group's slots: onMap false)
     bool inCombat = false;       // a living player in a fight: the party is in it too (ApplyPlayerFacts)
     bool gm = false;             // a GameMaster account (IsBotAdministrator): the core keeps his hp at 1, he does not die
+    bool canResurrect = false;   // knows an out-of-combat resurrection (PlayerPartyReleasesHeld)
     float yd = 0.0f;             // from the lead bot (1000 off its map)
     float x = 0.0f, y = 0.0f, z = 0.0f; // where he stands (a `sneak` row's arrival check; unread on another map)
     std::uint32_t healthPct = 100;
@@ -5269,6 +5270,8 @@ struct Run
     // while the run is active. rezBodyScanWanted asks the glue for this tick's read (one grid scan a body,
     // kRezBodyScanMax bodies).
     std::vector<std::string> rezBodyHeld;
+    bool heldBodiesRelease = false; // a player's party: the held bodies are released too (PlayerPartyReleasesHeld)
+    std::uint32_t playerRaiseQuietMs = 0; // ... the quiet time a living player who can raise has had
     bool rezBodyScanWanted = false;
     void RestartRegroupClock()
     {
@@ -30029,10 +30032,36 @@ inline std::string RegroupStillDeadText(const Run& r, const Facts& f)
     return r.raiseWhy.empty() ? why : why + "; " + r.raiseWhy;
 }
 
+// #1265: in a player's party a held body is released too (the release action brings it back at the entrance, not in the
+// pack), once nobody fights, the player included. A living player who can resurrect gets kPlayerRaiseWaitMs of quiet
+// first, and a raise waiting to be accepted is waited for.
+constexpr std::uint32_t kPlayerRaiseWaitMs = 60000;
+inline bool PlayerPartyReleasesHeld(Run& r, const Facts& f, std::uint32_t dt)
+{
+    bool fighting = f.anyInCombat || f.leadInCombat;
+    bool raiser = false;
+    for (PlayerFact const& p : f.players)
+    {
+        fighting = fighting || p.inCombat;
+        raiser = raiser || (p.alive && p.canResurrect);
+    }
+    if (f.players.empty() || f.dead == 0 || fighting || r.entranceWay)
+    {
+        r.playerRaiseQuietMs = 0;
+        return false;
+    }
+    if (!raiser)
+        return true;
+    r.playerRaiseQuietMs += dt;
+    return r.playerRaiseQuietMs >= kPlayerRaiseWaitMs && !f.rezInProgress;
+}
+
 // Every dead member the party's revive would raise (a body, not a ghost: `revive party` leaves a ghost to its own run
 // back, and an absent member is out of the world) lies in a live pack's reach: the revive has nothing to do this tick.
 inline bool ReviveBodyHeldAll(const Run& r, const Facts& f)
 {
+    if (r.heldBodiesRelease)
+        return false;
     bool any = false;
     for (const std::string& name : f.deadNames)
     {
@@ -58750,6 +58779,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.rezBodyHeld.clear();
     else
         SyncRezBodyHeld(r, f);
+    r.heldBodiesRelease = PlayerPartyReleasesHeld(r, f, dt);
     r.rezBodyScanWanted = RezBodyScanDue(r, f);
     ResumeEntranceTick(r, f);
     DriftUpdate(r, f);

@@ -11411,6 +11411,65 @@ static Facts DeadPartyWithBody(const std::string& name, float bodyX, float packY
     return f;
 }
 
+// #1265: the same body in a player's party. The release brings it back at the entrance, never in the pack, so it goes out
+// once nobody fights; a living player who can resurrect gets 60 s of quiet first. A bot party (a parked commander is no
+// player of it) answers as before.
+static void TestHeldBodyIsReleasedInAPlayersParty()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(40, {7011})};
+    auto scene = [](int players, bool raiser, bool fighting)
+    {
+        Facts f = DeadPartyWithBody("Mage", 200.0f, 9.9f);
+        f.units = {Unit(21, 7011, 30)};
+        if (players)
+        {
+            PlayerFact p;
+            p.name = "Human";
+            p.canResurrect = raiser;
+            p.inCombat = fighting;
+            f.players = {p};
+        }
+        ApplyPlayerFacts(f);
+        return f;
+    };
+    {
+        Run r = Start(&plan);
+        Facts f = scene(0, false, false);
+        for (std::uint32_t ms = 0; ms <= kPlayerRaiseWaitMs + 2000; ms += kTickMs)
+            CHECK(Tick(r, f) != "revive party");
+        CHECK(!r.heldBodiesRelease);
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = scene(1, false, false);
+        Tick(r, f);
+        CHECK(Tick(r, f) == "revive party" && r.heldBodiesRelease);
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = scene(1, false, true); // the player still fights: nothing is released
+        for (int i = 0; i < 5; ++i)
+            CHECK(Tick(r, f) != "revive party");
+        CHECK(!r.heldBodiesRelease);
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = scene(1, true, false);
+        std::uint32_t at = 0;
+        for (; at <= 2 * kPlayerRaiseWaitMs && Tick(r, f) != "revive party"; at += kTickMs)
+            ;
+        CHECK(at + 2 * kTickMs >= kPlayerRaiseWaitMs && at <= kPlayerRaiseWaitMs + 2 * kTickMs);
+    }
+    {
+        Run r = Start(&plan);
+        Facts f = scene(1, true, false);
+        f.rezInProgress = true; // his raise waits to be accepted
+        for (std::uint32_t ms = 0; ms <= kPlayerRaiseWaitMs + 2000; ms += kTickMs)
+            CHECK(Tick(r, f) != "revive party");
+    }
+}
+
 static void TestReviveNeverOnABodyNextToALivePack()
 {
     DungeonPlan plan;
@@ -120906,6 +120965,7 @@ int main()
     TestSkipOfALivingBossMeasuresTheWay();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
+    TestHeldBodyIsReleasedInAPlayersParty();
     TestRezHoldStaysThroughTheStandRowReturn();
     TestFewDeadRuleSkipsEvents();
     TestRegroupFightsFirst();
