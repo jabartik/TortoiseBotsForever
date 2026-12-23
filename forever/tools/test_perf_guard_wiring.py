@@ -400,6 +400,9 @@ int main()
         self.assertLess(triggers.index('Work("engine", "triggers.isactive", trigger->getName().c_str()'),
                         triggers.index("Event event = trigger->Check();"))
         self.assertIn("queue.Size(), triggerCheckCount);", triggers)
+        # One mark per checked trigger, none for a row whose turn is not due: the marks are the walk's main cost.
+        self.assertEqual(1, triggers.count("perfguard::Work("))
+        self.assertLess(triggers.index("trigger->needCheck()"), triggers.index("perfguard::Work("))
 
         stale = body(engine, "void Engine::RevalidateQueue()")
         self.assertIn('Work("engine", "triggers.stale", source->getName().c_str()', stale)
@@ -411,11 +414,8 @@ int main()
         self.assertIn('Work("engine", "defaults", nextAction->getName().c_str()', handlers)
         self.assertIn("queue.Push(pushBasket, pushedEntries ? &pushInfo : nullptr, triggerHandlers || defaultHandlers,", handlers)
 
-        check = body(trigger_cpp, "Event Trigger::Check()")
-        self.assertIn('Work("engine", "triggers.isactive", getName().c_str()', check)
-        self.assertIn("GetQueueSize()", check)
-        self.assertIn("GetTriggerCheckCount()", check)
-        self.assertLess(check.index('Work("engine", "triggers.isactive"'), check.index("IsActive()"))
+        # No second mark inside Check: the engine's covers it.
+        self.assertNotIn("perfguard::Work(", body(trigger_cpp, "Event Trigger::Check()"))
 
         push = body(queue_cpp, "ActionBasket* Queue::Push(")
         self.assertIn("bool markQueueScan", push)

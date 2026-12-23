@@ -1146,15 +1146,13 @@ void Engine::ProcessTriggers(bool minimal)
             }
         }
 
-        if (TortoiseBots::perfguard::Recording())
-            TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
-                queue.Size(), triggerCheckCount);
-
         if (trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
             if (minimal && node->getFirstRelevance() < 100)
                 continue;
             ++triggerCheckCount;
+            // The one mark of a checked trigger, ahead of every Check (an override's own reads too): BOTHANG and BOTSLOW
+            // name it. A row whose turn is not due gets none, the pass mark "triggers.isactive" covers the walk.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
                     queue.Size(), triggerCheckCount);

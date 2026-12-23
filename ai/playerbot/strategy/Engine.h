@@ -136,8 +136,6 @@ namespace ai
         const Action* GetLastExecutedAction() const { return lastExecutedAction; }
         std::string const& GetLastExecutedTrigger() const { return lastExecutedTrigger; }
         BotState GetState() const { return state; }
-        int GetQueueSize() const { return queue.Size(); }
-        int GetTriggerCheckCount() const { return triggerCheckCount; }
         // Why trace (runtime/WhyTrace.cpp): whether an attached strategy still
         // defines an action name.
         bool HasActionNode(std::string const& name) const
