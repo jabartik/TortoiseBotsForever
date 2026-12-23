@@ -50,7 +50,7 @@ def check_seam(hdr, src):
         "BotMgr::Instance().IsPoolBot(botGuid)",
         "HasLiveRealPlayerMaster(botGuid)",
         "HireLifecycle::Instance().IsHired(botGuid)",
-        "ClaimLifecycle::Instance().IsClaimed(",
+        "ClaimLifecycle::Instance().MayBeClaimed(",
         "GroupHasRealPlayer(bot)",
         "bot->CanStoreItem(NULL_BAG, NULL_SLOT, dest, item, false)",
         "MailDraft(\"Replaced equipment\"",

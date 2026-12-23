@@ -1648,7 +1648,7 @@ uint32 ai::ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot, bool pla
     who.playersBot = playersBot;
     who.alive = bot->IsAlive();
     who.hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
-    who.claimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(uint32(bot->GetGUID().GetCounter()));
+    who.claimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(uint32(bot->GetGUID().GetCounter()));
     who.autonomous = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
     if (!hostBot || playersBot || !who.alive || who.hired || who.claimed || who.autonomous)
         return 0;                                   // the account read below only for a bot that may be cleaned at all

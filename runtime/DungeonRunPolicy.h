@@ -38276,6 +38276,29 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
     return f.bossDeadNearSpot || f.bossOwnDead || (r.bossSeenAlive && f.bossDeadNearLead);
 }
 
+// The index of the row the next facts are read for (FactStep: a walk back replays an earlier one); -1: none.
+TB_RUN_FN std::size_t FactStepIndex(const Run& r)
+{
+    const PlanStep* const s = FactStep(r);
+    return s ? static_cast<std::size_t>(s - r.plan->steps.data()) : static_cast<std::size_t>(-1);
+}
+
+// What `.tb run status` and the run summary take from one tick's facts for the boss of the run's current row. `factStep`
+// is FactStepIndex as it was when the facts were read, before the tick ran: facts of another row (the one the tick just
+// ended, or the one a walk back replayed) say nothing of this row's boss, so the corpse of the boss just killed cannot
+// read as the next one's.
+TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t factStep)
+{
+    if (!r.plan || r.step >= r.plan->steps.size() || r.step != factStep)
+        return BossReading::None;
+    const PlanStep& s = r.plan->steps[r.step];
+    if (s.kind != PlanStepKind::Boss || !s.entry)
+        return BossReading::None;
+    if (f.bossOwnDead || f.bossDeadNearSpot)
+        return BossReading::Dead;
+    return f.bossSearchRead && f.bossSearchAlive ? BossReading::Alive : BossReading::None;
+}
+
 // A joined unit out of the party's reach under the water (#1265; the shallow margin of the fish release, #1248): an
 // engaged unit the current pull row does not read as its own (not one of its units, residue or patrollers, nor a guid of
 // the pack its pull took), more than kShallowSwimmerYd under the liquid surface at its own spot with the lead bot above

@@ -141,7 +141,7 @@ PurseFixReport FixPurses(bool dryRun)
             continue;
         }
         ObjectGuid const guid = PlayerGuid(character.guid);
-        bool const claimed = ClaimLifecycle::Instance().IsClaimed(static_cast<std::uint32_t>(character.guid));
+        bool const claimed = ClaimLifecycle::Instance().MayBeClaimed(static_cast<std::uint32_t>(character.guid));
         bool const hired = hire::IsHireAccount(character.accountId) || HireLifecycle::Instance().IsHired(guid);
         Player* const bot = BotMgr::Instance().FindBot(guid);
         bool const owned = BotMgr::Instance().IsOwnedBot(guid) ||

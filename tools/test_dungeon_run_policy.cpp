@@ -109021,6 +109021,39 @@ static void TestStealthBaitInvariantsAndUnreachable()
     }
 }
 
+// Scholomance rows 9/30 (move), 9/31 (Barov 10504), 10/0 (Gandling 1853): the tick that read Barov dead must not record
+// Gandling dead, neither when it ends Barov's row nor when it ends a walk back that replayed it.
+static void TestBossReadingNotTakenFromTheLeftRow()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), BossStep(9, 10504), BossStep(10, 1853)};
+    Run r;
+    r.plan = &plan;
+    r.state = State::Running;
+    r.step = 1;
+    Facts f = Party();
+    f.bossDeadNearSpot = true;
+    std::size_t read = FactStepIndex(r);
+    CHECK(read == 1);
+    CHECK(ReadingOfCurrentBoss(r, f, read) == BossReading::Dead);
+    r.step = 2; // the same tick's NextStep
+    CHECK(ReadingOfCurrentBoss(r, f, read) == BossReading::None);
+    CHECK(ReadingOfCurrentBoss(r, f, FactStepIndex(r)) == BossReading::Dead);
+    Facts alive = Party();
+    alive.bossSearchRead = true;
+    alive.bossSearchAlive = true;
+    CHECK(ReadingOfCurrentBoss(r, alive, FactStepIndex(r)) == BossReading::Alive);
+    r.walkBack = true; // the walk back ends on the tick that read the corpse of the boss before
+    r.walkBackIdx = 1;
+    read = FactStepIndex(r);
+    CHECK(read == 1);
+    Tick(r, f);
+    CHECK(!r.walkBack && r.step == 2);
+    CHECK(ReadingOfCurrentBoss(r, f, read) == BossReading::None);
+    r.step = 3; // past the plan's end
+    CHECK(ReadingOfCurrentBoss(r, f, FactStepIndex(r)) == BossReading::None);
+}
+
 // A healer dies on the killing blow. The final row has no next pull to gather for.
 static void TestFinalBossWithFallenMember()
 {
@@ -120120,6 +120153,7 @@ int main()
     TestIdleFishIsNoHopPull();
     TestWetWayKeepsTheHopPullOfAFish();
     TestFinalBossWithFallenMember();
+    TestBossReadingNotTakenFromTheLeftRow();
     TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
     TestWipeReturnOwnStandKeyOnWalksToTheStandOnce();
