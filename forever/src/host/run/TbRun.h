@@ -278,6 +278,8 @@ RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan
     bool captureTicks = true);
 bool Remove(ObjectGuid leader);
 std::vector<RunRec*> All();                         // by leader name
+// The live run of this player's own binding, or the one he leads: its plan, its step (from 1, as `.bot run` says it) and its copy.
+bool OwnRunOf(ObjectGuid player, std::string& plan, uint32& step, uint32& map, uint32& instance);
 
 // TBF-B2: the loaded plan `typed` names, with the lookup `.tb run start` makes (the exact name, then lower case). Null when the name
 // is no plan of the table. The ForeverLua provider's `startrun` order uses it before run::StartRun.
