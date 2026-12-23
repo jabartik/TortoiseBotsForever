@@ -672,7 +672,7 @@ bool HandleOrderVerb(Player* player, Caller const& caller, OwnerScope const& sco
     Verdict const verdict = Decide(caller, facts, Tier::Tactical);
     if (verdict != Verdict::Allowed)
     {
-        Refuse(player, std::string(verb), CodeOf(verdict), "you may not order that bot");
+        Refuse(player, std::string(verb), CodeOf(verdict), OrderRefusalText(verdict, bot->GetName()));
         return true;
     }
     h3::OrderSpec spec;
@@ -1899,7 +1899,7 @@ bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& 
     Verdict const verdict = Decide(caller, facts, Tier::Tactical);
     if (verdict != Verdict::Allowed)
     {
-        Refuse(player, "command", CodeOf(verdict), "you may not order that bot");
+        Refuse(player, "command", CodeOf(verdict), OrderRefusalText(verdict, bot->GetName()));
         return true;
     }
     chatin::Verdict const delivered = chatin::Hear(bot, player, chatin::KindWhisper, request.words);
