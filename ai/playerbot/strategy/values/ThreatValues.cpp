@@ -61,7 +61,7 @@ uint8 ThreatValue::Calculate()
                 bool const tanked = holder && group && group->IsMember(holder->GetGUID()) && PlayerbotAI::IsTank(holder);
                 if (AoeThreatIgnores(true, mob->IsElite() || mob->IsDungeonBoss() || mob->isWorldBoss(),
                         mob->HasBreakableByDamageCrowdControlAura() || mob->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED),
-                        victim != nullptr, tanked))
+                        victim != nullptr, tanked, victim == bot && bot->GetHealthPct() < sPlayerbotAIConfig.mediumHealth))
                     continue;
             }
 

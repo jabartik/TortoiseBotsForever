@@ -379,7 +379,7 @@ relates_to:
 | `AiPlayerbot.EatDrinkMaxDistance` | `1000.0` | float | yes | `ai/playerbot/strategy/values/MaintenanceValues.h` |
 | `AiPlayerbot.CriticalHealth` | `20` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/RaidTankHealing.cpp`, `ai/playerbot/policy/heal/HealDownrankPolicy.h` +10 more |
 | `AiPlayerbot.LowHealth` | `50` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/HealingTriagePolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp` +27 more |
-| `AiPlayerbot.MediumHealth` | `70` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/SurvivePolicy.h` +24 more |
+| `AiPlayerbot.MediumHealth` | `70` | int | yes | `ai/playerbot/HealerManaPolicy.h`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/SurvivePolicy.h` +25 more |
 | `AiPlayerbot.AlmostFullHealth` | `90` | int | yes | `ai/playerbot/HealerDiagnostics.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/RaidTankHealing.cpp` +16 more |
 | `AiPlayerbot.TankTakesRaidElitesFromPet` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.TankTakesFromPetBelowPct` | `35` | int | yes | `ai/playerbot/PlayerbotAI.cpp` |

@@ -276,7 +276,7 @@ Lets area damage go on while a loose non-elite enemy attacks somebody else.
 <details>
 <summary>How it works in detail</summary>
 
-A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other area spells back while its threat on any enemy it could hit is 50 % of the tank's or more. An enemy the tank never touched counts as 100 %, so one loose add stops every area spell. With this on, a non-elite creature that is attacking somebody who is not a tank of the group no longer counts. Elites and bosses, enemies the tank holds, enemies under crowd control and enemies attacking nobody count as before, and the separate checks that keep an area spell away from sleeping enemies and unpulled packs are unchanged. The line for the bot's current target (80 %) also stays.
+A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other area spells back while its threat on any enemy it could hit is 50 % of the tank's or more. An enemy the tank never touched counts as 100 %, so one loose add stops every area spell. With this on, a non-elite creature that is attacking somebody who is not a tank of the group no longer counts. Elites and bosses, enemies the tank holds, enemies under crowd control, enemies attacking nobody and enemies attacking a bot that is below medium health (`AiPlayerbot.MediumHealth`) count for that bot as before, and the separate checks that keep an area spell away from sleeping enemies and unpulled packs are unchanged. The line for the bot's current target (80 %) also stays.
 
 </details>
 

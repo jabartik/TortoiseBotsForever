@@ -14,7 +14,8 @@ class AoeLooseTrashWiring(unittest.TestCase):
         loop = text[start:text.index("return maxThreat;", start)]
         for token in ("sPlayerbotAIConfig.aoeIgnoresLooseTrash", "AoeThreatIgnores(", "mob->IsElite()", "mob->IsDungeonBoss()",
                       "mob->isWorldBoss()", "HasBreakableByDamageCrowdControlAura()", "victim != nullptr",
-                      "PlayerbotAI::IsTank(holder)", "IsMember(holder->GetGUID())"):
+                      "PlayerbotAI::IsTank(holder)", "IsMember(holder->GetGUID())",
+                      "victim == bot && bot->GetHealthPct() < sPlayerbotAIConfig.mediumHealth"):
             self.assertIn(token, loop)
         self.assertLess(loop.index("AoeThreatIgnores("), loop.index("Calculate(unit)"))
 

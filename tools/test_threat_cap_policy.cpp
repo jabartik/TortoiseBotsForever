@@ -723,14 +723,21 @@ int main()
     CHECK(ThreatCapPercentOf(50.0f, -1.0f) == 0.0f);
 
     // AoeIgnoresLooseTrash (#1265, Stratholme: one loose rifleman held Blizzard and Flamestrike back). Arguments: key,
-    // elite, held down by crowd control, has a victim, its victim is a tank of the group.
-    CHECK(AoeThreatIgnores(true, false, false, true, false));    // the loose rifleman
-    CHECK(!AoeThreatIgnores(false, false, false, true, false));  // key off: as before
-    CHECK(!AoeThreatIgnores(true, false, false, true, true));    // the tank holds it: it keeps its say
-    CHECK(!AoeThreatIgnores(true, true, false, true, true));     // an elite the tank holds: never left out ...
-    CHECK(!AoeThreatIgnores(true, true, false, true, false));    // ... nor a loose elite
-    CHECK(!AoeThreatIgnores(true, false, true, true, false));    // a sleeping or sheeped one is never left out
-    CHECK(!AoeThreatIgnores(true, false, false, false, false));  // nor one that attacks nobody (asleep, idle)
+    // elite, held down by crowd control, has a victim, its victim is a tank of the group, its victim is this bot and
+    // the bot is hurt.
+    CHECK(AoeThreatIgnores(true, false, false, true, false, false));    // the loose rifleman
+    CHECK(!AoeThreatIgnores(false, false, false, true, false, false));  // key off: as before
+    CHECK(!AoeThreatIgnores(true, false, false, true, true, false));    // the tank holds it: it keeps its say
+    CHECK(!AoeThreatIgnores(true, true, false, true, true, false));     // an elite the tank holds: never left out ...
+    CHECK(!AoeThreatIgnores(true, true, false, true, false, false));    // ... nor a loose elite
+    CHECK(!AoeThreatIgnores(true, false, true, true, false, false));    // a sleeping or sheeped one is never left out
+    CHECK(!AoeThreatIgnores(true, false, false, false, false, false));  // nor one that attacks nobody (asleep, idle)
+
+    // ... and three loose ones turned on the mage: at 40 % of his health (below medium, 70) they all count again and he
+    // holds back; at 90 % they are loose trash as before.
+    for (unsigned const hp : {40u, 90u})
+        for (int attacker = 0; attacker < 3; ++attacker)
+            CHECK(AoeThreatIgnores(true, false, false, true, false, hp < 70) == (hp == 90));
 
     std::cout << "threat cap policy: all tests passed\n";
     return 0;
