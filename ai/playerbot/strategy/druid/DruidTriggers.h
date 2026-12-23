@@ -46,7 +46,7 @@ namespace ai
         MarkOfTheWildOnPartyTrigger(PlayerbotAI* ai) : BuffOnPartyTrigger(ai, "mark of the wild", 4) {}
         virtual bool IsActive() override
         {
-            // #1725: the cast shifts out of a combat form, and the form row
+            // TortoiseBots #1725: the cast shifts out of a combat form, and the form row
             // shifts straight back, so in combat a shifted druid casts none.
             if (bot->IsInCombat() &&
                 ai->HasAnyAuraOf(bot, "bear form", "dire bear form", "cat form", "moonkin form", "tree of life form", NULL))

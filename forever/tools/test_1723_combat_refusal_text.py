@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Issue #1723: an equip refused because of combat said "I am not in combat", the opposite of the reason.
+"""TortoiseBots #1723: an equip refused because of combat said "I am not in combat", the opposite of the reason.
 
     python3 forever/tools/test_1723_combat_refusal_text.py
 """

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Issue #1725: a druid in a combat form casts no Mark of the Wild on the party in combat.
+"""TortoiseBots #1725: a druid in a combat form casts no Mark of the Wild on the party in combat.
 
 The combat row's cast has "caster form" as its prerequisite, so it shifted the druid out, and the form row
 shifted it straight back: bear, cat, moonkin or tree shifting in and out instead of fighting. The form check
