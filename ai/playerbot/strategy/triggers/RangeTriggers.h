@@ -20,8 +20,11 @@
 
 namespace ai
 {
-    // Defined in ReachTargetActions.cpp: the idle enemies a formation slot is read against (server-led dungeon run only).
+    // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies, server-led dungeon run
+    // only; the sight of one; the spots other members took).
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
+    void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
 }
 
 namespace ai
@@ -609,11 +612,17 @@ namespace ai
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run only: nothing is read elsewhere).
             std::vector<StandPullIdlePack> idle;
             FormationIdlePacksRead(ai, bot, idle);
+            std::vector<FormationStationSpot> taken;
+            if (!idle.empty())
+                FormationTakenSpotsRead(bot, taken);
             float const leaderZ = followTarget->GetPositionZ();
             FormationStationTick(memory, formation->GetSerial(), botX, botY, leaderX, leaderY,
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), WorldTimer::getMSTime(), [&](float& x, float& y, float& z) {
-                    return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size());
+                    return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
+                        taken.data(), taken.size(), [&](StandPullIdlePack const& pack) {
+                            return FormationPackSeen(bot, x, y, z, pack);
+                        });
                 });
             if (!memory.wantWalk)
                 return false;

@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <vector>
 #include "FollowDeadZonePolicy.h"
 #include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
 
@@ -187,30 +188,61 @@ namespace ai
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
     }
 
-    // Replaces a refused slot: the clear point nearest to it on its line to the leader, else the leader's own spot. true: the
-    // slot was refused and (x, y, z) is the replacement.
-    inline bool FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY, float leaderZ,
-        StandPullIdlePack const* packs, std::size_t count)
+    // At most one member per replaced spot: they are at least this far apart, from each other and from the leader.
+    constexpr float kFormationStationApartYd = 1.5f;
+
+    // A spot that replaced another member's refused slot.
+    struct FormationStationSpot
     {
-        if (FormationStationPointClear(x, y, z, packs, count))
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    // Replaces a refused slot by a spot on its line to the leader, and only by one farther than the slot from every idle
+    // enemy that counts (`sees(pack)`: one the slot has no sight of does not): the clear spot nearest the slot, else the
+    // end of the line beside the leader. None: the slot is kept. true: (x, y, z) is the replacement.
+    template <class Sees>
+    inline bool FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY, float leaderZ,
+        StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken, std::size_t takenCount, Sees&& sees)
+    {
+        std::vector<StandPullIdlePack> counted;
+        for (std::size_t p = 0; p < count; ++p)
+            if (sees(packs[p]))
+                counted.push_back(packs[p]);
+        if (FormationStationPointClear(x, y, z, counted.data(), counted.size()))
             return false;
         float const dx = leaderX - x, dy = leaderY - y, dz = leaderZ - z;
-        int const steps = static_cast<int>(std::ceil(std::sqrt(dx * dx + dy * dy + dz * dz) / kFormationStationSafeStepYd));
-        for (int i = 1; i < steps; ++i)
+        float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+        float const reach = length - kFormationStationApartYd;
+        if (!(reach > 0.0f))
+            return false;
+        auto const usable = [&](float px, float py, float pz) {
+            for (std::size_t t = 0; t < takenCount; ++t)
+                if (FormationStationDistance(px, py, taken[t].x, taken[t].y) < kFormationStationApartYd)
+                    return false;
+            for (StandPullIdlePack const& pack : counted)
+                if (StandPullLeashDistance(px, py, pz, pack.x, pack.y, pack.z) <=
+                    StandPullLeashDistance(x, y, z, pack.x, pack.y, pack.z))
+                    return false;
+            return true;
+        };
+        auto const take = [&](float t) {
+            x += dx * t;
+            y += dy * t;
+            z += dz * t;
+            return true;
+        };
+        int const steps = static_cast<int>(std::ceil(reach / kFormationStationSafeStepYd));
+        for (int i = 1; i <= steps; ++i)
         {
-            float const t = static_cast<float>(i) / steps;
-            if (FormationStationPointClear(x + dx * t, y + dy * t, z + dz * t, packs, count))
-            {
-                x += dx * t;
-                y += dy * t;
-                z += dz * t;
-                return true;
-            }
+            float const along = i * kFormationStationSafeStepYd;
+            float const t = (along < reach ? along : reach) / length;
+            float const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
+            if (usable(px, py, pz) && FormationStationPointClear(px, py, pz, counted.data(), counted.size()))
+                return take(t);
         }
-        x = leaderX;
-        y = leaderY;
-        z = leaderZ;
-        return true;
+        float const end = reach / length;
+        return usable(x + dx * end, y + dy * end, z + dz * end) && take(end);
     }
 
     // The trigger owns the "where and when" half: it stamps this tick's slot

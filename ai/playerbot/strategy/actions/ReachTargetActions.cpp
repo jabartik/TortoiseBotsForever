@@ -7,6 +7,9 @@
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FormationStationPolicy.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
@@ -869,6 +872,32 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::St
         TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
         return;
     StandLeashIdlePacksOf(ai, bot, out);
+}
+
+// Whether the slot (x, y, z) has sight of the enemy: one behind a wall does not refuse it.
+bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
+{
+    return PointSeesPoint(bot, x, y, z, pack.x, pack.y, pack.z);
+}
+
+// The spots that replaced the refused slots of the other members on this map (the same map thread ticks them).
+void ai::FormationTakenSpotsRead(Player* bot, std::vector<ai::FormationStationSpot>& out)
+{
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
+            continue;
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        if (!memberAi || !memberAi->GetAiObjectContext())
+            continue;
+        FormationStationMemory const& station =
+            memberAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
+        if (station.slotRefused)
+            out.push_back(ai::FormationStationSpot{station.slotX, station.slotY});
+    }
 }
 
 // The plain keep-out check (no clear radius): the walks of a member no stand pull holds (the fight tether, any party walk outside a

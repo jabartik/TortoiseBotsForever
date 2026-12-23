@@ -469,7 +469,8 @@ static void TestIdleEnemyRefusesSlot()
     StandPullIdlePack const construct{slotX + 12.0f * awayX, slotY + 12.0f * awayY, 13.0f, 0.0f};
     auto refuseBy = [&](StandPullIdlePack const* packs, std::size_t count) {
         return [=](float& x, float& y, float& z) {
-            return FormationStationSafeSlot(x, y, z, leaderX, leaderY, 0.0f, packs, count);
+            return FormationStationSafeSlot(x, y, z, leaderX, leaderY, 0.0f, packs, count, nullptr, 0,
+                [](StandPullIdlePack const&) { return true; });
         };
     };
 
@@ -492,13 +493,13 @@ static void TestIdleEnemyRefusesSlot()
     CHECK(!FormationStationKeepsRefusedSpot(memory, 3, 0, spotX, spotY, leaderX + 5.0f, leaderY, 0.0f));
     CHECK(!FormationStationKeepsRefusedSpot(memory, 4, 0, spotX, spotY, leaderX, leaderY, 0.0f));
 
-    // No clear point on the line: the leader's own spot.
+    // No clear point on the line: the end of it, beside the leader, never his own spot.
     StandPullIdlePack const wide{construct.x, construct.y, 30.0f, 0.0f};
     FormationStationMemory crowded;
     FormationStationTick(crowded, 3, 100.0f, 178.0f, leaderX, leaderY, 0.0f, slotX, slotY, 0.0f, 0, false, 1000,
         refuseBy(&wide, 1));
     CHECK(crowded.slotRefused);
-    CHECK(Near(crowded.slotX, leaderX) && Near(crowded.slotY, leaderY));
+    CHECK(Near(FormationStationDistance(crowded.slotX, crowded.slotY, leaderX, leaderY), kFormationStationApartYd, 0.01f));
 
     // No idle enemy, or one far off: the slot as it was.
     FormationStationMemory open;
@@ -508,8 +509,37 @@ static void TestIdleEnemyRefusesSlot()
     CHECK(!FormationStationKeepsRefusedSpot(open, 3, 0, slotX, slotY, leaderX, leaderY, 0.0f));
 }
 
+// The lead at 14 yd from an idle enemy that wakes at 13, the slot at 15.5: the lead's side is nearer the enemy than the slot
+// is, so the slot is kept.
+static void TestNeverNearerThanTheSlot()
+{
+    StandPullIdlePack const pack{0.0f, 0.0f, 13.0f, 0.0f};
+    float x = 15.5f, y = 0.0f, z = 0.0f;
+    auto const seen = [](StandPullIdlePack const&) { return true; };
+    CHECK(!FormationStationSafeSlot(x, y, z, 14.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, seen));
+    CHECK(Near(x, 15.5f) && Near(y, 0.0f));
+    // Nor when the lead stands farther along but still nearer the enemy than the slot.
+    CHECK(!FormationStationSafeSlot(x, y, z, 0.0f, 14.0f, 0.0f, &pack, 1, nullptr, 0, seen));
+    CHECK(Near(x, 15.5f) && Near(y, 0.0f));
+
+    // An enemy the slot has no sight of (behind a wall) refuses nothing.
+    CHECK(!FormationStationSafeSlot(x, y, z, 30.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0,
+        [](StandPullIdlePack const&) { return false; }));
+    CHECK(Near(x, 15.5f));
+
+    // Two members with the same slot: one spot each, 1.5 yd apart, both farther from the enemy and short of the lead.
+    CHECK(FormationStationSafeSlot(x, y, z, 30.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, seen));
+    CHECK(x > 16.0f && x <= 28.5f);
+    FormationStationSpot const first{x, y};
+    float bx = 15.5f, by = 0.0f, bz = 0.0f;
+    CHECK(FormationStationSafeSlot(bx, by, bz, 30.0f, 0.0f, 0.0f, &pack, 1, &first, 1, seen));
+    CHECK(FormationStationDistance(bx, by, first.x, first.y) >= kFormationStationApartYd);
+    CHECK(bx > 16.0f && bx <= 28.5f);
+}
+
 int main()
 {
+    TestNeverNearerThanTheSlot();
     TestIdleEnemyRefusesSlot();
     std::printf("Starting TortoiseBots formation station policy tests...\n");
 

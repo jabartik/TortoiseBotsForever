@@ -44,7 +44,9 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
         station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
         self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
-                        station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size())"))
+                        station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
+        self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
+        self.assertIn("return FormationPackSeen(bot, x, y, z, pack);", station)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
         read = read[:read.index("\n}\n")]
