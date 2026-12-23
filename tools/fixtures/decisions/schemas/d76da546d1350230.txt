@@ -1578,6 +1578,7 @@ struct Run
   routeReturnResume: std::unordered_set<std::string>
   routeReturnResumeFromSummon: std::map<std::string, Run::RouteReturn>
   summonRouteDue: std::unordered_set<std::string>
+  routeCapDueMs: std::uint64_t
   routeReturnFailed: std::unordered_set<std::string>
   farBringDue: std::unordered_set<std::string>
   farBringWipeGate: std::unordered_set<std::string>

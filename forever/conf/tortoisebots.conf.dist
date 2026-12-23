@@ -1959,9 +1959,9 @@ TortoiseBots.Run.RestSettleMs = 0
 #
 #    TortoiseBots.Run.MoveHealerGather
 #        Description: A plain move row does not start while every living bot healer of the party is more than 40 yd from
-#                     the lead bot: the party gathers first, as before a direct step, until a healer is within 20 yd. In
-#                     a party of bots only, a member whose way back along the run's route is longer than 90 s of walking
-#                     is teleported to the lead bot (the run's own bring) instead of walking it.
+#                     the lead bot: the party gathers first, as before a direct step, until a healer is within 20 yd.
+#                     A member walking the run's route back holds off the step's 300 s time cap until the route's own
+#                     walking time plus 30 s has passed (600 s at most).
 #                     0 keeps both as before. Re-read on .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #

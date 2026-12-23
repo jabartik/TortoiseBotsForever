@@ -1836,8 +1836,8 @@ static void TestRestFightLeavesTheLeadOffStay()
 }
 
 // TortoiseBots.Run.MoveHealerGather (#1265, Razorfen Kraul rows 284-292: the tank walked into packs with the priest 115-450
-// yd behind): a plain move row does not start with every bot healer far behind, a way back over 90 s of walking is brought,
-// and the step cap's pause names who is behind (that one also with the key off).
+// yd behind): a plain move row does not start with every bot healer far behind, the step cap waits for a route return's
+// own walking time, and the cap's pause names who is behind (that one also with the key off).
 static void TestMoveHealerGather()
 {
     RunTuning const saved = Tuning();
@@ -1949,41 +1949,49 @@ static void TestMoveHealerGather()
         e = r;
         e.gatherWaived = true;
         CHECK(!MoveWaitsForHealer(e, far));
+        e = r;
+        e.escortTracked = true;
+        CHECK(!MoveWaitsForHealer(e, far));
     }
-    // The way back: a summon refused as too far leaves the member to the plan's route; over 90 s of walking the bring
-    // takes him instead (bots only, key on).
-    auto wayBack = [&](float farX, bool player)
+    // A member on a started route return: the step cap waits for the route's walking time plus 30 s, 600 s at most.
+    // One way of `wayYd` yd back to the lead bot (0: no route); the run and the step stand at `ms` on the judged tick.
+    auto capAt = [&](float wayYd, std::uint32_t ms)
     {
-        DungeonPlan loop;
-        loop.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, farX, 0, 0),
-            Step(PlanStepKind::Move, 0, 100, 0), PullStep(0, {1})};
-        Run r = Start(&loop);
-        r.step = 3;
-        r.summonRouteDue.insert("Healy");
-        Facts f = party({Mem("Tanky", 0), healer("Healy", 100)});
-        f.leadY = 100;
+        float const far = wayYd > 0.0f ? wayYd : 100.0f;
+        DungeonPlan way;
+        way.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, far), PullStep(far, {1})};
+        Run r = Start(&way);
+        r.step = 2;
+        r.restDue = false;
+        if (wayYd > 0.0f)
+            r.summonRouteDue.insert("Healy");
+        Facts f = party({Mem("Tanky", 0), healer("Healy", 327)});
+        f.leadX = far;
         f.members[1].x = 0;
         f.reviveRouteReturn = true;
-        if (player)
+        if (wayYd > 0.0f)
         {
-            PlayerFact human;
-            human.name = "Human";
-            human.alive = human.onMap = human.online = true;
-            f.players = {human};
+            Tick(r, f); // the route starts, at runMs kTickMs
+            CHECK(r.routeReturn.count("Healy") == 1u && r.farBringDue.empty()); // walked, no teleport
+            r.routeReturn["Healy"].ms = r.routeReturn["Healy"].sentMs = ms;
         }
-        std::string order;
-        RouteReturnTick(r, f, kTickMs, order);
-        std::string bring;
-        FarBringTick(r, f, kTickMs, bring);
-        CHECK(r.routeReturn.count("Healy") == (bring.empty() ? 1u : 0u));
-        return bring;
+        r.runMs = r.stepIdleMs = ms;
+        Tick(r, f);
+        return r;
     };
-    CHECK(wayBack(700, false) == "bring Healy"); // over 1000 yd: the walk budget's own cap
-    CHECK(wayBack(350, false) == "bring Healy"); // about 714 yd
-    CHECK(wayBack(110, false).empty());          // about 260 yd: walked
-    CHECK(wayBack(700, true).empty());           // a real player would see the teleport
+    auto paused = [](const Run& r)
+    {
+        return r.state == State::Paused && r.note.find("took more than 300 s out of combat") != std::string::npos &&
+            r.note.find("Healy is 327.0 yd from the lead bot") != std::string::npos;
+    };
+    CHECK(!paused(capAt(2289, 300000)));  // 327 s of walking
+    CHECK(!paused(capAt(2289, 356000)));
+    CHECK(paused(capAt(2289, 357000)));
+    CHECK(!paused(capAt(6300, 599000)));  // 900 s of walking
+    CHECK(paused(capAt(6300, 600000)));
+    CHECK(paused(capAt(0, 300000)));      // no route
     key(false);
-    CHECK(wayBack(700, false).empty());
+    CHECK(paused(capAt(2289, 300000)));
     // The step cap's pause names who is far behind.
     {
         Run r = started();
@@ -73255,6 +73263,61 @@ static void TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest()
 
 // The fight-back move clear gate names what blocks the walk onto the firing stand: a live unit still at the
 // stand, a pack along the way, or a patrol covering the stand or its approach.
+// TortoiseBots.Run.MoveHealerGather: the gather runs before the firing stand's clear gate, so a patrol that reaches the
+// stand while the party waits for the healer still holds the walk.
+static void TestHealerGatherKeepsTheFiringStandGate()
+{
+    DungeonPlan plan;
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.radius = 10.0f;
+    entryMove.leg = rest.leg = stand.leg = pull.leg = 0;
+    plan.steps = {entryMove, rest, stand, pull};
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.moveHealerGather = true;
+    SetTuning(tuned);
+
+    Facts f = DmnEdgeFacts();
+    f.leadX = kDmnS2bX;
+    f.leadY = kDmnS2bY;
+    f.leadZ = kDmnS2bZ;
+    f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX - 1.0f, kDmnS2bY)};
+    f.members[1].healer = true;
+    f.members[1].yd = f.maxMemberYd = 115.0f;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.rescueRead = true;
+    f.rescueReadX = kDmnTX;
+    f.rescueReadY = kDmnTY;
+    f.rescueReadZ = kDmnTZ;
+    f.rescueReach.clear();
+    f.standPatrols.clear();
+    Run r = Start(&plan, 2);
+    r.restDue = false;
+    r.standFightBackStandStep = 3;
+    Tick(r, f);
+    CHECK(r.phase == Phase::Gather && r.standFightBackStandStep == 3);
+
+    StandPackReach unit;
+    unit.entry = 11368;
+    unit.guid = 20;
+    unit.x = kDmnTX;
+    unit.y = kDmnTY;
+    unit.z = kDmnTZ;
+    unit.reachYd = 18.0f;
+    f.rescueReach = {unit};
+    f.members[1].yd = f.maxMemberYd = 1.0f;
+    std::string const order = Tick(r, f);
+    CHECK(order.rfind("move 393.3 320.0 9.9", 0) != 0);
+    CHECK(r.state == State::Paused && r.note.find("is held by entry 11368") != std::string::npos);
+    SetTuning(saved);
+}
+
 static void TestStandFightBackMoveClearGateNamesItsBlocker()
 {
     DungeonPlan plan;
@@ -122187,6 +122250,7 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
+    TestHealerGatherKeepsTheFiringStandGate();
     TestSecondResumeLiftsTheResumeGate();
     TestSecondResumeLiftsTheFightBackGate();
     TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
