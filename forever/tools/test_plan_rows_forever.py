@@ -37424,6 +37424,46 @@ def test_scholomance_hatchery_sneak_1222():
     return problems
 
 
+def test_blackmaw_zulfarrak_core0143():
+    """#1265: the Zul'Farrak pulls of leg 3 seq 9 and leg 9 seq 4 are stand pulls from the move before them and each
+    owns one unit of a later row; leg 9 closes the gap (287 -> 286 steps, the unit rows unchanged in number), a second
+    run writes nothing and a changed old row is left alone; Blackmaw Hold marks Withermaw."""
+    m = '2026_12_23_03_tortoisebots_plan_blackmaw_zulfarrak_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('zulfarrak', skip=m, upto=path)
+    rows, units = final_plan('zulfarrak', upto=path)
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (287, 286, 133, 133):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    for leg, seq, stand, entries, members in (
+            (3, 9, (1627.0, 887.0), '5648,7247,7246', [5648, 7246, 7247]),
+            (9, 4, (1636.0, 1193.0), '7246,8095,5649', [5649, 7246, 7246, 8095])):
+        pull, move = rows[(leg, seq)], rows[(leg, seq - 1)]
+        if (move['kind'], float(move['x']), float(move['y'])) != ('move',) + stand:
+            problems.append(f'leg {leg} seq {seq - 1} is not the stand {stand}')
+        if (pull['kind'], int(pull['flags']), str(pull['entries'])) != ('pull', 8192, entries):
+            problems.append(f'leg {leg} seq {seq} is not the stand pull of {entries}')
+        have = sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (leg, seq))
+        if have != members:
+            problems.append(f'leg {leg} seq {seq} units {have}')
+    if sorted(s for l, s in rows if l == 9) != list(range(13)):
+        problems.append('leg 9 seqs are not 0-12')
+    if [rows[(9, s)]['kind'] for s in (5, 6, 12)] != ['move', 'pull', 'boss']:
+        problems.append('the leg 9 rows after the stand pull did not move down')
+    text = _sql_text(path)
+    again, again_units = apply_migration(rows, units, text, 'zulfarrak', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(9, 5)]['entries'] = '5650'
+    got, _got_units = apply_migration(wrong, old_units, text, 'zulfarrak', source=m)
+    if any(got[(9, s)] != wrong[(9, s)] for s in range(14)):
+        problems.append('leg 9 changed although an old row was not the expected one')
+    if "`kill_first` = '258668,247996,247195'\n  WHERE `plan` = 'blackmaw_hold' AND `kill_first` = '258668,247996';" not in text:
+        problems.append('Blackmaw Hold does not mark Withermaw, guarded on the old value')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37510,6 +37550,12 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_blackmaw_zulfarrak_core0143()
+    print('blackmaw and zulfarrak core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_zulfarrak_leg9_and_chest_fix()
     print('zulfarrak leg 9 and chest fix:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
