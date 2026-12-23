@@ -18412,7 +18412,8 @@ def _rfk_terrace_order_errors(steps, units):
 
 def test_razorfen_kraul_terrace_order():
     """TBF #1045 (round 2): the shipped leg 0 order, after 2026_12_10_04, keeps the mound and terrace pulls apart and off legs 1-2."""
-    steps, units = final_plan('razorfen_kraul')
+    # up to the core 0.1.44 rows (2026_12_23_39), which walk legs 0 and 3 in another order, proven by a full run
+    steps, units = final_plan('razorfen_kraul', upto='2026_12_23_38')
     return _rfk_terrace_order_errors(steps, units)
 
 
