@@ -85,18 +85,6 @@ namespace ai
         Step step;
     };
 
-    // The two seal swaps of Unsealed Wrath (runtime/policy/class/UnsealedWrathPolicy.h).
-    class UnsealedWrathTrigger : public Trigger
-    {
-    public:
-        UnsealedWrathTrigger(PlayerbotAI* ai, bool back)
-            : Trigger(ai, back ? "unsealed wrath back" : "unsealed wrath spend", 1), back(back) {}
-        bool IsActive() override;
-
-    private:
-        bool back;
-    };
-
     // judgements
     DEBUFF_TRIGGER(JudgementTrigger, "judgement");
     DEBUFF_TRIGGER(JudgementOfLightTrigger, "judgement of light");

@@ -84,14 +84,6 @@ void RetributionPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
         NextAction::array(0, new NextAction("seal of command", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "unsealed wrath spend",
-        NextAction::array(0, new NextAction("seal of righteousness", ACTION_NORMAL + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "unsealed wrath back",
-        NextAction::array(0, new NextAction("seal of command", ACTION_NORMAL + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "judgement",
         NextAction::array(0, new NextAction("judgement", ACTION_NORMAL + 2), NULL)));
 
