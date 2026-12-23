@@ -132,6 +132,7 @@
 #include "strategy/ItemVisitors.h"
 #include "strategy/values/LootValues.h"
 #include "strategy/values/AttackersValue.h"
+#include "playerbot/policy/combat/TrainingDummyPolicy.h"
 #include "Transport.h"
 #include "GuildMgr.h"
 #include "ChannelMgr.h"
@@ -535,6 +536,10 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.passive = creature->HasReactState(REACT_PASSIVE);
         f.searchedAssistance = creature->HasSearchedAssistance();
         f.scripted = creature->GetScriptId() != 0;
+        bool const dummy = ai::AttackersValue::IsTrainingDummyUnit(creature);
+        f.dummyInUse = dummy && (ai::ExemptOrderedTrainingDummyFromGiveUp(dummy,
+            aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get() == creature->GetGUID()) ||
+            !creature->getAttackers().empty());
         // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever).
         if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())

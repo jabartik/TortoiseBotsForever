@@ -14,7 +14,8 @@
 // players cannot attack (IMMUNE_TO_PC: a scripted wall caster), never a crowd-controlled or fleeing one (no victim on
 // purpose: the core's run for help at low health drops the victim too, #1265), and never one already evading. Never a passive
 // creature with a script of its own while a living party member is near: it has no victim by design (UpdateVictim drops it)
-// and its script owns the fight (Blackmaw Hold's Unbound Spirit, #1265). Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
+// and its script owns the fight (Blackmaw Hold's Unbound Spirit, #1265). Never a training dummy in use: it has no victim
+// by design, and sent home it loses every aura and combat reference mid-fight. Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
 
 namespace ai
 {
@@ -36,13 +37,14 @@ namespace ai
         bool searchedAssistance = false;  // Creature::HasSearchedAssistance: it has run for help in this fight
         bool scripted = false;          // it has a script of its own (Creature::GetScriptId; SmartAI has none)
         bool partyNear = false;         // a living party member within kStaleScriptedNearYd of it
+        bool dummyInUse = false;        // a training dummy this bot is ordered on, or one somebody swings at
         std::uint32_t msWithoutVictim = 0;
     };
 
     // True while the mob counts as a candidate: the clock runs only while this holds.
     inline bool StaleCombatMobCandidate(StaleCombatMobFacts const& f)
     {
-        return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading &&
+        return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading && !f.dummyInUse &&
             !(f.passive && f.scripted && !f.searchedAssistance && f.partyNear);
     }
 

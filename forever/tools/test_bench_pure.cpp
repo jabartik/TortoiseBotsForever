@@ -104,6 +104,7 @@ int main()
         meta.pet = true;
         meta.kit = "frost,ranged";
         meta.slot = 0;
+        meta.resets = 2;
 
         std::string const resLine = bn::FormatResultLine(meta, tally);
         CHECK(resLine.rfind("[BENCH] result ", 0) == 0);
@@ -116,6 +117,7 @@ int main()
         CHECK(resLine.find(" mana_spent=600 ") != std::string::npos);
         CHECK(resLine.find(" mana_regen=120 ") != std::string::npos);
         CHECK(resLine.find(" spells=4 ") != std::string::npos);
+        CHECK(resLine.find(" resets=2") != std::string::npos);
 
         std::string const spLine = bn::FormatSpellLine(meta.botName, rows[0], meta.secs, tally.TotalDamage());
         CHECK(spLine.rfind("[BENCH] spell ", 0) == 0);

@@ -46,6 +46,12 @@ int main()
     s.scripted = false;           CHECK(StaleCombatMobEvades(s)); s.scripted = true;           // passive by nature
     s.passive = false;            CHECK(StaleCombatMobEvades(s)); s.passive = true;            // scripted, but it fights
     s.partyNear = false;          CHECK(StaleCombatMobEvades(s));                              // the party walked away
+
+    // A training dummy in use never has a victim: sent home every 10 s, a dummy fight lost its debuffs and targets.
+    StaleCombatMobFacts d;
+    d.alive = true; d.inCombat = true; d.passive = true; d.msWithoutVictim = 300000; d.dummyInUse = true;
+    CHECK(!StaleCombatMobCandidate(d) && !StaleCombatMobEvades(d));
+    d.dummyInUse = false;         CHECK(StaleCombatMobEvades(d));                              // left behind: rest again
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }
