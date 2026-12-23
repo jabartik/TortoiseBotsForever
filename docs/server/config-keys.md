@@ -750,7 +750,7 @@ relates_to:
 | `AiPlayerbot.MagmaChaseRouteGuard` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.AvoidCreatureAuras` | `1` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +4 more |
 | `AiPlayerbot.AvoidAoePackGuard` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
-| `AiPlayerbot.AvoidAoeKeepLanding` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
+| `AiPlayerbot.AvoidAoeKeepLanding` | `0` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/values/NearestGameObjects.cpp` |
 | `AiPlayerbot.AllowRepairedTaxiPaths` | `0` | bool | yes | `ai/playerbot/TaxiRouteGuard.h` |
 | `AiPlayerbot.BotInstantFlight` | `0` | bool | yes | `ai/playerbot/TaxiRouteGuard.h` |
 | `AiPlayerbot.TurnInRpg` | `0` | bool | yes | `ai/playerbot/strategy/actions/RpgSubActions.cpp` |
