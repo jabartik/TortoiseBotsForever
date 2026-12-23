@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: a pause that only waited for you (too far off or offline) now ends by itself once you are back with your bots, and says so in chat
 - Dungeon runs: when enemies still attack the party as a run ends, the bots keep fighting and are told to stay only once nothing has attacked them for 3 seconds, or after 60 seconds (#1265)
 - A dead lead bot no longer ends your run: it pauses after three minutes, a body beside a live pack is brought back to the entrance once the fight is over, and your chat says what happened (#1265)
 - Dungeon runs: with `TortoiseBots.Run.HoldUnreachableLead = 1` a bot on a gallery or ledge with no way down to the fighting tank stays where it is instead of walking the long way round through other enemies; off by default (#1265)

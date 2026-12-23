@@ -1143,6 +1143,49 @@ std::set<ObjectGuid> PartyAsItStands(RunRec const& rec)
     return party;
 }
 
+// The real players of a paused run's party as PlayerHoldBackWhilePaused reads them: where each stands against the lead bot, up,
+// online, fighting or not. A paused run reads no facts, so this is its one read for the player it waits for. A member slot with no
+// player object is counted unread (nobody is back past it), the binding's player among them as offline.
+void ReadPlayersBack(RunRec const& rec, Player* lead, DungeonRun::Facts& f)
+{
+    Group* group = lead->GetGroup();
+    if (!group)
+        return;
+    f.leadZ = lead->GetPositionZ();
+    f.anyInCombat = PartyInCombat(rec);
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (slot.guid == lead->GetGUID() || (member && h3::IsHostBot(member)))
+            continue;
+        DungeonRun::PlayerFact p;
+        p.name = slot.name;
+        if (!member && slot.guid != rec.bindingPlayer)
+        {
+            ++f.unreadMemberSlots;
+            continue;
+        }
+        if (!member)
+        {
+            p.online = false;
+            p.onMap = false;
+            p.yd = 1000.0f;
+        }
+        else
+        {
+            bool const here = member->IsInWorld() && !member->IsBeingTeleported() && member->GetMap() == lead->GetMap();
+            p.alive = member->IsAlive();
+            p.online = member->IsInWorld();
+            p.onMap = here;
+            p.inCombat = member->IsInCombat();
+            p.yd = here ? member->GetDistance(lead) : 1000.0f;
+            if (here)
+                p.z = member->GetPositionZ();
+        }
+        f.players.push_back(p);
+    }
+}
+
 // Whether anything attacks a living member of the party or its pet.
 bool PartyAttacked(RunRec const& rec)
 {
@@ -1848,7 +1891,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
                 TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
                     ? playerwait::DeadLeadPausedLine(rec.leaderName, uint32(cmd::store::LeadDeadGraceMs() / 60000))
                     : playerwait::PauseLine(TortoiseBots::player::cmdr::PlayerStepNumbers(run.note),
-                          rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode));
+                          rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode || run.playerHoldPaused));
         }
         else if (run.state == State::Running)
             Note(rec, nowMs, "resume", current);
@@ -2965,6 +3008,17 @@ void TickRun(RunRec& rec, uint32 nowMs)
             PauseWith(rec, "lead-off-map");
             Observe(rec, nowMs, nullptr);
             return;
+        }
+        // A pause whose one reason was a player too far off or offline ends by itself when he is back.
+        if (run.playerHoldPaused && lead && lead->IsInWorld() && !lead->IsBeingTeleported() && lead->GetMapId() == plan->map)
+        {
+            DungeonRun::Facts back;
+            ReadPlayersBack(rec, lead, back);
+            if (DungeonRun::PlayerHoldBackWhilePaused(run, back, dt))
+            {
+                BaselineOrders(rec);
+                TellPlayer(rec, nowMs, playerwait::Told::Back, playerwait::BackLine());
+            }
         }
         Observe(rec, nowMs, nullptr);
         return;
