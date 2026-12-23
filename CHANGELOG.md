@@ -5,13 +5,36 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Protection paladin bots keep Hammer of Justice for a cast when a mana user is among the attackers, instead of spending it on the walk to the pull
+- `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
+- Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
+- Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
+- `.bot hire` where chat hiring is off now says what to do: talk to a `<Mercenary Hire>` recruiter and choose there
+- `.bot summon` no longer answers `no-spot` in low places such as a dungeon entrance: the sight check beside you asked for twice your height of headroom
+- A bot left in the open world while you are on another map (inside a dungeon) now fights back when something attacks it, instead of standing in an endless fight that also blocked `.bot summon`
+- `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)
+- `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)
+- A gap with the bots' free food and water is closed: these rations cannot be sold or traded.
+- Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
+- Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still; proven by a full run (#1265)
+- Druid bots in bear, cat, moonkin or tree form no longer shift out in combat to cast Mark of the Wild (tortoisebots/TortoiseBots#1725)
+- Outside dungeon runs (your own party, free bots) a ranged bot that walks to get sight of its target now stops as soon as it sees it from casting range, instead of walking on towards the target and the enemies behind it. Dungeon runs are unchanged.
+- Hired companions and server bots: a druid in bear or cat form no longer misses most of its swings; its Feral Combat skill is now raised to its level like its weapon skills. Your own characters still train it by fighting
+- Short freezes of the whole server should be gone: the check whether a lone bot should leave its map through a portal no longer reads other maps from disk while the server runs. It looks at the bot first, and where the portals land is read once when the server starts.
+- Dungeon runs: before a pull the run now waits for the mana of a player who heals, for at most 90 seconds (`AiPlayerbot.DungeonRunPullHealerWaitSec`), and says in chat whom it waits for. A player who tanks and types `.bot run start` is now told that the run needs a bot as tank and how to get one, instead of being sent in a circle
+- New setting `TortoiseBots.Player.ReturnBotsMinutes` for a player's own bots after a lost connection; off by default.
 - Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
 - Rogue bots no longer go into Stealth in the middle of a party fight and then stand idle. Cat druid bots no longer start Prowl in the middle of one.
 - New key `AiPlayerbot.InterruptKeepForListed` (default off): while an enemy with a listed dangerous cast is in the fight, one kick is kept for it (#1265)
+- Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
+- Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
+- Dungeon runs: a pause that only waited for you (too far off or offline) now ends by itself once you are back with your bots, and says so in chat
 - Dungeon runs: when enemies still attack the party as a run ends, the bots keep fighting and are told to stay only once nothing has attacked them for 3 seconds, or after 60 seconds (#1265)
+- Run: a sneak step uses the potion only when every member can (not casting, stunned or on the global cooldown); it waits up to 30 s, then pauses naming who and why (#1265)
 - A dead lead bot no longer ends your run: it pauses after three minutes, a body beside a live pack is brought back to the entrance once the fight is over, and your chat says what happened (#1265)
 - Protection paladin bots stop casting Holy Shield below medium mana and keep the mana for their taunt and stun
+- A bot refusing to change equipment in combat now says it cannot do that in combat, not that it is not in combat (tortoisebots/TortoiseBots#1723)
 - Dungeon runs: starting a run in the middle of a dungeon now begins at the first step that still has something to do, not at step 1 (`TortoiseBots.Run.MidBindResume`, on by default) (Fixes #1297)
 - Dungeon runs: the settings the proof runs used are now the defaults, in the configuration templates and in the code: ledge hold, hazard walk-outs at rests, member recall, wander wait, body pull after a lap, shared-spawn re-pull, tether idle guard, adopting an early fight, post-clear tether, floor filter, ranged follow, patrol direction and count-in, deferred opens, loot ahead, free potions, the chase path cache, the straggler pull, the tank's walk back, the rest's buff wait, a 720-minute cap, the corner pull, stall naming, low-health focus, interrupt order and aura tactics. Automatic crowd control is now off in five-man dungeon runs. Upgrading: the new defaults apply only to keys your config files do not have. A file made from an older template still has the old lines (`= 0`, `AiPlayerbot.DungeonRunAutoCc = 1`, `AiPlayerbot.DungeonRunMaxMinutes = 180`) and keeps the old behaviour: to get the new defaults, delete those lines or set them to the values in the new `tortoisebots.conf.dist` and `aiplayerbot.conf.dist` (delete the `DungeonRunAutoCc` line: the template has none). A file without a line gets the new value; add the line with the old value to keep the old behaviour. Aura tactics now act in five-man dungeons only: raids also need `AiPlayerbot.DungeonRunRaidAuraTactics = 1` (off by default, unproven there), also on a server that had switched `AiPlayerbot.DungeonRunAuraTactics` on by hand before. Automatic crowd control (`AiPlayerbot.DungeonRunAutoCc`): without a line in your config file it is off in five-man dungeon runs only; raids, battlegrounds, your own party and bot-only groups outside a run behave as before. A line with `0` or `1` still rules everywhere. The interrupt order (`AiPlayerbot.DungeonRunInterruptOrder`, now on) also acts in raids, on casts that have an interrupt rule; no raid rule ships today (#1244)
 - Dungeon plans on ForeverCore 0.1.44: in Alcaz Prison pull group 3 is shot from a stand that sees it, proven by a full run (#1265)
@@ -21,6 +44,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots no longer walk or follow out of an instance while you stand near its exit: a running follow is stopped there, and no path of theirs leads through it (#1265)
 - Run: on a sneak step a rogue in Stealth (or a druid in Prowl) leaves it first and walks with the others instead of standing still (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather` the tank waits for a healer that can reach him (same floor, in sight, not still walking back), and no teleport lands a bot on a lead bot that is falling, over an unread floor or in lava (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls; proven by a full run (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Razorfen Kraul: the way as it is walked, gaps crossed by direct steps; proven by a full run (#1265)
 - Run: a bot raised by a teleport (the lead bot dead, or its own body far off) is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - With `AiPlayerbot.AvoidAoeKeepLanding = 1` a bot no longer stands at the edge of a damaging cloud that still hits it: the effect is read with the bot's own reach (#1265)
@@ -61,6 +85,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather = 1` the tank no longer walks on while the bot healer is more than 40 yd behind, and the step's time cap waits for a member walking the run's route back, at most 10 min (default off); the pause after a step that took too long now names who is far behind (#1265)
 - Marksmanship hunter bots take Aimed Shot and Arcane Shot before Sniper Shot, which now fills the gap between them.
+- Dungeon bosses count as bosses again on the dashboard, and with a real player in the group a bot calls out their death (before, only world bosses did).
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)
 - Dungeon runs: if `resume` stops again because enemies are in the way, `resume` a second time to go on anyway.
 - Bots: new setting `AiPlayerbot.SharedEnemyScan` (off): bots notice enemies around them sooner, because they look once and use the result for everything.

@@ -72,7 +72,7 @@ export function mountView(options) {
   const window = Object.assign(new Element(), { devicePixelRatio: 2 });
   const errors = [];
   // Run the browser's data, overlay and render paths with a virtual clock. No startup poll or asset IO.
-  const api = runInNewContext(read("core.js") + "\n" + read("overlay.js") + "\n" +
+  const api = runInNewContext(read("core.js") + "\n" + read("debug.js") + "\n" + read("overlay.js") + "\n" +
     source.slice(source.indexOf("const Core ="), source.indexOf("const wantDemo = params")) +
     source.slice(source.indexOf("const clock = new THREE.Clock()"), source.indexOf("\ntick();")) + `
     clock.getDelta = step;
@@ -82,7 +82,7 @@ export function mountView(options) {
     resize();
     ({ Core, applyAnswer, tick, state, camera, cam, setMode, setFollow, pollLive, markers, eventStore, overlay, npPlaced, npPool, fctObstacles,
        vmapClip, routeState, routeGroup, renderer, buildTiles, buildVmapInstances, sceneUnitsArr,
-       resize, perfStats, sun, spawnImpactFlash, applyQualityTier, loadScene, loadVmap, applyTileVisibility, clearNavTiles, clearVmap,
+       resize, perfStats, sun, targetLine, spellLine, ccGroup, spawnImpactFlash, applyQualityTier, loadScene, loadVmap, applyTileVisibility, clearNavTiles, clearVmap,
        sampleFrame: typeof sampleFrame === "function" ? sampleFrame : null })`,
     { THREE, SceneBuild, GLTFLoader, mergeGeometries, window, AbortController, setTimeout: noop, clearTimeout: noop, self: window, document, URLSearchParams, atob, btoa,
       Float32Array, Uint8Array, Uint16Array, Uint32Array, ArrayBuffer, DataView,

@@ -455,10 +455,6 @@ public:
     // included, chat or `.tb order`).
     bool RunHoldActive() const { return runHoldActive_; }
     void SetRunHoldActive(bool on) { runHoldActive_ = on; }
-    // A movement command of the player's own since a run noted a stay he had given (a chat shortcut or a `.tb order` that
-    // is not the run's, never `stay`): the noted stay no longer speaks for him.
-    bool PlayerMovedSinceStay() const { return playerMovedSinceStay_; }
-    void SetPlayerMovedSinceStay(bool moved) { playerMovedSinceStay_ = moved; }
     // Lift the run's hold: drop "stay" from every engine. restoreDefault puts the bot's own movement mode back when that leaves none. A lift in a fight of a run that is still going passes false,
     // because the default (`follow` of a real player master) runs in the reaction engine in combat and would walk the lead toward its commander mid-pull.
     // The hold's position entry stays; only the rooting goes. A player's own stay was never marked, so this never reaches it. The pull's anchor hold
@@ -1395,6 +1391,7 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
+    bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.
     uint64_t transitionGeneration = 0;
     uint32 faceTargetUpdateDelay = 0;
@@ -1477,7 +1474,6 @@ protected:
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
-    bool playerMovedSinceStay_ = false; // see PlayerMovedSinceStay
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };
     SightHoldState sightHold_ = SightHoldState::None;   // see SightHoldInstalled

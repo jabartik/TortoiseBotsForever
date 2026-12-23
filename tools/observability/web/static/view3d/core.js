@@ -243,7 +243,7 @@
         x: p.x, y: p.y, z: p.z, hp: +u.hp || 0, max_hp: +u.max_hp || 0, power: +u.power || 0, max_power: +u.max_power || 0,
         power_type: u.power_type || "",
         target: u.target ? String(u.target) : "", cast: castModel(u.cast_info, u.cast), action: u.action || "", dead: !!u.dead,
-        auras: normalizeAuras(u.auras), shape: normalizeShape(u.shape),
+        auras: normalizeAuras(u.auras), shape: normalizeShape(u.shape), cc: cleanText(u.cc || "", 1),
         dps: +u.dps || 0, hps: +u.hps || 0, level: Math.trunc(+u.level) || 0, z_approx: !!u.z_approx,
         display_id: u.display_id || 0, race: u.race || 0, gender: u.gender || 0, facing: a,
         dirX: Math.cos(a), dirZ: -Math.sin(a),

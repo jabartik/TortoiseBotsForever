@@ -240,13 +240,13 @@ balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for 
 balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:265
-balance	condition	HasAura("moonkin form", bot)	live	talent node is in the build	ai/playerbot/strategy/druid/DruidTriggers.h:272
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:279
-balance	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:299
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:343
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:375
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:393
+balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:273
+balance	condition	HasAura("moonkin form", bot)	live	talent node is in the build	ai/playerbot/strategy/druid/DruidTriggers.h:280
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:287
+balance	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:307
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:351
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:383
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:401
 bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
 bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
@@ -272,13 +272,13 @@ bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for dru
 bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:265
-bear	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:272
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:279
-bear	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:299
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:343
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:375
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:393
+bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:273
+bear	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:280
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:287
+bear	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:307
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:351
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:383
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:401
 feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
 feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
@@ -304,13 +304,13 @@ feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for dr
 feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:265
-feral	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:272
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:279
-feral	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:299
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:343
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:375
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:393
+feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:273
+feral	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:280
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:287
+feral	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:307
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:351
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:383
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:401
 restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
 restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
@@ -336,13 +336,13 @@ restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells 
 restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:265
-restoration	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:272
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:279
-restoration	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:299
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:343
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:375
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:393
+restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:273
+restoration	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:280
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:287
+restoration	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:307
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:351
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:383
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:401
 -	forever-only	abolish poison effect	not-cast	sources line; ids 3137	forever/data/spell-audit/class-spells.csv:26
 -	forever-only	aquatic form (passive)	not-cast	sources line; ids 5421	forever/data/spell-audit/class-spells.csv:28
 -	forever-only	bear form (passive)	not-cast	sources line; ids 1178	forever/data/spell-audit/class-spells.csv:32

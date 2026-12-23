@@ -55,6 +55,7 @@ constexpr std::uint32_t kReadyCapMs = 660000;   // the longest wait for an item 
 constexpr std::uint32_t kGatherCapMs = 120000;  // the longest wait for the party to gather at the start
 constexpr std::uint32_t kAuraWaitMs = 2500;     // every member shows the aura within this after the use order
 constexpr std::uint32_t kAuraResendMs = 1200;   // ... and the use order is sent once more here
+constexpr std::uint32_t kBusyCapMs = 30000;     // a use refused for a busy member is asked again this long, then the pause
 constexpr std::uint32_t kFailuresBeforePause = 2; // failed drinks in a row that pause the row
 constexpr std::uint32_t kPetSendAgain = kFailuresBeforePause; // a pet still out at the look is sent away this many more times, then the pause
 constexpr float kWalkYdPerSec = 7.0f;           // the walking pace the needed aura time is estimated at
@@ -156,6 +157,7 @@ struct Owed
     bool duePet = false;
     bool block = false;         // nothing may be summoned: from the pets-away order until the pets are due back
     bool starter = false;       // a hunter's first pet was refused while blocked: given after the release
+    bool refusalLogged = false; // the core's refusal of this member's potion is in the log
 };
 
 // Tries every due give-back and drops an entry only when nothing is lent any more: `give(key, owed)` clears `passive` / `pet`

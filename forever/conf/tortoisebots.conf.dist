@@ -1160,7 +1160,8 @@ TortoiseBots.Free.MaxPerMap.Raid40 = 40
 #        Description: Accounts besides the pool's own (TBPOOL<nnnn>) that `.tb create <account> <name> <race> <class>` may put a
 #                     character on, comma separated. Any other account is refused. `.tb create` needs the account-create right.
 #                     The same accounts (and the pool) are the only ones whose bots a `.tb run start` may free bag room on by throwing out
-#                     spare green/blue gear; a real player's own alt keeps its gear.
+#                     spare green/blue gear; a real player's own alt keeps its gear. A druid that `.tb login` brings in gets its
+#                     Feral Combat skill raised to its level only on these accounts (and the pool's).
 #        Default:     "" (pool accounts only)
 #
 
@@ -1857,8 +1858,8 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 #
 #    TortoiseBots.Run.PatrolGateDirection
 #        Description: A stand-pull pull row's other patrol that stands past the clearance but within 20 yd beyond it, on the
-#                     lead bot's floor, still holds the pull unless it is seen walking away (its next point farther from the
-#                     lead bot and not nearer the pull's way); a patrol whose walk cannot be read (standing at a node) holds
+#                     lead bot's floor, still holds the pull unless it is seen walking away (the next 20 yd of its walk come
+#                     no 1 yd nearer the lead bot, and the walk's end is farther from it and not nearer the pull's way); a patrol whose walk cannot be read (standing at a node) holds
 #                     too. Off keeps today's clearance by distance only. Re-read on .reload config; a running run uses the
 #                     new value on its next tick.
 #        Default:     1
@@ -2423,6 +2424,17 @@ TortoiseBots.Player.Revive = 1
 TortoiseBots.Player.ReviveTestMode = 0
 
 #
+#    TortoiseBots.Player.ReturnBotsMinutes
+#        Description: Your own `.bot add` characters log out with you, as ever. With a number of minutes here, after you LOSE YOUR
+#                     CONNECTION the server remembers which of them were in your party; log in again on the same character within
+#                     that time and they are added again by `.bot add` itself, and a line says when they are in. No run is started
+#                     for you, and a `/logout` or a server restart forgets it. 10 is a good value. Not proven live yet.
+#        Default:     0 (off)
+#
+
+TortoiseBots.Player.ReturnBotsMinutes = 0
+
+#
 #    TortoiseBots.Player.DungeonTeleport
 #        Description: The player `.bot dungeon list|<dungeon>` verb: teleport the caller to a dungeon's meeting stone (or
 #                     outside its entrance when it has none), then summon the party bots that `.bot summon` would bring once
@@ -2596,7 +2608,7 @@ TortoiseBots.AutoHunterPet = 1
 #    TortoiseBots.AutoFood
 #        Description: Pool and free bots, hired companions and owned companions with a real-player master receive level-fitting
 #                     vendor food (and water for mana users) on login and level-up, topped up when low, and dungeon-run party
-#                     members when the run rests them.
+#                     members when the run rests them. These rations cannot be sold or traded, and are gone at logout.
 
 TortoiseBots.AutoFood = 1
 

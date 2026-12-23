@@ -150,25 +150,10 @@ inline bool KeepsDungeonLease(bool ended, bool releasePending)
     return RecordHoldsBots(ended, releasePending);
 }
 
-// A bot-led run's end gives no stay of its own. After the run's stays are lifted a bot stays only on the player's: the one it stood on
-// before the run, or one ordered since (not a pull hold's, which is the run's pull). Otherwise it follows again.
-inline bool EndKeepsStay(bool stayedBeforeRun, bool stayingNow, bool pullHold)
-{
-    return stayedBeforeRun || (stayingNow && !pullHold);
-}
-
-// Whether giving a role back may also order `follow`. The kit rebuild writes the movement anew, and a stay written so reads
-// as the player's own order: never released, and saved. So what holds the bot is judged first. At a run's end
-// (`keepMovement`) the run's hold or a pull's goes with the run and the bot follows; a stay the player gave stays.
-inline bool RoleRestoreFollows(bool keepMovement, bool runHold, bool pullHold, bool playersStay)
-{
-    return !keepMovement || (!playersStay && (runHold || pullHold));
-}
-
 // A bot follows at a bot-led end only to a commander beside it: a follow from farther walks through whatever packs lie between.
-inline bool EndFollows(bool ownStay, bool untilEnd, bool masterNear)
+inline bool EndFollows(bool untilEnd, bool masterNear)
 {
-    return !ownStay && !untilEnd && masterNear;
+    return !untilEnd && masterNear;
 }
 
 // An order that edited no movement mode (a sell, a repair, a pull that failed) leaves a run's stay the run's: without the mark the run's end

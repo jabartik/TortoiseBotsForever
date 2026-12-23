@@ -73,6 +73,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/RunGivenItemRegistry.h"
 #include "runtime/AltBotService.h"
 #include "runtime/GuildOrderAuctionPolicy.h"
 #include "runtime/GuildOrderReadPolicy.h"
@@ -655,7 +656,7 @@ uint32_t BagItemCount(Player* bot, uint32_t itemId)
     uint32_t total = 0;
     auto add = [&](Item* item)
     {
-        if (item && item->GetEntry() == itemId)
+        if (item && item->GetEntry() == itemId && !TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
             total += item->GetCount();
     };
     for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
@@ -690,7 +691,7 @@ void CollectBagStacks(Player* bot, uint32_t itemId, std::vector<Item*>& out)
         return;
     auto add = [&](Item* item)
     {
-        if (item && item->GetEntry() == itemId)
+        if (item && item->GetEntry() == itemId && !TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
             out.push_back(item);
     };
     for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
@@ -714,7 +715,8 @@ bool HasBagRoomForItem(Player* bot, uint32_t itemId)
         return false;
     auto hasRoom = [&](Item* item) -> bool
     {
-        return !item || (item->GetEntry() == itemId && item->GetCount() < item->GetMaxStackCount());
+        return !item || (item->GetEntry() == itemId && item->GetCount() < item->GetMaxStackCount() &&
+            !TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()));
     };
     for (uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
         if (hasRoom(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot)))

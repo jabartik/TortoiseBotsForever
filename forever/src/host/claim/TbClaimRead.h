@@ -7,6 +7,7 @@
 #include "StringFormat.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace TortoiseBots
@@ -53,6 +54,24 @@ inline bool ReadStoredClaims(std::vector<StoredClaim>& out)
             out.push_back(claim);
     } while (result->NextRow());
     return true;
+}
+
+// The columns a claims table that is there does not have, as "a, b"; empty for a whole table, no table, or no answer. Such a
+// table never answers a read, and CREATE TABLE IF NOT EXISTS does not change it.
+inline std::string MissingClaimColumns()
+{
+    std::string missing;
+    bool answered = false;
+    if (!TbCharStore::HasColumns("tortoise_bots_claimed", {}, &answered))
+        return missing;
+    for (char const* column : { "bot_guid", "owner_account_id", "owner_player_guid", "guild_id" })
+        if (!TbCharStore::HasColumns("tortoise_bots_claimed", { column }, &answered))
+        {
+            if (!answered)
+                return std::string();
+            missing += (missing.empty() ? "" : ", ") + std::string(column);
+        }
+    return missing;
 }
 
 // A release while the claims are not known: the cache cannot say whether a row is stored, so a later read would bring the

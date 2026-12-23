@@ -4,6 +4,7 @@
 // the numbers are in TbRunFactsPure.h (run by forever/tools/test_run_facts.cpp); this file only asks the world and fills the plain structs.
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
+#include "host/run/TbRunMidBind.h"
 #include "host/run/TbRunFacts.h"
 #include "Log.h"
 
@@ -59,6 +60,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include "PathGenerator.h"
 #include "SmartScriptMgr.h"
 #include "Unit.h"
@@ -1756,7 +1758,9 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             p.alive = bot->IsAlive();
             p.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
             p.onMap = InWorldPlayer(bot) && plan && bot->GetMapId() == plan->map;
-            p.online = bot->IsInWorld();
+            p.otherCopy = p.onMap && bot->GetMap() != lead->GetMap();
+            // A linkdead character stands in the world for a minute: no pull is sent out meanwhile.
+            p.online = bot->IsInWorld() && !bot->GetSession()->PlayerDisconnected();
             p.inCombat = bot->IsInCombat();
             p.canResurrect = h3::MemberKnowsOocResurrection(bot);
             p.yd = InWorldPlayer(bot) && bot->GetMap() == lead->GetMap() ? bot->GetDistance(lead) : 1000.0f;
@@ -1785,6 +1789,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 p.transferring = true;
             }
             p.healthPct = bot->GetMaxHealth() ? uint32(uint64(bot->GetHealth()) * 100 / bot->GetMaxHealth()) : 100;
+            // A player who heals: a pull waits for his mana (DungeonRun::PlayerHealerManaShort).
+            p.healer = InWorldPlayer(bot) && PlayerbotAI::IsHeal(bot);
+            if (p.healer && bot->GetMaxPower(POWER_MANA))
+                p.manaPct = uint32(uint64(bot->GetPower(POWER_MANA)) * 100 / bot->GetMaxPower(POWER_MANA));
             f.players.push_back(p);
             continue;
         }
@@ -4835,6 +4843,13 @@ void ReadStep(Ctx& c, Facts& f)
     }
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
+    auto const* bossRow = DungeonRun::FactStep(run);
+    if (bossRow && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
+        fx::BossFoughtBeforeHisRow(run, *bossRow) && BossRecordOf(c.map, bossRow->entry) == midbind::BossRecord::Done)
+    {
+        f.bossOwnDead = true;
+        f.bossOwnDeadEntry = bossRow->entry;
+    }
     // classic_instance_city_of_dalaran: the script removes the doors as
     // soon as the square clears, usually long before we see this wait row.
     auto const* step = DungeonRun::FactStep(run);
@@ -5641,14 +5656,25 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 o.level = creature->GetLevel();
                 o.normalRank = CreatureRankCompat(creature) == 0;
                 o.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
-                // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
+                // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): the way its walk goes now.
                 if (DungeonRun::Tuning().patrolGateDirection && creature->movespline && !creature->movespline->Finalized())
                 {
-                    G3D::Vector3 const end = creature->movespline->FinalDestination();
-                    o.nextKnown = true;
-                    o.nextX = end.x;
-                    o.nextY = end.y;
-                    o.nextZ = end.z;
+                    auto const& spline = creature->movespline->_Spline();
+                    std::vector<fx::PatrolPoint> ahead;
+                    for (int32 i = creature->movespline->_currentSplineIdx() + 1; i <= spline.last(); ++i)
+                    {
+                        G3D::Vector3 const& p = spline.getPoint(i);
+                        ahead.push_back(fx::PatrolPoint{p.x, p.y, p.z});
+                    }
+                    if (!ahead.empty())
+                    {
+                        fx::PatrolPoint const next = fx::PatrolWalkPoint(fx::PatrolPoint{o.x, o.y, o.z}, ahead,
+                            creature->movespline->isCyclic(), c.lead->GetPositionX(), c.lead->GetPositionY());
+                        o.nextKnown = true;
+                        o.nextX = next.x;
+                        o.nextY = next.y;
+                        o.nextZ = next.z;
+                    }
                 }
                 seen.push_back(o);
             }

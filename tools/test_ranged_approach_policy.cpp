@@ -227,6 +227,21 @@ int main()
         std::cout << "  [PASS] stop band: in position just inside range, in sight\n";
     }
 
+    // A walk under way ends: in sight, in the stop band, outside a hunter's dead zone, not for a run's member.
+    {
+        using ai::RangedReachWalkStops;
+        CHECK(RangedReachWalkStops(23.0f, 26.0f, 0.0f, true, false));
+        CHECK(!RangedReachWalkStops(23.1f, 26.0f, 0.0f, true, false));    // not yet in range
+        CHECK(!RangedReachWalkStops(20.0f, 26.0f, 0.0f, false, false));   // not yet in sight
+        CHECK(!RangedReachWalkStops(20.0f, 26.0f, 0.0f, true, true));     // a run's member walks to the booked end
+        CHECK(RangedReachWalkStops(0.0f, 26.0f, 0.0f, true, false));      // a caster has no minimum
+        CHECK(!RangedReachWalkStops(5.0f, 35.0f, 8.0f, true, false));     // inside the dead zone: walk on
+        CHECK(!RangedReachWalkStops(7.9f, 35.0f, 8.0f, true, false));
+        CHECK(RangedReachWalkStops(8.0f, 35.0f, 8.0f, true, false));
+        CHECK(RangedReachWalkStops(30.0f, 35.0f, 8.0f, true, false));
+        std::cout << "  [PASS] walk stop: sight, range, dead zone, run member\n";
+    }
+
     // A destination inside an idle pack's aggro range is refused: the walk
     // stops at a closer-to-self point that still casts, or keeps the plan
     // when no such point exists.

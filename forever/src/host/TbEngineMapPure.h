@@ -3,7 +3,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 
 namespace TortoiseBots
 {
@@ -12,9 +11,11 @@ namespace TortoiseBots
 // holds its movement: the transport's own dock end must run even though the bot crossed the map without its master. Elsewhere the engine goes: its follow
 // cannot path across maps, and the host's own catch-up teleport (open world only) is what reunites the bot with its master. A dead bot is not this rule's
 // (it has its own, dead-engine one).
-inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false)
+// A bot attacked in the open world keeps it too, until that fight ends: without its engine it never hits back and no stale-combat cure
+// runs, so catch-up and `.bot summon` are refused `in-combat` for as long as the enemy stays (live 12-23: a priest, over four minutes).
+inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false, bool inCombat = false)
 {
-    return alive && ((inInstance && partyHere) || rideHoldsMove);
+    return alive && ((inInstance && partyHere) || rideHoldsMove || (!inInstance && inCombat));
 }
 
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in
@@ -38,41 +39,17 @@ inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool mast
         portalYd <= kPortalFollowYd;
 }
 
-// What the engine was told to hold when it was dropped (its player changed maps, or left): "stay" or "guard" by order or chat word, "travel"
-// for a trip of its own, empty for a bot that follows. The engine alone knows a chat word, so without this the word went with it.
-struct HeldMovement
-{
-    std::string movement;
-    std::uint32_t mapId = 0;
-
-    void Dropped(std::string const& engineHolds, std::uint32_t botMap)
-    {
-        movement = engineHolds;
-        mapId = botMap;
-    }
-
-    // The mode the bot's next engine starts with, given once. Empty (it follows) on another map than the one it was told to hold.
-    std::string Rebuilt(std::uint32_t botMap)
-    {
-        std::string const back = botMap == mapId && movement != "travel" ? movement : std::string();
-        movement.clear();
-        return back;
-    }
-};
-
-// Whether the bot stays outside its player's dungeon. An order the engine has not run yet is the newest word; else what the engine holds, or
-// held when it was dropped. An order it has run says nothing: a chat word after it is known to the engine only.
-inline bool StaysOutside(std::string const& lastOrder, bool queued, std::string const& held)
-{
-    if (queued && (lastOrder == "follow" || lastOrder == "stay" || lastOrder == "guard"))
-        return lastOrder != "follow";
-    return !held.empty();
-}
-
 // Of the portals within reach of the bot, the one whose far side is nearest the player: two doors of one building can stand closer to each
 // other than the bot stands to the one he used (Scarlet Monastery's Library and Armory, 23 yd apart, one map).
 inline bool BetterPortal(float botYd, float playerFromFarSideYd, float bestFarSideYd)
 {
     return botYd <= kPortalFollowYd && playerFromFarSideYd < bestFarSideYd;
+}
+
+// Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the
+// party itself owns (never another group's), and only when the record says otherwise.
+inline bool RemembersCopy(bool partyHasPlayer, bool ownedByParty, std::uint32_t instanceId, std::uint32_t recentId)
+{
+    return partyHasPlayer && ownedByParty && instanceId != 0 && instanceId != recentId;
 }
 }

@@ -194,6 +194,14 @@ struct Composition
     std::uint32_t dps = 0;
 };
 
+// One member's one role, from role bits (1 tank, 2 healer, 4 damage): what the player named (Group Finder tick, party role,
+// remembered), else what the spent talents say. Tank, then healer, then damage.
+inline std::uint8_t MemberRoleBit(std::uint8_t named, std::uint8_t built)
+{
+    std::uint8_t const mask = named ? named : built;
+    return mask & 1 ? 1 : mask & 2 ? 2 : 4;
+}
+
 // A full group, so the teleport saves a group's gathering, not one player's travel: at least `minGroup` online members and,
 // with `requireRoles`, at least one tank, one healer and three damage dealers.
 inline constexpr std::uint32_t kNeedTanks = 1;

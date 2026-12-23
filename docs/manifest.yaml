@@ -80,6 +80,10 @@ nodes:
     path: play/getting-started.md
     category: play
     summary: How to log your own characters in as bots on ForeverCore, order them, and meet the free bots.
+  - id: play-first-questions
+    path: play/first-questions.md
+    category: play
+    summary: Short answers to the questions a new player or a new server owner asks first, with the exact commands and settings.
   - id: play-features
     path: play/features.md
     category: play

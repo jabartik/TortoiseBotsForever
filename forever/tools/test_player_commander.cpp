@@ -1215,6 +1215,23 @@ int main()
         CHECK(c::ViewRefusalText(c::ViewRefusal::Disabled).find("AiPlayerbot.RemoteCommander") != std::string::npos);
     }
 
+    // A player who is the tank cannot start a run (live 12-23): the refusal says a bot tank is needed and what to type,
+    // and `tank <own name>` is answered the same way, not "not a bot of your party".
+    // case: run_needs_bot_tank
+    {
+        std::string const text = c::kRunNeedsBotTank;
+        CHECK(text.find("a player cannot be its tank") != std::string::npos);
+        CHECK(text.find(".bot run start [<plan>] tank <Bot>") != std::string::npos);
+        CHECK(text.find(".bot hire warrior tank") != std::string::npos);
+        CHECK(text.find("/uninvite <Bot>") != std::string::npos);
+        CHECK(c::NamesSelfAsTank({ "start", "scarlet_armory", "tank", "flptank" }, "Flptank"));
+        CHECK(c::NamesSelfAsTank({ "start", "lead=player", "TANK", "Flptank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "tank", "Mtank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "Flptank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "tank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({}, "Flptank"));
+    }
+
     // `bind party`: the lead is the named bot, else the one bot that can tank; none or several are refused, never guessed.
     // case: party_lead_pick
     {
@@ -1435,6 +1452,13 @@ int main()
         CHECK(!w::SayDue(wait, "", 500));                   // a break starts the 20 s over
         CHECK(!w::SayDue(wait, "another pack", 15000));
         CHECK(w::SayDue(wait, "another pack", 5000));
+
+        // The wait for a player healer's mana: not at every pull, and apart from the other lines.
+        w::Tell tell;
+        CHECK(w::TellDue(tell, w::Told::Mana, 1000));
+        CHECK(!w::TellDue(tell, w::Told::Mana, 1000 + w::kManaTellAgainMs - 1));
+        CHECK(w::TellDue(tell, w::Told::End, 2000));
+        CHECK(w::TellDue(tell, w::Told::Mana, 1000 + w::kManaTellAgainMs));
     }
 
     // case: stale_binding_at_a_start -- after a relog the old binding names a lead that leads no party: the start binds the party anew.

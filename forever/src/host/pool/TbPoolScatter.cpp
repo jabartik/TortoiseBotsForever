@@ -322,7 +322,7 @@ bool ScatterSweepBot(Player* bot)
 
     std::uint32_t const key = static_cast<uint32>(bot->GetGUID().GetCounter());
     State& state = Store();
-    if (state.settled.count(key) || ClaimLifecycle::Instance().IsClaimed(key))
+    if (state.settled.count(key) || ClaimLifecycle::Instance().MayBeClaimed(key))
         return false;
     std::int64_t const now = NowMs();
 
