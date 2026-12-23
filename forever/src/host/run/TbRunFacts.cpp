@@ -5366,6 +5366,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 c.lead->GetPositionZ(), false);
         }
     }
+    else
+        fx::KeepWalkSwimGoal(rec.run, f);
     // S9 (F9): the group's loot method (the five 1.12 methods keep their numbers; the core's personal loot reads as -1) and whether the lead leads the group
     // (Commander.cpp:11756), and the instance's doors (a lead revived in another part of the instance, Commander.cpp:11766).
     if (Group* leadGroup = c.lead->GetGroup())

@@ -145,6 +145,7 @@ struct RunTuning
     bool moveHealerGather = false;                       // TortoiseBots.Run.MoveHealerGather (off: a plain move row does not wait for a bot healer)
     bool holdUnreachableLead = false;                    // TortoiseBots.Run.HoldUnreachableLead (off: a member walks a route that stops short of its fighting lead and leads away)
     std::uint32_t fleeFinishJoinerPct = 0;               // TortoiseBots.Run.FleeFinishJoinerPct (0: 10 %)
+    bool rescueArrivalCancel = false;                    // TortoiseBots.Run.RescueArrivalCancel (off: a pending rescue still teleports when the lead bot reached its point)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -178,7 +179,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs && a.ledgeLetGo == b.ledgeLetGo &&
         a.moveHealerGather == b.moveHealerGather &&
         a.holdUnreachableLead == b.holdUnreachableLead &&
-        a.fleeFinishJoinerPct == b.fleeFinishJoinerPct;
+        a.fleeFinishJoinerPct == b.fleeFinishJoinerPct &&
+        a.rescueArrivalCancel == b.rescueArrivalCancel;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

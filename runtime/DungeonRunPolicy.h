@@ -1617,6 +1617,7 @@ static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.Stand
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
+static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
@@ -32942,6 +32943,23 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         r.note = "the lead bot reached the point of step " + std::to_string(r.step + 1) +
             ": the partial skip is dropped unspent";
         return true;
+    }
+    // TortoiseBots.Run.RescueArrivalCancel: any other pending rescue whose lead bot reached its point (at the walk's goal height,
+    // WalkGoalZ: the glue keeps the swim-adjusted height through the rescue's Phase::Begin) is dropped unspent.
+    if (Tuning().rescueArrivalCancel && !r.skipApproved && r.skipMembersSent == 0 && !r.strandStand && !WipeSkip(r) &&
+        p.kind == PlanStepKind::Move && !IsExactPoint(r.plan, r.strandIdx) &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, WalkGoalZ(f, p.x, p.y, p.z)) <= kArriveYd)
+    {
+        r.strandDue = false;
+        r.strandApproach = false;
+        r.strandPartial = false;
+        r.rescueScanWanted = false;
+        r.rescueHoldMs = 0;
+        r.strandReplay = false;
+        r.strandBotOnly = false;
+        r.strandFromOtherPart = false;
+        r.note = "the lead bot reached the point of step " + std::to_string(r.strandIdx + 1) + ": the pending rescue is dropped unspent";
+        return false;
     }
     // The off-floor rescue sends only a lead bot still proven off its floor (OffFloorTeleportAuthorized: not in water, not
     // falling, not aboard a transport, standing still): any other state before the send calls it off. "Not off its floor"

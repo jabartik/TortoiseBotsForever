@@ -1556,6 +1556,17 @@ TortoiseBots.Run.RefusedTeleportRetry = 0
 TortoiseBots.Run.FleeFinishJoinerPct = 0
 
 #
+#    TortoiseBots.Run.RescueArrivalCancel
+#        Description: A pending rescue of a move step's point is dropped unspent when the lead bot already stands within
+#                     the arrival radius of that point (in water: at the walk's swim-adjusted height). Off keeps the
+#                     teleport even after the lead bot got there.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RescueArrivalCancel = 0
+
+#
 #    TortoiseBots.Run.StealthPassedDeadClear
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row

@@ -68,6 +68,20 @@ inline bool StepFightRecordOfStep(DungeonRun::Run const& run)
     return run.stepFoughtStep == run.step;
 }
 
+// A rescue switches the run to Phase::Begin while the lead bot may still be walking to its point, and the glue's liquid probe
+// runs only during Phase::Walk: keep the walk's recorded goal height for that same point.
+inline bool KeepWalkSwimGoal(DungeonRun::Run const& run, Facts& f)
+{
+    if (!f.swim || !run.strandDue || run.walkGoalZ == run.walkZ)
+        return false;
+    f.walkSwim = true;
+    f.walkSwimX = run.walkX;
+    f.walkSwimY = run.walkY;
+    f.walkSwimPointZ = run.walkZ;
+    f.walkSwimZ = run.walkGoalZ;
+    return true;
+}
+
 // #351: the fight read's own budget. `engagedUnits` keeps kMaxListed units, and the glue visits at most this many candidates (an attacker set entry,
 // a victim, a PvE combat reference) to find them: four a kept unit, enough to meet a pack's units more than once. Without it a raid in a dense pull
 // visits every reference of every bot, so the tick grows with the pack instead of the group.
