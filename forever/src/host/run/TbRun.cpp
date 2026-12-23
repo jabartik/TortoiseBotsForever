@@ -1401,8 +1401,8 @@ bool BindMember(RunRec& rec, Player* bot, Player* tank)
 
 void ReleaseMember(RunRec& rec, ObjectGuid guid)
 {
-    // #1265: what a sneak row lent the member goes back first, while he still is the run's (kick, leave, run end).
-    sneakrow::RestoreBot(rec.leader, guid);
+    // #1265, #1385: what the run lent the member goes back first, while he still is its own (kick, leave, run end).
+    TakeLoans(rec, guid);
     auto const it = rec.bound.find(guid);
     if (it == rec.bound.end())
         return;
@@ -1485,9 +1485,9 @@ void SyncBinding(RunRec& rec, Group* group, Player* lead)
                           [&] { h3::SetCommander(slot.guid, rec.leader); });
             continue;
         }
-        // #1265: a member a player took over keeps nothing a sneak row lent him.
+        // #1265, #1385: a member a player took over keeps nothing the run lent him.
         if (boundByRun && BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader) == BindingEntry::Other)
-            sneakrow::RestoreBot(rec.leader, slot.guid);
+            TakeLoans(rec, slot.guid);
         if (boundByRun)
             continue;
         // A roster transfer into the party is not the run's to take when another live run already holds the bot: that run's orders and
@@ -1564,7 +1564,7 @@ void SyncPlayerLedRoster(RunRec& rec, Group* group, uint32 nowMs)
         // role as the one to restore instead of inheriting this run's pending restore.
         RetireStartRole(rec, guid, why);
         h3::CancelRunOrders(guid);         // what the run queued for it before the change dies with the roster entry (CancelRunWork cannot reach it after)
-        sneakrow::RestoreBot(rec.leader, guid);   // #1265: what a sneak row lent the bot goes back with the roster entry
+        TakeLoans(rec, guid);              // #1265, #1385: what the run lent the bot goes back with the roster entry
         if (bot)
         {
             // Before the roster entry goes: the sight-pull hold this run placed on it cannot be found through RunOf afterwards.
@@ -3749,6 +3749,9 @@ void Update(uint32 diffMs)
         DrainStandPullHoldNotes();
     }
     // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
+    // #1385: a bot that left, logged out or was taken over loses its loans at once, a paused or stopping run's too.
+    for (RunRec* rec : All())
+        TakeLostLoans(*rec);
     SweepRunItems();
     static uint32 accumulatedMs = 0;
     accumulatedMs += diffMs;
@@ -4366,6 +4369,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->orderSeen = std::move(staging.orderSeen);
     rec->raidRoles = std::move(staging.raidRoles);
     rec->roleChanges = std::move(changes);
+    rec->bindingPlayer = BindingPlayerOf(leader->GetGUID());    // before the gives: they ask whose the tank is
     ClearStartBags(*rec, nowMs, bagParty, bagPicks, needs.items);
     GiveNeeded(*rec, leader, needs.give);
     if (!needs.warn.empty())
@@ -4380,7 +4384,6 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = leader->GetInstanceId();     // R6 (review item 4)
-    rec->bindingPlayer = BindingPlayerOf(leader->GetGUID());
     rec->bindingPlayerInParty = !rec->bindingPlayer.IsEmpty() && group->IsMember(rec->bindingPlayer);
     h3::HoldRunLead(leader->GetGUID(), true);      // R6 (review item 5)
     rec->lastTickMs = nowMs;

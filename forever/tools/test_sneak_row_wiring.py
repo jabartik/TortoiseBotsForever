@@ -53,7 +53,7 @@ class SneakWiring(unittest.TestCase):
         run = read('TbRun.cpp')
         cancel = function(run, 'void CancelRunWork(')
         self.assertIn('sneakrow::Restore(rec.leader)', cancel)     # pause, stop, release, skip, command pause
-        self.assertIn('sneakrow::RestoreBot(rec.leader, guid)', run)  # a member leaves the roster
+        self.assertIn('TakeLoans(rec, guid);', run)  # a member leaves the roster
         sneak = read('TbRunSneak.cpp')
         restore = function(sneak, 'void Restore(')
         self.assertIn('entry.second.duePassive = entry.second.duePet = true;', restore)
@@ -157,10 +157,11 @@ class SneakWiring(unittest.TestCase):
     def test_every_way_a_member_leaves_restores_first(self):
         run = read('TbRun.cpp')
         release = function(run, 'void ReleaseMember(')
-        self.assertLess(release.index('sneakrow::RestoreBot(rec.leader, guid)'), release.index('rec.bound.find(guid)'))   # kick, leave
+        self.assertLess(release.index('TakeLoans(rec, guid);'), release.index('rec.bound.find(guid)'))   # kick, leave
+        self.assertIn('sneakrow::RestoreBot(rec.leader, bot);', function(read('TbRunGiveItems.cpp'), 'void TakeLoans('))
         self.assertIn('sneakrow::RestoreLeaving(leader);', function(run, 'void OnBotLogout('))                           # logout
         sync = function(run, 'void SyncBinding(')
-        self.assertRegex(sync, r'== BindingEntry::Other\)\s*\n\s*sneakrow::RestoreBot\(rec\.leader, slot\.guid\);')     # taken over
+        self.assertRegex(sync, r'== BindingEntry::Other\)\s*\n\s*TakeLoans\(rec, slot\.guid\);')     # taken over
         self.assertIn('RestoreBot(leader->first, bot)', function(read('TbRunSneak.cpp'), 'void RestoreLeaving('))
         walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
         self.assertIn('h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander', walk)

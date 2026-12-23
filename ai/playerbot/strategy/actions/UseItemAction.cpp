@@ -360,6 +360,8 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     // Look the copy up either way; only fail here when the item is required and missing.
     Item* itemUsed = nullptr;
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
+    // A dungeon run's loan the bot may no longer use is not its item.
+    items.remove_if([this](Item* stack) { return TortoiseBots::RunGivenItems::Barred(stack->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
     if (!items.empty())
     {
         itemUsed = items.front();

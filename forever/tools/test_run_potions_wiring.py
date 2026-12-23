@@ -91,5 +91,28 @@ class DrinkAndKey(unittest.TestCase):
             self.assertIn(KEY, read(doc))
 
 
+class LoansEndWithTheRunsHoldOnTheBot(unittest.TestCase):
+    def setUp(self):
+        self.run = (RUN / "TbRun.cpp").read_text()
+
+    def test_every_way_out_takes_every_loan(self):
+        for name in (r"void ReleaseMember\(RunRec& rec, ObjectGuid guid\)\s*\{",
+                     r"void SyncPlayerLedRoster\(RunRec& rec, Group\* group, uint32 nowMs\)\s*\{"):
+            self.assertIn("TakeLoans(rec, guid);", function_body(self.run, name))
+        sync = function_body(self.run, r"void SyncBinding\(RunRec& rec, Group\* group, Player\* lead\)\s*\{")
+        self.assertIn("TakeLoans(rec, slot.guid);", sync)
+
+    def test_every_update_looks_for_a_lost_loan_in_any_state_of_the_run(self):
+        update = function_body(self.run, r"void Update\(uint32 diffMs\)\s*\{")
+        self.assertRegex(update, r"for \(RunRec\* rec : All\(\)\)\s*TakeLostLoans\(\*rec\);")
+
+    def test_the_bot_drinks_and_uses_only_a_loan_it_may(self):
+        header = read("ai/playerbot/strategy/actions/UseItemAction.h")
+        picker = header[header.index("virtual uint32 GetItemId() override\n        {\n            std::list<Item*> items"):]
+        self.assertLess(picker.index("RunGivenItems::Barred("), picker.index("if (items.empty())"))
+        use = read("ai/playerbot/strategy/actions/UseItemAction.cpp")
+        self.assertRegex(use, r'items\.remove_if\([^;]*RunGivenItems::Barred\([^;]*;\s*\}\);\s*if \(!items\.empty\(\)\)')
+
+
 if __name__ == "__main__":
     unittest.main()
