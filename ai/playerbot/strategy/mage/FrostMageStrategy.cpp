@@ -149,7 +149,7 @@ void FrostMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // A pack of 5 or more: Blizzard above Flamestrike (the 10 s fight clock
     // still gates it, in CastBlizzardAction::isUseful).
     triggers.push_back(new TriggerNode(
-        "ranged pack aoe",
+        "ranged pack aoe::blizzard",
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 1.5f), NULL)));
 
     // Donor order (flamestrike above blizzard), but flamestrike waits for

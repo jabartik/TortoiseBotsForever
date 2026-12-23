@@ -53,7 +53,7 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
             "mage/ArcaneMageStrategy.cpp": ["ranged medium aoe::flamestrike", "ranged medium aoe::blizzard"],
             "mage/FireMageStrategy.cpp": ["ranged medium aoe::flamestrike"],
             "mage/FrostMageStrategy.cpp": ["ranged light aoe::cone of cold", "ranged medium aoe after opener::flamestrike",
-                                           "ranged medium aoe::blizzard"],
+                                           "ranged pack aoe::blizzard", "ranged medium aoe::blizzard"],
             "hunter/HunterStrategy.cpp": ["ranged medium aoe::volley"],
             "warlock/WarlockStrategy.cpp": ["ranged medium aoe::rain of fire"],
             "shaman/ElementalShamanStrategy.cpp": ["ranged light aoe::chain lightning"],

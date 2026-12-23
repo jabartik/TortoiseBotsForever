@@ -42,7 +42,7 @@ class MageFightClockWiringTest(unittest.TestCase):
 
     def test_frost_pack_row_sits_between_window_and_flamestrike(self):
         text = (MAGE / "FrostMageStrategy.cpp").read_text()
-        m = re.search(r'"ranged pack aoe",\s*NextAction::array\(0, new NextAction\("blizzard", ACTION_HIGH \+ 1\.5f\)', text)
+        m = re.search(r'"ranged pack aoe::blizzard",\s*NextAction::array\(0, new NextAction\("blizzard", ACTION_HIGH \+ 1\.5f\)', text)
         self.assertIsNotNone(m)
         self.assertRegex(text, r'"ranged medium aoe after opener::flamestrike",\s*NextAction::array\(0, new NextAction\("flamestrike", ACTION_HIGH \+ 1\)')
         self.assertRegex(text, r'"flamestrike window",\s*NextAction::array\(0, new NextAction\("blizzard", ACTION_HIGH \+ 2\)')
