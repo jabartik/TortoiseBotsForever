@@ -102,7 +102,7 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 - **Combat Resurrection:** Casts *Rebirth* on dead party members during combat.
 - **Out-of-Combat Resurrection:** Uses *Rebirth* out of combat only when no priest, paladin, or shaman is available to cast a standard resurrection.
 - **Innervate:** Casts *Innervate* on the lowest-mana party healer below `AiPlayerbot.InnervateManaThreshold` (25% default, must still be below it even when manually boosted), shifting to caster form first. Feral cats will shift out to feed an empty healer.
-- **Barkskin:** Casts *Barkskin* at medium health (50–70%) in Balance and Restoration specs; Feral cats and bears skip it to keep their form bonuses.
+- **Barkskin:** Casts *Barkskin* at medium health (50–70%) in Balance, Restoration and Feral (Bear) specs; Feral cats skip it.
 - **Party Buffs:** Maintains *Mark of the Wild* (and *Gift of the Wild*) and *Thorns* on allies, prioritizing tanks for *Thorns*. Multiple druids coordinate buff claims to prevent duplicate casts.
 - **Solo Survival:** Solo druids level 10+ with mana at or above the low-mana line stand their ground and self-heal rather than fleeing when outnumbered.
 

@@ -59,6 +59,10 @@ void TankFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigger
         NextAction::array(0, new NextAction("frenzied regeneration", ACTION_MEDIUM_HEAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "medium health",
+        NextAction::array(0, new NextAction("barkskin", ACTION_MEDIUM_HEAL - 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "enemy out of melee",
         NextAction::array(0, new NextAction("feral charge - bear", ACTION_MOVE + 1), NULL)));
 
