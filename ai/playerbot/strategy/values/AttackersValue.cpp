@@ -1167,7 +1167,10 @@ bool AttackersValue::RunnerLetGoAtLedge(Unit* target, Player* bot)
     auto entry = book.find(guid);
     if (entry != book.end() && entry->second.letGoUntil > now)
     {
-        if (facts.alive && ai::RunnerStaysLetGo(true, now, entry->second.letGoUntil, facts.dropYd))
+        Unit* const victim = running ? nullptr : target->GetVictim();
+        Player* const aimed = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        bool const standsOnParty = aimed && (aimed == bot || (bot->GetGroup() && aimed->GetGroup() == bot->GetGroup()));
+        if (facts.alive && ai::RunnerStaysLetGo(true, now, entry->second.letGoUntil, facts.dropYd, standsOnParty))
             return true;
         entry->second.letGoUntil = 0; // back up on the bot's floor (or dead): a target again
     }

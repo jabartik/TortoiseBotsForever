@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-east
 title: Dire Maul East Guide
 category: play
-summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-58 full-run proof, its keys, its known spots and its limits.
+summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
 tags: [guide, dungeon, dire-maul-east, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,11 +15,12 @@ dungeon: Dire Maul East
 reference_name: Dire Maul (East)
 order: 7
 reference_order: 8
-level: 58
+level: 60
 proof: full run
-proof_date: 2026-12-13
-players_blurb: "The proven route, four bosses, the Conservatory Door and Pusillin, and the level-58 proof's limits."
-guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 58"
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+players_blurb: "The proven route, four bosses, the Conservatory Door and Pusillin, and the level-60 proof's limits."
+guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 60"
 ---
 
 # Dire Maul East Guide
@@ -28,12 +29,13 @@ Dire Maul East is a five-man wing of map 429. The `dire_maul_east` plan is prove
 finished all 379 steps of the plan as it was then, and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the Wildshaper,
 with 0 wipes, 0 pauses, 0 helps and 2 member deaths, in 6646 seconds (about 110 minutes). The tank never died.
 
-- **Recommended level:** 58 (the plan's own band is 53-58). The proof ran a level-58 party.
+- **Recommended level:** 60, the level of the run on ForeverCore 0.1.44. The plan's own band is 53-58, and the earlier
+  proof below ran a level-58 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
 - **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+Played on ForeverCore 0.1.44 (2026-12-23, level 60): a full run of all 380 steps in 105 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

@@ -100,12 +100,12 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dungeons and raids](play/dungeons-and-raids.md) | Pulling, CC, interrupts, hazards, wipes, loot and the GameMaster run leader. |
 | [Dungeon reference](play/dungeon-reference.md) | Creature IDs and events of Turtle WoW 5-mans; layouts only for Forever. |
 | [Gnomeregan guide](play/dungeons/gnomeregan.md) | The proven route, 79 pulls, four bosses and the level-34 proof's limits. |
-| [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-44 proof's limits. |
+| [Uldaman guide](play/dungeons/uldaman.md) | The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits. |
 | [Sunken Temple guide](play/dungeons/sunken-temple.md) | The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits. |
 | [Razorfen Downs guide](play/dungeons/razorfen-downs.md) | The proven route, the three bosses and the level-40 proof's limits. |
 | [Razorfen Kraul guide](play/dungeons/razorfen-kraul.md) | The proven route, six bosses and the level-30 proof's limits. |
 | [Zul'Farrak guide](play/dungeons/zulfarrak.md) | The proven route, seven bosses, the pyramid event and the level-48 proof's limits. |
-| [Dire Maul East guide](play/dungeons/dire-maul-east.md) | The proven route, four bosses, the Conservatory Door and Pusillin, and the level-58 proof's limits. |
+| [Dire Maul East guide](play/dungeons/dire-maul-east.md) | The proven route, four bosses, the Conservatory Door and Pusillin, and the level-60 proof's limits. |
 | [Krol'dok Stronghold guide](play/dungeons/kroldok-stronghold.md) | The proven route, six legs, 63 pulls, six bosses and the level-45 proof's limits. |
 | [Maraudon Orange guide](play/dungeons/maraudon-orange.md) | The proven route, its seven legs, 139 pulls, six bosses, the sludge pull's known gap and the level-52 proof's limits. |
 | [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits. |
@@ -118,14 +118,14 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
 | [City of Dalaran Sewers guide](play/dungeons/city-of-dalaran-sewers.md) | The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes. |
 | [Stratholme Live guide](play/dungeons/stratholme-live.md) | The route, three legs, 62 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
-| [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run. |
+| [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
 | [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |
 | [Shadowfang Keep guide](play/dungeons/shadowfang-keep.md) | The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof. |
 | [The Stockade guide](play/dungeons/the-stockade.md) | The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run. |
 | [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) | The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
 | [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 40 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
-| [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
+| [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
 | [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |

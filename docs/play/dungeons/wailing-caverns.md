@@ -15,7 +15,7 @@ dungeon: "Wailing Caverns"
 order: 20
 reference_order: 2
 level: 20
-status: "Full run to the end on 2026-12-08: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 20: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 players_blurb: "The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run."
 guide_blurb: "the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20"
 ---
@@ -27,9 +27,9 @@ Wailing Caverns is the level-20 cave dungeon on map 43. The `wailing_caverns` pl
 - **Recommended level:** 20 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `wailing_caverns` (31 legs, 302 steps, 87 pulls, 7 boss steps).
-- **Time:** about 93.6 min in the run.
+- **Time:** about 87 min in the run on ForeverCore 0.1.44 (93.6 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+Played on ForeverCore 0.1.44 (2026-12-23, level 20): a full run of all 302 steps in 87 minutes, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -110,7 +110,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
 - **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 

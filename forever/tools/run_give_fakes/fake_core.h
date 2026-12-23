@@ -41,6 +41,7 @@ struct ObjectGuid
     template <HighGuid H> static ObjectGuid Create(uint64 counter) { ObjectGuid g; g.low = counter; g.high = int(H) + 1; return g; }
     uint64 GetCounter() const { return low; }
     bool IsEmpty() const { return !low; }
+    bool operator!() const { return IsEmpty(); }
     bool operator==(ObjectGuid const& o) const { return low == o.low && high == o.high; }
     bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
     bool operator<(ObjectGuid const& o) const { return std::pair(high, low) < std::pair(o.high, o.low); }
@@ -84,6 +85,7 @@ class Player;
 struct WorldSession;
 
 template <typename T> using Optional = std::optional<T>;
+enum SellResult : std::uint32_t { SELL_ERR_CANT_SELL_ITEM = 1 };
 enum class ItemSearchLocation { Inventory };
 enum class ItemSearchCallbackResult { Stop, Continue };
 enum { SKILL_ENCHANTING = 333 };
@@ -116,6 +118,11 @@ struct QuestObjective
 inline constexpr uint32 QUEST_ITEM_DROP_COUNT = 4;
 struct Quest
 {
+    uint32 id = 0, choices = 0, rewards = 0;
+    uint32 GetQuestId() const { return id; }
+    uint32 GetRewChoiceItemsCount() const { return choices; }
+    uint32 GetRewItemsCount() const { return rewards; }
+    std::string GetLogTitle() const { return "quest"; }
     std::vector<QuestObjective> Objectives;
     uint32 ItemDrop[QUEST_ITEM_DROP_COUNT] = {};
     uint32 sourceItem = 0;
@@ -136,6 +143,9 @@ struct ItemTemplate
     uint32 GetInventoryType() const { return inventoryType; }
     bool HasFlag(int flag) const { return (flags & flag) != 0; }
     uint32 quality = 1, bonding = 0;
+    uint32 id = 0;                          // last: scenarios fill the fields above by position
+    uint32 GetId() const { return id; }
+    uint32 GetBagFamily() const { return 0; }
     uint32 GetQuality() const { return quality; }
     uint32 GetBonding() const { return bonding; }
 };
@@ -143,6 +153,12 @@ struct ItemTemplate
 struct FakeObjectMgr
 {
     std::map<uint32, ItemTemplate> special;   // entries that are not a plain stacking consumable
+    std::map<uint32, Quest> quests;
+    Quest const* GetQuestTemplate(uint32 id) const
+    {
+        auto const it = quests.find(id);
+        return it == quests.end() ? nullptr : &it->second;
+    }
     ItemTemplate plain;
     ItemTemplate const* GetItemTemplate(uint32 id) const
     {
@@ -176,6 +192,15 @@ public:
     uint16 GetPos() const { return pos; }
     bool IsBag() const { return false; }
     bool IsInTrade() const { return false; }
+    bool IsSoulBound() const { return bound; }
+    bool IsNotEmptyBag() const { return false; }
+    bool IsEquipped() const { return (pos >> 8) == INVENTORY_SLOT_BAG_0 && (pos & 255) < INVENTORY_SLOT_BAG_START; }
+    // The core's first two refusals (the loot mark, a bound item); test_run_memory_items_core.py pins the first.
+    bool CanBeTraded(bool /*mail*/ = false, bool /*trade*/ = false) const { return !m_lootGenerated && !bound; }
+    void SetOwnerGUID(ObjectGuid) {}
+    void SetNotRefundable(Player*) {}
+    void SaveToDB(std::shared_ptr<Transaction> const&) {}
+    void DeleteFromInventoryDB(std::shared_ptr<Transaction> const&) {}
     std::optional<uint32> GetDisenchantLootId() const;
     std::optional<uint16> GetDisenchantSkillRequired() const { return uint16(0); }
     ItemUpdateState GetState() const { return uState; }
@@ -437,6 +462,38 @@ public:
             if (visit(item) == ItemSearchCallbackResult::Stop)
                 return;
     }
+    uint32 casts = 0;                        // spell casts sent through the session
+    uint64 money = 0;
+    std::vector<uint32> questLog;
+    uint64 GetMoney() const { return money; }
+    uint32 GetGuildId() const { return 0; }
+    bool IsMounted() const { return false; }
+    void Dismount() {}
+    bool isMoving() const { return false; }
+    void StopMoving() {}
+    bool IsNonMeleeSpellCast(bool) const { return true; }
+    void PlayDistanceSound(uint32) {}
+    bool GetQuestRewardStatus(uint32) const { return false; }
+    uint16 FindQuestSlot(uint32 id) const
+    {
+        for (std::size_t slot = 0; slot < questLog.size(); ++slot)
+            if (questLog[slot] == id)
+                return uint16(slot);
+        return 25;
+    }
+    InventoryResult CanUseItem(ItemTemplate const*) const { return EQUIP_ERR_OK; }
+    std::optional<SellResult> CanSellItemToVendor(Item const*, uint32) const { return std::nullopt; }
+    std::optional<SellResult> SellItemToVendor(Item* item, uint32)
+    {
+        money += 1;
+        DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        return std::nullopt;
+    }
+    void MoveItemFromInventory(uint8 bag, uint8 slot, bool update) { RemoveItem(bag, slot, update); }
+    void MoveItemToInventory(ItemPosCountVec const& dest, Item* item, bool update, bool) { StoreItem(dest, item, update); }
+    void SaveInventoryAndGoldToDB(std::shared_ptr<Transaction> const&) {}
+
+    // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
     {
         return StoreAt(bag, slot, dest, item->entry, item->count, item);
@@ -598,6 +655,7 @@ struct AutoStoreBagItem
 struct WorldSession
 {
     Player* player = nullptr;
+    template <typename Packet> void HandleCastSpellOpcode(Packet&);
     void HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBagItem& packet)
     {
         ::Item* item = player->GetItemByPos(packet.ContainerSlotA, packet.SlotA);
@@ -609,6 +667,7 @@ struct WorldSession
         player->StoreItem(dest, item, true);
     }
 };
+template <typename Packet> void WorldSession::HandleCastSpellOpcode(Packet&) { ++player->casts; }
 inline WorldSession* Player::GetSession()
 {
     static std::map<Player*, WorldSession> sessions;

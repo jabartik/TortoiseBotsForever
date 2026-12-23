@@ -198,6 +198,20 @@ int main()
         CHECK(out.x >= 0.0f);
     }
 
+    // A way open only at 12 to 17 degrees, after two failed routes, is still found.
+    {
+        auto narrow = [](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
+        {
+            float const degrees = std::atan2(to.y, -to.x) * 180.0f / kWaitStepPiRad;
+            if (degrees < 12.0f || degrees > 17.0f)
+                return false;
+            route = {{-8.0f, 0.0f, 0.0f}, to};
+            return true;
+        };
+        StandPullWalkPoint out;
+        CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, narrow, out));
+    }
+
     // Only the pack's own floor counts.
     {
         std::vector<WaitStepPack> const below{Pack(-25.0f, 0.0f, 20.0f, -12.0f)};

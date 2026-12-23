@@ -15,7 +15,7 @@ dungeon: "The Deadmines"
 order: 21
 reference_order: 3
 level: 22
-status: "Full run to the end on 2026-12-08: 0 wipes, 0 pauses, 0 helps, 6 deaths."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 22: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 players_blurb: "The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run."
 guide_blurb: "the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22"
 ---
@@ -27,9 +27,9 @@ The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan h
 - **Recommended level:** 22 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `deadmines` (15 legs, 184 steps, 122 pulls, 6 boss steps).
-- **Time:** about 57.9 min in the run.
+- **Time:** about 45 min in the run on ForeverCore 0.1.44 (57.9 min in the earlier run).
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+Played on ForeverCore 0.1.44 (2026-12-23, level 22): a full run of all 184 steps in 45 minutes, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -104,7 +104,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
 - **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 
