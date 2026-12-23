@@ -290,6 +290,8 @@ Keeps one kick back for the casts that matter.
 
 Some enemies have a listed cast that takes a member out of the fight (a Polymorph on the healer), listed by a hand `ai_boss_tactic` `interrupt` row. Without this key a bot spends its interrupt on the first cast it sees, often a damage spell of the same enemy, and has none left for the listed one. With it on, while such an enemy is alive in the fight, the party's best kicker that is ready and reaches it (nearest first) does not spend its interrupt on a cast nobody lists. With several listed casters the first one (by id) that has such a kicker counts. A caster that cannot be interrupted, or that no ready kicker reaches, holds nobody back (line of sight is not checked). The other kickers kick as before, and so does everybody once no listed caster is left. A heal or a crowd-control cast is never held, nor is a player's ordered interrupt. Only hand rows make a listed caster (a plan's `interrupt_spells` list does not), the key works with `AiPlayerbot.DungeonRunInterruptOrder` on or off, stuns do not count while `AiPlayerbot.InterruptAllowStun` is off, and a sheeped, sapped or confused caster is passed over (a short stun on it changes nothing). Shaman damage shocks share Earth Shock's cooldown and are not held back.
 
+Known limit: a listed caster behind a pillar still counts as in reach.
+
 </details>
 
 ### `AiPlayerbot.InterruptAllowStun`
