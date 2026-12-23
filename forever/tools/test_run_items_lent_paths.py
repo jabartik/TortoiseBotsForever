@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lent items stay with the run: each guarded kind of path, run (lent_path_scenarios.cpp). The path's own function is cut
+"""Lent items stay with the run: the guarded kinds of path, run (lent_path_scenarios.cpp). The path's own function is cut
 out of its module file and compiled against the in-memory world, so taking its question out fails here. Calls g++: build
 machines only.
 
@@ -47,6 +47,11 @@ def pieces():
 
 
 class LentItemsStayWithTheRun(unittest.TestCase):
+    def test_the_relief_facts_read_the_binding(self):
+        # The scenarios stand in for this function with a copy of this one line: the real one is pinned here.
+        facts = cut(ACTIONS / "LootRollAction.cpp", "    WonLootReliefCandidate BuildReliefCandidate(", "\n    }\n")
+        self.assertIn("c.isSoulbound = item->IsSoulBound();", facts)
+
     def test_scenarios(self):
         code, output = run_give_world.run_scenarios("lent_path_scenarios.cpp", ["TbRunGiveItems.cpp"],
                                                     generated=pieces())
