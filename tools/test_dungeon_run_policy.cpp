@@ -118044,12 +118044,50 @@ static void TestIdleFishIsNoHopPull()
     }
 }
 
+// Where the run walks into liquid (the point lies in it, or the row is swim-flagged) the old guard stays whole: the hop pull holds the move
+// back for a fish there as before. And a fish is a fish wherever it reads: one a yard over the surface holds nothing either.
+static void TestWetWayKeepsTheHopPullOfAFish()
+{
+    for (bool const flagged : {true, false})
+    {
+        DungeonPlan plan;
+        PlanStep wet = Step(PlanStepKind::Move, 56.0f, 0.0f, -1.0f);
+        if (flagged)
+            wet.flags = ai::kPlanFlagSwimOk;
+        plan.steps = {wet, Step(PlanStepKind::Move, 80)};
+        Facts f = Party(30);
+        f.swim = true;
+        PoolSpot(f);
+        UnitFact fish = Unit(7, 4827, 26);
+        fish.x = 56.0f;
+        fish.z = -1.0f;
+        fish.attackable = true;
+        fish.aquatic = true;
+        f.hopUnits = {fish};
+        Run r = Start(&plan);
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 4, "pull") == 0);
+    }
+    Run r;
+    DungeonPlan plan;
+    plan.steps = {PullStep(40.0f, {4810})};
+    r = Start(&plan);
+    Facts f = Party(40);
+    PoolSpot(f);
+    OwnUnitFact rec = Held(7, 4827, 95);
+    rec.x = 56.0f;
+    rec.z = 0.2f; // a yard over the surface
+    rec.aquatic = true;
+    CHECK(!StepFightRecordHolds(r, f, rec));
+}
+
 int main()
 {
     TestIdleFishHoldsNoRowAndIsNotPulled();
     TestBitingFishIsFoughtAsBefore();
     TestIdleFishHoldsNoStand();
     TestIdleFishIsNoHopPull();
+    TestWetWayKeepsTheHopPullOfAFish();
     TestFinalBossWithFallenMember();
     TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();

@@ -19820,13 +19820,13 @@ inline bool UnitStalledOutOfReach(const Facts& f, const UnitFact& u)
 
 // #1265, Blackfathom Deeps step 349: a pool fish joined, held the row after its pack died, was pulled again (the tank swam 130 yd after it)
 // and refused the wipe's return. A true fish (it lives only in liquid: a murloc or naga can walk out and is not one) that the current row
-// does not list, in liquid and hurting nobody now, holds no row, stand or wipe return, and the run does not send the tank after it. It is
-// marked nothing: whoever it bites fights it as always.
+// does not list and hurting nobody now holds no row, stand or wipe return, and the run does not send the tank after it. It is marked
+// nothing: whoever it bites fights it as always. No liquid read on the fish: a fish is one wherever it reads (over the surface too).
 inline bool IsStepTarget(const PlanStep& s, std::uint32_t entry);
 template <class Unit> inline bool IdleFish(const Run& r, const Facts& f, const Unit& fish)
 {
     const PlanStep* const s = Current(r);
-    if (!fish.aquatic || !s || IsStepTarget(*s, fish.entry) || !PointInLiquid(&f, fish.x, fish.y, fish.z))
+    if (!fish.aquatic || !s || IsStepTarget(*s, fish.entry))
         return false;
     auto const hurts = [&fish](const std::vector<UnitFact>& units)
     {
@@ -19843,13 +19843,25 @@ template <class Unit> inline bool IdleFish(const Run& r, const Facts& f, const U
     return true;
 }
 
-// Facts::hopUnits without the units deep under the water (UnitDeepUnderWater) and the fish hurting nobody (IdleFish): a walk's hop pull
-// never pulls them.
+// Whether the run is walking into liquid: the point it walks to (the walk back's own, else the current row's) lies in it, or a swim
+// flag says the way does. A fish can bite there, so no fish is left out of the guards of that move, hop or landing.
+inline bool WalkIntoLiquid(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    if (!s)
+        return false;
+    const PlanStep& to = r.walkBack && r.plan && r.walkBackIdx < r.plan->steps.size() ? r.plan->steps[r.walkBackIdx] : *s;
+    return ((s->flags | to.flags) & ai::kPlanFlagSwimOk) != 0 || PointInLiquid(&f, to.x, to.y, to.z);
+}
+
+// Facts::hopUnits without the units deep under the water (UnitDeepUnderWater) and, on a dry walk, the fish hurting nobody (IdleFish): a
+// walk's hop pull never pulls them.
 inline std::vector<UnitFact> HopUnitsAtReach(const Run& r, const Facts& f)
 {
+    bool const wet = WalkIntoLiquid(r, f);
     std::vector<UnitFact> out;
     for (const UnitFact& u : f.hopUnits)
-        if (!UnitDeepUnderWater(f, u) && !IdleFish(r, f, u))
+        if (!UnitDeepUnderWater(f, u) && (wet || !IdleFish(r, f, u)))
             out.push_back(u);
     return out;
 }
@@ -53616,11 +53628,13 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
     return true;
 }
 
-// The stand's and the wipe return's live read without the fish that hold nothing (IdleFish). Only for a dry read point: a landing that
-// lies in liquid is judged on the whole read, as a fish can reach it. False (out untouched): nothing to leave out.
+// The stand's and the wipe return's live read without the fish that hold nothing (IdleFish). Only for a dry read point of a row with no
+// swim flag: a landing that lies in liquid, or a swum way, is judged on the whole read, as a fish can reach it. False (out untouched):
+// nothing to leave out.
 inline bool IdleFishReadView(const Run& r, const Facts& f, Facts& out)
 {
-    if (!f.rescueRead || PointInLiquid(&f, f.rescueReadX, f.rescueReadY, f.rescueReadZ))
+    const PlanStep* const s = Current(r);
+    if (!f.rescueRead || !s || (s->flags & ai::kPlanFlagSwimOk) != 0 || PointInLiquid(&f, f.rescueReadX, f.rescueReadY, f.rescueReadZ))
         return false;
     auto const idle = [&r, &f](const StandPackReach& u) { return IdleFish(r, f, u); };
     if (std::none_of(f.rescueReach.begin(), f.rescueReach.end(), idle))
