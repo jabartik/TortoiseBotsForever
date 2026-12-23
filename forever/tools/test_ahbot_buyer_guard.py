@@ -138,7 +138,7 @@ class GuardStatement(unittest.TestCase):
 
     def test_it_must_end_well_after_the_database_s_clock_when_it_runs(self):
         now = int(self.sql("SELECT UNIX_TIMESTAMP()").stdout)
-        for left, through in ((-5, False), (20, False), (90, True)):
+        for left, through in ((-5, False), (100, False), (200, True)):
             with self.subTest(seconds_left=left):
                 end = now + left
                 run, before, after = self.purchase(f"UPDATE auctionhouse SET endTime = {end}", self.guard_for(end))

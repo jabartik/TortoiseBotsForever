@@ -776,13 +776,13 @@ int main()
         Env env(db);
         Slot slot;
         CHECK(Start(bid, slot, env));
-        env.now = kEnd - 60;
+        env.now = kEnd - 180;
         env.AnswerReads(db);
         CHECK(Poll(slot, env) == PurchaseAnswer::NotNow);
         CHECK(env.committed.empty() && env.house.GetAuction(1) != nullptr && !slot.HeldOut(1));
         CHECK(!Start(bid, slot, env));
         CHECK(env.reads.size() == 1 && env.house.GetAuction(1) != nullptr);
-        env.now = kEnd - 61;
+        env.now = kEnd - 181;
         CHECK(Start(bid, slot, env));
     }
 

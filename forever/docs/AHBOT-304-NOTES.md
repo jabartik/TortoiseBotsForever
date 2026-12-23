@@ -103,12 +103,12 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   bidder, bid amount, minimum bid, buyout or unit price, deposit, end time, server flags, and each item's guid,
   entry, count and owner. All equal: the transaction is written. Both parties are asked about before the listing
   is held and again before the write (a mailed party is offline and has a character), and a listing that ends
-  within 60 s is not written (the core expires it). Nothing is written before the commit, so a crash in the check
+  within 180 s is left alone (the core expires it). Nothing is written before the commit, so a crash in the check
   phase changes nothing.
 - **The transaction proves it too** (`GuardSql`). Its first statement reads the listing under a lock and selects
   two rows into a variable unless the row (owner, bidder, bid amount, minimum bid, price, deposit, end time) is
-  still as checked, it ends at least 30 s after the database's clock (`UNIX_TIMESTAMP()`; the core's end times are
-  the same Unix seconds), it links as many items as checked and each of them is there with the same guid, entry,
+  still as checked, it ends at least 120 s after the database's clock (`UNIX_TIMESTAMP()`, the statement's start, hence
+  more than the lock waits inside it; the core's end times are the same Unix seconds), it links as many items as checked and each of them is there with the same guid, entry,
   owner and count. That is MySQL error 1242: the core
   neither aborts nor retries on it, it rolls the whole transaction back and reports it as not committed. It cannot
   be told from a commit of unknown outcome, so the buyer stops.

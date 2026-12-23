@@ -115,7 +115,9 @@ inline char const* FirstDifference(ListingFacts live, ListingFacts stored)
 
 // The transaction runs only while the listing still ends this far ahead of the database's clock. Both clocks count
 // Unix epoch seconds (the core's end times come from system_clock, UNIX_TIMESTAMP() takes no time zone).
-inline constexpr std::int64_t kGuardMarginSec = 30;
+// UNIX_TIMESTAMP() is the time the statement started, so the margin is larger than the longest lock wait inside it:
+// one wait ends at innodb_lock_wait_timeout (MySQL's default is 50 s), and two still fit.
+inline constexpr std::int64_t kGuardMarginSec = 120;
 
 // The first statement of a purchase's transaction. It reads the listing under a lock and, unless the row is still as
 // checked, ends at least kGuardMarginSec ahead, links as many items as checked and has every one of them (guid,
@@ -145,7 +147,7 @@ inline std::string GuardSql(std::uint32_t auctionId, ListingFacts const& checked
 }
 
 // Nothing is written for a listing that ends within this: the core expires listings ahead of their end.
-inline constexpr std::int64_t kWriteMarginSec = 60;
+inline constexpr std::int64_t kWriteMarginSec = 180;
 
 enum class ReadAnswer : std::uint8_t
 {
