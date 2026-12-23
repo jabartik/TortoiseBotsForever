@@ -145,6 +145,18 @@ int main()
     CHECK(ShouldSlam(false, 100, false, 0, 1500)); // no Mortal Strike yet
     std::cout << "  [PASS] slam fits between mortal strikes\n";
 
+    // Tank defensives. 49 %, Last Stand just used, still low: the low row holds Shield Wall back, then and later.
+    CHECK(!TankDefensiveAllowed(true, true, true, 1000));
+    CHECK(!TankDefensiveAllowed(true, true, true, 6000));
+    CHECK(!TankDefensiveAllowed(true, true, false, 0)); // Last Stand on cooldown: still kept for critical
+    // then critical: the Wall, once the few seconds after Last Stand are over
+    CHECK(!TankDefensiveAllowed(false, true, true, 4999));
+    CHECK(TankDefensiveAllowed(false, true, true, 5000));
+    CHECK(TankDefensiveAllowed(false, true, false, 0));
+    // A tank without Last Stand: the low row uses the Wall.
+    CHECK(TankDefensiveAllowed(true, false, false, 0));
+    std::cout << "  [PASS] shield wall kept for critical health\n";
+
     // Vanilla cost constants are pinned so a tuning change cannot silently
     // desync the trigger gates from the spell data.
     CHECK(WARRIOR_DISARM_RAGE_COST == 20);

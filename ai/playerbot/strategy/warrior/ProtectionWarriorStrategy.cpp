@@ -12,6 +12,7 @@ public:
         creators["charge"] = &charge;
         creators["sunder armor"] = &sunder_armor;
         creators["last stand"] = &last_stand;
+        creators["early shield wall"] = &early_shield_wall;
         creators["mocking blow"] = &mocking_blow;
         creators["berserker rage fear"] = &berserker_rage_fear;
     }
@@ -22,6 +23,8 @@ private:
     ACTION_NODE_A(sunder_armor, "sunder armor", "melee");
 
     ACTION_NODE_A(last_stand, "last stand", "intimidating shout");
+
+    ACTION_NODE_P(early_shield_wall, "early shield wall", "defensive stance");
 
     // Taunt has no alternative: Battle Shout for threat is a row of its own below Taunt, Mocking Blow and Shield Bash, and as
     // the alternative it would inherit Taunt's place above them whenever Taunt is on cooldown.
@@ -72,13 +75,14 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "shield bash on enemy healer",
         NextAction::array(0, new NextAction("shield bash on enemy healer", ACTION_INTERRUPT), NULL)));
 
-    // Staggered defensives: Last Stand (3 min) at low health (20-50%), Shield Wall (15 min) at critical (<20%), each
-    // covering for the other when it is on cooldown or not learned; the actions keep them apart. "early last stand"
-    // has no action node: only the critical row falls back to Intimidating Shout.
+    // Staggered defensives: Last Stand (3 min) at low health (20-50%), Shield Wall (15 min) kept for critical (<20%).
+    // The low row uses the Wall only for a tank without Last Stand, the critical row uses whichever is left
+    // (TankDefensiveAllowed). "early last stand" has no action node: only the critical row falls back to Intimidating
+    // Shout.
     triggers.push_back(new TriggerNode(
         "low health",
         NextAction::array(0, new NextAction("early last stand", ACTION_MEDIUM_HEAL),
-                             new NextAction("shield wall", ACTION_MEDIUM_HEAL - 0.5f), NULL)));
+                             new NextAction("early shield wall", ACTION_MEDIUM_HEAL - 0.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",

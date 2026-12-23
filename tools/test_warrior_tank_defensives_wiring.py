@@ -1,5 +1,6 @@
-"""Protection warrior health rows: Last Stand (3 min) answers low health, Shield Wall (15 min)
-critical health; each covers for the other, never both within moments of each other.
+"""Protection warrior health rows: Last Stand (3 min) answers low health, Shield Wall (15 min) is kept for
+critical health and used at low health only by a tank without Last Stand. The decision's values are tested in
+tools/test_warrior_rage_gate_policy.cpp; this pins the rows and that the actions ask it.
 
 Run: python3 -m unittest tools/test_warrior_tank_defensives_wiring.py
 """
@@ -25,7 +26,7 @@ def rows(trigger):
 
 class TankDefensiveWiringTest(unittest.TestCase):
     def test_low_health_spends_last_stand_first(self):
-        self.assertEqual(rows("low health"), ["early last stand", "shield wall"])
+        self.assertEqual(rows("low health"), ["early last stand", "early shield wall"])
 
     def test_critical_health_spends_shield_wall_first(self):
         self.assertEqual(rows("critical health"), ["shield wall", "last stand"])
@@ -37,16 +38,14 @@ class TankDefensiveWiringTest(unittest.TestCase):
         context = (WARRIOR / "WarriorAiObjectContext.cpp").read_text()
         self.assertRegex(context, r'creators\["early last stand"\][^\n]*new CastLastStandAction\(ai\)')
 
-    def test_each_waits_after_the_other(self):
+    def test_the_actions_ask_the_policy(self):
         actions = (WARRIOR / "WarriorActions.h").read_text()
-        self.assertIn('CastTankDefensiveAction(ai, "shield wall", "last stand")', actions)
-        self.assertIn('CastTankDefensiveAction(ai, "last stand", "shield wall")', actions)
         body = actions[actions.index("class CastTankDefensiveAction"):]
-        body = body[:body.index("\n    };")]
-        self.assertIn("ai->GetAura(other, bot)", body)
-        self.assertIn("aura->GetMaxDuration() > 0", body)
-        self.assertIn("aura->GetMaxDuration() - aura->GetDuration() < 5000", body)
-        self.assertIn("return CastBuffSpellAction::isUseful();", body)
+        self.assertIn("TankDefensiveAllowed(", body[:body.index("\n    };")])
+        context = (WARRIOR / "WarriorAiObjectContext.cpp").read_text()
+        self.assertRegex(context, r'creators\["early shield wall"\][^\n]*new CastEarlyShieldWallAction\(ai\)')
+        text = (WARRIOR / "ProtectionWarriorStrategy.cpp").read_text()
+        self.assertIn('ACTION_NODE_P(early_shield_wall, "early shield wall", "defensive stance");', text)
 
 
 if __name__ == "__main__":

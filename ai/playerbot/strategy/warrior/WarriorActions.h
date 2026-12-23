@@ -656,25 +656,34 @@ namespace ai
     class CastTankDefensiveAction : public CastBuffSpellAction
     {
     public:
-        CastTankDefensiveAction(PlayerbotAI* ai, std::string spell, std::string other)
-            : CastBuffSpellAction(ai, spell), other(other) {}
+        CastTankDefensiveAction(PlayerbotAI* ai, std::string spell, std::string other, bool lowRowShieldWall = false)
+            : CastBuffSpellAction(ai, spell), other(other), lowRowShieldWall(lowRowShieldWall) {}
 
         bool isUseful() override
         {
             Aura* aura = ai->GetAura(other, bot);
-            if (aura && aura->GetMaxDuration() > 0 && aura->GetMaxDuration() - aura->GetDuration() < 5000)
-                return false;
-            return CastBuffSpellAction::isUseful();
+            bool const running = aura && aura->GetMaxDuration() > 0;
+            uint32 const ageMs = running ? uint32(std::max(0, aura->GetMaxDuration() - aura->GetDuration())) : 0;
+            return TankDefensiveAllowed(lowRowShieldWall, lowRowShieldWall && ai->HasSpell("last stand"), running, ageMs) &&
+                CastBuffSpellAction::isUseful();
         }
 
     private:
         std::string other;
+        bool lowRowShieldWall;
     };
 
     class CastShieldWallAction : public CastTankDefensiveAction
     {
     public:
         CastShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand") {}
+    };
+
+    // The low-health row's Shield Wall: only for a tank without Last Stand.
+    class CastEarlyShieldWallAction : public CastTankDefensiveAction
+    {
+    public:
+        CastEarlyShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand", true) {}
     };
     // protection utility
     PROTECT_ACTION(CastInterveneAction, "intervene");

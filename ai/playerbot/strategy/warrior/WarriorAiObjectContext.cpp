@@ -211,6 +211,7 @@ namespace ai
                 creators["demoralizing shout"] = [](PlayerbotAI* ai) { return new CastDemoralizingShoutAction(ai); };
                 creators["challenging shout"] = [](PlayerbotAI* ai) { return new CastChallengingShoutAction(ai); };
                 creators["shield wall"] = [](PlayerbotAI* ai) { return new CastShieldWallAction(ai); };
+                creators["early shield wall"] = [](PlayerbotAI* ai) { return new CastEarlyShieldWallAction(ai); };
                 creators["battle shout"] = [](PlayerbotAI* ai) { return new CastBattleShoutAction(ai); };
                 creators["battle shout taunt"] = [](PlayerbotAI* ai) { return new CastBattleShoutTauntAction(ai); };
                 creators["thunder clap"] = [](PlayerbotAI* ai) { return new CastThunderClapAction(ai); };
