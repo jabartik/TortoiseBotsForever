@@ -5379,6 +5379,13 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFight
     return false;
 }
 
+bool StandHoldWalkOfLead(Player* bot)
+{
+    RunRec const* const rec = bot ? RunOfBot(bot) : nullptr;
+    return rec && rec->leader == bot->GetGUID() && rec->run.state == DungeonRun::State::Running &&
+        DungeonRun::StandHoldOwnsTankNow(rec->run) && rec->run.standHoldWalked; // before that his stay point is the firing stand
+}
+
 bool RunRecallOf(Player* member)
 {
     if (!member)

@@ -68,6 +68,8 @@ bool StandLeashLeadOfMember(Player* member);
 // #1265: whether the running run's stand hold has this member's recall walk to its fight point out now (the run ends it when
 // the member is back). Same lock-free read as StandLeashOfMember.
 bool RunRecallOf(Player* member);
+// The running run keeps this lead bot on its stand hold's walk back (TortoiseBots.Run.StandHoldWalkFirst).
+bool StandHoldWalkOfLead(Player* bot);
 
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same

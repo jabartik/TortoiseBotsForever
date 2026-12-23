@@ -27,6 +27,8 @@
 #include "GenericTriggers.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
 #include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
@@ -1950,6 +1952,24 @@ bool ReturnToStayPositionTrigger::IsActive()
 
 bool RunRecallTrigger::IsActive()
 {
+    // TortoiseBots.Run.StandHoldWalkFirst: the lead tank's walk back to the stand goes before his attacks.
+    if (sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldWalkFirst", false, true) &&
+        TortoiseBots::run::StandHoldWalkOfLead(bot))
+    {
+        std::vector<ai::StandWalkMember> members;
+        if (Group* group = bot->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                    members.push_back({ PlayerbotAI::IsHeal(member, true), member->IsAlive() && member->IsInMap(bot),
+                        !member->getAttackers().empty(), member->GetHealthPct() });
+        ai::StandHoldWalkFacts lead;
+        lead.keyOn = true;
+        lead.walking = true;
+        lead.casting = bot->IsNonMeleeSpellCast(false, false, true);
+        lead.healerInDanger = ai::StandWalkHealerInDanger(members, sPlayerbotAIConfig.criticalHealth);
+        if (ai::StandHoldWalksFirst(lead) && ReturnToStayPositionTrigger::IsActive())
+            return true;
+    }
     // The key first: off (the default) no run table is read and the walk keeps its weight.
     if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true))
         return false;

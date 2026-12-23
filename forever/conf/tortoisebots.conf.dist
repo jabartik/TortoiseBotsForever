@@ -1297,6 +1297,18 @@ TortoiseBots.Run.RestDrinkFirst = 0
 TortoiseBots.Run.RecallWalkFirst = 0
 
 #
+#    TortoiseBots.Run.StandHoldWalkFirst
+#        Description: While the stand hold of a plan's stand pull walks the tank back, his attacks still outweigh the walk,
+#                     so with rage he can stay where he is. With 1 the walk goes first, with a mob hitting him too (it
+#                     follows him to the party). A healer of the party who is attacked or below the critical health
+#                     wins: the tank picks up first. A cast under way finishes. Needs TortoiseBots.Run.StandHoldOwnsTank = 1;
+#                     off in raids. 0 keeps today's behaviour. Read on use, so .reload config applies it on the next check.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldWalkFirst = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around
