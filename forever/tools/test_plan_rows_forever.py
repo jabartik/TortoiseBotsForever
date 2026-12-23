@@ -33118,7 +33118,7 @@ def test_the_drowned_city_dry_route_1223():
     """The Drowned City (TBF #1265): the flooded quarter is left out. On core 0.1.43 its 18 creatures stand deep under
     water. Live 2026-12-23: two pulls set aside, one killed after a dive, and the swim move left the party in the water, so
     the walk back to the ramp was refused. Leg 1 seq 37-43 go (the five pulls, the swim move, the deck landing that only
-    led to them) and seq 44-51 become 37-44, after 2026_12_22_01. Checks: header, every UPDATE creature-guarded, the rows
+    led to them) and seq 44-51 become 37-44 with pull group 30 before groups 28 and 29, after 2026_12_22_01. Checks: header, every UPDATE creature-guarded, the rows
     before and after, no-op where the spawns are at the old height, idempotency."""
     problems = []
     name = 'the_drowned_city'
@@ -33145,8 +33145,9 @@ def test_the_drowned_city_dry_route_1223():
     if (len(got), sum(r['kind'] == 'pull' for r in got.values()), len(got_units)) != (159, 60, 216):
         problems.append(f'{len(got)} steps, {len(got_units)} units after the migration, want 159 and 216 (60 pulls)')
     # every kept row keeps its values; only leg 1 seq 44-51 change their number
+    order = {44: 37, 45: 38, 48: 39, 46: 40, 47: 41, 49: 42, 50: 43, 51: 44}
     def moved_key(leg, seq):
-        return (leg, seq - 7) if leg == 1 and seq >= 44 else (leg, seq)
+        return (leg, order.get(seq, seq)) if leg == 1 else (leg, seq)
     want = {moved_key(*k): dict(r, seq=moved_key(*k)[1]) for k, r in base_rows.items()
             if not (k[0] == 1 and 37 <= k[1] <= 43)}
     if got != want:

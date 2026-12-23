@@ -7,7 +7,11 @@
 -- 42, 43), the water move of seq 41 (flag 524288: it left the party swimming and seq 44 and 45 were then refused) and the
 -- deck landing of seq 37 (it only led to the pulls; the mesh has no floor under it that the ramp reaches, so it cannot be
 -- lowered). The party walks from the ramp point of seq 36 to seq 44 and 45 on ground (31.6 yd), then to pull group 28.
--- Seq 44-51 become 37-44. Follows 2026_12_22_01 (core 0.1.43 heights).
+-- Seq 44-51 become 37-44, and pull group 30 (old seq 48, now 39) comes before groups 28 and 29 (now 40, 41): the way
+-- passes it first. Follows 2026_12_22_01 (core 0.1.43 heights).
+-- PROVEN LIVE on core 0.1.43: steps 50 to 66, four tries (two with the final order; party min 62 and 66 %), and the rest
+-- of the plan in the full run of 12-22 (5 of 5 bosses, 1 death, 0 wipes). Var'Taka's pack joins early in every try.
+-- The walk from seq 38 to group 30 is about 580 yd round through shallow water and the lower floor.
 -- Guard: every UPDATE is keyed on the row's values after that file and on the new height of creature 48100079, so on a
 -- core whose creatures still stand at the old height, and on a second run, no row matches. The rows to remove are first
 -- moved to seq + 200; only those are deleted. One transaction.
@@ -239,7 +243,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 243
     AND `role` = 'pack'
     AND ABS(`x` - (-13500.000)) < 0.05 AND ABS(`y` - (2636.270)) < 0.05 AND ABS(`z` - (-47.430)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
--- the rest of leg 1 closes the gap, in ascending order
+-- the rest of leg 1 closes the gap, pull group 30 (old seq 48) before groups 28 and 29
 UPDATE `ai_dungeon_step` SET `seq` = 37
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
@@ -261,13 +265,22 @@ UPDATE `ai_dungeon_step` SET `seq` = 38
 UPDATE `ai_dungeon_step` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
+    AND `seq` = 48
+    AND `kind` = 'pull'
+    AND ABS(`x` - (-13551.267)) < 0.05 AND ABS(`y` - (2792.383)) < 0.05 AND ABS(`z` - (-13.142)) < 0.05
+    AND `flags` = 0
+    AND `entries` = '258849,258804'
+    AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
+UPDATE `ai_dungeon_step` SET `seq` = 40
+  WHERE `plan` = 'the_drowned_city'
+    AND `leg` = 1
     AND `seq` = 46
     AND `kind` = 'pull'
     AND ABS(`x` - (-13487.200)) < 0.05 AND ABS(`y` - (2755.983)) < 0.05 AND ABS(`z` - (-10.993)) < 0.05
     AND `flags` = 0
     AND `entries` = '258849'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step` SET `seq` = 40
+UPDATE `ai_dungeon_step` SET `seq` = 41
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 47
@@ -275,15 +288,6 @@ UPDATE `ai_dungeon_step` SET `seq` = 40
     AND ABS(`x` - (-13528.500)) < 0.05 AND ABS(`y` - (2752.875)) < 0.05 AND ABS(`z` - (-10.650)) < 0.05
     AND `flags` = 0
     AND `entries` = '258799,258804'
-    AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step` SET `seq` = 41
-  WHERE `plan` = 'the_drowned_city'
-    AND `leg` = 1
-    AND `seq` = 48
-    AND `kind` = 'pull'
-    AND ABS(`x` - (-13551.267)) < 0.05 AND ABS(`y` - (2792.383)) < 0.05 AND ABS(`z` - (-13.142)) < 0.05
-    AND `flags` = 0
-    AND `entries` = '258849,258804'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
 UPDATE `ai_dungeon_step` SET `seq` = 42
   WHERE `plan` = 'the_drowned_city'
@@ -313,7 +317,7 @@ UPDATE `ai_dungeon_step` SET `seq` = 44
     AND `flags` = 0
     AND `entries` = '260096'
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 39
+UPDATE `ai_dungeon_step_unit` SET `seq` = 40
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 46
@@ -322,7 +326,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 39
     AND `role` = 'pack'
     AND ABS(`x` - (-13486.800)) < 0.05 AND ABS(`y` - (2750.980)) < 0.05 AND ABS(`z` - (-10.760)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 39
+UPDATE `ai_dungeon_step_unit` SET `seq` = 40
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 46
@@ -331,7 +335,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 39
     AND `role` = 'pack'
     AND ABS(`x` - (-13492.700)) < 0.05 AND ABS(`y` - (2754.180)) < 0.05 AND ABS(`z` - (-10.940)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 39
+UPDATE `ai_dungeon_step_unit` SET `seq` = 40
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 46
@@ -340,7 +344,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 39
     AND `role` = 'pack'
     AND ABS(`x` - (-13482.100)) < 0.05 AND ABS(`y` - (2762.790)) < 0.05 AND ABS(`z` - (-11.280)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 40
+UPDATE `ai_dungeon_step_unit` SET `seq` = 41
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 47
@@ -349,7 +353,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 40
     AND `role` = 'pack'
     AND ABS(`x` - (-13530.800)) < 0.05 AND ABS(`y` - (2750.730)) < 0.05 AND ABS(`z` - (-10.400)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 40
+UPDATE `ai_dungeon_step_unit` SET `seq` = 41
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 47
@@ -358,7 +362,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 40
     AND `role` = 'pack'
     AND ABS(`x` - (-13526.200)) < 0.05 AND ABS(`y` - (2755.020)) < 0.05 AND ABS(`z` - (-10.900)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -367,7 +371,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13561.400)) < 0.05 AND ABS(`y` - (2784.000)) < 0.05 AND ABS(`z` - (-13.420)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -376,7 +380,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13554.900)) < 0.05 AND ABS(`y` - (2784.950)) < 0.05 AND ABS(`z` - (-13.420)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -385,7 +389,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13544.800)) < 0.05 AND ABS(`y` - (2786.250)) < 0.05 AND ABS(`z` - (-13.420)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -394,7 +398,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13551.200)) < 0.05 AND ABS(`y` - (2788.710)) < 0.05 AND ABS(`z` - (-13.420)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -403,7 +407,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13557.300)) < 0.05 AND ABS(`y` - (2790.440)) < 0.05 AND ABS(`z` - (-13.420)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -412,7 +416,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13559.700)) < 0.05 AND ABS(`y` - (2792.530)) < 0.05 AND ABS(`z` - (-13.420)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -421,7 +425,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13539.200)) < 0.05 AND ABS(`y` - (2793.530)) < 0.05 AND ABS(`z` - (-12.490)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48
@@ -430,7 +434,7 @@ UPDATE `ai_dungeon_step_unit` SET `seq` = 41
     AND `role` = 'pack'
     AND ABS(`x` - (-13547.400)) < 0.05 AND ABS(`y` - (2804.300)) < 0.05 AND ABS(`z` - (-12.920)) < 0.05
     AND EXISTS (SELECT 1 FROM `creature` WHERE `guid` = 48100079 AND `id` = 268462 AND ABS(`position_z` - (-47.430)) < 0.05);
-UPDATE `ai_dungeon_step_unit` SET `seq` = 41
+UPDATE `ai_dungeon_step_unit` SET `seq` = 39
   WHERE `plan` = 'the_drowned_city'
     AND `leg` = 1
     AND `seq` = 48

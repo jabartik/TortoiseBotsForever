@@ -84,8 +84,9 @@ The flooded quarter is left out.
 
 Leg 0 opens with three moves and pulls group 0 (258818) at its fourth step, then clears groups 1-4 (packs of 258897
 and 258818) before the Zul'Alai boss step at seq 20. Leg 1 starts at the ramp (-13322.580 2479.200 2.760), climbs the
-start-area ramp with its via rows (seq 29-38) and pulls the north packs on
-the way to Var'Taka at seq 44. Leg 2 puts Captain Dreadrise right after the south pack at seq 38 so the party
+start-area ramp with its via rows (seq 29-38) and pulls the north packs, group 30 first, on
+the way to Var'Taka at seq 44. The walk from the ramp to the north packs goes about 580 yd round through shallow water
+and the lower floor. Leg 2 puts Captain Dreadrise right after the south pack at seq 38 so the party
 does not walk north past his adds. Leg 3 starts on the lower floor (-13109.760 2748.960 -33.090), pulls group 13 from a
 stand at the shaft bottom and ends at Deathless Marrow at seq 28. Leg 4 has 19 moves and the Min'loth boss step at seq 19.
 
@@ -129,6 +130,9 @@ named.
 
 The runs below played the plan with the flooded quarter still in it, and their step numbers are that plan's.
 
+- **Segment on core 0.1.43 (2026-12-23, level 40):** steps 50 to 66 of the plan as it is now, four tries (two with
+  group 30 first, lowest party health 62 and 66 %): no death, wipe, pause or help. Var'Taka's pack joined early in every
+  try.
 - **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
 - **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the
   committed plan with no live edits, reached the plan's end with all five plan bosses dead,
