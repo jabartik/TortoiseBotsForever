@@ -14442,6 +14442,217 @@ static void TestOpenBringRoute()
     CHECK(lag.step >= 2);
 }
 
+// The way back over the gap (#1265): a party of five with positions, driven by the run's own orders.
+struct PitWorld
+{
+    struct Man
+    {
+        float x = 0, y = 0, z = 0;
+        bool alive = true;
+    };
+    Man man[5];
+    std::vector<std::string> orders;
+    int bringsAstray = 0; // a bring order with a member neither at the start point nor within 5 yd of the landing
+
+    void Put(int i, float x, float y, float z) { man[i].x = x; man[i].y = y; man[i].z = z; }
+    void All(float x, float y, float z)
+    {
+        for (int i = 0; i < 5; ++i)
+            Put(i, x + 0.3f * i, y, z);
+    }
+    void Wipe(int from = 0, int to = 5) // the dead are released to the entrance
+    {
+        for (int i = from; i < to; ++i)
+        {
+            Put(i, -100 + 0.3f * i, -300, 31.85f);
+            man[i].alive = false;
+        }
+    }
+    float Yd(int i, float x, float y, float z) const { return ai::PlanDistance(man[i].x, man[i].y, man[i].z, x, y, z); }
+
+    Facts Read(const Run& r) const
+    {
+        Facts f = Party(man[0].x);
+        f.leadY = man[0].y;
+        f.leadZ = man[0].z;
+        f.leadAlive = man[0].alive;
+        f.walkBackRescue = true;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
+        f.alive = 0;
+        for (int i = 0; i < 5; ++i)
+        {
+            MemberFact m = MemberAt(names[i], man[i].x, man[i].y, man[i].z, Yd(i, man[0].x, man[0].y, man[0].z));
+            m.portalGuid = 11 * (i + 1);
+            if (man[i].alive)
+            {
+                ++f.alive;
+                f.members.push_back(m);
+            }
+        }
+        f.dead = 5 - f.alive;
+        if (r.strandDue || r.strandOn)
+            RescueReadClear(f, r);
+        else
+        {
+            // The glue's clear read of the point the run asked for, else of the landing.
+            f.rescueRead = true;
+            f.rescueReadX = r.rescueScanWanted ? r.rescueScanX : 57;
+            f.rescueReadY = r.rescueScanWanted ? r.rescueScanY : -530;
+            f.rescueReadZ = r.rescueScanWanted ? r.rescueScanZ : -4.3f;
+        }
+        return f;
+    }
+
+    // One tick: the run decides, the world carries the order out. `down` is how many the host's bring moves.
+    std::string Step(Run& r, int down = 5)
+    {
+        Facts const f = Read(r);
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+        if (o == "revive party")
+            for (Man& m : man)
+                m.alive = true;
+        float x = 0, y = 0, z = 0;
+        std::size_t const to = o.find(" to ");
+        if (o == "portal")
+        {
+            for (int i = 0; i < 5; ++i)
+                if (Yd(i, -20, -352, 31.85f) > 8 && Yd(i, 57, -530, -4.3f) > 5)
+                {
+                    ++bringsAstray;
+                    break;
+                }
+            for (int i = 0; i < down; ++i)
+                Put(i, 57, -530, -4.3f);
+        }
+        else if (o.compare(0, 5, "move ") == 0 && std::sscanf(o.c_str(), "move %f %f %f", &x, &y, &z) == 3)
+        {
+            for (int i = 0; i < 5; ++i)
+                if (man[i].alive)
+                    Put(i, x, y, z);
+        }
+        else if (o.compare(0, 7, "rescue ") == 0 && to != std::string::npos &&
+            std::sscanf(o.c_str() + to, " to %f %f %f", &x, &y, &z) == 3)
+        {
+            char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
+            int who = 0; // "rescue from ...": the lead bot
+            for (int i = 1; i < 5; ++i)
+                if (o.compare(7, std::string(names[i]).size(), names[i]) == 0)
+                    who = i;
+            Put(who, x, y, z);
+        }
+        return o;
+    }
+};
+
+static DungeonPlan PitWayPlan()
+{
+    DungeonPlan plan = PitBringPlan();
+    plan.steps.insert(plan.steps.begin(), Step(PlanStepKind::Move, -22, -328, 31.7f));
+    return plan; // hall move, hall rest, portal, landing rest, pit move
+}
+
+// Walks the run from the hall move point to the row after the landing.
+static void CrossToPit(Run& r, PitWorld& w)
+{
+    w.All(-22, -328, 31.7f);
+    for (int i = 0; i < 40 && r.step < 3 && r.state == State::Running; ++i)
+        w.Step(r);
+    CHECK(r.state == State::Running && r.step == 3 && r.checkpoint == 2);
+}
+
+static void TestOpenBringWayBack()
+{
+    DungeonPlan const plan = PitWayPlan();
+
+    // A full wipe on the row right after the landing: the return brings the party back to the landing and the run goes on.
+    {
+        Run r = Start(&plan);
+        PitWorld w;
+        CrossToPit(r, w);
+        w.Wipe();
+        w.orders.clear();
+        for (int i = 0; i < 150 && r.state == State::Running && !(r.step >= 4 && w.man[0].alive); ++i)
+            w.Step(r);
+        if (r.state != State::Running || r.step < 4)
+            std::cerr << "wipe after landing: step " << r.step << ", " << r.note << "\n";
+        CHECK(r.state == State::Running && r.step >= 4);
+        for (int i = 0; i < 5; ++i)
+            CHECK(w.man[i].alive && w.man[i].z < 0);
+        CHECK(std::any_of(w.orders.begin(), w.orders.end(),
+            [](std::string const& o) { return o.find("to 57.0 -530.0") != std::string::npos; }));
+    }
+
+    // One member misses, the others die at the landing and are raised at the entrance: no second order from there. The
+    // party goes back on the hall side and the whole bring is done again from the start point.
+    {
+        Run r = Start(&plan);
+        PitWorld w;
+        w.All(-22, -328, 31.7f);
+        for (int i = 0; i < 40 && std::find(w.orders.begin(), w.orders.end(), "portal") == w.orders.end(); ++i)
+            w.Step(r, 4);
+        CHECK(r.step == 2 && w.Yd(4, -20, -352, 31.85f) <= 8);
+        w.Wipe(0, 4);
+        for (int i = 0; i < 4; ++i)
+            w.man[i].alive = true; // released and up at the entrance
+        w.orders.clear();
+        for (int i = 0; i < 200 && r.state == State::Running && r.step < 3; ++i)
+            w.Step(r);
+        if (w.bringsAstray || r.step < 3)
+            std::cerr << "retry after deaths: step " << r.step << ", astray " << w.bringsAstray << ", " << r.note << "\n";
+        CHECK(w.bringsAstray == 0);
+        CHECK(r.state == State::Running && r.step == 3);
+    }
+
+    // A rescue that is no wipe return never searches back past the portal row; a wipe return's search still does.
+    {
+        Run r = Start(&plan);
+        r.step = 4;
+        CHECK(ClearPointBefore(r, 0, 3, 0.0f) == static_cast<std::size_t>(-1));
+        CHECK(ClearPointBefore(r, 0, 3, 0.0f, nullptr, nullptr, nullptr, true) == 0);
+    }
+
+    // The host refuses the order (a patrol passes, a fight starts that tick): the run waits and orders again, and only
+    // after 60 s of it pauses with the reason.
+    {
+        Run r = Start(&plan);
+        PitWorld w;
+        w.All(-22, -328, 31.7f);
+        std::string o;
+        for (int i = 0; i < 40 && o != "portal"; ++i)
+            o = w.Step(r, 0);
+        CHECK(o == "portal");
+        OrderRefused(r, "portal", "unavailable: a hostile stands 12 yd from the landing");
+        CHECK(r.state == State::Running && r.step == 2);
+        int again = 0;
+        for (int i = 0; i < 12; ++i)
+            if (w.Step(r, 0) == "portal")
+            {
+                ++again;
+                OrderRefused(r, "portal", "unavailable: a hostile stands 12 yd from the landing");
+            }
+        CHECK(again >= 2 && r.state == State::Running);
+        for (int i = 0; i < 70 && r.state == State::Running; ++i)
+            if (w.Step(r, 0) == "portal")
+                OrderRefused(r, "portal", "unavailable: a hostile stands 12 yd from the landing");
+        CHECK(r.state == State::Paused && r.note.find("a hostile stands 12 yd") != std::string::npos);
+        // The next order is taken once the patrol is gone.
+        Run clear = Start(&plan);
+        PitWorld w2;
+        w2.All(-22, -328, 31.7f);
+        o.clear();
+        for (int i = 0; i < 40 && o != "portal"; ++i)
+            o = w2.Step(clear, 0);
+        OrderRefused(clear, "portal", "unavailable: a hostile stands 12 yd from the landing");
+        for (int i = 0; i < 12 && clear.step < 3; ++i)
+            w2.Step(clear);
+        CHECK(clear.state == State::Running && clear.step == 3);
+    }
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -116214,6 +116425,7 @@ int main()
     TestPrismaticDoorRemovedBeforeArrival();
     TestPortalLanding();
     TestOpenBringRoute();
+    TestOpenBringWayBack();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();

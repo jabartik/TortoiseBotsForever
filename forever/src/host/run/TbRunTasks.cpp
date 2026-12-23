@@ -1731,7 +1731,9 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
             return true;
         if (bot->GetTransport() || bot->GetVehicle() ||
             bot->IsInCombat() || bot->IsFalling() || (bot->GetPet() && bot->GetPet()->IsInCombat()) ||
-            (!(route->guarded && r.bringRetried) &&
+            // The second order too: from the start point, or from just beside the landing.
+            (!(route->guarded && r.bringRetried &&
+                    bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringRetryYd) &&
                 !DungeonRun::AtBringSource(*route, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ())) ||
             bot->GetSession()->GetExpansion() < map->GetEntry()->Expansion() ||
             DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, route->map, bot))

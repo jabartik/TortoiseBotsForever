@@ -45,6 +45,9 @@ class BlackmawBring(unittest.TestCase):
         for part in ('LoadGridsInRange(gate.x, gate.y', 'ReadRunnerPacks(', 'pack.reachYd + 5.0f', 'gate.entries'):
             self.assertIn(part, read)
         self.assertIn('false, false, route->guarded)', bring)
+        # The second order skips the start-point check only for a member just beside the landing.
+        self.assertIn('bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringRetryYd', bring)
+        self.assertIn('!DungeonRun::AtBringSource(*route,', bring)
         self.assertIn('UnsummonPetTemporaryIfAny', bring)
         routes = (RUN.parents[2].parent / 'runtime/DungeonRunApi.h').read_text()
         self.assertIn('{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}', routes)
