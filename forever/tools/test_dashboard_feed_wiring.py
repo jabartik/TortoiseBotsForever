@@ -100,5 +100,34 @@ class DashboardFeedWiring(unittest.TestCase):
         self.assertIn("GetAllSessions()", cycle)
 
 
+    def test_the_roster_and_sheets_go_out_over_the_window(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertNotIn("BOT_BATCH", cycle)
+        self.assertNotIn("AppendStats(", cycle)
+        self.assertEqual(cpp.count("std::sort(s.roster."), 2)           # stable order: bots and players by guid
+        self.assertLess(cycle.index("SendDue(0, true)"), cycle.index("HEARTBEAT"))   # what is left goes before the next cycle
+        upd = re.search(r"void Update\(uint32 diff\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertIn("SendDue(s.sinceMs, false)", upd)
+        batch = re.search(r"void SendRosterBatch\(size_t batch\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertIn("mgr.FindBot(", batch)                              # no pointer is kept between ticks
+        self.assertIn("IsBeingTeleported()", batch)
+
+    def test_nobody_listening_leaves_the_heartbeat_and_the_clocks(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        self.assertIn("s.socket->connect(s.target", cpp)                  # only a connected socket hears "port unreachable"
+        self.assertIn("boost::asio::error::connection_refused", cpp)
+        cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        quiet = cycle[cycle.index("if (s.listener.quiet)"):]
+        quiet = quiet[:quiet.index("return;")]
+        for kept in ("UpdateFights(", "UpdateRuns(", "ReadBrain("):
+            self.assertIn(kept, quiet)
+        for dropped in ("SendServerInfo(", "SendAppearances(", "SendDungeonMobs(", "SendRaids("):
+            self.assertNotIn(dropped, quiet)
+            self.assertLess(cycle.index("if (s.listener.quiet)"), cycle.index(dropped))
+        self.assertLess(cycle.index("TrackBots("), cycle.index("if (s.listener.quiet)"))
+        self.assertLess(cycle.index("HEARTBEAT"), cycle.index("NoteBeat("))
+
+
 if __name__ == "__main__":
     unittest.main()
