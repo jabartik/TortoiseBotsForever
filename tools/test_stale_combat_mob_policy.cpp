@@ -23,6 +23,18 @@ int main()
     f.inCombat = false;        CHECK(!StaleCombatMobEvades(f)); f.inCombat = true;
     f.alive = false;           CHECK(!StaleCombatMobEvades(f)); f.alive = true;
     CHECK(StaleCombatMobEvades(f));
+
+    // #1265, Razorfen Kraul step 119: a mob that runs for help has no victim on purpose. At 12 s it stays, and it is no
+    // candidate, so the bot drops its clock and starts it again when the flight ends.
+    f.msWithoutVictim = 12000; f.fleeing = true; f.passive = true; f.searchedAssistance = true;
+    CHECK(!StaleCombatMobEvades(f));
+    CHECK(!StaleCombatMobCandidate(f));
+    f.fleeing = false;
+    // Stranded (the flight was cut off, so nothing sets it aggressive again): it goes home, and aggressive.
+    CHECK(StaleCombatMobEvades(f));
+    CHECK(StaleCombatMobRestoresReact(f));
+    f.searchedAssistance = false; CHECK(!StaleCombatMobRestoresReact(f));   // passive by its own nature or script
+    f.searchedAssistance = true; f.passive = false; CHECK(!StaleCombatMobRestoresReact(f));
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }
