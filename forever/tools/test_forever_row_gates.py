@@ -48,11 +48,11 @@ class ForeverRowGates(unittest.TestCase):
                         body.index('SpellCanBeCastedTrigger::IsActive()'),
                         'the window aura is a cheap state read; the cast probe must come after it')
 
-    def test_sniper_shot_outranks_aimed_shot(self):
+    def test_aimed_shot_outranks_sniper_shot(self):
         sniper = relevance(read(MARKSMANSHIP), 'sniper shot')
         aimed = relevance(read(HUNTER_STRATEGY), 'aimed shot')
-        self.assertGreater(sniper, aimed,
-                           'Aimed Shot has no cooldown on this data, so a shared priority loses the tie')
+        self.assertGreater(aimed, sniper,
+                           'Aimed Shot has a cooldown, so Sniper Shot fills the gap between its casts')
 
     def test_unknown_spells_are_inert(self):
         # The base gate asks the bot's own spellbook first, so a bot that never
