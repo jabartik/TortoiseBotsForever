@@ -1307,7 +1307,7 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         else if (refusal != ReviveRefusal::None)
         {
             code = ReviveCodeOf(refusal);
-            text = refusal == ReviveRefusal::InCombat ? ReviveCombatText(live.callerInCombat) : std::string(ReviveText(refusal));
+            text = refusal == ReviveRefusal::InCombat ? ReviveCombatText(live.callerInCombat, args.all ? std::string("all") : bot->GetName()) : std::string(ReviveText(refusal));
         }
         else if (!caller.gm && !s_reviveTestMode &&
                  SummonCooldownLeft(nowMs, ReviveStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, waitLeft))

@@ -28,6 +28,7 @@
 #include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/cmd/TbCmdBindingStore.h"
+#include "host/player/TbPlayerCommanderPure.h"
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
@@ -472,7 +473,13 @@ bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
 bool PlayerRunHolds(ObjectGuid lead, ObjectGuid player)
 {
     RunRec const* const rec = Find(lead);
-    return rec && !Ended(*rec) && (rec->commander == player || rec->bindingPlayer == player);
+    if (rec && !Ended(*rec) && (rec->commander == player || rec->bindingPlayer == player))
+        return true;
+    // A player-led run is keyed by its tank, which need not be the binding's lead.
+    for (RunRec* other : All())
+        if (!Ended(*other) && other->commander == player)
+            return true;
+    return false;
 }
 
 std::vector<ai::DungeonPlan const*> PlansInUse()
@@ -1741,7 +1748,8 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             if (!playerwait::PauseIsHisOwn(rec.pauseCode))
                 TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
                     ? playerwait::DeadLeadPausedLine(rec.leaderName, uint32(cmd::store::LeadDeadGraceMs() / 60000))
-                    : playerwait::PauseLine(run.note));
+                    : playerwait::PauseLine(TortoiseBots::player::cmdr::PlayerStepNumbers(run.note),
+                          rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode));
         }
         else if (run.state == State::Running)
             Note(rec, nowMs, "resume", current);

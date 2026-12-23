@@ -73,10 +73,10 @@ inline ReviveRefusal DecideRevive(bool gm, ReviveFacts const& facts, ReviveSetti
 }
 
 // #1265: the two refusals a player can act on say whose fight or run it is.
-inline std::string ReviveCombatText(bool callerFights)
+inline std::string ReviveCombatText(bool callerFights, std::string const& who)
 {
-    return callerFights ? "you are in a fight: get out of it, then type .bot revive all here again"
-                        : "that bot is in a fight; try again when it is over";
+    return callerFights ? "you are in a fight: get out of it, then type .bot revive " + who + " here again"
+                        : std::string("that bot is in a fight; try again when it is over");
 }
 
 inline std::string ReviveInRunText(std::string const& bot)

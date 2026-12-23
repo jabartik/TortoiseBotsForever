@@ -423,6 +423,7 @@ private:
         uint32 calmMs = 0;              // #1265: alive and out of combat in its group's instance for this long (drops the group's fixed repop door at 10 s)
         uint64 doorGroup = 0;           // #1265: the group this bot was in at its last think (0: none); another group restarts calmMs
         uint32 deadMs = 0;              // N2/N3: how long the body has lain (reset when alive): the bound after which a commanded bot releases itself
+        uint32 partyQuietMs = 0;        // #1265: the dead bot's party without a fight this long (DeadBackstop)
         bool runBack = false;
         bool practice = false;
         bool practiceSawCombat = false;

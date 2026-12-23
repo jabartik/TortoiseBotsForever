@@ -216,6 +216,8 @@ static void TestPlayerIsTold()
     CHECK(pw::TellTarget(false, 0, false, 9) == 0);           // the proven runs' parked commander, outside the party
     CHECK(pw::PauseLine("x") == "TortoiseBots: the run is paused: x. Type .bot run resume to go on.");
     CHECK(pw::PauseLine("kill it, then .bot run resume") == "TortoiseBots: the run is paused: kill it, then .bot run resume");
+    CHECK(pw::PauseLine("ordered by hand: .tb run resume goes on") == "TortoiseBots: the run is paused: ordered by hand: .bot run resume goes on");
+    CHECK(pw::PauseLine("x", true) == "TortoiseBots: the run is paused: x"); // a pause that ends by itself asks nothing
     CHECK(pw::DeadLeadPausedLine("Flpwar", 3) == "TortoiseBots: the run is paused: Flpwar has been dead for 3 minutes. "
         "Get out of the fight, type .bot revive all, then .bot run resume.");
 }
@@ -226,7 +228,13 @@ static void TestPlayerPartyBackstop()
     namespace th = TortoiseBots::tbhost;
     th::PartyBackstopFacts f;
     f.deadMs = f.limitMs = 180000;
+    f.quietMs = th::kPartyQuietMs;
     f.masterInGroup = f.sameInstance = true;
+    CHECK(th::PlayerPartyReleaseDue(f));
+    // 180 s dead in one long fight and 1 s of quiet: not yet (a healer's cast comes first); 60 s of quiet: yes.
+    f.quietMs = 1000;
+    CHECK(!th::PlayerPartyReleaseDue(f));
+    f.quietMs = 60000;
     CHECK(th::PlayerPartyReleaseDue(f));
     auto no = [f](auto change)
     {
@@ -239,7 +247,8 @@ static void TestPlayerPartyBackstop()
     CHECK(no([](th::PartyBackstopFacts& g) { g.masterInGroup = false; })); // a parked commander: IsCommandedHere's case
     CHECK(no([](th::PartyBackstopFacts& g) { g.sameInstance = false; }));
     CHECK(no([](th::PartyBackstopFacts& g) { g.encounter = true; }));
-    CHECK(no([](th::PartyBackstopFacts& g) { g.partyFights = true; }));    // no release while a member fights
+    CHECK(no([](th::PartyBackstopFacts& g) { g.quietMs = 0; }));           // no release while a member fights
+    CHECK(no([](th::PartyBackstopFacts& g) { g.raid = true; }));            // a raid release leaves a ghost outside
     CHECK(no([](th::PartyBackstopFacts& g) { g.raisePending = true; }));
 }
 

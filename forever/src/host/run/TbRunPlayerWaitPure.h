@@ -117,10 +117,13 @@ inline std::string WipeLine()
         "at the entrance.";
 }
 
-inline std::string PauseLine(std::string const& note)
+// `selfEnds`: a pause that ends by itself (the lead back on the map, a joining player gone) asks for nothing.
+inline std::string PauseLine(std::string note, bool selfEnds = false)
 {
+    for (std::size_t at; (at = note.find(".tb run")) != std::string::npos;)
+        note.replace(at, 3, ".bot"); // a player has no `.tb`
     std::string const line = "TortoiseBots: the run is paused: " + note;
-    return note.find(".bot run resume") != std::string::npos ? line : line + ". Type .bot run resume to go on.";
+    return selfEnds || note.find(".bot run resume") != std::string::npos ? line : line + ". Type .bot run resume to go on.";
 }
 
 inline std::string DeadLeadPausedLine(std::string const& lead, std::uint32_t minutes)

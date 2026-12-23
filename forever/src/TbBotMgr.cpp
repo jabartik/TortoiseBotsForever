@@ -2222,10 +2222,17 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     if (me->IsAlive())
     {
         bot.deadMs = 0;
+        bot.partyQuietMs = 0;
         bot.deadEngineFailed = false;
         return;
     }
     bot.deadMs += ThinkIntervalMs;
+    bool fights = false;
+    if (Group* const group = me->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member->FindMap() == me->FindMap())
+                fights = fights || (member->IsAlive() && member->IsInCombat());
+    bot.partyQuietMs = fights ? 0 : bot.partyQuietMs + ThinkIntervalMs;
     if (bot.deadMs < _deadBackstopMs)
         return;
     Map* map = me->GetMap();
@@ -2248,10 +2255,8 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
         InstanceScript* const encounter = me->GetInstanceScript();
         facts.encounter = encounter && encounter->IsEncounterInProgress();
         facts.raisePending = me->IsResurrectRequested();
-        if (group)
-            for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member->FindMap() == map)
-                    facts.partyFights = facts.partyFights || (member->IsAlive() && member->IsInCombat());
+        facts.quietMs = bot.partyQuietMs;
+        facts.raid = map->IsRaid();
         if (!tbhost::PlayerPartyReleaseDue(facts))
             master = nullptr;
     }

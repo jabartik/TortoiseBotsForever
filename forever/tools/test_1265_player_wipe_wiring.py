@@ -23,6 +23,9 @@ class PlayerWipeWiring(unittest.TestCase):
         holds = holds[:holds.index("\n}\n")]
         self.assertIn("!Ended(*rec)", holds)
         self.assertIn("rec->commander == player || rec->bindingPlayer == player", holds)
+        # a player-led run is keyed by its tank, which need not be the binding's lead
+        self.assertIn("for (RunRec* other : All())", holds)
+        self.assertIn("!Ended(*other) && other->commander == player", holds)
 
     def test_a_players_run_pauses_on_a_long_dead_lead_and_a_bot_party_does_not(self):
         run = text("forever/src/host/run/TbRun.cpp")
@@ -54,7 +57,7 @@ class PlayerWipeWiring(unittest.TestCase):
     def test_the_revive_refusals_say_whose_fight_or_run_it_is(self):
         cmd = text("forever/src/host/player/TbPlayerCmd.cpp")
         self.assertIn("text = verdict == Verdict::InRun ? ReviveInRunText(bot->GetName())", cmd)
-        self.assertIn("ReviveCombatText(live.callerInCombat)", cmd)
+        self.assertIn("ReviveCombatText(live.callerInCombat, args.all ? std::string(\"all\") : bot->GetName())", cmd)
         self.assertIn('code == "in-run" || code == "in-combat" ? " - " + text', cmd)
 
     def test_the_backstop_releases_in_a_players_own_party_by_the_engine_action(self):
@@ -65,6 +68,8 @@ class PlayerWipeWiring(unittest.TestCase):
         self.assertIn("IsBot(bot.master)", backstop)
         self.assertIn("member->IsAlive() && member->IsInCombat()", backstop)
         self.assertIn("IsEncounterInProgress()", backstop)
+        self.assertIn("bot.partyQuietMs = fights ? 0 : bot.partyQuietMs + ThinkIntervalMs;", backstop)
+        self.assertIn("facts.raid = map->IsRaid();", backstop)
         self.assertIn('ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);', backstop)
         # the guards that exist stay in front of it
         self.assertLess(backstop.index("RunReleaseHold::HeldByRun(me)"), backstop.index('DoSpecificAction("release"'))
