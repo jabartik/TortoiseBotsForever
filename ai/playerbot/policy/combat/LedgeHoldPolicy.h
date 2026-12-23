@@ -149,6 +149,14 @@ namespace ai
         return exactRoute || hazardSource ? LedgeHoldGate::StepOut : LedgeHoldGate::Route;
     }
 
+    // A step out on a row with a ledge line may still be refused at its launch, so it breaks a cast only once it has launched (not at
+    // the reaction's pick, not before the dispatch), as a guarded support walk does. `stepOutArmed`: the glue read a line for the
+    // member (LedgeHoldStepOutArmed).
+    inline bool LedgeHoldDefersCastCut(LedgeHoldGate gate, bool stepOutArmed)
+    {
+        return gate == LedgeHoldGate::StepOut && stepOutArmed;
+    }
+
     constexpr float kLedgeHoldStepOutPastYd = 0.5f;             // a step out: a vertex this far (or more) past min(start, line) crosses
     constexpr std::uint32_t kLedgeHoldStayLineMs = 2000;        // one "he stays" line per member per this long
 

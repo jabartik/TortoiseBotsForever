@@ -25,6 +25,7 @@ namespace ai
         bool ShouldInterruptCast() const { return action ? action->ShouldReactionInterruptCast() : false; }
         bool ShouldInterruptMovement() const { return action ? action->ShouldReactionInterruptMovement() : false; }
         bool YieldsToHealCast() const { return action ? action->ReactionYieldsToHealCast() : false; }
+        bool DefersCastBreak() const { return action ? action->ReactionDefersCastBreak() : false; }
 
     private:
         Event event;

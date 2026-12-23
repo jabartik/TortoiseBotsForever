@@ -574,6 +574,8 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+        // With a ledge line the step may be refused: the cast is broken by the launched step, not by the pick.
+        virtual bool ReactionDefersCastBreak() const override;
 
     private:
         // How a step-out ended, for the proximity mine's decision log.
