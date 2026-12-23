@@ -49,6 +49,7 @@
 #include "QuestDef.h"
 #include "GridNotifiers.h"
 #include "Group.h"
+#include "Chat.h"
 #include "GroupMgr.h"
 #include "InstanceScript.h"
 #include "InstanceLockMgr.h"
@@ -1489,6 +1490,15 @@ void BotMgr::ReturnToFreeKit(ObjectGuid botGuid)
 
 // ---- slice 4, host package H4 ----
 
+namespace
+{
+// The one line a player reads for a bot of his that could not follow him through a portal: the entry's own refusal.
+void TellStaysOutside(Player* player, Player const* bot, std::string const& why)
+{
+    ChatHandler(player->GetSession()).SendSysMessage(("TortoiseBots: " + bot->GetName() + " stays outside: " + why).c_str());
+}
+}
+
 void BotMgr::FailEntry(Bot& bot, std::string code, std::string text)
 {
     TC_LOG_INFO("tortoisebots", "BotMgr: the entry of {} (trigger {}) ended: {} ({})", bot.session->GetCharacterGuid().ToString(), bot.entry.triggerId, code, text);
@@ -1497,6 +1507,13 @@ void BotMgr::FailEntry(Bot& bot, std::string code, std::string text)
     {
         walker->GetMotionMaster()->Clear();
         walker->StopMoving();
+    }
+    if (bot.entry.portal)
+    {
+        Player* const me = bot.session->GetPlayer();
+        Player* const master = ObjectAccessor::FindPlayer(bot.master);
+        if (me && master)
+            TellStaysOutside(master, me, text);
     }
     bot.entry = Entry();
     bot.landing.pending = false;
@@ -3207,18 +3224,20 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     // Told to stay or guard (an order, or a chat word only the engine knows) or walking somewhere of its own: it stays outside.
     std::string const verb = h3::LastOrder(me->GetGUID()).verb;
     bool const stays = verb == "stay" || verb == "guard" || engine::ToldToStay(me) || engine::HasPinnedTravelTarget(me) ||
-        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+        me->IsInFlight() || tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
+    bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
     auto const follows = [&](float portalYd)
     {
-        return FollowsThroughPortal(!IsBot(master->GetGUID()), master->GetMap()->Instanceable(), me->GetMap()->Instanceable(), me->IsAlive(),
-            me->IsInCombat(), stays, tried, portalYd);
+        return FollowsThroughPortal(!IsBot(master->GetGUID()), inHisParty, master->GetMap()->Instanceable(), me->GetMap()->Instanceable(),
+            me->IsAlive(), me->IsInCombat(), stays, tried, portalYd);
     };
     if (!follows(0.0f))
         return false;
-    // The portal by the bot that leads to the player's map: the nearest area trigger with such a target.
+    // The portals in reach of the bot that lead to the player's map; of those, the one whose far side he stands nearest.
     uint32 triggerId = 0;
-    float portalYd = kPortalFollowYd + 1.0f;
+    float portalYd = 0.0f;
+    float bestFarSideYd = 1.0e9f;
     for (AreaTriggerEntry const* at : sAreaTriggerStore)
     {
         if (uint32(at->ContinentID) != me->GetMapId())
@@ -3226,20 +3245,29 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
         AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(at->ID);
         if (!target || target->Loc.GetMapId() != master->GetMapId())
             continue;
-        float const yd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
-        if (yd < portalYd)
+        float const botYd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
+        float const farSideYd = master->GetExactDist(target->Loc.GetPositionX(), target->Loc.GetPositionY(), target->Loc.GetPositionZ());
+        if (BetterPortal(botYd, farSideYd, bestFarSideYd))
         {
             triggerId = at->ID;
-            portalYd = yd;
+            portalYd = botYd;
+            bestFarSideYd = farSideYd;
         }
     }
     if (!triggerId || !follows(portalYd))
+    {
+        bot.portalTriedInstance = master->GetInstanceId();   // no door in reach, and a bot without its engine gets no nearer: not searched again
         return false;
+    }
     bot.portalTriedInstance = master->GetInstanceId();
-    EntryStart const started = StartEntry(me->GetGUID(), triggerId, ObjectGuid::Empty, false);
+    EntryStart const started = StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false);
     if (started.code.empty())
+    {
+        bot.entry.portal = true;
         return true;
+    }
     TC_LOG_INFO("tortoisebots", "BotMgr: {} does not follow {} through area trigger {}: {}", me->GetName(), master->GetName(), triggerId, started.text);
+    TellStaysOutside(master, me, started.text);
 #endif
     return false;
 }
