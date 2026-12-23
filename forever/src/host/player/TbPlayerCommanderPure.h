@@ -385,6 +385,51 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 // The order words the player surface takes: `.tb cmd`'s player-safe set and nothing more, after the two-word folds below.
 // Anything else is refused, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
 // before this by the caller). The list is the one `.bot help` prints, so the two cannot drift apart.
+// The run's texts are the GameMaster surface's. Most count steps from 1, as the status line does; these few count from 0 (the plan
+// index, what `.tb run` takes). A player reads every step from 1, the number `.bot run start ... from step` takes.
+inline std::string PlayerStepNumbers(std::string text)
+{
+    // The words before the number, and the words that must follow it ("" = anything).
+    static constexpr std::pair<char const*, char const*> kFromZero[] = {
+        { "step ", ": move unreachable " },
+        { "step=", "" },                            // step=, open-step=, resume-step=
+        { "left to the loot row at step ", "" },
+        { "stand pull step ", "" },
+        { "the run left step ", "" },
+        { " for step ", "" },
+        { "after step ", "" },
+        { "restarted at step ", "" },
+        { " before step ", "" },                    // only behind "(died as an add)", below
+    };
+    auto const digit = [&text](std::size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
+    for (auto const& entry : kFromZero)
+    {
+        std::string const before = entry.first;
+        std::string const after = entry.second;
+        std::size_t pos = 0;
+        // "stopped before step N" is from 1 already: only the loot-ahead order's own sentence counts from 0 there.
+        if (before == " before step ")
+        {
+            pos = text.find("(died as an add) for item ");
+            if (pos == std::string::npos)
+                continue;
+        }
+        while ((pos = text.find(before, pos)) != std::string::npos)
+        {
+            pos += before.size();
+            std::size_t end = pos;
+            while (digit(end) && end - pos < 9)
+                ++end;
+            if (end == pos || text.compare(end, after.size(), after) != 0)
+                continue;
+            std::string const shown = std::to_string(std::stoul(text.substr(pos, end - pos)) + 1);
+            text.replace(pos, end - pos, shown);
+            pos += shown.size();
+        }
+    }
+    return text;
+}
+
 inline std::vector<std::string> const& PlayerCmdVerbs()
 {
     static std::vector<std::string> const kVerbs = {

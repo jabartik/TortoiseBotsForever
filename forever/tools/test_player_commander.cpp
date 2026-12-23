@@ -1375,6 +1375,28 @@ int main()
         CHECK(c::AutoBindReleaseText(true).find("could not be removed") != std::string::npos);
     }
 
+    // case: player_step_numbers -- `.bot run` says every step from 1, as its status line does and as `from step` takes it.
+    {
+        auto const p = [](char const* text) { return c::PlayerStepNumbers(text); };
+        CHECK(p("step 0: move unreachable 3 times: 40.0 0.0 0.0") == "step 1: move unreachable 3 times: 40.0 0.0 0.0");
+        CHECK(p("item 5 left to the loot row at step 9") == "item 5 left to the loot row at step 10");
+        CHECK(p("respawned-pack-cleared step=71 spawn=4416") == "respawned-pack-cleared step=72 spawn=4416");
+        CHECK(p("x open-step=9 item=5; resume-step=12 target=3") == "x open-step=10 item=5; resume-step=13 target=3");
+        CHECK(p("stand pull step 4: 644 guid") == "stand pull step 5: 644 guid");
+        CHECK(p("the run left step 9 for step 10") == "the run left step 10 for step 11");
+        CHECK(p("tether at 1.0 2.0 3.0, 8.0 yd, after step 99") == "tether at 1.0 2.0 3.0, 8.0 yd, after step 100");
+        CHECK(p("(item 2 for step 7, body 30 s)") == "(item 2 for step 8, body 30 s)");
+        CHECK(p("looting the body of 12 (died as an add) for item 2 before step 7") ==
+              "looting the body of 12 (died as an add) for item 2 before step 8");
+        CHECK(p("plan rows reloaded: 2 changes; restarted at step 0") == "plan rows reloaded: 2 changes; restarted at step 1");
+        // Already from 1: left as they are.
+        for (char const* same : { "stopped before step 65 (until leg 4)", "skipped step 9", "step 12: move refused",
+                 "the wipe on the stand pull of step 4", "kill order: step 3: focus 1", "resuming at step 8",
+                 "for the loot row at step 8", "12.0 yd from step 3 (2 walk-backs at this step)", "step 3 (pull)",
+                 "died as an add", "before step ", "stand pull step " })
+            CHECK(p(same) == same);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

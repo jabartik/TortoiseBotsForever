@@ -104,7 +104,7 @@ std::string RunText(run::RunRec const& rec)
         line += "; " + until;
     std::string const why = state == "stopped" ? rec.stopReason : state == "paused" ? rec.run.note : std::string();
     if (!why.empty())
-        line += " - " + why;
+        line += " - " + PlayerStepNumbers(why);
     return PlayerWords(std::move(line));
 }
 
@@ -113,13 +113,13 @@ std::string EventText(run::RunRec const& rec, run::RunEvent const& event)
     std::string line = "TortoiseBots: run " + rec.leaderName + " #" + std::to_string(event.seq) + " +" +
         std::to_string(event.tMs / 1000u) + "s " + event.kind;
     if (event.step >= 0)
-        line += " step=" + std::to_string(event.step);
+        line += " step=" + std::to_string(event.step + 1);
     if (event.leg >= 0)
         line += " leg=" + std::to_string(event.leg);
     if (event.unit >= 0)
         line += " unit=" + std::to_string(event.unit);
     if (!event.why.empty())
-        line += " " + event.why;
+        line += " " + PlayerStepNumbers(event.why);
     return line;
 }
 
@@ -385,7 +385,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
 
     ChatHandler handler(player->GetSession());
     std::string const leaderName = tank->GetName();
-    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue, start.until);
+    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue, start.until, nullptr, true);
     if (!check.code.empty())
     {
         RefuseRun(player, "run start", check.code, check.detail);
@@ -433,7 +433,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     std::uint32_t const nowMs = GameTime::GetGameTimeMS();
     run::StartOutcome const started = start.playerLed
         ? run::StartPlayerLedRun(player, tank, check.plan, nowMs, startFrom)
-        : run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom);
+        : run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom, false, nullptr, true);
     if (!started.code.empty())
     {
         RefuseRun(player, "run start", started.code, started.detail);
