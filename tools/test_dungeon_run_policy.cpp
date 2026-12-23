@@ -68910,6 +68910,76 @@ static void TestStandPullShotLosAheadDoesNotTakeANoSightStepOff()
     CHECK(CountEvents(r, "stand-pull-no-los") == 1);
 }
 
+// #1265, Stratholme step 120: a stand that cannot see a standing unit of its pack within the step it allows pauses whether
+// TortoiseBots.Run.StandPullShotLosAhead is on or off; the key only holds the shot at units that walk. Fail-before: with
+// the key on the ahead judgment (no sight ahead of a blind stand) skipped the check and "pullback 9" walked the tank off.
+static void TestStandPullShotLosAheadStillPausesABlindStandForAStandingUnit()
+{
+    // The host's read: a wanderer, a waypoint walker and a waypoint leader's follower walk; a unit with none of these stands.
+    for (int kind = 0; kind < 4; ++kind)
+    {
+        namespace fx = TortoiseBots::run::facts;
+        Facts f = NoLosStandFacts(false);
+        auto read = [kind](std::uint64_t, bool, fx::StandPullUnitObs& o)
+        {
+            o.read = true;
+            o.wanders = kind == 1;
+            o.ownWaypoint = kind == 2;
+            o.followsWaypointLeader = kind == 3;
+        };
+        fx::FillStandPullUnits(f, read);
+        CHECK(f.units.front().walks == (kind != 0));
+    }
+    DungeonPlan plan = PatrolPullPlan();
+    for (bool on : {false, true})
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(on);
+        // First sight 24 yd off the stand, limit 8: the same pause, the same text.
+        Run far = Start(&plan, 1);
+        Facts farFacts = StepOffStandFacts(false, 24.0f);
+        CHECK(TickUntilOrderOrPause(far, farFacts).empty() && far.state == State::Paused);
+        CHECK(far.note.find("stand -12250.0 -1497.5 132.8 has no line of sight to 14750 0x0000000000000009 (18.0 yd): the "
+            "tank's first point with a line of sight is 24.0 yd off the stand, more than 8.0 yd") != std::string::npos);
+        CHECK(CountEvents(far, "stand-pull-no-los") == 1 && far.standPullShotGuid == 0);
+        Resume(far);
+        CHECK(TickUntilOrderOrPause(far, farFacts) == "pullback 9");
+        // Six yards off: the tank walks there, and the stand's own blindness does not hold the shot from that point.
+        Run near = Start(&plan, 1);
+        Facts nearFacts = StepOffStandFacts(false, 6.0f);
+        CHECK(TickUntilOrderOrPause(near, nearFacts) == "move -12244.0 -1497.5 132.8" && near.standStepOffGuid == 9);
+        Facts arrived = nearFacts;
+        arrived.leadX = -12244.0f;
+        arrived.units.front().losLead = true;
+        CHECK(TickUntilOrderOrPause(near, arrived) == "pullback 9" && near.state == State::Running);
+    }
+    // Key on, a unit that moves on its own without a patrol (random movement) keeps today's order: no pause.
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(true);
+        Run wanderer = Start(&plan, 1);
+        Facts wandererFacts = StepOffStandFacts(false, 24.0f);
+        wandererFacts.units.front().walks = true;
+        CHECK(TickUntilOrderOrPause(wanderer, wandererFacts) == "pullback 9" && wanderer.state == State::Running);
+        CHECK(CountEvents(wanderer, "stand-pull-no-los") == 0);
+    }
+    // Key on, a unit that walks a patrol: the stand waits for it to come into sight, no pause, and shoots it then.
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 1);
+    Facts f = StepOffStandFacts(false, 24.0f);
+    f.units.front().patrols = true;
+    f.units.front().walks = true;
+    for (int i = 0; i < 4; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && CountEvents(r, "stand-pull-no-los") == 0);
+    f.units.front().losStand = true;
+    f.units.front().losStandAhead = true;
+    f.units.front().losLead = true;
+    CHECK(Tick(r, f) == "pullback 9" && r.state == State::Running);
+    CHECK(CountEvents(r, "stand-pull-no-los") == 0);
+}
+
 static void TestStandPullShotLosAheadKeepsWaitingForThePatroller()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -118817,6 +118887,7 @@ int main()
     TestStandPullAssistClearSurvivorRetryWalksFollowerBack();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
+    TestStandPullShotLosAheadStillPausesABlindStandForAStandingUnit();
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();
     TestShotGateWaitUsesTheRowStepOff();
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();

@@ -147,7 +147,13 @@ class PolicyUsesIt(unittest.TestCase):
 
     def test_helper_and_gate_checks(self):
         self.assertIn("inline bool StandPullLosAheadOk(const UnitFact& u)", self.policy)
-        self.assertIn("return !Tuning().standPullShotLosAhead || !u.losStandKnown || u.losStandAhead;", self.policy)
+        # The hold is about units that walk: a standing unit the stand cannot see is judged as with the key off (#1265).
+        self.assertIn("return !Tuning().standPullShotLosAhead || !u.losStandKnown || u.losStandAhead ||\n"
+                      "        (!u.losStand && !u.walks && !u.patrols && !u.randomMoves);", self.policy)
+        self.assertIn("u.walks = o.ownWaypoint || o.followsWaypointLeader || o.wanders;",
+                      text("forever/src/host/run/TbRunFactsPure.h"))
+        self.assertIn("o.wanders = creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE;",
+                      text("forever/src/host/run/TbRunFacts.cpp"))
         self.assertIn("u.losLead && shotYdOf(u) <= inShot && StandPullLosAheadOk(u)", self.policy)
         self.assertIn("StandPullLosAheadOk(u) && (Tuning().patrollerShotGate", self.policy)
         self.assertIn("StandPullShotYd(*st, *u, Tuning().patrollerShotGate) <= f.leadShotYd - kStandPullMarginYd &&\n            StandPullLosAheadOk(*u)", self.policy)

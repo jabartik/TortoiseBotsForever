@@ -2098,6 +2098,7 @@ struct StandPullUnitObs
 {
     bool read = false;
     bool los = false;
+    bool wanders = false;      // its default movement, or its living formation leader's, is RANDOM
     bool losStandRead = false; // the sight from the stand's point was asked (a stand-pull row's unit within the shot)
     bool losStand = false;
     bool losStandAhead = false; // ... and to every spot the creature reaches 0.5-2.25 s ahead (StandPullShotLosAhead)
@@ -2229,6 +2230,7 @@ inline std::size_t FillStandPullUnits(Facts& f, StandPullUnitReadFn const& read,
         u.stepOffX = u.stepOffKnown ? o.stepOffX : 0.0f;
         u.stepOffY = u.stepOffKnown ? o.stepOffY : 0.0f;
         u.stepOffZ = u.stepOffKnown ? o.stepOffZ : 0.0f;
+        u.walks = o.ownWaypoint || o.followsWaypointLeader || o.wanders;
         if (!left)
         {
             u.patrols = o.ownWaypoint || o.followsWaypointLeader;

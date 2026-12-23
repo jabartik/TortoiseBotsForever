@@ -5310,9 +5310,15 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 return;
             o.read = true;
             o.ownWaypoint = WalksWaypointPath(creature);
+            // Read whatever TortoiseBots.Run.StandPullWanderWaitSec says (#1265: a wanderer may walk into the stand's sight).
+            o.wanders = creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE;
             if (CreatureGroup* group = creature->GetFormation())
                 if (Creature* leader = group->GetLeader())
-                    o.followsWaypointLeader = leader != creature && leader->IsAlive() && WalksWaypointPath(leader);
+                    if (leader != creature && leader->IsAlive())
+                    {
+                        o.followsWaypointLeader = WalksWaypointPath(leader);
+                        o.wanders = o.wanders || leader->GetDefaultMovementType() == RANDOM_MOTION_TYPE;
+                    }
             // The lap of the patrol it walks, from its waypoint path (the stand pull waits a full lap: #1028).
             if (o.ownWaypoint || o.followsWaypointLeader)
                 o.cycleMs = PatrolLapMs(c.state, creature);

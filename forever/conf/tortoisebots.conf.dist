@@ -1585,8 +1585,9 @@ TortoiseBots.Run.PatrollerShotGate = 0
 #                     blocked offset and its point, stand or lead side); the `stand-pull-order` line also names the
 #                     walker and the last sample. A pull whose cast failed with SPELL_FAILED_LINE_OF_SIGHT and started
 #                     no fight is latched and ends at once with a `stand-pull-shot-los-failed` event instead of waiting
-#                     its no-fight timeout. 0 keeps today's shot at the edge of sight and the full wait. Re-read by
-#                     .reload config; a running run uses the new value on its next tick.
+#                     its no-fight timeout. The look-ahead is about units that walk: a standing unit the stand cannot see is
+#                     stepped toward or paused on as with 0. 0 keeps today's shot at the edge of sight and the full wait.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 
