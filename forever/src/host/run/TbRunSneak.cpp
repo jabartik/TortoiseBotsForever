@@ -227,7 +227,7 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
     // A second round (the resend, or a new try) leaves a member that is still invisible long enough alone: its potion is on cooldown by now.
     std::vector<Player*> drinkers;
     for (Player* bot : bots)
-        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId)))
+        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId)))
             drinkers.push_back(bot);
     for (Player* bot : drinkers)
     {

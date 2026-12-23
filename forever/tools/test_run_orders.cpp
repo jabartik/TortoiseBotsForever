@@ -171,19 +171,21 @@ static void TestParse()
     // #1265 the sneak row's aggregate orders (the policy's SneakOrderText); a broken one is `invalid`.
     p = Parse("sneak pets away");
     CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "pets");
-    p = Parse("sneak drink 9172");
-    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "drink" && p.item == 9172);
-    p = Parse("sneak walk 92.0 155.0 109.5");
-    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.x == 92.0f && p.y == 155.0f && p.z == 109.5f);
+    p = Parse("sneak drink 9172 92.0 155.0 109.5 3.0");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "drink" && p.item == 9172 && p.x == 92.0f && p.z == 109.5f && p.radiusYd == 3.0f);
+    p = Parse("sneak walk 92.0 155.0 109.5 4.0");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.x == 92.0f && p.y == 155.0f && p.z == 109.5f && p.radiusYd == 4.0f);
     p = Parse("sneak quiet off");
     CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "quiet");
     p = Parse("sneak end");
     CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "end");
     CHECK(CodeOf("sneak") == "invalid");
     CHECK(CodeOf("sneak drink") == "invalid");
-    CHECK(CodeOf("sneak drink 0") == "invalid");
-    CHECK(CodeOf("sneak drink x") == "invalid");
-    CHECK(CodeOf("sneak walk 1 2") == "invalid");
+    CHECK(CodeOf("sneak drink 9172") == "invalid");
+    CHECK(CodeOf("sneak drink 0 1 2 3 3") == "invalid");
+    CHECK(CodeOf("sneak drink x 1 2 3 3") == "invalid");
+    CHECK(CodeOf("sneak walk 1 2 3") == "invalid");
+    CHECK(CodeOf("sneak walk 1 2 3 0") == "invalid");
     CHECK(CodeOf("sneak pets") == "invalid");
     CHECK(CodeOf("sneak quiet on") == "invalid");
     CHECK(CodeOf("sneak end now") == "invalid");

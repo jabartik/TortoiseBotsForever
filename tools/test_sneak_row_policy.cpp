@@ -31,6 +31,7 @@ namespace
 constexpr float kStartX = 163.0f, kStartY = 154.0f, kStartZ = 109.5f;
 constexpr float kEndX = 92.0f, kEndY = 155.0f, kEndZ = 109.5f;
 constexpr std::uint32_t kItem = 9172;
+const std::string kDrink = "sneak drink 9172 92.0 155.0 109.5 3.0";
 
 PlanStep Move(float x, float y, float z)
 {
@@ -107,7 +108,7 @@ Facts Read(const World& w)
     {
         MemberFact m;
         m.name = kNames[i];
-        m.yd = i == 0 ? 0.0f : w.spread;
+        m.yd = i == 0 ? 0.0f : w.spread + std::fabs(w.offX[i]);
         m.x = w.x + (i == 0 ? 0.0f : w.spread) + w.offX[i];
         m.y = w.y;
         m.z = w.z;
@@ -164,7 +165,7 @@ void ToDrink(Run& r, World& w)
     CHECK(order == "sneak pets away");
     CHECK(r.sneakState.petsAway && !r.sneakState.quiet);
     order = T(r, w);
-    CHECK(order == "sneak drink " + std::to_string(kItem));
+    CHECK(order == kDrink);
     CHECK(r.sneakState.quiet);
 }
 
@@ -173,7 +174,7 @@ void ToWalk(Run& r, World& w)
     ToDrink(r, w);
     Everyone(w, 18000);
     std::string const order = T(r, w);
-    CHECK(order == "sneak walk 92.0 155.0 109.5");
+    CHECK(order == "sneak walk 92.0 155.0 109.5 3.0");
 }
 
 // ---- 1. a clear room: a plain walk of the party, no item used ----
@@ -246,7 +247,7 @@ void TestMissingAuraNobodyWalks()
     {
         std::string const order = T(r, w);
         CHECK(!Has(order, "sneak walk"));
-        if (order == "sneak drink " + std::to_string(kItem))
+        if (order == kDrink)
         {
             CHECK(!resent); // one resend only
             resent = true;
@@ -300,7 +301,7 @@ void TestShortAuraIsAnote()
     ToDrink(r, w);
     Everyone(w, 3000);
     std::string const order = T(r, w);
-    CHECK(order == "sneak walk 92.0 155.0 109.5");
+    CHECK(order == "sneak walk 92.0 155.0 109.5 3.0");
     CHECK(r.state == State::Running);
     CHECK(Has(r.note, "aura left"));
 }
@@ -530,7 +531,75 @@ void TestInvisibleMemberNotWaitedFor()
     w.auraMs[0] = 17500;
     w.item[0] = false;
     CHECK(T(r, w) == "sneak pets away");
-    CHECK(sneak::NeedsDrink(0) && sneak::NeedsDrink(14999) && !sneak::NeedsDrink(15000));
+    // The host leaves alone who drank already and is still invisible; everybody else drinks.
+    CHECK(sneak::NeedsDrink(0, 0) && sneak::NeedsDrink(0, 500000) && sneak::NeedsDrink(9000, 0) && !sneak::NeedsDrink(9000, 500000));
+    CHECK(sneak::KeepAuraMs(10000) == 15000 && sneak::KeepAuraMs(14000) == 15000 && sneak::KeepAuraMs(14500) == 15500);
+}
+
+// ---- 7g. partly across (a resume after a pause in the middle): nobody is walked back; only the one left behind drinks and walks ----
+void TestPartlyAcrossOnlyTheLeftBehindDrinks()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    AtEnd(w);                // the lead bot and three others are over
+    w.offX[4] = 38.0f;       // the hunter still stands in the middle of the room
+    for (int i = 0; i < 4; ++i)
+    {
+        w.item[i] = false;   // they used theirs
+        w.cdMs[i] = 500000;
+    }
+    std::string order = T(r, w);
+    CHECK(order.compare(0, 5, "move ") != 0);
+    CHECK(order == "sneak pets away");
+    order = T(r, w);
+    CHECK(order == kDrink);
+    w.auraMs[4] = 18000;     // only the one left behind drinks
+    order = T(r, w);
+    CHECK(order == "sneak walk 92.0 155.0 109.5 3.0");
+    w.offX[4] = 0.0f;
+    order = T(r, w);
+    CHECK(order == "sneak end" && r.step == 2);
+}
+
+// The same when the lead bot is the one in the middle: the others over are not walked back and not gathered.
+void TestPartlyAcrossLeadLeftBehind()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    AtEnd(w);
+    Facts f = Read(w);
+    f.leadX = 130.0f;
+    f.members[0].x = 130.0f;
+    for (std::size_t i = 1; i < f.members.size(); ++i)
+        f.members[i].yd = 38.0f;
+    std::string const order = Tick(r, f);
+    CHECK(order == "sneak pets away");
+}
+
+// ---- 7h. a failed round: the members that got their invisibility are not waited for on their cooldown ----
+void TestFailedRoundKeepsTheInvisible()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToDrink(r, w);
+    Everyone(w, 17000);             // 15 s left on the tick the round fails
+    w.auraMs[4] = 0;                 // the hunter's did not take
+    for (int i = 0; i < 4; ++i)
+        w.cdMs[i] = 600000;          // the others drank
+    bool again = false;
+    for (int i = 0; i < 8 && !again; ++i)
+    {
+        std::string const order = T(r, w);
+        for (int m = 0; m < 4; ++m)
+            w.auraMs[m] -= 1000;     // a second a tick
+        if (r.sneakState.failures == 1 && order == kDrink)
+            again = true;
+    }
+    CHECK(again);
+    CHECK(r.state == State::Running);
 }
 
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
@@ -687,6 +756,9 @@ int main()
     RUN(TestAtEndDuringDrinkEnds);
     RUN(TestNoItemPausesAtOnce);
     RUN(TestInvisibleMemberNotWaitedFor);
+    RUN(TestPartlyAcrossOnlyTheLeftBehindDrinks);
+    RUN(TestPartlyAcrossLeadLeftBehind);
+    RUN(TestFailedRoundKeepsTheInvisible);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);

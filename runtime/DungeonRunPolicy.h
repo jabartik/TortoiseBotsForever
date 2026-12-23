@@ -15896,7 +15896,7 @@ TB_RUN_FN bool IsLiquidExitOrder(const Run& r, const std::string& order)
 }
 
 // #1265: the orders of the `sneak` row, all aggregate (one order, the host carries it out for every member; DungeonRun::Tick sends at most one a tick):
-//   sneak pets away | sneak drink <item> | sneak walk <x> <y> <z> | sneak quiet off | sneak end
+//   sneak pets away | sneak drink <item> <x> <y> <z> <radius> | sneak walk <x> <y> <z> <radius> | sneak quiet off | sneak end
 inline bool IsSneakOrder(const std::string& order)
 {
     return order.compare(0, 6, "sneak ") == 0;
@@ -53930,6 +53930,12 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
     return in;
 }
 
+// The end of the walk as the drink and walk orders carry it: the point and the arrival radius (the host leaves a bot already there alone).
+inline std::string SneakEndText(const PlanStep& s)
+{
+    return Num(s.x) + " " + Num(s.y) + " " + Num(s.z) + " " + Num(s.radius > 0.0f ? s.radius : sneak::kArriveYd);
+}
+
 inline std::string SneakOrderText(const sneak::Act act, const PlanStep& s)
 {
     switch (act)
@@ -53937,9 +53943,9 @@ inline std::string SneakOrderText(const sneak::Act act, const PlanStep& s)
         case sneak::Act::PetsAway:
             return "sneak pets away";
         case sneak::Act::Drink:
-            return "sneak drink " + std::to_string(s.item);
+            return "sneak drink " + std::to_string(s.item) + " " + SneakEndText(s);
         case sneak::Act::Walk:
-            return "sneak walk " + Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
+            return "sneak walk " + SneakEndText(s);
         case sneak::Act::End:
             return "sneak end";
         case sneak::Act::QuietOff:

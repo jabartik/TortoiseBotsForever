@@ -34,7 +34,8 @@ struct Answer
 Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots);
 
 // Every living bot goes quiet (the `passive` strategy, lent: a bot that was passive already keeps its own) and uses `item` in the same call,
-// each checked first: a bot without the item, on a cooldown, dead or in flight refuses the whole order before anybody drinks.
+// each checked first: a bot without the item, on a cooldown, dead or in flight refuses the whole order before anybody drinks. `bots` are the
+// ones not yet at the end of the walk (the executor, TbRunOrders.cpp DoSneak).
 Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 item);
 
 // Quiet off for every lent bot (the pets stay away): the policy's way back to the ready wait after a failed drink.

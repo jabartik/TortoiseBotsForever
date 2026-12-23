@@ -1207,9 +1207,15 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse("unsupported", "sneak is the run leader's own order for a sneak row: a commander's `.tb cmd` does not send it.");
     ObjectGuid const leader = ctx.runRec->leader;
     std::vector<Player*> living;
+    std::vector<Player*> left;      // living and not at the end of the walk yet: the ones that drink and walk
     for (Player* bot : party.bots)
         if (bot && bot->IsAlive())
+        {
             living.push_back(bot);
+            if (!bot->IsInWorld() || !DungeonRun::sneak::AtPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y,
+                    p.z, p.radiusYd))
+                left.push_back(bot);
+        }
     auto const answered = [&](sneakrow::Answer const& a) -> OrderAnswer
     {
         if (!a.ok)
@@ -1219,7 +1225,7 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
     if (p.sneakSub == "pets")
         return answered(sneakrow::PetsAway(leader, living));
     if (p.sneakSub == "drink")
-        return answered(sneakrow::Drink(leader, living, p.item));
+        return answered(sneakrow::Drink(leader, left, p.item));
     if (p.sneakSub == "quiet")
         return answered(sneakrow::QuietOff(leader));
     if (p.sneakSub == "end")
@@ -1228,12 +1234,14 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse("invalid", "That sneak order is not carried out.");
     if (living.empty())
         return Refuse("no-bot", "No bot of the party is alive.");
+    if (left.empty())
+        return Accept(OrderAnswer(), "party", 0);
     static float const kSideYd[5][2] = { { 0.0f, 0.0f }, { 1.5f, 0.0f }, { -1.5f, 0.0f }, { 0.0f, 1.5f }, { 0.0f, -1.5f } };
     bool const wade = WadeOrder(ctx);
     bool const swim = SwimOrder(ctx);
     Batch batch(ctx.fromRun);
     std::size_t index = 0;
-    for (Player* bot : living)
+    for (Player* bot : left)
     {
         if (!bot->IsInWorld() || bot->IsInFlight() || bot->IsBeingTeleported())
             return Refuse("unavailable", NameOf(bot) + " is on a taxi or teleporting.");

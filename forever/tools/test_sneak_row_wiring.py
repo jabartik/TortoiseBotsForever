@@ -93,8 +93,16 @@ class SneakWiring(unittest.TestCase):
 
     def test_a_second_round_leaves_the_invisible_alone(self):
         drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
-        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId))', drink)
+        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId))', drink)
         self.assertLess(drink.index('NeedsDrink('), drink.index('"cooldown"'))
+
+    def test_drink_and_walk_leave_the_bots_at_the_end_alone(self):
+        body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('sneak::AtPoint(bot->GetPositionX()', body)
+        self.assertIn('sneakrow::Drink(leader, left, p.item)', body)
+        walk = body[body.index('static float const kSideYd'):]
+        self.assertIn('for (Player* bot : left)', walk)
+        self.assertNotIn('for (Player* bot : living)', walk)
 
     def test_what_is_due_back_is_retried(self):
         self.assertIn('sneakrow::Retry();', function(read('TbRun.cpp'), 'void Update('))
