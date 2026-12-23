@@ -30,6 +30,7 @@
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
+#include "playerbot/SharedEnemyScanPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -513,6 +514,8 @@ public:
     static bool HandlesMasterIncomingOpcode(uint16 opcode);
     static bool HandlesMasterOutgoingOpcode(uint16 opcode);
 	void HandleTeleportAck();
+    // A teleport was acknowledged: the transition generation moves on and the shared enemy scan is forgotten.
+    void NoteTeleportAcked();
     // Any teleport moves the bot off the route it planned from its old position. Drops the stored leg and its rebuild
     // cache (LastMovementValue.h ClearRoute) without a reset, so a Blink or a GM/command teleport is not followed by
     // replaying that leg. HandleTeleportAck calls it for every acknowledged teleport, near or far.
@@ -966,6 +969,19 @@ public:
     bool IsSpatialScanIdle() const;
     bool ShouldReuseSpatialScan();
     void NoteSpatialScan() { m_lastSpatialScanMs = WorldTimer::getMSTime(); }
+    // Combat, damage or mana spent, revive/teleport grace, a human near: no scan is put off.
+    bool SpatialScanNeedsFullRate();
+
+    // AiPlayerbot.SharedEnemyScan: the raw result of the widest usual enemy scan, which every enemy list filters with its
+    // own live checks (SharedEnemyScanPolicy.h). World thread only.
+    struct EnemyScanStore
+    {
+        ai::EnemyScanStamp stamp;
+        std::vector<ObjectGuid> guids;
+    };
+    EnemyScanStore& EnemyScan() { return m_enemyScan; }
+    // A list asking now for `range` yards.
+    ai::EnemyScanRead NewEnemyScanRead(float range);
 
     bool IsStateActive(BotState state) const;
     time_t GetCombatStartTime() const;
@@ -1377,6 +1393,9 @@ protected:
     ai::HealerDiagnostics healerDiagnostics;
     // Phase 2 spatial-scan cadence (ms clock + grace windows).
     uint32 m_lastSpatialScanMs = 0;
+    EnemyScanStore m_enemyScan;
+    // The AI update that was last found to need the full rate: mana spent is seen by one read, and holds for the update.
+    uint32 m_enemyScanFullRateUpdate = UINT32_MAX;
     uint32 m_reviveGraceUntilMs = 0;
     uint32 m_teleportGraceUntilMs = 0;
     // Last ms clock InitAmmo ran from the per-tick ammo refill (#401): a
