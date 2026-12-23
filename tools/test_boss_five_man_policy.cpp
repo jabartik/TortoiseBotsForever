@@ -15,6 +15,15 @@ int main()
     assert(!FiveManKind(BossTacticKind::SwapOnAura));
     assert(!FiveManKind(BossTacticKind::TankPost));
     assert(!FiveManKind(BossTacticKind::None));
+    // Aura tactics (on by default since 1.0): five-man maps need the one key, a raid map (and any other) the raid key too.
+    assert(AuraTacticsOnMap(48,true,false) && AuraTacticsOnMap(429,true,false));
+    for (uint32_t map : {249u,309u,409u,469u,509u,531u,533u,1u,0u})
+    {
+        assert(!AuraTacticsOnMap(map,true,false));
+        assert(AuraTacticsOnMap(map,true,true));
+        assert(!AuraTacticsOnMap(map,false,true));   // the raid key alone turns nothing on
+    }
+    assert(!AuraTacticsOnMap(48,false,true));
     assert(FiveManSafetyAction("boss tactics stand"));
     assert(FiveManSafetyAction("boss tactics step behind"));
     assert(FiveManSafetyAction("boss tactics avoid cast"));
