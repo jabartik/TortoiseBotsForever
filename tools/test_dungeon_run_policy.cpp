@@ -39722,6 +39722,30 @@ static void TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop()
     CHECK(r.step != row); // the way still holds, read this tick: done
 }
 
+// Issue #1265 round 10: the plan's z is 0.5 yd above the landing's real floor and a noted member stands 1.3 yd up the slope from the floor
+// (0.8 yd from the plan's z): the glue is still asked for his way, the read passes him and the row is done, no false pause.
+static void TestHopReadAskedByTheRealFloorNotThePlanHeight()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 12.0f, 1, 5.8f, 2.0f)});
+    f.pointFloorZ = [](float x, float, float z) { return x == 14.0f ? 4.5f : z; };
+    f.leadZ = 4.5f;
+    f.members[0] = MemberAt("Tanky", 14, 1, 4.5f, 0);
+    std::size_t const row = r.step;
+    for (int i = 0; i < 30 && r.state == State::Running && r.step == row; ++i)
+    {
+        float x = 0, y = 0, z = 0;
+        bool fresh = false;
+        bool const wanted = HopLandingPathWanted(r, "Mage", 5.8f, x, y, z, fresh);
+        f.members[1].landPathRead = wanted; // the glue: a way read only where the policy asks
+        f.members[1].landPathReaches = wanted;
+        f.members[1].landPathLenYd = wanted ? 3.0f : 0.0f;
+        Tick(r, f);
+    }
+    CHECK(r.state == State::Running && r.step != row);
+}
+
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
 // than the ceiling waits once, on the rest wait, for the party to be rested.
 static UnitFact Joiners(std::uint64_t guid, std::uint32_t entry, float dist, std::uint32_t joiners, bool patrol = false)
@@ -114780,6 +114804,7 @@ int main()
     TestHopStaysEndWithTheRowNotWithAnOrderSent();
     TestHopLeadDroppedSinceTheKeptReadIsNotAcross();
     TestHopKeptReadIsAskedFreshAndGoesStaleWithTheDrop();
+    TestHopReadAskedByTheRealFloorNotThePlanHeight();
     TestHopCrossedFightOnTheLandingRowDoneAtOnce();
     TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();

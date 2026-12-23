@@ -3999,6 +3999,8 @@ struct Run
     std::uint64_t landingLeadWalkMs = 0;
     std::set<std::string> hopStayWho;
     bool hopFreshDue = false; // everybody is noted across but a deciding way read is not of this tick: the glue reads them anew
+    std::size_t hopFloorRow = static_cast<std::size_t>(-1); // the row hopFloorZ was read for
+    float hopFloorZ = 0.0f;                                  // the landing's real floor, the height the pass test uses
     std::set<std::string> hopStayLift; // stays of a finished row (or a wiped party) the host lifts after this tick, then clears
     std::uint32_t landingRound = 0;
     std::set<std::string> landingWalked;
@@ -18479,6 +18481,8 @@ inline void HopCrossingTick(Run& r, const Facts& f)
     ExactHopLanding const hop = ExactHopLandingOf(s, f);
     if (!hop.groundValid)
         return;
+    r.hopFloorRow = row;
+    r.hopFloorZ = hop.groundZ;
     std::size_t const launch = ExactLaunch(r.plan, row);
     bool const ordered = r.hopOrderedRow == row; // the direct crossing order has gone out: the landing side counts
     auto gone = [&](const MemberFact& m)
@@ -18589,7 +18593,9 @@ TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float
         return false;
     const PlanStep& s = r.plan->steps[row];
     bool const noted = r.hopCrossedRow == row && r.hopCrossed.count(name) != 0;
-    if (noted && std::fabs(botZ - s.z) <= kNotedHeightYd)
+    // The same floor height as the pass test (HopPassesNow), not the plan's z; and when the row waits for this tick's reads, always.
+    float const floorZ = r.hopFloorRow == row ? r.hopFloorZ : s.z;
+    if (noted && !r.hopFreshDue && std::fabs(botZ - floorZ) <= kNotedHeightYd)
         return false;
     x = s.x;
     y = s.y;
