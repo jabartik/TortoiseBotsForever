@@ -113,6 +113,11 @@ bool PriestFadeThreatTrigger::IsActive()
     return TortoiseBots::ShouldPriestFadeOnThreat(in);
 }
 
+bool ShadowWordDeathFinisherTrigger::IsActive()
+{
+    return ai->HasSpell("shadow word: death") && ShadowWordDeathWouldFinish(ai, AI_VALUE(Unit*, "current target"));
+}
+
 bool InnerFireTrigger::IsActive()
 {
     return BuffTrigger::IsActive();
