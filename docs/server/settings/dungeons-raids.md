@@ -517,7 +517,7 @@ Lets a player who leads his own party start a player-led run.
 <details>
 <summary>How it works in detail</summary>
 
-The start is `.tb run start <tank> <plan> lead=player`, typed by the player who leads the party. He walks wherever he likes; the run reads where he stands and its tank pulls the plan's open pack or boss near him. The run never orders a walk.
+The start is `.bot run start [<plan>] lead=player`, typed by the player who leads the party (a GameMaster can also use `.tb run start <tank> <plan> lead=player`). He walks wherever he likes; the run reads where he stands and its tank pulls the plan's open pack or boss near him. The run never orders a walk.
 
 `0` refuses the word with `disabled` and ends a player-led run already going on the next tick. Without `lead=player` a run is bot-led, as always.
 
