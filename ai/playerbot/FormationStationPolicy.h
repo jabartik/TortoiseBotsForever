@@ -198,31 +198,37 @@ namespace ai
         float y = 0.0f;
     };
 
-    // Replaces a refused slot by a spot on its line to the leader, and only by one farther than the slot from every idle
-    // enemy that counts (`sees(pack)`: one the slot has no sight of does not): the clear spot nearest the slot, else the
-    // end of the line beside the leader. None: the slot is kept. true: (x, y, z) is the replacement.
+    // Replaces a refused slot by a spot on its line to the leader: the clear spot (outside every idle enemy's waking range
+    // plus the margin) nearest the slot. None: the end of the line beside the leader, if it is farther than the slot from
+    // every enemy whose range covers the slot or that end; else the slot is kept. `sees(pack)`: an enemy the slot has no
+    // sight of does not count; it is asked only for an enemy whose range covers a point read. true: (x, y, z) is the
+    // replacement.
     template <class Sees>
     inline bool FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY, float leaderZ,
         StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken, std::size_t takenCount, Sees&& sees)
     {
-        std::vector<StandPullIdlePack> counted;
-        for (std::size_t p = 0; p < count; ++p)
-            if (sees(packs[p]))
-                counted.push_back(packs[p]);
-        if (FormationStationPointClear(x, y, z, counted.data(), counted.size()))
+        std::vector<signed char> sight(count, -1); // -1: not asked yet
+        auto const seen = [&](std::size_t p) {
+            if (sight[p] < 0)
+                sight[p] = sees(packs[p]) ? 1 : 0;
+            return sight[p] == 1;
+        };
+        auto const clear = [&](float px, float py, float pz) {
+            for (std::size_t p = 0; p < count; ++p)
+                if (!FormationStationPointClear(px, py, pz, &packs[p], 1) && seen(p))
+                    return false;
+            return true;
+        };
+        if (clear(x, y, z))
             return false;
         float const dx = leaderX - x, dy = leaderY - y, dz = leaderZ - z;
         float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
         float const reach = length - kFormationStationApartYd;
         if (!(reach > 0.0f))
             return false;
-        auto const usable = [&](float px, float py, float pz) {
+        auto const free = [&](float px, float py) {
             for (std::size_t t = 0; t < takenCount; ++t)
                 if (FormationStationDistance(px, py, taken[t].x, taken[t].y) < kFormationStationApartYd)
-                    return false;
-            for (StandPullIdlePack const& pack : counted)
-                if (StandPullLeashDistance(px, py, pz, pack.x, pack.y, pack.z) <=
-                    StandPullLeashDistance(x, y, z, pack.x, pack.y, pack.z))
                     return false;
             return true;
         };
@@ -238,11 +244,20 @@ namespace ai
             float const along = i * kFormationStationSafeStepYd;
             float const t = (along < reach ? along : reach) / length;
             float const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
-            if (usable(px, py, pz) && FormationStationPointClear(px, py, pz, counted.data(), counted.size()))
+            if (free(px, py) && clear(px, py, pz))
                 return take(t);
         }
         float const end = reach / length;
-        return usable(x + dx * end, y + dy * end, z + dz * end) && take(end);
+        float const ex = x + dx * end, ey = y + dy * end, ez = z + dz * end;
+        if (!free(ex, ey))
+            return false;
+        for (std::size_t p = 0; p < count; ++p)
+            if ((!FormationStationPointClear(x, y, z, &packs[p], 1) || !FormationStationPointClear(ex, ey, ez, &packs[p], 1)) &&
+                seen(p) &&
+                StandPullLeashDistance(ex, ey, ez, packs[p].x, packs[p].y, packs[p].z) <=
+                    StandPullLeashDistance(x, y, z, packs[p].x, packs[p].y, packs[p].z))
+                return false;
+        return take(end);
     }
 
     // The trigger owns the "where and when" half: it stamps this tick's slot

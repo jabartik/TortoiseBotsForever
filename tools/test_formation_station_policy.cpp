@@ -537,8 +537,31 @@ static void TestNeverNearerThanTheSlot()
     CHECK(bx > 16.0f && bx <= 28.5f);
 }
 
+// The same stand with the construct at its home (135, 189) in sight too, 32.6 yd from the slot and 31.5 from the clear spot
+// 2 yd toward the lead bot (the near construct waking at 10.5): it covers neither, so it blocks nothing and no sight of it
+// is read.
+static void TestFarEnemyBlocksNothing()
+{
+    float const awayX = (113.9f - 112.0f) / 7.06f, awayY = (164.2f - 171.0f) / 7.06f;
+    StandPullIdlePack const packs[] = {
+        {113.9f + 12.0f * awayX, 164.2f + 12.0f * awayY, 10.5f, 0.0f},
+        {135.0f, 189.0f, 20.0f, 0.0f},
+    };
+    float x = 113.9f, y = 164.2f, z = 0.0f;
+    bool askedHome = false;
+    CHECK(Near(FormationStationDistance(x, y, 135.0f, 189.0f), 32.6f, 0.1f));
+    CHECK(FormationStationSafeSlot(x, y, z, 112.0f, 171.0f, 0.0f, packs, 2, nullptr, 0, [&](StandPullIdlePack const& pack) {
+        askedHome = askedHome || pack.x == 135.0f;
+        return true;
+    }));
+    CHECK(Near(FormationStationDistance(x, y, 135.0f, 189.0f), 31.5f, 0.1f));
+    CHECK(FormationStationPointClear(x, y, z, packs, 2));
+    CHECK(!askedHome);
+}
+
 int main()
 {
+    TestFarEnemyBlocksNothing();
     TestNeverNearerThanTheSlot();
     TestIdleEnemyRefusesSlot();
     std::printf("Starting TortoiseBots formation station policy tests...\n");
