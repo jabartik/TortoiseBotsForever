@@ -389,32 +389,28 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 // index, what `.tb run` takes). A player reads every step from 1, the number `.bot run start ... from step` takes.
 inline std::string PlayerStepNumbers(std::string text)
 {
-    // The words before the number, and the words that must follow it ("" = anything).
-    static constexpr std::pair<char const*, char const*> kFromZero[] = {
-        { "step ", ": move unreachable " },
-        { "step=", "" },                            // step=, open-step=, resume-step=
-        { "left to the loot row at step ", "" },
-        { "stand pull step ", "" },
-        { "the run left step ", "" },
-        { " for step ", "" },
-        { "after step ", "" },
-        { "restarted at step ", "" },
-        { " before step ", "" },                    // only behind "(died as an add)", below
+    // A sentence that counts from 0: `before` the number and `after` it ("" = anything), only past `anchor` ("" = anywhere) where the
+    // same words elsewhere already count from 1.
+    struct FromZero { char const* anchor; char const* before; char const* after; };
+    static constexpr FromZero kFromZero[] = {
+        { "", "step ", ": move unreachable " },
+        { "", "step=", "" },                                            // step=, open-step=, resume-step=
+        { "", "left to the loot row at step ", "" },
+        { "", "stand pull step ", "" },
+        { "", "the run left step ", "" },
+        { "the run left step ", " for step ", "" },
+        { "", " for step ", ", body " },                                // a loot-ahead record
+        { "", "after step ", "" },
+        { "", "restarted at step ", "" },
+        { "(died as an add) for item ", " before step ", "" },          // never `stopped before step N`
     };
     auto const digit = [&text](std::size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
-    for (auto const& entry : kFromZero)
+    for (FromZero const& sentence : kFromZero)
     {
-        std::string const before = entry.first;
-        std::string const after = entry.second;
-        std::size_t pos = 0;
-        // "stopped before step N" is from 1 already: only the loot-ahead order's own sentence counts from 0 there.
-        if (before == " before step ")
-        {
-            pos = text.find("(died as an add) for item ");
-            if (pos == std::string::npos)
-                continue;
-        }
-        while ((pos = text.find(before, pos)) != std::string::npos)
+        std::string const before = sentence.before;
+        std::string const after = sentence.after;
+        std::size_t pos = text.find(sentence.anchor);
+        while (pos != std::string::npos && (pos = text.find(before, pos)) != std::string::npos)
         {
             pos += before.size();
             std::size_t end = pos;

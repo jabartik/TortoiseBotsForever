@@ -1393,7 +1393,7 @@ int main()
         for (char const* same : { "stopped before step 65 (until leg 4)", "skipped step 9", "step 12: move refused",
                  "the wipe on the stand pull of step 4", "kill order: step 3: focus 1", "resuming at step 8",
                  "for the loot row at step 8", "12.0 yd from step 3 (2 walk-backs at this step)", "step 3 (pull)",
-                 "died as an add", "before step ", "stand pull step " })
+                 "died as an add", "before step ", "stand pull step ", "the bag read was for step 5, not this step" })
             CHECK(p(same) == same);
     }
 
