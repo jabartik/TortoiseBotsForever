@@ -46,7 +46,7 @@ class HireAccessWiring(unittest.TestCase):
         create = between(self.provision, "bool StepCreate(Pending& pending)", "bool PlaceBesideHirer(")
         self.assertLess(create.index("CollectCompanionAccess(hirer, pending);"), create.index("hirer->ModifyMoney("))
         provision = between(self.provision, "bool Provision(Player* bot", "void SendParty(")
-        self.assertLess(provision.index("GrantCompanionAccess(bot, pending);"),
+        self.assertLess(provision.index("GrantCompanionAccess(bot, pending)"),
                         provision.index("poolbags::BindHireInventory(bot);"))
         for write in ("hirer->SetRewardedQuest", "hirer->AddItem", "hirer->StoreNewItem"):
             self.assertNotIn(write, self.provision)
