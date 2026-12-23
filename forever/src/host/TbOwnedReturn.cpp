@@ -62,9 +62,13 @@ void NoteLogout(Player* player)
     g_memories.erase(guid);
     if (Group* group = player->GetGroup())
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        {
+            ObjectGuid const master = mgr.MasterOf(slot.guid);   // his, or a run's follower of his tank: not his second client's
             if (mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId() &&
+                (master == guid || mgr.MasterOf(master) == guid) &&
                 std::find(memory.bots.begin(), memory.bots.end(), slot.guid) == memory.bots.end())
                 memory.bots.push_back(slot.guid);
+        }
     if (!Remembers(Minutes(), false, session->PlayerDisconnected(), memory.bots.size()))
         return;                     // a `/logout` forgets what was remembered
     memory.lostMs = GameTime::GetGameTimeMS();
@@ -74,6 +78,9 @@ void NoteLogout(Player* player)
 
 void NoteLogin(Player* player)
 {
+    // A bot logs in too: a remembered character added as a bot from another of his must not add the rest in its own name.
+    if (BotMgr::Instance().IsBot(player->GetGUID()))
+        return;
     auto const itr = g_memories.find(player->GetGUID());
     if (itr == g_memories.end())
         return;                     // another character of his, or nothing lost

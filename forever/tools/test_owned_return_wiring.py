@@ -31,6 +31,7 @@ class OwnedReturn(unittest.TestCase):
         src = text("forever/src/host/TbOwnedReturn.cpp")
         self.assertIn('"TortoiseBots.Player.ReturnBotsMinutes", 0)', src)
         self.assertIn("mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId()", src)
+        self.assertIn("ObjectGuid const master = mgr.MasterOf(slot.guid);", src)
         self.assertIn('TortoiseBots::player::Dispatch(player, "add " + name);', src)
         self.assertIn("session->PlayerDisconnected()", src)
         self.assertIn("TortoiseBots.Player.ReturnBotsMinutes = 0", text("forever/conf/tortoisebots.conf.dist"))
@@ -43,6 +44,30 @@ class OwnedReturn(unittest.TestCase):
         login = src[src.index("void NoteLogin(Player* player)"):src.index("void Update(std::uint32_t diffMs)")]
         self.assertIn('reply.find(": refused ")', login)
         self.assertIn("itr->second.bots = asked;", login)
+
+
+class BuildAndBots(unittest.TestCase):
+    def test_a_bot_that_logs_in_brings_nobody(self):
+        # OnLogin fires for bots: a main added as a bot (`.bot add` from an alt) must not add the others in its own name.
+        src = text("forever/src/host/TbOwnedReturn.cpp")
+        login = src[src.index("void NoteLogin(Player* player)"):]
+        self.assertLess(login.index("BotMgr::Instance().IsBot(player->GetGUID())"), login.index("g_memories.find("))
+
+    def test_the_hooks_build_without_the_engine_too(self):
+        depth = 0
+        for line in text("forever/src/TbScripts.cpp").splitlines():
+            if line.startswith("#if"):
+                depth += 1
+            elif line.startswith("#endif"):
+                depth -= 1
+            elif line == '#include "host/TbOwnedReturn.h"':
+                self.assertEqual(depth, 0)
+                return
+        self.fail("TbOwnedReturn.h is not included")
+
+    def test_only_bots_mastered_by_him_or_by_his_bots_are_remembered(self):
+        src = text("forever/src/host/TbOwnedReturn.cpp")
+        self.assertIn("master == guid || mgr.MasterOf(master) == guid", src)
 
 
 if __name__ == "__main__":
