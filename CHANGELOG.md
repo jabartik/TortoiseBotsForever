@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- `TortoiseBots.Run.ReplanWalkToStand` (default 0): after `.tb run replan ... from step N` on a pull, the party walks to the pull's stand first
 - `TortoiseBots.Run.RescueArrivalCancel` (default 0): a rescue still pending when the lead bot has reached its point is dropped instead of teleporting
 - `TortoiseBots.Run.FleeFinishJoinerPct` (default 0): a fleeing enemy that joined a fight from another pack can be finished above 10 % health
 - Dungeon runs: after a wipe, a boss the run already killed is no longer waited for and skipped (or paused on) when he left no body by his step

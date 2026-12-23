@@ -1567,6 +1567,17 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 TortoiseBots.Run.RescueArrivalCancel = 0
 
 #
+#    TortoiseBots.Run.ReplanWalkToStand
+#        Description: A run placed on a pull step (`.tb run replan <leader> from step N`, or `start ... from step N`) whose stand
+#                     is the move row right before it in the same leg walks the party to that stand row's point before its first
+#                     pull. Off skips the stand row and pulls from where the party stands.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReplanWalkToStand = 0
+
+#
 #    TortoiseBots.Run.StealthPassedDeadClear
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row

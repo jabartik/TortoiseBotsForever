@@ -1618,6 +1618,7 @@ static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestL
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
+static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
@@ -4505,6 +4506,7 @@ struct Run
     // cleared by ResetStep (the same step across pauses) or a resume; a new run starts it over.
     std::set<std::uint32_t> bossFoughtEarly;
     std::set<std::size_t> bossStepsDown; // boss rows this run ended "boss down": a wipe or route return replays them
+    bool replanStandWalked = false;      // TortoiseBots.Run.ReplanWalkToStand: a placed pull row has been at its stand row
     // A boss step past BossAwayWaitMs with the boss neither alive nor dead in sight asked the glue for the
     // instance-wide search (Facts::bossSearchRead, next tick); one per window (ResetStep clears it).
     bool bossSearchWanted = false;
@@ -33937,6 +33939,46 @@ inline bool StandPullGuard(Run& r, const Facts& f, std::uint32_t dt, std::string
     return StandRefusalGate(r, f, dt) || StandArrivalGate(r, f, dt, order);
 }
 
+// TortoiseBots.Run.ReplanWalkToStand: a run placed on a pull row (`.tb run replan ... from step N`, or `start ... from step N`)
+// whose stand is the move row right before it in the same leg never walked that row. On, the party walks to the stand row's
+// point before the first pull; off, the pull goes out from where it stands. Run::replanStandWalked: that walk is made.
+inline bool ReplanStandWalkOwed(const Run& r)
+{
+    if (!Tuning().replanWalkToStand || r.replanStandWalked || r.phase == Phase::AwaitPull ||
+        r.step != r.startStep || r.step == 0 || !r.plan)
+        return false;
+    const PlanStep& s = r.plan->steps[r.step];
+    if (s.kind != PlanStepKind::Pull)
+        return false;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    return stand.kind == PlanStepKind::Move && stand.leg == s.leg && IsStandPointStep(stand);
+}
+
+inline bool ReplanStandWalkPending(const Run& r, const Facts& f)
+{
+    if (!ReplanStandWalkOwed(r) || !f.leadAlive)
+        return false;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    return ai::PlanDistance(f.leadX, f.leadY, f.leadZ, stand.x, stand.y, stand.z) > kArriveYd;
+}
+
+inline bool ReplanStandWalk(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (!ReplanStandWalkOwed(r) || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return false;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    if (!ReplanStandWalkPending(r, f) || WalkTo(r, f, stand.x, stand.y, stand.z, false, dt, order))
+    {
+        r.replanStandWalked = true;
+        if (r.phase != Phase::Begin)
+            EnterPhase(r, Phase::Begin);
+        return false;
+    }
+    if (r.state == State::Running)
+        r.note = "walking to the stand of step " + std::to_string(r.step) + " before the pull";
+    return true;
+}
+
 inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     if (!r.walkBack)
@@ -61602,7 +61644,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // under 60 s, which a rest to the full lines at the entrance does not fit. A return that settled on an earlier safe
     // point the party has not reached yet is the same: the retreat comes before the rest (the settle above).
     // #1248: so is a stand arrival still owed by a walk back that fell short of the stand (StandArrivalGate sends the party).
-    bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f);
+    bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f) ||
+        ReplanStandWalkPending(r, f);
     // The walk floor: a walk step never starts with a member under kWalkFloorHealthPct. The rest gate above this is owed
     // once a step (restDue) and judged on the light lines before a small pull; a rest it let go (a fight the run let go,
     // an escort's stand) or one that ended on its cap left the party to walk on at 22 % into the wall (Gnomeregan, 12-06).
@@ -61870,6 +61913,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // clear: lift). A pull already out or a fight on is the fight's own.
     if ((s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss) && r.phase != Phase::AwaitPull &&
         !f.anyInCombat && !f.leadInCombat && StandPullGuard(r, f, dt, order))
+        return order;
+    // TortoiseBots.Run.ReplanWalkToStand: a placed pull row walks to its stand row first, once per placed start.
+    if (s->kind == PlanStepKind::Pull && ReplanStandWalk(r, f, dt, order))
         return order;
     switch (s->kind)
     {
