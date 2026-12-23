@@ -995,16 +995,22 @@ uint32 StayParty(RunRec const& rec)
 
 // Issue #1265: the stays the exact hop's walks to its launch left on members (DungeonRun::Run::hopStayWho) end when the run pauses, is skipped or ends:
 // a paused run gets no policy tick, so the host gives the `follow` itself and forgets the hold it remembered.
-void ReleaseHopStays(RunRec& rec)
+void ReleaseHopStaysOf(RunRec& rec, std::set<std::string>& who)
 {
-    if (rec.run.hopStayWho.empty())
+    if (who.empty())
         return;
     Player* const owner = InWorld(rec.leader);
     for (ObjectGuid guid : PartyGuids(rec))
         if (Player* bot = InWorld(guid))
-            if (rec.run.hopStayWho.count(bot->GetName()))
+            if (who.count(bot->GetName()))
                 h3::ReleaseHopStay(bot, owner);
-    rec.run.hopStayWho.clear();
+    who.clear();
+}
+
+void ReleaseHopStays(RunRec& rec)
+{
+    ReleaseHopStaysOf(rec, rec.run.hopStayWho);
+    ReleaseHopStaysOf(rec, rec.run.hopStayLift); // a row that ended on the tick the run paused on
 }
 
 // A unit attacking the bot, or its live pet: a fight that is being had. A run's end never cuts it (#805), so it is what keeps a pull going and what the
@@ -2974,6 +2980,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
     CheckRunRecord(&rec, "TickRun.afterPolicy");
     if (rec.corrupt)
         return;
+    // #1265: the stays of an exact hop row that ended on this tick, lifted before the tick's own order goes out.
+    ReleaseHopStaysOf(rec, run.hopStayLift);
     // #1265: a row that owns its pack through the binding ended while a bound spawn read alive or unread (a patrol the live-spawn hold
     // leaves out, a spawn no scan reached): it leaves as not cleared, with one event naming it.
     if (!rec.repullShared.empty() && run.step != stepBeforeTick && stepBeforeTick < plan->steps.size() &&
