@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Issue #1747: a mage under attack started Evocation and was hit through the channel.
+"""TortoiseBots #1747: a mage under attack started Evocation and was hit through the channel.
 
 The cast is refused as impossible while a unit attacks the mage, so the row's own "mana potion" alternative
 takes its turn. A player's order still casts.
