@@ -2580,7 +2580,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::NewerMovementOrder);
     }
     if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
-        BotMgr::Instance().NoteMovementOrder(bot, OrderWord(o.verb, o.arg));
+        BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : MovementEdits(o.arg,
+            [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
     return result;
 }
 
