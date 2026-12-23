@@ -129,7 +129,23 @@ class DashboardFeedWiring(unittest.TestCase):
                      "s.sheets", "BOT_EVENTS"):
             self.assertNotIn(kept, rows)
             self.assertIn(kept, cycle)
-        self.assertNotIn("serverInfoSent = false", cycle)                 # no extra SERVER_INFO: the hourly log counts them
+
+    def test_a_daemon_that_is_back_gets_server_info_and_the_looks_at_once(self):
+        cpp = text("forever/src/TbDashboard.cpp")
+        cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        back = cycle[cycle.index("if (spread::NoteBeat("):]
+        back = back[:back.index("\n    }")]
+        for part in ("s.serverInfoSent = false;", "s.serverInfoAgain = true;", "s.appearances.clear();"):
+            self.assertIn(part, back)
+        self.assertLess(cycle.index("NoteBeat("), cycle.index("SendServerInfo("))        # both in the same cycle
+        self.assertLess(cycle.index("NoteBeat("), cycle.index("SendAppearances("))
+        # The hourly behaviour log counts the minute's sends only, never the extra one.
+        counted = cycle[cycle.index("if (info.counted)"):]
+        counted = counted[:counted.index("}")]
+        self.assertIn("CountBehaviourMinute();", counted)
+        self.assertIn("s.serverInfoSinceMs = 0;", counted)
+        info = re.search(r"void SendServerInfo\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
+        self.assertNotIn("HourlyLog", info)
 
 
 if __name__ == "__main__":

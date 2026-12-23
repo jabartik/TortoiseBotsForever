@@ -97,8 +97,31 @@ void TestQuietWhileNothingListens()
 }
 }
 
+// The daemon restarts right after a refresh in quiet mode: it gets SERVER_INFO again on the next cycle, and that send is
+// none of the hourly log's sixty and does not move the minute's clock.
+void TestServerInfoAgainAfterARestart()
+{
+    InfoDue const first = ServerInfoDue(false, false, 2000);
+    CHECK(first.send && first.counted);                             // the sender's first one, as ever
+
+    Listener listener;
+    CHECK(!NoteBeat(listener, true) && listener.quiet);             // the daemon is gone; the refresh has just gone out
+    CHECK(!NoteBeat(listener, false));
+    CHECK(!NoteBeat(listener, false));
+    CHECK(NoteBeat(listener, false));                               // it is back
+    InfoDue const again = ServerInfoDue(false, true, 8000);
+    CHECK(again.send && !again.counted);
+    InfoDue const quietMinute = ServerInfoDue(true, false, 10000);
+    CHECK(!quietMinute.send && !quietMinute.counted);
+    InfoDue const minute = ServerInfoDue(true, false, 60000);
+    CHECK(minute.send && minute.counted);
+    InfoDue const both = ServerInfoDue(false, true, 60000);         // back on the very cycle the minute is due: not skipped
+    CHECK(both.send && both.counted);
+}
+
 int main()
 {
+    TestServerInfoAgainAfterARestart();
     TestEveryDatagramOncePerWindowAndFewATick();
     TestALongIntervalStillFinishesBeforeTheDaemonGivesUp();
     TestQuietWhileNothingListens();

@@ -99,6 +99,7 @@ struct Sender
     uint32 statsSinceMs = 0;
     size_t raidOffset = 0;   // the first raid group the next RAIDS cycle lists (the rows rotate past 40)
     bool serverInfoSent = false;
+    bool serverInfoAgain = false;  // somebody listens again: one more SERVER_INFO, beside the minute's
     TortoiseBots::PlayerLagWindow tickWindow{ 30000 };
     std::vector<std::string> events;   // BOT_EVENTS rows waiting for the next cycle
     struct Track
@@ -564,8 +565,11 @@ void SendServerInfo()
         ss << ",\"behaviour\":" << behaviourJson;
     ss << '}';
     Send(ss.str());
+}
 
-    // SERVER_INFO goes out once a minute, so every sixtieth one is an hour: the behaviour lines land in the log too.
+// SERVER_INFO goes out once a minute, so every sixtieth of those is an hour: the behaviour lines land in the log too.
+void CountBehaviourMinute()
+{
     static uint32_t behaviourCalls = 0;
     if (++behaviourCalls >= 60)
     {
@@ -1478,13 +1482,25 @@ void SendCycle()
        << ",\"stalled\":" << ratio(TortoiseBots::dashboard_state::Stalled) << ",\"resting\":" << ratio(TortoiseBots::dashboard_state::Resting)
        << ",\"dead\":" << ratio(TortoiseBots::dashboard_state::Dead) << ",\"idle\":" << ratio(TortoiseBots::dashboard_state::Idle) << "}}";
     Send(hb.str());
-    spread::NoteBeat(s.listener, std::exchange(s.refused, false));
+    if (spread::NoteBeat(s.listener, std::exchange(s.refused, false)))
+    {
+        // Somebody listens again, maybe a fresh daemon: what goes out once or on change goes out again.
+        s.serverInfoSent = false;
+        s.serverInfoAgain = true;
+        s.appearances.clear();
+    }
     // After the heartbeat: the dashboard drops a SERVER_INFO of a session its heartbeat has not opened yet.
-    if (!s.serverInfoSent || s.serverInfoSinceMs >= 60000)
+    spread::InfoDue const info = spread::ServerInfoDue(s.serverInfoSent, s.serverInfoAgain, s.serverInfoSinceMs);
+    if (info.send)
     {
         SendServerInfo();
         s.serverInfoSent = true;
-        s.serverInfoSinceMs = 0;
+        s.serverInfoAgain = false;
+        if (info.counted)
+        {
+            s.serverInfoSinceMs = 0;
+            CountBehaviourMinute();
+        }
     }
 
     // The rows go out over the window, the first batch now: rows of one cycle are read up to an interval apart. With nobody

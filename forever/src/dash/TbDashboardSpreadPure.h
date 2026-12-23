@@ -31,6 +31,20 @@ inline std::size_t Due(std::size_t total, std::uint32_t elapsedMs, std::uint32_t
 // kBeatsToResume clean ones in a row to start again.
 constexpr std::uint32_t kBeatsToResume = 3;
 
+// SERVER_INFO goes out every minute, and once more when somebody listens again (`again`). `counted`: this send is one of the
+// minute's, which make the hourly behaviour log; only such a send restarts the minute.
+struct InfoDue
+{
+    bool send = false;
+    bool counted = false;
+};
+
+inline InfoDue ServerInfoDue(bool sent, bool again, std::uint32_t sinceMs)
+{
+    bool const counted = sinceMs >= 60000 || (!sent && !again);     // the minute's, or the sender's first
+    return { counted || !sent, counted };
+}
+
 struct Listener
 {
     bool quiet = false;
