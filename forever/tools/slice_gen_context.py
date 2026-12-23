@@ -59,7 +59,7 @@ SLICE2_KEYS = {
     "action": "reach spell, reach party member to heal, flee, shoot, drink, food, use, loot, open loot, move to loot, "
               "add all loot, store loot",
     "trigger": "enemy out of spell, enemy too close for spell, enemy five yards, medium mana, no mana, high mana, "
-               "medium health, healer should attack, healer should wand, melee medium aoe and healer should attack, "
+               "run tank potion, medium health, healer should attack, healer should wand, melee medium aoe and healer should attack, "
                "medium threat, target of attacker, party member critical health, party member low health, "
                "party member medium health, party member almost full health, party member to heal out of spell range, "
                "group heal setting, medium group heal setting, resume drink, resume eat, loot available, can loot, "

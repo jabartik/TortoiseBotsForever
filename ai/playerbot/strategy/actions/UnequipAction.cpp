@@ -4,6 +4,7 @@
 #include "ItemPackets.h"
 
 #include "playerbot/strategy/values/ItemCountValue.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 
 using namespace ai;
 
@@ -33,6 +34,9 @@ void UnequipAction::UnequipItem(Player* requester, FindItemVisitor* visitor)
 void UnequipAction::UnequipItem(PlayerbotAI* ai, Player* requester, Item* item, bool silent)
 {
     Player* bot = ai->GetBot();
+    // A dungeon run's lent item stays in its slot until the run takes it back.
+    if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+        return;
     AiObjectContext* context = ai->GetAiObjectContext();
     uint8 bagIndex = item->GetBagSlot();
     uint8 slot = item->GetSlot();

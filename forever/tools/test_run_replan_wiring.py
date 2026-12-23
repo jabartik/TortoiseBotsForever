@@ -249,8 +249,8 @@ class RunReplanWiring(unittest.TestCase):
         # The stop takes the handed-out items back, so a need only they meet is no need met: read the party without the ledger's instances.
         run = text("forever/src/host/run/TbRun.cpp")
         dry = run[run.index("NeedStart DryStartNeeds("):run.index("StartOutcome StartRun(Player* leader")]
-        self.assertIn("replacing->given.find(guid)", dry)
-        self.assertIn("member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(row.itemGuid))", dry)
+        self.assertIn("row.run == replacing->runId && row.bot == guid.GetCounter()", dry)
+        self.assertIn("member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lent))", dry)
         self.assertIn("RunItemNeed::PlanStart(plan, fromStep, party,", dry)
         self.assertIn("add(bot->GetGUID(), bot->GetName(), bot);", dry)
         self.assertIn("dry ? DryStartNeeds(leader, *plan, fromStep, replacing, waiting) : CheckStartNeeds(leader, *plan, fromStep);", run)

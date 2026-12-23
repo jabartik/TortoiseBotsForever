@@ -6,6 +6,7 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
 #include "playerbot/strategy/actions/GiveItemAction.h"
+#include "host/TbRunLent.h"
 #include "playerbot/AoeFearPolicy.h"
 #include "../../../runtime/policy/pet/VoidwalkerPolicy.h"
 #include "WarlockPetTaunt.h"
@@ -90,8 +91,7 @@ namespace ai
             uint32 count = bot->GetItemCount(6265);
             if (count <= keep)
                 return false;
-            bot->DestroyItemCount(6265, count - keep, true);
-            return true;
+            return TortoiseBots::DestroyOwnItems(bot, 6265, count - keep) != 0;
         }
     };
 

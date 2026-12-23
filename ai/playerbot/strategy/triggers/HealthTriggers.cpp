@@ -13,6 +13,9 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/values/AoeHealReach.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
+#include "../../../../runtime/DungeonRunTuning.h"
+#include "../../../../runtime/RunPotionPolicy.h"
 
 using namespace ai;
 
@@ -220,6 +223,16 @@ bool HealthInRangeTrigger::IsActive()
     return healthCheck
         && !AI_VALUE2(bool, "dead", GetTargetName())
         && (!isTankRequired || (GetTarget()->IsPlayer() && ai->IsTank((Player*)GetTarget(), false)));
+}
+
+bool RunTankPotionTrigger::IsActive()
+{
+    // The cheap read first: the run lookup and the tank read only matter below the line.
+    uint8 const health = AI_VALUE2(uint8, "health", "self target");
+    if (health >= TortoiseBots::RunPotions::kTankPotionHealthPct || AI_VALUE2(bool, "dead", "self target"))
+        return false;
+    return TortoiseBots::RunPotions::TankPotionDue(TortoiseBots::DungeonRun::Tuning().stockPotions,
+        TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot), ai->IsTank(bot), health);
 }
 
 // The medium and almost-full bands are top-ups, not danger heals: out of

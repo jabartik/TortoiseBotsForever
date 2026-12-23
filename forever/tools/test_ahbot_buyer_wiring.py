@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Wiring test for the offline auction-house buyer (TBF #358): the buyout journal, the payout evidence that
-decides a sale (the auction row plus both mail rows), the offline-parties rule, item disposal through the core
-item lifecycle, the bounded in-place-resumable scan with its rotated sweep, the owner-lookup coalescing, the
-shared tick budget, the startup recovery, the shipped defaults and the docs.
+"""Wiring test for the offline auction-house buyer (TBF #358, #1385): the check against the database before a purchase,
+one transaction per purchase finished by its answer alone (no journal), the reload guard, the stop after an
+unconfirmed commit, the start refusals, the core facts all
+this rests on at the pinned commit, the offline-parties rule, the bounded in-place-resumable scan with its rotated
+sweep, the owner-lookup coalescing, the shared tick budget, the shipped defaults and the docs.
 
 Run:
   python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py
@@ -40,326 +41,167 @@ def require(body, what, *needles):
             raise AssertionError(f"{what} must use {needle}")
 
 
-def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool_h, pool_cpp, config_cpp, conf,
-                       economy, notes, admin_commands):
+def code(text):
+    """The text without its // comments: a comment naming a call is not the call."""
+    return "\n".join(line.split("//")[0] for line in text.splitlines())
+
+
+def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources, scripts, pricing_h, pricing_cpp, pool_h,
+                       pool_cpp, config_cpp, conf, economy, notes, admin_commands):
     if MUTATE:
-        # The auction delete treated as a completed payout: every settlement counts as if both mails were there.
-        service = service.replace(
-            "std::optional<TbCharStore::BuyoutEvidence> const evidence = EvidenceFor(settlement.record);",
-            "std::optional<TbCharStore::BuyoutEvidence> const evidence = TbCharStore::BuyoutEvidence{ false, true, true };")
+        # A purchase in flight is only finished while the service is on: a bid's listing would never come back.
+        service = service.replace("    FinishPurchase(state);\n\n    if (!Enabled())\n        return;",
+                                  "    if (!Enabled())\n        return;\n    FinishPurchase(state);")
+
+    # --- #1385: no code reads or writes anything about an earlier purchase. ---
+    for rel, text in sources.items():
+        for forbidden in ("ahbot_buyout", "BuyoutRecord", "BuyoutJournal", "RecoverBuyouts", "ProcessSettlements"):
+            if forbidden in code(text):
+                raise AssertionError(f"{rel} must keep nothing about a purchase: it still has {forbidden}")
 
     enqueue = function_body(service, "void EnqueueBuyCycle(")
     step = function_body(service, "bool StepBuyOne(")
-    settle = function_body(service, "void ProcessSettlements(")
-    restore = function_body(service, "void RestoreSettlement(")
-    dispose = function_body(service, "void DisposeBoughtItems(")
-    drop = function_body(service, "void DropSettlementObjects(")
+    finish = function_body(service, "void FinishPurchase(")
+    refusal = function_body(service, "char const* BuyerRefusal(")
+    forget = function_body(service, "void ForgetScanPosition(")
+    core = function_body(service, "struct CoreBuy").split("\n};\n")[0]
     facts = function_body(service, "BuyCandidateFacts CandidateFactsFor(")
     owner = function_body(service, "tbhost::ahbot::OwnerKind OwnerKindFor(")
     kind = function_body(service, "tbhost::ahbot::OwnerKind CandidateKind(")
-    evidence = function_body(store, "inline std::optional<BuyoutEvidence> BuyoutEvidenceFor(")
-    journal_write = function_body(store, "inline bool RecordBuyout(")
-    journal_load = function_body(store, "inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts(")
-    journal_drop = function_body(store, "inline bool DropBuyout(")
-    journal_probe = function_body(store, "inline bool HasBuyoutJournal(")
-    journal_create = function_body(store, "inline void CreateBuyoutJournal(")
-    recover = function_body(service, "void RecoverBuyouts(")
-    sold_mail = function_body(service, "std::future<bool> SendSoldMail(")
-    refund_mail = function_body(service, "std::future<bool> SendRefundMail(")
-    refund_queue = function_body(service, "void QueueRefundMail(")
-    missing_payout = function_body(service, "void SendMissingPayout(")
-    finish_listed = function_body(service, "void FinishListedJournalSale(")
-    start_bid = function_body(service, "bool StartBid(")
-    bid_row = function_body(store, "inline void AppendBidRow(")
-    restore_bid = function_body(service, "void RestoreBid(")
-    persist_bid = function_body(service, "void PersistBid(")
-    bid_evidence = function_body(store, "inline std::optional<BidEvidence> BidEvidenceFor(")
-    if not enqueue or not step or not settle or not restore or not dispose or not drop or not facts or not owner or not kind:
-        raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, ProcessSettlements, "
-                             "RestoreSettlement, DisposeBoughtItems, CandidateFactsFor and OwnerKindFor")
-    if not evidence or not journal_write or not journal_load or not journal_drop or not journal_probe or not journal_create:
-        raise AssertionError("TbCharStore.h must carry the buyout journal: probe, create, write, drop, load and "
-                             "the combined settlement-evidence read")
-    if not recover or not sold_mail or not refund_mail or not refund_queue or not missing_payout or not finish_listed:
-        raise AssertionError("TbHostAhBot.cpp must have RecoverBuyouts, SendSoldMail, SendRefundMail, QueueRefundMail, "
-                             "SendMissingPayout and FinishListedJournalSale")
-    if not start_bid or not bid_row or not restore_bid or not persist_bid or not bid_evidence:
-        raise AssertionError("TbHostAhBot.cpp must carry the bid settlement: StartBid, RestoreBid and "
-                             "PersistBid, and TbCharStore.h its bid evidence read")
+    if not all((enqueue, step, finish, refusal, forget, core, facts, owner, kind)):
+        raise AssertionError("TbHostAhBot.cpp must have EnqueueBuyCycle, StepBuyOne, FinishPurchase, BuyerRefusal, "
+                             "ForgetScanPosition, CoreBuy, CandidateFactsFor, OwnerKindFor and CandidateKind")
 
-    # --- Finding 1: no gold can be claimed from a settlement that has not landed. ---
-    # One transaction holds the refund, the sold mail, the auction delete and the bought items' deletes (no
-    # separate cleanup), and both of its mail receivers must be offline, because the core hands mail to a
-    # connected player's mailbox before the commit.
-    require(step, "StepBuyOne", "if (!state.buyoutsRecovered)", "if (state.buyBlocked)",
-            "house->RemoveAuction(trans, posting)",
-            "CharacterDatabase.AsyncCommitTransaction(trans)", "settlement.node = std::move(removedNode)",
-            "house->SendAuctionSold(", "QueueRefundMail(house, record, trans)")
-    if "SendAuctionOutbid(" in step:
-        raise AssertionError("the refund mail must carry the delivery delay: a mail claimable at once can be gone "
-                             "before the settlement reads its proof back, and the refund would be sent twice")
-    if step.count("BeginTransaction(") != 1:
-        raise AssertionError("the settlement must be one transaction: the refund, the removal and the sold mail")
-    if "item->SaveToDB(" in step or "FSetState(" in step:
-        raise AssertionError("the items must not be deleted before the sale is confirmed: SaveToDB destroys them, "
-                             "and a rejected settlement puts the listing back with its items")
-    if "++state.bought" in step or "state.copperSpent" in step:
-        raise AssertionError("StepBuyOne must not count a sale before the database has it")
-    if "SendAuctionWon(" in step or "SendAuctionWon(" in settle or "SendAuctionWon(" in dispose:
-        raise AssertionError("bought items are deleted with the auction, not mailed to the offline buyer")
+    # One purchase at a time, through the one-transaction code, and none on a server that may not buy.
+    require(step, "StepBuyOne", "if (!state.purchase.MayStart() || BuyerRefusal(state))",
+            "state.purchase.Bid(state.core, houseId, *house, *posting, buyer, eval.amount)",
+            "state.purchase.Buyout(state.core, houseId, *house, *posting, buyer, total)",
+            "BidStateBiddable(")
+    for forbidden in ("BeginTransaction(", "CommitTransaction(", "RemoveAuction(", "SendAuction"):
+        if forbidden in code(step):
+            raise AssertionError(f"StepBuyOne must leave the writing to the purchase: it uses {forbidden}")
+    # The buyer bids where a player may bid: the pure rule is asked in the bid branch only, and a listing it
+    # excludes is a configuration skip.
+    gate = step.find("if (!tbhost::ahbot::ListingTakesBids(posting->IsCommodity(), posting->MinBid))")
+    bid_branch = step.find("if (act == tbhost::ahbot::BuyerAct::Bid)\n    {")
+    if not (0 <= bid_branch < gate < step.find("state.purchase.Bid(")):
+        raise AssertionError("StepBuyOne must ask ListingTakesBids before it bids")
+    if "++state.skippedBid;" not in step[gate:step.find("return true;", gate)]:
+        raise AssertionError("a listing that takes no bid is counted in SkippedBid")
+    if step.count("ListingTakesBids(") != 1:
+        raise AssertionError("a buyout must not depend on whether the listing takes bids")
+    if step.count("ForgetScanPosition(state, auctionId);") != 2:
+        raise AssertionError("a listing taken out must drop the scan's resume point, for a bid and for a buyout")
+    require(forget, "ForgetScanPosition", "scan.indexNextKey == auctionId", "scan.indexResume = false")
 
-    # --- Review s, finding 1, and #469 finding 1: a reconnect must not leave a paid auction live. ---
-    # The pinned core retries a statement on a new autocommit connection after a lost connection, so one statement
-    # can commit alone. The auction delete is the LAST statement, so a payout mail can land while the delete does
-    # not; the settlement never restores such a row (PlanSettlement finishes it instead). The delete stays last
-    # because that keeps the window smallest: a split before it never commits a payout together with the delete.
-    remove_at = step.find("house->RemoveAuction(trans, posting)")
-    sold_at = step.find("house->SendAuctionSold(")
-    refund_at = step.find("QueueRefundMail(house, record, trans)")
-    commit_at = step.find("CharacterDatabase.AsyncCommitTransaction(trans)")
-    if not (0 <= refund_at < sold_at < remove_at < commit_at):
-        raise AssertionError("the buyout must append the refund, then the sold mail, then the auction delete LAST, "
-                             "then commit: a split transaction must never commit a payout without the delete")
-    tail = step[remove_at + len("house->RemoveAuction(trans, posting)"):commit_at]
-    if "trans" in tail.replace("// Last statement of the transaction", ""):
-        raise AssertionError("nothing may be appended to the buyout transaction after the auction delete")
-    if "removedNode.mapped()" in step[:remove_at]:
-        raise AssertionError("the mails must be built from the live posting, before it is removed")
+    # The core's side of it: one transaction, the async commit's answer, the core's own statements.
+    require(core, "CoreBuy", "CharacterDatabase.BeginTransaction()", "CharacterDatabase.AsyncCommitTransaction(trans)",
+            "commit.m_future", "item->FSetState(ITEM_REMOVED)", "item->SaveToDB(trans)", "UPDATE `auctionhouse` SET `bidder` = ",
+            "`bidAmount` = ", "`serverFlags` = ",
+            "INSERT IGNORE INTO `auction_bidders`", "SendAuctionOwnerBidNotification(&posting)",
+            "TbCharStore::QueryAsync(", "read.query.InvokeIfReady()", "FROM (SELECT 1) AS `answered`",
+            "LEFT JOIN `auction_items`", "LEFT JOIN `item_instance`", "a.`owner`", "a.`bidder`", "a.`bidAmount`",
+            "a.`minBid`", "a.`buyoutOrUnitPrice`", "a.`deposit`", "a.`endTime`", "a.`serverFlags`",
+            "a.`auctionHouseId`", "ii.`itemEntry`", "ii.`count`", "ii.`owner_guid`",
+            "trans->Append(GuardSql(auctionId, checked).c_str());", "GameTime::GetSystemTime()")
+    # Both parties can be paid and mailed, for a buyout as for a bid.
+    ready = core[core.find("bool PartiesReady("):core.find("bool Registered(")]
+    require(ready, "PartiesReady", "HasCharacterCacheEntry(posting.Bidder)", "HasCharacterCacheEntry(posting.Owner)",
+            "FindConnectedPlayer(posting.Bidder)", "(bid || !ObjectAccessor::FindConnectedPlayer(posting.Owner))")
+    for forbidden in ("Query(", "Execute(", "DirectCommitTransaction(", "CommitTransaction(trans)"):
+        if forbidden in code(core).replace("AsyncCommitTransaction(trans)", ""):
+            raise AssertionError(f"a purchase must not use {forbidden}")
+        if forbidden in code(purchase) or forbidden in code(step) or forbidden in code(finish):
+            raise AssertionError(f"the buyer must not use {forbidden}")
 
+    # The purchase itself: the listing of a bid leaves on a transaction that is never committed, and only the answer
+    # brings it back. A stop is never lifted.
+    start = purchase[purchase.find("bool Start("):purchase.find("PurchaseAnswer Check(")]
+    check = purchase[purchase.find("PurchaseAnswer Check("):purchase.find("void Write(")]
+    write = purchase[purchase.find("void Write("):purchase.find("Flight Take(")]
+    for body, what, needles in (
+            (start, "a purchase's start", ("HeldOut(posting.Id)", "env.PartiesReady(posting, bid)", "EndsTooSoon(",
+                                           "env.AppendGuard(removal,", "house.RemoveAuction(", "env.StartRead(")),
+            (check, "the check", ("env.TakeRead(", "kReloaded", "FirstDifference(", "HoldOut(", "EndsTooSoon(",
+                                  "env.PartiesReady(", "PutBack(", "Write(env,")),
+            (write, "the write", ("env.AppendGuard(trans,", "house.SendAuctionOutbid(", "house.SendAuctionSold(",
+                                  "env.DeleteItem(", "env.Commit(trans)"))):
+        order = [body.find(n) for n in needles]
+        if -1 in order or order != sorted(order):
+            raise AssertionError(f"{what} must go {' then '.join(needles)}")
+    if "env.Commit(" in code(start) or "env.Commit(" in code(check):
+        raise AssertionError("nothing is written before the check has passed")
+    # Back into a house only from the two proven places; everything else stays out until the next start.
+    if code(purchase).count("AddAuction(") != 1:
+        raise AssertionError("only PutBack may add a listing to a house")
+    if code(purchase).count("PutBack(env, terms, flight.node)") != 2:
+        raise AssertionError("a listing goes back after a passed check with nothing written, or a committed bid")
+    if "_heldOut.erase" in purchase or "_heldOut.clear" in purchase:
+        raise AssertionError("a held-out listing stays out until the next start")
+    if "SendAuctionWon(" in code(purchase) or "SendAuctionWon(" in code(service):
+        raise AssertionError("bought items are deleted with the sale, not mailed to a seller character")
+    if code(purchase).count("env.Commit(") != 1:
+        raise AssertionError("one commit per purchase")
+    if purchase.count("_stopped = true;") != 1 or purchase.count("_stopped = false") != 1:
+        raise AssertionError("an unconfirmed commit stops the buyer until the next start: nothing clears it")
+
+    # An unconfirmed commit is said once, with what a game master needs.
+    require(finish, "FinishPurchase", "state.purchase.Poll(state.core, terms, why)", "PurchaseAnswer::Failed",
+            "TC_LOG_ERROR", "terms.auctionId", "terms.houseId", "terms.seller.GetCounter()",
+            "terms.buyer.GetCounter()", "terms.previousBidder.GetCounter()", "terms.previousAmount", "terms.amount",
+            "state.pendingBuy.clear()", "++state.bids", "++state.bought", "state.copperSpent += terms.amount",
+            "else if (why)", "TC_LOG_WARN")
+    if finish.count("back after the next") != 2:
+        raise AssertionError("the admin is told when a held-out listing is back")
+    if code(finish).count("TC_LOG_ERROR") != 1 or code(finish).count("TC_LOG_WARN") != 1:
+        raise AssertionError("one line for a listing that stays out")
+
+    update_body = function_body(service, "void Update(")
+    require(update_body, "Update", "FinishPurchase(state);", "BuyerRefusal(state);")
+    if not (0 <= update_body.find("FinishPurchase(state);") < update_body.find("if (!Enabled())")):
+        raise AssertionError("a purchase in flight must be finished whatever the service switch")
+    for name in ("std::string Reload()", "std::uint32_t Empty()"):
+        if "state.purchase" in function_body(service, name):
+            raise AssertionError(f"{name} must not touch the purchase in flight or lift a stop")
+
+    # `.reload auctions` loads listings through AddAuction: the module's script hook takes a held one out again.
+    require(service, "TbHostAhBot.cpp", "class BuyerAuctionScript : public AuctionHouseScript",
+            "state.purchase.Reloaded(state.core, *house, *auction);", "new BuyerAuctionScript();")
+    require(function_body(scripts, "void AddSC_tortoisebots()"), "AddSC_tortoisebots", "tbhost::ahbot::RegisterScripts();")
+
+    # The buyer starts only on a core that keeps a transaction whole, with one characters database worker.
+    require(refusal, "BuyerRefusal", "#if defined(TB_CORE_WHOLE_TRANSACTIONS)", "BuyerStartRefusal(",
+            'GetIntDefault("CharacterDatabase.WorkerThreads", 1', "state.refusalRead", "TC_LOG_ERROR")
+    require(cmake, "CMakeLists.txt", 'file(STRINGS "${TB_CORE_MYSQL_CONNECTION}"', '"_LostOpenTransaction"',
+            "target_compile_definitions(tortoisebots PRIVATE TB_CORE_WHOLE_TRANSACTIONS=1)")
+    require(enqueue, "EnqueueBuyCycle", "!sPlayerbotAIConfig.ahBotBuyerEnabled || !BuyerMayRun(state)")
+
+    # The old journal is set aside, never emptied.
+    statements = "\n".join(line for line in migration.splitlines() if not line.startswith("--"))
+    require(statements, "the rename migration",
+            "RENAME TABLE `tortoise_bots_ahbot_buyout` TO `tortoise_bots_ahbot_buyout_old`",
+            "TABLE_NAME = 'tortoise_bots_ahbot_buyout_old'")
+    for forbidden in ("DROP TABLE", "DELETE FROM", "INSERT INTO", "TRUNCATE", "UPDATE `"):
+        if forbidden in statements:
+            raise AssertionError(f"the rename migration must not use {forbidden}")
+
+    if "journal" in economy or "buyer-stopped=" not in economy:
+        raise AssertionError("economy.md must describe the one-transaction buyer and its stop")
+    if "BidAgainstPlayers" not in economy or "AlwaysBidMaxCalculatedPrice" not in economy:
+        raise AssertionError("economy.md must name both bid keys")
+    if "BidAgainstPlayers" not in notes:
+        raise AssertionError("the AHBOT notes must describe the bid switch")
+    if "Bids=" not in admin_commands or "buyer-stopped=" not in admin_commands:
+        raise AssertionError("docs/server/admin-commands.md must list the Bids= counter and buyer-stopped=")
+
+    require(function_body(pure, "inline char const* MarketListingRefusal("), "IsMarketListing",
+            "facts.ownerConnected && !ownerOnlineOk", "facts.bidderConnected")
+    require(facts, "CandidateFactsFor", "ObjectAccessor::FindConnectedPlayer(", "OwnerKindFor(",
+            "bidAgainstPlayers || !facts.ownerConnected")
     scan = function_body(service, "void EnqueueBuyCycle(")
     lookup_gate = scan.find("if (state.ownerLookups >= kOwnerLookupsPerTick)")
     if not (0 <= lookup_gate < scan.find("scan.cursor.Step();")):
         raise AssertionError("the buy scan must stop for the tick once no owner lookup is left, before it steps past a listing")
-    require(facts, "CandidateFactsFor", "ObjectAccessor::FindConnectedPlayer(", "OwnerKindFor(",
-            "bidAgainstPlayers || !facts.ownerConnected")
-    if "facts.ownerConnected && !ownerOnlineOk" not in function_body(pure, "inline char const* MarketListingRefusal("):
-        raise AssertionError("only a bid candidate may keep an online poster; a buyout's sold mail must wait")
-    require(pure, "TbHostAhBotBuyerPure.h", "ownerConnected", "bidderConnected")
-    market_rule = function_body(pure, "inline char const* MarketListingRefusal(")
-    require(market_rule, "IsMarketListing", "facts.ownerConnected && !ownerOnlineOk", "facts.bidderConnected")
-
-    # --- Review round 2 finding 1: the auction delete is not a completed payout. ---
-    # Every buyout is journaled in the characters database before its transaction. A split can commit the delete
-    # (the transaction's last statement) while the sold mail and the refund roll back, and a restart loses the
-    # in-memory settlement; the journal row carries every field a payout mail needs and the bought items' guids, so
-    # the missing mail is sent again and the sale is counted only when the auction row and both mails are there.
-    require(step, "StepBuyOne", "EnsureBuyoutJournal(state)", "MakeBuyoutRecord(", "TbCharStore::RecordBuyout(record)",
-            "settlement.record = record")
-    journal_at = step.find("TbCharStore::RecordBuyout(record)")
-    remove_at = step.find("house->RemoveAuction(trans, posting)")
-    if not (0 <= journal_at < remove_at):
-        raise AssertionError("the journal row must be durable before the listing is removed and the mails written")
-    require(journal_write, "TbCharStore::RecordBuyout", "ON DUPLICATE KEY UPDATE", "BuyoutJournaled(")
-    require(journal_probe, "TbCharStore::HasBuyoutJournal", "auction_id", "seller_guid", "item_guids")
-    require(journal_create, "TbCharStore::CreateBuyoutJournal", "CREATE TABLE IF NOT EXISTS")
-    require(journal_drop, "TbCharStore::DropBuyout", "DELETE FROM")
-    require(evidence, "TbCharStore::BuyoutEvidenceFor", "`auctionhouse`", "`mail`", "`subject`", "`receiver`")
-    require(settle, "ProcessSettlements", "EvidenceFor(settlement.record)", "PayoutFacts(settlement.record",
-            "tbhost::ahbot::PlanSettlement(", "if (step.restore)", "else if (step.deleteRow)",
-            "TbCharStore::DeleteAuctionRow(settlement.record.auctionId)", "SendMissingPayout(state, settlement,",
-            "else if (step.payout != tbhost::ahbot::PayoutAction::Done)",
-            "DisposeBoughtItems(settlement)", "TbCharStore::DropBuyout(settlement.record.auctionId)",
-            "++state.bought", "state.copperSpent += settlement.record.total")
-    if "if (evidence->auctionListed)" in settle:
-        raise AssertionError("a listed row must not decide the settlement on its own (review: a split can commit a "
-                             "payout and leave the delete behind; PlanSettlement also reads the payout mails)")
-    if settle.find("++state.bought") < settle.find("DisposeBoughtItems(settlement)"):
-        raise AssertionError("the sale counts only once its items are disposed of, after both payouts landed")
-    finish_at = settle.find("else if (step.finish)")
-    if finish_at < 0 or settle.find("++state.bought") < finish_at:
-        raise AssertionError("the sale may be counted only by the finish step")
-    if settle.count("++state.bought") != 1:
-        raise AssertionError("exactly one place counts a sale")
-    if "state.bought" in settle[settle.find("Phase::Waiting"):settle.find("Phase::Verifying")]:
-        raise AssertionError("a true commit answer is not proof of the sale: the evidence read decides")
-    require(sold_mail, "SendSoldMail", "MailDraft(SoldMailSubject(record)",
-            "AuctionHouseMgr::BuildAuctionSoldMailBody(", "CalculateAuctionHouseCut(", "AddMoney(",
-            "MailReceiver(nullptr, record.sellerGuid)", "CharacterDatabase.AsyncCommitTransaction(trans)")
-    require(refund_mail, "SendRefundMail", "QueueRefundMail(house, record, trans)",
-            "CharacterDatabase.AsyncCommitTransaction(trans)")
-    require(refund_queue, "QueueRefundMail", "MailDraft(RefundMailSubject(record)", "AddMoney(record.refund)",
-            "MailReceiver(nullptr, record.bidderGuid)", "CONFIG_MAIL_DELIVERY_DELAY")
-    require(service, "std::string SoldMailSubject(", "BuildAuctionMailSubject(", "AuctionMailType::Sold")
-    require(service, "std::string RefundMailSubject(", "AuctionMailType::Outbid")
-    # The core prepares the mail statements for the asynchronous connection only, so a direct commit asserts on
-    # the synchronous connection's missing statement. The queued commit is safe because no evidence read starts
-    # while one of these futures is still open (PayoutsInFlight).
-    for mail in (sold_mail, refund_mail):
-        if "DirectCommitTransaction(" in mail:
-            raise AssertionError("a payout mail must not commit directly: the mail statements are prepared for the "
-                                 "asynchronous connection only")
-    require(service, "SendMissingPayout", "state.payoutCommits.push_back(SendSoldMail(",
-            "state.payoutCommits.push_back(SendRefundMail(")
-    require(service, "bool PayoutsInFlight(", "payoutCommits", "std::future_status::ready")
-    require(settle, "ProcessSettlements", "PayoutsInFlight(state)")
-    require(recover, "RecoverBuyouts", "PayoutsInFlight(state)")
-    require(pure, "TbHostAhBotBuyerPure.h", "enum class PayoutAction", "inline PayoutAction NextPayoutAction(",
-            "struct SettlementFacts", "struct SettlementStep", "inline SettlementStep PlanSettlement(",
-            "inline std::vector<std::size_t> RecoveryPass(")
-    require(store, "TbCharStore::BuyoutRecord", "struct BuyoutEvidence", "bool RefundDue() const",
-            "inline std::optional<BuyoutEvidence> BuyoutEvidenceFor(")
-    if "if (!soldMail && soldPayable)" not in function_body(pure, "inline PayoutAction NextPayoutAction("):
-        raise AssertionError("a missing sold mail must be sent before the refund is considered, and only to a "
-                             "receiver that still exists")
-    require(recover, "RecoverBuyouts", "TbCharStore::LoadBuyouts(", "RecoveryPass(", "state.recoveryCursor",
-            "EvidenceFor(record)", "tbhost::ahbot::PlanSettlement(", "FinishListedJournalSale(record)",
-            "state.payoutCommits.push_back(SendSoldMail(record))", "state.payoutCommits.push_back(SendRefundMail(record))",
-            "DisposeJournalItems(record, true)", "TbCharStore::DropBuyout(record.auctionId)")
-    if "if (evidence->auctionListed)" in recover:
-        raise AssertionError("a listed journal row must not be dropped on its own (review: a split can commit a "
-                             "payout and leave the delete behind)")
-    require(finish_listed, "FinishListedJournalSale", "house->RemoveAuction(trans, auction)", "FSetState(ITEM_REMOVED)",
-            "item->SaveToDB(trans)", "TbCharStore::DeleteAuctionRow(record.auctionId)")
-    require(journal_load, "TbCharStore::LoadBuyouts", "ORDER BY", "`kind`")
-
-    # --- TBF #622: the offline buyer bids on player auctions. ---
-    # The bid is journaled before any money moves, the outbid bidder's refund is written in the settlement, and the
-    # auction row (and its bidder-history row) is written with it. A refund that landed while the row did not is
-    # finished by writing the row, never by paying the refund twice.
-    require(start_bid, "StartBid", "MakeBidRecord(", "TbCharStore::RecordBuyout(record)",
-            "QueueRefundMail(house, record, trans)", "TbCharStore::AppendBidRow(trans, record,",
-            "posting->Bidder = buyer", "posting->BidAmount = amount", "posting->BidderHistory.insert(buyer)",
-            "ObjectAccessor::FindConnectedPlayer(posting->Owner)",
-            "SendAuctionOwnerBidNotification(posting)", "CharacterDatabase.AsyncCommitTransaction(trans)")
-    if start_bid.find("QueueRefundMail(") > start_bid.find("TbCharStore::AppendBidRow("):
-        raise AssertionError("the refund must be appended before the row update, reading the posting's previous bidder")
-    if start_bid.find("TbCharStore::RecordBuyout(record)") > start_bid.find("CharacterDatabase.BeginTransaction("):
-        raise AssertionError("the bid journal row must be durable before its transaction starts")
-    if start_bid.find("TbCharStore::AppendBidRow(") > start_bid.find("posting->Bidder = buyer"):
-        raise AssertionError("the posting changes only after its row statements are queued")
-    if "!sCharacterCache->HasCharacterCacheEntry(posting->Bidder)" not in start_bid:
-        raise AssertionError("a bid must not outbid a character whose refund can never be written")
-    if "SendAuctionOutbid(" in start_bid:
-        raise AssertionError("the refund mail must carry the delivery delay, as the buyout's does")
-    require(bid_row, "TbCharStore::AppendBidRow", "UPDATE `auctionhouse` SET `bidder` = ",
-            "`bidAmount` = ", "`serverFlags` = ", "INSERT IGNORE INTO `auction_bidders`", "record.auctionId")
-    require(restore_bid, "RestoreBid", "posting->Bidder = record.bidderGuid", "posting->BidAmount = record.refund",
-            "posting->BidderHistory.erase(buyer)", "TbCharStore::DropBuyout(record.auctionId)")
-    require(persist_bid, "PersistBid", "TbCharStore::AppendBidRow(trans, record,", "posting->Bidder = buyer",
-            "posting->BidAmount = record.total", "state.payoutCommits.push_back(")
-    require(bid_evidence, "TbCharStore::BidEvidenceFor", "`auctionhouse`", "`bidder`", "`bidAmount`", "`mail`",
-            "`receiver`", "`money`", "`subject`")
-    require(settle, "ProcessSettlements", "EvidenceForBid(settlement.record)", "BidFacts(settlement.record",
-            "tbhost::ahbot::PlanBidSettlement(", "RestoreBid(settlement.record", "PersistBid(state, settlement.record)",
-            "SendBidRefundAgain(state, settlement, nowMs)", "++state.bids")
-    if settle.count("++state.bids") != 1:
-        raise AssertionError("exactly one place counts a bid")
-    if settle.find("++state.bids") < settle.find("else if (step.finish)"):
-        raise AssertionError("the bid may be counted only by the finish step")
-    require(recover, "RecoverBuyouts", "TbCharStore::JournalKind::Bid", "EvidenceForBid(record)",
-            "tbhost::ahbot::PlanBidSettlement(", "PersistBid(state, record)")
-    require(journal_write, "TbCharStore::RecordBuyout", "`kind`", "static_cast<std::uint32_t>(record.kind)")
-    require(journal_probe, "TbCharStore::HasBuyoutJournal", '"kind"')
-    require(journal_create, "TbCharStore::CreateBuyoutJournal", "`kind` tinyint unsigned NOT NULL DEFAULT 0")
-    require(service, "bool EnsureBuyoutJournal(", "HasBuyoutJournalKind()", "AddBuyoutJournalKind()")
-    require(store, "TbCharStore::BuyoutRecord", "enum class JournalKind", "JournalKind kind", "struct BidEvidence")
-    require(pure, "TbHostAhBotBuyerPure.h", "inline bool IsBuyerCandidate(",
-            "struct BidSettlementFacts", "struct BidSettlementStep",
-            "inline BidSettlementStep PlanBidSettlement(")
-
-    # The docs and the admin page describe bidding as wired, not deferred.
-    if "Buyouts only" in economy or "not read at all yet" in economy or "not wired" in economy:
-        raise AssertionError("docs/server/settings/economy.md must describe bidding as wired")
-    if "BidAgainstPlayers" not in economy or "AlwaysBidMaxCalculatedPrice" not in economy:
-        raise AssertionError("economy.md must name both bid keys")
-    if "Buyouts only in this round" in notes or "there is no public offline" in notes.lower():
-        raise AssertionError("forever/docs/AHBOT-304-NOTES.md must not say bids are deferred")
-    if "BidAgainstPlayers" not in notes:
-        raise AssertionError("the AHBOT notes must describe the bid switch")
-    if "Bids=" not in admin_commands:
-        raise AssertionError("docs/server/admin-commands.md must list the Bids= status counter")
-    if "processed >= kJournalRecoveryPerTick" in recover:
-        raise AssertionError("the recovery pass must rotate through the journal, not always read the first rows")
-    require(restore, "RestoreSettlement", "TbCharStore::DropBuyout(settlement.record.auctionId)")
-    require(dispose, "DisposeBoughtItems", "FSetState(ITEM_REMOVED)", "item->SaveToDB(cleanup)",
-            "CharacterDatabase.CommitTransaction(cleanup)")
-    if "FSetState(" in restore or "SaveToDB(" in restore:
-        raise AssertionError("the restore must not touch the listing's items: they are deleted only after a "
-                             "confirmed sale, and SaveToDB would have destroyed them")
-    require(service, "void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)",
-            "Item::DeleteFromDB(", "CharacterDatabase.CommitTransaction(cleanup)")
-    if "DirectCommitTransaction" in function_body(service, "void DisposeJournalItems("):
-        raise AssertionError("the journal item rows are deleted through the asynchronous connection's own statements")
-
-    # --- Review s, finding 2: a settlement whose read does not answer is never given up. ---
-    for forbidden in ("kSettlementReadAttempts", "it is given up", "DropSettlementObjects(", "readFailures >="):
-        if forbidden in settle or forbidden in service.replace(drop, "").replace(restore, ""):
-            raise AssertionError(f"a settlement must never be given up ({forbidden})")
-    if "SettlementAfterCommit(" in settle or "SettlementAfterReadBack(" in settle:
-        raise AssertionError("the transaction answer is not a verdict in either direction: the evidence decides")
-    require(restore, "RestoreSettlement", "AddAuction(CharacterDatabaseTransaction()")
-    require(drop, "DropSettlementObjects", "delete item;", "Items.clear()")
-    if "DropSettlementObjects(settlement)" not in restore:
-        raise AssertionError("the missing-house restore must free the settlement's Item objects")
-    require(settle, "ProcessSettlements", "kSettlementChecksPerTick", "SettlementReadPlan(", "retryAtMs",
-            "settlement.commit.get()", "Phase::Verifying", "HoldUnreadSettlement(settlement, nowMs)")
-    hold_unread = function_body(service, "void HoldUnreadSettlement(")
-    require(hold_unread, "HoldUnreadSettlement", "kSettlementRetryMs",
-            "could not be checked in the characters database", "readFailures")
-    if "if (verdict" in settle or "== SettlementVerdict" in settle:
-        raise AssertionError("the settlement must branch on the evidence read, not on a verdict")
-    require(service, "AnyUnconfirmedSettlement", "settlement.readFailures > 0")
-    no_evidence_at = settle.find("if (!evidence)")
-    if no_evidence_at < 0:
-        raise AssertionError("a settlement whose evidence read does not answer must keep its place")
-    no_evidence_branch = settle[no_evidence_at:settle.find("continue;", no_evidence_at)]
-    for forbidden in ("RestoreSettlement(", "++state.bought", "DisposeBoughtItems(", "DropBuyout("):
-        if forbidden in no_evidence_branch:
-            raise AssertionError(f"a failed evidence read is never a verdict, but it reaches {forbidden}")
-    if "held.push_back(" not in no_evidence_branch:
-        raise AssertionError("a settlement whose evidence read does not answer is kept, never dropped")
-
-    # --- Review s, finding 1: one failed read must not hold up the auctions behind it. ---
-    require(settle, "ProcessSettlements", "SettlementSlot", "settlements.size()")
-    require(pure, "TbHostAhBotBuyerPure.h", "struct SettlementSlot", "inline std::vector<bool> SettlementReadPlan(")
-    if "settlements.front()" in settle:
-        raise AssertionError("the pass must visit every held settlement, not just the queue front")
-    if "break;" in settle:
-        raise AssertionError("a held settlement must not stop the pass: the entries behind it are independent")
-
-    # --- Review round 2 finding 3: the settlement work runs inside the slice budget. ---
-    require(settle, "ProcessSettlements", "std::chrono::steady_clock::time_point const& started", "std::uint64_t budgetUs")
-    budget_at = settle.find("SliceSpent(started, budgetUs)")
-    evidence_at = settle.find("EvidenceFor(settlement.record)")
-    if budget_at < 0 or evidence_at < 0 or budget_at > evidence_at:
-        raise AssertionError("the settlement's evidence read must be checked against the slice budget first")
-    if "CommitTransaction(" in settle:
-        raise AssertionError("the settlement pass must not run its own transaction: each payout is its own statement")
-
-    for forbidden in ("DELETE FROM", "PExecute", "Query(", "Execute("):
-        if forbidden in step or forbidden in settle or forbidden in restore or forbidden in dispose or forbidden in enqueue:
-            raise AssertionError(f"the buyer must not use {forbidden}")
-
-    update_body = function_body(service, "void Update(")
-    if "ProcessSettlements(" in update_body:
-        raise AssertionError("settlement reads must run inside the budgeted slice, not at the top of Update")
-    require(update_body, "Update", "JournalReady(state, nowMs)", "RecoverBuyouts(state)")
-    recover_at = update_body.find("RecoverBuyouts(state)")
-    enabled_at = update_body.find("if (!Enabled())")
-    if recover_at < 0 or (enabled_at >= 0 and recover_at > enabled_at):
-        raise AssertionError("journal rows a previous run left behind must be finished whatever the service switch")
-    # With the buyer off nothing reads or writes the journal, so its information_schema probe must not run at all;
-    # the buyer-on path is rate limited by the probe gate while the characters database does not answer.
-    journal_ready = function_body(service, "bool JournalReady(")
-    require(journal_ready, "JournalReady", "journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, nowMs)",
-            "EnsureBuyoutJournal(state)")
-    if "TbCharStore::HasBuyoutJournal" in journal_ready:
-        raise AssertionError("JournalReady must not probe the journal table: with the buyer off the check must not "
-                             "run at all, and with it on the probe is rate limited in EnsureBuyoutJournal")
-    journal_probe = function_body(service, "bool EnsureBuyoutJournal(")
-    require(journal_probe, "EnsureBuyoutJournal", "journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, NowMs())",
-            "journalGate.Missed(", "TbCharStore::HasBuyoutJournal(&answered)")
-    if "journalAbsent" in service:
-        raise AssertionError("an answered 'no table' is not remembered separately: the buyer-off path never asks")
-    reload_body = function_body(service, "std::string Reload()")
-    require(reload_body, "Reload", "journalGate.Reset()", "journalCreateTried = false")
-    if "if (!EnsureBuyoutJournal(state))" not in step:
-        raise AssertionError("the buyer must take no listing while its journal is unusable")
-    if "if (!EnsureBuyoutJournal(state))" not in enqueue:
-        raise AssertionError("the buy cycle must not start while its journal is unusable")
-    if "if (!state.buyoutsRecovered)" not in enqueue:
-        raise AssertionError("the buy cycle must wait for the journal recovery: a row of this run's in-flight "
-                             "buyout must never be read by the recovery")
 
     # --- Finding 2b: unknown ownership is not a player. ---
     require(kind, "CandidateKind", "ClassifyPoolOwnership(", "OwnerKind::Unknown")
@@ -385,7 +227,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("the scan must not look an account up per listing: OwnerKindFor coalesces it")
     slice_body = function_body(service, "void RunBudgetedSlice(")
     require(slice_body, "RunBudgetedSlice", "EnqueueBuyCycle(state, started)", "state.ownerLookups = 0",
-            "StepBuyOne(state)", "maxOps", "budgetUs", "ProcessSettlements(state, started, budgetUs)")
+            "StepBuyOne(state)", "maxOps", "budgetUs")
     loop_at = slice_body.find("while (ops < maxOps)")
     check_at = slice_body.find("SliceSpent(started, budgetUs)", loop_at)
     work_at = slice_body.find("StepExpireRemoval(", loop_at)
@@ -461,13 +303,12 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     require(step, "StepBuyOne", "GetAuction(", "BuyCandidateFacts const facts = CandidateFactsFor(",
             "IsBuyerCandidate(facts,", "EvaluateAhBotBuyerCandidate(",
             "BuyoutTotal(", "BuyerAmountFits(", "ClampBuyerCopper(", "BuyerActFor(", "BidRefusedByConfig(",
-            "++state.skippedBid", "act == tbhost::ahbot::BuyerAct::Buyout && facts.ownerConnected",
-            "StartBid(state, house, houseId, auctionId, posting, buyer, eval.amount)")
+            "++state.skippedBid", "act == tbhost::ahbot::BuyerAct::Buyout && facts.ownerConnected")
     if step.find("BidRefusedByConfig(") > step.find("++state.skippedBid"):
         raise AssertionError("a config-refused bid must be counted in SkippedBid, not as a price skip")
-    if step.find("BuyerActFor(") > step.find("StartBid("):
+    if step.find("BuyerActFor(") > step.find("state.purchase.Bid("):
         raise AssertionError("the bid branch must come from the buyer's verdict, not from a second rule")
-    if step.find("facts.ownerConnected") > step.find("StartBid("):
+    if step.find("facts.ownerConnected") > step.find("state.purchase.Bid("):
         raise AssertionError("a connected poster must refuse only the buyout branch, before the bid is started")
     # Review 392 finding 3: the vendor cap compares the whole posting with the whole stack's vendor value.
     require(step, "StepBuyOne", "VendorStackValue(proto->GetSellPrice(), count)")
@@ -503,7 +344,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     for required in ("IsBuyCandidate", "IsBuyerCandidate", "IsBidCandidate", "BuyoutTotal", "BuyerAmountFits",
                      "BuyerActFor", "BidRefusedByConfig", "PickCount", "kBuyerScanCap", "OwnerKind",
                      "OwnerKind::Unknown", "ClampBuyerCopper", "BuyScanCursor", "ownerConnected", "bidderConnected",
-                     "struct BidSettlementFacts", "struct BidSettlementStep", "inline BidSettlementStep PlanBidSettlement("):
+                     "BuyerStartRefusal"):
         if required not in pure:
             raise AssertionError(f"TbHostAhBotBuyerPure.h is missing {required}")
 
@@ -534,12 +375,40 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("gen_aiplayerbot_conf.py --check failed:\n" + generated.stdout + generated.stderr)
 
 
+def host_sources():
+    found = {}
+    for folder, _, names in os.walk(os.path.join(ROOT, "forever", "src")):
+        for name in names:
+            if name.endswith((".cpp", ".h")):
+                rel = os.path.relpath(os.path.join(folder, name), ROOT)
+                found[rel] = read(rel)
+    return found
+
+
+def core_text(relative):
+    """The core's file at the pin, from FOREVER_CORE or a checkout in the home directory; None when there is none."""
+    pin = read("forever/PINNED_CORE").strip()
+    home = os.path.expanduser("~")
+    for core in (os.environ.get("FOREVER_CORE"), os.path.join(home, "ForeverCore"),
+                 os.path.join(home, f"ForeverCore-{pin[:9]}")):
+        if not core or not os.path.isdir(core):
+            continue
+        run = subprocess.run(["git", "-C", core, "show", f"{pin}:{relative}"], capture_output=True, text=True)
+        if run.returncode == 0:
+            return run.stdout
+    return None
+
+
 def run_check():
     check_buyer_wiring(
         read("forever/src/host/TbHostAhBot.cpp"),
         read("forever/src/host/TbHostGuild.cpp"),
         read("forever/src/host/TbHostAhBotBuyerPure.h"),
-        read("forever/src/host/TbCharStore.h"),
+        read("forever/src/host/TbHostAhBotPurchase.h"),
+        read("CMakeLists.txt"),
+        read("forever/sql/characters/2026_12_23_21_tb_ahbot_buyout_old.sql"),
+        host_sources(),
+        read("forever/src/TbScripts.cpp"),
         read("forever/src/host/TbHostAhBotPricing.h"),
         read("forever/src/host/TbHostAhBotPricing.cpp"),
         read("forever/src/host/TbHostAhBotPool.h"),
@@ -556,12 +425,124 @@ class TestAhBotBuyerWiring(unittest.TestCase):
     def test_files_exist(self):
         for rel in (
             "forever/src/host/TbHostAhBotBuyerPure.h",
+            "forever/src/host/TbHostAhBotPurchase.h",
             "forever/tools/test_ahbot_buyer_policy.cpp",
+            "forever/tools/test_ahbot_buyer_purchase.cpp",
         ):
             self.assertTrue(os.path.exists(os.path.join(ROOT, rel)), rel)
 
     def test_wiring(self):
         run_check()
+
+
+class TestCoreAtThePin(unittest.TestCase):
+    """What the one-transaction buyer rests on. A core update that changes one of these must fail here."""
+
+    def file(self, relative):
+        text = core_text(relative)
+        if text is None:
+            self.skipTest("no core checkout with the pinned commit (set FOREVER_CORE)")
+        return text
+
+    def body(self, relative, signature):
+        body = function_body(self.file(relative), signature)
+        self.assertTrue(body, f"{signature} is gone from {relative}")
+        return body
+
+    def test_a_lost_connection_never_splits_a_transaction(self):
+        connection = "src/server/database/Database/MySQLConnection.cpp"
+        self.assertIn("m_lostInTransaction = true", self.body(connection, "bool MySQLConnection::_LostOpenTransaction()"))
+        for signature in ("bool MySQLConnection::Execute(char const* sql)",
+                          "bool MySQLConnection::Execute(PreparedStatementBase* stmt)"):
+            self.assertIn("_LostOpenTransaction()", self.body(connection, signature))
+        self.assertIn("running all {} queries again", self.body(connection, "int MySQLConnection::ExecuteTransaction("))
+
+    def test_the_commit_is_reported_and_a_lost_one_is_not_rerun(self):
+        attempt = self.body("src/server/database/Database/MySQLConnection.cpp",
+                            "int MySQLConnection::TryExecuteTransaction(")
+        lost = attempt[attempt.find("if (!CommitTransaction())"):]
+        self.assertIn("return CR_SERVER_LOST;", lost)
+        self.assertIn("may or may not have been applied", lost)
+
+    def test_the_async_commit_answers_a_future(self):
+        pool = self.body("src/server/database/Database/DatabaseWorkerPool.cpp",
+                         "TransactionCallback DatabaseWorkerPool<T>::AsyncCommitTransaction(")
+        self.assertIn("std::future<bool> result", pool)
+        self.assertIn("return TransactionTask::Execute(conn, transaction);", pool)
+
+    def test_remove_auction_frees_no_item_and_add_without_a_transaction_writes_nothing(self):
+        auctions = "src/server/game/AuctionHouse/AuctionHouseMgr.cpp"
+        remove = function_body(self.file(auctions),
+                               "std::map<uint32, AuctionPosting>::node_type AuctionHouseObject::RemoveAuction(")
+        self.assertIn("CHAR_DEL_AUCTION", remove)
+        self.assertIn("sAuctionMgr->RemoveAItem(item->GetGUID());", remove)  # untracked, not deleted
+        self.assertNotIn("delete ", remove)
+        self.assertIn("_itemsByAuctionId.extract(", remove)
+        add = self.body(auctions, "void AuctionHouseObject::AddAuction(")
+        inserts = add.find("CHAR_INS_AUCTION);")
+        self.assertGreater(inserts, add.rfind("if (trans)", 0, inserts))
+        self.assertGreater(add.rfind("if (trans)", 0, inserts), 0)
+
+    def test_a_removed_item_is_destroyed_by_its_save(self):
+        save = self.body("src/server/game/Entities/Item/Item.cpp", "void Item::SaveToDB(")
+        removed = save[save.find("case ITEM_REMOVED:"):save.find("case ITEM_UNCHANGED:")]
+        self.assertIn("delete this;", removed)
+
+    def test_a_read_runs_behind_the_transactions_queued_before_it(self):
+        # One worker thread runs one io_context that every async transaction and query is posted to, in order.
+        pool = "src/server/database/Database/DatabaseWorkerPool.cpp"
+        post = "boost::asio::post(_ioContext->get_executor()"
+        for signature in ("QueryCallback DatabaseWorkerPool<T>::AsyncQuery(char const* sql)",
+                          "TransactionCallback DatabaseWorkerPool<T>::AsyncCommitTransaction(",
+                          "void DatabaseWorkerPool<T>::CommitTransaction("):
+            self.assertIn(post, self.body(pool, signature))
+        connection = self.body("src/server/database/Database/MySQLConnection.cpp",
+                               "void MySQLConnection::StartWorkerThread(")
+        self.assertIn("std::thread([context] { context->run(); })", connection)
+        handlers = self.file("src/server/game/Handlers/AuctionHouseHandler.cpp")
+        self.assertNotIn("DirectCommitTransaction", handlers)
+        self.assertNotIn("DirectExecute", handlers)
+
+    def test_a_reload_adds_through_add_auction_which_tells_the_scripts(self):
+        auctions = "src/server/game/AuctionHouse/AuctionHouseMgr.cpp"
+        self.assertIn("auctionHouse->AddAuction(nullptr, std::move(auction));",
+                      self.body(auctions, "void AuctionHouseMgr::LoadAuctions()"))
+        add = self.body(auctions, "void AuctionHouseObject::AddAuction(")
+        self.assertTrue(add.rstrip().endswith("sScriptMgr->OnAuctionAdd(this, addedAuction);\n}"))
+        self.assertIn("ASSERT_WITH_SIDE_EFFECTS(_itemsByGuid.emplace(item->GetGUID(), item).second);",
+                      self.body(auctions, "void AuctionHouseMgr::AddAItem("))
+        self.assertIn("sAuctionMgr->LoadAuctions();", self.file("src/server/scripts/Commands/cs_reload.cpp"))
+
+    def test_the_guard_error_only_fails_the_transaction(self):
+        # MySQL 1242 (a subquery returning two rows) is not among the errors the core aborts or reconnects on: the
+        # statement fails, the transaction is rolled back and reported as not committed.
+        connection = "src/server/database/Database/MySQLConnection.cpp"
+        handler = self.body(connection, "bool MySQLConnection::_HandleMySQLErrno(")
+        self.assertNotIn("ER_SUBQUERY_NO_1_ROW", handler)
+        self.assertIn("return false;", handler[handler.find("default:"):])
+        attempt = self.body(connection, "int MySQLConnection::TryExecuteTransaction(")
+        self.assertIn("RollbackTransaction();\n            return errorCode;", attempt)
+        task = self.body("src/server/database/Database/Transaction.cpp", "bool TransactionTask::Execute(")
+        self.assertIn("if (errorCode == ER_LOCK_DEADLOCK)", task)
+
+    def test_a_reload_without_item_rows_deletes_without_telling(self):
+        # Why the transaction proves the listing itself: the core's loader deletes a listing whose items it did not
+        # get, and no script is told.
+        load = self.body("src/server/game/AuctionHouse/AuctionHouseMgr.cpp", "void AuctionHouseMgr::LoadAuctions()")
+        gone = load[load.find("has no items"):]
+        self.assertLess(gone.find("CHAR_DEL_AUCTION"), gone.find("continue;"))
+
+    def test_the_bid_row_is_the_core_s_own(self):
+        statements = self.file("src/server/database/Database/Implementation/CharacterDatabase.cpp")
+        self.assertIn('CHAR_UPD_AUCTION_BID, "UPDATE auctionhouse SET bidder = ?, bidAmount = ?, serverFlags = ? '
+                      'WHERE id = ?"', statements)
+
+    def test_a_rerun_cannot_mail_twice(self):
+        mail = self.body("src/server/game/Mails/Mail.cpp", "void MailDraft::SendMailTo(")
+        self.assertIn("uint64 mailId = sObjectMgr->GenerateMailID();", mail)
+        sql = self.file("sql/base/characters_database.sql")
+        table = sql[sql.find("CREATE TABLE `mail` ("):]
+        self.assertIn("PRIMARY KEY (`id`)", table[:table.find(";")])
 
 
 if __name__ == "__main__":

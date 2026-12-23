@@ -25,6 +25,7 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.EnableOffSpecStrategies`](#aiplayerbotenableoffspecstrategies) | `1` | Adds the hybrid off-spec kit by default: healers attack when the group is stable, damage specs spot-heal a low ally. |
 | [`AiPlayerbot.HolyPaladinMeleeWeave`](#aiplayerbotholypaladinmeleeweave) | `1` | Grouped Holy paladins walk into melee of non-raid targets to weave Holy Strike and Seal of Wisdom when no urgent heal is needed. |
 | [`AiPlayerbot.HunterCarveInReachOnly`](#aiplayerbothuntercarveinreachonly) | `0` | Survival hunters cast Carve only on a target already in melee reach, never walking in for it. |
+| [`AiPlayerbot.HunterSummonHawk`](#aiplayerbothuntersummonhawk) | `0` | Lets hunters cast Summon Hawk. Off for now: a fault in the server core could stop the server. |
 | [`AiPlayerbot.HunterViperOnLowMana`](#aiplayerbothunterviperonlowmana) | `1` | Switches hunters to Aspect of the Viper when low on mana; on ForeverCore only a hunter granted spell 415423 can switch. |
 | [`AiPlayerbot.PaladinJudgementUpkeep`](#aiplayerbotpaladinjudgementupkeep) | `1` | Assigns paladins to maintain Judgements of Wisdom and Light on bosses. |
 | [`AiPlayerbot.PartyHealthstones`](#aiplayerbotpartyhealthstones) | `1` | A party warlock hands its own Healthstone to party bots that have none and keeps extra Soul Shards for them. |
@@ -67,6 +68,19 @@ Makes Survival hunters cast Carve only on a target that is already within melee 
 Carve is a melee cone that shares its 10 second cooldown with Multi-Shot. With the setting at `0`, the Carve row walks the hunter to its target first. At a tank-held boss that put the hunter inside the shot's dead zone, where the dead-zone step-out carried it back out, and the loop repeated every 10 seconds, costing shots and Auto Shot time.
 
 With `1`, Carve is cast only when the target is within 5 yards edge to edge. A mob on the hunter stays in reach, so Carve still fires in the solo and dungeon melee case. A manual `carve` order can still walk.
+
+</details>
+
+### `AiPlayerbot.HunterSummonHawk`
+Lets hunter bots cast *Summon Hawk* (Beast Mastery). It is off until the core checks that the hawk's target is still in the world; it can stop the server. With `0` no bot casts it on its own, and a bot told to cast it says why it does not.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+- The fault is in the server core's script for the summoned hawk: it can ask an enemy that already left the world whether the hawk may attack it, and the server stops.
+- With `0` the rotation goes on with its other shots; nothing waits for the hawk.
+- A real player's own Summon Hawk is not touched by this setting.
 
 </details>
 

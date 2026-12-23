@@ -14,6 +14,7 @@
 // after the engine tick; no database call.
 #include "host/TbHostProfessionUpkeep.h"
 
+#include "host/TbRunLent.h"
 #include "host/TbHostCapitalErrands.h"
 #include "runtime/policy/hire/HireStockPolicy.h"
 #include "host/TbHostGuild.h"
@@ -217,7 +218,7 @@ void EnsureEnchantKit(Player* bot, BotState& st)
 
 bool StartCast(Player* bot, BotState& st, uint32_t spellId, Item* item, bool enchant, uint32_t enchantId)
 {
-    if (!bot->GetSession() || !item)
+    if (!bot->GetSession() || !item || TortoiseBots::SpendsLentItem(bot, spellId, item))
         return false;
     if (bot->isMoving())
         bot->StopMoving();
@@ -344,6 +345,8 @@ Item* FindDisenchantItem(Player* bot, BotState& st, bool sharesWithRealPlayer)
         if (!proto || item->IsInTrade())
             return ItemSearchCallbackResult::Continue;
         uint64_t const guidLow = item->GetGUID().GetCounter();
+        if (TortoiseBots::RunGivenItems::Has(guidLow))     // lent for a dungeon run: never broken down
+            return ItemSearchCallbackResult::Continue;
         auto const failed = st.failedItems.find(guidLow);
         if (failed != st.failedItems.end() && st.nowMs < failed->second)
             return ItemSearchCallbackResult::Continue;
@@ -396,6 +399,8 @@ EnchantChoice FindEnchant(Player* bot, BotState& st)
     for (EnchantEntry const& entry : Catalogue())
     {
         if (entry.reagents.empty() || !bot->HasSpell(entry.spellId))
+            continue;
+        if (TortoiseBots::SpendsLentItem(bot, entry.spellId, nullptr))
             continue;
         SpellInfo const* spell = sSpellMgr->GetSpellInfo(entry.spellId, DIFFICULTY_NONE);
         if (!spell)

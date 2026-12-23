@@ -24,6 +24,7 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 #include "host/TbCommandedEquipHost.h"
 #include "host/TbHostMoved.h"
 #include "host/TbBackpackSlots.h"
@@ -434,6 +435,14 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
             bool carriedBySwap = false;   // the core's swap moves what is left in the old bag into the new one
             if (newBagSlot > 0 && oldBagBag && !oldBagBag->IsEmpty())
             {
+                // A dungeon run's lent item stays where it is (the core refuses a move of it, and the swap would carry
+                // it along): the whole bag is left alone, without a word, and waits for the run to take the item back.
+                // The next attempt is the 300 s equipment audit's, or new loot's.
+                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                    if (Item* content = oldBagBag->GetItemByPos(i))
+                        if (TortoiseBots::RunGivenItems::Has(content->GetGUID().GetCounter()))
+                            return;
+
                 // The core's swap carries the old bag's content into an empty new bag taken from the inventory, so
                 // only what that bag cannot take has to move first. Nothing moves unless all of it has room to go
                 // to: a swap that cannot be done leaves everything as it was, and an item is never destroyed.
