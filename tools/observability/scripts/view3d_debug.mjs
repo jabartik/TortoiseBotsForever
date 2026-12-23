@@ -141,3 +141,25 @@ assert.equal(api.spellLine.visible, false);
 assert.equal(api.ccGroup.children.filter((c) => c.visible).length, 0);
 console.log("PASS targets: tank loss, spell target line, crowd control");
 assert.deepEqual(view.errors, []);
+
+// ---- mobs that join a fight after it started
+const add = (id, name, target) => ({ ...worm, id, name, target });
+const late = Debug.createWatcher(40);
+late.push({ units: [unit(), healer] }, 1000);
+late.push({ units: [unit(), healer, add("90", "Murk Worm", "1")] }, 2000);
+late.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("91", "Ooze", "1")] }, 4000);
+assert.equal(late.marks().length, 0, "mobs of the first five seconds are the pull");
+late.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("92", "Patrol", "3")] }, 9000);
+late.push({ units: [unit(), healer, add("92", "Patrol", "1")] }, 10000);
+assert.deepEqual(kinds(late), ["late"]);
+assert.equal(late.marks()[0].title, "Patrol joined late");
+assert.equal(late.marks()[0].reason, "Went for Priest");
+for (let t = 12000; t <= 18000; t += 2000) late.push({ units: [unit(), healer] }, t);
+late.push({ units: [unit(), healer, add("93", "Next Pack", "1")] }, 20000);
+assert.equal(late.marks().length, 1, "a quiet spell starts a new pull");
+const opened = Debug.createWatcher(40);
+opened.push({ units: [unit(), healer, add("90", "Murk Worm", "1")] }, 1000);
+opened.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("91", "Ooze", "1")] }, 2000);
+assert.deepEqual(kinds(opened), ["late"], "opened mid-fight: whoever is there is the pull, a newcomer is late");
+console.log("PASS late joins");
+assert.deepEqual(view.errors, []);

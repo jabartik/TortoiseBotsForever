@@ -8,7 +8,7 @@
   const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
   const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
   const REST = { d: "drinking", e: "eating" };
-  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank" };
+  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late" };
 
   const clean = (s, max) => Core.cleanText(s == null ? "" : s, max || 96);
   const isParty = (u) => !!u && (u.kind === "agent" || u.kind === "party");
@@ -100,18 +100,19 @@
 
   const STALL_MS = 60000;    // a running run with no step change, fight or movement for this long
   const STALL_YD = 3;
+  const PULL_MS = 5000;      // hostiles that join within this time of the first belong to the pull
   const GAP_MS = 10000;      // a longer hole in the feed (pause, lost serve) starts the comparisons afresh
   const DEATH_WHY_MS = 10000;
 
-  // Watches consecutive frames and keeps a mark for each death, wipe, pause, stall, tank loss.
+  // Watches consecutive frames and keeps a mark for each death, wipe, pause, stall, tank loss and late join.
   function createWatcher(keep) {
     const max = keep || 40;
     let marks = [], version = 0, nextId = 1;
     let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
-    let still = null, switched = new Map();
+    let still = null, pull = null, switched = new Map();
 
     function reset() {
-      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = null; switched = new Map();
+      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map();
     }
     function add(kind, at, pos, title, reason) {
       const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
@@ -196,6 +197,24 @@
         const victim = Core.resolveTarget(u, units, byId);
         if (victim && (isParty(victim) || victim.kind === "pet")) engaged.push([u, victim]);
       }
+      if (engaged.length) {
+        // A page that opens in the middle of a fight takes everyone it sees as the pull.
+        if (!pull) pull = { start: prev.size ? nowMs : nowMs - PULL_MS - 1, ids: new Set(), quiet: 0, all: !prev.size };
+        pull.quiet = 0;
+        for (const [mob, victim] of engaged) {
+          const id = String(mob.id);
+          if (pull.ids.has(id)) continue;
+          if (!pull.all && nowMs - pull.start > PULL_MS) {
+            add("late", nowMs, posOf(mob), clean(mob.name, 48) + " joined late", "Went for " + clean(victim.name, 48));
+          }
+          pull.ids.add(id);
+        }
+        pull.all = false;
+      } else if (pull) {
+        if (!pull.quiet) pull.quiet = nowMs;
+        else if (nowMs - pull.quiet >= PULL_MS) pull = null;
+      }
+
       // A mob that leaves a living tank for somebody else.
       for (const [mob, victim] of engaged) {
         const was = prev.get(String(mob.id));
