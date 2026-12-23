@@ -73675,6 +73675,81 @@ static void TestSecondResumeLiftsTheFightBackGate()
     CHECK(r.step == 3 && r.standPullNoWalkAsked && r.gateHold == 0);
 }
 
+// #1265 (Alcaz Prison 10): with TortoiseBots.Run.BodyPullFloorFilter on, an enemy a floor below the firing stand that neither a
+// sight line nor a walk reaches holds nothing in the fight-back return; reached, on the stand's floor, or with the key off it
+// holds as before.
+static void TestStandFightBackLeavesOutAnotherFloor()
+{
+    DungeonPlan plan;
+    PlanStep entryMove = Step(PlanStepKind::Move, -8796.0f, 2930.0f, 18.7f);
+    PlanStep rest = Step(PlanStepKind::Rest, -8796.0f, 2943.0f, 18.7f);
+    PlanStep stand = Step(PlanStepKind::Move, -8800.5f, 2972.0f, 17.4f);
+    PlanStep pull = PullStep(-8797.0f, {255373},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+    auto const play = [&](bool key, float z, bool reachable, float leadZ = 18.7f)
+    {
+        RunTuning const saved = Tuning();
+        RunTuning tuned = saved;
+        tuned.bodyPullFloorFilter = key;
+        SetTuning(tuned);
+        Facts f = Party(-8796.0f);
+        f.leadY = 2943.0f;
+        f.leadZ = leadZ;
+        f.members = {MemberAt("Tanky", -8796.0f, 2943.0f, leadZ, 0), MemberAt("Prist", -8795.0f, 2943.0f, leadZ, 1)};
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float pz) { return pz; };
+        f.rescueRead = true;
+        f.rescueReadX = -8800.5f;
+        f.rescueReadY = 2972.0f;
+        f.rescueReadZ = 17.4f;
+        StandPackReach u; // Commander Folkar, 15.7 yd off the stand and 11.5 yd under it
+        u.entry = 260386;
+        u.guid = 50;
+        u.x = -8808.46f;
+        u.y = 2979.09f;
+        u.z = z;
+        u.reachYd = 20.0f;
+        u.reachable = reachable;
+        f.rescueReach = {u};
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        std::string seen;
+        for (int i = 0; i < 12 && r.state == State::Running && seen.empty(); ++i)
+            if (Tick(r, f).rfind("move -8800.5 2972.0 17.4", 0) == 0)
+                seen = "walks";
+        SetTuning(saved);
+        return seen.empty() ? r.note : seen;
+    };
+    CHECK(play(true, 5.86f, false) == "walks");
+    CHECK(Has(play(true, 5.86f, true), "is held by entry 260386"));   // in sight, or a way up
+    CHECK(Has(play(false, 5.86f, false), "is held by entry 260386")); // the key off: as before
+    CHECK(Has(play(true, 17.4f, false), "is held by entry 260386"));  // the stand's own floor
+    // A rising return: the party stands below, level with the unit: the unit is within the way's heights and holds.
+    CHECK(Has(play(true, 5.86f, false, 5.86f), "is held by entry 260386"));
+    // Only a read that did not happen counts as reaching. An incomplete way (what an unconnected floor answers) goes through
+    // NavPathReaches, as the body scan's: ending on the upper floor it reaches nothing, ending on the unit it does.
+    namespace fx = TortoiseBots::run::facts;
+    fx::PathObs way;
+    CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f)); // no query
+    way.valid = true;
+    CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f)); // the query gave no result
+    way.calculated = true;
+    way.incomplete = true;
+    way.endX = -8800.5f; // the way stops on the stand's floor
+    way.endY = 2972.0f;
+    way.endZ = 17.4f;
+    CHECK(!fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
+    way.endX = -8808.0f; // ... and here by the unit
+    way.endY = 2979.0f;
+    way.endZ = 5.9f;
+    CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
+    way.incomplete = false;
+    way.noPath = true;
+    CHECK(!fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
+}
+
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
 // WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
 // probe nothing.
@@ -122108,6 +122183,7 @@ int main()
     TestStandFightBackMoveClearGateNamesItsBlocker();
     TestSecondResumeLiftsTheResumeGate();
     TestSecondResumeLiftsTheFightBackGate();
+    TestStandFightBackLeavesOutAnotherFloor();
     TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
     TestRescueUnitStandsOnlyWhenNothingMovesIt();
     TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();

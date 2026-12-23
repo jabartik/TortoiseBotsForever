@@ -41358,6 +41358,11 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
     for (const StandPackReach& u : *full)
     {
+        // #1265 (Alcaz Prison 10): a unit outside the whole height range of the way, lead bot to stand, by the floor limit, that
+        // neither a sight line nor a walk reaches cannot wake on the return (the body scan's limit and key).
+        if (Tuning().bodyPullFloorFilter &&
+            BodyPullScanOtherFloor(u.z, std::clamp(u.z, std::min(f.leadZ, s.z), std::max(f.leadZ, s.z)), u.reachable))
+            continue;
         if (!StandingUnitHoldsNothing(r, f, pull, s, u))
             counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
