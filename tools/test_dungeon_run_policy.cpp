@@ -14487,55 +14487,106 @@ static void TestSkipOfALivingBossReturnsFirst()
     }
 }
 
-// #1265: a skip of a living boss with two dead beside him and a living resurrector: the return it owes takes the entrance
-// way like a resume's, so no `revive party` raises the bodies where the boss stands. The raised stand at the entrance and
-// are not brought back to the lead bot beside him: the return itself takes the party to the clear point.
+// #1265: a skip of a living boss (or a resume with a full wipe's return owed) with two dead and a living resurrector: the
+// return takes the entrance way, so no `revive party` raises the bodies where the boss stands. The raised stand at the
+// entrance, the lead bot alive 80 yd off (or already on the clear point): no bring and no gather walks them to it, the
+// return itself teleports each to the clear point once everybody is alive.
 static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
 {
     DungeonPlan const plan = BossSkipPlan(120.0f);
-    Run r = BossSkipRun(plan, true);
-    CHECK(Skip(r));
-    float leadX = 80.0f;
-    std::map<std::string, std::uint32_t> upAt; // the raise lands late, one member long after the other
-    std::map<std::string, float> at = {{"Ann", 80.0f}, {"Bo", 80.0f}};
-    bool returned = false;
-    for (std::uint32_t ms = 0; ms <= 120000 && r.state == State::Running && r.step == 3; ms += kTickMs)
+    struct Case
     {
-        Facts f = BossSkipFacts(leadX, true);
-        f.reviveRouteReturn = true;
-        f.rezzer = true;
-        f.rezzerAlive = true;
-        f.members = {MemberAt("Cy", leadX, 0.0f, 0.0f, 3.0f), MemberAt("Di", leadX, 0.0f, 0.0f, 3.0f)};
-        for (auto const& one : at)
-            if (upAt.count(one.first) && ms >= upAt[one.first])
-                f.members.push_back(MemberAt(one.first, one.second, 0.0f, 0.0f, std::fabs(leadX - one.second)));
-            else
-                f.deadNames.push_back(one.first);
-        f.dead = static_cast<std::uint32_t>(f.deadNames.size());
-        f.alive = 5 - f.dead;
-        if (r.rescueScanWanted)
-            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
-        std::string const order = Tick(r, f);
-        CHECK(order != "revive party");
-        CHECK(order.compare(0, 6, "bring ") != 0);
-        for (std::string const& name : r.ghostRescues)
-            if (!upAt.count(name))
-            {
-                upAt[name] = ms + (name == "Ann" ? 2000u : 30000u);
-                at[name] = 0.0f; // the entrance
-            }
-        if (order.compare(0, 7, "rescue ") == 0)
+        bool resume;
+        float leadX;
+    };
+    for (Case const c : {Case{false, 80.0f}, Case{true, 80.0f}, Case{true, 40.0f}})
+    {
+        float leadX = c.leadX;
+        Run r = c.resume ? Start(&plan, 3) : BossSkipRun(plan, true);
+        if (c.resume)
         {
-            returned = true;
-            for (auto& one : at)
-                if (order.find(one.first) != std::string::npos)
-                    one.second = 40.0f;
-            if (order.compare(0, 12, "rescue from ") == 0)
-                leadX = 40.0f;
+            Facts wiped = BossSkipFacts(80.0f, true);
+            wiped.members.clear();
+            wiped.leadAlive = false;
+            wiped.dead = 5;
+            wiped.alive = 0;
+            wiped.deadNames = {"Tanky", "Ann", "Bo", "Cy", "Di"};
+            Tick(r, BossSkipFacts(80.0f, true));
+            Tick(r, wiped);
+            Tick(r, wiped);
+            CHECK(r.wipeReturnOwed && !r.wipeReturnStandRow);
+            Pause(r, "paused by the test");
+            CHECK(Resume(r));
         }
+        else
+            CHECK(Skip(r));
+        std::map<std::string, std::uint32_t> upAt; // the raise lands late, one member long after the other
+        std::map<std::string, float> at = {{"Ann", 80.0f}, {"Bo", 80.0f}};
+        bool returned = false;
+        for (std::uint32_t ms = 0; ms <= 180000 && r.state == State::Running &&
+             !(c.resume && returned && !r.wipeReturnOwed && !r.strandOn && at["Ann"] == 40.0f && at["Bo"] == 40.0f && leadX == 40.0f);
+             ms += kTickMs)
+        {
+            Facts f = BossSkipFacts(leadX, true);
+            f.reviveRouteReturn = true;
+            f.rezzer = true;
+            f.rezzerAlive = true;
+            f.members = {MemberAt("Cy", leadX, 0.0f, 0.0f, 3.0f), MemberAt("Di", leadX, 0.0f, 0.0f, 3.0f)};
+            for (auto const& one : at)
+                if (upAt.count(one.first) && ms >= upAt[one.first])
+                    f.members.push_back(MemberAt(one.first, one.second, 0.0f, 0.0f, std::fabs(leadX - one.second)));
+                else
+                    f.deadNames.push_back(one.first);
+            for (MemberFact const& m : f.members) // the host: the farthest member (RollUpParty)
+                f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+            f.dead = static_cast<std::uint32_t>(f.deadNames.size());
+            f.alive = 5 - f.dead;
+            if (r.rescueScanWanted)
+                RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+            std::string const order = Tick(r, f);
+            CHECK(order != "revive party");
+            CHECK(order.compare(0, 6, "bring ") != 0);
+            CHECK(r.note.find("gathering on the lead bot") == std::string::npos);
+            CHECK(r.note.find("did not start") == std::string::npos);
+            for (std::string const& name : r.ghostRescues)
+                if (!upAt.count(name))
+                {
+                    upAt[name] = ms + (name == "Ann" ? 2000u : 15000u); // one long after the other
+                    at[name] = 0.0f; // the entrance
+                }
+            if (order.compare(0, 7, "rescue ") == 0)
+            {
+                returned = true;
+                for (auto& one : at)
+                    if (order.find(one.first) != std::string::npos)
+                        one.second = 40.0f;
+                if (order.compare(0, 12, "rescue from ") == 0)
+                    leadX = 40.0f;
+            }
+        }
+        CHECK(upAt.size() == 2 && returned && leadX == 40.0f && at["Ann"] == 40.0f && at["Bo"] == 40.0f);
+        if (!c.resume)
+            CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
+        else
+            CHECK(r.state == State::Running && !r.wipeReturnOwed);
     }
-    CHECK(upAt.size() == 2 && returned && leadX == 40.0f && at["Ann"] == 40.0f && at["Bo"] == 40.0f);
-    CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
+    // No return owed: the regroup gathers as before.
+    {
+        Run r = Start(&plan, 3);
+        Pause(r, "paused by the test");
+        CHECK(Resume(r));
+        CHECK(!r.wipeReturnOwed);
+        bool gathered = false;
+        for (int i = 0; i < 10 && !gathered; ++i)
+        {
+            Facts f = BossSkipFacts(80.0f, false);
+            f.members = {MemberAt("Ann", 0.0f, 0.0f, 0.0f, 80.0f)};
+            f.maxMemberYd = 80.0f;
+            Tick(r, f);
+            gathered = r.note.find("gathering on the lead bot") != std::string::npos;
+        }
+        CHECK(gathered);
+    }
 }
 
 // #1265 (live Dire Maul North, Kromcrush): every later point is clear of him, the straight way to the next one is not: it
@@ -19145,8 +19196,6 @@ static void TestFullPartyWipeReturnsByTheRescue()
         for (int i = 0; i < 30; ++i)
             Tick(r, dead); // the corpse run
         Facts gather = Party(0);
-        gather.maxMemberYd = 40;
-        CHECK(Tick(r, gather) == "move 0.0 0.0 0.0");
         gather.maxMemberYd = 5;
         // The four bots stand at the entrance beside the lead bot; the floor under every landing is dry.
         for (const char* name : {"Ann", "Bo", "Cy", "Di"})
@@ -19873,9 +19922,9 @@ static Facts WipedDeepIn(DungeonPlan& plan, Run& r, std::vector<MemberFact> memb
 
 // Issue #828 live replay (Shadowfang Keep step 66): after the full wipe the return took ~10 min because the revived
 // party walked the plan's cleared route back for 4-5 min (RouteReturnTick), rested at the entrance, then walked the
-// rest. The full wipe's return is one rescue teleport, armed as soon as the bots are up and together: the route never
-// starts, no rest runs at the entrance, and the first teleport goes out well inside 60 s. A party still not up and
-// together 60 s after the wipe pauses naming who blocks it (bounded), not after the old 4-minute revive clock.
+// rest. The full wipe's return is one rescue teleport, armed as soon as the bots are all alive: the route never starts,
+// no rest runs at the entrance, and the first teleport goes out well inside 60 s. It takes each bot from where it stands:
+// nobody gathers first (#1265), so a party that is up but apart is no reason to wait or to pause.
 static void TestWipeReturnStartsWithinSixtySeconds()
 {
     DungeonPlan plan;
@@ -19885,14 +19934,10 @@ static void TestWipeReturnStartsWithinSixtySeconds()
     // route walk of all 65 cleared points.
     Facts back = WipedDeepIn(plan, r, {Mem("Ann", 30), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
     back.maxMemberYd = 30;
-    std::string const gather = Tick(r, back);
-    CHECK(gather == "move 0.0 0.0 0.0");
+    // The regroup ends with the whole-party rescue armed at once, and no rest at the entrance holds it.
+    CHECK(Tick(r, back).empty());
     CHECK(r.routeReturn.empty());
     CHECK(r.state == State::Running && r.note.find("walking the plan's way back") == std::string::npos);
-    // She comes in: the regroup ends with the whole-party rescue armed, and no rest at the entrance holds it.
-    back.members[0].yd = 5.0f;
-    back.maxMemberYd = 5;
-    CHECK(Tick(r, back).empty());
     CHECK(!r.regroup && r.strandDue && r.strandWipe && r.phase == Phase::Begin);
     CHECK(r.note.find("resting") == std::string::npos);
     RescueReadClear(back, r);
@@ -19911,51 +19956,27 @@ static void TestWipeReturnStartsWithinSixtySeconds()
     CHECK(sent[4] == "rescue from 0.0 0.0 0.0 to " + Num(tx) + " " + Num(ty) + " " + Num(tz) + " skip");
     CHECK(r.state == State::Running);
 
-    // Bounded, counted from the last member being up (issue #828 live: a ghost's own run back is no blocker, a
-    // party that is up but not together is). Ann is up 30 yd away: 60 s of that pauses the return with the reason
-    // and her name, instead of the old walk-back wait (the live run lost 10 min to it).
-    DungeonPlan stuckPlan;
-    Run stuck;
-    Facts stuckBack = WipedDeepIn(stuckPlan, stuck, {Mem("Ann", 30)});
-    stuckBack.maxMemberYd = 30;
-    CHECK(stuckBack.dead == 0 && stuckBack.leadAlive);
-    for (std::uint32_t ms = kTickMs; ms <= kWipeReturnStartMs + 2000 && stuck.state == State::Running; ms += kTickMs)
-        Tick(stuck, stuckBack, kTickMs);
-    CHECK(stuck.state == State::Paused);
-    CHECK(stuck.note.find("the full wipe's return did not start within 60 s of the party being up") == 0);
-    CHECK(stuck.note.find("Ann (running back)") != std::string::npos);
+    // A party that is up and apart for longer than the return's 60 s never pauses for it: the return is armed already.
+    DungeonPlan apartPlan;
+    Run apart;
+    Facts apartBack = WipedDeepIn(apartPlan, apart, {Mem("Ann", 30)});
+    apartBack.maxMemberYd = 30;
+    CHECK(apartBack.dead == 0 && apartBack.leadAlive);
+    CHECK(Tick(apart, apartBack).empty() && apart.strandDue);
+    CHECK(apart.state == State::Running && apart.note.find("did not start") == std::string::npos);
 }
 
-// Issue #1265 (Scholomance 558, Vectus): a full wipe revives a bot 30 yd from the lead bot on the same floor; the bot
-// stays in Run::waitFor, so the survivor bring skips it, the revive bring only takes members past 40 yd and the route
-// return is off during the wipe return. The regroup then sits on the gather until the 60 s pause names it. After the
-// gather was sent and the bot stood still kStuckSummonMs, the near-wipe survivor bring must queue it for FarBringTick.
-static void TestWipeReturnBringsAStuckWaitForMember()
+// Issue #1265 (Scholomance 558, Vectus): a full wipe revives a bot 30 yd from the lead bot on the same floor, and the
+// regroup sat on the gather until the 60 s pause named it. The return needs no gather: it takes her from there.
+static void TestWipeReturnTakesAStuckWaitForMember()
 {
     DungeonPlan plan;
     Run r;
     Facts back = WipedDeepIn(plan, r, {Mem("Tanky", 0), Mem("Ann", 30), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)});
     back.maxMemberYd = 30;
-    std::string brought;
-    int at = 0;
-    for (int i = 1; i <= static_cast<int>(kWipeReturnStartMs / kTickMs) && r.state == State::Running; ++i)
-    {
-        std::string const o = Tick(r, back);
-        if (o == "bring Ann")
-        {
-            brought = o;
-            at = i;
-            break;
-        }
-    }
-    CHECK(brought == "bring Ann");
-    CHECK(at == 16);
-    CHECK(r.state == State::Running);
-    // It lands beside the lead bot: the regroup ends with the whole-party rescue armed and inside the 60 s bound.
-    back.members[1] = Mem("Ann", 5);
-    back.maxMemberYd = 5;
+    // Nothing to bring first: the return is armed at once and takes her from where she stands.
     CHECK(Tick(r, back).empty());
-    CHECK(!r.regroup && r.strandDue && r.strandWipe);
+    CHECK(!r.regroup && r.strandDue && r.strandWipe && r.farBringDue.empty());
     RescueReadClear(back, r);
     std::vector<std::string> sent;
     for (int i = 0; i < 8 && sent.size() < 5; ++i)
@@ -19965,48 +19986,7 @@ static void TestWipeReturnBringsAStuckWaitForMember()
             sent.push_back(o);
     }
     CHECK(sent.size() == 5);
-}
-
-// Review of batch 1222 (#1265): two revived waitFor members stand 30 yd from the lead bot after a bot-only full wipe, and both are
-// queued for the far bring. Between the first and the second bring a new fight starts (a third member gets an attacker). The
-// queue kept the second member and the dispatch read only the lead bot and the recipient, so he was teleported on stale
-// clearance. Right before each bring the whole safety gate is read again: a shut gate drops him from the queue, and he may
-// qualify again once it holds.
-static void TestWipeBringReadsTheSafetyGateAgainBeforeEachBring()
-{
-    DungeonPlan plan;
-    Run r;
-    Facts f = WipedDeepIn(plan, r, {Mem("Tanky", 0), Mem("Ann", 30), Mem("Bo", 30), Mem("Cy", 5), Mem("Di", 5)});
-    f.maxMemberYd = 30;
-    std::string first;
-    for (int i = 1; i <= static_cast<int>(kWipeReturnStartMs / kTickMs) && r.state == State::Running && first.empty(); ++i)
-    {
-        std::string const o = Tick(r, f);
-        if (o.rfind("bring ", 0) == 0)
-            first = o;
-    }
-    CHECK(first == "bring Ann");
-    CHECK(r.farBringDue.count("Bo") == 1);
-    // The first bring lands; a new fight starts and a third member has an attacker. No bring of Bo may go out on the old
-    // clearance, and he leaves the queue.
-    f.members[1] = Mem("Ann", 5);
-    f.members[3].attackers = 1;
-    std::vector<std::string> sent;
-    for (int i = 0; i < 6; ++i)
-    {
-        std::string const o = Tick(r, f);
-        if (!o.empty())
-            sent.push_back(o);
-    }
-    CHECK(std::find(sent.begin(), sent.end(), "bring Bo") == sent.end());
-    CHECK(r.farBringDue.count("Bo") == 0 && r.farBringWipeGate.count("Bo") == 0);
-    CHECK(r.state == State::Running);
-    // The fight is over: he qualifies again and is brought.
-    f.members[3].attackers = 0;
-    bool again = false;
-    for (int i = 0; i < 40 && r.state == State::Running && !again; ++i)
-        again = Tick(r, f) == "bring Bo";
-    CHECK(again);
+    CHECK(std::any_of(sent.begin(), sent.end(), [](std::string const& o) { return o.rfind("rescue Ann from 30.0 ", 0) == 0; }));
 }
 
 // Issue #828 live replay (Shadowfang Keep step 66, last death 22:20:47): after the full wipe the bots released and
@@ -120984,8 +120964,7 @@ int main()
     TestWipeReturnRetryKeepsItsLanding_krom1();
     TestWipeReturnMemberRefusedPauses();
     TestWipeReturnStartsWithinSixtySeconds();
-    TestWipeReturnBringsAStuckWaitForMember();
-    TestWipeBringReadsTheSafetyGateAgainBeforeEachBring();
+    TestWipeReturnTakesAStuckWaitForMember();
     TestWipeReturnWaitsForGhosts();
     TestWipeGhostReturnDropsDepartedGhost();
     TestFarGhostIsRaisedAndBroughtNotLeftToRunBack();

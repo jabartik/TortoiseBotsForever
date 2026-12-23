@@ -32029,7 +32029,7 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
     bool const atTarget = (landStand != static_cast<std::size_t>(-1) && out.target == landStand)
         ? StandReturnArrived(r, p, f.leadX, f.leadY, f.leadZ, landedYd)
         : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) <= landedYd;
-    if (atTarget)
+    if (atTarget && (r.wipeReturnStandRow || PartyGathered(f))) // #1265: members still away are teleported too
     {
         const std::vector<StandPackReach>* const read = RescueLiveReach(f, p.x, p.y, p.z);
         if (read && !LiveHostileNearPoint(*read, p.x, p.y, p.z))
@@ -58943,6 +58943,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // the dead where they lie (the hold below) before any `revive party` sends them on a corpse run. Only the hold's own
     // verdict releases them; the return stays owed and arms after it.
     bool const wipeReturnReleases = wipeReturnOwns && !WipeReturnKeepsBodies(r);
+    // #1265: a full wipe's return teleports every member from where it stands (the raised at the entrance, the lead bot
+    // beside what they fled): with everybody alive nobody gathers first, or they would walk there through the packs.
+    bool const returnFetches = wipeReturnOwns && !r.wipeReturnStandRow && f.dead == 0 && f.leadAlive &&
+        StragglersInFight(f).empty(); // a member still fighting is waited for
     if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))
     {
         r.regroupMs += dt;
@@ -58988,7 +58992,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     return order;
                 }
             }
-            else if ((r.wipeUpMs += dt) >= kWipeReturnStartMs && !PartyGathered(f))
+            else if ((r.wipeUpMs += dt) >= kWipeReturnStartMs && !PartyGathered(f) && !returnFetches)
             {
                 Pause(r, "the full wipe's return did not start within " + std::to_string(kWipeReturnStartMs / 1000) +
                     " s of the party being up: " + WaitNote(r, f) + " (bring it to the lead bot, then .bot run resume)");
@@ -59218,7 +59222,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 Pause(r, RegroupStillDeadText(r, f));
             return order;
         }
-        if (!PartyGathered(f) && !f.anyInCombat && !r.gatherWaived)
+        if (!PartyGathered(f) && !f.anyInCombat && !r.gatherWaived && !returnFetches)
         {
             // A revived bot far away is summoned before the gather walks it.
             if (SummonRevived(r, f, order))
