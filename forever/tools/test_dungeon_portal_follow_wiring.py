@@ -3,7 +3,7 @@
 
 The rule itself is tested in forever/tools/test_engine_map.cpp.
 
-Run: python3 -m unittest forever/tools/test_portal_follow_wiring.py
+Run: python3 -m unittest forever/tools/test_dungeon_portal_follow_wiring.py
 """
 import unittest
 from pathlib import Path
