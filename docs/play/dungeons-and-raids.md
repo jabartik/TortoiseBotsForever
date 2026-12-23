@@ -134,7 +134,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [The Stockade](dungeons/the-stockade.md): the five legs, 34 pulls and 5 boss steps, run to the end at level 28.
 - [Scarlet Monastery: Graveyard](dungeons/scarlet-graveyard.md): the three legs, 37 pulls and 2 boss steps, run to the end at level 34.
 - [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 40 pulls and 2 boss steps, run to the end at level 34.
-- [Scarlet Monastery: Cathedral](dungeons/scarlet-cathedral.md): the two legs, 52 pulls and the event hold, run to the end at level 40.
+- [Scarlet Monastery: Cathedral](dungeons/scarlet-cathedral.md): the two legs, 53 pulls and the event hold, run to the end at level 40.
 - [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
 - [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.

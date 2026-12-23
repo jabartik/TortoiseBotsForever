@@ -5,6 +5,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Run: in Shadowfang Keep a fight that reaches Deathstalker Vincent, who cannot die, no longer holds the run on its step (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Blackfathom Deeps gets rows for the places that failed on core 0.1.44; proven by a full run (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Scarlet Cathedral pulls its nave and door packs from stands, one group at a time; proven by a full run (#1265)
 - Dungeon plans on ForeverCore 0.1.44: in Alcaz Prison pull group 3 is shot from a stand that sees it, proven by a full run (#1265)
 - With `AiPlayerbot.AvoidAoeKeepLanding = 1` a bot stepping out of a fire or cloud walks to the spot it chose instead of picking a new one every moment, and no longer stands still between two clouds; off by default (#1265)
 - A hunter fighting more than eight enemies no longer forgets where the stealthed one was, so Flare still goes there.

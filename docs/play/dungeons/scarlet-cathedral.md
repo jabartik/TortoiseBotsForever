@@ -2,7 +2,7 @@
 id: play-dungeons-scarlet-cathedral
 title: "Scarlet Monastery: Cathedral Guide"
 category: play
-summary: "The Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 73 steps, 52 pulls, its event hold, the run keys, the weak spots and the run."
+summary: "The Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 99 steps, 53 pulls, its event hold, the run keys, the weak spots and the run."
 tags: [guide, dungeon, scarlet-cathedral, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -17,8 +17,8 @@ reference_order: 29
 level: 40
 status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
-players_blurb: "The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 run."
-guide_blurb: "the two legs, 52 pulls and the event hold, run to the end at level 40"
+players_blurb: "The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run."
+guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level 40"
 ---
 
 # Scarlet Monastery: Cathedral Guide
@@ -27,7 +27,7 @@ The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathe
 
 - **Recommended level:** 40 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `scarlet_cathedral` (2 legs, 73 steps, 52 pulls, an event hold).
+- **Plan:** `scarlet_cathedral` (2 legs, 99 steps, 53 pulls, an event hold).
 - **Time:** about 43 min in the run.
 
 Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 99 steps in 42 minutes, Mograine and Whitemane dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
@@ -86,6 +86,11 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 ## Proof
 
 - **Proof run (2026-12-07, level 40):** 73 of 73 steps in about 43 minutes, the Mograine and Whitemane event finished by itself, 1 death, 0 wipes, 0 pauses and 0 helps.
+
+## Rows for core 0.1.44
+
+The nave, the door and the last packs are now pulled from stands and fought back, with rests, so one pack comes at a time. The plan has 99 steps with them; step numbers in the runs described on this page are those of the earlier
+rows. Proof: one full run on core 0.1.44 at level 40: 99 of 99 steps, 0 deaths, 0 wipes, 0 pauses, in 41.7 minutes. One of the new pulls (leg 0 seq 38/39) did not fire, because its pack came with an earlier pull.
 
 ## Known limits
 
