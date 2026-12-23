@@ -30507,11 +30507,11 @@ static void TestMemberStuckSinceItsSummonIsBroughtBeforeThePause()
         Facts f = Party(0);
         f.reviveRouteReturn = bringKey;
         f.maxMemberYd = 96;
-        f.members = {Mem("Tanky", 0), Mem("Hunty", 96)};
+        f.members = {Mem("Tanky", 0), Mem("Healy", 5), Mem("Hunty", 96)};
         f.units = {Unit(7, 1, 20)};
         for (std::uint32_t i = 0; i < 600 && r.state == State::Running; ++i)
         {
-            f.members[1].x += (i % 2 ? stepEveryTick : 0.0f);
+            f.members[2].x += (i % 2 ? stepEveryTick : 0.0f);
             std::string const order = Tick(r, f);
             orders += order + "|";
         }
@@ -30537,7 +30537,7 @@ static void TestMemberStuckSinceItsSummonIsBroughtBeforeThePause()
     Facts f = Party(0);
     f.reviveRouteReturn = true;
     f.maxMemberYd = 96;
-    f.members = {Mem("Tanky", 0), Mem("Hunty", 96)};
+    f.members = {Mem("Tanky", 0), Mem("Healy", 5), Mem("Hunty", 96)};
     MarkSummoned(c, "Hunty");
     NoteSummonSpots(c, f);
     auto ceiling = [](Run run, const Facts& facts)
@@ -30552,7 +30552,7 @@ static void TestMemberStuckSinceItsSummonIsBroughtBeforeThePause()
     fight.anyInCombat = true;
     CHECK(ceiling(c, fight).empty());
     Facts own = f;
-    own.members[1].inCombat = true;
+    own.members[2].inCombat = true;
     CHECK(ceiling(c, own).find("bring") == std::string::npos);
     Facts floor = f;
     floor.leadOffFloor = true;
@@ -30563,6 +30563,40 @@ static void TestMemberStuckSinceItsSummonIsBroughtBeforeThePause()
     Run led = c;
     led.playerLed = true;
     CHECK(ceiling(led, f).empty());
+
+    // The whole ceiling: every member out of the gather was summoned, has not moved and had the ladder's rungs.
+    auto atCeiling = [&plan](const Facts& facts)
+    {
+        Run run = Start(&plan);
+        for (const MemberFact& m : facts.members)
+            if (m.yd > kGatherYd)
+            {
+                MarkSummoned(run, m.name);
+                run.straggle[m.name] = {kStragglerWalkMs, 2, kStragglerSettleMs};
+            }
+        NoteSummonSpots(run, facts);
+        std::string order;
+        GatherCeiling(run, facts, order, "the party did not gather");
+        return std::make_pair(order, run.state);
+    };
+    auto const paused = std::make_pair(std::string(), State::Paused);
+    CHECK(atCeiling(f).first == "bring Hunty");
+    // Four followers together 93 to 96 yd from a lone lead bot: the lead bot is the stray one. Nobody is teleported to it.
+    Facts lone = f;
+    lone.members = {Mem("Tanky", 0), Mem("Healy", 93), Mem("Magey", 94), Mem("Rogue", 95), Mem("Hunty", 96)};
+    CHECK(ReadFarBot(lone).leadStray);
+    CHECK(atCeiling(lone) == paused);
+    // Nobody arrived at the lead bot, or two are out: no single stuck member, the pause.
+    Facts none = f;
+    none.members = {Mem("Tanky", 0), Mem("Hunty", 96)};
+    CHECK(atCeiling(none) == paused);
+    Facts two = f;
+    two.members = {Mem("Tanky", 0), Mem("Healy", 5), Mem("Magey", 6), Mem("Rogue", 50), Mem("Hunty", 96)};
+    CHECK(atCeiling(two) == paused);
+    // The lead bot's floor unread: "not off the floor" is then no verdict, and nobody is teleported onto it.
+    Facts unread = f;
+    unread.leadFloorUnread = true;
+    CHECK(atCeiling(unread) == paused);
 }
 
 static void TestStuckStragglerThatMovedIsSummoned()
