@@ -55,6 +55,7 @@ DEFAULTS = {
     "TorchBodyMarginYd": "8",
     "RespawnedPackClears": "0",
     "PullStepCapSec": "0",
+    "PullShotStop": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",

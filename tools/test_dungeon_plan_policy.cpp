@@ -1353,15 +1353,14 @@ static void TestRestFullFlag()
     PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
     move.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
-    // Bit 20 on a pull is reserved (it switched a removed shot hold on): refused with every pull shape that carried it.
+    // Bit 20 on a pull is kPlanFlagPullShotStop (a walking tank is stopped for his shot), with any pull shape.
+    CHECK(kPlanFlagPullShotStop == 1048576);
     PlanStep pull = Step(0, 42, PlanStepKind::Pull);
     pull.entries = {7286};
-    pull.flags = kPlanFlagRestFull;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
-    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+    pull.flags = 1048576u;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None && (pull.flags & 1048576u));
     pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk | 1048576u;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
     PlanStep boss = Step(0, 43, PlanStepKind::Boss, 1.0f, 2.0f, 3.0f);
     boss.entry = 7286;
     boss.flags = kPlanFlagRestFull;

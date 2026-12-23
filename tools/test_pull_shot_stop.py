@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""A plain ranged pull stops a walking tank for his shot, only where asked (kPlanFlagPullShotStop on the run's pull row,
+or TortoiseBots.Run.PullShotStop). The real PullAction::isPossible and Execute, compiled with stand-in types.
+
+Run (needs g++): python3 -m unittest tools/test_pull_shot_stop.py
+"""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+STUBS = r'''
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+using uint8 = std::uint8_t; using uint32 = std::uint32_t;
+enum SpellCastResult { SPELL_CAST_OK, SPELL_FAILED_MOVING, SPELL_FAILED_NO_AMMO, SPELL_FAILED_SILENCED, SPELL_FAILED_LINE_OF_SIGHT };
+enum { LINEOFSIGHT_ALL_CHECKS = 1, SPELL_AURA_MOD_SILENCE = 27, UNIT_FLAG_PACIFIED = 1 };
+
+struct ObjectGuid { int v = 0; };
+struct Unit
+{
+    float distance = 25.0f;
+    float GetDistance(struct Player const*) const { return distance; }
+    ObjectGuid GetGUID() const { return {}; }
+};
+struct Player
+{
+    bool moving = true, sees = true, silenced = false, pacified = false, attackable = true;
+    bool IsWithinLOSInMap(Unit const*, int = 0) const { return sees; }
+    bool IsValidAttackTarget(Unit const*) const { return attackable; }
+    bool HasAuraType(int) const { return silenced; }
+    bool HasUnitFlag(int) const { return pacified; }
+    bool IsMounted() const { return false; }
+    void Attack(Unit*, bool) {}
+    void SetSelection(ObjectGuid) {}
+    ObjectGuid GetGUID() const { return {}; }
+};
+struct ServerFacade { bool isMoving(Player const* bot) const { return bot->moving; } };
+static ServerFacade sServerFacade;
+
+struct Event
+{
+    Event() = default;
+    Event(std::string, std::string, Player*) {}
+    std::string getSource() const { return "pull"; }
+    Player* GetOwner() const { return nullptr; }
+};
+template <class T> struct Value { void Set(T const&) {} void Reset() {} };
+struct AiObjectContext
+{
+    template <class T> Value<T>* GetValue(char const*, char const* = "") { static Value<T> value; return &value; }
+};
+#define SET_AI_VALUE(type, name, value) (void)(value)
+
+namespace ai { using Event = ::Event; }
+
+enum class PullRangedBlocker { None, NoAmmo, TooClose };
+struct PlayerbotAI;
+struct PullStrategy
+{
+    Unit* target = nullptr;
+    Player* bot = nullptr;
+    PullRangedBlocker blocker = PullRangedBlocker::None;
+    bool stationary = false, playerOrdered = false, cast = false;
+    int stops = 0;
+    static PullStrategy* Get(PlayerbotAI* ai);
+    Unit* GetTarget() const { return target; }
+    bool IsCommandStationary() const { return stationary; }
+    bool StationaryShotBlocked(Unit*) const { return false; }
+    void CancelStationaryPull() {}
+    bool IsPullPlayerOrdered() const { return playerOrdered; }
+    bool HasPullActionCast() const { return cast; }
+    void NotePullActionCast() { cast = true; }
+    uint32 GetPullActionCastAgeMs() const { return 0; }
+    void OnPullActionCompleted() {}
+    bool IsCommandPullback() const { return false; }
+    void NotePullApproach(float, bool) {}
+    void RequestPull(Unit*, bool) {}
+    float GetRange() const { return 30.0f; }
+    PullRangedBlocker GetRangedBlocker(float = -1.0f) const { return blocker; }
+    // As the real one: a blocked shot is a body pull.
+    std::string GetPullActionName() const { return blocker == PullRangedBlocker::None ? "shoot" : "reach pull"; }
+    std::string GetSpellName() const { return blocker == PullRangedBlocker::None ? "shoot bow" : ""; }
+    uint32 GetPullShotStops() const { return uint32(stops); }
+    void NotePullShotStop() { ++stops; }
+};
+
+struct PlayerbotAI
+{
+    Player* bot = nullptr;
+    PullStrategy strategy;
+    AiObjectContext context;
+    SpellCastResult refusal = SPELL_CAST_OK;    // what the core says once the bot stands
+    int stopped = 0, shots = 0, reaches = 0;
+    bool CanCastSpell(std::string, Unit*, uint8, void*, bool, bool = false, bool = false, SpellCastResult* result = nullptr)
+    {
+        // A cast-time shot is refused first of all while the bot walks.
+        SpellCastResult const now = bot->moving ? SPELL_FAILED_MOVING : refusal;
+        if (result)
+            *result = now;
+        return now == SPELL_CAST_OK;
+    }
+    void StopMoving() { ++stopped; bot->moving = false; }
+    bool DoSpecificAction(std::string const& name, Event&, bool) { if (name == "reach pull") ++reaches; else ++shots; return true; }
+    AiObjectContext* GetAiObjectContext() { return &context; }
+    void Unmount() {}
+};
+PullStrategy* PullStrategy::Get(PlayerbotAI* ai) { return &ai->strategy; }
+
+static bool g_rowFlag = false;
+namespace TortoiseBots
+{
+namespace run
+{
+inline bool BotRunPullShotStop(Player*) { return g_rowFlag; }
+inline bool WaitWalkerStillVetted(Player*, Unit*) { return true; }
+}
+namespace DungeonRun
+{
+struct RunTuning { bool pullShotStop = false; };
+inline RunTuning& Tuning() { static RunTuning tuning; return tuning; }
+}
+namespace BotCommands { inline bool IsInCommandedGroup(Player*) { return false; } }
+}
+constexpr uint32 kPullShotWaitMs = 4000;
+static void RestampPullParty(Player*, uint32, bool, bool) {}
+static bool PullTargetEngaged(Unit*, Player*) { return false; }
+static bool PatchwerkSoakersReadyForPull(PlayerbotAI*) { return true; }
+
+struct PullAction
+{
+    PlayerbotAI* ai;
+    Player* bot;
+    bool Execute(Event& event);
+    bool isPossible();
+    void InitPullAction() {}
+    Unit* GetTarget() { return ai->strategy.target; }
+};
+'''
+
+MAIN = r'''
+static int failed = 0;
+#define CHECK(name, cond) do { if (!(cond)) { std::printf("FAIL %s\n", name); ++failed; } } while (0)
+
+struct Scene
+{
+    Player bot;
+    Unit mob;
+    PlayerbotAI ai;
+    PullAction action;
+    Scene()
+    {
+        ai.bot = &bot;
+        ai.strategy.bot = &bot;
+        ai.strategy.target = &mob;
+        action.ai = &ai;
+        action.bot = &bot;
+    }
+    // One engine turn: the action runs only when it is possible; "walks on" is what the engine does otherwise.
+    bool Tick()
+    {
+        Event event;
+        return action.isPossible() && action.Execute(event);
+    }
+};
+
+// What a walking tank gets in one turn and the next, as a short string.
+static std::string Turns(Scene& s)
+{
+    std::string out;
+    for (int turn = 0; turn < 2; ++turn)
+    {
+        bool const possible = s.action.isPossible();
+        Event event;
+        bool const done = possible && s.action.Execute(event);
+        out += std::to_string(possible) + std::to_string(done) + std::to_string(s.ai.stopped) +
+            std::to_string(s.ai.shots) + std::to_string(s.ai.reaches) + " ";
+    }
+    return out;
+}
+
+static void Asked(bool row, bool key)
+{
+    g_rowFlag = row;
+    TortoiseBots::DungeonRun::Tuning().pullShotStop = key;
+}
+
+int main()
+{
+    {
+        Asked(true, false);
+        Scene s;
+        CHECK("flagged row: possible while walking", s.action.isPossible());
+        CHECK("flagged row: the turn is used to stop", s.Tick() && s.ai.stopped == 1 && s.ai.shots == 0);
+        CHECK("flagged row: the next turn shoots", s.Tick() && s.ai.shots == 1 && s.ai.stopped == 1);
+    }
+    {
+        Asked(false, true);
+        Scene s;
+        CHECK("the key alone: stop, then shot", s.Tick() && s.ai.stopped == 1 && s.Tick() && s.ai.shots == 1);
+    }
+    {
+        Asked(false, false);
+        Scene s;
+        CHECK("unflagged: refused while walking, as before", !s.action.isPossible() && !s.Tick() && s.ai.stopped == 0);
+    }
+
+    // With the flag, every other refusal is what it is without it.
+    struct Case { char const* name; void (*set)(Scene&); };
+    Case const cases[] = {
+        { "no ammunition", [](Scene& s) { s.ai.strategy.blocker = PullRangedBlocker::NoAmmo; } },
+        { "too close", [](Scene& s) { s.ai.strategy.blocker = PullRangedBlocker::TooClose; } },
+        { "silenced", [](Scene& s) { s.bot.silenced = true; s.ai.refusal = SPELL_FAILED_SILENCED; } },
+        { "pacified", [](Scene& s) { s.bot.pacified = true; s.ai.refusal = SPELL_FAILED_SILENCED; } },
+        { "no sight", [](Scene& s) { s.bot.sees = false; } },
+        { "out of range", [](Scene& s) { s.mob.distance = 31.0f; } },
+        { "not attackable", [](Scene& s) { s.bot.attackable = false; } },
+        { "a player's own pull", [](Scene& s) { s.ai.strategy.playerOrdered = true; } },
+        { "a stand pull", [](Scene& s) { s.ai.strategy.stationary = true; } },
+    };
+    for (Case const& one : cases)
+    {
+        Asked(false, false);
+        Scene plain;
+        one.set(plain);
+        std::string const before = Turns(plain);
+        Asked(true, true);
+        Scene flagged;
+        one.set(flagged);
+        CHECK(one.name, Turns(flagged) == before);
+    }
+    {
+        // A refusal only the standing cast finds: the stop is tried a few times, then the walk goes on as before.
+        Asked(true, false);
+        Scene s;
+        s.ai.refusal = SPELL_FAILED_NO_AMMO;
+        for (int turn = 0; turn < 10; ++turn)
+        {
+            s.bot.moving = true;
+            s.Tick();
+        }
+        CHECK("a hidden refusal cannot hold him for good", s.ai.stopped == 3 && !s.action.isPossible());
+    }
+    return failed ? 1 : 0;
+}
+'''
+
+
+def body(text, signature):
+    start = text.index(signature)
+    return text[start:text.index("\n}", start) + 2]
+
+
+def source():
+    actions = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
+    helper = "bool PullShotStopReady("
+    extra = body(actions, helper) + "\n" if helper in actions else ""
+    return (STUBS + extra + body(actions, "bool PullAction::Execute(Event& event)") + "\n" +
+            body(actions, "bool PullAction::isPossible()") + "\n" + MAIN)
+
+
+class PullShotStop(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("g++"), "no g++")
+    def test_stop_then_shot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cpp, exe = pathlib.Path(temp) / "t.cpp", pathlib.Path(temp) / "t"
+            cpp.write_text(source())
+            subprocess.run(["g++", "-std=c++17", str(cpp), "-o", str(exe)], check=True)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout)
+
+    def test_hooks(self):
+        hook = body((ROOT / "forever/src/host/run/TbRun.cpp").read_text(), "bool BotRunPullShotStop(Player* bot)")
+        for needed in ("State::Running", "PlanStepKind::Pull", "kPlanFlagPullShotStop"):
+            self.assertIn(needed, hook)
+        strategy = (ROOT / "ai/playerbot/strategy/generic/PullStrategy.cpp").read_text()
+        self.assertIn("pullShotStops = 0;", body(strategy, "void PullStrategy::RequestPull("))
+
+
+if __name__ == "__main__":
+    unittest.main()
