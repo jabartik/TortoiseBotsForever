@@ -80,7 +80,9 @@ class RunRecallWiring(unittest.TestCase):
 
     def test_the_host_answers_only_for_the_lead_on_his_walk_back(self):
         run = body(read("forever/src/host/run/TbRun.cpp"), "bool StandHoldWalkOfLead(Player* bot)")
-        for part in ("rec->leader == bot->GetGUID()", "DungeonRun::State::Running", "DungeonRun::StandHoldOwnsTankNow(rec->run)"):
+        for part in ("rec->leader == bot->GetGUID()", "DungeonRun::State::Running", "DungeonRun::StandHoldOwnsTankNow(rec->run)",
+                     # Not before the walk order went out: his stay point is still the firing stand until then.
+                     "rec->run.standHoldWalked"):
             self.assertIn(part, run)
 
     def test_the_lead_key_ships_off(self):
