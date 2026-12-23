@@ -3627,6 +3627,11 @@ def _creature_state_for(map_id):
     return state
 
 
+# the last file name before the rows of #1265 that move later steps down (Dire Maul East rest, Zul'Farrak camp):
+# a test of an older migration reads the plan up to here, so its step numbers stay the ones it was written for.
+BEFORE_1265_ROW_SHIFTS = '2026_12_23_09'
+
+
 def final_plan(name, skip=(), upto=None):
     """(steps {(leg, seq): row}, units [row]) of `name` after its newest plan file and every later migration naming it.
 
@@ -6276,7 +6281,7 @@ def zf_final_rows(skip=()):
     leg 8 change); `skip` leaves migrations out (a file name, a path, or a fragment of the name)."""
     base_path, _mp = shipped()['zulfarrak']
     base = {(int(s['leg']), int(s['seq'])): dict(s) for s in read_plan(base_path)['ai_dungeon_step'][1]}
-    rows, _ = final_plan('zulfarrak', skip=skip)
+    rows, _ = final_plan('zulfarrak', skip=skip, upto=BEFORE_1265_ROW_SHIFTS)
     return base, rows
 
 
@@ -9991,11 +9996,11 @@ def test_dire_maul_east_live_groups():
     final_steps, final_units = final_plan('dire_maul_east', skip=('whips_first_ironbark_floor',
                                                                    'whip_stands_stalker_stand',
                                                                    'group47_stand_group26_in_shot',
-                                                                   'group46_stand_lasher_reach'))
+                                                                   'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     errors += _dme_stand_54_errors(final_steps, final_units, spawns)
     unfixed = _dme_stand_54_errors(*final_plan('dire_maul_east', skip=(DME_STAND_FIX, 'whips_first_ironbark_floor', 'whip_stands_stalker_stand',
                                                              'group47_stand_group26_in_shot',
-                                                             'group46_stand_lasher_reach')), spawns)
+                                                             'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS), spawns)
     if sum('no upper-floor spawn' in e for e in unfixed) != 2:
         errors.append('the stand rule does not flag both -60 -380 stands on the plan without its fix: it cannot catch this issue')
     return errors
@@ -10021,13 +10026,13 @@ def test_dire_maul_east_lasher_ironbark():
                                                                    'group47_stand_group26_in_shot',
                                                                    'group28_stand_off_satyrs',
                                                                    'stalker_ambush_off_group26',
-                                                                   'group46_stand_lasher_reach'))
+                                                                   'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('lasher_ironbark', 'stand_46_29',
                                                               'whips_first_ironbark_floor', 'whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
                                                               'group28_stand_off_satyrs',
                                                               'stalker_ambush_off_group26',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10190,11 +10195,11 @@ def test_dire_maul_east_stand_46_29():
     final_steps, final_units = final_plan('dire_maul_east', skip=('whips_first_ironbark_floor',
                                                                    'whip_stands_stalker_stand',
                                                                    'group47_stand_group26_in_shot',
-                                                                   'group46_stand_lasher_reach'))
+                                                                   'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('stand_46_29', 'whips_first_ironbark_floor',
                                                               'whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10303,11 +10308,11 @@ def test_dire_maul_east_whips_first_ironbark_floor():
     errors = []
     final_steps, final_units = final_plan('dire_maul_east', skip=('whip_stands_stalker_stand',
                                                                   'group47_stand_group26_in_shot',
-                                                                  'group46_stand_lasher_reach'))
+                                                                  'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('whips_first_ironbark_floor',
                                                               'whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
 
     def pos(r):
         return (float(r['x']), float(r['y']), float(r['z']))
@@ -10449,10 +10454,10 @@ def test_dire_maul_east_whip_stands_stalker_stand():
         return [f'{DME_WHIP_STANDS_FIX} is missing']
     errors = []
     final_steps, final_units = final_plan('dire_maul_east', skip=('group47_stand_group26_in_shot',
-                                                                  'group46_stand_lasher_reach'))
+                                                                  'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10629,9 +10634,9 @@ def test_dire_maul_east_group47_stand_group26_in_shot():
     if not os.path.exists(path):
         return [f'{DME_GROUP47_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10752,9 +10757,9 @@ def test_dire_maul_east_group28_stand_off_satyrs():
     if not os.path.exists(path):
         return [f'{DME_GROUP28_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('group28_stand_off_satyrs',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, _paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10833,9 +10838,9 @@ def test_dire_maul_east_stalker_ambush_off_group26():
     if not os.path.exists(path):
         return [f'{DME_STALKER_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('stalker_ambush_off_group26',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10969,8 +10974,8 @@ def test_dire_maul_east_group46_stand_lasher_reach():
     if not os.path.exists(path):
         return [f'{DME_GROUP46_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east')
-    cur_steps, cur_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', upto=BEFORE_1265_ROW_SHIFTS)
+    cur_steps, cur_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -11283,6 +11288,8 @@ def zf_rows_after_migrations():
     """The zulfarrak step and unit rows after the plan file and every zulfarrak fix migration, in name order."""
     rows, units = zf_base_rows()
     for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_zulfarrak_*.sql'))):
+        if os.path.basename(path) > BEFORE_1265_ROW_SHIFTS:
+            continue
         rows, units = zf_apply_fix(rows, units, open(path, encoding='utf-8').read())
     return rows, units
 
@@ -17376,7 +17383,7 @@ def zf_final_plan(skip=None):
     order (like zf_final_rows, with the unit rows too); `skip` leaves one migration, or a tuple of them, out: the plan as it was
     before them."""
     skips = (skip,) if isinstance(skip, str) else tuple(skip or ())
-    return final_plan('zulfarrak', skip=skips)
+    return final_plan('zulfarrak', skip=skips, upto=BEFORE_1265_ROW_SHIFTS)
 
 
 def zf_wait_guard_problems(rows, units, wait_key, accounted=(), min_row=(0, 0)):
@@ -37585,6 +37592,65 @@ def test_uldaman_core0143():
     return problems
 
 
+def test_dire_maul_east_rests():
+    """#1265: one full rest row comes before pull group 34 (leg 0 seq 132), every later leg 0 row and its units move up
+    by one and are otherwise unchanged (379 -> 380 steps), and a second run writes nothing."""
+    m = '2026_12_23_10_tortoisebots_plan_dire_maul_east_rests.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('dire_maul_east', skip=m, upto=path)
+    rows, units = final_plan('dire_maul_east', upto=path)
+    moved = lambda leg, seq: seq + 1 if leg == 0 and seq >= 132 else seq
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (379, 380, 304, 304):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    rest = rows.get((0, 132), {})
+    if (rest.get('kind'), int(rest.get('flags') or 0)) != ('rest', 1048576) or rows.get((0, 134), {}).get('kind') != 'pull':
+        problems.append('seq 132 is not the full rest before the pull at seq 134')
+    for (leg, seq), row in old.items():
+        if dict(row, seq=0) != dict(rows.get((leg, moved(leg, seq)), {}), seq=0):
+            problems.append(f'the row {(leg, seq)} changed beyond its place')
+            break
+    sig = lambda us, f: sorted(repr(sorted(dict(u, seq=f(int(u['leg']), int(u['seq']))).items())) for u in us)
+    if sig(old_units, moved) != sig(units, lambda _leg, seq: seq):
+        problems.append('the unit rows did not move with their steps')
+    again, again_units = apply_migration(rows, units, _sql_text(path), 'dire_maul_east', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
+def test_zulfarrak_camp():
+    """#1265: leg 9 gets a rest, a stand and a stand pull of the four camp spawns after seq 5 (later rows +3), leg 8 a
+    full rest after the pull at seq 14; nothing else changes (287 -> 291 steps, 133 -> 137 units), a second run writes
+    nothing."""
+    m = '2026_12_23_11_tortoisebots_plan_zulfarrak_camp.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('zulfarrak', skip=m, upto=path)
+    rows, units = final_plan('zulfarrak', upto=path)
+    moved = lambda leg, seq: seq + 3 if leg == 9 and seq >= 6 else 16 if (leg, seq) == (8, 15) else seq
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (287, 291, 133, 137):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    got = [(k, rows.get(k, {}).get('kind'), int(rows.get(k, {}).get('flags') or 0)) for k in ((8, 15), (9, 6), (9, 7), (9, 8))]
+    if got != [((8, 15), 'rest', 1048576), ((9, 6), 'rest', 1048576), ((9, 7), 'move', 0), ((9, 8), 'pull', 8192)]:
+        problems.append(f'the new rows are {got}')
+    camp = sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 2)) for u in units
+                  if (int(u['leg']), int(u['seq'])) == (9, 8))
+    if camp != [(0, 5650, 1666.95), (1, 7246, 1662.28), (2, 7246, 1665.81), (3, 7246, 1665.86)]:
+        problems.append(f'the camp units are {camp}')
+    for (leg, seq), row in old.items():
+        if dict(row, seq=0) != dict(rows.get((leg, moved(leg, seq)), {}), seq=0):
+            problems.append(f'the row {(leg, seq)} changed beyond its place')
+            break
+    sig = lambda us, f: {repr(sorted(dict(u, seq=f(int(u['leg']), int(u['seq']))).items())) for u in us}
+    if not sig(old_units, moved) <= sig(units, lambda _leg, seq: seq):
+        problems.append('the old unit rows did not move with their steps')
+    again, again_units = apply_migration(rows, units, _sql_text(path), 'zulfarrak', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37671,6 +37737,18 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_zulfarrak_camp()
+    print('zulfarrak camp:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_dire_maul_east_rests()
+    print('dire_maul_east rests:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_uldaman_core0143()
     print('uldaman core 0143 rows:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
