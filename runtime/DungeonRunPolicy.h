@@ -1582,6 +1582,8 @@ constexpr std::uint32_t kReviveBringTries = 2;
 // The lead bot dead with a member waiting for its bring, out of combat, this long: the dead are raised beside that member
 // (DeadLeadRaiseTick).
 constexpr std::uint32_t kDeadLeadRaiseMs = 30000;
+// A step this far outside a living, skipped boss's waking reach is still too near him (BossSkipSettle).
+constexpr float kBossSkipMarginYd = 5.0f;
 // A dead member's body this close to a live, unpulled pack (or the unit's own aggro reach plus kLiveHostileMarginYd when
 // that is more: the same clearance the run's walks and stands keep): no revive and no resurrection raises the member
 // there, the deaths loop otherwise (Maraudon purple: a mage raised on its own body 9.9 yd from a live trickster camp
@@ -3008,6 +3010,10 @@ struct Facts
     std::vector<RezBodyRead> rezBodies;
     // The landings Run::raiseSpots asked for on the tick before (a spot not listed was not read).
     std::vector<RaiseLanding> raiseLandings;
+    // A boss step's own living boss as the glue found him: where he stands (his home while he fights or runs back) and
+    // the largest waking reach any of the party's bots has on him.
+    bool bossWakeRead = false;
+    float bossWakeX = 0.0f, bossWakeY = 0.0f, bossWakeZ = 0.0f, bossWakeYd = 0.0f;
     std::vector<ai::ApproachPoint> fetchSpots;
     // AiPlayerbot.DungeonRunFightForward (default 1): FightForwardTick may leave the moves to a close pack out.
     bool fightForward = true;
@@ -5970,6 +5976,15 @@ struct Run
     std::vector<RaiseSpot> raiseSpots;
     std::uint64_t raiseAskAtMs = 0;
     std::string raiseWhy;
+    // The skip of a living boss (BossSkipArm, BossSkipSettle): the boss row whose living boss was last read, where and how far he wakes;
+    // the row whose skip waits for the party's return to the last clear point, and whether that return was started; the
+    // row the run already paused once for (no second pause), and whether it stands in that pause now.
+    std::size_t bossAliveRow = static_cast<std::size_t>(-1);
+    float bossAliveX = 0.0f, bossAliveY = 0.0f, bossAliveZ = 0.0f, bossAliveYd = 0.0f;
+    std::size_t bossSkipRow = static_cast<std::size_t>(-1);
+    bool bossSkipArmed = false;
+    std::size_t bossSkipAskedRow = static_cast<std::size_t>(-1);
+    bool bossSkipPaused = false;
     bool walkBack = false;
     bool walkBackDirect = false; // straight to the last point in hops (before a replay of every point)
     std::size_t walkBackStart = 0; // the plan step the walk back began at (the straight target, or the replay's start)
@@ -12044,6 +12059,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.wipeReturnDue = false;
     r.wipeReturnStandRow = false;
     r.standRefused = false;
+    r.bossSkipRow = static_cast<std::size_t>(-1); // a skip of a living boss ends with its row
+    r.bossSkipPaused = false;
     r.pendingMissing = 0;
     // #940: the loot fight-cut marker belongs to the step it was set in: a step done by any route drops it, so a later
     // return to that step (a wipe go-back) does not name a fight of the earlier visit in its note.
@@ -13026,6 +13043,7 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
         r.note = UnreachableMoveStopNote(r);
         return false;
     }
+    r.bossSkipPaused = false; // #1265: a resume of the skip's question takes him on
     // A run holding in escort mode (Run::escortWait, EscortWaitDue) has no row of its own: the wait goes on where it
     // stands (EscortWaitTick), the party at the event's NPC, with no step to reset and no route to regroup (the plan's
     // last point would walk it away from him). Every other pause needs its row.
@@ -13305,6 +13323,14 @@ TB_RUN_FN bool Skip(Run& r)
     if (r.state == State::Done || !s)
         return false;
     bool const wasPaused = r.state == State::Paused;
+    // #1265: a boss who lives. The first skip brings the party back to the last clear point before it goes on
+    // (BossSkipArm, BossSkipSettle); a skip while that return is under way, or from the pause it ends in, goes on at
+    // once, the party walking the plan's way from where it stands. A skip through a held fight stays one, and a
+    // player-led run skips as before (the player leads the way).
+    bool const fromBack = r.bossSkipRow == r.step || (wasPaused && r.bossSkipPaused && r.bossSkipAskedRow == r.step);
+    bool const backFirst = !fromBack && s->kind == PlanStepKind::Boss && r.bossAliveRow == r.step && !r.playerLed &&
+        !HeldFightSkipAllowed(r);
+    r.bossSkipPaused = false;
     // A skip a held fight allowed (the pause for a unit that cannot die now, or the running step whose whole fight is
     // such units, HeldFightSkipAllowed) lets those units go for the leg: they are no event fight, so the next step does
     // not pause on them again (the watch stays, CannotDieNow still reads them held).
@@ -13337,7 +13363,7 @@ TB_RUN_FN bool Skip(Run& r)
         r.missing.insert(r.pendingMissing);
     if (s->kind == PlanStepKind::Open)
         r.skippedOpenStep = r.step;
-    if (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss)
+    if (!backFirst && (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss))
         r.notCleared.insert(r.step);
     // The step's pull state goes with the step (NextStep -> ResetStep); a
     // target refused as invalid-target is already out of reach for the run.
@@ -13361,9 +13387,22 @@ TB_RUN_FN bool Skip(Run& r)
         r.deathBaselineDue = true; // ... and the dead found on the next tick are its baseline, not new deaths
     }
     r.resumesByItself = false;
+    if (backFirst)
+    {
+        r.bossSkipRow = r.step;
+        r.bossSkipArmed = false;
+        r.fighting = false;
+        ResetStep(r);
+        r.note = "skip of a living boss: the party goes back to the last clear point first, then on";
+        return true;
+    }
     NextStep(r, "skipped step " + std::to_string(skipped));
-    if (wasPaused && r.state == State::Running)
+    if ((wasPaused || fromBack) && r.state == State::Running)
+    {
         BeginRegroup(r);
+        if (fromBack)
+            r.walkBackDue = true;
+    }
     return true;
 }
 
@@ -31837,7 +31876,9 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     r.strandWaits = 0;
     ForgetLootAhead(r);
     ForgetLootAheadDeaths(r);
-    r.step = target;
+    // #1265: the return of a skipped living boss leaves the run on the boss row (BossSkipSettle pauses or goes on).
+    if (r.bossSkipRow != r.step)
+        r.step = target;
     // #1104 follow-up (1212 review): a landing at or past the stand a return settled short of was read clear there, so
     // that guard is done. A landing short of it keeps it (StandRefusedWalkTick): the route still has to walk the
     // stand.
@@ -49941,6 +49982,75 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
     r.raiseWhy = "no raise, there is no clear landing" + held;
 }
 
+// Ticket #1265 (live Dire Maul North 185-190: Kromcrush and two Reavers lived on in the way to the king; each skip
+// revived the party beside them, 38 more deaths and 5 pauses). The boss row's living boss as the last read showed him
+// (Facts::bossWake*), kept while he is not read and dropped on the evidence that he is down.
+inline void BossAliveTick(Run& r, const Facts& f)
+{
+    PlanStep const* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Boss || FactStep(r) != s)
+        return;
+    if (BossDownEvidence(r, f))
+        r.bossAliveRow = static_cast<std::size_t>(-1);
+    else if (f.bossWakeRead)
+    {
+        r.bossAliveRow = r.step;
+        r.bossAliveX = f.bossWakeX;
+        r.bossAliveY = f.bossWakeY;
+        r.bossAliveZ = f.bossWakeZ;
+        r.bossAliveYd = f.bossWakeYd;
+    }
+}
+
+// The first tick of a skip of a living boss: the full wipe's return takes the bots back to the last clear point, the
+// run still on the boss row (WipeReturnLanded). A party the return is not for (a real player, a raid, the walk-back
+// rescue off) is moved by nobody.
+inline void BossSkipArm(Run& r, const Facts& f)
+{
+    if (r.state != State::Running || r.bossSkipRow != r.step || r.bossSkipArmed)
+        return;
+    r.bossSkipArmed = true;
+    if (!WipeReturnApplies(f))
+        return;
+    BeginRegroup(r);
+    r.wipeReturnDue = true;
+    r.wipeReturnOwed = true;
+    r.walkBackDue = true;
+    r.strandStep = static_cast<std::size_t>(-1); // this return is the skip's own: an earlier one of the row spends nothing
+    r.strandTries = 0;
+}
+
+// The party is back from the skip of a living boss (or was not moved). A step up to and including the next rest within
+// his waking reach + kBossSkipMarginYd pauses once on the boss row: resume fights him, a second skip goes on. Else, or
+// with that question asked before, or him down by now, the skip goes on.
+inline void BossSkipSettle(Run& r, const Facts& f)
+{
+    std::size_t const row = r.step;
+    // The return landed with the run still on this row: a later wipe's return here is not spent by it.
+    r.strandStep = static_cast<std::size_t>(-1);
+    r.strandTries = 0;
+    if (r.plan && r.bossAliveRow == row && r.bossSkipAskedRow != row)
+        for (std::size_t i = row + 1; i < r.plan->steps.size(); ++i)
+        {
+            const PlanStep& s = r.plan->steps[i];
+            if (!ai::StepForTeam(s, f.team) || InSkippedLegAt(r, i))
+                continue;
+            float const yd = ai::PlanDistance(s.x, s.y, s.z, r.bossAliveX, r.bossAliveY, r.bossAliveZ);
+            if (yd <= r.bossAliveYd + kBossSkipMarginYd)
+            {
+                r.bossSkipRow = static_cast<std::size_t>(-1);
+                r.bossSkipAskedRow = row;
+                Pause(r, "skip of a living boss: he stands " + Num(yd) + " yd from step " + std::to_string(i + 1) +
+                    ": kill him, or skip again to go on");
+                r.bossSkipPaused = true;
+                return;
+            }
+            if (s.kind == PlanStepKind::Rest)
+                break;
+        }
+    Skip(r); // the pending row is this one: it goes on at once
+}
+
 // A member revived away from the party walks to the lead bot (AiPlayerbot.DungeonRunReviveRouteReturn, issue #313): one
 // `walk` to the lead bot's own spot, re-sent while the member is not there, never the plan's earlier points and never a
 // `follow` through packs the party never cleared. The member is a fallen one the run waits for (Run::waitFor: seen dead
@@ -57862,6 +57972,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     NoteLeadDeath(r, f);
     // #1265: the lead bot dead with a bring owed. Before the bring's own hold, so no tick of its 30 s is missed.
     DeadLeadRaiseTick(r, f, dt);
+    // #1265: the living boss of a boss row, and the first tick of a skip of him.
+    BossAliveTick(r, f);
+    BossSkipArm(r, f);
     // A member the run's own revive raised at the graveyard is brought to the lead bot instead of walking back (#898):
     // it waits where it stands for its drink and the teleport's gates, before the route return would start a walk for
     // it (ReviveBringTick, and Run::reviveBring keeps the route return, the summons and the gathers off it).
@@ -60455,6 +60568,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
 
     if (WalkBack(r, f, dt, order))
         return order;
+
+    // #1265: the party is back from a skipped living boss: pause once, or go on past him.
+    if (r.bossSkipRow == r.step && r.bossSkipArmed && !r.regroup && !r.walkBackDue && !r.walkBack)
+    {
+        BossSkipSettle(r, f);
+        return order;
+    }
 
     // A raid member wedged on another floor goes before the runaway and the step's own waits: the runaway would
     // never reach it below its distance, and whichever wait is current cannot take turns with it and leave it there.

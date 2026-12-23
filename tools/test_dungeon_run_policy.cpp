@@ -13700,6 +13700,157 @@ static void TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone()
     }
 }
 
+// Ticket #1265 (live Dire Maul North 185-190): Kromcrush and two Reavers lived on in the way to the king; each skip
+// revived the party beside them (38 more deaths, 5 pauses). A skip of a boss row whose boss lives now first returns the
+// party to the last clear point, then goes on; a step before the next rest within his waking reach + 5 yd pauses once.
+static DungeonPlan BossSkipPlan(float nextX)
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 100.0f);
+    boss.entry = 11488;
+    boss.radius = 5.0f;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 20.0f), Step(PlanStepKind::Move, 40.0f), boss,
+        Step(PlanStepKind::Move, nextX), Step(PlanStepKind::Rest, 300.0f), Step(PlanStepKind::Move, 340.0f)};
+    return plan;
+}
+
+static Facts BossSkipFacts(float leadX, bool alive)
+{
+    Facts f = Party(leadX);
+    f.members = {Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    f.maxMemberYd = 5.0f;
+    f.seen = false;
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    if (alive)
+    {
+        f.bossWakeRead = true;
+        f.bossWakeX = 100.0f;
+        f.bossWakeYd = 25.0f;
+    }
+    return f;
+}
+
+// The party beside the boss (x 80) on his row; then the pause a wipe or the player leaves.
+static Run BossSkipRun(const DungeonPlan& plan, bool alive)
+{
+    Run r = Start(&plan, 3);
+    Tick(r, BossSkipFacts(80.0f, alive));
+    Pause(r, "paused by the test");
+    return r;
+}
+
+// Plays the run after a skip until the step changes or it pauses: the glue's rescue reads are clear, and a `rescue` order
+// lands the party on the clear point. True when a rescue went out before the step left the boss row.
+static bool BossSkipPlay(Run& r, bool alive)
+{
+    float x = 80.0f;
+    bool rescued = false;
+    for (int i = 0; i < 400 && r.state == State::Running && r.step == 3; ++i)
+    {
+        Facts f = BossSkipFacts(x, alive);
+        if (r.rescueScanWanted)
+            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 7, "rescue ") == 0)
+        {
+            rescued = true;
+            if (order.compare(0, 12, "rescue from ") == 0) // the lead bot's own teleport names nobody
+                x = 40.0f;
+        }
+        CHECK(order.compare(0, 9, "pullback ") != 0 && order.compare(0, 7, "attack ") != 0);
+    }
+    return rescued;
+}
+
+static void TestSkipOfALivingBossReturnsFirst()
+{
+    // Alive, and the next step is within his reach: back to the clear point, then one pause naming both.
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(r.step == 3 && r.state == State::Running);
+        CHECK(BossSkipPlay(r, true));
+        CHECK(r.state == State::Paused && r.step == 3);
+        CHECK(r.note.find("he stands 20.0 yd from step 5: kill him, or skip again to go on") != std::string::npos);
+        // The second skip goes on without another pause.
+        CHECK(Skip(r));
+        CHECK(r.step == 4 && r.state == State::Running);
+        CHECK(r.notCleared.count(3) == 1);
+        Tick(r, BossSkipFacts(40.0f, true));
+        CHECK(r.step >= 4 && r.note.find("kill him") == std::string::npos);
+    }
+    // Alive, and no step before the next rest is within his reach: back first, then on without a pause.
+    {
+        DungeonPlan const plan = BossSkipPlan(200.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(r.step == 3);
+        CHECK(BossSkipPlay(r, true));
+        CHECK(r.step == 4 && r.state == State::Running);
+        CHECK(r.notCleared.count(3) == 1);
+    }
+    // A step past the next rest within reach is no reason.
+    {
+        DungeonPlan plan = BossSkipPlan(200.0f);
+        plan.steps[6].x = 110.0f;
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        BossSkipPlay(r, true);
+        CHECK(r.step == 4 && r.state == State::Running);
+    }
+    // The boss of a row of a leg with a skippable need is a boss like any other (an optional row).
+    {
+        DungeonPlan plan = BossSkipPlan(120.0f);
+        for (std::size_t i = 3; i < plan.steps.size(); ++i)
+            plan.steps[i].leg = 1;
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(r.step == 3);
+        BossSkipPlay(r, true);
+        CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
+        // "Kill him": the resume keeps the row, and a later skip of it brings the party back again but asks no more.
+        CHECK(Resume(r));
+        CHECK(r.step == 3);
+        Tick(r, BossSkipFacts(80.0f, true));
+        Pause(r, "paused by the test");
+        CHECK(Skip(r));
+        CHECK(r.step == 3);
+        BossSkipPlay(r, true);
+        CHECK(r.step == 4 && r.state == State::Running);
+    }
+    // A second skip while the party is still on its way back goes on at once (a return that cannot go holds nobody).
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, true);
+        CHECK(Skip(r));
+        CHECK(Skip(r));
+        CHECK(r.step == 4);
+    }
+    // Dead, or never read: as today.
+    {
+        DungeonPlan const plan = BossSkipPlan(120.0f);
+        Run r = BossSkipRun(plan, false);
+        CHECK(Skip(r));
+        CHECK(r.step == 4);
+        Run led = BossSkipRun(plan, true);
+        led.playerLed = true; // a player-led run: the player leads the way
+        CHECK(Skip(led));
+        CHECK(led.step == 4);
+        Run q = BossSkipRun(plan, true);
+        q.state = State::Running;
+        Facts down = BossSkipFacts(80.0f, false);
+        down.bossDeadNearSpot = true;
+        down.anyInCombat = true;
+        Tick(q, down);
+        CHECK(q.step == 3);
+        Pause(q, "paused by the test");
+        CHECK(Skip(q));
+        CHECK(q.step == 4);
+    }
+}
+
 static void TestDeadLeadPausesOnTheRegroupsRevive()
 {
     DungeonPlan plan;
@@ -118760,6 +118911,7 @@ int main()
     TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
+    TestSkipOfALivingBossReturnsFirst();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
     TestRezHoldStaysThroughTheStandRowReturn();

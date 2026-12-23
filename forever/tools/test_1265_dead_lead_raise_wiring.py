@@ -40,5 +40,16 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         self.assertIn("rec.run.raiseWhy =", raise_)  # a refused teleport is named by the 240 s pause
 
 
+class BossSkipWiring(unittest.TestCase):
+    def test_the_glue_reads_the_boss_of_a_boss_row_and_the_skip_reply_says_so(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        read = facts[facts.index("void ReadStepBossWake("):facts.index("fx::Config ReadConfig()")]
+        self.assertIn("FindNearestCreature(entry, kBossWakeSearchYd, true)", read)
+        self.assertIn("ai::AggroWakeRangeYd(boss->GetAttackDistance(bot),", read)
+        self.assertIn("ReadStepBossWake(c, row->entry, f);", facts)
+        commands = text("forever/src/host/run/TbRunCommands.cpp")
+        self.assertIn('end.T("msg", rec->run.note);', commands[commands.index('if (verb == "skip")'):])
+
+
 if __name__ == "__main__":
     unittest.main()

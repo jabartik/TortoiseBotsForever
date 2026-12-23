@@ -672,6 +672,30 @@ void ReadRaiseLandings(Ctx& c, DungeonRun::Facts& f)
     }
 }
 
+constexpr float kBossWakeSearchYd = 150.0f;
+
+// The boss row's living boss (Facts::bossWake*, the policy's skip of a living boss): where he stands (his home while he
+// fights or runs back) and the largest waking reach any of the party's living bots has on him.
+void ReadStepBossWake(Ctx& c, std::uint32_t entry, DungeonRun::Facts& f)
+{
+    Creature* const boss = c.lead->FindNearestCreature(entry, kBossWakeSearchYd, true);
+    if (!boss)
+        return;
+    float reach = 0.0f;
+    for (Player* bot : c.bots)
+        if (bot && bot->IsAlive())
+            reach = std::max(reach, ai::AggroWakeRangeYd(boss->GetAttackDistance(bot), boss->m_CombatDistance,
+                boss->GetCombatReach(), bot->GetCombatReach()));
+    if (reach <= 0.0f)
+        return;
+    bool const away = boss->IsInCombat() || boss->IsInEvadeMode();
+    f.bossWakeX = away ? boss->GetHomePosition().GetPositionX() : boss->GetPositionX();
+    f.bossWakeY = away ? boss->GetHomePosition().GetPositionY() : boss->GetPositionY();
+    f.bossWakeZ = away ? boss->GetHomePosition().GetPositionZ() : boss->GetPositionZ();
+    f.bossWakeYd = reach;
+    f.bossWakeRead = true;
+}
+
 fx::Config ReadConfig()
 {
     fx::Config c;
@@ -5303,6 +5327,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
         ReadRezBodyFacts(c, f);
     if (!rec.run.raiseSpots.empty() && rec.run.state == DungeonRun::State::Running)
         ReadRaiseLandings(c, f);
+    if (ai::PlanStep const* const row = DungeonRun::Current(rec.run);
+        row && row->kind == ai::PlanStepKind::Boss && row->entry && c.lead->IsInWorld())
+        ReadStepBossWake(c, row->entry, f);
     // The stand pull's shot (#942, Commander.cpp ReadPullStand): the lead bot's ranged opening range from its own pull
     // strategy, on an authored stand-pull step and a sweeping data hold's step once its sweep is near due (DungeonRun::HoldSweepNearDue:
     // its ranged sweep pull, TBF #977) only (fx::LeadShotYd); 0 everywhere else, so plain pulls are unchanged.
