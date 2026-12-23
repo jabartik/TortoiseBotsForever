@@ -95,8 +95,19 @@ class NothingTakesALentStackByEntry(unittest.TestCase):
     def test_the_bots_own_questing_keeps_a_lent_item(self):
         turn_in = body((ACTIONS / "TalkToQuestGiverAction.cpp").read_text(), "bool TalkToQuestGiverAction::TurnInQuest(")
         self.assertLess(turn_in.index("HandsInLent(bot, quest)"), turn_in.index("RewardNoItem("))
-        drop = body((ROOT / "ai" / "playerbot" / "PlayerbotAIQuests.cpp").read_text(), "void PlayerbotAI::DropQuest(")
+        drop = body((ROOT / "ai" / "playerbot" / "PlayerbotAIQuests.cpp").read_text(), "bool PlayerbotAI::DropQuest(")
         self.assertLess(drop.index("HandsInLent(bot, "), drop.index("RemoveQuestFromLogCompat("))
+
+    def test_a_plan_quest_step_keeps_a_lent_item(self):
+        act = body((HOST / "run" / "TbRunTasks.cpp").read_text(), "ActResult BeginQuestAct(")
+        self.assertLess(act.index("HandsInLent(bot, quest)"), act.index("RewardDirect("))
+
+    def test_a_kept_quest_is_not_reported_removed(self):
+        drop = body((ROOT / "ai" / "playerbot" / "PlayerbotAIQuests.cpp").read_text(), "bool PlayerbotAI::DropQuest(")
+        self.assertIn("return false;", drop[drop.index("HandsInLent(bot, "):drop.index("RemoveQuestFromLogCompat(")])
+        orders = (ACTIONS / "DropQuestAction.cpp").read_text()
+        self.assertEqual(orders.count("DropQuest(questId)") + orders.count("DropQuest(candidate.second)"),
+                         orders.count("if (ai->DropQuest(questId))") + orders.count("if (!ai->DropQuest("))
 
 
 if __name__ == "__main__":

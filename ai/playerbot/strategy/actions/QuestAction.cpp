@@ -368,7 +368,9 @@ bool QuestUpdateFailedTimerAction::Execute(Event& event)
     }
 
     //drop quest
-    PlayerbotAIStorage::Instance().GetAI(bot)->DropQuest(questId);
+    if (!PlayerbotAIStorage::Instance().GetAI(bot)->DropQuest(questId))
+        ai->TellPlayer(requester, "That quest stays in my log for now: it uses an item lent for the dungeon run.",
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
     sPlayerbotAIConfig.logEvent(ai, "QuestUpdateFailedTimerAction", std::to_string(questId), "FailedTimer");
     return false;
