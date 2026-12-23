@@ -2016,7 +2016,7 @@ TortoiseBots.Run.HoldUnreachableLead = 0
 #                     script, or is seen running) is finished first below 30% health by the damage dealers in reach,
 #                     and whoever has a free class slow or stun puts it on it. Nobody, pets included, walks after a
 #                     running one into the reach of an idle pack: whoever hits it from where he stands goes on. The
-#                     tank stays with the other mobs, and a mob on a healer comes first. A player's own character is
+#                     tank stays with the other mobs, and while a mob is on a healer nobody walks after a runner. A player's own character is
 #                     never moved, and his attack order is obeyed.
 #                     0 keeps the runner rules as before. Re-read on .reload config; a running run uses the new value
 #                     on its next tick.

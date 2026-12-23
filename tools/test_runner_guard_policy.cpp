@@ -90,10 +90,21 @@ int main()
     CHECK(!RunnerGuardNoWalk(false, true, false));
     CHECK(!RunnerGuardNoWalk(true, true, true));
 
-    // A healer in danger at the same time: he comes first.
-    RunnerGuardScene healerHit = inReach;
+    // A healer in danger: nobody walks after the runner, whoever hits it from where he stands goes on.
+    RunnerGuardScene healerHit;
     healerHit.healerHit = true;
-    CHECK(!ShouldFinishGuardedRunner(Mob(20.0f, 4.0f), Bot(false), false, healerHit));
+    CHECK(!ShouldFinishGuardedRunner(Mob(20.0f, 15.0f), Bot(false), false, healerHit));
+    healerHit.inReach = true;
+    CHECK(ShouldFinishGuardedRunner(Mob(20.0f, 4.0f), Bot(false), false, healerHit));
+    CHECK(ShouldFinishGuardedRunner(Mob(20.0f, 26.0f), Bot(true), false, healerHit));
+
+    // A STANDING mob that can flee, beside an idle pack: melee is not drawn to it past the walk's pack check.
+    RunnerGuardScene wakes = beside;
+    wakes.wakesPack = true;
+    CHECK(!ShouldFinishGuardedRunner(Mob(20.0f, 15.0f, false), Bot(false), true, wakes));
+    CHECK(!ShouldFinishGuardedRunner(Mob(20.0f, 15.0f), Bot(false), false, wakes));
+    wakes.inReach = true;
+    CHECK(ShouldFinishGuardedRunner(Mob(20.0f, 4.0f, false), Bot(false), true, wakes));
 
     // Two runners: the lower one, and never drop the one already on.
     CHECK(RunnerBetter(Mob(8.0f, 20.0f), false, Mob(20.0f, 5.0f), false));

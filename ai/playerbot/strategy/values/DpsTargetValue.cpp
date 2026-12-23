@@ -639,7 +639,8 @@ namespace
         for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
         {
             Unit* unit = ai->GetUnit(guid);
-            if (!unit || !unit->IsAlive() || unit->IsPlayer())
+            if (!unit || !unit->IsAlive() || unit->IsPlayer() ||
+                PossibleAttackTargetsValue::HasBreakableCC(unit, ai->GetBot()))
                 continue;
             if (OnHealer(unit))
                 ++shape.onHealers;
@@ -758,6 +759,7 @@ namespace
                 scene.inReach = HitsFromHere(ai, bot, unit);
                 scene.healerHit = shape.onHealers > (OnHealer(unit) ? 1u : 0u);
                 scene.othersToKeep = shape.toKeep > 0;
+                scene.wakesPack = !scene.inReach && KillWakesPack(ai, bot, unit);
                 if (!ai::ShouldFinishGuardedRunner(facts, chaser, canFlee, scene))
                     continue;
             }
@@ -808,11 +810,10 @@ bool ai::RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target)
 
 Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
 {
-    if (!ai || !bot || bot == ai->GetMaster() || PlayerbotAI::IsHeal(bot) || !TortoiseBots::run::RunnerGuardOfMember(bot))
+    if (!ai || !bot || !TortoiseBots::run::RunnerGuardOfMember(bot) || bot == ai->GetMaster() || PlayerbotAI::IsHeal(bot))
         return nullptr;
-    FightShape const shape = ReadFightShape(ai);
-    // A healer in danger comes first; the tank keeps the others.
-    if (shape.onHealers || (shape.toKeep && PlayerbotAI::IsTank(bot)))
+    // The tank keeps the others. A mob on a healer forbids no slow: a slow walks nowhere.
+    if (PlayerbotAI::IsTank(bot) && ReadFightShape(ai).toKeep)
         return nullptr;
     GeneralDpsStrategy ccProbe(ai, 0.0f);
     Unit* best = nullptr;
@@ -820,7 +821,7 @@ Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
     {
         Unit* unit = ai->GetUnit(guid);
         if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
-            (best && unit->GetHealthPct() >= best->GetHealthPct()))
+            unit->GetHealthPct() >= (best ? best->GetHealthPct() : ai::kRunnerFinishHealthPct))
             continue;
         bool canFlee = false;
         ai::RunnerFacts const facts = GuardMobFacts(ai, bot, unit, ccProbe, canFlee);
@@ -838,7 +839,7 @@ Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
 bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
 {
     // The raw cast has none of the AoE action's own checks: never over a sheep.
-    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get())
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
     {
         Unit* unit = ai->GetUnit(guid);
         if (unit && bot->GetDistance(unit) <= ai::kRunnerNovaRadiusYd + ai::kRunnerNovaMarginYd &&

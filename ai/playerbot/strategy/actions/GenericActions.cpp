@@ -892,10 +892,10 @@ bool SlowRunnerAction::Execute(Event& event)
         return false;
     return ai::PickRunnerSlow([&](char const* spell)
     {
-        // Frost Nova is cast around the bot, and only with no idle pack in it.
-        if (std::strcmp(spell, "frost nova") == 0)
-            return bot->GetDistance(target) <= ai::kRunnerNovaRadiusYd && ai::RunnerGuardNovaSafe(ai, bot) &&
-                ai->CanCastSpell(spell, bot) && ai->CastSpell(spell, bot);
+        // Frost Nova goes out around the bot: only with the runner in it and no sheep or idle pack.
+        if (std::strcmp(spell, "frost nova") == 0 &&
+            (bot->GetDistance(target) > ai::kRunnerNovaRadiusYd || !ai::RunnerGuardNovaSafe(ai, bot)))
+            return false;
         return ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
     }) != nullptr;
 }

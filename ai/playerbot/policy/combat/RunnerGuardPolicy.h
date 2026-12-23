@@ -3,7 +3,8 @@
 // RunnerGuardPolicy - TortoiseBots.Run.RunnerGuard (default 0), dungeon runs only. A creature that can flee (the core's
 // flee-for-assistance script, or one seen running) is slowed and finished below 30 %, and nobody, pets included, walks
 // after a running one into the reach of an idle pack: whoever hits it from where he stands goes on. The tank keeps the
-// others; a mob on a healer comes first. Pure data (tools/test_runner_guard_policy.cpp); the glue is in DpsTargetValue.cpp.
+// others; while a mob is on a healer nobody walks after a runner. Pure data (tools/test_runner_guard_policy.cpp); the
+// glue is in DpsTargetValue.cpp.
 
 #include "RunnerFinishPolicy.h"
 
@@ -16,7 +17,8 @@ namespace ai
     {
         bool besidePack = false;    // an idle pack by the runner (RunnerBesidePack)
         bool inReach = false;       // this bot hits it from where it stands
-        bool healerHit = false;     // another mob of the fight is on a healer
+        bool healerHit = false;     // another mob of the fight is on a healer: no walk
+        bool wakesPack = false;     // the walk to it would wake a pack (the pick's own check), standing mobs too
         bool othersToKeep = false;  // the fight has mobs that are not nearly dead (the tank's work)
     };
 
@@ -36,12 +38,11 @@ namespace ai
     inline bool ShouldFinishGuardedRunner(RunnerFacts mob, RunnerChaser const& bot, bool canFlee,
         RunnerGuardScene const& scene)
     {
-        if (!GuardedRunner(mob, canFlee) || bot.healer || scene.healerHit || (bot.tank && scene.othersToKeep) ||
-            mob.letGo)
+        if (!GuardedRunner(mob, canFlee) || bot.healer || (bot.tank && scene.othersToKeep) || mob.letGo)
             return false;
         if (scene.inReach)
             return true;
-        if (RunnerGuardNoWalk(mob.running, scene.besidePack, false))
+        if (scene.healerHit || scene.wakesPack || RunnerGuardNoWalk(mob.running, scene.besidePack, false))
             return false;
         // A walk: today's leashes (the bot's own, the fight anchor's) and the liquid veto.
         mob.running = true;
