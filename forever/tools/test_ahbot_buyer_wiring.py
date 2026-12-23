@@ -63,12 +63,13 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     journal_drop = function_body(store, "inline bool DropBuyout(")
     journal_probe = function_body(store, "inline bool HasBuyoutJournal(")
     journal_create = function_body(store, "inline void CreateBuyoutJournal(")
-    recover = function_body(service, "void RecoverBuyouts(")
+    recover = function_body(service, "Leftover SettleLeftoverSale(")
+    leftovers = function_body(service, "void SettleLeftoverSales(")
     sold_mail = function_body(service, "std::future<bool> SendSoldMail(")
     refund_mail = function_body(service, "std::future<bool> SendRefundMail(")
     refund_queue = function_body(service, "void QueueRefundMail(")
     missing_payout = function_body(service, "void SendMissingPayout(")
-    finish_listed = function_body(service, "void FinishListedJournalSale(")
+    finish_listed = function_body(service, "bool FinishListedJournalSale(")
     start_bid = function_body(service, "bool StartBid(")
     bid_row = function_body(store, "inline void AppendBidRow(")
     restore_bid = function_body(service, "void RestoreBid(")
@@ -80,9 +81,9 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if not evidence or not journal_write or not journal_load or not journal_drop or not journal_probe or not journal_create:
         raise AssertionError("TbCharStore.h must carry the buyout journal: probe, create, write, drop, load and "
                              "the combined settlement-evidence read")
-    if not recover or not sold_mail or not refund_mail or not refund_queue or not missing_payout or not finish_listed:
-        raise AssertionError("TbHostAhBot.cpp must have RecoverBuyouts, SendSoldMail, SendRefundMail, QueueRefundMail, "
-                             "SendMissingPayout and FinishListedJournalSale")
+    if not recover or not leftovers or not sold_mail or not refund_mail or not refund_queue or not missing_payout or not finish_listed:
+        raise AssertionError("TbHostAhBot.cpp must have SettleLeftoverSale(s), SendSoldMail, SendRefundMail, "
+                             "QueueRefundMail, SendMissingPayout and FinishListedJournalSale")
     if not start_bid or not bid_row or not restore_bid or not persist_bid or not bid_evidence:
         raise AssertionError("TbHostAhBot.cpp must carry the bid settlement: StartBid, RestoreBid and "
                              "PersistBid, and TbCharStore.h its bid evidence read")
@@ -192,7 +193,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
             "state.payoutCommits.push_back(SendRefundMail(")
     require(service, "bool PayoutsInFlight(", "payoutCommits", "std::future_status::ready")
     require(settle, "ProcessSettlements", "PayoutsInFlight(state)")
-    require(recover, "RecoverBuyouts", "PayoutsInFlight(state)")
+    require(recover, "SettleLeftoverSale", "WaitForPayouts(state)")
     require(pure, "TbHostAhBotBuyerPure.h", "enum class PayoutAction", "inline PayoutAction NextPayoutAction(",
             "struct SettlementFacts", "struct SettlementStep", "inline SettlementStep PlanSettlement(",
             "inline std::vector<std::size_t> RecoveryPass(")
@@ -201,10 +202,12 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "if (!soldMail && soldPayable)" not in function_body(pure, "inline PayoutAction NextPayoutAction("):
         raise AssertionError("a missing sold mail must be sent before the refund is considered, and only to a "
                              "receiver that still exists")
-    require(recover, "RecoverBuyouts", "TbCharStore::LoadBuyouts(", "RecoveryPass(", "state.recoveryCursor",
-            "EvidenceFor(record)", "tbhost::ahbot::PlanSettlement(", "FinishListedJournalSale(record)",
+    require(recover, "SettleLeftoverSale", "AuctionIsTheSales(record)", "EvidenceFor(record)",
+            "tbhost::ahbot::PlanSettlement(", "FinishListedJournalSale(record)",
             "state.payoutCommits.push_back(SendSoldMail(record))", "state.payoutCommits.push_back(SendRefundMail(record))",
-            "DisposeJournalItems(record, true)", "TbCharStore::DropBuyout(record.auctionId)")
+            "DisposeJournalItems(record, true)", "TbCharStore::DropLeftoverBuyout(record.auctionId)")
+    require(leftovers, "SettleLeftoverSales", "TbCharStore::LoadBuyouts(", "record.stamp == TbCharStore::ProcessStamp()",
+            "SettleLeftoverSale(state, record)", "TbCharStore::MarkBuyout(record.auctionId, TbCharStore::kOpenRow)")
     if "if (evidence->auctionListed)" in recover:
         raise AssertionError("a listed journal row must not be dropped on its own (review: a split can commit a "
                              "payout and leave the delete behind)")
@@ -246,7 +249,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("exactly one place counts a bid")
     if settle.find("++state.bids") < settle.find("else if (step.finish)"):
         raise AssertionError("the bid may be counted only by the finish step")
-    require(recover, "RecoverBuyouts", "TbCharStore::JournalKind::Bid", "EvidenceForBid(record)",
+    require(recover, "SettleLeftoverSale", "TbCharStore::JournalKind::Bid", "EvidenceForBid(record)",
             "tbhost::ahbot::PlanBidSettlement(", "PersistBid(state, record)")
     require(journal_write, "TbCharStore::RecordBuyout", "`kind`", "static_cast<std::uint32_t>(record.kind)")
     require(journal_probe, "TbCharStore::HasBuyoutJournal", '"kind"')
@@ -268,17 +271,15 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
         raise AssertionError("the AHBOT notes must describe the bid switch")
     if "Bids=" not in admin_commands:
         raise AssertionError("docs/server/admin-commands.md must list the Bids= status counter")
-    if "processed >= kJournalRecoveryPerTick" in recover:
-        raise AssertionError("the recovery pass must rotate through the journal, not always read the first rows")
     require(restore, "RestoreSettlement", "TbCharStore::DropBuyout(settlement.record.auctionId)")
     require(dispose, "DisposeBoughtItems", "FSetState(ITEM_REMOVED)", "item->SaveToDB(cleanup)",
             "CharacterDatabase.CommitTransaction(cleanup)")
     if "FSetState(" in restore or "SaveToDB(" in restore:
         raise AssertionError("the restore must not touch the listing's items: they are deleted only after a "
                              "confirmed sale, and SaveToDB would have destroyed them")
-    require(service, "void DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)",
-            "Item::DeleteFromDB(", "CharacterDatabase.CommitTransaction(cleanup)")
-    if "DirectCommitTransaction" in function_body(service, "void DisposeJournalItems("):
+    require(service, "bool DisposeJournalItems(TbCharStore::BuyoutRecord const& record, bool dropJournal)",
+            "Item::DeleteFromDB(", "CommitAndWait(cleanup)")
+    if "DirectCommitTransaction" in function_body(service, "bool DisposeJournalItems(") + function_body(service, "void CommitAndWait("):
         raise AssertionError("the journal item rows are deleted through the asynchronous connection's own statements")
 
     # --- Review s, finding 2: a settlement whose read does not answer is never given up. ---
@@ -333,19 +334,18 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     update_body = function_body(service, "void Update(")
     if "ProcessSettlements(" in update_body:
         raise AssertionError("settlement reads must run inside the budgeted slice, not at the top of Update")
-    require(update_body, "Update", "JournalReady(state, nowMs)", "RecoverBuyouts(state)")
-    recover_at = update_body.find("RecoverBuyouts(state)")
-    enabled_at = update_body.find("if (!Enabled())")
-    if recover_at < 0 or (enabled_at >= 0 and recover_at > enabled_at):
-        raise AssertionError("journal rows a previous run left behind must be finished whatever the service switch")
-    # With the buyer off nothing reads or writes the journal, so its information_schema probe must not run at all;
-    # the buyer-on path is rate limited by the probe gate while the characters database does not answer.
-    journal_ready = function_body(service, "bool JournalReady(")
-    require(journal_ready, "JournalReady", "journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, nowMs)",
-            "EnsureBuyoutJournal(state)")
-    if "TbCharStore::HasBuyoutJournal" in journal_ready:
-        raise AssertionError("JournalReady must not probe the journal table: with the buyer off the check must not "
-                             "run at all, and with it on the probe is rate limited in EnsureBuyoutJournal")
+    require(settle, "ProcessSettlements", "NotePaid(settlement.record, evidence->soldMail, evidence->refundMail)",
+            "NotePaid(settlement.record, false, evidence->refundMail)")
+    require(recover, "SettleLeftoverSale", "NotePaid(record, evidence->soldMail, evidence->refundMail)")
+    require(update_body, "Update", "RetryHold(state, NowMs())")
+    require(start_bid, "StartBid", "if (OlderRowBlocks(state, auctionId))")
+    require(step, "StepBuyOne", "if (OlderRowBlocks(state, auctionId))")
+    if "DELETE" in journal_write:
+        raise AssertionError("writing a journal row must delete none")
+    # Only the world's startup works an earlier start's rows: no tick deletes anything for them.
+    for gone in ("RecoverBuyouts(", "JournalReady(", "SettleLeftoverSale"):
+        if gone in update_body:
+            raise AssertionError(f"Update must not settle the journal ({gone})")
     journal_probe = function_body(service, "bool EnsureBuyoutJournal(")
     require(journal_probe, "EnsureBuyoutJournal", "journalGate.Due(sPlayerbotAIConfig.ahBotBuyerEnabled, NowMs())",
             "journalGate.Missed(", "TbCharStore::HasBuyoutJournal(&answered)")
@@ -358,8 +358,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     if "if (!EnsureBuyoutJournal(state))" not in enqueue:
         raise AssertionError("the buy cycle must not start while its journal is unusable")
     if "if (!state.buyoutsRecovered)" not in enqueue:
-        raise AssertionError("the buy cycle must wait for the journal recovery: a row of this run's in-flight "
-                             "buyout must never be read by the recovery")
+        raise AssertionError("the buy cycle must wait for the startup settlement")
 
     # --- Finding 2b: unknown ownership is not a player. ---
     require(kind, "CandidateKind", "ClassifyPoolOwnership(", "OwnerKind::Unknown")

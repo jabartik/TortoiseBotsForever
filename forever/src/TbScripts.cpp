@@ -52,6 +52,8 @@
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
 #include "host/TbHostAhBot.h"
+#include "host/TbCharStore.h"
+#include "GameTime.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
 #include "host/TbHostFishing.h"
@@ -436,6 +438,13 @@ public:
 
     void OnWorldInitialized() override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // What earlier starts left in the auction journal is settled here and only here, first and synchronously: the world
+        // is loaded, the network is not open and no world tick has run, so nobody is logged in and nothing has taken a new
+        // item guid or auction id.
+        TbCharStore::ProcessStamp() = static_cast<uint64>(GameTime::GetStartTime());
+        tbhost::ahbot::SettleLeftoverSales();
+#endif
         BotMgr::Instance().LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::SetEnabled(BotMgr::Instance().Enabled());   // TBF-B1 finding 8 (see OnConfigLoad)

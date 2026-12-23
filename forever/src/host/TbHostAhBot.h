@@ -40,6 +40,10 @@ bool Enabled();
 // True while the core's own AuctionHouseBot is configured to run.
 bool CoreAhBotConfigured();
 
+// Once at world startup, before any login and before this start hands out an auction id or item guid: the journal rows
+// earlier starts left are settled, whatever the service and buyer switches say. No later step works an older row.
+void SettleLeftoverSales();
+
 // One world tick. Cheap and inert while disabled or while the core AHBot is configured.
 void Update(std::uint32_t diff);
 
