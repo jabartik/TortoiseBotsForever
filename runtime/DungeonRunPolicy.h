@@ -2898,7 +2898,7 @@ struct Facts
     // AiPlayerbot.DungeonRunWalkBackRescue (default 1): a stuck walk back, and a placed run's lead bot revived behind
     // its start step, are teleported to a safe point (WalkBackStuckRescue, PlacedRunRescue). Off: the old pause.
     bool walkBackRescue = true;
-    // AiPlayerbot.DungeonRunStallGuards (default 0): the walk to the next step abandons a goal re-sent without motion (and a partial route
+    // AiPlayerbot.DungeonRunStallGuards (default 1): the walk to the next step abandons a goal re-sent without motion (and a partial route
     // re-driven without closing in) with a `stall:` pause note. Off: the walk keeps its own retry rule and nothing else changes.
     bool stallGuards = false;
     // AiPlayerbot.DungeonRunResumeLiveGate (default 1, a safety fix, #1013): the first plain move after a resume or a wipe return reads
@@ -12396,7 +12396,7 @@ TB_RUN_FN std::string LowerCopy(std::string v)
 // (Uldaman run 2, 2026-10-17: the agent's 3 h cap sent a plain stop).
 // ---------------------------------------------------------------------------
 
-constexpr std::uint32_t kRunMaxMinutesDefault = 180; // the shipped template and the code fallback agree (3 h)
+constexpr std::uint32_t kRunMaxMinutesDefault = 720; // the shipped template and the code fallback agree (12 h)
 
 // A run holds its dead (SM-REVIVE-PATH-2026-10-23 fix 3): while it runs or is
 // paused, a hired bot of its bound party that dies stays at its body (no auto
@@ -57196,7 +57196,7 @@ inline void EndRetreat(Run& r)
 }
 
 // ---------------------------------------------------------------------------
-// The line-of-sight pull (AiPlayerbot.DungeonRunLosPull, default 0). When the units of a pull stand back and shoot (wipe loops: Scarlet Monastery wings, Razorfen
+// The line-of-sight pull (AiPlayerbot.DungeonRunLosPull, default 1). When the units of a pull stand back and shoot (wipe loops: Scarlet Monastery wings, Razorfen
 // Kraul, the Zul'Farrak Antu'sul camp), the tank runs out to them and into the next pack. On: in a pull step's fight, a
 // unit hitting the party that stands still for kLosPullStillMs and farther than kLosPullFarYd from every living bot (a melee unit never
 // does) starts the line-of-sight pull, once a fight: the glue (LosPullTick asks, `losPullWanted`; LosPullPicked answers)

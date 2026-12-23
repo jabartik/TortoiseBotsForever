@@ -39510,7 +39510,7 @@ static void TestRaidHeldSummons()
 // The run's own time limit and the stop note: the 3 h cap used to read as a plain stop.
 static void TestRunTimeLimitAndStopNote()
 {
-    CHECK(kRunMaxMinutesDefault == 180);
+    CHECK(kRunMaxMinutesDefault == 720);
     CHECK(!RunTimeLimitReached(0, 180));
     CHECK(!RunTimeLimitReached(180ull * 60000ull - 1, 180));
     CHECK(RunTimeLimitReached(180ull * 60000ull, 180));
@@ -119579,7 +119579,7 @@ static void TestLastTorchRowPassedWhenNoBrazierNeedsIt()
 }
 
 // The four keys are one table: defaults, and every default is the old behaviour.
-static void TestBrdLyceumKeysDefaultOff() // DeferredOpenAnyStep is on since 1.0, the other three off
+static void TestBrdLyceumKeyDefaults() // DeferredOpenAnyStep is on since 1.0, the other three off
 {
     RunTuning const t{};
     CHECK(IsDefault(t) && t.deferredOpenAnyStep && t.torchBodyMarginYd == kLiveHostileMarginYd && !t.respawnedPackClears &&
@@ -121127,9 +121127,90 @@ static void TestIdleFishReadViewKeepsAWetLandingAndADeepWalker()
     CHECK(left(false, 45.0f, 0.0f, true, -1.0f, true) == 1);    // it bites
 }
 
+// The values 1.0 ships, tried together: the rest of this suite runs on BeforeOnePointOh(). Each scenario here runs a whole
+// flow with RunTuning{} and no key set by hand (#1244).
+static void TestShippedTuningRestWaitsForTheBuffs()
+{
+    DungeonPlan plan;
+    PlanStep rest;
+    rest.kind = PlanStepKind::Rest;
+    rest.flags = ai::kPlanFlagRestFull;
+    plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+    Facts f = Party(0);
+    f.members.resize(2);
+    f.members[0].name = "Tanky";
+    f.members[1].name = "Healy";
+    f.minHealthPct = 100;
+    f.minHealerManaPct = f.minManaPct = 50;
+    Run r = Start(&plan);
+    CHECK(Tick(r, f) == "rest");
+    f.minHealerManaPct = f.minManaPct = 96;
+    for (int i = 0; i < 4; ++i)
+    {
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest); // the lines are met, the settle time is not over
+    }
+    Tick(r, f);
+    CHECK(r.phase != Phase::Rest);
+    Tick(r, f);
+    CHECK(r.step == 1 && r.state == State::Running);
+}
+
+static void TestShippedTuningWanderWait()
+{
+    DungeonPlan plan = WanderPlan();
+    Run r = Start(&plan, 1);
+    Facts f = WanderFacts(28.6f);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("stand pull: waiting up to 20 s") == 0);
+    f.units.front().distLead = 27.4f;
+    CHECK(Tick(r, f) == "pullback 9");
+}
+
+static void TestShippedTuningArrivalStand()
+{
+    DungeonPlan plan = ArrivalPlan();
+    Run r = Start(&plan, 1);
+    Facts fight = ArrivalFight();
+    Tick(r, fight);
+    CHECK(r.standLeashOn && r.standLeashStep == 1 && r.standLeashFought);
+    CHECK(r.standHoldStep == 1 && r.pulls == 1);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1);
+}
+
+static void TestShippedTuningLedgeHold()
+{
+    DungeonPlan plan = LedgeV3Plan(true);
+    Run r = LedgeV3Armed(&plan);
+    Facts fight = LedgeV3Fight(r, 100);
+    for (std::uint32_t ms = 0; ms < ai::kStandPullTankGiveUpMs + 4 * kTickMs; ms += kTickMs)
+        StandLeashTick(r, fight, kTickMs);
+    ai::StandPullLeash const l = StandLeashFor(r);
+    CHECK(l.on && !l.tankReleased && !l.membersSuspended && !l.suspendedByRelease);
+}
+
+static void TestShippedTuningScenarios()
+{
+    SetTuning(RunTuning{});
+    CHECK(IsDefault(Tuning()));
+    // Pull with line of sight.
+    TestLosPullPicksTheNearestHiddenPoint();
+    TestLosPullHoldEndsWhenTheShooterComesIn();
+    // Mid-dungeon start.
+    TestMidBindArmedReplayWalksPlanPoints();
+    CHECK(IsDefault(Tuning())); // none of the three above touches the tuning
+    TestShippedTuningRestWaitsForTheBuffs();
+    TestShippedTuningWanderWait();
+    TestShippedTuningArrivalStand();
+    TestShippedTuningLedgeHold();
+    SetTuning(BeforeOnePointOh());
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
+    TestShippedTuningScenarios();
     TestIdleFishHoldsNoRowAndIsNotPulled();
     TestBitingFishIsFoughtAsBefore();
     TestIdleFishHoldsNoStand();
@@ -123650,7 +123731,7 @@ int main()
     TestHazardRestSlowTicksAreNoGap();
     TestHazardRestAnUnreadLastCheckWaitsOneTick();
     TestHazardRestOwedReadsAreServedInOrder();
-    TestBrdLyceumKeysDefaultOff();
+    TestBrdLyceumKeyDefaults();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
     TestBrdLyceumTwoDeferredOpensBothOpen();
