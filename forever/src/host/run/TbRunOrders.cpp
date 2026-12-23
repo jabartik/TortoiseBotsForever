@@ -1317,20 +1317,19 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse("no-bot", "No bot of the party is alive.");
     if (left.empty())
         return Accept(OrderAnswer(), "party", 0);
-    static float const kSideYd[5][2] = { { 0.0f, 0.0f }, { 1.5f, 0.0f }, { -1.5f, 0.0f }, { 0.0f, 1.5f }, { 0.0f, -1.5f } };
     bool const wade = WadeOrder(ctx);
     bool const swim = SwimOrder(ctx);
     Batch batch(ctx.fromRun);
-    std::size_t index = 0;
     for (Player* bot : left)
     {
         if (!bot->IsInWorld() || bot->IsInFlight() || bot->IsBeingTeleported())
             return Refuse("unavailable", NameOf(bot) + " is on a taxi or teleporting.");
+        // His spot by the same function the way was measured with: what was counted against the potion is what he walks.
+        sneakrow::WalkerPoint const to = sneakrow::WalkerPointOf(bot, p.x, p.y, p.z, ctx.runRec->run.step, false);
         MovePoint wanted;
-        wanted.x = p.x + kSideYd[index % 5][0];
-        wanted.y = p.y + kSideYd[index % 5][1];
-        wanted.z = p.z;
-        ++index;
+        wanted.x = to.x;
+        wanted.y = to.y;
+        wanted.z = to.z;
         h3::OrderSpec walkSpec;
         walkSpec.verb = "come";
         walkSpec.fromRun = ctx.fromRun;

@@ -37,7 +37,7 @@ class SneakWiring(unittest.TestCase):
 
     def test_walk_is_one_own_come_per_bot_without_the_pack_clearance(self):
         body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
-        walk = body[body.index('static float const kSideYd'):]
+        walk = body[body.index('Batch batch(ctx.fromRun)'):]
         self.assertIn('batch.Add(bot, "come", true, true)', walk)
         self.assertNotIn('follow', walk)
         self.assertNotIn('ReadRunnerPacks', walk)
@@ -100,7 +100,7 @@ class SneakWiring(unittest.TestCase):
         body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
         self.assertIn('sneak::AtPoint(bot->GetPositionX()', body)
         self.assertIn('sneakrow::Drink(leader, left, p.item)', body)
-        walk = body[body.index('static float const kSideYd'):]
+        walk = body[body.index('Batch batch(ctx.fromRun)'):]
         self.assertIn('for (Player* bot : left)', walk)
         self.assertNotIn('for (Player* bot : living)', walk)
 
@@ -115,6 +115,24 @@ class SneakWiring(unittest.TestCase):
         walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
         self.assertIn('h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander', walk)
         self.assertIn('left.assign(1, one)', walk)
+
+    def test_a_way_is_read_again_for_a_changed_row_and_never_on_the_walk(self):
+        sneak = read('TbRunSneak.cpp')
+        way = function(sneak, 'WalkerPoint WalkerPointOf(Player* bot')
+        self.assertIn('ex * ex + ey * ey + ez * ez > 0.25f', way)                  # the end point, 0.5 yd
+        self.assertIn('Destination(bot, x, y, z)', way)
+        self.assertIn('Ways().clear();', function(sneak, 'void ForgetWays('))
+        self.assertRegex(read('TbRunCommands.cpp'), r'sneakrow::ForgetWays\(\);')   # replan
+        facts = function(sneak, 'void ReadFacts(')
+        self.assertLess(facts.index('phase != DungeonRun::sneak::Phase::Walk'), facts.index('WalkerPointOf(bot'))
+
+    def test_the_measured_spot_is_the_walked_spot(self):
+        facts = function(read('TbRunSneak.cpp'), 'void ReadFacts(')
+        self.assertIn('WalkerPointOf(bot, row.x, row.y, row.z, rec.run.step, starting).yd', facts)
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('sneakrow::WalkerPointOf(bot, p.x, p.y, p.z, ctx.runRec->run.step, false)', walk)
+        self.assertNotIn('kSideYd', walk)                                          # one place knows the side step
+        self.assertIn('sneak::UseCentre(own, centre)', function(read('TbRunSneak.cpp'), 'WalkerPoint Destination('))
 
     def test_what_is_due_back_is_retried(self):
         self.assertIn('sneakrow::Retry();', function(read('TbRun.cpp'), 'void Update('))

@@ -395,3 +395,4 @@ deferredOpenReads	3087	no	filled	3	the read of every deferred open entry on any 
 hazardClouds	2603	A	filled	4	ReadMemberHazard (TortoiseBots.Run.HazardRest): the hostile ground effects round each member out of combat, as circles; empty with the key off
 sneakRead	3136	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 sneakNear	3137	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
+sneakAuraMaxMs	3139	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands

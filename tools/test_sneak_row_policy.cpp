@@ -85,6 +85,7 @@ struct World
     std::uint32_t dead = 0;
     float spread = 1.0f;         // every member this far from the lead bot (the lead bot at 0)
     float offX[5] = { 0, 0, 0, 0, 0 };
+    float way[5] = { 0, 0, 0, 0, 0 }; // the walked way to the end; 0: the straight line, < 0: no route
 };
 
 const char* const kNames[5] = { "Tanky", "Healy", "Mage", "Rogue", "Hunty" };
@@ -104,6 +105,7 @@ Facts Read(const World& w)
     f.holdUnitsRead = true;
     f.sneakRead = w.nearRead;
     f.sneakNear = static_cast<std::uint32_t>(w.near);
+    f.sneakAuraMaxMs = 18000;
     for (int i = 0; i < 5; ++i)
     {
         MemberFact m;
@@ -114,6 +116,7 @@ Facts Read(const World& w)
         m.z = w.z;
         m.inCombat = w.combat[i];
         m.sneakHasItem = w.item[i];
+        m.sneakWayYd = w.way[i] != 0.0f ? w.way[i] : std::sqrt((m.x - kEndX) * (m.x - kEndX) + (m.y - kEndY) * (m.y - kEndY));
         m.sneakCdMs = w.cdMs[i];
         m.sneakAuraMs = w.auraMs[i];
         f.members.push_back(m);
@@ -690,6 +693,83 @@ void TestMemberOutsidePausesOnceWithoutLooping()
     CHECK(Has(r.note, "Rogue"));
 }
 
+// ---- 7m. the way he walks decides, not the straight line: 98 yd round a wall to a point 70 yd off takes 15 s, 12 s are too little ----
+void TestWalkedWayNotTheStraightLine()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[2] = 98.0f;                // 70 yd straight
+    ToDrink(r, w);
+    Everyone(w, 18000);
+    w.auraMs[2] = 12000;
+    for (int i = 0; i < 2; ++i)
+        CHECK(T(r, w).compare(0, 10, "sneak walk") != 0);
+    w.auraMs[2] = 15100;
+    CHECK(T(r, w).compare(0, 10, "sneak walk") == 0);
+}
+
+// No route: nobody drinks, the row waits and pauses with his name.
+void TestNoRouteNoStart()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[3] = -1.0f;
+    std::string order = T(r, w);
+    CHECK(order.empty() && Has(r.note, "Rogue") && Has(r.note, "no way"));
+    for (std::uint32_t ms = 0; ms <= sneak::kGatherCapMs + 3000 && r.state == State::Running; ms += kTickMs)
+        CHECK(!IsSneakOrder(T(r, w)));
+    CHECK(r.state == State::Paused && Has(r.note, "Rogue"));
+}
+
+// A way longer than the potion can ever last is a plan fault: one pause at once, no potion drunk.
+void TestWayLongerThanThePotion()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[4] = 130.0f;               // 19.6 s against 18
+    std::string const order = T(r, w);
+    CHECK(!IsSneakOrder(order));
+    CHECK(r.state == State::Paused && Has(r.note, "plan fault") && Has(r.note, "Hunty"));
+}
+
+// One tick of the potion is gone before the walk can start: 112 to 119 yd is one pause at once, not two potions and a pause.
+void TestWayOneTickUnderThePotion()
+{
+    DungeonPlan plan = Plan();
+    for (float const yd : { 112.0f, 119.0f })
+    {
+        Run r = Start(&plan, 1);
+        World w;
+        w.way[4] = yd;
+        CHECK(!IsSneakOrder(T(r, w)));
+        CHECK(r.state == State::Paused && Has(r.note, "plan fault"));
+    }
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[4] = 111.0f;
+    CHECK(T(r, w) == "sneak pets away");
+}
+
+// A walker's own spot across a wall (98 yd against the end point's 71): he is sent to the end point, and that way is what counts.
+void TestOwnSpotAcrossAWallTakesTheCentre()
+{
+    CHECK(sneak::UseCentre(98.0f, 71.0f));
+    CHECK(sneak::UseCentre(-1.0f, 71.0f));
+    CHECK(!sneak::UseCentre(75.0f, 71.0f));
+    CHECK(!sneak::UseCentre(72.0f, -1.0f));
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[2] = sneak::UseCentre(98.0f, 71.0f) ? 71.0f : 98.0f;
+    ToDrink(r, w);
+    Everyone(w, 18000);
+    w.auraMs[2] = 12000;             // 11.2 s are needed for 71 yd, 15 s for 98
+    CHECK(T(r, w).compare(0, 10, "sneak walk") == 0);
+}
+
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
 void TestClearIsTheWholeLine()
 {
@@ -851,6 +931,11 @@ int main()
     RUN(TestDeathOrMapOnTheWayEndsQuiet);
     RUN(TestLostOnTheWayGoesToTheNearerEnd);
     RUN(TestMemberOutsidePausesOnceWithoutLooping);
+    RUN(TestWalkedWayNotTheStraightLine);
+    RUN(TestNoRouteNoStart);
+    RUN(TestWayLongerThanThePotion);
+    RUN(TestWayOneTickUnderThePotion);
+    RUN(TestOwnSpotAcrossAWallTakesTheCentre);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);

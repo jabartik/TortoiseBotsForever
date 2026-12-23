@@ -2328,6 +2328,7 @@ struct MemberFact
     std::uint32_t sneakCdMs = 0;
     std::uint32_t sneakAuraMs = 0;
     bool sneakBagsFull = false;   // no item and no room for one
+    float sneakWayYd = -1.0f;     // the walk to the row's end from where he stands; < 0: no route (or not read)
 };
 
 // An instance door: where an area trigger into the plan's map puts a player
@@ -3225,6 +3226,7 @@ struct Facts
     // within sneak::kClearYd of it), and the bags, cooldowns and auras of the members (MemberFact::sneak*).
     bool sneakRead = false;
     std::uint32_t sneakNear = 0;
+    std::uint32_t sneakAuraMaxMs = 0;   // how long the row's item lasts when fresh (0: not known)
     std::string carrier;                // the bot that does object and item steps (the lead bot)
     // open / use_item: the step's inputs (its item, and `param` when set) are
     // split between bots, none carries them all: who holds what (PickItemCarrier).
@@ -54837,6 +54839,7 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
     in.row = r.step;
     in.nearRead = f.sneakRead;
     in.nearCount = f.sneakNear;
+    in.auraMaxMs = f.sneakAuraMaxMs;
     in.startX = f.leadX;
     in.startY = f.leadY;
     in.startZ = f.leadZ;
@@ -54874,6 +54877,7 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
         sm.cooldownMs = m.sneakCdMs;
         sm.auraLeftMs = m.sneakAuraMs;
         sm.bagsFull = m.sneakBagsFull;
+        sm.wayYd = m.sneakWayYd;
         in.members.push_back(sm);
     }
     for (const PlayerFact& p : f.players)

@@ -52,6 +52,18 @@ void RestoreBot(ObjectGuid leader, ObjectGuid bot);
 // A bot is logging out: whatever any run lent it goes back now, while it is still in the world.
 void RestoreLeaving(ObjectGuid bot);
 
+// Where one walker is sent for the end point (x, y, z) of the sneak row at plan index `row`, and the length of his way there
+// (< 0: no route). The one answer for both the measuring (ReadFacts) and the walk order (TbRunOrders.cpp DoSneak), kept while the
+// walker stands where it was read; `again` reads it anew.
+struct WalkerPoint
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f, yd = -1.0f;
+};
+WalkerPoint WalkerPointOf(Player* bot, float x, float y, float z, size_t row, bool again);
+
+// The plan rows were swapped (`.tb run replan`): every way read so far is read again.
+void ForgetWays();
+
 // The run module's pass: tries again whatever is due back, for every run, ended ones too.
 void Retry();
 
