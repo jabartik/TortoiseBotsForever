@@ -564,25 +564,33 @@ bool CharactersOnAccountNow(std::uint32_t accountId, std::uint32_t& count)
     return true;
 }
 
-std::uint32_t AccountWithRoom()
+std::uint32_t AccountWithRoom(Account* found)
 {
-    // The first account with room is the one creation fills. A copy: the reads below can re-read the registry.
-    std::vector<Account> const accounts = Accounts();
+    // The first account with room is the one creation fills. The rows are read once, here: with a row the auth database cannot
+    // answer for, every Accounts() and Characters() reads them all again, so neither is called per account.
+    std::vector<Account> const accounts = Accounts();           // a copy
+    std::map<std::uint32_t, std::uint32_t> listed;              // the ready characters of that same read, per account
+    for (Character const& character : Get().characters)
+        ++listed[character.accountId];
     std::set<std::uint32_t> ids;
     for (Account const& account : accounts)
         if (account.id)
             ids.insert(account.id);
-    std::map<std::uint32_t, std::uint64_t> held;          // one set read, not one per account
+    std::map<std::uint32_t, std::uint64_t> held;                // one set read, not one per account
     if (!TbPoolDb::CharactersByAccount(ids, held))
-        return 0;                                         // no answer is no room
+        return 0;                                               // no answer is no room
     for (Account const& account : accounts)
     {
         if (!account.id)
             continue;
-        auto const found = held.find(account.id);
-        std::uint32_t const present = found == held.end() ? 0 : std::uint32_t(std::min<std::uint64_t>(found->second, 0xffffffffull));
-        if (world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount))
+        auto const row = held.find(account.id);
+        std::uint32_t const present = row == held.end() ? 0 : std::uint32_t(std::min<std::uint64_t>(row->second, 0xffffffffull));
+        if (world::PoolHasRoomForCharacter(std::max(listed[account.id], present), kCharactersPerAccount))
+        {
+            if (found)
+                *found = account;
             return account.id;
+        }
     }
     return 0;
 }

@@ -1090,6 +1090,34 @@ void TestOneAltReadsAFixedNumberOfTimes()
     CHECK(reads[1] <= 30);
 }
 
+// A row the auth database never answers for makes every registry read ask for all rows again. A choice of an account makes that
+// read once, whatever the pool's size, and two set reads on top: never one per account.
+void TestAMissingAccountCostsOneRowReadPerChoice()
+{
+    for (uint32 const size : { 100u, 400u })
+    {
+        Reset();
+        fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 1000;
+        pool::LoadConfig();
+        for (uint32 n = 1; n <= size; ++n)
+        {
+            SeedAccount("TBPOOL" + std::to_string(1000 + n), n, kStamp, "ready");
+            SeedCharacter("Bot" + std::to_string(n), 1000 + n, n, "ready");
+        }
+        SeedAccount("TBPOOL9000", 9000, kStamp, "ready");
+        fakeAccounts.erase(fakeAccounts.begin());                  // gone from the auth database, its rows are not
+        pool::Accounts();
+        fakeQueries = fakeNameReads = 0;
+        pool::Accounts();
+        int const load = fakeQueries + fakeNameReads;              // one read of all the rows
+        fakeQueries = fakeNameReads = 0;
+        CHECK(pool::AccountWithRoom() == 9000);
+        int const choice = fakeQueries + fakeNameReads;
+        std::printf("a choice with one missing account, %u characters: %d reads (one row read: %d)\n", unsigned(size), choice, load);
+        CHECK(choice == load + 2);
+    }
+}
+
 // Finding 3: the name is checked before an account is made.
 void TestTheNameIsCheckedBeforeAnAccountIsMade()
 {
@@ -1410,6 +1438,7 @@ int main()
     TestTrustedRowIsUsed();
     TestTheSetReadsAnswerLikeThePerRowOnes();
     TestOneAltReadsAFixedNumberOfTimes();
+    TestAMissingAccountCostsOneRowReadPerChoice();
     TestEnrollmentAfterRestart();
     TestMissingRegistry();
     TestAmbiguousRecovery();

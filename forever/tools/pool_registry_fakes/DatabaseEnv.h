@@ -119,7 +119,7 @@ inline uint32 fakeNextAccountId = 1;
 // The auth database does not answer: every read below answers "nothing there", exactly what the core's AccountMgr says for an
 // account that does not exist (its readers return false for both).
 inline bool fakeAuthDown = false;
-// Synchronous reads the module waits for: every Query of either fake database, and the account manager's name reads (one query each
+// Synchronous reads the module waits for: every Query of either fake database, and the account manager's reads (one query each
 // in the core).
 inline int fakeQueries = 0;
 inline int fakeNameReads = 0;

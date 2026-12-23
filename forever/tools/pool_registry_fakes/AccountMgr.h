@@ -73,6 +73,7 @@ public:
 
     static uint32 GetId(std::string_view username)
     {
+        ++fakeNameReads;
         if (fakeAuthDown)
             return 0;
         std::string const upper = FakeUpper(std::string(username));
@@ -98,6 +99,7 @@ public:
 
     static bool GetEmail(uint32 accountId, std::string& email)
     {
+        ++fakeNameReads;
         if (fakeAuthDown || fakeEmailDown)
             return false;
         for (FakeAccount const& account : fakeAccounts)

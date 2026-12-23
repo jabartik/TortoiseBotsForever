@@ -147,7 +147,7 @@ class Creation(unittest.TestCase):
         self.assertIn("kPoolCharactersPerAccount = 1", REGISTRY_POLICY)
         self.assertIn("kCharactersPerAccount = world::kPoolCharactersPerAccount", REG_H)
         room = func(REG, "std::uint32_t AccountWithRoom(")
-        self.assertIn("world::PoolHasRoomForCharacter(std::max(CharactersOnAccount(account.id), present), kCharactersPerAccount)", room)
+        self.assertIn("world::PoolHasRoomForCharacter(std::max(listed[account.id], present), kCharactersPerAccount)", room)
         # The database's own count, one set read for all accounts.
         self.assertIn("TbPoolDb::CharactersByAccount(ids, held)", room)
         self.assertIn("60000 / rate", func(CREATE, "CreateStart StartJob("))
