@@ -112,14 +112,14 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
 | [Dire Maul West guide](play/dungeons/dire-maul-west.md) | The route, its six legs, 90 pulls, five bosses, the pylon and crystal holds, the ghost hall it leaves out and the level-60 proof of the earlier route. |
 | [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits. |
-| [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The drafted route, its four legs, 33 pulls, five bosses including the Ca'zass boss step, and its known limits. |
+| [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits. |
 | [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
 | [Stratholme Live guide](play/dungeons/stratholme-live.md) | The route, three legs, 62 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
 | [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |
-| [Shadowfang Keep guide](play/dungeons/shadowfang-keep.md) | The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 run. |
+| [Shadowfang Keep guide](play/dungeons/shadowfang-keep.md) | The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof. |
 | [The Stockade guide](play/dungeons/the-stockade.md) | The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run. |
 | [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) | The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
 | [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 40 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
@@ -127,7 +127,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
-| [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | The draft route, ten legs, 251 pulls and 12 boss steps, the run keys and the open stops; not finished. |
+| [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | The draft route, ten legs, 245 pulls and 11 boss steps, the run keys and the open stops; not finished. |
 | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished. |
 | [Scholomance guide](play/dungeons/scholomance.md) | The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
