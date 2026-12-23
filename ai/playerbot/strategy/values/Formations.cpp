@@ -12,6 +12,7 @@
 #include "host/TbH4.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 #include "Arrow.h"
+#include <G3D/Vector3.h>
 #include "Map.h"
 #include "PhasingHandler.h"
 #include "../../../../runtime/BotManager.h"
@@ -181,6 +182,27 @@ bool ai::FollowNearExit(Player* bot, WorldObject* target, float radius)
         return false;
     return TortoiseBots::h4::ExitTriggerWithin(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), radius,
         bot->GetCombatReach());
+}
+
+bool ai::FollowTouchesExit(Player* bot, Unit* leader, float distance, float angle)
+{
+    if (!ai::FollowNearExit(bot, leader, distance))
+        return false;
+    auto const inExit = [&](float px, float py, float pz) { return InExitShape(bot, bot->GetMap(), px, py, pz); };
+    float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    leader->GetNearPoint(bot, x, y, z, distance, leader->ToAbsoluteAngle(angle));
+    return ai::ExitSpotHit(x, y, z, inExit) || ai::ExitLineCrosses(bx, by, bz, x, y, z, inExit) ||
+        ai::ExitLineCrosses(bx, by, bz, leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ(), inExit);
+}
+
+bool ai::PathCrossesExit(Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    PlayerbotAI* const botAi = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    Player* const master = botAi ? botAi->GetMaster() : nullptr;
+    return master && master->IsInWorld() && master->GetMap() == bot->GetMap() && bot->GetMap()->IsDungeon() &&
+        !botAi->PortalFollowActive() && ai::ExitPathCrosses(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), path,
+            [&](float px, float py, float pz) { return InExitShape(bot, bot->GetMap(), px, py, pz); });
 }
 
 bool IsSameLocation(WorldPosition const &a, WorldPosition const &b)

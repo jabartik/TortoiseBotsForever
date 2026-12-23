@@ -697,6 +697,24 @@ namespace ai
         time_t stationMagmaLogAt = 0;
     };
 
+    // #1265: a running core follow picks its own spot at each update and knows no exit: beside one it is stopped, and the follow
+    // action then walks a checked spot (HoldFollowOutOfExit).
+    class ExitFollowTrigger : public Trigger
+    {
+    public:
+        ExitFollowTrigger(PlayerbotAI* ai) : Trigger(ai, "exit follow", 1) {}
+
+        virtual bool IsActive() override
+        {
+            Unit* target = AI_VALUE(Unit*, "follow target");
+            if (!target || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE ||
+                sServerFacade.GetChaseTarget(bot) != target)
+                return false;
+            Formation* formation = AI_VALUE(Formation*, "formation");
+            return formation && ai::FollowTouchesExit(bot, target, formation->getOffset(), formation->GetAngle());
+        }
+    };
+
     class StopFollowTrigger : public Trigger
     {
     public:

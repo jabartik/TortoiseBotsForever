@@ -1385,6 +1385,9 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
             return false;
     }
 
+    if (ai::PathCrossesExit(bot, points))
+        return false;
+
     bot->GetMotionMaster()->Add(new DispatchedPathPointGenerator(endPos.GetMapId(), reachedX, reachedY, reachedZ,
         walk ? MovementWalkRunSpeedSelectionMode::ForceWalk : MovementWalkRunSpeedSelectionMode::ForceRun));
     LogMovementReason(botAi, bot, actionName, "MovePoint", endPos.GetMapId(), reachedX, reachedY, reachedZ);
@@ -2609,6 +2612,12 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     if (launchGuard && !launchGuard(pointPath)) // the final vertices: what the core is about to walk
     {
         dispatchMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
+        dispatchMove.setPath(TravelPath());
+        return false;
+    }
+    if (ai::PathCrossesExit(bot, pointPath)) // #1265: no walk of ours leads out of the instance past the master
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
         dispatchMove.setPath(TravelPath());
         return false;
     }
