@@ -2,7 +2,7 @@
 # 2026-12-13 (23275285f8) with core 0.1.43's SQL 2026_12_12_39 (six Undying Offerings 263899 moved down, Primeval Elemental
 # 263886 spawn 48100007 deleted; it is summoned) and 2026_12_13_32 (18 flooded-quarter spawns moved down) applied:
 # 266 creature spawns, 32 entries, no waypoint patroller.
-# Core 0.1.44 (c5ae5c0074): SQL 2026_12_16_70 deletes the seven standing Drowned Spirit (263229) spawns 48100106, 48100144,
+# Core 0.1.44 (a7675fb9b7): SQL 2026_12_16_70 deletes the seven standing Drowned Spirit (263229) spawns 48100106, 48100144,
 # 48100146, 48100147, 48100149, 48100158 and 48100197 (they now rise from dying trash): 259 creature spawns, 31 entries.
 # Columns: guid entry x y z movetype kind path (path: waypoint_path id of a patroller, 0 none)
 48100000	258905	-13321.600	2460.820	0.590	0	creature	0

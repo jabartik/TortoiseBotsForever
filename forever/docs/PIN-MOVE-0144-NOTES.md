@@ -1,16 +1,12 @@
-# Pin move f065b0df79 (0.1.43) -> c5ae5c0074 (0.1.44), 2026-12-23
+# Pin move f065b0df79 (0.1.43) -> a7675fb9b7 (0.1.44), 2026-12-23
 
 Old pin `f065b0df797349ac82314c88b3902a3be3a6dd1e`, new pin
-`c5ae5c0074ca28d1a380c208ff801afdd9893347` (tag v0.1.44; "bots since 0.1.43"). The module builds
-against ForeverCore only; no core file is changed. Its `src/server` and `src/common` are those of
-`a7675fb9b7` on the core's `forever` branch; the tag adds `src/modules/PlayerbotV2`, which the module
-never builds with, and four SQL files under `sql/custom/world` (PlayerbotV2's lazy command, its
-sellsword brokers and their gossip, and the Battle of Darrowshire script). The broker spawns are the
-same 39 `(guid, entry)` pairs `forever/sql/world/2026_12_01_00_tortoisebots_core_hire_brokers_off.sql`
-and `host/TbCoreHireBrokers.h` already delete.
+`a7675fb9b7c9a8e81bc8bae207fa5f3594aa244b` ("0.1.44: core fixes since 0.1.43", on the core's `forever`
+branch). The module builds against ForeverCore only; no core file is changed. The tag v0.1.44 is the same
+code plus the core's own bots (PlayerbotV2, on `forever-bots`), which the module never builds with.
 
-Outside PlayerbotV2 the range changes 58 files under `src/server` and `src/common`, and adds core SQL
-(135 world files, 14 hotfix files, 1 characters file). The core binary reads the new column
+The range changes 59 files under `src/server` and `src/common`, and adds core SQL
+(131 world files, 14 hotfix files, 1 characters file). The core binary reads the new column
 `creature_classic_stats.health_multiplier_forever`, so a server takes the core SQL with the binary.
 New optional core keys: `Database.ConnectTimeout` (5) and `Database.OutageTime` (300).
 
@@ -20,7 +16,7 @@ New optional core keys: `Database.ConnectTimeout` (5) and `Database.OutageTime` 
 |---|---|---|
 | `ai/playerbot/LootObjectStack.cpp` (loot queue, "herb-like quest objects"); `ai/playerbot/strategy/actions/LootAction.cpp` (`OpenLootAction::DoLoot`, herbalism) | `GameObject::ActivateToQuest` answers true to every player for a herb or ore node (`GameObject.cpp` `IsGatheringChest`); `HasConditionalInteraction` ignores quest loot on them | **adapt**: Peacebloom and Silverleaf hold the quest item Root Sample, so every bot took them for quest objects: the queue refused them with `no-quest-items` and herbalists stopped gathering them. Both sites now ask `LootObject::NeedsQuestFromNode` (objective on the node, the node's quest, or quest loot in it), which answers the same on the older core |
 | `ai/playerbot/LootObjectStack.cpp` `IsCommonWorldProp`, the non-gathering "not-for-quest" refusal | `ActivateToQuest` unchanged for objects that are not gathering nodes | unchanged |
-| `forever/src/host/TbBossPlanPure.h` `kMultiFights`, `kMoreBosses` (boss plans) | Raid stand-ins took live ids (world `2026_12_16_83`, `2026_12_17_81`, `_84`, `_86`, `2026_12_19_80`): Ravus 259905, Darlissa 259906, Del'lynar 259911, Sonya 259912; the Council of Thorns is four elite creatures 250082-250085; the Time-Lost Battalion is three (250081, 250080, 261790) | **adapt**: the new ids are listed beside the old ones; the old id stays first, so it remains the key a saved plan is stored under, and an older core still matches. Elder Sendariel is listed in `kMoreBosses` (the new council members carry no boss mark) |
+| `forever/src/host/TbBossPlanPure.h` `kMultiFights`, `kMoreBosses` (boss plans) | Raid stand-ins took live ids (world `2026_12_16_83`, `2026_12_17_81`, `_84`, `_86`, `2026_12_19_80`): Ravus 259905, Darlissa 259906, Del'lynar 259911, Sonya 259912; the Council of Thorns is four elite creatures 250082-250085; the Time-Lost Battalion is three (250081, 250080, 261790) | **adapt**: the new ids are listed beside the old ones; the old id stays first, so it remains the key a saved plan is stored under, and an older core still matches. Elder Sendariel is listed in `kMoreBosses` (the new council members carry no boss mark). A plan saved for a renumbered single boss under its old id is not found again (8387025, 8387026, 8387004, 8387015, 8387027) |
 | `forever/src/host/TbHostAhBotPurchase.h` (guard statement, one transaction), `CMakeLists.txt` (`_LostOpenTransaction` probe) | `MySQLConnection`: a lost connection is retried for `Database.OutageTime` (300 s, was about 45 s) instead of 15 attempts; `ER_SERVER_SHUTDOWN` (1053) counts as a lost connection | unchanged: a transaction lost before `COMMIT` is still run again whole, a connection lost during `COMMIT` is still reported as a failure (the buyer stops), the guard's error 1242 still rolls back, and the guard is judged again when a rerun comes late. Prepared statements are re-prepared by the core; the module keeps none of its own |
 | Module reads and writes through `CharacterDatabase` / `LoginDatabase` / `WorldDatabase` (`TbCharStore.h`, `TbBotMgr.cpp`, `TbBossPlanStore.cpp`) | same | unchanged; a synchronous call on the world thread may now wait for the whole outage (see section 2) |
 | `forever/src/host/TbHostTown.cpp`, `TbAutoTrain.cpp` (training) | `HandleTrainerListOpcode` refuses a trainer list whose gossip "Train me" option would not show; `PrepareGossipMenu` adds no trainer or vendor option to a menu that has one hidden by conditions | unchanged: bots teach through `Trainer::TeachSpell`, whose skill requirements cover the known case (tailoring 125) |
@@ -29,6 +25,7 @@ New optional core keys: `Database.ConnectTimeout` (5) and `Database.OutageTime` 
 | `forever/src/host/TbHostRitualFill.cpp`, `TbHostSummonFlow.cpp` | `SPELL_FAILED_NOT_HERE` for summoning in areas flagged `NoPlayerSummoning` | unchanged: a failed cast is handled as any other |
 | `ai/playerbot/PlayerbotAIChat.cpp` `SayToNamedChannel` | no LocalDefense channel in areas flagged `NoLocalDefenseChannel` | unchanged |
 | `CanStoreItem` / `CanStoreNewItem` probes (41 sites) | stacks already in the bags fill first, then a dedicated bag | unchanged: the module asks the core |
+| Average item level (`Player::UpdateAverageItemLevel*`) | 17 slots, shirt and tabard count 0, a two-hander once | unchanged: no module caller; gear scores are the module's own |
 | Durability reads (`ItemUsageValue.cpp`, `BudgetValues.cpp`, `RepairAllAction.cpp`) | cosmetic armour and no-durability items have 0 maximum durability | unchanged: "broken" already needs a maximum above 0 |
 | `forever/src/host/TbHostGuildOrderFarm.cpp`, `TbHostTravelPurposes.cpp`, `run/TbRunFacts.cpp` (`IsPartOfAPool`) | pool ids are `uint32` in `GetPoolTemplate`; game-event pools also spawn on maps created later | unchanged |
 | `forever/src/host/bg/TbBgQueue.cpp` | the core collects a leaving player's group bots before they leave (crash fix) | unchanged: the module walks its own lists; one comment cite updated |
@@ -79,10 +76,10 @@ None of them is a table of spell damage, and none was changed:
 
 ## 4. Cites and PORT-PLAN rule 3
 
-`forever/tools/check_core_cites.py --old f065b0df79 --new v0.1.44 --docs --apply` moved the cite lines
+`forever/tools/check_core_cites.py --old f065b0df79 --new a7675fb9b7 --docs --apply` moved the cite lines
 into changed core files. By hand: `TbBgQueue.cpp` now cites `BattleGroundHandler.cpp:594-601`; the
 four ambiguous `Main.cpp` cites in `PORT-PLAN.md` belong to older re-check blocks and stay. PORT-PLAN
-rule 3 has a c5ae5c0074 block. `event-boss-stands.md` and `low-plan-events.md` name the new pin (the
+rule 3 has a a7675fb9b7 block. `event-boss-stands.md` and `low-plan-events.md` name the new pin (the
 core files they cite did not change).
 
 ## 5. Core patches

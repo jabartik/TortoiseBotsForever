@@ -76,8 +76,8 @@ Read `SPIKE.md` first. This file says how the rest of the module gets onto Forev
    `:1700` `LoadClassicItemDurability`, `:1703` `LoadClassicItemDamage`, `:1706` `LoadClassicCrateBundles`, `:1718`
    `LoadClassicVersusBonus`. The `LoadClassicCrateBundles` pass and the others keep `World.cpp` as their only caller; no
    `.reload` handler calls a store loader, so neither store is rebuilt at runtime.
-   Re-checked at c5ae5c0074 (0.1.44, 2026-12-23; `Main.cpp`, `ObjectMgr.cpp` and `SpellMgr.cpp` are in the diff
-   f065b0df79..c5ae5c0074, `World.cpp`, `SpellInfo.cpp` and `cs_reload.cpp` are not): `Main.cpp:379`
+   Re-checked at a7675fb9b7 (0.1.44, 2026-12-23; `Main.cpp`, `ObjectMgr.cpp` and `SpellMgr.cpp` are in the diff
+   f065b0df79..a7675fb9b7, `World.cpp`, `SpellInfo.cpp` and `cs_reload.cpp` are not): `Main.cpp:379`
    `SetInitialWorldSettings()`, `:382` `OnWorldInitialized()`; `SpellMgr.cpp` only adds rows to
    `LoadSpellInfoCorrections`, `ObjectMgr.cpp` only new columns and a durability rule inside loaders that already ran
    there (`LoadItemTemplates`, definition `ObjectMgr.cpp:3682`). Every `World.cpp` line above stands.

@@ -1,6 +1,6 @@
 # map 230 spawns of the pinned world DB (TDB_full_world_forever_2026_10_14, Karrz1/TrinityCore forever-tdb-2026-10-14),
 # spawnDifficulties holding 1 (normal) or empty. Columns: guid entry x y z movetype kind path (path: waypoint_path id of a patroller, 0 none)
-# Core 0.1.44 (c5ae5c0074): sql/custom/world/2026_12_13_36_world_forever_brd_ever_after.sql adds the Ever After ledge (two
+# Core 0.1.44 (a7675fb9b7): sql/custom/world/2026_12_13_36_world_forever_brd_ever_after.sql adds the Ever After ledge (two
 # travelers, four standing Anvilrage Patrols 222525, the door 441893): guids 48186005-48186011.
 20045845	8895	632.764	30.500	-73.705	0	creature	0
 20045846	8893	636.658	35.152	-73.830	0	creature	0

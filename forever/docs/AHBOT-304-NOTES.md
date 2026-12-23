@@ -136,7 +136,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   before the `COMMIT` has finished). The listing stays out of the live house, one `ERROR` line names auction,
   house, seller, buyer, bidder and amounts, and the buyer is stopped until the next server start, which loads
   what the database has. Nothing is journaled and nothing is rebuilt after a crash.
-- **What it needs from the core** (checked at the pin c5ae5c0074): a connection lost inside a transaction runs the
+- **What it needs from the core** (checked at the pin a7675fb9b7): a connection lost inside a transaction runs the
   whole transaction again (`MySQLConnection::_LostOpenTransaction`, ForeverCore 0.1.41), a failed or lost `COMMIT`
   is reported, and the mail ids are fixed when the statements are built, so a rerun after a deadlock cannot pay
   twice. `CMakeLists.txt` looks for `_LostOpenTransaction`; without it, or with
