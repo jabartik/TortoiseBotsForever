@@ -1,5 +1,5 @@
-// The walk a member makes while the party waits after a pull (WaitStepPolicy.h): never to a point, or along a path, that wakes
-// an enemy which is not in the fight.
+// The walk a member makes while the party waits after a pull (WaitStepPolicy.h): from its own side of the target, never to a
+// point or along a path that wakes an enemy which is not in the fight, never through the target.
 #include "../ai/playerbot/policy/combat/WaitStepPolicy.h"
 
 #include <cmath>
@@ -20,6 +20,8 @@ using namespace ai;
 namespace
 {
 constexpr float kRing = 25.0f;                      // the walk's distance from the target (at the origin)
+WaitStepTarget const kTarget{StandPullWalkPoint{0.0f, 0.0f, 0.0f}, 10.0f};
+float const kWest = 3.14159265f;                    // the member's side in most cases
 
 bool RingPoint(float angle, StandPullWalkPoint& out)
 {
@@ -36,80 +38,116 @@ float DistanceTo(StandPullWalkPoint const& p, float x, float y)
 {
     return std::sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y));
 }
-}
 
-int main()
+// The straight line from the member's spot is its path.
+auto Straight(StandPullWalkPoint member)
 {
-    // The member stands 8 yd west of the target; the straight line is its path.
-    StandPullWalkPoint const member{-8.0f, 0.0f, 0.0f};
-    auto straight = [&member](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
+    return [member](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
     {
         route = {member, to};
         return true;
     };
+}
+}
 
-    // An idle pack 30 yd east of the target with 20 yd reach, the party's side toward it: no point on that side.
+int main()
+{
+    std::vector<WaitStepPack> const none;
+
+    // A rogue 4 yd behind the target, the group in front of it (east): the step stays behind, never across the target.
+    for (float dir : {1.0f, -1.0f})
     {
-        std::vector<WaitStepPack> const packs{Pack(30.0f, 0.0f, 20.0f)};
+        StandPullWalkPoint const rogue{-4.0f, 0.0f, 0.0f};
         StandPullWalkPoint out;
-        CHECK(ChooseWaitStep(0.0f, packs, RingPoint, straight, out));
-        CHECK(DistanceTo(out, 30.0f, 0.0f) >= 20.0f + kWaitStepPackMarginYd);
+        CHECK(ChooseWaitStep(kWest, dir, kTarget, none, RingPoint, Straight(rogue), out));
+        CHECK(out.x < -20.0f);
     }
 
-    // No pack: the party's side wins.
+    // A mage 12 yd out steps back to casting distance on its own side.
     {
-        std::vector<WaitStepPack> const packs;
+        StandPullWalkPoint const mage{-12.0f, 0.0f, 0.0f};
         StandPullWalkPoint out;
-        float const south = -1.5707963f;
-        CHECK(ChooseWaitStep(south, packs, RingPoint, straight, out));
-        CHECK(DistanceTo(out, 0.0f, -kRing) < 1.0f);
+        CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, Straight(mage), out));
+        CHECK(std::fabs(DistanceTo(out, 0.0f, 0.0f) - kRing) < 0.1f);
+        CHECK(out.x < -20.0f);
     }
 
-    // Every point of the ring is inside some pack's reach: the member stays.
+    // An idle pack on the member's side: the point is turned away until end and path keep the margin.
+    {
+        std::vector<WaitStepPack> const packs{Pack(-30.0f, 0.0f, 12.0f)};
+        StandPullWalkPoint const member{-8.0f, 0.0f, 0.0f};
+        StandPullWalkPoint out;
+        CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, packs, RingPoint, Straight(member), out));
+        CHECK(DistanceTo(out, -30.0f, 0.0f) >= 12.0f + kWaitStepPackMarginYd);
+    }
+
+    // Every point is inside some pack's reach: the member stays.
     {
         std::vector<WaitStepPack> const packs{Pack(30.0f, 0.0f, 30.0f), Pack(-30.0f, 0.0f, 30.0f),
             Pack(0.0f, 30.0f, 30.0f), Pack(0.0f, -30.0f, 30.0f)};
         StandPullWalkPoint out;
-        CHECK(!ChooseWaitStep(0.0f, packs, RingPoint, straight, out));
-    }
-
-    // Already safe (outside melee reach, not the target's victim, no idle reach on the member): no step.
-    {
-        std::vector<WaitStepPack> const none;
-        std::vector<WaitStepPack> const onMember{Pack(-20.0f, 0.0f, 14.0f)};
-        CHECK(WaitStepSafeHere(false, 12.0f, 10.0f, member, none));
-        CHECK(!WaitStepSafeHere(true, 12.0f, 10.0f, member, none));
-        CHECK(!WaitStepSafeHere(false, 8.0f, 10.0f, member, none));
-        CHECK(!WaitStepSafeHere(false, 12.0f, 10.0f, member, onMember));
+        CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, packs, RingPoint, Straight({-8.0f, 0.0f, 0.0f}), out));
     }
 
     // A path that crosses an idle pack's reach is refused, though its end point is clear.
     {
         std::vector<WaitStepPack> const packs{Pack(0.0f, 45.0f, 10.0f)};
+        StandPullWalkPoint const member{-8.0f, 0.0f, 0.0f};
         auto detourNorth = [&member](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
         {
             route = {member, StandPullWalkPoint{0.0f, 40.0f, 0.0f}, to};
             return true;
         };
         StandPullWalkPoint out;
-        CHECK(!ChooseWaitStep(0.0f, packs, RingPoint, detourNorth, out));
-        CHECK(ChooseWaitStep(0.0f, packs, RingPoint, straight, out));
+        CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, packs, RingPoint, detourNorth, out));
+    }
+
+    // A member outside the target's melee reach is not led through it; one already inside may walk out any way.
+    {
+        for (float startX : {-12.0f, -4.0f})
+        {
+            StandPullWalkPoint const member{startX, 0.0f, 0.0f};
+            auto throughTarget = [&member](StandPullWalkPoint const& to, std::vector<StandPullWalkPoint>& route)
+            {
+                route = {member, StandPullWalkPoint{0.0f, 0.0f, 0.0f}, to};
+                return true;
+            };
+            StandPullWalkPoint out;
+            CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, throughTarget, out) == (startX > -10.0f));
+        }
+    }
+
+    // At most eight path searches.
+    {
+        unsigned searches = 0;
+        auto noWay = [&searches](StandPullWalkPoint const&, std::vector<StandPullWalkPoint>&)
+        {
+            ++searches;
+            return false;
+        };
+        StandPullWalkPoint out;
+        CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, none, RingPoint, noWay, out));
+        CHECK(searches <= kWaitStepMaxRouteSearches);
+        CHECK(searches > 0u);
     }
 
     // Only the pack's own floor counts.
     {
-        std::vector<WaitStepPack> const below{Pack(25.0f, 0.0f, 20.0f, -12.0f)};
+        std::vector<WaitStepPack> const below{Pack(-25.0f, 0.0f, 20.0f, -12.0f)};
         StandPullWalkPoint out;
-        CHECK(ChooseWaitStep(0.0f, below, RingPoint, straight, out));
-        CHECK(DistanceTo(out, kRing, 0.0f) < 1.0f);
+        CHECK(ChooseWaitStep(kWest, 1.0f, kTarget, below, RingPoint, Straight({-8.0f, 0.0f, 0.0f}), out));
+        CHECK(DistanceTo(out, -kRing, 0.0f) < 3.0f);
     }
 
-    // A member a pack's reach already covers may walk out of it, never deeper in.
+    // A member a pack's reach already covers may walk out of it (south), never deeper in (north).
     {
-        std::vector<WaitStepPack> const packs{Pack(-18.0f, 0.0f, 12.0f)};
+        std::vector<WaitStepPack> const packs{Pack(-8.0f, 14.0f, 12.0f)};
+        StandPullWalkPoint const member{-8.0f, 1.0f, 0.0f};
         StandPullWalkPoint out;
-        CHECK(ChooseWaitStep(3.14159265f, packs, RingPoint, straight, out));
-        CHECK(DistanceTo(out, -18.0f, 0.0f) >= 12.0f + kWaitStepPackMarginYd);
+        CHECK(!ChooseWaitStep(kWest, 1.0f, kTarget, packs, RingPoint, Straight(member), out));
+        CHECK(ChooseWaitStep(kWest, -1.0f, kTarget, packs, RingPoint, Straight(member), out));
+        CHECK(out.y < 0.0f);
+        CHECK(DistanceTo(out, -8.0f, 14.0f) >= 12.0f + kWaitStepPackMarginYd);
     }
 
     // One search a second.

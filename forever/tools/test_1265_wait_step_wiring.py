@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The walk a member makes while the party waits after a pull asks the wait-step policy and the leash's idle-enemy read.
+"""The walk a member makes while the party waits after a pull is filtered by the wait-step policy and walked as it was read.
 
 Run: python3 -m unittest forever/tools/test_1265_wait_step_wiring.py
 """
@@ -23,22 +23,22 @@ def body(text, signature):
 
 
 class WaitStepWiring(unittest.TestCase):
-    def test_action_searches_once_a_second_and_stays_when_safe(self):
+    def test_a_last_route_ending_near_is_not_reused_and_the_end_is_not_offset(self):
         execute = body(ACTION, "bool WaitForAttackKeepSafeDistanceAction::Execute")
-        order = [execute.index(call) for call in
-                 ("WaitStepSearchDue(lastSearchMs, now)", "WaitStepIdlePacksRead(ai, bot, packs)",
-                  "WaitStepSafeHere(", "GetBestPoint(", "return MoveTo(")]
-        self.assertEqual(order, sorted(order))
+        forget = 'AI_VALUE(LastMovement&, "last movement").setPath(TravelPath());'
+        self.assertIn(forget, execute)
+        self.assertLess(execute.index(forget), execute.index("return MoveTo("))
+        self.assertIn('"move_wait_step"', execute[execute.index("return MoveTo("):])
+        self.assertLess(execute.index("WaitStepSearchDue(lastSearchMs, now)"), execute.index("GetBestPoint("))
 
-    def test_point_is_chosen_by_the_policy_from_the_party_side(self):
+    def test_the_ring_starts_at_the_bots_own_side_and_is_filtered(self):
         best = body(ACTION, "bool WaitForAttackKeepSafeDistanceAction::GetBestPoint")
-        self.assertIn("PartySideAngle(target, enemy", best)
-        self.assertIn("ChooseWaitStep(partyAngle, packs, pointAt, routeTo, chosen)", best)
+        self.assertIn("targetPosition.GetAngleTo(botPosition)", best)
+        self.assertIn("ChooseWaitStep(startAngle, startDir, engaged, packs, pointAt, routeTo, chosen)", best)
         self.assertIn("botPosition.getPathTo(point, bot)", best)
+        self.assertIn("botPosition.distance(point) > sPlayerbotAIConfig.sightDistance", best)
+        self.assertIn("StandLeashJudgeDestination(ai, bot, StandLeashSource::SafeDistance", best)
         self.assertNotIn("return botPosition", best)
-        side = body(ACTION, "float WaitForAttackKeepSafeDistanceAction::PartySideAngle")
-        self.assertIn("StandLeashOfMember(bot, leash", side)
-        self.assertIn("LiveGroupMembers(bot->GetGroup())", side)
 
     def test_idle_enemies_are_the_leashs_read_with_no_second_formula(self):
         read = body(GLUE, "void WaitStepIdlePacksRead")

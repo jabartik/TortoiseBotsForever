@@ -8,21 +8,32 @@
 #include <vector>
 
 // The walk a member makes while the party waits after a pull (WaitForAttackKeepSafeDistanceAction): a point at casting
-// distance from the target. It never ends, or passes, where it wakes an enemy that is not in the fight.
+// distance from the target, read round from the member's own side. The filter here drops a point that would wake an enemy
+// not in the fight, or lead through the target.
 namespace ai
 {
-    // The walk's end point keeps this much past an idle enemy's waking range (its route too).
+    // The walk's end point and route keep this much past an idle enemy's waking range.
     constexpr float kWaitStepPackMarginYd = 3.0f;
     // One search per member per second.
     constexpr std::uint32_t kWaitStepSearchGapMs = 1000;
-    // The ring round the target is read every 10 degrees.
-    constexpr float kWaitStepAngleStepRad = 3.14159265f / 18.0f;
+    // Path searches one search may ask for.
+    constexpr unsigned kWaitStepMaxRouteSearches = 8;
+    // The ring round the target is read every 5 degrees, over the half turn from the member's own side.
+    constexpr float kWaitStepPiRad = 3.14159265f;
+    constexpr float kWaitStepAngleStepRad = kWaitStepPiRad / 36.0f;
 
     // One idle enemy: its waking range round its spot, and the height gap across which the core still lets it wake.
     struct WaitStepPack
     {
         StandPullIdlePack circle;
         float floorYd = 0.0f;
+    };
+
+    // The enemy the party is fighting.
+    struct WaitStepTarget
+    {
+        StandPullWalkPoint at;
+        float meleeReachYd = 0.0f;
     };
 
     inline bool WaitStepAnyPackHolds(StandPullWalkPoint const& point, std::vector<WaitStepPack> const& packs, float marginYd)
@@ -52,11 +63,16 @@ namespace ai
         return false;
     }
 
-    // Nothing to do where the member stands: not the target's victim, outside its melee reach, and no idle enemy's reach on it.
-    inline bool WaitStepSafeHere(bool isVictim, float enemyDistanceYd, float meleeReachYd, StandPullWalkPoint const& here,
-        std::vector<WaitStepPack> const& packs)
+    // Whether a member that starts outside the target's melee reach would walk through it.
+    inline bool WaitStepRouteCrossesTarget(std::vector<StandPullWalkPoint> const& route, WaitStepTarget const& target)
     {
-        return !isVictim && enemyDistanceYd > meleeReachYd && !WaitStepAnyPackHolds(here, packs, 0.0f);
+        if (route.empty() || StandPullLeashDistance(route[0].x, route[0].y, route[0].z, target.at.x, target.at.y,
+                target.at.z) < target.meleeReachYd)
+            return false;
+        for (std::size_t i = 1; i < route.size(); ++i)
+            if (StandPullSegmentDistanceYd(route[i - 1], route[i], target.at) < target.meleeReachYd)
+                return true;
+        return false;
     }
 
     inline bool WaitStepSearchDue(std::uint32_t lastMs, std::uint32_t nowMs)
@@ -64,25 +80,25 @@ namespace ai
         return !lastMs || nowMs - lastMs >= kWaitStepSearchGapMs;
     }
 
-    // The point the member walks to: the ring is read from the party's side outwards, alternating left and right, so a point
-    // on the side the party came from wins over any other. false: no point is safe, the member stays where it is.
-    // pointAt(angle, point): the ring's standable point at that angle (false: none). routeTo(point, route): the walk to it,
-    // the member's own spot first (false: no way there).
+    // The first point of the ring, from the member's own side (startAngle) towards one hand (startDir, +1 or -1), whose end
+    // and route the filter keeps. false: none, the member stays where it is. pointAt(angle, point): the ring's usable point at
+    // that angle (false: none). routeTo(point, route): the walk to it, the member's own spot first (false: no way there).
     template <class PointAt, class RouteTo>
-    bool ChooseWaitStep(float partyAngle, std::vector<WaitStepPack> const& packs, PointAt&& pointAt, RouteTo&& routeTo,
-        StandPullWalkPoint& out)
+    bool ChooseWaitStep(float startAngle, float startDir, WaitStepTarget const& target,
+        std::vector<WaitStepPack> const& packs, PointAt&& pointAt, RouteTo&& routeTo, StandPullWalkPoint& out)
     {
         std::vector<StandPullWalkPoint> route;
-        int const half = static_cast<int>(3.14159265f / kWaitStepAngleStepRad + 0.5f);
-        for (int n = 0; n < half * 2; ++n)
+        unsigned searches = 0;
+        for (float tryAngle = kWaitStepAngleStepRad; tryAngle < kWaitStepPiRad; tryAngle += kWaitStepAngleStepRad)
         {
-            int const step = (n + 1) / 2;
-            float const angle = partyAngle + (n % 2 ? 1.0f : -1.0f) * step * kWaitStepAngleStepRad;
             StandPullWalkPoint point;
-            if (!pointAt(angle, point) || WaitStepAnyPackHolds(point, packs, kWaitStepPackMarginYd))
+            if (!pointAt(startAngle - tryAngle * startDir, point) ||
+                WaitStepAnyPackHolds(point, packs, kWaitStepPackMarginYd))
                 continue;
+            if (searches++ == kWaitStepMaxRouteSearches)
+                break;
             route.clear();
-            if (!routeTo(point, route) || route.size() < 2)
+            if (!routeTo(point, route) || route.size() < 2 || WaitStepRouteCrossesTarget(route, target))
                 continue;
             bool wakes = false;
             for (WaitStepPack const& pack : packs)
