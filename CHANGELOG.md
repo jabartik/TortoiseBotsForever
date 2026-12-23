@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Offline auction-house buyer: each buyout and bid is one database transaction now, as in the core's own auction bot. The buyer's journal, its read-backs and its repair of mails after a crash are gone. A purchase the database does not confirm stops the buyer until the next server start. The buyer does not start with `CharacterDatabase.WorkerThreads` above 1 or on a core older than ForeverCore 0.1.41. The old table is renamed to `tortoise_bots_ahbot_buyout_old` and never read; a game master can see what an older version left unfinished with `SELECT * FROM tortoise_bots_ahbot_buyout_old ORDER BY created_at;` (#1385)
 - Dungeon plans: The Drowned City leaves the flooded quarter out. On ForeverCore 0.1.43 its creatures stand deep under water; the plan now has 159 steps and 60 pulls (#1265)
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)

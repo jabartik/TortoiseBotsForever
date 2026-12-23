@@ -97,57 +97,31 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   columns the core's own `CHAR_UPD_AUCTION_BID` writes, plus `INSERT IGNORE` into `auction_bidders`). `_playerBidderAuctions` is left without the
   seller character on purpose: its only reader is a connected player's own bid list, and the buyer's characters
   never log in; a restart rebuilds the in-memory set from `auction_bidders`, and removing an auction erases an
-  absent id as a no-op. The bid is journaled and evidence-checked like a buyout (see below), and a listing an
-  offline seller character already bids on is never bid on again (`bidderIsSeller`).
-- The buyout is the core's own buyout sequence (`AuctionBotBuyer::BuyEntry`, `HandleAuctionPlaceBid`) in ONE
-  transaction through the core's own calls: previous non-seller bidder refunded (`SendAuctionOutbid`), a copy of
-  the posting with `Bidder`/`BidAmount` set for `SendAuctionSold`, and the listing removed (`RemoveAuction`) as
-  the transaction's LAST statement. The bought items are deleted through the item lifecycle
-  (`FSetState(ITEM_REMOVED)`/`SaveToDB`) only once that transaction is confirmed: `SaveToDB` destroys the Item
-  object, so it cannot run while a rejected settlement might still put the listing back. A cleanup that fails
-  leaves item rows no auction names (the auction row is already gone), never a second payout.
-- Why the delete is last: the pinned core's `MySQLConnection::Execute` reconnects on a lost connection and
-  retries the statement on a new autocommit connection, so a transaction can split into a rolled-back head and a
-  committed tail. With the delete last, every committed tail contains it, so an auction row still in the
-  database proves nothing of the buyout was paid, and putting the listing back cannot pay twice. The opposite
-  split - the delete committing with the refund and the sold mail rolled back - is repaired from the journal
-  (see below); the residual core risk is the retried statement itself, listed under the known limit.
-- Neither the commit answer nor the delete is proof of a sale: `MySQLConnection::ExecuteTransaction` ignores the
-  result of its `COMMIT`, so a connection lost at that point still answers true, and a split can commit the
-  delete while the payouts roll back. Every settlement is journaled first (`tortoise_bots_ahbot_buyout`, created
-  by the module, its `kind` column saying buyout or bid); after the transaction one read says whether it landed.
-  A buyout reads the auction row and both payout mails (`TbCharStore::BuyoutEvidenceFor`); the sale is counted
-  (`Bought=`, `Spent=`) only when the row is gone and both mails exist, a row still there means nothing landed
-  and the extracted node goes back with its journal row dropped, and a missing mail is rebuilt from the journal
-  row (the core's own subject/body builders) and sent as a single directly committed statement, then checked on
-  the next tick. A bid reads the auctionhouse row's bidder and amount and the refund mail
-  (`TbCharStore::BidEvidenceFor`): the bid is counted (`Bids=`) only when the row names the seller character and
-  the refund is there; a row still on the previous bidder with no refund mail is put back untouched, and once
-  the refund landed the row is written to match it (`PersistBid`) instead of refunding the same bidder again. A
-  restart calls `RecoverBuyouts` before any buy: a buyout row whose auction row is still there is dropped, a row
-  whose row is gone gets its missing mail and its items removed by the stored guids; a bid row is finished the
-  same way, with the bid written where its refund already went out. Recovery runs only while the buyer is
-  enabled: with it off nothing reads or writes the journal, so the table is not probed at all (a characters
-  database that is down is not asked on every world tick) and rows a previous run left behind are finished the
-  next time the buyer is on. A read that does not
-  answer keeps the settlement (and its listing) held, stops new listings (logged on the first failure and every
-  20th) and is retried every 30 s for as long as it takes: it is never given up, because that would leave the
-  auction in the database but out of the live house, where its seller cannot cancel it. Every held auction is
-  resolved on its own: one whose transaction has not answered, or one inside its 30 s retry delay, is skipped in
-  place and the entries behind it are still checked, restored or counted on the same tick. At most four
-  settlements are read a tick, so a burst of resolved commits cannot hold the world thread.
-- Known limit (core limitation, tracked as Karrz1/ForeverCore#424): the pinned core splits a transaction at a
-  lost connection and retries the remaining statements one by one on an autocommit connection, and
-  `ExecuteTransaction` discards a failed `COMMIT`. The journal and the mail read-back make every split outcome
-  recoverable (the missing payout is sent again and the sale is not counted before it is durable), with one
-  residual: a statement the core retries after its reply was lost can have committed, so a repaired payout mail
-  can in principle be written twice; the evidence check before each send is what keeps that to the retry window
-  itself. When the journal row cannot be read, a restore can still happen with part of the tail committed and the
-  row present, which the next start repairs the same way. The core's own buyer and player buyouts share the path
-  and end half-applied the same way. The fix belongs in the core: fail a transaction whose connection was lost
-  instead of retrying one statement, publish mail only after a confirmed `COMMIT` (a mailbox loaded at login has
-  no reload, so a player who logs in between a mail write and the commit sees the payout only after relogging),
-  and report the `COMMIT` result. Gold to the poster is conjured as TB and the core AHBot do.
+  absent id as a no-op. A listing a seller character already bids on is never bid on again (`bidderIsSeller`).
+- **One purchase, one transaction** (`TbHostAhBotPurchase.h`, TBF #1385), one purchase at a time, the way the
+  core's own `AuctionBotBuyer` writes its own. A buyout: the outbid bidder's refund (`SendAuctionOutbid`), the
+  removal (`RemoveAuction`: auction, item-link and bidder rows), the seller's sold mail (`SendAuctionSold`) and the
+  item rows (`FSetState(ITEM_REMOVED)`/`SaveToDB`, which destroys the objects). `SendAuctionWon` is not called: it
+  would mail the items to a seller character. A bid: the listing leaves the live house first (`RemoveAuction` on a
+  transaction that is never committed), then the refund, `CHAR_UPD_AUCTION_BID` and the bidder row are committed,
+  and only a yes puts the listing back (`AddAuction` without a transaction) and tells a connected owner.
+- **The answer is all the buyer learns.** `AsyncCommitTransaction` gives a `future<bool>` that the world tick asks
+  for. A yes counts the purchase (`Bought=`, `Spent=`, `Bids=`). A no is a transaction that did not apply, or a
+  connection lost during `COMMIT`, where it may have; nothing is restored, retried or read back (a read could run
+  before the `COMMIT` has finished). The listing stays out of the live house, one `ERROR` line names auction,
+  house, seller, buyer, bidder and amounts, and the buyer is stopped until the next server start, which loads
+  what the database has. Nothing is journaled and nothing is rebuilt after a crash.
+- **What it needs from the core** (checked at the pin f065b0df): a connection lost inside a transaction runs the
+  whole transaction again (`MySQLConnection::_LostOpenTransaction`, ForeverCore 0.1.41), a failed or lost `COMMIT`
+  is reported, and the mail ids are fixed when the statements are built, so a rerun after a deadlock cannot pay
+  twice. `CMakeLists.txt` looks for `_LostOpenTransaction`; without it, or with
+  `CharacterDatabase.WorkerThreads` above 1 (a player's own bid and a purchase could then commit out of order),
+  the buyer does not start and says why (`buyer-stopped=` in `.tb ahbot status`).
+- **While a listing is out** (the time of one commit; until restart after a no) its seller does not see it and
+  cannot cancel it (the core answers a database error and logs a cheat line), a bid on it is "item not found", its
+  bidders do not see it, and it does not expire.
+- **The old journal.** `tortoise_bots_ahbot_buyout` is renamed to `tortoise_bots_ahbot_buyout_old`
+  (`2026_12_23_21_tb_ahbot_buyout_old.sql`) and never read.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle
   (the next configured interval) re-reads it from a new rotation.
@@ -164,6 +138,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 | `forever/src/host/TbHostAhBot.h/.cpp` | the service: sell/expiry cycles, house ids and targets, core-AHBot guard, `.tb ahbot` |
 | `forever/src/host/TbHostAhBotPure.h` | pure houses/coexistence/commodity/guard rules; test `tools/test_ahbot_seller_policy.cpp` |
 | `forever/src/host/TbHostAhBotBuyerPure.h` | pure buyer candidate/price/verdict rules; test `forever/tools/test_ahbot_buyer_policy.cpp` |
+| `forever/src/host/TbHostAhBotPurchase.h` | one purchase in one transaction; test `forever/tools/test_ahbot_buyer_purchase.cpp` |
 | `forever/src/host/TbHostAhBotPool.h/.cpp` | TB item pool fed from ForeverCore `ItemTemplate` + loot/vendor/quest/craft data |
 | `forever/src/host/TbHostAhBotPricing.h/.cpp` | TB pricing config from the `AiPlayerbot.AhBot.*` price keys |
 | `forever/src/host/TbHostAhBotSeller.h/.cpp` | seller account, characters, registry, mail purge |
@@ -172,15 +147,16 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 | `ai/playerbot/PlayerbotAIConfig.cpp` | Forever-guarded defaults: `kAhBotEnabledDefault = true`, `kAhBotHouseMin/MaxItemsDefault = 300` |
 | `forever/tools/gen_aiplayerbot_conf.py` | `FOREVER_DEFAULTS`: seller on, house targets 300; regenerated conf + config-keys.md |
 | `forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql` | `tortoise_bots_ahbot_seller` (the module also creates it) |
-| `forever/sql/characters/2026_11_27_00_tb_ahbot_buyout.sql` | `tortoise_bots_ahbot_buyout`, the buyer's settlement journal (the module also creates it) |
+| `forever/sql/characters/2026_12_23_21_tb_ahbot_buyout_old.sql` | the old buyer journal renamed out of the way; nothing reads it |
 | `tools/observability/internal/armory/auctions.go` | the daemon's AH-bot mail-rate query and the missing-registry note |
 | `forever/tools/test_ahbot_seller_wiring.py` | wiring/guard/default/alias test (`--mutate` must fail) |
-| `forever/tools/test_ahbot_buyer_wiring.py` | buyer write order/no-DB/budget/default test (`--mutate` must fail) |
+| `forever/tools/test_ahbot_buyer_wiring.py` | buyer one-transaction/core-pin/budget/default test (`--mutate` must fail) |
 
 ## Verification
 
 - `g++ -std=c++17 -Wall -Wextra -I. tools/test_ahbot_seller_policy.cpp` → PASS, 43 checks.
-- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS, 52 checks.
+- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_policy.cpp` → PASS.
+- `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_purchase.cpp` → PASS.
 - `python3 -m unittest forever/tools/test_ahbot_seller_wiring.py` → OK; `--mutate` exits 1.
 - `python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py` → OK; `--mutate` exits 1.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` → matches (707 keys, 528 wired; house targets 300).
@@ -223,3 +199,5 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 7. The seller mailbox stays small (`PurgeMail` runs each seller cycle); `Buyer.Enabled = 0` + `.tb ahbot reload`
    buys nothing.
 8. `.tb ahbot status` `max-slice-us` stays under `AiPlayerbot.AhBot.TickBudgetUs`.
+9. `kill -9` the world server during buyouts and bids, and restart MySQL during them: after the next start every
+   listing is either unsold with no mail, or sold with exactly one sold mail (and one refund) and no item rows left.
