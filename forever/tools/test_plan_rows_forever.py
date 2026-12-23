@@ -37631,6 +37631,23 @@ def test_uldaman_core0143():
     return problems
 
 
+def test_dire_maul_north_core0143():
+    """#1265: the Wandering Eye 14386 is on dire_maul_north's kill_first list and Captain Kromcrush's kill_first row
+    names himself; both changes are guarded on the old value, no step or unit row changes."""
+    m = '2026_12_23_08_tortoisebots_plan_dire_maul_north_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    problems = []
+    if final_plan('dire_maul_north', skip=m, upto=path) != final_plan('dire_maul_north', upto=path):
+        problems.append('a step or unit row changed')
+    text = _sql_text(path)
+    for want in ("SET `kill_first` = '14386'\n  WHERE `plan` = 'dire_maul_north' AND `kill_first` = '';",
+                 "WHERE `map` = 429 AND `boss_entry` = 14325 AND `kind` = 'kill_first' AND `target_entry` = 11450;",
+                 "UPDATE `ai_boss_tactic` SET `target_entry` = 14325,"):
+        if want not in text:
+            problems.append(f'the migration lacks: {want.splitlines()[0]}')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37717,6 +37734,12 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_dire_maul_north_core0143()
+    print('dire_maul_north core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_uldaman_core0143()
     print('uldaman core 0143 rows:', 'PASS' if not problems else 'FAIL')
     for problem in problems:

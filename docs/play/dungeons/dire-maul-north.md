@@ -72,11 +72,12 @@ and the Gordok Warlock (11448); the other bosses are fought by the party's class
 | :--- | :---: | :--- | :--- |
 | Guard Mol'dar (14326) | 0 / seq 66 | Pulled as a boss step after the hall's 19 pulls. Class AI fights him. | All three Gordok guards share one script: Shield Charge hits the farthest party member in line of sight (first at 0.5 s, then every 12-16 s), Shield Bash only while its victim casts, Strike, and Knock Away (which also cuts his threat by 50%). Below 50% he casts Enrage (8269), calling every ogre within 50 yd; clear the hall packs before the pull. |
 | Guard Fengus (14321) | 1 / seq 15 pull, seq 71 boss step | His lane 800843790 runs through pull groups 6 and 7, so he is pulled first on his lane at seq 15 from stand F (seq 14, 480.0 322.0 2.97), 20.7 yd from the lane's east turn 470.6 340.4 and 41.7+ yd from group 6. Same guard script as Mol'dar. | Enrage (8269) below 50% calls every ogre within 50 yd; groups 6 and 7 are pulled after him, not before. |
-| Captain Kromcrush (14325) | 3 / seq 24 | A full rest on stand B (537.61 483.58 29.73) precedes him at seq 23, 90.0 yd from his spawn. Tactic rows: kill_first 11450 (the two Gordok Reavers he calls below 50%) and behind 22859 (Mortal Cleave front cone, so non-tanks leave its front). | Intimidating Shout (19134) is a 10 yd fear and is not interruptible, so no interrupt row exists. He cannot be pulled away from King Gordok: a 2.5 s link check sends the King at Kromcrush's victim. |
+| Captain Kromcrush (14325) | 3 / seq 24 | A full rest on stand B (537.61 483.58 29.73) precedes him at seq 23, 90.0 yd from his spawn. Tactic rows: kill_first 14325 (Kromcrush himself dies before the two Gordok Reavers he calls below 50%) and behind 22859 (Mortal Cleave front cone, so non-tanks leave its front). | Intimidating Shout (19134) is a 10 yd fear and is not interruptible, so no interrupt row exists. He cannot be pulled away from King Gordok: a 2.5 s link check sends the King at Kromcrush's victim. |
 | King Gordok (11501) with Cho'Rush the Observer (14324) | 4 / seq 8 | The boss row lists Cho'Rush as its first unit; the two are pulled together by a 2.5 s link check in both directions. Cho'Rush keeps one random kit per run (mage, shaman or priest) with that kit's spells; King Gordok casts Sunder Armor (15572), Mortal Strike (15708), War Stomp (16727, AoE) and Berserker Charge (22886, random target that skips the top threat). No map 429 tactic rows for either: class AI fights them. | Cho'Rush's kit is random per run; his healing and Bloodlust go to the King within 30 yd. |
 
 Guard Slip'kik (14323) has no boss step: he cannot be attacked on this core (his spawn flags hold him) and the plan
-leaves him alone. The plan's crowd-control priority list is `11448,11444,11445`; its `kill_first` list is empty, and
+leaves him alone. The plan's crowd-control priority list is `11448,11444,11445`; its `kill_first` list names the Wandering Eye (14386),
+and
 the map 429 tactic rows add the Gordok Warlock (11448) as kill-first for the Warlock's ranged casts, the Gordok
 Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a dispel-priority row for Polymorph.
 
@@ -110,6 +111,10 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
 
 ## Known limits
 
+- **On the newer core the three Reavers before Captain Kromcrush are not beaten (step 182).** Both tries that reached
+  that pull wiped the party, so expect a pause or a wipe there. There is no full run with the newest changes: Kromcrush
+  first was tried twice at step 184 (no wipe there, 1 and 3 deaths), and the stretch with the Wandering Eye (steps
+  138-146) twice without a death, though no bot was seen targeting the Eye.
 - **Guard Slip'kik 14323 cannot be attacked.** He is not a boss step and the route leaves him alone; nothing after
   him needs him dead.
 - **Tactic rows cover three encounters on the map.** Only Captain Kromcrush (14325), the Gordok Mage-Lord (11444) and
