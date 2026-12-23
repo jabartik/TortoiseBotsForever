@@ -646,7 +646,7 @@ namespace ai
                     if (!leaderStands)
                         return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);
                     return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
-                        taken.data(), taken.size(), memory.sight, sees);
+                        taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
                 });
             if (FormationStationDropsSlot(before, memory.slotRead))
                 FormationEndSlotMove(bot, followTarget, memory);
