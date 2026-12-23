@@ -43,7 +43,33 @@ class InterruptKeepWiring(unittest.TestCase):
         self.assertIn("InterruptKeptBack(ai, interruptSpell, unit)", rest)
         # the listed pick before it is never held back
         self.assertNotIn("InterruptKeptBack", pick[:pick.index("Unit* best = NULL;")])
-        self.assertIn("InterruptKeptBack(ai, spell, unit)", HEALER)
+        # an enemy healer's pick is for heals, and a heal is never held: it does not ask
+        self.assertNotIn("InterruptKeptBack", HEALER)
+
+    def test_heals_and_control_casts_are_never_held(self):
+        held = body(TARGET, "bool ai::InterruptKeptBack(")
+        for check in ("PlayerbotAI::IsHealSpell(cast->m_spellInfo)", "FindNonCcTargetStrategy::IsCcSpell(cast->m_spellInfo)"):
+            self.assertIn(check, held)
+            self.assertLess(held.index(check), held.index("GetValue<"))
+
+    def test_a_held_caster_is_skipped_and_all_ask_about_the_same_one(self):
+        held = body(TARGET, "bool ai::InterruptKeptBack(")
+        for check in ("UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED", "HasBreakableByDamageCrowdControlAura()",
+                      "IsHeldCcMark(other)", "ReserveCaster(casters)"):
+            self.assertIn(check, held)
+
+    def test_stuns_make_no_reserve_while_they_are_not_allowed(self):
+        held = body(TARGET, "bool ai::InterruptKeptBack(")
+        self.assertIn("sPlayerbotAIConfig.interruptAllowStun", held)
+        self.assertIn("if (!stunsCount && !InterruptsWithoutStunSpell(id))", TARGET)
+        test = TARGET[TARGET.index("bool InterruptsWithoutStunSpell("):]
+        test = test[:test.index("\n    }\n")]
+        for effect in ("SPELL_EFFECT_INTERRUPT_CAST", "SPELL_AURA_MOD_SILENCE", "SPELL_AURA_MOD_CONFUSE"):
+            self.assertIn(effect, test)
+        self.assertNotIn("STUN", test.replace("Stun", ""))
+        # the rotation of the listed cast reads the party as before
+        pick = body(TARGET, "Unit* InterruptTargetValue::Calculate()")
+        self.assertIn("BuildKickers(bot, interruptSpell.c_str(), listed);", pick)
 
     def test_a_players_order_is_not_held(self):
         self.assertNotIn("InterruptKeptBack", read("forever/src/host/TbTactics.cpp"))

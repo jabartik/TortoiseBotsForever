@@ -3,6 +3,7 @@
 #include "InterruptTargetValue.h"
 
 #include <algorithm>
+#include <map>
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/policy/combat/InterruptRotationPolicy.h"
@@ -60,7 +61,16 @@ namespace
     // One member's best interrupt at the moment the order is latched: the
     // widest reach of its interrupt spells, whether any of them is off
     // cooldown, and the distance to the cast the order is about.
-    InterruptKicker KickerOf(Player* member, Player* self, char const* ownSpell, Unit* reference)
+    // Whether the spell stops a cast without a stun: an interrupt effect, a silence or a confuse.
+    bool InterruptsWithoutStunSpell(uint32 spellId)
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        return info && (info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || info->HasAura(SPELL_AURA_MOD_SILENCE) ||
+            info->HasAura(SPELL_AURA_MOD_CONFUSE));
+    }
+
+    // `stunsCount` false: a stun-only spell is no interrupt of the member's (AiPlayerbot.InterruptAllowStun off).
+    InterruptKicker KickerOf(Player* member, Player* self, char const* ownSpell, Unit* reference, bool stunsCount)
     {
         InterruptKicker kicker;
         kicker.guid = tbhost::GuidKey(member->GetGUID());
@@ -77,6 +87,8 @@ namespace
                 return;
             uint32 const id = memberAi->GetAiObjectContext()->GetValue<uint32>("spell id", name)->Get();
             if (!id)
+                return;
+            if (!stunsCount && !InterruptsWithoutStunSpell(id))
                 return;
             hasInterrupt = true;
             float spellRange = 0.0f;
@@ -110,7 +122,8 @@ namespace
     // listed cast. Only members of the same map instance are read: the ids of
     // two instances of one map are equal while their units live on different
     // update threads.
-    std::vector<InterruptKicker> BuildKickers(Player* bot, char const* ownSpell, Unit* reference)
+    std::vector<InterruptKicker> BuildKickers(Player* bot, char const* ownSpell, Unit* reference,
+        bool stunsCount = true)
     {
         std::vector<InterruptKicker> kickers;
         Group* group = bot->GetGroup();
@@ -120,7 +133,7 @@ namespace
         {
             if (!member || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
                 continue;
-            InterruptKicker const kicker = KickerOf(member, bot, ownSpell, reference);
+            InterruptKicker const kicker = KickerOf(member, bot, ownSpell, reference, stunsCount);
             if (kicker.guid)
                 kickers.push_back(kicker);
         }
@@ -172,24 +185,38 @@ bool ai::InterruptKeptBack(PlayerbotAI* ai, std::string const& interruptSpell, U
     Spell* cast = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     if (!cast || !cast->m_spellInfo)
         cast = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    // A heal or a control cast is always worth a kick.
+    if (cast && cast->m_spellInfo && (PlayerbotAI::IsHealSpell(cast->m_spellInfo) ||
+        FindNonCcTargetStrategy::IsCcSpell(cast->m_spellInfo)))
+        return false;
     uint32 const castId = cast && cast->m_spellInfo ? cast->m_spellInfo->Id : 0;
     bool handRowForCaster = false, handRowListed = false;
     ReadHandInterruptRows(bot, unit, castId, handRowForCaster, handRowListed);
     DungeonPlan const* plan = TortoiseBots::run::PlanOfMember(bot);
     if (MustInterruptCast(handRowForCaster, handRowListed, plan && PlanInterruptListed(plan->interruptSpells, castId)))
         return false;
-    // A listed caster in this fight: an enemy with a hand interrupt row, casting or not.
+    // The listed casters of this fight: enemies with a hand interrupt row, casting or not.
+    CcGuard ccGuard(ai);
+    std::vector<ListedCaster> casters;
+    std::map<uint64, Unit*> units;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
     {
         Unit* other = ai->GetUnit(guid);
         if (!other || !other->IsAlive())
             continue;
         ReadHandInterruptRows(bot, other, 0, handRowForCaster, handRowListed);
-        if (handRowForCaster)
-            return InterruptKeptForListed(false, true, tbhost::GuidKey(bot->GetGUID()),
-                InterruptReserveKicker(BuildKickers(bot, interruptSpell.c_str(), other)));
+        if (!handRowForCaster)
+            continue;
+        uint64 const key = tbhost::GuidKey(other->GetGUID());
+        casters.push_back({ key, other->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED) ||
+            other->HasBreakableByDamageCrowdControlAura() || ccGuard.IsHeldCcMark(other) });
+        units[key] = other;
     }
-    return false;
+    uint64 const caster = ReserveCaster(casters);
+    if (!caster)
+        return false;
+    return InterruptKeptForListed(false, true, tbhost::GuidKey(bot->GetGUID()), InterruptReserveKicker(
+        BuildKickers(bot, interruptSpell.c_str(), units[caster], sPlayerbotAIConfig.interruptAllowStun)));
 }
 
 Unit* InterruptTargetValue::Calculate()

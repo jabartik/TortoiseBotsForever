@@ -35,7 +35,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunRaidHealerGuard` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.InterruptIgnoresThreat` | `0` | bool | yes | `ai/playerbot/ThreatCapPolicy.h`, `ai/playerbot/strategy/generic/ThreatStrategy.cpp` |
 | `AiPlayerbot.InterruptKeepForListed` | `0` | bool | yes | `ai/playerbot/strategy/values/InterruptTargetValue.cpp` |
-| `AiPlayerbot.InterruptAllowStun` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
+| `AiPlayerbot.InterruptAllowStun` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/values/InterruptTargetValue.cpp` |
 | `AiPlayerbot.DungeonRunInterruptOrder` | `1` | bool | yes | `ai/playerbot/DungeonPlanMgr.cpp`, `ai/playerbot/strategy/values/InterruptTargetValue.cpp` |
 | `AiPlayerbot.SpellFacingPrecheck` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.FankrissSwapStacks` | `5` | int | no | **not wired** — nothing in the Forever build reads it |

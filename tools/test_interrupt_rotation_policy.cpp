@@ -261,10 +261,15 @@ int main()
         CHECK(InterruptReserveKicker({ { 30, false, true, 1.0f } }) == 0);
         CHECK(InterruptKeptForListed(false, true, 10, 10));             // the reserve keeps its kick
         CHECK(!InterruptKeptForListed(false, true, 20, 10));            // another one is ready: free
-        CHECK(InterruptKeptForListed(false, true, 10, 0));              // nobody else ranked: keep
+        CHECK(!InterruptKeptForListed(false, true, 10, 0));             // nobody ready for him (immune): nobody holds
         CHECK(!InterruptKeptForListed(true, true, 10, 10));             // a listed cast is always taken
         CHECK(!InterruptKeptForListed(false, false, 10, 10));           // no listed caster: kick as before
     }
+    // Every bot asks about the same listed caster: the lowest guid of the free ones.
+    CHECK(ReserveCaster({ { 7, false }, { 5, false }, { 9, false } }) == 5);
+    CHECK(ReserveCaster({ { 9, false }, { 5, true } }) == 9);            // the sheeped one is skipped
+    CHECK(ReserveCaster({ { 5, true } }) == 0);
+    CHECK(ReserveCaster({}) == 0);
     std::cout << "  [PASS] the kick kept for a listed cast\n";
 
     std::cout << "All interrupt-rotation policy tests passed.\n";

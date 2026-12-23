@@ -167,12 +167,29 @@ namespace ai
         return 0;
     }
 
-    // Whether `self` keeps its interrupt instead of spending it on a cast nobody lists. With another kicker ready as
-    // the reserve, `self` may spend its own.
+    // Whether `self` keeps its interrupt instead of spending it on a cast nobody lists: only the reserve does. With
+    // nobody ready against the listed caster (he is immune) nobody holds.
     inline bool InterruptKeptForListed(bool castListed, bool listedCasterAlive, std::uint64_t self,
         std::uint64_t reserve)
     {
-        return !castListed && listedCasterAlive && (!reserve || reserve == self);
+        return !castListed && listedCasterAlive && reserve == self;
+    }
+
+    // A listed caster of the fight; `controlled`: held by crowd control, so he casts nothing now.
+    struct ListedCaster
+    {
+        std::uint64_t guid = 0;
+        bool controlled = false;
+    };
+
+    // The listed caster every bot asks the reserve about: the lowest guid of the free ones, 0 when there is none.
+    inline std::uint64_t ReserveCaster(std::vector<ListedCaster> const& casters)
+    {
+        std::uint64_t best = 0;
+        for (ListedCaster const& caster : casters)
+            if (!caster.controlled && (!best || caster.guid < best))
+                best = caster.guid;
+        return best;
     }
 
     // Shared by every bot in the process, keyed by group guid. One order per
