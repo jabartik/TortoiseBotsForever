@@ -547,7 +547,7 @@ class SightHoldOverlayTest(unittest.TestCase):
         self.assertIn("BotState::BOT_STATE_NON_COMBAT", snap)
         self.assertIn("BotState::BOT_STATE_REACTION", snap)
         self.assertNotIn("BOT_STATE_COMBAT", snap.replace("BOT_STATE_NON_COMBAT", ""))   # the combat list never carried the stay
-        self.assertIn("ai::SightHoldPersistable(names, sightHold_ == SightHoldState::Installed, sightHold_ != SightHoldState::None,\n        sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);", snap)
+        self.assertIn("ai::SightHoldDebtStands(installed, sightHold_ == SightHoldState::Owed, sightHoldOwedEpoch_, sightHoldEdits_),\n        sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);", snap)
         policy = (ROOT / "ai/playerbot/MovementModePolicy.h").read_text()
         self.assertIn("inline void SightHoldPersistable(", policy)
 
