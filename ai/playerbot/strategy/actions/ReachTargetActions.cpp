@@ -20,6 +20,7 @@
 #include "MoveSpline.h"
 #include "PathGenerator.h"
 #include "PointMovementGenerator.h"
+#include "host/run/TbRunHooks.h"       // BotInLiveRun
 #include "host/run/TbRunPlan.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
@@ -1427,6 +1428,35 @@ void ai::StandLeashRouteForget(Player* bot)
         return;
     StandLeashRoutes().erase(TortoiseBots::guid::Key(bot->GetGUID()));
     StandLeashRouteExempt(bot);
+}
+
+// Called every engine tick (TbOrders.cpp). The reach trigger goes quiet once the target is in sight and range, a cast
+// bar is refused while walking and the engine sleeps through the walk, so the bot would walk on to the booked end: with
+// the chase fallback, to the target itself. The stop rule is the reach's own isUseful one, so no new walk follows it.
+void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
+{
+    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    if (!lm.reachWalkSplineId)
+        return;
+    Unit* const target = ai->GetUnit(lm.reachWalkTarget);
+    if (!target || !target->IsAlive() || bot->movespline->Finalized() || bot->movespline->GetId() != lm.reachWalkSplineId)
+    {
+        lm.reachWalkSplineId = 0;
+        return;
+    }
+    float shotMax = 0.0f, shotMin = 0.0f;
+    if (bot->GetClass() == CLASS_HUNTER)
+        ai->GetSpellRange("auto shot", &shotMax, &shotMin);
+    bool const inRun = TortoiseBots::run::BotInLiveRun(bot);
+    float const dist = bot->GetDistance(target);
+    // The sight ray only once everything else says stop.
+    bool const inReach = RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun);
+    if (!RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,
+            inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun))
+        return;
+    lm.reachWalkSplineId = 0;
+    ai->StopMoving();
+    ai->ClearActionClock();
 }
 
 // Called every engine tick for every member (TbOrders.cpp). A different spline under a guarded one (the point generator's re-path after a
