@@ -30,7 +30,7 @@ alone, not killed. The run needs the swimmer-bring run fix (it ships with this r
 - **Recommended level:** 26 (the proof ran a level-26 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank with
   a priest, a mage, a rogue and a hunter.
-- **Plan:** `blackfathom_deeps` (7 legs, 388 steps, 142 pulls).
+- **Plan:** `blackfathom_deeps` (7 legs, 384 steps, 142 pulls).
 
 Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause, with plan rows that are not in this version yet.
 
@@ -117,6 +117,11 @@ end note as a kill. This proof killed all five boss steps.
 - **The run needs the swimmer-bring fix.** A swimming member whose walk to the lead bot is refused as unreachable is
   brought to the lead bot at once, and a stranded lead waits up to 20 seconds for swimmers behind it before its
   teleport. The fix ships with this release; without it a wet step can stall on a swimmer off the navmesh.
+
+## Rows for core 0.1.44
+
+Rows for the places that failed on core 0.1.44: stands and pull order where packs or a fleeing enemy joined. The plan has 384 steps with them; step numbers in the runs described on this page are those of the earlier
+rows. Proof: PROOF-PENDING.
 
 ## Known limits
 
