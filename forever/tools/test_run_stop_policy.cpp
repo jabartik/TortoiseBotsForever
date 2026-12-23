@@ -204,9 +204,29 @@ static void TestRunStayMark()
     CHECK(!sp::RunStayStays(false, false, true));   // the player's stay is never marked
 }
 
+// A natural end while something still attacks the party (Stratholme: the Crimson Riflemen outlive Willey): the end's stay and combat
+// drops wait until nothing has attacked it for kEndQuietMs, at most kEndFightMaxMs after the end.
+static void TestEndInAFight()
+{
+    uint32_t quiet = 0;
+    CHECK(sp::DecideEndRelease(true, quiet, 1000, 1000, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 5000, false) == sp::ReleaseAction::Wait);   // left alone from here
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 5000 + sp::kEndQuietMs - 1, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(true, quiet, 1000, 7000, false) == sp::ReleaseAction::Wait);    // attacked again: the quiet starts over
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 9000, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 9000 + sp::kEndQuietMs, false) == sp::ReleaseAction::Release);
+    uint32_t busy = 0;
+    CHECK(sp::DecideEndRelease(true, busy, 1000, 1000 + sp::kEndFightMaxMs - 1, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(true, busy, 1000, 1000 + sp::kEndFightMaxMs, false) == sp::ReleaseAction::Release);
+    CHECK(sp::DecideEndRelease(true, busy, 1000, 2000, true) == sp::ReleaseAction::ReleaseSkipStay);   // a hand order wins, as for a stop
+    CHECK(sp::kEndQuietMs == 3000);
+    CHECK(sp::kEndFightMaxMs == 60000);
+}
+
 int main()
 {
     TestStop();
+    TestEndInAFight();
     TestRunStayMark();
     TestEndFollows();
     TestEndStay();

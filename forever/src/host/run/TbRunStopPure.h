@@ -85,6 +85,24 @@ inline ReleaseAction DecideRelease(bool partyInCombat, uint32_t sinceMs, uint32_
     return ReleaseDue(partyInCombat, sinceMs, nowMs) ? ReleaseAction::Release : ReleaseAction::Wait;
 }
 
+// A natural end while something still attacks the party (Stratholme: the Crimson Riflemen outlive Willey): the end's stay and combat
+// drops wait until nothing has attacked it for kEndQuietMs, at most kEndFightMaxMs after the end. `quietSinceMs` is the record's own
+// clock of that quiet (0: attacked, or not read yet).
+constexpr uint32_t kEndQuietMs = 3000;
+constexpr uint32_t kEndFightMaxMs = 60000;
+
+inline ReleaseAction DecideEndRelease(bool attacked, uint32_t& quietSinceMs, uint32_t sinceMs, uint32_t nowMs, bool handOrderSinceEnd)
+{
+    if (handOrderSinceEnd)
+        return ReleaseAction::ReleaseSkipStay;
+    if (attacked)
+        quietSinceMs = 0;
+    else if (!quietSinceMs)
+        quietSinceMs = nowMs ? nowMs : 1;
+    bool const quiet = quietSinceMs && nowMs - quietSinceMs >= kEndQuietMs;
+    return quiet || nowMs - sinceMs >= kEndFightMaxMs ? ReleaseAction::Release : ReleaseAction::Wait;
+}
+
 // A start over a party whose stopped run still waits for its release: the new run wins, and the old release runs BEFORE the start changes anything (it must
 // never reset the roles and bindings of the new run's bots). Only a record that overlaps the new party is released.
 inline bool ReleaseBeforeStart(bool ended, bool releasePending, bool overlapsNewParty)

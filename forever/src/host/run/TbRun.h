@@ -140,6 +140,8 @@ struct RunRec
     uint32 lastTickMs = 0;                       // GameTime::GetGameTimeMS() of the last tick (the dt the policy is given)
     uint32 ticks = 0;
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
+    bool endFight = false;                        // the run ended while something attacked the party: the pending release is that end's
+    uint32 endQuietSinceMs = 0;                  // ... and since when nothing has (stoppolicy::DecideEndRelease)
     uint32 releasePendingSinceMs = 0;            // the clock of that stop; kReleasePendingMaxMs later the release runs whatever the fight does
     uint8 stopDropPasses = stoppolicy::kStopDropPasses;   // #879: the combat-drop passes since the run ended (kStopDropPasses: none pending); a deferred stop starts it at 0
     uint32 stopDropNextMs = 0;                   // #879: the clock of that next pass (the stop's own runs at once, then kStopDropRecheckMs on)
