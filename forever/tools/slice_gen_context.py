@@ -79,7 +79,7 @@ SLICE3_KEYS = {
               "successor white cap noop, threat reset white stop noop, attack my target, attack rti target, follow chat shortcut, "
               "stay chat shortcut, follow target",
     "trigger": "tank assist, lose aggro, has aggro, party member attacked, protect party member, blessing of protection target, tank face needed, high threat, "
-               "return to stay position, pull start, pull end, pull hold expired, pull anchor done, return to pull position, "
+               "return to stay position, run recall, pull start, pull end, pull hold expired, pull anchor done, return to pull position, "
                "wait for attack safe distance, successor white cap, threat reset white stop",
     "value": "master position, blessing of protection target",
 }
