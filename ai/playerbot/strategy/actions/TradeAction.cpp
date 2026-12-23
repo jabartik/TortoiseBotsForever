@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "TradeAction.h"
 #include "playerbot/strategy/ItemVisitors.h"
 #include "ObjectAccessor.h"
@@ -103,6 +104,8 @@ bool TradeAction::TradeItem(const Item& item, int8 slot)
 
     TradeData* pTrade = bot->GetTradeData();
     if (!pTrade)
+        return false;
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, itemPtr))   // a hire gives away only what it received (#1314)
         return false;
 
     if ((slot >= 0 && slot < TRADE_SLOT_COUNT) && pTrade->GetItem(TradeSlots(slot)) == NULL)
