@@ -41,8 +41,23 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
         self.assertIn("GhostOwnedByRun(rec, lead, guid)", raise_)
         # onto the coordinates that were read, never onto wherever the anchor stands by now
-        self.assertIn("h4::TeleportBotNextTo(bot, anchor, true, line, &point,", raise_)
+        self.assertIn("bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId)", raise_)
         self.assertEqual(raise_.count("DungeonRun::DeadLeadRaiseRefused(rec.run,"), 2)  # a raise that did not go out
+
+    def test_a_late_acknowledgement_leaves_him_dead_until_he_has_landed(self):
+        # This core raises a same-map mover where it stood before the teleport is acknowledged: the dead-lead raise
+        # teleports him dead and the entrance recovery's pending state resurrects him once he has landed.
+        glue = text("forever/src/host/run/TbRun.cpp")
+        body = glue[glue.index("void ApplyGhostRescues("):]
+        raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
+        self.assertNotIn("TeleportBotNextTo", raise_)
+        self.assertNotIn("ResurrectPlayer", raise_)
+        self.assertIn("rec.ghostRescuePending[guid] = pending;", raise_)
+        arrivals = glue[glue.index("void ApplyGhostRescueArrivals("):glue.index("void ApplyGhostRescues(")]
+        # it outlives a run with no return owed, takes a body, and a raise that never lands is told to the policy
+        self.assertIn("std::erase_if(rec.ghostRescuePending, [](auto const& p) { return p.second.raise.empty(); });", arrivals)
+        self.assertIn("t.bodyAllowed = rec.run.entranceWay || !pending.raise.empty();", arrivals)
+        self.assertIn("DungeonRun::DeadLeadRaiseRefused(rec.run,", arrivals)
 
 
 class BossSkipWiring(unittest.TestCase):

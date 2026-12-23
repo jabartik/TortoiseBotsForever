@@ -745,9 +745,8 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
     // Review r8: nor does the wipe's one chosen entrance.
     if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)
     {
-        rec.ghostRescuePending.clear();
+        std::erase_if(rec.ghostRescuePending, [](auto const& p) { return p.second.raise.empty(); });
         rec.ghostRescueDoor = 0;
-        return;
     }
     if (rec.ghostRescuePending.empty())
         return;
@@ -762,7 +761,7 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
         t.inWorld = bot && bot->IsInWorld();
         t.owned = bot && GhostOwnedByRun(rec, lead, pending.guid);
         t.ghost = bot && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
-        t.bodyAllowed = rec.run.entranceWay; // #1265
+        t.bodyAllowed = rec.run.entranceWay || !pending.raise.empty(); // #1265
         t.alive = bot && bot->IsAlive();
         t.teleporting = bot && bot->IsBeingTeleported();
         t.inRunInstance = bot && rec.run.plan &&
@@ -786,13 +785,16 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
             bot->SpawnCorpseBones();
             bool const alive = bot->IsAlive();
             Note(rec, nowMs, "revive", int32(at), ghostrescue::ReportSuccess(alive)
-                ? pending.name + ": revived at the instance entrance by the teleport (the full wipe's return)"
+                ? pending.name + (pending.raise.empty() ? std::string(": revived at the instance entrance by the teleport (the full wipe's return)")
+                                                        : ": raised by the teleport " + pending.raise + " (the lead bot lay dead)")
                 : pending.name + ": still a ghost, its corpse kept (the entrance resurrection did not raise it)");
             it = rec.ghostRescuePending.erase(it);
             continue;
         }
         if (verdict == ghostrescue::Arrival::Drop)
         {
+            if (!pending.raise.empty() && !t.alive)
+                DungeonRun::DeadLeadRaiseRefused(rec.run, "the raise of " + pending.name + " " + pending.raise + " did not land");
             it = rec.ghostRescuePending.erase(it);
             continue;
         }
@@ -837,16 +839,27 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
             }
             WorldLocation const point(rec.run.plan->map, spot.x, spot.y, spot.z, anchor->GetOrientation());
             std::string const where = spot.atPoint ? "onto the last clear point" : "beside " + spot.anchor;
-            h3::Rec line("teleport");
-            h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, anchor, true, line, &point, false, false, true,
-                false, false);
-            std::string const refusal = moved.code.empty() ? std::string("no answer") : moved.code;
-            if (!moved)
-                DungeonRun::DeadLeadRaiseRefused(rec.run,
-                    "the teleport of " + name + " " + where + " was refused (" + refusal + ")");
-            Note(rec, nowMs, "revive", int32(at), moved
-                ? name + ": raised by the teleport " + where + " (the lead bot lay dead)"
-                : name + ": still dead, its corpse kept (the teleport " + where + " was refused: " + refusal + ")");
+            // Dead over the teleport: this core raises a same-map mover where it stood before the teleport is acknowledged.
+            // The entrance recovery's pending state resurrects it once it has landed on the spot (ApplyGhostRescueArrivals).
+            if (!ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
+                !bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId))
+            {
+                DungeonRun::DeadLeadRaiseRefused(rec.run, "the teleport of " + name + " " + where + " was refused");
+                Note(rec, nowMs, "revive", int32(at), name + ": still dead, its corpse kept (the teleport " + where + " was refused)");
+                continue;
+            }
+            RunRec::GhostRescuePending pending;
+            pending.guid = guid;
+            pending.name = name;
+            pending.mapId = rec.run.plan->map;
+            pending.instanceId = rec.instanceId;
+            pending.x = spot.x;
+            pending.y = spot.y;
+            pending.z = spot.z;
+            pending.sentMs = nowMs;
+            pending.raise = where;
+            rec.ghostRescuePending[guid] = pending;
+            Note(rec, nowMs, "revive", int32(at), name + ": teleported dead " + where + ", raised once it has landed");
             continue;
         }
         // #1045: a released member whose corpse lies far from the living lead bot (the policy's FarGhostRaise; a full wipe's
