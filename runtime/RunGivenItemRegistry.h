@@ -54,13 +54,15 @@ inline bool Has(std::uint64_t itemGuidLow)
     return !All().empty() && All().count(itemGuidLow) != 0;
 }
 
-// True: `bot` holds a lent stack of this item entry.
-inline bool HoldsEntry(std::uint64_t bot, std::uint32_t item)
+// The stacks of this item entry on record for `bot`. One that is used up stays on record until the run takes back:
+// whoever asks what a bot holds looks for the stack in its bags (host/TbRunLent.h).
+inline std::vector<std::uint64_t> GuidsOf(std::uint64_t bot, std::uint32_t item)
 {
+    std::vector<std::uint64_t> guids;
     for (auto const& [guid, entry] : All())
         if (entry.bot == bot && entry.item == item)
-            return true;
-    return false;
+            guids.push_back(guid);
+    return guids;
 }
 
 // Marks `run`'s entries to be taken back: of `bot` (0 = every bot), of one kind or of all.

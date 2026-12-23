@@ -78,6 +78,7 @@
 #include "playerbot/InterruptCastingPolicy.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
+#include "../../runtime/RunGivenItemRegistry.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
     // Follow-first (owner report 2026-11-01): seated bots stand when the
     // master pulls away, instead of finishing the meal.
@@ -2088,7 +2089,8 @@ void PlayerbotAI::RefillPoolRations()
         for (Item* foodItem : visitor.GetResult())
         {
             ItemTemplate const* foodTpl = foodItem ? foodItem->GetTemplate() : nullptr;
-            if (!foodTpl || foodItem->GetEntry() == wantId)
+            if (!foodTpl || foodItem->GetEntry() == wantId ||
+                TortoiseBots::RunGivenItems::Has(foodItem->GetGUID().GetCounter()))   // a run's loan stays
                 continue;
             if (foodTpl->GetBaseItemLevel() < wantTpl->GetBaseItemLevel())
                 bot->DestroyItem(foodItem->GetBagSlot(), foodItem->GetSlot(), true);
