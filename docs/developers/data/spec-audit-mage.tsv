@@ -169,9 +169,9 @@ arcane	condition	HasSpell("pyroblast")	live	talent node is in the build	ai/playe
 arcane	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
 arcane	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
 arcane	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-arcane	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:339
-arcane	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:339
-arcane	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:339
+arcane	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:340
+arcane	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:340
+arcane	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:340
 fire	condition	HasSpell(SPELL_CONJURE_MANA_RUBY)	unread	the regex cannot read SPELL_CONJURE_MANA_RUBY	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:96
 fire	condition	HasSpell(SPELL_CONJURE_MANA_CITRINE)	unread	the regex cannot read SPELL_CONJURE_MANA_CITRINE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:98
 fire	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SPELL_CONJURE_MANA_JADE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:100
@@ -187,9 +187,9 @@ fire	condition	HasSpell("pyroblast")	live	talent node is in the build	ai/playerb
 fire	condition	HasSpell(11095)	live	spell id 11095 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:245
 fire	condition	HasSpell(12872)	live	spell id 12872 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:245
 fire	condition	HasSpell(12873)	live	spell id 12873 is in a known row	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-fire	condition	HasSpell(11095)	live	spell id 11095 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:339
-fire	condition	HasSpell(12872)	live	spell id 12872 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:339
-fire	condition	HasSpell(12873)	live	spell id 12873 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:339
+fire	condition	HasSpell(11095)	live	spell id 11095 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:340
+fire	condition	HasSpell(12872)	live	spell id 12872 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:340
+fire	condition	HasSpell(12873)	live	spell id 12873 is in a known row	ai/playerbot/strategy/mage/MageTriggers.h:340
 frost	condition	HasSpell(SPELL_CONJURE_MANA_RUBY)	unread	the regex cannot read SPELL_CONJURE_MANA_RUBY	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:96
 frost	condition	HasSpell(SPELL_CONJURE_MANA_CITRINE)	unread	the regex cannot read SPELL_CONJURE_MANA_CITRINE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:98
 frost	condition	HasSpell(SPELL_CONJURE_MANA_JADE)	unread	the regex cannot read SPELL_CONJURE_MANA_JADE	ai/playerbot/strategy/mage/GenericMageStrategy.cpp:100
@@ -205,9 +205,9 @@ frost	condition	HasSpell("pyroblast")	dead	talent node the build does not take	a
 frost	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
 frost	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
 frost	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.cpp:245
-frost	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:339
-frost	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:339
-frost	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:339
+frost	condition	HasSpell(11095)	dead	spell id 11095 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:340
+frost	condition	HasSpell(12872)	dead	spell id 12872 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:340
+frost	condition	HasSpell(12873)	dead	spell id 12873 is in no row the spec knows	ai/playerbot/strategy/mage/MageTriggers.h:340
 -	forever-only	accelerant	not-cast	sources line,talent; ids 11069;12338;12339;12340;12341	forever/data/spell-audit/class-spells.csv:376
 -	forever-only	amplify magic	not-cast	sources line,trainer; ids 1008;8455;10169;10170; level 18	forever/data/spell-audit/class-spells.csv:377
 -	forever-only	arcane concentration	not-cast	sources line,talent; ids 11213;12574;12575;12576;12577	forever/data/spell-audit/class-spells.csv:381
