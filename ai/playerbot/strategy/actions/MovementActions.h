@@ -494,6 +494,7 @@ namespace ai
         MagmaSlotMemo magmaFollowRouteMemo; // HoldFollowAtMagma
         ai::MagmaFollowStep magmaFollowRouteStep = ai::MagmaFollowStep::Native;
         bool magmaFollowRouteWet = false;
+        bool magmaFollowRouteWalks = false; // the leader walked at that check: the health a crossing costs was reckoned so
         // The melee ring's last sampled verdicts (HoldMeleeChaseOutOfMagma):
         // reused while the target, its radius and the ring centre are inside
         // the re-check window, so a held melee chase costs no ring queries.

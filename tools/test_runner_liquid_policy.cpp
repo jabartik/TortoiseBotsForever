@@ -518,25 +518,28 @@ int main()
         std::cout << "  [PASS] a lip and a stream are crossed once, a wide pool ends in the retry cap\n";
     }
 
-    // #1265 r4: the follow rule's limit (30 yd) and health (half to start, all to go on); the chase keeps 4 yd; a wet end is refused.
+    // #1265 r4/r6: the follow rule's limit (15 yd) and health (half to start, all to go on); the chase keeps 4 yd; a wet end is refused.
     {
-        auto const pt = [](float x) { ai::MagmaPoint p; p.x = x; return p; };
-        auto const wet30 = [](ai::MagmaPoint const& p) { return p.x >= 4.0f && p.x < 34.0f; };
-        ai::MagmaStretches const long30 = ai::RouteMagmaStretches(pt(0), { pt(60) }, wet30);
-        CHECK(long30.sumYd > 29.0f && long30.sumYd <= 32.0f);
-        ai::MagmaStretches thirty;
-        thirty.found = true;
-        thirty.sumYd = 30.0f;                                              // 4.3 s at 7 yd/s: 43 percent of max health
-        CHECK(ai::MagmaFollowAllowed(thirty, 7.0f, 1000, 1000, false));
-        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 800, 1000, false));     // more than half of what he has: he waits
-        CHECK(ai::MagmaFollowAllowed(thirty, 7.0f, 800, 1000, true));       // in it: he goes on
-        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 400, 1000, true));      // ... unless it would kill him
-        thirty.sumYd = 33.0f;
-        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 1000, 1000, false));
-        CHECK(!ai::MagmaWalkAllowed(thirty, ai::kMagmaChaseCrossYd, true));
-        thirty.sumYd = 2.0f;
-        thirty.endsWet = true;
-        CHECK(!ai::MagmaFollowAllowed(thirty, 7.0f, 1000, 1000, true) && !ai::MagmaWalkAllowed(thirty, ai::kMagmaChaseCrossYd, true));
+        ai::MagmaStretches magma;
+        magma.found = true;
+        magma.sumYd = 14.0f;                                                // 2 s at 7 yd/s: 20 percent of max health
+        CHECK(ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 390, 1000, false));      // more than half of what he has: he waits
+        CHECK(ai::MagmaFollowAllowed(magma, 7.0f, 390, 1000, true));        // in it: he goes on
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 190, 1000, true));       // ... unless it would kill him
+        // Behind a walking leader the same 14 yd are 5.6 s: 56 percent.
+        CHECK(ai::MagmaFollowSpeed(true, false, 2.5f, 7.0f) == 2.5f && ai::MagmaFollowSpeed(false, true, 2.5f, 7.0f) == 2.5f);
+        CHECK(ai::MagmaFollowSpeed(false, false, 2.5f, 7.0f) == 7.0f);
+        CHECK(!ai::MagmaFollowAllowed(magma, 2.5f, 1000, 1000, false));
+        magma.sumYd = 28.0f;                                                // more than 15 yd: he waits, whatever his speed
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaFollowAllowed(magma, 2.5f, 1000, 1000, true));
+        magma.sumYd = 16.0f;
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, false));
+        CHECK(!ai::MagmaWalkAllowed(magma, ai::kMagmaChaseCrossYd, true));
+        magma.sumYd = 2.0f;
+        magma.endsWet = true;
+        CHECK(!ai::MagmaFollowAllowed(magma, 7.0f, 1000, 1000, true) && !ai::MagmaWalkAllowed(magma, ai::kMagmaChaseCrossYd, true));
         CHECK(ai::MagmaFollowAllowed(ai::MagmaStretches(), 7.0f, 1, 1000, false));    // nothing ahead: always
         std::cout << "  [PASS] the follow limit and its health, the chase limit, a wet end\n";
     }

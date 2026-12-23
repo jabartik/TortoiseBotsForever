@@ -478,8 +478,9 @@ static bool WalkUnderWayAllowed(PlayerbotAI* ai, Player* bot)
         }
     }
     ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
+    // The speed of the spline under way: the health a follow costs is what he really takes to cross.
     if (follows)
-        return ai::MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN), bot->GetHealth(), bot->GetMaxHealth(), true);
+        return ai::MagmaFollowAllowed(ahead, bot->movespline->Velocity(), bot->GetHealth(), bot->GetMaxHealth(), true);
     return ai::MagmaWalkAllowed(ahead, ai::kMagmaChaseCrossYd, true);
 }
 
@@ -4740,7 +4741,7 @@ bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle
     float slotX = 0.0f, slotY = 0.0f, slotZ = 0.0f;
     StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ);
     uint32 const nowMs = WorldTimer::getMSTime();
-    if (magmaFollowRouteWet != wet || ai::MagmaRecheckDue(magmaFollowRouteMemo.valid, slotX, slotY, magmaFollowRouteMemo.x,
+    if (magmaFollowRouteWet != wet || magmaFollowRouteWalks != target->IsWalking() || ai::MagmaRecheckDue(magmaFollowRouteMemo.valid, slotX, slotY, magmaFollowRouteMemo.x,
             magmaFollowRouteMemo.y, nowMs, magmaFollowRouteMemo.atMs))
     {
         bool const slotWet = LeaveLiquidNearAt(terrain, slotX, slotY, slotZ);
@@ -4761,7 +4762,9 @@ bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle
             if (!route.empty())
             {
                 ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
-                refused = !ai::MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN), bot->GetHealth(), bot->GetMaxHealth(), false) ||
+                float const speed = ai::MagmaFollowSpeed(target->IsWalking(), bot->IsWalking(), bot->GetSpeed(MOVE_WALK),
+                    bot->GetSpeed(MOVE_RUN));
+                refused = !ai::MagmaFollowAllowed(ahead, speed, bot->GetHealth(), bot->GetMaxHealth(), false) ||
                     (ahead.found && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x,
                         ahead.at.y));
                 if (ahead.found)
@@ -4769,6 +4772,7 @@ bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle
             }
         }
         magmaFollowRouteWet = wet;
+        magmaFollowRouteWalks = target->IsWalking();
         magmaFollowRouteStep = ai::PlanFollowAtMagma(wet, engaged, slotWet, beside, refused);
         magmaFollowRouteMemo.valid = true;
         magmaFollowRouteMemo.x = slotX;

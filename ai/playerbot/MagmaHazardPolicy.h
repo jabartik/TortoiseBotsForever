@@ -627,10 +627,10 @@ namespace ai
     // ---- the one rule of a walk through magma (#1265) ----
     // The same function decides whether a walk may START and whether a walk under way may GO ON, over the route that is walked: a walk whose
     // magma ahead is at most its limit and that ends on dry ground is finished, never turned back in the middle (turning back and starting again
-    // had no end). The limit is 4 yd for a chase and any other walk, 30 yd for following the leader (a stream on his way) when the bot has the
+    // had no end). The limit is 4 yd for a chase and any other walk, 15 yd for following the leader (a stream on his way) when the bot has the
     // health for it.
     constexpr float kMagmaChaseCrossYd = 4.0f;
-    constexpr float kMagmaFollowCrossYd = 30.0f;
+    constexpr float kMagmaFollowCrossYd = 15.0f;
     // ForeverCore's lava tick: a tenth of the player's maximum health, once a second (Player::UpdateMirrorTimers, FIRE_TIMER).
     constexpr float kMagmaTickHealthShare = 0.10f;
 
@@ -639,6 +639,13 @@ namespace ai
     inline bool MagmaWalkAllowed(MagmaStretches const& ahead, float limitYd, bool underWay)
     {
         return !ahead.endsWet && ahead.sumYd <= limitYd + (underWay ? kMagmaSampleStepYd : 0.0f);
+    }
+
+    // The speed a follow really moves at, for the health it costs: the core's follow copies the leader's walking
+    // (FollowMovementGenerator, init.SetWalk(target->IsWalking())), and a walking follower takes almost three times the ticks of a running one.
+    inline float MagmaFollowSpeed(bool leaderWalks, bool botWalks, float walkYdS, float runYdS)
+    {
+        return leaderWalks || botWalks ? walkYdS : runYdS;
     }
 
     // The follow rule: the walk rule with the follow limit, and the health to pay for it: the expected damage of the magma ahead is below half

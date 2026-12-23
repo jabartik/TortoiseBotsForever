@@ -191,6 +191,14 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("MagmaRouteResting(route)", move)
         self.assertIn("!orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(", move)
 
+    def test_the_follow_is_reckoned_at_the_speed_he_will_move_at(self):
+        follow = self.body("bool MovementAction::HoldFollowAtMagma")
+        self.assertNotIn("MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN)", follow)
+        self.assertIn("ai::MagmaFollowSpeed(target->IsWalking(), bot->IsWalking(), bot->GetSpeed(MOVE_WALK),", follow)
+        under_way = self.body("static bool WalkUnderWayAllowed")
+        self.assertNotIn("GetSpeed(MOVE_RUN)", under_way)
+        self.assertIn("bot->movespline->Velocity()", under_way)
+
     def test_no_route_is_calculated_before_the_rest_is_asked(self):
         for signature, route in (("bool MovementAction::HoldChaseOutOfMagma", "MagmaMeshRoute("),
                                  ("bool MovementAction::MoveTo2(", "MagmaRouteResting(route)")):
