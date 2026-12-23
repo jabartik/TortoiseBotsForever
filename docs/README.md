@@ -125,7 +125,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [The Stockade guide](play/dungeons/the-stockade.md) | The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run. |
 | [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) | The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
 | [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 40 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
-| [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 52 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
+| [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
 | [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |

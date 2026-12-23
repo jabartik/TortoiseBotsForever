@@ -312,6 +312,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql` | The Drowned City (TBF #1265): the seven Drowned Spirits core 0.1.44 removes leave the plan; group 13 becomes a move. Needs ForeverCore 0.1.44; played live on it: hard parts. |
 | `world/2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql` | The Drowned City leg 1 seq 29 (TBF #1265): the walk out of the pool carries the swim flag 524288 again; not yet played with the flag. |
 | `world/2026_12_23_37_tortoisebots_plan_alcaz_prison_group3_stand_0144.sql` | Alcaz Prison leg 0 seq 9 (TBF #1265): the firing stand of pull group 3 moves 3 yd; proven by a full run on core 0.1.44. |
+| `world/2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql` | Scarlet Cathedral: the packs are pulled from stands with full rests, one group at a time (TBF #1265); 73 -> 99 steps; one full run, 99 of 99, 0 deaths. |
 | `world/2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql` | Blackfathom Deeps: rows for the places that failed on core 0.1.44 (TBF #1265); 388 -> 384 steps; one full run, 384 of 384 steps, 0 deaths, 0 wipes, 0 pauses. |
 | `world/2026_12_23_50_tortoisebots_plan_city_of_dalaran_live_checked.sql` | City of Dalaran plan comment after its full runs: `plan v1, live-checked`. Metadata only: an UPDATE of `ai_dungeon_plan`, no step, leg or unit row changes | plan comment only |
 
