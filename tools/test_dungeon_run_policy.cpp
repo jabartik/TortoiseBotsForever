@@ -73609,6 +73609,9 @@ static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
         body.guid = 22;
         body.entry = 11368;
         f.standPullOwnBodies = {body};
+        // ... but the row's own pack holds only within its own reach: 21.8 yd with reach 17 walks, inside reach 23 pauses.
+        CHECK(play(f).second.rfind("move 393.3 320.0 9.9", 0) == 0);
+        f.rescueReach[0].reachYd = 23.0f;
         CHECK(paused(f, "is held by"));
         // A dead escort: the read lists no unit and the list no body: nothing holds.
         f.rescueReach.clear();
@@ -73643,6 +73646,71 @@ static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
         auto const [r, order] = play(makeFacts(kDmnS2bY + 30.0f, 0.0f, -21.8f));
         CHECK(r.state == State::Running && order.rfind("move 393.3 320.0 9.9", 0) == 0);
     }
+}
+
+// #1265 (Stratholme live 173, core 0.1.44): after a paused stand pull the walk back to the stand 3644 -3086 was refused for the
+// row's own Crimson Guardsman 10418 at 22.3 yd (reach 17, margin 8): no resume could ever go on.
+static void TestStandFightBackOwnPackHoldsOnlyWithinItsReach()
+{
+    DungeonPlan plan;
+    PlanStep entry = Step(PlanStepKind::Move, 3651.671f, -3146.822f, 134.94f);
+    PlanStep rest = Step(PlanStepKind::Rest, 3651.671f, -3116.822f, 134.94f);
+    rest.flags = ai::kPlanFlagRestFull;
+    PlanStep stand = Step(PlanStepKind::Move, 3644.0f, -3086.0f, 134.2f);
+    PlanStep pull = PullStep(3620.465f, {10418, 10419},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.y = -3094.97f;
+    pull.z = 134.2f;
+    pull.radius = 7.0f;
+    plan.steps = {entry, rest, stand, pull};
+
+    auto play = [&](std::uint32_t unitEntry, float x, float y, float reachYd)
+    {
+        Facts f = DmnEdgeFacts();
+        f.leadX = rest.x;
+        f.leadY = rest.y;
+        f.leadZ = rest.z;
+        f.members = {DmnMember("Tanky", rest.x, rest.y), DmnMember("Prist", rest.x - 1.0f, rest.y)};
+        for (MemberFact& m : f.members)
+            m.z = rest.z;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.rescueRead = true;
+        f.rescueReadX = stand.x;
+        f.rescueReadY = stand.y;
+        f.rescueReadZ = stand.z;
+        StandPackReach u;
+        u.entry = unitEntry;
+        u.guid = 0x10;
+        u.x = x;
+        u.y = y;
+        u.z = 134.1f;
+        u.reachYd = reachYd;
+        u.standing = true;
+        f.rescueReach = {u};
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        std::string order;
+        for (int i = 0; i < 8 && r.state == State::Running && order.empty(); ++i)
+            order = Tick(r, f);
+        return std::make_pair(r, order);
+    };
+    auto walks = [](std::pair<Run, std::string> const& p)
+    { return p.first.state == State::Running && p.second.rfind("move 3644.0 -3086.0 134.2", 0) == 0; };
+    auto held = [](std::pair<Run, std::string> const& p)
+    { return p.first.state == State::Paused && p.second.empty() && Has(p.first.note, "is held by entry"); };
+
+    CHECK(walks(play(10418, 3622.8f, -3092.9f, 17.0f)));
+    // Any other unit on that spot holds as before, and so does the same entry of another pack (far from the row's point).
+    CHECK(held(play(10420, 3622.8f, -3092.9f, 17.0f)));
+    CHECK(held(play(10418, 3665.3f, -3079.1f, 17.0f)));
+    // The row's own unit inside its reach of the stand holds: the walk would bring the pack at once.
+    CHECK(held(play(10418, 3622.8f, -3092.9f, 23.0f)));
+    // Nothing held today (farther than reach + margin): the same walk and the same note, own or not.
+    auto const own = play(10418, 3610.0f, -3086.0f, 17.0f);
+    auto const other = play(10420, 3610.0f, -3086.0f, 17.0f);
+    CHECK(walks(own) && walks(other));
+    CHECK(own.second == other.second && own.first.note == other.first.note);
 }
 
 // #1265: a unit only stands when nothing moves it now: neither its default movement nor the generator it runs (a script walks
@@ -122369,6 +122437,7 @@ int main()
     TestSecondResumeLiftsTheFightBackGate();
     TestStandFightBackLeavesOutAnotherFloor();
     TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
+    TestStandFightBackOwnPackHoldsOnlyWithinItsReach();
     TestRescueUnitStandsOnlyWhenNothingMovesIt();
     TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();
     TestLateRefusalOfAnEarlierOrderIsDropped();
