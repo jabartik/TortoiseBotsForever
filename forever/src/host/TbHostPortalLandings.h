@@ -7,7 +7,7 @@
 // a long read holds up nobody; a landing missed there is read on first use and then kept.
 #pragma once
 
-#include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
+#include "ai/playerbot/policy/travel/IsolatedMapPortalPolicy.h"
 
 #include "SharedDefines.h"
 

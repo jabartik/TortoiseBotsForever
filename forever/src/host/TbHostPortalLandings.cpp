@@ -5,6 +5,7 @@
 #include "playerbot/TravelNode.h"
 
 #include "DB2Stores.h"
+#include "GridDefines.h"
 #include "Log.h"
 #include "TerrainMgr.h"
 
@@ -33,8 +34,21 @@ ai::isolated_portal::Landing LandingOf(ai::TravelPortalExit const& portal, Team 
     return Landings().Get(key, [&]()
     {
         ai::WorldPosition const destination(portal.destMapId, portal.destX, portal.destY, portal.destZ, portal.destO);
+        // The core asks for a building's area before it loads the tile, so a first read on an unloaded tile answers
+        // with the open ground's area, and that answer would be kept. The tile is loaded first and released after, as
+        // the gather spawns' areas are read at boot (FillGatherSpawnAreasAtBoot).
+        std::shared_ptr<TerrainInfo> const terrain =
+            destination.isValid() ? TerrainMgr::Instance().LoadTerrain(portal.destMapId) : nullptr;
+        GridCoord const cell = Trinity::ComputeGridCoord(portal.destX, portal.destY);
+        int32 const gx = int32(MAX_NUMBER_OF_GRIDS - 1) - int32(cell.x_coord);
+        int32 const gy = int32(MAX_NUMBER_OF_GRIDS - 1) - int32(cell.y_coord);
+
         ai::isolated_portal::Landing landing;
+        if (terrain)
+            terrain->LoadMapAndVMap(gx, gy);
         landing.capital = destination.HasAreaFlag(AreaFlags::LinkedChat);
+        if (terrain)
+            terrain->UnloadMap(gx, gy);
         // A capital's own guards stand up to ~190 yd from where its portal lands, and only the other side's are
         // hostile: the level tells the bot's own capital from the enemy's, which the area's faction mask does not.
         landing.hostileLevel = destination.getHighestHostileLevelNear(250.0f, team);
@@ -65,10 +79,9 @@ void ReadLandingsAtBoot()
                 LandingOf(*portal, team);
     }
 
-    uint32 const ms = uint32(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started).count());
-    TC_LOG_INFO("server.loading", "TortoiseBots: portal landings read at boot: {} landings on {} maps in {} ms",
-        Landings().Size(), byDestination.size(), ms);
+    double const seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    TC_LOG_INFO("server.loading", "TortoiseBots: portal landings read at boot: {} landings on {} maps in {:.2f} s",
+        Landings().Size(), byDestination.size(), seconds);
 }
 
 } // namespace portals

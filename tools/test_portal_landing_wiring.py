@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTION = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text()
 SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
 HOST_PATH = ROOT / "forever/src/host/TbHostPortalLandings.cpp"
+HEADER_PATH = ROOT / "forever/src/host/TbHostPortalLandings.h"
 
 
 def block(text, name):
@@ -54,6 +55,23 @@ class PortalLandingWiringTest(unittest.TestCase):
         boot = block(HOST_PATH.read_text(), "void ReadLandingsAtBoot()")
         held = boot.index("std::shared_ptr<TerrainInfo> const terrain = TerrainMgr::Instance().LoadTerrain(")
         self.assertLess(held, boot.index("LandingOf("))
+
+    def test_the_header_resolves_without_the_engine_build(self):
+        # TbScripts.cpp includes it in both builds; only the engine build has ai/ itself on the include path.
+        own = [line.split('"')[1] for line in HEADER_PATH.read_text().splitlines()
+               if line.startswith('#include "') and "playerbot/" in line]
+        self.assertTrue(own)
+        for path in own:
+            self.assertTrue(path.startswith("ai/playerbot/"), path)
+
+    def test_a_landing_is_read_with_its_tile_loaded(self):
+        # The core asks for a building's area before it loads a tile: a first read without the tile answers with the
+        # open ground's area, and that answer would be kept.
+        read = block(HOST_PATH.read_text(), "ai::isolated_portal::Landing LandingOf(")
+        load = read.index("->LoadMapAndVMap(")
+        ask = read.index("HasAreaFlag(")
+        self.assertLess(load, ask)
+        self.assertLess(ask, read.index("->UnloadMap("))
 
 
 if __name__ == "__main__":
