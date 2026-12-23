@@ -1598,6 +1598,9 @@ OrderAnswer DoAttack(Party const& ctx, ResolvedParty const& party, od::Parsed co
             Unit* victim = bot->GetVictim();
             if (IsTankMember(bot) && victim && victim != target && victim->IsAlive() && victim->GetVictim() == bot)
                 continue;
+            // TortoiseBots.Run.StandHoldOwnsTank: nor does a lead bot on his walk back chase a fleeing mob.
+            if (ctx.fromRun && ctx.runRec && bot == party.lead && DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run))
+                continue;
         }
         batch.Add(bot, "attack", true, named != nullptr);
         batch.Back().unit = guid;
@@ -1620,13 +1623,28 @@ OrderAnswer DoFocus(Party const& ctx, ResolvedParty const& party, od::Parsed con
     Unit* target = ResolveUnit(ctx, party, p.handle, p.targetToken, guid, judged);
     if (!target)
         return Refuse(judged.ok ? od::Refused("invalid-target", "No unit with that GUID is on the group's map and instance.") : judged);
+    // TortoiseBots.Run.StandHoldOwnsTank: `focus` ends a bot's `stay`, so the run's own focus leaves out a lead bot the
+    // stand hold is walking back. A player's `.tb cmd` is not the run's order and reaches him.
+    bool const tankWalksBack = ctx.fromRun && ctx.runRec && DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run);
+    bool leftOut = false;
     Batch batch(ctx.fromRun);
     for (Player* bot : party.bots)
         if (bot->IsAlive() && !IsRouteOrWalkOwned(ctx, bot))
         {
+            if (tankWalksBack && bot == party.lead)
+            {
+                leftOut = true;
+                continue;
+            }
             batch.Add(bot, "focus", true, false);
             batch.Back().unit = guid;
         }
+    if (batch.items.empty() && leftOut)
+    {
+        // Nobody else to send: the skull alone, which the focus orders would have set.
+        SetPersistentSkull(ctx, party, target);
+        return Accept(OrderAnswer(), "party", 0);
+    }
     OrderAnswer refusal;
     if (batch.items.empty() || !PreflightBatch(batch, refusal))
         return batch.items.empty() ? Refuse("failed", "No bot of the group accepted the focus order.") : refusal;

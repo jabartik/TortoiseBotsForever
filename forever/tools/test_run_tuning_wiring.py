@@ -39,6 +39,7 @@ DEFAULTS = {
     "WadeDepthYd": "2.03128",
     "StandHoldRecallSec": "0",
     "StandHoldRangedHitKeep": "0",
+    "StandHoldOwnsTank": "0",
     "StandPullAdoptArrival": "0",
     "PostClearTetherYd": "0",
     "RefusedTeleportRetry": "0",

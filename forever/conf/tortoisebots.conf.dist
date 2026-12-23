@@ -1454,6 +1454,19 @@ TortoiseBots.Run.StandHoldRecallSec = 0
 TortoiseBots.Run.StandHoldRangedHitKeep = 0
 
 #
+#    TortoiseBots.Run.StandHoldOwnsTank
+#        Description: With 1, while the stand hold of a plan's stand pull is walking the tank back, the run's own engage on
+#                     arrival, pick-up, focus and party-wide attack orders leave him out, so he finishes the walk before
+#                     attacking again. A mob on a healer still goes to him, and so does everything once he is back (the
+#                     row's walk allowance, 8 yd unless the row sets another) or the hold is released. A player's own
+#                     orders, raids, events and a lead bot that is not the tank are not touched. With 0 those orders take
+#                     him off the walk. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldOwnsTank = 0
+
+#
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the

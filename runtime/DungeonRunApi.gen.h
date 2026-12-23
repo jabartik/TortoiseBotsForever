@@ -218,6 +218,8 @@ void StandLeashPausedTick(Run& r, bool leadAlive, float leadX, float leadY, floa
 
 bool StandTankHoldKeeps(const Run& r);
 
+bool StandHoldOwnsTankNow(const Run& r);
+
 std::uint32_t StandHoldWalkToken(const Run& r);
 
 bool StandHoldWalkLive(const Run& r, std::uint32_t token);
