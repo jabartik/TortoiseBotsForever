@@ -53,6 +53,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Run Alcaz Prison with a bot party | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) |
 | Run The Drowned City with a bot party | [The Drowned City guide](play/dungeons/the-drowned-city.md) |
 | Run The Shaper's Terrace with a bot party | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) |
+| Run City of Dalaran with a bot party | [City of Dalaran Sewers guide](play/dungeons/city-of-dalaran-sewers.md) |
 | Run Stratholme (live side) with a bot party | [Stratholme Live guide](play/dungeons/stratholme-live.md) |
 | Run Ragefire Chasm with a bot party | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) |
 | Run Wailing Caverns with a bot party | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) |
@@ -115,6 +116,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits. |
 | [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
+| [City of Dalaran Sewers guide](play/dungeons/city-of-dalaran-sewers.md) | The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes. |
 | [Stratholme Live guide](play/dungeons/stratholme-live.md) | The route, three legs, 62 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |

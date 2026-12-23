@@ -34,6 +34,8 @@ every boss the plan lists (Archaedas through his event), with 0 wipes, 2 member 
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
@@ -97,7 +99,7 @@ note as a kill.
 
 - **The Stone Keepers empty the healer on the newer core.** The plan now rests the party to full before the ritual. With
   that, one level-47 run from step 121 to the end had no death; a level-44 run from step 98 had four deaths, and in two
-  earlier tries at 44 the event cost the tank once and failed once. There is no full run with this change.
+  earlier tries at 44 the event cost the tank once and failed once. The run on ForeverCore 0.1.44 is the first full run with this change.
 - **The proof lost two members at step 50** (the Obsidian Sentinel): the tank and then the healer, with no wipe.
   The run carried on; a party below level 44 should expect more.
 - **The lane Stone Steward alone was not exercised.** Leg 12's step 131 pulls the Stone Steward at its lane node

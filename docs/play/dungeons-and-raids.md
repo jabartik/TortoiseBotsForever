@@ -125,6 +125,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 34 pulls and five bosses, proven at level 55.
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
+- [City of Dalaran Sewers](dungeons/city-of-dalaran-sewers.md): the eight legs, 34 pulls and eight bosses, proven at level 33.
 - [Stratholme Live](dungeons/stratholme-live.md): the three legs, 62 pulls and four boss steps, level 60.
 - [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 17.
 - [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20.

@@ -31,6 +31,8 @@ ASSERT, in 4177 seconds (about 70 minutes). Three members died and the priest re
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `gnomeregan` (5 legs, 180 steps, 79 pulls).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
@@ -94,7 +96,7 @@ listed trash unit when it joins a pull.
   pull walks to the plan's point instead of holding outside the pack's reach for pre-pull crowd control.
 - **The two side packs below pull group 7's stand are plain pulls (steps 151 and 153).** The stand cannot see them and
   on the newer core the run paused there, so the party now walks to each pack and pulls it. That stretch was tried twice
-  on its own, with no death and no pause; there is no full run with the change.
+  on its own, with no death and no pause; the run on ForeverCore 0.1.44 is the first full run with the change.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
 - **Three deaths are not a wipe.** The proof lost the tank and the mage in one fight after a fleeing Agent and the

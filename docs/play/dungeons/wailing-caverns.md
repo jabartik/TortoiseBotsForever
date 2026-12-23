@@ -29,6 +29,8 @@ Wailing Caverns is the level-20 cave dungeon on map 43. The `wailing_caverns` pl
 - **Plan:** `wailing_caverns` (31 legs, 302 steps, 87 pulls, 7 boss steps).
 - **Time:** about 93.6 min in the run.
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:

@@ -33,6 +33,8 @@ with 0 wipes, 0 pauses, 0 helps and 2 member deaths, in 6646 seconds (about 110 
   a mage, a rogue and a hunter.
 - **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
@@ -112,7 +114,7 @@ first pulls in the halls single-target, or expect the chase.
 
 - **Pull group 34 (step 134) can wipe a tired party.** In a full run on the newer core (379 of 379 steps, 8 deaths) that
   one fight took 7 of the deaths and the only wipe; the healer went in with 66% mana. The plan now rests the party to
-  full just before it (step 132). That rest has not been played yet, and the proof below ran without it.
+  full just before it (step 132). The proof below ran without that rest; the run on ForeverCore 0.1.44 played it.
 - **Two deaths, no wipe.** The proof lost the rogue at step 82 (Warpwood Guardian) and the priest at step 222
   (Wildspawn Rogue); the priest revived both, and the tank stayed alive for the whole run. 0 wipes, 0 pauses, 0 helps.
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
