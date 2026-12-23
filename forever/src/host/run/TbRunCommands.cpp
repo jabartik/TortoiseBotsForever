@@ -587,10 +587,16 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 ++gridsLoaded;
             }
         // The spawns the command kills: exactly the unit rows of the pull (a stand pull included) and boss steps before
-        // the start step, minus a spawn a later row also lists, and minus every creature of an encounter a later row lists
-        // (a linked death would reach the creature the run still meets). Nothing is inferred from the pack data: a member
-        // without a row of its own stays alive.
-        PrekillSelection const selection = SelectPrekillTargets(*plan, units, *held, spawnsOf, encounterOf, beforeStep, bossOf);
+        // the start step, minus a spawn a later row also lists unless a pull before the start listed it (dead in a real run
+        // by then; a spawn back within a minute stays), and minus every creature of an encounter a later row lists (a linked
+        // death would reach the creature the run still meets). Nothing is inferred from the pack data: a member without a
+        // row of its own stays alive.
+        RespawnerLookup const respawnerOf = [](uint32 spawnId) -> bool
+        {
+            CreatureData const* const data = sObjectMgr->GetCreatureData(spawnId);
+            return data && DungeonRun::RespawnsQuickly(uint32(std::max<int32>(0, data->spawntimesecs)));
+        };
+        PrekillSelection const selection = SelectPrekillTargets(*plan, units, *held, spawnsOf, encounterOf, beforeStep, bossOf, respawnerOf);
         // A row bound to one member of a spawn pool can have no creature at its spawn id after the load: the core's grid
         // loader skips every spawn its pool did not pick. The pool's pick stands at the same point, so the kill loop kills
         // that live stand-in instead; a creature the run still meets is protected by its spawn id or by its point.
@@ -612,6 +618,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         uint32 raidBoss = selection.raidBoss;
         uint32 killed = 0, alreadyDead = 0, skippedCombat = 0;
         uint32 poolStandIns = 0, pooledOut = 0;
+        uint32 killedListedAgain = 0;   // of `killed`: a later row lists them too
         std::set<uint32> usedStandIns;
         PrekillEncounterClaims claims(raid);
         for (PrekillTarget const& target : selection.targets)
@@ -656,6 +663,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                             {
                                 ++killed;
                                 ++poolStandIns;
+                                killedListedAgain += uint32(selection.listedAgain.count(spawnId));
                             }
                         }
                     }
@@ -690,7 +698,10 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 if (creature->IsAlive())
                     ++alreadyDead;   // the kill did not take (a script that holds the unit at 0 hp): it is not loaded for the run either
                 else
+                {
                     ++killed;
+                    killedListedAgain += uint32(selection.listedAgain.count(spawnId));
+                }
             }
             else
             {
@@ -725,7 +736,10 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                     for (Creature* member : alive)
                     {
                         if (!member->IsAlive())
+                        {
                             ++killed;   // a linked death (the other emperor) counts with the kill that ran it
+                            killedListedAgain += uint32(selection.listedAgain.count(uint32(member->GetSpawnId())));
+                        }
                         else
                             ++alreadyDead;   // the kill did not take (a script that holds the unit at 0 hp): not loaded for the run either
                     }
@@ -780,11 +794,11 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                     std::to_string(row.seq) + "): " + why;
             }
         }
-        handler->PSendSysMessage("prekill: plan %s before step %zu: killed %u of %u (skipped: in combat %u, encounter later %u, raid boss %u, not loaded %u, grids loaded %u, pool stand-ins %u, pooled out %u, already dead %u, kept for the run %u), doors opened %u, door rows skipped %u",
+        handler->PSendSysMessage("prekill: plan %s before step %zu: killed %u of %u (skipped: in combat %u, encounter later %u, raid boss %u, not loaded %u, grids loaded %u, pool stand-ins %u, pooled out %u, already dead %u, kept for the run %u, killed though listed again %u), doors opened %u, door rows skipped %u",
             plan->name.c_str(), beforeStep, killed,
             killed + skippedCombat + encounterLater + raidBoss + notLoaded + alreadyDead + keptForRun + pooledOut,
             skippedCombat, encounterLater, raidBoss, notLoaded, gridsLoaded, poolStandIns, pooledOut, alreadyDead, keptForRun,
-            doorsOpened, doorRowsSkipped);
+            killedListedAgain, doorsOpened, doorRowsSkipped);
         if (!doorSkips.empty())
             handler->PSendSysMessage("prekill: door rows skipped: %s", doorSkips.c_str());
         return true;

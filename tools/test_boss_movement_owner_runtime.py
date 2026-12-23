@@ -48,6 +48,7 @@ Unit* FindBossKillFirst(PlayerbotAI*,Player*,BossTacticsFight const&){return pic
 struct AoeHazardCircle{};
 void CollectDamagingDynObjHazards(PlayerbotAI*,Player*,std::vector<AoeHazardCircle>& r,bool){if(hazard)r.push_back({});}
 bool InsideAoeHazard(AoeHazardCircle const&,float,float,float){return true;}
+bool InsideAoeEffect(AoeHazardCircle const&,float,float,float){return true;}
 int FreezeAuraOnBot(PlayerbotAI*,Player*,BossTacticsFight const&){return survival;}
 bool FleeRowClaims(PlayerbotAI*,Player*,BossTacticsFight const&){return false;}
 Task FindBossCastDanger(PlayerbotAI*,Player*,BossTacticsFight const&){return {};}

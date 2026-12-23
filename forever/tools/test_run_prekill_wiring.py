@@ -105,7 +105,7 @@ class RunPrekillWiring(unittest.TestCase):
 
     def test_the_selection_kills_only_the_listed_earlier_rows(self):
         body = prekill_body()
-        self.assertIn("SelectPrekillTargets(*plan, units, *held, spawnsOf, encounterOf, beforeStep, bossOf)", body)
+        self.assertIn("SelectPrekillTargets(*plan, units, *held, spawnsOf, encounterOf, beforeStep, bossOf, respawnerOf)", body)
         self.assertIn("selection.targets", body)
         # No formation or pack-data walk: a member without a unit row stays alive (the start point's hot start is checked).
         for gone in ("GetFormation()", "GetLeaderSpawnId()", "while (grew)"):
@@ -140,6 +140,28 @@ class RunPrekillWiring(unittest.TestCase):
         self.assertIn("spawn.spawnId", later)
         self.assertNotIn("check.units", later)
         self.assertNotIn("UnitResult::Matched", later)
+
+    def test_a_spawn_an_earlier_pull_listed_dies_though_listed_again(self):
+        body = prekill_body()
+        self.assertIn("DungeonRun::RespawnsQuickly(", body)
+        self.assertIn("killed though listed again %u", body)
+        self.assertEqual(body.count("selection.listedAgain.count("), 3)   # every path that counts a kill
+
+    def test_the_selection_is_the_test_command_alone(self):
+        # No real run reads any of it: the only callers in the module are the prekill verb and the header itself.
+        import os
+        names = ("SelectPrekillTargets(", "PrekillUnitRows(", "PrekillProtectedSpawns(", "PrekillSpawnsToRead(",
+                 "PrekillPulledSpawns(", "PrekillEarlierRead(")
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        users = set()
+        for base in ("forever/src", "runtime", "ai", "host"):
+            for folder, _, files in os.walk(os.path.join(root, base)):
+                for name in files:
+                    if name.endswith((".cpp", ".h")):
+                        source = open(os.path.join(folder, name), encoding="utf-8", errors="replace").read()
+                        if any(n in source for n in names):
+                            users.add(name)
+        self.assertEqual(users, {"TbPlanMatch.h", "TbRunCommands.cpp"})
 
     def test_prekill_is_administrator_only(self):
         cpp = text("forever/src/host/run/TbRunCommands.cpp")
