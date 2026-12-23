@@ -24612,10 +24612,10 @@ static void TestWipeReturnPassesACrossedDirectStep_1265()
         plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>(i) * 10.0f));
     plan.steps[41].kind = PlanStepKind::MoveDirect; // step 42
     plan.steps.push_back(PullStep(1270.0f, {1}));   // step 123
-    auto wiped = [&plan](std::size_t checkpoint)
+    auto wiped = [](const DungeonPlan& route, std::size_t step, std::size_t checkpoint)
     {
-        Run r = Start(&plan, 0);
-        r.step = 122;
+        Run r = Start(&route, 0);
+        r.step = step;
         r.checkpoint = checkpoint;
         r.routeKnown = true;
         Facts alive = Party(1210);
@@ -24632,14 +24632,14 @@ static void TestWipeReturnPassesACrossedDirectStep_1265()
         return r;
     };
 
-    Run r = wiped(121);
+    Run r = wiped(plan, 122, 121);
     CHECK(!r.routeKnown && r.checkpoint == 121);
     CHECK(TakeWipeReturnRefusals(r).empty());
     CHECK(r.state == State::Running && r.strandWipe && r.strandDue && r.strandIdx == 121);
 
     for (std::size_t const cp : {static_cast<std::size_t>(40), static_cast<std::size_t>(-1)}) // step 42 still ahead
     {
-        Run never = wiped(cp);
+        Run never = wiped(plan, 122, cp);
         CHECK(!never.routeKnown && !never.strandDue);
         std::vector<std::string> const refused = TakeWipeReturnRefusals(never);
         CHECK(!refused.empty() && refused.back() == "wipe return refused: a direct step has not been crossed");
@@ -24647,18 +24647,17 @@ static void TestWipeReturnPassesACrossedDirectStep_1265()
 
     // The point reached last can be the direct step's own, past the hole; a return set back to a point before the hole
     // (the pack by the landing holds the direct step's point) still refuses.
-    Facts f = Party(-500);
-    f.seen = false;
     for (float const packX : {200.0f, 105.0f})
     {
         DungeonPlan hole;
         hole.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::MoveDirect, 100.0f), PullStep(packX, {1})};
-        Run b = Start(&hole, 0);
-        b.step = 2;
-        b.checkpoint = 1;
-        WipeReturnCheck const c = WipeReturnWhy(b, f);
-        CHECK(c.target == (packX > 150.0f ? 1u : 0u));
-        CHECK(c.why == (packX > 150.0f ? std::string() : std::string("a direct step has not been crossed")));
+        Run b = wiped(hole, 2, 1);
+        std::vector<std::string> const refused = TakeWipeReturnRefusals(b);
+        if (packX > 150.0f)
+            CHECK(refused.empty() && b.strandDue && b.strandIdx == 1);
+        else
+            CHECK(!b.strandDue && !refused.empty() &&
+                refused.back() == "wipe return refused: a direct step has not been crossed");
     }
 }
 
