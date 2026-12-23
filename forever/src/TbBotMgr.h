@@ -526,7 +526,6 @@ private:
     uint32 _loginsPerPass = 1;          // TortoiseBots.LoginsPerPass (BotSession::BeginLoginPass)
     // N1 (package N): NO decision is cached by instance id alone (the core hands out ids from one pool for all maps and reuses them): what is kept is keyed by
     // (map id, instance id), and a cached trigger is used only when its target is that map. The entrance itself is read from the instance script every time.
-    std::map<std::pair<uint32, uint32>, uint32> _entryTriggerByInstance;   // (map, instance) -> the area trigger the last entry into it used
     std::set<std::pair<uint32, uint32>> _entranceFailLogged;                // (map, instance) whose "no entrance" was logged (cleared on success): the log is bounded, the retry is not
 };
 }
