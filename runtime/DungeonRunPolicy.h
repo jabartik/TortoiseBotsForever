@@ -41276,6 +41276,15 @@ inline bool StandingUnitHoldsNothing(const Run& r, const Facts& f, const PlanSte
     return true;
 }
 
+// #1265: a unit of the pull row's own pack holds its stand, and the way to it, only within its own reach. The margin is no
+// reason to stay away from the pack the row is about to shoot: a resume could never walk back (Stratholme live 173:
+// entry 10418 22.3 yd from the stand, reach 17). Inside its reach it holds, so the walk never brings the pack at once.
+inline bool OwnPackOnlyInMargin(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
+{
+    return !f.anyInCombat && OwnPullUnit(f, pull, u) && !LiveHostileHoldsPointMargin(u, stand.x, stand.y, stand.z, 0.0f) &&
+        !UnitHoldsLeadWay(f, stand, u, 0.0f);
+}
+
 // kPlanFlagStandPullFightBack: when recovery (including a wipe rescue to a Rest or Move row before the stand) preserved
 // `standFightBackStandStep`, the firing-stand Move row right before it must still read clear on the stand and its
 // approach before walking forward onto it.
@@ -41334,6 +41343,8 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
     for (const StandPackReach& u : *full)
     {
+        if (OwnPackOnlyInMargin(f, pull, s, u))
+            continue;
         if (!StandingUnitHoldsNothing(r, f, pull, s, u))
             counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
