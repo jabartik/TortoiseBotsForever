@@ -345,9 +345,18 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         self.assertIn("!sameLine", read)
         self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr);", read)
         policy = text("runtime/DungeonRunPolicy.h")
-        self.assertIn("return HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);", policy)
+        self.assertIn("HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);", policy)
         walk = body(facts, r"void ReadHazardWalk\(")
         self.assertIn("c.pathOk = ai::LedgeHoldExitAllowed(line,", walk)
+
+    def test_a_cached_pick_is_read_again_before_it_is_returned(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        tick = body(policy, r"TB_RUN_FN int HazardRestScanTick\(")
+        near = tick.index("pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);")
+        self.assertLess(near, tick.index("recheck(at);"))              # the near-edge pick takes the same last check
+        self.assertIn("else if (insideMs < kHazardRestFallbackWaitMs || lineHereClearYd)", tick)
+        walk = body(text("forever/src/host/run/TbRunFacts.cpp"), r"void ReadHazardWalk\(")
+        self.assertIn("ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way)", walk)
 
     def test_between_rows_the_row_just_fought_holds(self):
         host = text("forever/src/host/run/TbRun.cpp")

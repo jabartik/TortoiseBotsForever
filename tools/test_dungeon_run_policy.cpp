@@ -114964,6 +114964,48 @@ static void TestHazardRestScanReadsTheNearEdgeWithALine()
     CHECK(HazardRestScanTick(points, next, none, 9000, false, 0, read, recheck, pending, checkOwed, &here) == -1 && !pending);
 }
 
+// A scan is kept for 8 s while the member moves. Line y = 0, cloud (0,-1) radius 5, the only exit (6,-1): from (0,-1), past the
+// line, it is allowed; from (0,1) 2.5 s later the walk to it crosses, so the cached pick is read again and refused.
+static void TestHazardRestCachedPickIsReadAgainFromWhereHeStands()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("-10 0 10 0", line));
+    float const here = -4.0f;
+    std::vector<HazardRestCandidate> points = {LedgeExit(6.0f, -1.0f, 1.0f)};
+    points[0].pathOk = false;
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(1, 0);
+    ai::LedgeHoldXY at{0.0f, -1.0f};
+    std::uint32_t reads = 0;
+    auto const read = [&](std::size_t i)
+    {
+        ++reads;
+        points[i].pathOk = ai::LedgeHoldExitAllowed(line, at, std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{points[i].x, points[i].y}});
+        return true;
+    };
+    auto const recheck = [](std::size_t) {};
+    bool pending = false, checkOwed = false;
+    CHECK(HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed, &here) == 0 && reads == 1);
+    at = ai::LedgeHoldXY{0.0f, 1.0f};
+    CHECK(HazardRestScanTick(points, next, readMs, 11500, true, 2500, read, recheck, pending, checkOwed, &here) == -1);
+    CHECK(reads == 2 && !pending);
+    // A clean cached pick is no different with a line: with no read left it waits, however long he has been inside. Without a line
+    // the end's clearances decide after a second, as before.
+    for (bool held : {true, false})
+    {
+        std::vector<HazardRestCandidate> clean = {LedgeExit(6.0f, 5.0f)};
+        std::size_t cursor = 1;
+        std::vector<std::uint32_t> old = {9000};
+        auto const none = [](std::size_t) { return false; };
+        int const pick = HazardRestScanTick(clean, cursor, old, 11500, true, 2500, none, recheck, pending, checkOwed,
+            held ? &here : nullptr);
+        if (held)
+            CHECK(pick == -1 && pending && checkOwed);
+        else
+            CHECK(pick == 0 && !checkOwed);
+    }
+}
+
 // Between rows the row just fought still holds: the rest rows in between are passed over, any other row without a line takes over.
 struct LedgeRowStub { std::string ledge; bool rest; };
 static void TestHazardRestLedgeRowBefore()
@@ -119624,6 +119666,7 @@ int main()
     TestHazardRestFarthestPointOnTheAllowedSide();
     TestHazardRestLedgeRowBefore();
     TestHazardRestScanReadsTheNearEdgeWithALine();
+    TestHazardRestCachedPickIsReadAgainFromWhereHeStands();
     TestHazardRestNoPointRestsAtOnce();
     TestHazardRestGivesUpAfterTwentyFiveSeconds();
     TestHazardRestWalksOutOfCombatMembersWhileOthersFightAndInEveryPhase();
