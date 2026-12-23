@@ -159,7 +159,7 @@ int main()
     // A bot fighting alone far from its owner comes on a second ask a minute later, and never out of a real fight.
     {
         p::LoneFight lone;
-        lone.ownRights = lone.botInCombat = lone.far = true;
+        lone.ownRights = lone.botInCombat = lone.farOff = true;
         std::uint64_t since = 0;
         std::uint32_t left = 0;
         CHECK(p::DecideLoneFight(lone, 1000, since, left) == p::LoneFightVerdict::Wait && left == 60);
@@ -173,7 +173,7 @@ int main()
             since = 1;
             CHECK(p::DecideLoneFight(real, 900000, since, left) == p::LoneFightVerdict::No && since == 0);
         }
-        for (bool p::LoneFight::*needed : { &p::LoneFight::ownRights, &p::LoneFight::botInCombat, &p::LoneFight::far })
+        for (bool p::LoneFight::*needed : { &p::LoneFight::ownRights, &p::LoneFight::botInCombat, &p::LoneFight::farOff })
         {
             p::LoneFight other = lone;
             other.*needed = false;

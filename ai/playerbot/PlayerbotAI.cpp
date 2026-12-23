@@ -574,9 +574,9 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
                 if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
                 {
-                    bool const near = member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd);
-                    f.partyNear = f.partyNear || near;
-                    bool const underAttack = near && (!member->getAttackers().empty() ||
+                    bool const memberNear = member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd);
+                    f.partyNear = f.partyNear || memberNear;
+                    bool const underAttack = memberNear && (!member->getAttackers().empty() ||
                         (member->GetPet() && !member->GetPet()->getAttackers().empty()));
                     ai::StaleCombatMobNoteMember(f, underAttack,
                         member->IsInWorld() && member->GetMap() == creature->GetMap() && AttacksCreature(member, creature));
