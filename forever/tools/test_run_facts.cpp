@@ -15,6 +15,7 @@
 #include "forever/src/host/run/TbRunFactsPure.h"
 #include "runtime/DecisionCaptureFields.gen.h"
 
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -3512,21 +3513,29 @@ int main(int argc, char** argv)
     }
     std::printf("plan %s: %zu steps\n", name.c_str(), plan->steps.size());
 
-    // TortoiseBots.Run.PatrolGateDirection: the point of a walk the gate reads. Lead at (0, 0), the patrol 45 yd out.
+    // TortoiseBots.Run.PatrolGateDirection: the spot of a walk the gate reads. Lead at (0, 0), the patrol east of it.
     {
         using P = fx::PatrolPoint;
-        auto const read = [](std::vector<P> const& ahead, bool loops)
-        { return fx::PatrolWalkPoint(45.0f, 0.0f, ahead, loops, 0.0f, 0.0f).x; };
-        if (read({P{60.0f, 0.0f, 0.0f}}, false) != 60.0f)
-            fail("patrol walk point: a straight leg reads as its end");
-        if (read({P{35.0f, 0.0f, 0.0f}, P{60.0f, 10.0f, 0.0f}}, false) != 35.0f)
-            fail("patrol walk point: a bend toward the party is read, not the farther end");
-        if (read({P{50.0f, 0.0f, 0.0f}, P{55.0f, 0.0f, 0.0f}, P{40.0f, 0.0f, 0.0f}}, false) != 40.0f)
-            fail("patrol walk point: a later point of a merged path coming nearer is read");
-        if (read({P{55.0f, 0.0f, 0.0f}, P{70.0f, 0.0f, 0.0f}, P{30.0f, 0.0f, 0.0f}, P{90.0f, 0.0f, 0.0f}}, false) != 90.0f)
-            fail("patrol walk point: a point past the approach band's walk does not count; the end does");
-        if (read({P{70.0f, 0.0f, 0.0f}, P{75.0f, 0.0f, 0.0f}, P{5.0f, 0.0f, 0.0f}}, true) != 70.0f)
-            fail("patrol walk point: a looping walk is never judged by its end");
+        auto const read = [](float at, std::vector<P> const& ahead, bool loops)
+        { return fx::PatrolWalkPoint(P{at, 0.0f, 0.0f}, ahead, loops, 0.0f, 0.0f).x; };
+        auto const is = [](float got, float want) { return std::fabs(got - want) < 0.01f; };
+        // One straight leg past the party to a point farther out than the patrol stands: 20 yd of it come nearer.
+        if (!is(read(50.0f, {P{-60.0f, 0.0f, 0.0f}}, false), 30.0f))
+            fail("patrol walk spot: a straight leg past the party is coming nearer, not leaving");
+        if (!is(read(50.0f, {P{90.0f, 0.0f, 0.0f}}, false), 90.0f))
+            fail("patrol walk spot: a patrol really leaving reads as its end");
+        if (!is(read(50.0f, {}, false), 50.0f) || !is(read(50.0f, {P{50.0f, 0.0f, 0.0f}}, false), 50.0f))
+            fail("patrol walk spot: a patrol standing at a point reads as where it stands");
+        if (!is(read(45.0f, {P{35.0f, 0.0f, 0.0f}, P{60.0f, 10.0f, 0.0f}}, false), 35.0f))
+            fail("patrol walk spot: a bend toward the party is read, not the farther end");
+        if (!is(read(45.0f, {P{50.0f, 0.0f, 0.0f}, P{52.0f, 0.0f, 0.0f}, P{35.0f, 0.0f, 0.0f}}, false), 39.0f))
+            fail("patrol walk spot: a later leg of a merged path coming nearer is read, as far as 20 yd of walk");
+        if (!is(read(45.0f, {P{55.0f, 0.0f, 0.0f}, P{70.0f, 0.0f, 0.0f}, P{30.0f, 0.0f, 0.0f}, P{90.0f, 0.0f, 0.0f}}, false), 90.0f))
+            fail("patrol walk spot: a point past the approach band's walk does not count; the end does");
+        if (!is(read(45.0f, {P{44.5f, 3.0f, 0.0f}, P{70.0f, 3.0f, 0.0f}}, false), 70.0f))
+            fail("patrol walk spot: under a yard nearer is a path's wobble, not coming nearer");
+        if (!is(read(45.0f, {P{70.0f, 0.0f, 0.0f}, P{75.0f, 0.0f, 0.0f}, P{5.0f, 0.0f, 0.0f}}, true), 65.0f))
+            fail("patrol walk spot: a looping walk is never judged by its end");
     }
 
     // ---- the scenarios ----

@@ -13,7 +13,7 @@ def text(path):
 class PatrolGatePoint(unittest.TestCase):
     def test_the_host_reads_the_points_still_to_come(self):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
-        self.assertIn("fx::PatrolWalkPoint(o.x, o.y, ahead,", facts)
+        self.assertIn("fx::PatrolWalkPoint(fx::PatrolPoint{o.x, o.y, o.z}, ahead,", facts)
         self.assertIn("creature->movespline->_currentSplineIdx() + 1", facts)
 
     def test_the_scan_reaches_the_approach_band(self):

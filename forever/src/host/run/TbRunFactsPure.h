@@ -2109,34 +2109,50 @@ struct StandPatrolObs
 // One full lap of a patrol's waypoint path by its handle (0: not read), asked by FillStandPatrols for the patrols it keeps.
 using StandPatrolLapFn = std::function<std::uint32_t(std::uint64_t handle)>;
 
-// TortoiseBots.Run.PatrolGateDirection: the point of a patrol's walk the gate's direction test reads. A walk bends (a
-// found path) or runs through several waypoints (a merged or looping path), so its end alone says nothing of the way it
-// goes now. `ahead`: the walk's points still to come, the next one first. The answer: the first of them within the next
-// kPatrolGateApproachYd of walking (the next one always) that is no farther from the lead bot than the patrol stands;
-// none: the walk's end, or the next point of a looping walk, whose end is where it began.
+// TortoiseBots.Run.PatrolGateDirection: the spot of a patrol's walk the gate's direction test reads. A walk bends (a
+// found path), runs through several waypoints (a merged or looping path) or passes the party on one straight leg, so
+// its points alone say nothing of how near it comes. `at`: where the patrol stands; `ahead`: the points still to come,
+// the next one first. The answer: the spot nearest the lead bot on the next kPatrolGateApproachYd of the walk, legs
+// included, when it is kPatrolGateNearerYd nearer than the patrol stands (less is a found path's wobble). Else the
+// walk's end, or for a looping walk, whose end is where it began, the end of that stretch.
 struct PatrolPoint
 {
     float x = 0.0f, y = 0.0f, z = 0.0f;
 };
 
-inline PatrolPoint PatrolWalkPoint(float x, float y, const std::vector<PatrolPoint>& ahead, bool loops, float leadX,
+constexpr float kPatrolGateNearerYd = 1.0f;
+
+inline PatrolPoint PatrolWalkPoint(const PatrolPoint& at, const std::vector<PatrolPoint>& ahead, bool loops, float leadX,
     float leadY)
 {
-    if (ahead.empty())
-        return PatrolPoint{x, y, 0.0f};
-    float const curLead = std::hypot(x - leadX, y - leadY);
-    float walked = 0.0f, atX = x, atY = y;
+    PatrolPoint from = at, closest = at, stretch = at;
+    float closestLead = std::hypot(at.x - leadX, at.y - leadY) - kPatrolGateNearerYd;
+    float left = DungeonRun::kPatrolGateApproachYd;
+    bool nearer = false;
     for (const PatrolPoint& p : ahead)
     {
-        if (std::hypot(p.x - leadX, p.y - leadY) <= curLead)
-            return p;
-        walked += std::hypot(p.x - atX, p.y - atY);
-        atX = p.x;
-        atY = p.y;
-        if (walked >= DungeonRun::kPatrolGateApproachYd)
+        float const dx = p.x - from.x, dy = p.y - from.y, dz = p.z - from.z;
+        float const len = std::hypot(dx, dy);
+        float const reach = len > left ? left / len : 1.0f; // the share of this leg inside the stretch
+        float const along = len > 0.0f ? ((leadX - from.x) * dx + (leadY - from.y) * dy) / (len * len) : 0.0f;
+        float const t = std::max(0.0f, std::min(reach, along));
+        PatrolPoint const spot{from.x + dx * t, from.y + dy * t, from.z + dz * t};
+        float const spotLead = std::hypot(spot.x - leadX, spot.y - leadY);
+        if (spotLead <= closestLead)
+        {
+            closest = spot;
+            closestLead = spotLead;
+            nearer = true;
+        }
+        stretch = PatrolPoint{from.x + dx * reach, from.y + dy * reach, from.z + dz * reach};
+        left -= len;
+        from = p;
+        if (left <= 0.0f)
             break;
     }
-    return loops ? ahead.front() : ahead.back();
+    if (nearer)
+        return closest;
+    return loops || ahead.empty() ? stretch : ahead.back();
 }
 
 // Whether the glue scans for Facts::standPatrols this tick: a stand-pull PULL row (the gate's row; boss rows never read

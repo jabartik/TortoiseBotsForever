@@ -5652,7 +5652,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                     }
                     if (!ahead.empty())
                     {
-                        fx::PatrolPoint const next = fx::PatrolWalkPoint(o.x, o.y, ahead,
+                        fx::PatrolPoint const next = fx::PatrolWalkPoint(fx::PatrolPoint{o.x, o.y, o.z}, ahead,
                             creature->movespline->isCyclic(), c.lead->GetPositionX(), c.lead->GetPositionY());
                         o.nextKnown = true;
                         o.nextX = next.x;
