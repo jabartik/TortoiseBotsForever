@@ -211,6 +211,10 @@ public:
     std::vector<uint64> moduleDbStoreGuids;
     std::vector<uint64> moduleCustomStrategyOwners;
     std::vector<uint64> moduleCommanderGuids;
+    std::vector<uint64> moduleGearModeGuids;
+    std::vector<uint64> claimedBotGuids;    // `tortoise_bots_claimed`
+    bool failClaimSelect = false;
+    bool failClaimCount = false;
     std::vector<uint64> moduleOrderBotGuids;
     std::vector<uint64> moduleDisenchantBotGuids;
     std::map<std::string, std::set<std::string>> extraTables = {
@@ -236,6 +240,7 @@ public:
     bool failDeletes = false;
     bool failCharacterUpdate = false;
     bool failPoolReads = false;      // the pool tables' reads (rows and counts) do not answer
+    bool failPoolCharacterReads = false;   // only `tb_pool_character` does not answer
     bool failCoreReads = false;      // the characters database does not answer the pool's authoritative reads
     int updates = 0;
     int creates = 0;
@@ -276,7 +281,25 @@ public:
             }
             return SchemaAnswer(sql);
         }
+        if (sql.find("FROM `tortoise_bots_claimed`") != std::string::npos)
+        {
+            std::vector<std::vector<Field>> out;
+            if (sql.find("SELECT COUNT(*)") == 0)
+            {
+                if (failClaimCount)
+                    return nullptr;
+                out.push_back({ Num(claimedBotGuids.size()) });
+                return MakeResult(std::move(out));
+            }
+            if (failClaimSelect)
+                return nullptr;
+            for (uint64 const guid : claimedBotGuids)
+                out.push_back({ Num(guid), Num(1), Num(900), Num(5) });
+            return MakeResult(std::move(out));
+        }
         if (failPoolReads && sql.find("`tb_pool_") != std::string::npos)
+            return nullptr;
+        if (failPoolCharacterReads && sql.find("FROM `tb_pool_character`") != std::string::npos)
             return nullptr;
         if (sql == "SELECT COUNT(*) FROM `tb_pool_account`" || sql == "SELECT COUNT(*) FROM `tb_pool_character`")
         {
@@ -766,6 +789,24 @@ public:
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "commander_guid").c_str(), nullptr, 10));
             fakePoolEvents.push_back("DELETE tb_commander_binding " + std::to_string(guid));
             moduleCommanderGuids.erase(std::remove(moduleCommanderGuids.begin(), moduleCommanderGuids.end(), guid), moduleCommanderGuids.end());
+            return true;
+        }
+        if (sql.rfind("DELETE FROM `tortoise_bots_claimed`", 0) == 0)
+        {
+            if (sql.find("`guild_id` = ") != std::string::npos)
+            {
+                if (WhereValue(sql, "guild_id") == "5")   // every seeded claim is guild 5's
+                    claimedBotGuids.clear();
+                return true;
+            }
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "bot_guid").c_str(), nullptr, 10));
+            claimedBotGuids.erase(std::remove(claimedBotGuids.begin(), claimedBotGuids.end(), guid), claimedBotGuids.end());
+            return true;
+        }
+        if (sql.rfind("DELETE FROM `tortoise_bots_gear_mode`", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
+            moduleGearModeGuids.erase(std::remove(moduleGearModeGuids.begin(), moduleGearModeGuids.end(), guid), moduleGearModeGuids.end());
             return true;
         }
         if (sql.rfind("DELETE FROM `tortoise_bots_guild_order`", 0) == 0)

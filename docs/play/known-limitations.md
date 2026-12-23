@@ -24,9 +24,7 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 
 | Missing | What to do instead |
 | :--- | :--- |
-| Hired companions, recruiters, contracts and recruiter world buffs | Use your own characters (`.bot add`) or the free bots the pool logs in. |
-| Claiming a pool bot into your guild as your own companion | A free bot can accept a guild invite, but it keeps its own life and is not yours to order with `.bot`. |
-| Boss and raid tactics (per-boss interrupts, positioning, add rules, Fankriss/Patchwerk roles) | Fight the encounter with your own calls; the boss-tactic tables are not loaded. Universal reactions (bomb runout, dragon flank, spread, Four Horsemen rotation, hazard step-out) exist behind `AiPlayerbot.RaidReactions`, off by default. `.bot raid tankface` and `.bot raid douse` work as player orders (see [Party Actions](commands/party-actions.md#raid-tactics)). |
+| Boss rules for Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub | The fight strategy starts, but no boss rule fires yet; fight these with your own calls. Naxxramas and Ahn'Qiraj ship rows (see [Boss Tactics](boss-tactics.md)). Universal reactions (bomb runout, dragon flank, spread, Four Horsemen rotation, hazard step-out) exist behind `AiPlayerbot.RaidReactions`, off by default. `.bot raid tankface` and `.bot raid douse` work as player orders (see [Party Actions](commands/party-actions.md#raid-tactics)). |
 | Turtle custom raids, dungeons, spells and races | None of that content exists on the Forever client. |
 | An unattended boss trip | Solo free bots never pick a boss destination: it needs a party that can fight a boss. Bots do travel for grind spots, towns, vendors, repairs, a class trainer, the auction house when there is business there and a mailbox with mail worth collecting, and to a herb or ore node when `TortoiseBots.World.Professions = 1`. |
 | Traveler's Tents and the Turtle camp kit | Bots camp with WoW Forever campfires instead: they light one at a camp spot and sit at the fires they pass (see [Camps](../server/settings/world-population.md#camps-aiplayerbotconf)). |

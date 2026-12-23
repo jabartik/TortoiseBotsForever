@@ -242,6 +242,8 @@ inline Player* FindPlayerByName(std::string const&) { return g_player; }
 }
 namespace DungeonRun {
 struct Facts { bool carrierHasItem = false; bool partyHasItem = false; std::string carrier = "tank"; };
+static bool g_torchNotNeeded = false;
+template <typename R> bool TorchRowNotNeeded(R const&, ai::PlanStep const&) { return g_torchNotNeeded; }
 }
 struct RunRec {
     struct {
@@ -282,6 +284,12 @@ int main()
 
     bot.freeSlots = 3; bot.storeResult = EQUIP_ERR_INV_FULL;
     int const before = bot.storeCalls;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+
+    // #1265: a torch row no brazier still needs is passed with no order, so full bags do not pause it.
+    DungeonRun::g_torchNotNeeded = true;
+    bot.freeSlots = 1; bot.storeResult = EQUIP_ERR_INV_FULL;
     assert(!BagsFullForStep(rec, f, why));
     assert(bot.storeCalls == before);
 

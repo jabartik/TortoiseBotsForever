@@ -1467,6 +1467,18 @@ TortoiseBots.Run.StandHoldRangedHitKeep = 0
 TortoiseBots.Run.StandHoldOwnsTank = 0
 
 #
+#    TortoiseBots.Run.LedgeLetGo
+#        Description: With 1, a bot in a dungeon run stops chasing an enemy that is running away (feared or fleeing) and
+#                     is, or ends its run, more than 6 yd below the bot's floor, when the bot has no walking way there
+#                     without a drop. The bot takes it again when it comes back up, after 30 s, or on an explicit attack
+#                     order. With 0 the bots follow it. Re-read on .reload config;
+#                     a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.LedgeLetGo = 0
+
+#
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
@@ -1955,6 +1967,19 @@ TortoiseBots.Run.PullShotStop = 0
 #
 
 TortoiseBots.Run.RestSettleMs = 0
+
+#
+#    TortoiseBots.Run.MoveHealerGather
+#        Description: A plain move row does not start while every living bot healer of the party is more than 40 yd from
+#                     the lead bot: the party gathers first, as before a direct step, until a healer is within 20 yd.
+#                     A gather ends at 20 yd, or at a meal; the next check asks 40 yd again.
+#                     A member walking the run's route back holds off the step's 300 s time cap until the route's own
+#                     walking time plus 30 s has passed, a fight's time not counted (600 s at most).
+#                     0 keeps both as before. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.MoveHealerGather = 0
 
 #
 #    TortoiseBots.Run.IgnoreUnattackable

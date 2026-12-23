@@ -76,7 +76,7 @@ The addon's `action` command sends the same party orders `.tb order` gives (play
 | Train / rest / repair / sell | `learn`, `rest`, `drink`, `eat`, `repair`, `sell` | Runs the errand at a nearby NPC. |
 | Release | `release` | Releases the bot's spirit. |
 
-Other actions of the Turtle build — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loot`, `corpse run`, `trade`, `use`, `ready`, `raid ...` — answer `unsupported` on ForeverCore. The technical reason is in [Known limitations](known-limitations.md).
+Other party orders — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loot`, `corpse run`, `trade`, `use`, `ready`, `raid ...` — work too; see [Party Actions](commands/party-actions.md).
 
 ## Free bots and the pool
 

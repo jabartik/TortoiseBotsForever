@@ -2,7 +2,7 @@
 id: play-dungeons-uldaman
 title: Uldaman Guide
 category: play
-summary: The proven Uldaman route for the run leader, with its fourteen legs, 63 pulls and the bosses' tactic rows, the level-44 full-run proof, its keys and its limits.
+summary: The proven Uldaman route for the run leader, with its fourteen legs, 63 pulls and the bosses' tactic rows, the level-47 full-run proof, its keys and its limits.
 tags: [guide, dungeon, uldaman, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -14,11 +14,12 @@ map: 70
 dungeon: Uldaman
 order: 2
 reference_order: 25
-level: 44
+level: 47
 proof: full run
-proof_date: 2026-12-10
-players_blurb: "The proven route, its fourteen legs, the bosses' rows and the level-44 proof's limits."
-guide_blurb: "the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 44"
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+players_blurb: "The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits."
+guide_blurb: "the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 47"
 reference_bosses: "Baelog (6906), Eric (6907), Olaf (6908), Revelosh (6910), Ironaya (7228), Obsidian Sentinel (7023), Ancient Stone Keeper (7206), Galgann Firehammer (7291), Grimlok (4854), Archaedas (2748, event hold)"
 ---
 
@@ -30,9 +31,11 @@ every boss the plan lists (Archaedas through his event), with 0 wipes, 2 member 
 4598 seconds (about 77 minutes).
 
 - **Recommended level:** 47 for bot groups, with healing and mana potions. 44 is possible but risky at the Stone
-  Keepers. The full-run proof ran a level-44 party on the older core.
+  Keepers. The run on ForeverCore 0.1.44 was at 47; the full-run proof below ran a level-44 party on the older core.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 47): a full run of all 141 steps in 67 minutes, every boss of the plan dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -97,7 +100,7 @@ note as a kill.
 
 - **The Stone Keepers empty the healer on the newer core.** The plan now rests the party to full before the ritual. With
   that, one level-47 run from step 121 to the end had no death; a level-44 run from step 98 had four deaths, and in two
-  earlier tries at 44 the event cost the tank once and failed once. There is no full run with this change.
+  earlier tries at 44 the event cost the tank once and failed once. The run on ForeverCore 0.1.44 is the first full run with this change.
 - **The proof lost two members at step 50** (the Obsidian Sentinel): the tank and then the healer, with no wipe.
   The run carried on; a party below level 44 should expect more.
 - **The lane Stone Steward alone was not exercised.** Leg 12's step 131 pulls the Stone Steward at its lane node

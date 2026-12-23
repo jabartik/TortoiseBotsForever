@@ -115,7 +115,7 @@ bool SellAction::Execute(Event& event)
     //straight back. Liquidation is then all or nothing.
     bool const allOrNothing = event.getSource() == "rpg action" && ShouldSellValue::CantAffordNextSpell(ai);
 
-    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
+    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(bot->GetGUID().GetCounter());
     // A player's own character selling on its own vendors only greys and
     // unneeded whites (B10), never soulbound, equipped or trade goods. An
     // autonomous alt obeys that on every sale; an owned alt outside the alt
@@ -262,7 +262,7 @@ std::list<Item*> SellAction::VendorSaleStock(PlayerbotAI* ai, bool includeAH)
     // what a claimed bot may not vendor: neither is stock. A player alt's
     // errand counts only what B10 lets its sale take, trade goods excluded, so
     // an alt holding nothing but trade goods is not sent to a vendor.
-    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter());
+    bool const isClaimed = TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(bot->GetGUID().GetCounter());
     bool const playerAlt = IsPlayerAlt(bot, TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()));
     stock.remove_if([&](Item* item)
     {

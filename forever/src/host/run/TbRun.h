@@ -152,6 +152,7 @@ struct RunRec
     DungeonRun::State seenState = DungeonRun::State::Running;
     DungeonRun::Phase seenPhase = DungeonRun::Phase::Begin;
     size_t seenStep = 0;
+    size_t factStep = static_cast<size_t>(-1);   // DungeonRun::FactStepIndex as it was when the last facts were read
     std::string seenHold;                        // the step hold the last `hold` event named (DungeonRun::StepHoldText); empty: none
     size_t seenHoldStep = 0;                     // ... and the step it held
     bool seenCombat = false;

@@ -79,7 +79,7 @@ class PoolBotHealthWiring(unittest.TestCase):
             "BotMgr::Instance().IsPoolBot(bot->GetGUID())",
             "SpawnSeedReady(level)",
             "NeedsInitialGearSeeding(bot->GetTotalPlayedTime(), sRandomBotFacade.GetValue(static_cast<uint32>(key), \"seeded\"))",
-            "ClaimLifecycle::Instance().IsClaimed(static_cast<uint32>(key))",
+            "ClaimLifecycle::Instance().MayBeClaimed(static_cast<uint32>(key))",
             "gear::SeedGearForTarget(bot, level)",
             'sRandomBotFacade.SetValue(static_cast<uint32>(key), "seeded", 1);',
         ):

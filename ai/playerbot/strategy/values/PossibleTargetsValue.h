@@ -16,9 +16,13 @@ namespace ai
 	{
 	public:
         PossibleTargetsValue(PlayerbotAI* ai, std::string name = "possible targets", float range = sPlayerbotAIConfig.sightDistance, bool ignoreLos = false) :
-          NearestUnitsValue(ai, name, range, ignoreLos), Qualified() { this->keepLegacyRefresh = true; }
+          NearestUnitsValue(ai, name, range, ignoreLos), Qualified() { this->keepLegacyRefresh = true; copy.dataMs = WorldTimer::getMSTime(); }
 
         std::list<ObjectGuid> Calculate() override;
+        // With PerfMonEnabled, notes how old the units it serves are (`.tb perf`).
+        std::list<ObjectGuid> Get() override;
+        // AiPlayerbot.SharedEnemyScan: a result is served again only while it stands (PlanEnemyScanReuse).
+        void Refresh() override;
         static bool IsValid(Unit* target, Player* player, bool ignoreLos = false);
 
     protected:
@@ -28,6 +32,16 @@ namespace ai
         static void FindPossibleTargets(Player* player, std::list<Unit*>& targets, float range);
         static bool IsFriendly(Unit* target, Player* player);
         static bool IsAttackable(Unit* target, Player* player);
+
+    private:
+        // AiPlayerbot.SharedEnemyScan: the units within `rangeCheck`, from the bot's stored raw scan or a new one.
+        void SharedUnits(float rangeCheck, std::list<Unit*>& targets);
+        EnemyScanList ListKind() const;
+        void NoteCopy(uint32 dataMs);
+
+        // What the current result was made from, and whether the running recalculation only filters a newer stored scan.
+        EnemyScanCopy copy;
+        bool refilter = false;
 	};
 
     class AllTargetsValue : public PossibleTargetsValue

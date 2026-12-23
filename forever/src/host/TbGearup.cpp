@@ -349,7 +349,7 @@ bool DestroyReplaced(Player* target, ObjectGuid const& guid, bool replace, Playe
     ObjectGuid const botGuid = target->GetGUID();
     bool const playerOwned = BotMgr::Instance().IsOwnedBot(botGuid) ||
         HireLifecycle::Instance().IsHired(botGuid) ||
-        ClaimLifecycle::Instance().IsClaimed(uint32(botGuid.GetCounter()));
+        ClaimLifecycle::Instance().MayBeClaimed(uint32(botGuid.GetCounter()));
     bool const questItem = replace::IsQuestItem(piece->GetEntry(), proto->GetClass() == ITEM_CLASS_QUEST,
         proto->GetBonding() == BIND_QUEST, proto->GetStartQuest() != 0, ActiveItemObjectives(target));
     bool const hostBot = IsHostBot(target);

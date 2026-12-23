@@ -54,6 +54,11 @@ bool TradeAction::Execute(Event& event)
     uint32 copper = chat->parseMoney(text);
     if (copper > 0)
     {
+        if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, copper))
+        {
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
+            return false;
+        }
         WorldPackets::Trade::SetTradeGold packet{ WorldPacket(CMSG_SET_TRADE_GOLD) };
         packet.Coinage = copper;
         bot->GetSession()->HandleSetTradeGoldOpcode(packet);

@@ -19,6 +19,7 @@
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/TbRunLent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -165,6 +166,23 @@ std::string NameOf(Player* player)
 
 // A run takes loot under group loot or need-before-greed (TbRollMethodsPure.h), for its whole life. The run tick pauses on a changed method once a second, but a task's act comes up
 // to four times a second: the method is read again right before every act, so no loot or object use starts under rules the policy does not know.
+// #1265: no living member of the lead's group can use this quest chest: the loot code's own not-for-quest test, for all at once.
+bool NobodyCanUseQuestChest(GameObject* go, Player* lead)
+{
+    if (!go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || !sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || !lead || !lead->GetGroup())
+        return false;
+    std::vector<QuestChestMember> members;
+    for (auto const& slot : lead->GetGroup()->GetMemberSlots())
+    {
+        QuestChestMember m;
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (member && member->GetMap() == go->GetMap())
+            m = { true, member->IsAlive(), go->ActivateToQuest(member) };
+        members.push_back(m);
+    }
+    return QuestChestNobodyCanUse(uint32(go->getLootState()), members);
+}
+
 bool LeadGroupLoot(Player* lead, std::string& why)
 {
     Group* group = lead ? lead->GetGroup() : nullptr;
@@ -780,6 +798,9 @@ ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
     if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE) && !npc->hasInvolvedQuest(questId))
         return ActFailed("not-ender", "The NPC does not end quest " + std::to_string(questId) +
             " (it is not the quest's turn-in NPC).");
+    // A lent item is not handed in, as on the other hand-in paths. Before the accept: a quest can complete with it.
+    if (TortoiseBots::HandsInLent(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
     bool accepted = false;
     if (status == QUEST_STATUS_NONE)
     {
@@ -1604,6 +1625,10 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
                 return Refuse(GossipOrder::kCodeNoNpc, "No living NPC with that GUID is on the bot's map.");
             return Refuse(RC::kCodeInvalidTarget, isLoot ? "No corpse or game object with that GUID is on the bot's map." : "No game object with that GUID is on the bot's map.");
         }
+        ai::PlanStep const* const row = isLoot && runRec ? DungeonRun::Current(runRec->run) : nullptr;
+        if (row && row->kind == ai::PlanStepKind::Loot && (row->flags & ai::kPlanFlagQuestOnlyOk) && !row->item &&
+            NobodyCanUseQuestChest(target.go, lead))
+            return Refuse(RC::kCodeFailed, std::string("No living member has the quest this chest needs ") + LootNobodyText() + ".");
         distance = bot->GetDistance(target.object());
         if (!RC::WithinReactDistance(distance, sPlayerbotAIConfig.reactDistance))
             return Refuse(RC::kCodeTooFar, "The object is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.");

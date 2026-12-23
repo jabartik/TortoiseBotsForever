@@ -13,7 +13,8 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
 #include "PathGenerator.h"
-#include "runtime/RunReleaseHold.h"
+#include "host/run/TbRunHooks.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.LedgeLetGo
 #include "host/TbGridHelpers.h"
 #include "host/TbGuidKey.h"
 #include "host/TbSpellTargetingPure.h"
@@ -1166,13 +1167,16 @@ bool AttackersValue::RunnerLetGoAtLedge(Unit* target, Player* bot)
     auto entry = book.find(guid);
     if (entry != book.end() && entry->second.letGoUntil > now)
     {
-        if (facts.alive && ai::RunnerStaysLetGo(true, now, entry->second.letGoUntil, facts.dropYd))
+        Unit* const victim = running ? nullptr : target->GetVictim();
+        Player* const aimed = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        bool const standsOnParty = aimed && (aimed == bot || (bot->GetGroup() && aimed->GetGroup() == bot->GetGroup()));
+        if (facts.alive && ai::RunnerStaysLetGo(true, now, entry->second.letGoUntil, facts.dropYd, standsOnParty))
             return true;
         entry->second.letGoUntil = 0; // back up on the bot's floor (or dead): a target again
     }
     // The cheap filters first: a ledge candidate of a bot bound to an active
     // dungeon run (random bots and normal groups are never touched).
-    if (!ai::RunnerOverLedge(facts) || !TortoiseBots::RunReleaseHold::HeldByRun(bot))
+    if (!ai::RunnerOverLedge(facts) || !TortoiseBots::DungeonRun::Tuning().ledgeLetGo || !TortoiseBots::run::BotInLiveRun(bot))
         return false;
     bool complete = true, cliff = false;
     if (entry != book.end() && entry->second.readUntil > now)

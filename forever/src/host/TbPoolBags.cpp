@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string_view>
@@ -493,33 +494,51 @@ bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
 namespace
 {
 thread_local Player const* t_serviceCharge = nullptr;
+
+// What the core takes in flight for a later leg (FlightPathMovementGenerator::LoadPath); the finished leg is off the
+// list by then, so the first two nodes are the leg being charged. 0 = no such leg.
+std::uint64_t LegFare(Player* bot)
+{
+    std::uint32_t path = 0, cost = 0;
+    sObjectMgr->GetTaxiPath(bot->m_taxi.GetTaxiSource(), bot->m_taxi.GetTaxiDestination(), path, cost);
+    return std::uint64_t(std::ceil(cost * bot->GetReputationPriceDiscount(bot->m_taxi.GetFlightMasterFactionTemplate())));
+}
 } // namespace
 
 HireServiceCharge::HireServiceCharge(Player const* bot) : _outer(t_serviceCharge) { t_serviceCharge = bot; }
 HireServiceCharge::~HireServiceCharge() { t_serviceCharge = _outer; }
 
-void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry)
+std::vector<hirebags::HeldStack> HeldStacks(Player* bot, std::uint32_t entry)
+{
+    std::vector<hirebags::HeldStack> stacks;
+    if (!bot)
+        return stacks;
+    auto note = [&](Item* item)
+    {
+        if (item && item->GetEntry() == entry)
+            stacks.push_back({ item->GetGUID().GetCounter(), item->GetCount() });
+    };
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        note(item);
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                note(bag->GetItemByPos(i));
+    }
+    return stacks;
+}
+
+void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry,
+    std::vector<hirebags::HeldStack> const& before)
 {
     HireLifecycle& life = HireLifecycle::Instance();
     if (!bot || !life.IsHired(bot->GetGUID()))
         return;
     life.ForgetReceived(bot->GetGUID(), itemGuidCounter);
-    // The bought-back stack merged into a held one: which part was bought cannot be told, so no stack of the entry counts.
-    if (bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidCounter)))
-        return;
-    auto forget = [&](Item* item)
-    {
-        if (item && item->GetEntry() == entry)
-            life.ForgetReceived(bot->GetGUID(), item->GetGUID().GetCounter());
-    };
-    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
-    {
-        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-        forget(item);
-        if (Bag* bag = item ? item->ToBag() : nullptr)
-            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
-                forget(bag->GetItemByPos(i));
-    }
+    // Merged into held stacks: which part of those was bought cannot be told, so the stacks that grew do not count.
+    for (std::uint64_t const guid : hirebags::GrownStacks(before, HeldStacks(bot, entry)))
+        life.ForgetReceived(bot->GetGUID(), guid);
 }
 
 void NoteHireMoneyChange(Player* bot, std::int64_t amount)
@@ -529,8 +548,7 @@ void NoteHireMoneyChange(Player* bot, std::int64_t amount)
         return;
     std::uint64_t const spent = std::uint64_t(-amount);
     std::uint64_t const purse = bot->GetMoney() > spent ? bot->GetMoney() - spent : 0;
-    hiretrade::HireSpend const spend =
-        t_serviceCharge == bot ? hiretrade::HireSpend::ServerCharge : hiretrade::HireSpend::Purchase;
+    hiretrade::HireSpend const spend = hiretrade::SpendOf(t_serviceCharge == bot, bot->IsInFlight(), spent, LegFare(bot));
     life.SetStartMoney(bot->GetGUID(),
         hiretrade::StartMoneyAfter(spend, life.StartMoney(bot->GetGUID()), bot->GetMoney(), purse));
 }
@@ -854,7 +872,9 @@ bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
 bool HireMoneyMayLeave(Player* /*bot*/, std::uint64_t /*copper*/) { return true; }
 void NoteHireMoneyChange(Player* /*bot*/, std::int64_t /*amount*/) {}
-void NoteHireBoughtBack(Player* /*bot*/, std::uint64_t /*itemGuidCounter*/, std::uint32_t /*entry*/) {}
+std::vector<hirebags::HeldStack> HeldStacks(Player* /*bot*/, std::uint32_t /*entry*/) { return {}; }
+void NoteHireBoughtBack(Player* /*bot*/, std::uint64_t /*itemGuidCounter*/, std::uint32_t /*entry*/,
+    std::vector<hirebags::HeldStack> const& /*before*/) {}
 HireServiceCharge::HireServiceCharge(Player const* /*bot*/) : _outer(nullptr) {}
 HireServiceCharge::~HireServiceCharge() {}
 void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}

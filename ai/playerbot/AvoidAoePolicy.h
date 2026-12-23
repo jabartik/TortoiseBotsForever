@@ -261,8 +261,10 @@ namespace ai
             float const slack = dist >= s.wakeYd ? 0.5f : 0.01f;
             if (dist >= s.wakeYd + marginYd || !sees(i, p))
                 continue;
-            // No nearer than the bot stands is no harm only from a mob that sees him there: round a corner it is news.
-            if (dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack && sees(i, from))
+            // No nearer than the bot stands is no harm only from a mob that sees him there and could reach that height:
+            // round a corner, or from a ledge above it, it is news.
+            if (dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack &&
+                std::fabs(from.z - s.z) <= s.upYd && sees(i, from))
                 continue;
             return true;
         }
@@ -411,7 +413,8 @@ namespace ai
         return AoeLastResort::Stays;
     }
 
-    constexpr float kAoePackReadYd = 70.0f;
+    // The longest walk (30 yd) plus the core's widest aggro range (45 yd), the margin and both bodies.
+    constexpr float kAoePackReadYd = 85.0f;
     constexpr unsigned kAoePackReadMs = 1000;
 
     // The guard reads the enemies itself: a shared value list is refreshed on one clock per bot and may hand back an old or an
@@ -431,6 +434,75 @@ namespace ai
         std::vector<AoePoint> way{ mover };
         way.insert(way.end(), vertices.size() > 1 ? vertices.begin() + 1 : vertices.begin(), vertices.end());
         return !endHurts(way.back()) && !wakes(way);
+    }
+
+    constexpr std::uint32_t kAoeKeepStallMs = 1000;
+    struct AoeKeptStep
+    {
+        std::uint32_t splineId = 0;
+        AoePoint landing, last; // `last`: where the bot last moved to, at `movedMs`
+        std::uint32_t movedMs = 0;
+        std::vector<AoePoint> way; // as launched and judged by the pack guard; empty without it
+        float marginYd = kAoePackMarginYd; // ... and the margin it was judged with
+    };
+
+    // The part of a walk still ahead: from the bot on, past the corners behind the segment he is nearest to.
+    inline std::vector<AoePoint> AoeRemainingWay(std::vector<AoePoint> const& way, AoePoint const& bot)
+    {
+        std::vector<AoePoint> ahead{ bot };
+        std::size_t next = 1;
+        float best = 1.0e9f;
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            float const dx = way[n].x - a.x, dy = way[n].y - a.y, dz = way[n].z - a.z;
+            float const squared = dx * dx + dy * dy + dz * dz;
+            float const t = squared > 0.0f
+                ? std::max(0.0f, std::min(1.0f, ((bot.x - a.x) * dx + (bot.y - a.y) * dy + (bot.z - a.z) * dz) / squared))
+                : 0.0f;
+            float const off = AoePointDistance(bot.x, bot.y, bot.z, a.x + dx * t, a.y + dy * t, a.z + dz * t);
+            if (off <= best)
+            {
+                best = off;
+                next = n;
+            }
+        }
+        if (way.size() > 1)
+            ahead.insert(ahead.end(), way.begin() + next, way.end());
+        return ahead;
+    }
+
+    // What the running reaction does with its walk. Over: no longer ours (another movement, arrived). Stop: unsafe, our walk
+    // is stopped. Release: the bot is clear of every effect, the walk goes on as any other. Keep: hold on.
+    enum class AoeKeptVerdict { Keep, Release, Stop, Over };
+
+    // `walking`: that very spline is under way. `wakes(way, margin)`: the pack guard, over what is still ahead. A command
+    // waiting for the engine (`commandWaits`) ends the hold only after an unsafe walk is stopped.
+    template <class Wakes>
+    inline AoeKeptVerdict AoeKeptJudge(AoeKeptStep& step, bool walking, AoePoint const& bot, std::uint32_t nowMs,
+        std::vector<AoeHazardCircle> const& hazards, Wakes wakes, bool commandWaits = false)
+    {
+        if (!walking)
+            return AoeKeptVerdict::Over;
+
+        float const dx = bot.x - step.last.x, dy = bot.y - step.last.y;
+        if (dx * dx + dy * dy > 0.25f)
+        {
+            step.last = bot;
+            step.movedMs = nowMs;
+        }
+        if (LandingInsideHazard(hazards, step.landing.x, step.landing.y, step.landing.z) ||
+            std::uint32_t(nowMs - step.movedMs) >= kAoeKeepStallMs || wakes(AoeRemainingWay(step.way, bot), step.marginYd))
+            return AoeKeptVerdict::Stop;
+        if (commandWaits)
+            return AoeKeptVerdict::Release;
+        for (AoeHazardCircle circle : hazards)
+        {
+            circle.radius += kTrapHazardMarginYd; // the usual margin
+            if (InsideAoeHazard(circle, bot.x, bot.y, bot.z))
+                return AoeKeptVerdict::Keep;
+        }
+        return AoeKeptVerdict::Release;
     }
 
     // Radius gate shared by all three sensor cases.

@@ -867,6 +867,8 @@ constexpr std::uint32_t kUseOnProofMs = 30000;    // use_on: after the ACK, the 
 constexpr std::uint32_t kOpenProofWaitMs = 5000; // open_proof: after the task answered, its proof must show this soon
 constexpr float kUseOnSummonYd = 150.0f;          // use_on: how far around the lead bot the glue looks for the summoned boss
 constexpr std::uint32_t kStepIdleCapMs = 300000;  // out-of-combat time one step may take
+constexpr std::uint32_t kRouteCapMarginMs = 30000; // MoveHealerGather: the cap waits for a route return's walk plus this
+constexpr std::uint32_t kRouteCapMaxMs = 600000;   // ... but never past this much of the step
 constexpr std::uint32_t kBossSearchMs = 60000;    // a boss not at his spot (a patrol) is waited for this long, then pause
 // ... unless his row says longer: a boss step's `timeout_s` (the plan's `wait_s`) caps the wait at his point before
 // the instance search. The party stands where the patrol passes and waits: when the glue can read the boss's own
@@ -5588,6 +5590,8 @@ struct Run
     std::map<std::string, RouteReturn> routeReturnResumeFromSummon;
     // Members whose summon walk was refused beyond ReactDistance: checked on the next tick in RouteReturnTick.
     std::unordered_set<std::string> summonRouteDue;
+    // MoveHealerGather: the run clock until which a started route return holds off the step's time cap (HoldCapForRoute).
+    std::uint64_t routeCapDueMs = 0;
     // A member whose route failed (a summon fallback's plan walk with no way on, or a lead walk whose teleport tries
     // are spent): the regroup's gather brings it in by its own follow, and no new route is started for it until it is
     // back (or the run pauses: a resume retries the walk with a fresh clock).
@@ -7551,7 +7555,7 @@ inline void ResetRestCapExtend(Run& r)
     r.restWindowHealthPct = 0;
     r.restWindowHealerManaPct = 0;
     r.restWindowManaPct = 0;
-    r.restRising = false;
+    r.restRising = true; // no window judged yet is no stall: fights that restart the window must not end the row at 60 s
     r.restCapStops = 0;
     r.restQuiet = false; // the settle's own stretch starts over too; its spent wait is the row's (restSettleSpentMs)
     r.restQuietMs = 0;
@@ -8008,6 +8012,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
             r.routeReturnResume.insert(entry.first);
     }
     r.routeReturn.clear();
+    r.routeCapDueMs = 0;
     r.summonRouteDue.clear();
     r.summonWalks.clear();
     r.summonFallPendingMs.clear();
@@ -8292,6 +8297,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standArrivalSendDue = false;
     EnterPhase(r, Phase::Begin);
     r.stepIdleMs = 0;
+    r.routeCapDueMs = 0;
     r.restDue = true;
     r.eatWaitMs = 0;
     r.restRowMs = 0;
@@ -14081,6 +14087,14 @@ inline bool LootQuestOnlyText(const std::string& text)
     return false;
 }
 
+// The host's refusal of a quest-only row's loot order when no living member can use the chest (TbRunTasks.cpp): no bot is
+// asked and the row is done at once (Zul'Farrak's 31 graves cost five asks each, 360 s of one run).
+constexpr const char* kLootNobodyText = "(refused: nobody-has-quest)";
+inline bool LootNobodyHasQuest(const PlanStep& s, const std::string& text)
+{
+    return s.kind == PlanStepKind::Loot && (s.flags & ai::kPlanFlagQuestOnlyOk) && !s.item &&
+        text.find(kLootNobodyText) != std::string::npos;
+}
 // A quest-only refusal the row attests: the bot asked next, the step done when all answered so (LootQuestOnlyAllAnswered).
 inline bool LootQuestOnlyRefusal(const PlanStep& s, const std::string& text)
 {
@@ -17609,6 +17623,11 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (s && s->kind == PlanStepKind::Loot && r.lootOrderCorpseGuid && LootCorpseUnusableText(answer))
     {
         LootCorpseRejected(r, *s, answer, !LootCorpseGoneText(answer));
+        return;
+    }
+    if (s && order.compare(0, 5, "loot ") == 0 && LootNobodyHasQuest(*s, answer))
+    {
+        NextStep(r, "loot " + std::to_string(s->entry) + ": nobody has the quest");
         return;
     }
     if ((order.compare(0, 5, "loot ") == 0 || order.compare(0, 5, "open ") == 0) && GoneIsDone(s, answer))
@@ -34394,9 +34413,10 @@ inline bool BigPackWalkGate(Run& r, const Facts& f, std::uint32_t dt, std::strin
 // run must not give, and it despawns by itself; the agent that summons it is the unit the row waits for (the fight
 // record holds 6212 like any survivor). Named here, not guessed: a unit of another entry is the row's like any other.
 constexpr std::uint32_t kDarkIronLandMine = 8035;
+constexpr std::uint32_t kDeathstalkerVincent = 4444; // Shadowfang Keep: his script holds him at 1 %, he never dies
 inline bool FightRecordIgnoresEntry(std::uint32_t entry)
 {
-    return entry == kDarkIronLandMine;
+    return entry == kDarkIronLandMine || entry == kDeathstalkerVincent;
 }
 
 TB_RUN_FN bool SpawnOwned(const PullReadIn& in, float radius)
@@ -38276,6 +38296,29 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
     return f.bossDeadNearSpot || f.bossOwnDead || (r.bossSeenAlive && f.bossDeadNearLead);
 }
 
+// The index of the row the next facts are read for (FactStep: a walk back replays an earlier one); -1: none.
+TB_RUN_FN std::size_t FactStepIndex(const Run& r)
+{
+    const PlanStep* const s = FactStep(r);
+    return s ? static_cast<std::size_t>(s - r.plan->steps.data()) : static_cast<std::size_t>(-1);
+}
+
+// What `.tb run status` and the run summary take from one tick's facts for the boss of the run's current row. `factStep`
+// is FactStepIndex as it was when the facts were read, before the tick ran: facts of another row (the one the tick just
+// ended, or the one a walk back replayed) say nothing of this row's boss, so the corpse of the boss just killed cannot
+// read as the next one's.
+TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t factStep)
+{
+    if (!r.plan || r.step >= r.plan->steps.size() || r.step != factStep)
+        return BossReading::None;
+    const PlanStep& s = r.plan->steps[r.step];
+    if (s.kind != PlanStepKind::Boss || !s.entry)
+        return BossReading::None;
+    if (f.bossOwnDead || f.bossDeadNearSpot)
+        return BossReading::Dead;
+    return f.bossSearchRead && f.bossSearchAlive ? BossReading::Alive : BossReading::None;
+}
+
 // A joined unit out of the party's reach under the water (#1265; the shallow margin of the fish release, #1248): an
 // engaged unit the current pull row does not read as its own (not one of its units, residue or patrollers, nor a guid of
 // the pack its pull took), more than kShallowSwimmerYd under the liquid surface at its own spot with the lead bot above
@@ -39013,7 +39056,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             ? (r.fledLetGo.count(u.guid) ? "a runner the run let go" : "a runner the resume went on past")
             : !u.hostile ? "not hostile"
             : !u.attackable ? "not attackable"
-            : FightRecordIgnoresEntry(u.entry) ? "a summon the row never waits for"
+            : FightRecordIgnoresEntry(u.entry) ? "a unit the row never waits for"
             : r.passed.count(u.guid) ? "passed"
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
@@ -41276,6 +41319,15 @@ inline bool StandingUnitHoldsNothing(const Run& r, const Facts& f, const PlanSte
     return true;
 }
 
+// #1265: a unit of the pull row's own pack holds its stand, and the way to it, only within its own reach. The margin is no
+// reason to stay away from the pack the row is about to shoot: a resume could never walk back (Stratholme live 173:
+// entry 10418 22.3 yd from the stand, reach 17). Inside its reach it holds, so the walk never brings the pack at once.
+inline bool OwnPackOnlyInMargin(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
+{
+    return !f.anyInCombat && OwnPullUnit(f, pull, u) && !LiveHostileHoldsPointMargin(u, stand.x, stand.y, stand.z, 0.0f) &&
+        !UnitHoldsLeadWay(f, stand, u, kStandingUnitClearYd); // the walk bends, the party goes beside the lead
+}
+
 // kPlanFlagStandPullFightBack: when recovery (including a wipe rescue to a Rest or Move row before the stand) preserved
 // `standFightBackStandStep`, the firing-stand Move row right before it must still read clear on the stand and its
 // approach before walking forward onto it.
@@ -41334,6 +41386,13 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
     for (const StandPackReach& u : *full)
     {
+        // #1265 (Alcaz Prison 10): a unit outside the whole height range of the way, lead bot to stand, by the floor limit, that
+        // neither a sight line nor a walk reaches cannot wake on the return (the body scan's limit and key).
+        if (Tuning().bodyPullFloorFilter &&
+            BodyPullScanOtherFloor(u.z, std::clamp(u.z, std::min(f.leadZ, s.z), std::max(f.leadZ, s.z)), u.reachable))
+            continue;
+        if (OwnPackOnlyInMargin(f, pull, s, u))
+            continue;
         if (!StandingUnitHoldsNothing(r, f, pull, s, u))
             counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
@@ -41451,6 +41510,29 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     return false;
 }
 
+// TortoiseBots.Run.MoveHealerGather (#1265): a plain move row does not start while every living bot healer is more than
+// kSummonYd from the lead bot; once gathering, it waits for one within kGatherYd. A real player's and a dead healer are
+// no member here; wipe returns, regroups, events and fights keep their own rules. A meal can end the gather (Rest, then
+// Begin): the next check asks kSummonYd again, which is good enough.
+inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
+{
+    if (!Tuning().moveHealerGather || f.raid.on || f.anyInCombat || f.leadInCombat || r.regroup || r.walkBack || r.detour ||
+        r.gatherWaived || r.phase == Phase::Walk || WipeReturnDecided(r) || WipeReturnSettleRow(r) || InEvent(r) ||
+        EscortEventOn(r))
+        return false;
+    float const nearYd = r.phase == Phase::Gather ? kGatherYd : kSummonYd;
+    bool away = false;
+    for (const MemberFact& m : f.members)
+    {
+        if (!m.healer || m.name.empty() || m.name == f.carrier || m.frozen || m.held || m.offPlanMap || m.otherCopy)
+            continue;
+        if (m.yd <= nearYd)
+            return false;
+        away = true;
+    }
+    return away;
+}
+
 inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
     // Issue #1265 round 5: every living member (and the lead bot) is noted across an exact hop (HopCrossingTick): the row is done at
@@ -41490,6 +41572,26 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         AwaitPull(r, f);
         if (r.phase == Phase::AwaitPull)
             return;
+    }
+    // The healer is far behind: the direct row's gather, with its own bounds, before the walk (or a hop) goes out. Before the
+    // firing stand's clear gate, whose read then stays fresh for the walk.
+    if (s.kind == PlanStepKind::Move && MoveWaitsForHealer(r, f))
+    {
+        if (r.phase != Phase::Gather)
+        {
+            EnterPhase(r, Phase::Gather);
+            note("gathering before a move: the healer is far behind");
+            SendGather(r, f, order);
+        }
+        else if (StragglerLadderTick(r, f, order))
+        {
+        }
+        else if (r.phaseMs >= kGatherCapMs)
+        {
+            GatherCeiling(r, f, order, "the party did not gather within " + std::to_string(kGatherCapMs / 1000) +
+                " s before a move (" + FarBotText(f) + ")");
+        }
+        return;
     }
     std::string const beforeStandGate = r.note;
     if (StandFightBackMoveClearGate(r, f, s, dt))
@@ -42385,12 +42487,13 @@ inline bool LootFfaRestoreTick(Run& r, const Facts& f, std::string& order)
 }
 
 // A task answer that is worth one more try: the cast was cut (an interrupted opening or item use, the party's
-// fight), or the bot or the object was busy. The fight is handled first by the run (it holds the tick), then the
-// same order goes out.
+// fight), the bot or the object was busy, or the bot did not carry the item any more (a torch burnt out on the walk:
+// the next tick reads the bags again and the step's own rules decide). The fight is handled first by the run (it
+// holds the tick), then the same order goes out.
 inline bool TaskResendable(const std::string& text)
 {
     auto starts = [&](const std::string& prefix) { return text.compare(0, prefix.size(), prefix) == 0; };
-    return starts("in-combat:") || starts("busy:") || starts("failed: The opening cast was interrupted") ||
+    return starts("in-combat:") || starts("busy:") || starts("no-item:") || starts("failed: The opening cast was interrupted") ||
         starts("failed: The item's cast did not start") || starts("failed: The item's cast was interrupted");
 }
 
@@ -44297,6 +44400,16 @@ inline bool TorchChainRow(PlanStep const& s)
     return s.kind == PlanStepKind::Loot && s.entry == 9956 && s.item == 11885;
 }
 
+// TortoiseBots.Run.DeferredOpenAnyStep: a torch row with no later and no deferred brazier: nothing needs the torch. TaskStep
+// passes it with no order; the host asks the same before its full-bags check.
+TB_RUN_FN bool TorchRowNotNeeded(const Run& r, const PlanStep& s)
+{
+    return !r.orderSent && Tuning().deferredOpenAnyStep && TorchChainRow(s) && !LaterStepNeedsItem(r, s.item) &&
+        !(r.deferredOpen.active && r.deferredOpen.item == s.item) &&
+        std::none_of(r.deferredMore.begin(), r.deferredMore.end(),
+            [&](Run::DeferredOpen const& d) { return d.item == s.item; });
+}
+
 // A party bot that carries the row's item NOW: a complete read for this row that shows a holder. A historic hold
 // (Run::heldItems, the last sighting, a corpse seen) never counts.
 inline bool CurrentVerifiedHolder(Run const& r, Facts const& f, PlanStep const& s, std::string& holder)
@@ -44586,6 +44699,12 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     if (!r.orderSent && LootRowUsedAhead(r, s))
     {
         NextStep(r, "loot " + std::to_string(s.entry) + ": torch already looted here and used at the brazier");
+        return;
+    }
+    // The last torch row with nothing left that needs the torch: a missing body is no reason to pause.
+    if (TorchRowNotNeeded(r, s))
+    {
+        NextStep(r, "loot " + std::to_string(s.entry) + ": no brazier still needs it");
         return;
     }
     UpdateItemSighting(r, f, s);
@@ -50766,6 +50885,15 @@ inline void BossSkipSettle(Run& r, const Facts& f)
     Skip(r); // the pending row is this one: it goes on at once
 }
 
+// MoveHealerGather (#1265): a started route return's own walking time (`wayYd` at the summon walk's speed) plus
+// kRouteCapMarginMs; the step's time cap waits it out.
+inline void HoldCapForRoute(Run& r, float wayYd)
+{
+    if (Tuning().moveHealerGather)
+        r.routeCapDueMs = std::max(r.routeCapDueMs,
+            r.runMs + static_cast<std::uint64_t>(wayYd / kSummonWalkYdPerS * 1000.0f) + kRouteCapMarginMs);
+}
+
 // A member revived away from the party walks to the lead bot (AiPlayerbot.DungeonRunReviveRouteReturn, issue #313): one
 // `walk` to the lead bot's own spot, re-sent while the member is not there, never the plan's earlier points and never a
 // `follow` through packs the party never cleared. The member is a fallen one the run waits for (Run::waitFor: seen dead
@@ -50850,6 +50978,11 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                 start = nearest;
                 stopPt = leadPt;
             }
+            float wayYd = ai::PlanDistance(m->x, m->y, m->z, start.x, start.y, start.z);
+            for (RoutePoint a = start, b = NextRoutePoint(r, a.idx + 1); b.found && b.idx <= stopPt.idx;
+                 a = b, b = NextRoutePoint(r, a.idx + 1))
+                wayYd += ai::PlanDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+            HoldCapForRoute(r, wayYd);
             Run::RouteReturn st;
             st.idx = start.idx;
             st.ms = r.runMs;
@@ -50918,6 +51051,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         Run::RouteReturn st;
         st.ms = r.runMs;
         st.bestYd = m->yd;
+        HoldCapForRoute(r, m->yd);
         r.routeReturn.emplace(name, st);
         r.routeReturnResume.erase(name);
     }
@@ -50927,7 +51061,10 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
     for (auto it = r.routeReturnFailed.begin(); it != r.routeReturnFailed.end();)
         it = r.waitFor.count(*it) ? std::next(it) : r.routeReturnFailed.erase(it);
     if (r.routeReturn.empty())
+    {
+        r.routeCapDueMs = std::min(r.routeCapDueMs, r.runMs + kRouteCapMarginMs); // no route left: only its margin
         return false;
+    }
     for (auto it = r.routeReturn.begin(); it != r.routeReturn.end();)
     {
         const MemberFact* m = MemberNamed(f, it->first);
@@ -58539,7 +58676,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // TortoiseBots.Run.HazardRest: a member standing in a hostile ground effect is walked out of it, in every phase.
     HazardRestSuspend(r, f, lines);
     if (HazardWalkOutTick(r, f, dt, order))
+    {
+        UpdateStill(r, f, dt); // the tick ends here: the stand-still watch the next walk-out order asks is still fed
         return order;
+    }
     // The corpse regroup is a fight rule (LeadCorpseTick): out of combat its read is not asked for any more, and no
     // request may outlive the fight that armed it.
     if (!f.anyInCombat)
@@ -58654,6 +58794,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (!(f.anyInCombat && r.phase == Phase::Gather &&
             (s->kind == PlanStepKind::Move || s->kind == PlanStepKind::MoveDirect)))
         r.phaseMs += dt;
+    if (f.anyInCombat && r.routeCapDueMs)
+        r.routeCapDueMs += dt; // MoveHealerGather: a fight holds the route walk, so it spends none of its allowance
     StealthBaitClockTick(r, f, dt);
     if (PullStepCapTick(r, f, *s))
         return order;
@@ -60887,7 +61029,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (!r.walkBack && !(r.phase == Phase::Rest && (r.restForJoiners || r.restForPullMana)) &&
         PlayerHoldNote(r, f, *s).empty())
         r.stepIdleMs += dt;
-    if (r.stepIdleMs > StepIdleCapMs(*s))
+    // MoveHealerGather (#1265): not before a started route return had its walking time, at most kRouteCapMaxMs.
+    if (r.stepIdleMs > StepIdleCapMs(*s) &&
+        (!Tuning().moveHealerGather || r.stepIdleMs > kRouteCapMaxMs || r.runMs >= r.routeCapDueMs))
     {
         std::string const unattackable = BossUnattackableNote(r, f, *s);
         // A hold still active at the ceiling names what it waits for: without it the pause says only the step and the
@@ -60897,6 +61041,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             std::to_string(StepIdleCapMs(*s) / 1000) + " s out of combat" +
             (unattackable.empty() ? std::string() : "; " + unattackable) +
             (hold.empty() ? std::string() : "; " + hold);
+        if (std::any_of(f.members.begin(), f.members.end(), [](const MemberFact& m) { return !m.name.empty() && OutOfGather(m); }))
+            reason += "; " + FarBotText(f);
         if (r.joinerSkirmishes > 0)
             reason += "; joiner skirmishes " + std::to_string(r.joinerSkirmishes) + " (last: " +
                 std::to_string(r.lastSkirmishEntry) + " ran off)";
@@ -61039,7 +61185,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // party member within its aggro reach, and every reading the party is short of rose since one window ago,
         // to a hard cap of 3 x the cap. A stalled party (drinking blocked) or a hostile near pauses at the old cap.
         bool const capExtend = fullRestRow && capNow && f.restCapExtend && r.restRowMs < 3u * Tuning().restCapMs &&
-            !f.anyInCombat && f.restHostileRead && !f.restHostileNear && r.restRising;
+            !f.anyInCombat && f.restHostileRead && !f.restHostileNear && r.restRising &&
+            !Rested(f, lines); // over the ordinary lines the row ends at its cap as before, judged window or not
         bool const capHit = capNow && !capExtend;
         // Why the row's cap fired, for the pause's own clause: the key off, the hard cap, or the reads that kept it
         // from waiting on. Kept on the run, since a player hold can pause the row on a later tick.

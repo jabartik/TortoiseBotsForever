@@ -140,7 +140,7 @@ nodes:
   - id: play-dungeons-uldaman
     path: play/dungeons/uldaman.md
     category: play
-    summary: The proven Uldaman route for the run leader, with its fourteen legs, 63 pulls and the bosses' tactic rows, the level-44 full-run proof, its keys and its limits.
+    summary: The proven Uldaman route for the run leader, with its fourteen legs, 63 pulls and the bosses' tactic rows, the level-47 full-run proof, its keys and its limits.
   - id: play-dungeons-sunken-temple
     path: play/dungeons/sunken-temple.md
     category: play
@@ -160,7 +160,7 @@ nodes:
   - id: play-dungeons-dire-maul-east
     path: play/dungeons/dire-maul-east.md
     category: play
-    summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-58 full-run proof, its keys, its known spots and its limits.
+    summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
   - id: play-dungeons-kroldok-stronghold
     path: play/dungeons/kroldok-stronghold.md
     category: play
@@ -201,6 +201,10 @@ nodes:
     path: play/dungeons/the-shapers-terrace.md
     category: play
     summary: The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops.
+  - id: play-dungeons-city-of-dalaran-sewers
+    path: play/dungeons/city-of-dalaran-sewers.md
+    category: play
+    summary: The proven City of Dalaran route for the run leader on map 2959, with its level-33 party, eight legs, 34 pulls, eight boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run proof.
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
@@ -208,7 +212,7 @@ nodes:
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play
-    summary: The Ragefire Chasm route for the run leader on map 389, with its level-17 party, nine legs, 78 steps, 50 pulls, four boss steps, the run keys, the weak spots and the run.
+    summary: The Ragefire Chasm route for the run leader on map 389, with its level-16 party, nine legs, 78 steps, 50 pulls, four boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-wailing-caverns
     path: play/dungeons/wailing-caverns.md
     category: play
@@ -236,7 +240,7 @@ nodes:
   - id: play-dungeons-scarlet-cathedral
     path: play/dungeons/scarlet-cathedral.md
     category: play
-    summary: 'The Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 73 steps, 52 pulls, its event hold, the run keys, the weak spots and the run.'
+    summary: 'The Scarlet Monastery: Cathedral route for the run leader on map 189, with its level-40 party, two legs, 99 steps, 53 pulls, its event hold, the run keys, the weak spots and the run.'
   - id: play-dungeons-scarlet-armory
     path: play/dungeons/scarlet-armory.md
     category: play

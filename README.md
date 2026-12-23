@@ -49,7 +49,7 @@ player levels and gears up at their own pace, and bots fill the world and their 
   with free bots; battleground fill for Warsong Gulch and Arathi Basin.
 - [Server & Monitoring](docs/play/features.md#server--monitoring): Live browser map, bot roster and character sheets.
 
-Not on WoW Forever yet: hired companions, alt-bots, boss and raid tactics, Alterac Valley and arenas, and the Turtle WoW
+Not on WoW Forever yet: arenas, boss rules for some raids, and the Turtle WoW
 custom content. See [Known limitations](docs/play/known-limitations.md).
 
 ## 📚 Documentation
