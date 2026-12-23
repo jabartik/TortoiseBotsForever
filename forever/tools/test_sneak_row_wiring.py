@@ -88,6 +88,25 @@ class SneakWiring(unittest.TestCase):
         for state in ('BOT_STATE_COMBAT', 'BOT_STATE_NON_COMBAT'):
             self.assertIn('ChangeStrategy("-stealthed", BotState::%s)' % state, leave)
 
+    def test_nobody_drinks_while_one_cannot(self):
+        # #1265 Stratholme 185: the hunter's use was refused after the other four drank, 301 s of cooldown each
+        sneak = read('TbRunSneak.cpp')
+        busy = function(sneak, 'char const* BusyWhy(')
+        for check in ('IsNonMeleeSpellCast(false, false, true)', 'UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING',
+                      'IsCharmed()', 'HasGlobalCooldown(info)'):
+            self.assertIn(check, busy)
+        drink = function(sneak, 'Answer Drink(')
+        self.assertLess(drink.index('BusyWhy(bot, spellId)'), drink.index('CastItemSpell'))
+        self.assertIn('Refused("busy", NameOf(bot)', drink)
+
+    def test_a_busy_member_is_asked_again_before_the_pause(self):
+        policy = (ROOT / 'runtime/DungeonRunPolicy.h').read_text()
+        at = policy.index('answer.compare(0, 5, "busy:") == 0')
+        handled = policy[at - 120:at + 400]
+        self.assertIn('r.sneakState.phaseMs < sneak::kBusyCapMs', handled)
+        self.assertIn('r.sneakState.drinkSent = r.sneakState.resent = false;', handled)
+        self.assertLess(at, policy.index('Pause(r, "sneak: the host refused'))
+
     def test_the_look_counts_what_is_out_or_being_summoned(self):
         sneak = read('TbRunSneak.cpp')
         count = function(sneak, 'uint32 SummonsOut(')

@@ -16596,6 +16596,15 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
         r.note = "sneak: " + FirstSentence(answer) + ": waiting";
         return;
     }
+    // #1265: a member who is casting, stunned or on the global cooldown is asked again, everybody kept quiet, and only past
+    // the busy cap does the row pause naming him (nobody has drunk yet).
+    if (sent.compare(0, 12, "sneak drink ") == 0 && answer.compare(0, 5, "busy:") == 0 &&
+        r.sneakState.phaseMs < sneak::kBusyCapMs)
+    {
+        r.sneakState.drinkSent = r.sneakState.resent = false;
+        r.note = "sneak: " + FirstSentence(answer) + ": waiting";
+        return;
+    }
     Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
 }
 
