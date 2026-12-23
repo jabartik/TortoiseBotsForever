@@ -101,6 +101,9 @@ bool LedgeHoldOfMember(Player* member, ai::LedgeHold& hold);
 // The same row read without the combat test (#1265 ledge hold v3, B.1: the route test holds in and out of combat): the key on, the
 // member in a running bot-only run, the run's current row (or the armed leash's row) with a parsed ledge line. Same thread rules.
 bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& hold);
+// The line the hazard rest's walk-out keeps to: LedgeHoldRowOfMember's, and between rows (Begin, Rest, Gather) the line of the row just
+// fought when the current one has none (ai::LedgeHoldRowBefore).
+bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& hold);
 // The same for the member's pets and guardians: after the row, the last marked row still holds while its fight goes on.
 bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& hold);
 // How the player's way moves a bot (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner): None (no run), BotLed (a member of a live bot-led

@@ -37970,9 +37970,9 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
                 return false;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
-            auto const near = [&](float x, float y, float z)
+            auto const within = [&](float x, float y, float z)
             { float const dx = x - p.homeX, dy = y - p.homeY, dz = z - p.homeZ; return std::sqrt(dx * dx + dy * dy + dz * dz) <= reach; };
-            if (near(u.homeX, u.homeY, u.homeZ) || (seen && near(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
+            if (within(u.homeX, u.homeY, u.homeZ) || (seen && within(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
                 return false;
         }
         return true;
@@ -56948,6 +56948,24 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
     if (pick >= 0 || !inside || (!allRead && waitedMs < kHazardRestFallbackWaitMs))
         return pick;
     return HazardRestShortestOut(points);
+}
+
+// TortoiseBots.Run.LedgeHold: the scan's points keep to the row's line (ai::LedgeHoldExitAllowed). With none of the picks above, a member
+// standing IN the effect takes the walkable point farthest out of it, if that is farther out than where he stands (`hereClearYd`,
+// his distance past the edge, negative inside) by a yard or more; else -1 and the hold ends by its cap.
+TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd)
+{
+    int best = -1;
+    float farthest = hereClearYd + 1.0f;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const HazardRestCandidate& c = points[i];
+        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd < farthest)
+            continue;
+        farthest = c.cloudClearYd;
+        best = static_cast<int>(i);
+    }
+    return best;
 }
 
 // One tick's exit search over the points of a scan. Walks are read in their order until a clean one is known (`read(i)`: that point's walk,

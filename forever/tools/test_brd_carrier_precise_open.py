@@ -34,7 +34,7 @@ class CarrierOpenIsPrecise(unittest.TestCase):
         text = (SRC / "host/run/TbRunTasks.cpp").read_text()
         fail = text.split("case Do::Fail:", 1)[1].split("Finish(owner", 1)[0]
         self.assertIn("kCarrierBrazierEntry", fail)
-        for needle in ("task.walkX", "bot->GetPositionX()", "IsWithinDistInMap(bot)"):
+        for needle in ("task.walkX", "bot->GetPositionX()", "IsWithinDistInMap(bot, INTERACTION_DISTANCE)"):
             self.assertIn(needle, fail)
 
 
