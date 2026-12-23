@@ -233,7 +233,7 @@ bool ShiftingPowerTrigger::IsActive()
     if (!ai->HasAura("cat form", bot))
         return false;
 
-    if (AI_VALUE2(uint8, "energy", "self target") >= 30)
+    if (AI_VALUE2(uint8, "energy", "self target") > 50)
         return false;
 
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
