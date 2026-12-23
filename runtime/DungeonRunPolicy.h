@@ -50729,8 +50729,9 @@ inline void BossSkipArm(Run& r, const Facts& f)
     r.strandTries = 0;
 }
 
-// The party is back from the skip of a living boss (or was not moved). A step up to and including the next rest within
-// his waking reach + kBossSkipMarginYd pauses once on the boss row: resume fights him, a second skip goes on. Else, or
+// The party is back from the skip of a living boss (or was not moved). The straight way from where it stands over the
+// steps up to and including the next rest within his waking reach + kBossSkipMarginYd pauses once on the boss row: resume
+// fights him, a second skip goes on. Else, or
 // with that question asked before, or him down by now, the skip goes on.
 inline void BossSkipSettle(Run& r, const Facts& f)
 {
@@ -50738,18 +50739,22 @@ inline void BossSkipSettle(Run& r, const Facts& f)
     // The return landed with the run still on this row: a later wipe's return here is not spent by it.
     r.strandStep = static_cast<std::size_t>(-1);
     r.strandTries = 0;
+    float ax = f.leadX, ay = f.leadY, az = f.leadZ;
     if (r.plan && r.bossAliveRow == row && r.bossSkipAskedRow != row)
         for (std::size_t i = row + 1; i < r.plan->steps.size(); ++i)
         {
             const PlanStep& s = r.plan->steps[i];
             if (!ai::StepForTeam(s, f.team) || InSkippedLegAt(r, i))
                 continue;
-            float const yd = ai::PlanDistance(s.x, s.y, s.z, r.bossAliveX, r.bossAliveY, r.bossAliveZ);
+            float const yd = StandClearSegmentYd(ax, ay, az, s.x, s.y, s.z, r.bossAliveX, r.bossAliveY, r.bossAliveZ);
+            ax = s.x;
+            ay = s.y;
+            az = s.z;
             if (yd <= r.bossAliveYd + kBossSkipMarginYd)
             {
                 r.bossSkipRow = static_cast<std::size_t>(-1);
                 r.bossSkipAskedRow = row;
-                Pause(r, "skip of a living boss: he stands " + Num(yd) + " yd from step " + std::to_string(i + 1) +
+                Pause(r, "skip of a living boss: he stands " + Num(yd) + " yd from the way to step " + std::to_string(i + 1) +
                     ": kill him, or skip again to go on");
                 r.bossSkipPaused = true;
                 return;

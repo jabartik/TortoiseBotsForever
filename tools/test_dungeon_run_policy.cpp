@@ -14394,7 +14394,7 @@ static void TestSkipOfALivingBossReturnsFirst()
         CHECK(r.step == 3 && r.state == State::Running);
         CHECK(BossSkipPlay(r, true));
         CHECK(r.state == State::Paused && r.step == 3);
-        CHECK(r.note.find("he stands 20.0 yd from step 5: kill him, or skip again to go on") != std::string::npos);
+        CHECK(r.note.find("he stands 0.0 yd from the way to step 5: kill him, or skip again to go on") != std::string::npos);
         // The second skip goes on without another pause.
         CHECK(Skip(r));
         CHECK(r.step == 4 && r.state == State::Running);
@@ -14404,7 +14404,10 @@ static void TestSkipOfALivingBossReturnsFirst()
     }
     // Alive, and no step before the next rest is within his reach: back first, then on without a pause.
     {
-        DungeonPlan const plan = BossSkipPlan(200.0f);
+        DungeonPlan plan = BossSkipPlan(40.0f);
+        plan.steps[4].y = 200.0f;
+        plan.steps[5].x = 100.0f;
+        plan.steps[5].y = 200.0f;
         Run r = BossSkipRun(plan, true);
         CHECK(Skip(r));
         CHECK(r.step == 3);
@@ -14414,7 +14417,10 @@ static void TestSkipOfALivingBossReturnsFirst()
     }
     // A step past the next rest within reach is no reason.
     {
-        DungeonPlan plan = BossSkipPlan(200.0f);
+        DungeonPlan plan = BossSkipPlan(40.0f);
+        plan.steps[4].y = 200.0f;
+        plan.steps[5].x = 100.0f;
+        plan.steps[5].y = 200.0f;
         plan.steps[6].x = 110.0f;
         Run r = BossSkipRun(plan, true);
         CHECK(Skip(r));
@@ -14513,6 +14519,47 @@ static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
         }
     }
     CHECK(raised.size() == 2 && dead.empty());
+}
+
+// #1265 (live Dire Maul North, Kromcrush): every later point is clear of him, the straight way to the next one is not: it
+// passes 9 yd from him. The skip pauses as it does for a point within his reach.
+static void TestSkipOfALivingBossMeasuresTheWay()
+{
+    auto at = [](PlanStepKind kind, float x, float y)
+    {
+        PlanStep s = Step(kind, x, y);
+        return s;
+    };
+    DungeonPlan plan;
+    PlanStep boss = at(PlanStepKind::Boss, 627.59f, 481.721f);
+    boss.entry = 14325;
+    boss.radius = 5.0f;
+    plan.steps = {at(PlanStepKind::Move, 500.0f, 483.58f), at(PlanStepKind::Rest, 537.61f, 483.58f), boss,
+        at(PlanStepKind::Move, 667.484f, 467.305f), at(PlanStepKind::Rest, 700.0f, 467.0f)};
+    auto facts = []()
+    {
+        Facts f = BossSkipFacts(537.61f, false);
+        f.leadY = 483.58f;
+        f.bossWakeRead = true;
+        f.bossWakeX = 627.59f;
+        f.bossWakeY = 481.721f;
+        f.bossWakeYd = 20.0f;
+        return f;
+    };
+    Run r = Start(&plan, 2);
+    Tick(r, facts());
+    Pause(r, "paused by the test");
+    CHECK(Skip(r));
+    for (int i = 0; i < 400 && r.state == State::Running && r.step == 2; ++i)
+    {
+        Facts f = facts();
+        if (r.rescueScanWanted)
+            RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        Tick(r, f);
+    }
+    CHECK(r.state == State::Paused && r.step == 2);
+    CHECK(r.note.find("he stands 9.") != std::string::npos);
+    CHECK(r.note.find("yd from the way to step 4") != std::string::npos);
 }
 
 // #1265 (live Zul'Farrak step 81): the run paused with a full wipe's return still owed, and the resume sent `revive party`
@@ -120850,6 +120897,7 @@ int main()
     TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn();
     TestSkipOfALivingBossReturnsFirst();
     TestSkipOfALivingBossWithDeadTakesTheEntranceWay();
+    TestSkipOfALivingBossMeasuresTheWay();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
     TestRezHoldStaysThroughTheStandRowReturn();
