@@ -300,7 +300,7 @@ void TestShortAuraDoesNotWalk()
     World w;
     ToDrink(r, w);
     Everyone(w, 18000);
-    w.auraMs[2] = 11000;             // 11.1 s are needed
+    w.auraMs[2] = 11000;             // 72 yd from where he stands: 11.3 s are needed
     for (int i = 0; i < 4; ++i)
     {
         std::string const order = T(r, w);
@@ -311,7 +311,7 @@ void TestShortAuraDoesNotWalk()
     World enough;
     ToDrink(r2, enough);
     Everyone(enough, 18000);
-    enough.auraMs[2] = 11200;
+    enough.auraMs[2] = 11300;
     CHECK(T(r2, enough) == "sneak walk 92.0 155.0 109.5 3.0");
 }
 
