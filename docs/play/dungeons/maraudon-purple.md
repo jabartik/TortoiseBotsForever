@@ -15,7 +15,9 @@ dungeon: Maraudon (purple side)
 order: 11
 reference_order: 15
 level: 50
-status: "Full run to the end on 2026-12-18 (started 2026-12-17) at level 50: 0 wipes, 0 pauses, 0 helps, 3 deaths (all the healer). Rotgrip is left out."
+proof: full run
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 1 death, Rotgrip left out"
 players_blurb: "The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits."
 guide_blurb: "the six legs, 135 pulls and five bosses, run to the end at level 50"
 ---
@@ -32,6 +34,17 @@ step 193. The tank never died. Rotgrip and the two lake-floor Thessala Hydras ar
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a
   priest, a mage, a rogue and a hunter.
 - **Plan:** `maraudon_purple` (6 legs, 1514 steps, 135 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 50): a full run of all 1514 steps in 221 minutes, all five bosses dead,
+0 wipes, 0 pauses, 0 helps and one death (the mage, at step 113, to a Vile Larva). The tank never died. The party was a
+warrior tank, a priest, a mage, a rogue and a hunter.
+
+- **Time:** about three and three quarter hours.
+- **Potions:** the run hands them out itself. Plan on about 40 to 50 mana potions each for the priest, the hunter and
+  the mage; hardly any healing potions.
+- **Settings:** nothing to switch on; the run's settings are the defaults.
+- **Watch:** step 113 (the one death), the Creeping Sludge pulls at steps 171 and 193, and the healer's mana, which fell
+  to 3 % once.
 
 ## Before you start
 
@@ -98,15 +111,14 @@ end note as a kill. This proof killed all five boss steps.
 
 ## The Diemetradon stand on core 0.1.43
 
-The full run is older than ForeverCore 0.1.43. The rows now stop at a new stand in leg 3 and shoot pull group 9, the
+The first full run is older than ForeverCore 0.1.43. The rows now stop at a new stand in leg 3 and shoot pull group 9, the
 four Diemetradons, from it after a rest to 95 %, before the route walks through them. Run steps 990 to 1003 were played
-3 times of 3 at level 50 with these rows: 0 deaths, 0 wipes, 0 pauses. This is a segment proof; no full run has been
-played with these rows.
+3 times of 3 at level 50 with these rows: 0 deaths, 0 wipes, 0 pauses. The full run on 0.1.44 then played these rows.
 
 ## Known limits
 
-- **One member death.** The proof lost one member at step 193; 0 wipes, 0 pauses, 0 helps and 0 assertions. The tank
-  stayed alive for the whole run.
+- **One member death in each proof.** The earlier run lost one member at step 193, the run on 0.1.44 one at step 113;
+  neither had a wipe or a pause, and the tank stayed alive.
 - **No boss tactic rows for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   No boss step carries a per-boss order from the boss-tactics tables.
 - **The kill-first list is the plan's own.** It runs in this order: entry 12224, then the Deeprot Tangler (13142),
@@ -123,15 +135,18 @@ played with these rows.
   so there is nothing to raise.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
-  the run. A pause is not a wipe: the proof had none.
+  the run. A pause is not a wipe: the proof runs had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 50 | 1514 of 1514 steps in 221 minutes, all five bosses dead, 0 wipes, 0 pauses, 0 helps, one death (step 113). |
 | Full run, 2026-12-18 (started 2026-12-17) | level 50 | Plan done end to end: 1513 of 1513 steps, 135 of 135 pulls, Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 3 member deaths, all the healer (step 68, and the sludge pulls at steps 152 and 193), the tank alive throughout. Rotgrip (13596) left alone. |
 
 ## The keys the proof used
+
+The table is of the 2026-12-18 run. Nothing needs to be set today: these are the defaults, or are not read.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
