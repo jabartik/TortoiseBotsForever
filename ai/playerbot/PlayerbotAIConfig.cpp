@@ -1736,6 +1736,7 @@ bool PlayerbotAIConfig::Initialize()
 
     poolStartingPurseCurve = config.GetStringDefault("AiPlayerbot.PoolStartingPurseCurve", "1:0,10:2,20:8,30:25,40:60,50:120,60:220");
     poolStartingPurseSpreadPercent = uint32(std::clamp(config.GetIntDefault("AiPlayerbot.PoolStartingPurseSpreadPercent", 50), 0, 100));
+    aoeIgnoresLooseTrash = config.GetBoolDefault("AiPlayerbot.AoeIgnoresLooseTrash", false);
 
     sLog.outString("---------------------------------------");
     sLog.outString("        AI Playerbot initialized       ");

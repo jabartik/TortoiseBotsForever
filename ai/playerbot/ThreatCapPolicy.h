@@ -162,6 +162,14 @@ namespace ai
         return ThreatPctSaturated(botThreat, maxThreat);
     }
 
+    // AiPlayerbot.AoeIgnoresLooseTrash (#1265): whether the "aoe" threat value leaves an enemy out: a non-elite that fights
+    // somebody who is no tank of the group (the tank does not hold it, so holding the area spell back keeps nothing off
+    // that member). Never an elite, never one held down by crowd control, never one that attacks nobody.
+    inline bool AoeThreatIgnores(bool key, bool elite, bool heldDown, bool hasVictim, bool victimIsGroupTank)
+    {
+        return key && !elite && !heldDown && hasVictim && !victimIsGroupTank;
+    }
+
     // One tank on the target as the caller resolved it from the raid's tank order (GetRaidTankRoles): index 0 is the
     // main tank, every later one an assigned off-tank.
     struct ThreatCapTank

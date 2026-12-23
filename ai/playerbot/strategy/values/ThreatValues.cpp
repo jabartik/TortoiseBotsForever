@@ -52,6 +52,19 @@ uint8 ThreatValue::Calculate()
             if (!unit || !sServerFacade.IsAlive(unit))
                 continue;
 
+            // #1265: one loose non-elite (the tank never touched it: 100) must not hold every area spell back.
+            if (Creature* const mob = sPlayerbotAIConfig.aoeIgnoresLooseTrash ? unit->ToCreature() : nullptr)
+            {
+                Unit* const victim = mob->GetVictim();
+                Player* const holder = victim ? victim->ToPlayer() : nullptr;
+                Group* const group = bot->GetGroup();
+                bool const tanked = holder && group && group->IsMember(holder->GetGUID()) && PlayerbotAI::IsTank(holder);
+                if (AoeThreatIgnores(true, mob->IsElite() || mob->IsDungeonBoss() || mob->isWorldBoss(),
+                        mob->HasBreakableByDamageCrowdControlAura() || mob->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED),
+                        victim != nullptr, tanked))
+                    continue;
+            }
+
             uint8 threat = Calculate(unit);
             if (!maxThreat || threat > maxThreat)
                 maxThreat = threat;

@@ -722,6 +722,16 @@ int main()
     CHECK(ThreatCapPercentOf(50.0f, 0.0f) == 100.0f);
     CHECK(ThreatCapPercentOf(50.0f, -1.0f) == 0.0f);
 
+    // AoeIgnoresLooseTrash (#1265, Stratholme: one loose rifleman held Blizzard and Flamestrike back). Arguments: key,
+    // elite, held down by crowd control, has a victim, its victim is a tank of the group.
+    CHECK(AoeThreatIgnores(true, false, false, true, false));    // the loose rifleman
+    CHECK(!AoeThreatIgnores(false, false, false, true, false));  // key off: as before
+    CHECK(!AoeThreatIgnores(true, false, false, true, true));    // the tank holds it: it keeps its say
+    CHECK(!AoeThreatIgnores(true, true, false, true, true));     // an elite the tank holds: never left out ...
+    CHECK(!AoeThreatIgnores(true, true, false, true, false));    // ... nor a loose elite
+    CHECK(!AoeThreatIgnores(true, false, true, true, false));    // a sleeping or sheeped one is never left out
+    CHECK(!AoeThreatIgnores(true, false, false, false, false));  // nor one that attacks nobody (asleep, idle)
+
     std::cout << "threat cap policy: all tests passed\n";
     return 0;
 }
