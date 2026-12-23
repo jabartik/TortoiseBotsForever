@@ -295,6 +295,7 @@ main { position: relative; flex: 1; min-height: 0; }
 .v3d-mark.is-death, .v3d-mark.is-wipe { border-left-color: #ef4444; }
 .v3d-mark.is-switch { border-left-color: #fb7185; }
 .v3d-mark.is-late { border-left-color: #c084fc; }
+.v3d-mark.is-gap { border-left-color: var(--muted); color: var(--muted); }
 .v3d-run-state.is-paused, .v3d-run-state.is-stopped { color: #f5b041; }
 .v3d-panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;

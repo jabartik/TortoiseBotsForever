@@ -7060,6 +7060,7 @@ function syncMarkSprites() {
     sp.material.dispose();
   }
   for (const m of watcher.marks()) {
+    if (!MARK_LOOK[m.kind]) continue; // a hole in the feed has no place on the map
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
       map: markTexture(m.kind), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
     }));

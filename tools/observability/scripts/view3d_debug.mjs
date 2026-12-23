@@ -86,11 +86,12 @@ for (let t = 0; t <= 55000; t += 5000) s.push({ units: [unit(), healer], run: ru
 assert.equal(s.marks().length, 0);
 for (let t = 60000; t <= 90000; t += 5000) s.push({ units: [unit(), healer], run: running }, 1000 + t);
 assert.deepEqual(kinds(s), ["stall"], "one stall for one standstill");
-assert.equal(s.marks()[0].at, 1000, "timed from when it stopped moving");
+assert.equal(s.marks()[0].at, 61000, "listed in the order it was noticed");
+assert.ok(s.marks()[0].reason.includes("since " + Debug.clock(1000)), s.marks()[0].reason);
 const moving = Debug.createWatcher(40);
 for (let t = 0; t <= 120000; t += 5000) moving.push({ units: [unit({ x: t / 1000 }), healer], run: running }, 1000 + t);
 for (let t = 0; t <= 120000; t += 20000) moving.push({ units: [unit(), healer], run: running }, 200000 + t);
-assert.equal(moving.marks().length, 0, "a walking party and a feed with holes are not stalls");
+assert.deepEqual(kinds(moving), ["gap"], "a walking party and a feed with holes are not stalls");
 
 api.setMode("demo");
 api.setMode("live");
@@ -161,7 +162,7 @@ late.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("92", "Patr
 late.push({ units: [unit(), healer, add("92", "Patrol", "1")] }, 10000);
 assert.deepEqual(kinds(late), ["late"]);
 assert.equal(late.marks()[0].title, "Patrol joined late");
-assert.equal(late.marks()[0].reason, "Went for Priest");
+assert.equal(late.marks()[0].reason, "Went for Priest (may be a summon or the next pull)");
 for (let t = 12000; t <= 18000; t += 2000) late.push({ units: [unit(), healer] }, t);
 late.push({ units: [unit(), healer, add("93", "Next Pack", "1")] }, 20000);
 assert.equal(late.marks().length, 1, "a quiet spell starts a new pull");
@@ -208,4 +209,46 @@ early.push({ units: [unit(), healer], events: [old] }, 2000);
 early.push({ units: [unit(), { ...healer, dead: true }], events: [old] }, 3000);
 assert.equal(early.marks()[0].reason, old.text, "the event may come a report before the death");
 console.log("PASS no false marks or reasons");
+assert.deepEqual(view.errors, []);
+
+// ---- review round: one "party" member among other characters, a full list, a hidden tab
+const other = { ...horde, id: "8", name: "Rogue", class: "rogue", target: "" };
+const lone = Debug.createWatcher(40);
+lone.push({ units: [unit({ faction: "horde", class: "warrior" }), other] }, 1000);
+lone.push({ units: [unit({ faction: "horde", class: "warrior", dead: true }), other] }, 2000);
+assert.deepEqual(kinds(lone), ["death"], "one death among other characters is not a wipe");
+const solo = Debug.createWatcher(40);
+solo.push({ units: [unit(), mob("1")] }, 1000);
+solo.push({ units: [unit({ dead: true }), mob("")] }, 2000);
+assert.deepEqual(kinds(solo), ["death", "wipe"], "a party of one that is alone can wipe");
+
+const full = Debug.createWatcher(5);
+full.push({ units: [unit(), healer] }, 1000);
+full.push({ units: [unit(), { ...healer, dead: true }] }, 2000);
+full.push({ units: [unit(), healer] }, 3000);
+full.push({ units: [unit(), healer, add("a0", "Add", "1")] }, 4000);
+const adds = [add("a0", "Add", "1")];
+for (let i = 1; i <= 12; i++) {
+  adds.push(add("a" + i, "Add " + i, "1"));
+  full.push({ units: [unit(), healer, ...adds] }, 9000 + i * 1000);
+}
+assert.equal(full.marks().length, 5);
+assert.ok(full.marks().some((m) => m.kind === "death"), "late joins never push a death out");
+assert.equal(full.marks()[0].title, "Add 12 joined late", "the newest of them are kept");
+assert.match(full.marks()[0].reason, /may be a summon or the next pull/);
+
+const hidden = Debug.createWatcher(40);
+hidden.push({ units: [unit(), healer], run: running }, 1000);
+hidden.push({ units: [unit(), healer], run: running }, 61000);
+hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 121000);
+assert.deepEqual(kinds(hidden), ["gap", "death"], "one row for a run of slow polls, and the death across it");
+assert.equal(hidden.marks()[1].title, "Not watching from " + Debug.clock(1000) + " to " + Debug.clock(121000));
+hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 122000);
+hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 200000);
+assert.equal(hidden.marks().filter((m) => m.kind === "gap").length, 2, "a later hole gets its own row");
+const stopped = Debug.createWatcher(40);
+stopped.push({ units: [unit()], run: running }, 1000);
+stopped.push({ units: [unit()], run: { ...running, state: "stopped" } }, 2000);
+assert.equal(stopped.marks()[0].title, "Run stopped at step 155");
+console.log("PASS review round");
 assert.deepEqual(view.errors, []);

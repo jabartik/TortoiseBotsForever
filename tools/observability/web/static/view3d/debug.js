@@ -8,7 +8,8 @@
   const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
   const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
   const REST = { d: "drinking", e: "eating" };
-  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late" };
+  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late", gap: "Gap" };
+  const EXPENDABLE = { late: true, switch: true }; // dropped first when the list is full
 
   const clean = (s, max) => Core.cleanText(s == null ? "" : s, max || 96);
   const isParty = (u) => !!u && (u.kind === "agent" || u.kind === "party");
@@ -91,6 +92,7 @@
               (spell && spell !== action ? " · " + spell : "") + (target ? " → " + target : ""),
           });
           if (rows.length > max) rows.length = max;
+          if (byUnit.size > 300) byUnit.delete(byUnit.keys().next().value);
         }
       },
       get(id) { return byUnit.get(String(id)) || []; },
@@ -101,24 +103,29 @@
   const STALL_MS = 60000;    // a running run with no step change, fight or movement for this long
   const STALL_YD = 3;
   const PULL_MS = 5000;      // hostiles that join within this time of the first belong to the pull
-  const GAP_MS = 10000;      // a longer hole in the feed (pause, lost serve) starts the comparisons afresh
+  const GAP_MS = 10000;      // a longer hole in the feed (hidden tab, pause, lost serve): only deaths are compared across it
   const DEATH_WHY_MS = 10000;
 
-  // Watches consecutive frames and keeps a mark for each death, wipe, pause, stall, tank loss and late join.
+  // Watches consecutive frames and keeps a mark for each death, wipe, pause or stop, stall, tank loss, late join and hole.
   function createWatcher(keep) {
     const max = keep || 40;
     let marks = [], version = 0, nextId = 1;
     let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
     let still = null, pull = null, switched = new Map();
     let heard = new Map(); // a member's death event -> when the page first saw it
+    let gap = null; // the row of the hole the feed is still in
 
     function reset() {
-      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map();
+      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map(); gap = null;
     }
     function add(kind, at, pos, title, reason) {
       const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
       marks.unshift(m);
-      if (marks.length > max) marks.length = max;
+      if (marks.length > max) {
+        let drop = marks.length - 1;
+        while (drop >= 0 && !EXPENDABLE[marks[drop].kind]) drop--;
+        marks.splice(drop < 0 ? marks.length - 1 : drop, 1);
+      }
       version++;
       return m;
     }
@@ -134,12 +141,27 @@
       return { x: sum.x / n, y: sum.y / n, z: sum.z / n };
     }
 
+    // The feed was not read for a while. One row covers a run of slow polls; who was alive is kept, the rest starts afresh.
+    function missed(from, to) {
+      if (!gap) gap = Object.assign(add("gap", to, { x: 0, y: 0, z: 0 }, "", "Only deaths are compared across it"), { from });
+      if (marks.includes(gap)) {
+        gap.at = to;
+        gap.title = "Not watching from " + clock(gap.from) + " to " + clock(to);
+        version++;
+      }
+      prev = new Map([...prev].map(([id, was]) => [id, { dead: was.dead }]));
+      runState = fightState = "";
+      still = pull = null;
+      switched = new Map();
+    }
+
     function push(frame, nowMs) {
       const units = (frame && frame.units) || [];
       const events = (frame && frame.events) || [];
       const run = (frame && frame.run) || null;
       const fight = (frame && frame.fight) || null;
-      if (lastAt && nowMs - lastAt > GAP_MS) reset();
+      if (lastAt && nowMs - lastAt > GAP_MS) missed(lastAt, nowMs);
+      else gap = null;
       lastAt = nowMs;
 
       const byId = new Map(units.map((u) => [String(u.id), u]));
@@ -171,8 +193,10 @@
       }
 
       const allDead = party.length > 0 && party.every((u) => u.dead);
+      // One member among other characters says nothing about the rest of its group (the feed may not know its side).
+      const known = party.length > 1 || !units.some((u) => !isParty(u) && u.kind !== "pet" && (u.class || u.faction));
       const anyAlive = party.some((u) => !u.dead);
-      if (!wiped && ((fState === "wipe" && fightState && fightState !== "wipe") || (allDead && party.some((u) => {
+      if (!wiped && ((fState === "wipe" && fightState && fightState !== "wipe") || (allDead && known && party.some((u) => {
         const was = prev.get(String(u.id));
         return was && !was.dead;
       })))) {
@@ -184,8 +208,8 @@
       fightState = fState;
 
       const rState = run ? run.state : "";
-      if (rState === "paused" && runState === "running" && party.length) {
-        add("pause", nowMs, anchor(party), "Run paused at step " + run.step, run.note);
+      if ((rState === "paused" || rState === "stopped") && runState === "running" && party.length) {
+        add("pause", nowMs, anchor(party), "Run " + rState + " at step " + run.step, run.note);
       }
       runState = rState;
 
@@ -207,7 +231,8 @@
         still = { step: run.step, since: nowMs, marked: false, pos: new Map(party.map((u) => [String(u.id), posOf(u)])) };
       } else if (!still.marked && nowMs - still.since >= STALL_MS) {
         still.marked = true;
-        add("stall", still.since, anchor(party), "No progress at step " + run.step, run.note || "No movement or step change for a minute");
+        add("stall", nowMs, anchor(party), "No progress at step " + run.step,
+          "No movement or step change since " + clock(still.since) + (run.note ? ": " + run.note : ""));
       }
 
       if (engaged.length) {
@@ -218,14 +243,14 @@
           const id = String(mob.id);
           if (pull.ids.has(id)) continue;
           if (!pull.all && nowMs - pull.start > PULL_MS) {
-            add("late", nowMs, posOf(mob), clean(mob.name, 48) + " joined late", "Went for " + clean(victim.name, 48));
+            add("late", nowMs, posOf(mob), clean(mob.name, 48) + " joined late", "Went for " + clean(victim.name, 48) + " (may be a summon or the next pull)");
           }
           pull.ids.add(id);
         }
         pull.all = false;
       } else if (pull) {
         if (!pull.quiet) pull.quiet = nowMs;
-        else if (nowMs - pull.quiet >= PULL_MS) pull = null;
+        else if (nowMs - pull.quiet >= PULL_MS) { pull = null; switched.clear(); }
       }
 
       // A mob that leaves a living tank for somebody else.
