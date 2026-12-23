@@ -32,7 +32,12 @@ namespace ai
     {
     public:
         HolyShieldTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "holy shield") {}
-        bool IsActive() override { return ai->HasSpell("holy shield") && BuffTrigger::IsActive(); }
+        // Below medium mana the bar is kept for the taunt and the stun.
+        bool IsActive() override
+        {
+            return ai->HasSpell("holy shield") &&
+                AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana && BuffTrigger::IsActive();
+        }
     };
 
     BUFF_TRIGGER(RighteousFuryTrigger, "righteous fury");
@@ -543,6 +548,7 @@ namespace ai
     {
     public:
         HammerOfJusticeSnareTrigger(PlayerbotAI* ai) : SnareTargetTrigger(ai, "hammer of justice") {}
+        bool IsActive() override;
     };
 
     class HammerOfJusticeOnEnemyTrigger : public Trigger

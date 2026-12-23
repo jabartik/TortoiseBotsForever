@@ -2114,7 +2114,7 @@ bool PlayerbotAI::RemoveAura(const std::string& name)
     return false;
 }
 
-bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, uint8 effectMask)
+bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, uint8 effectMask, bool stunCounts)
 {
     if (!target)
         return false;
@@ -2154,7 +2154,7 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
     ai::InterruptSpellInfo interrupt;
     interrupt.interruptFlags = spellInfo->InterruptFlags.AsUnderlyingType();
     interrupt.preventionType = spellInfo->PreventionType;
-    bool const allowStun = sPlayerbotAIConfig.interruptAllowStun;
+    bool const allowStun = sPlayerbotAIConfig.interruptAllowStun || stunCounts;
     if (allowStun)
     {
         // IsImmuneToSpellEffect is not enough to say a target can be stunned:
