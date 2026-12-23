@@ -38,7 +38,6 @@
 #include "WorldSession.h"
 
 #include "playerbot/PlayerbotAI.h"
-#include "playerbot/PlayerbotSecurity.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
 #include "playerbot/policy/world/CapitalErrandPolicy.h"
 #include "runtime/PlayerbotAIStorage.h"
@@ -473,18 +472,18 @@ bool SameGroup(Player* a, Player* b)
     return group && group == b->GetGroup();
 }
 
-// Who may order this bot by whisper (PlayerbotAI::HandleCommand asks the same level): its account, a guild bot's claimer or officers,
-// its group, a GameMaster.
-bool MayOrder(Player* bot, Player* from)
+// The owner tier of the whisper gate: the bot's owner (any game account of the same Battle.net account), a guild bot's claimer or officer,
+// a GameMaster.
+bool OwnerOrGm(Player* bot, Player* from)
 {
     PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
-    return ai && from && ai->GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, from);
+    return ai && from && ai->IsBotOwnerOrGm(*from);
 }
 
 // Answers whatever duel the core has put this bot in. A challenger the bot knows as its real player master is accepted at any health, anyone
 // else only at 90% or more (TB's, AcceptDuelAction.h:16-38); a bot challenge to a bot in a player's setup is declined. A real player's
-// challenge follows the same rules on a free pool bot; any other bot takes it only from its master, its group or somebody who may order
-// it, and says no otherwise. No bot accepts while a `.tb run` drives it.
+// challenge follows the same rules on a free pool bot; any other bot takes it only from its master, its group, its owner or a GameMaster
+// (DuelChallengerIsStranger), and says no otherwise. No bot accepts while a `.tb run` drives it.
 void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
 {
     if (!bot->duel)
@@ -515,8 +514,8 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
             (DuelWilling(bot, st) && initiator && DuelWilling(initiator, States()[initiator->GetGUID()]));
         uint8_t const myHpPct = static_cast<uint8_t>(std::clamp<float>(bot->GetHealthPct(), 0.0f, 100.0f));
         // A player's bot (an alt, a hire, a claimed or bound bot) is not there for strangers to duel.
-        bool const stranger = !challengerIsBot && !challengerIsMaster && initiator && !mgr.IsFreePoolBot(bot->GetGUID()) &&
-            !SameGroup(bot, initiator) && !MayOrder(bot, initiator);
+        bool const stranger = initiator && TortoiseBots::world::DuelChallengerIsStranger(challengerIsBot, challengerIsMaster,
+            mgr.IsFreePoolBot(bot->GetGUID()), SameGroup(bot, initiator), !challengerIsBot && OwnerOrGm(bot, initiator));
         // A bot working a guild order does not take a duel: the fight would
         // drop the order's travel target and keep it from the hand-over. The
         // bot's own player master can still call it to one.

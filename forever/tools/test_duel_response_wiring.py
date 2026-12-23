@@ -75,16 +75,21 @@ class StrangersDoNotDuelAPlayersBot(unittest.TestCase):
 
     def test_the_stranger_rule(self):
         block = self.respond()
-        self.assertIn("bool const stranger = !challengerIsBot && !challengerIsMaster && initiator && "
-                      "!mgr.IsFreePoolBot(bot->GetGUID()) &&", block)
-        self.assertIn("!SameGroup(bot, initiator) && !MayOrder(bot, initiator);", block)
+        self.assertIn("bool const stranger = initiator && TortoiseBots::world::DuelChallengerIsStranger("
+                      "challengerIsBot, challengerIsMaster,", block)
+        self.assertIn("mgr.IsFreePoolBot(bot->GetGUID()), SameGroup(bot, initiator), "
+                      "!challengerIsBot && OwnerOrGm(bot, initiator));", block)
+        self.assertIn("return !challengerIsBot && !challengerIsMaster && !freePoolBot && !sameGroup && !ownerOrGm;",
+                      read(POLICY))
         self.assertIn("&& !stranger && !TortoiseBots::run::BotInRunningRun(bot);", block)
 
-    def test_the_permission_is_the_whisper_order_level(self):
+    def test_the_owner_is_the_battle_net_owner(self):
+        # PlayerbotSecurity compares game accounts and lets the other faction through with two-side groups on.
         text = read(ERRANDS)
-        start = text.index("bool MayOrder(Player* bot, Player* from)")
+        start = text.index("bool OwnerOrGm(Player* bot, Player* from)")
         body = text[start:text.index("\n}", start)]
-        self.assertIn("CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, from)", body)
+        self.assertIn("IsBotOwnerOrGm(*from)", body)
+        self.assertNotIn("CheckLevelFor(", self.respond())
 
     def test_the_stranger_is_told(self):
         block = self.respond()
