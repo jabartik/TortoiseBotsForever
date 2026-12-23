@@ -58538,7 +58538,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // TortoiseBots.Run.HazardRest: a member standing in a hostile ground effect is walked out of it, in every phase.
     HazardRestSuspend(r, f, lines);
     if (HazardWalkOutTick(r, f, dt, order))
+    {
+        UpdateStill(r, f, dt); // the tick ends here: the stand-still watch the next walk-out order asks is still fed
         return order;
+    }
     // The corpse regroup is a fight rule (LeadCorpseTick): out of combat its read is not asked for any more, and no
     // request may outlive the fight that armed it.
     if (!f.anyInCombat)

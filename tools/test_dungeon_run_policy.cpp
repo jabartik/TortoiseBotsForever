@@ -117233,6 +117233,22 @@ static void TestHazardRestOrdersRotateAndOnlyFlaggedMembersWalk()
     SetTuning(saved);
 }
 
+// #1265: a tick that sends a walk-out still feeds the stand-still watch: a member who just stopped in a cloud is not kept
+// waiting by the orders to the others.
+static void TestHazardRestWalkOutTickFeedsTheStillWatch()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    HazardIdle(r);
+    Facts const in = HazardRestFacts(true);
+    std::uint32_t const before = r.still["Tanky"].ms;
+    CHECK(Tick(r, in) == HazardWalk(in.members[1]));
+    CHECK(r.still["Tanky"].ms > before);
+    SetTuning(saved);
+}
+
 static void TestHazardRestCloudEndsEarly()
 {
     DungeonPlan plan = HazardRestPlan();
@@ -122697,6 +122713,7 @@ int main()
     TestHazardRestMemberInCloudWalksOutThenRests();
     TestHazardRestSuspendsARunningRestAndResumesToItsEndLines();
     TestHazardRestOrdersRotateAndOnlyFlaggedMembersWalk();
+    TestHazardRestWalkOutTickFeedsTheStillWatch();
     TestHazardRestCloudEndsEarly();
     TestHazardRestExitKeepsToTheLedgeLine();
     TestHazardRestFarthestPointOnTheAllowedSide();
