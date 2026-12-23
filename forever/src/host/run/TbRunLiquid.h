@@ -91,6 +91,45 @@ inline WadeWay WadePointOf(std::uint32_t status, float level, float depthLevel, 
     return WadeWay::Shallow;
 }
 
+// ---- the second look (a refusal for depth over a floor the read missed) ----
+// The liquid read takes its floor from the sample's own height downwards. Where the walked way lies just under a floor (the
+// stone islands of the City of Dalaran: the path runs 0.1-0.3 yd under the stone) the read misses the stone, finds the void
+// below and calls a few inches of water 9-60 yd deep. So a sample that is above the surface and refused for that depth alone
+// is read once more on a floor up to kFloorLookYd above it: a floor there with no liquid over it makes the sample dry. A
+// sample in the liquid (a way that runs in the water, under a pier or a ledge), a floor under the surface, and lava, slime
+// and dark water keep their refusal. Samples that are not refused are not looked at again.
+constexpr float kFloorLookYd = 0.6f;
+constexpr float kFloorReadYd = 0.05f;               // the second liquid read stands this much above the floor found
+
+struct LiquidRead
+{
+    std::uint32_t status = 0;
+    float level = 0.0f;
+    float depthLevel = 0.0f;
+    std::uint32_t typeFlags = 0;
+};
+
+// The wade verdict of one sample. `read(x, y, z)` gives the core's LiquidRead at a point, `floorAt(x, y, fromZ, range)` the
+// highest floor from fromZ down to fromZ - range (anything at or under `z` when there is none). `at` keeps the sample's own read.
+template <class Read, class Floor>
+inline WadeWay WadeSampleOf(float x, float y, float z, Read&& read, Floor&& floorAt, LiquidRead* at = nullptr)
+{
+    LiquidRead const own = read(x, y, z);
+    if (at)
+        *at = own;
+    WadeWay const way = WadePointOf(own.status, own.level, own.depthLevel, z, own.typeFlags);
+    if (way != WadeWay::Refused || (own.status & (kWaterWalkBit | kInWaterBit | kUnderWaterBit)) != 0 ||
+        !(own.typeFlags & (kWadeTypeWater | kWadeTypeOcean)) || (own.typeFlags & kWadeTypeHazard))
+        return way;
+    float const floorZ = floorAt(x, y, z + kFloorLookYd, kFloorLookYd);
+    if (!(floorZ > z && floorZ <= z + kFloorLookYd))
+        return way;
+    LiquidRead const above = read(x, y, floorZ + kFloorReadYd);
+    if (InWaterBits(above.status) || (above.status != 0 && above.level > floorZ))
+        return way;
+    return WadeWay::Dry;
+}
+
 // The longest stretch of a route that may stay in the refused liquid it starts in, the way out: a lead standing at a pool's edge
 // leaves it within a few yards, so a route that stays in it longer (across the pool to a far stand) is no way out and is refused.
 constexpr float kStartPrefixMaxYd = 10.0f;

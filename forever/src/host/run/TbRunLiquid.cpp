@@ -9,6 +9,7 @@
 #include <cstdio>
 #include "DB2Stores.h"
 #include "Map.h"
+#include "PhasingHandler.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbUnitHelpers.h"
 
@@ -18,6 +19,33 @@ namespace run
 {
 namespace liquid
 {
+namespace
+{
+// One wade sample as the core reads it, with the second look of WadeSampleOf. The floor is asked of the map directly:
+// GetHeightCompat starts 2 yd higher and searches without limit when it finds nothing, which is not this window.
+WadeWay ReadWadeSample(Map* map, TerrainInfo const* terrain, float x, float y, float z, LiquidRead* at)
+{
+    auto const read = [terrain](float px, float py, float pz)
+    {
+        GridMapLiquidData data;
+        LiquidRead out;
+        out.status = static_cast<std::uint32_t>(LiquidStatusCompat(terrain, px, py, pz, MAP_ALL_LIQUIDS, &data));
+        if (out.status != 0)
+        {
+            out.level = data.level;
+            out.depthLevel = data.depth_level;
+            out.typeFlags = static_cast<std::uint32_t>(data.type_flags);
+        }
+        return out;
+    };
+    auto const floorAt = [map](float px, float py, float fromZ, float range)
+    {
+        return map->GetHeight(PhasingHandler::GetEmptyPhaseShift(), px, py, fromZ, true, range);
+    };
+    return WadeSampleOf(x, y, z, read, floorAt, at);
+}
+}
+
 bool PointRefusedOnMap(Map* map, float x, float y, float z)
 {
     TerrainInfo const* terrain = map ? map->GetTerrain() : nullptr;
@@ -54,9 +82,7 @@ WadeWay WadePointOnMap(Map* map, float x, float y, float z)
     TerrainInfo const* terrain = map ? map->GetTerrain() : nullptr;
     if (!terrain)
         return WadeWay::Refused;            // no terrain to ask: refused (do less)
-    GridMapLiquidData data;
-    ZLiquidStatus const status = LiquidStatusCompat(terrain, x, y, z, MAP_ALL_LIQUIDS, &data);
-    return WadePointOf(static_cast<std::uint32_t>(status), data.level, data.depth_level, z, data.type_flags);
+    return ReadWadeSample(map, terrain, x, y, z, nullptr);
 }
 
 bool SegmentWadeRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz)
@@ -95,10 +121,9 @@ bool SegmentWadeTraceOnMap(Map* map, float ax, float ay, float az, float bx, flo
     {
         float const t = static_cast<float>(i) / static_cast<float>(steps);
         float const px = ax + t * dx, py = ay + t * dy, pz = az + t * dz;
-        GridMapLiquidData data;
-        std::uint32_t const status = static_cast<std::uint32_t>(LiquidStatusCompat(terrain, px, py, pz, MAP_ALL_LIQUIDS, &data));
-        WadeWay const way = WadePointOf(status, data.level, data.depth_level, pz, data.type_flags);
-        out.Keep(way, status, data.level - data.depth_level, px, py, pz);
+        LiquidRead at;
+        WadeWay const way = ReadWadeSample(map, terrain, px, py, pz, &at);
+        out.Keep(way, at.status, at.level - at.depthLevel, px, py, pz);
     }
     return out.prefix.Refused();
 }
