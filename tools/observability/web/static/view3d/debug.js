@@ -8,6 +8,7 @@
   const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
   const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
   const REST = { d: "drinking", e: "eating" };
+  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall" };
 
   const clean = (s, max) => Core.cleanText(s == null ? "" : s, max || 96);
   const isParty = (u) => !!u && (u.kind === "agent" || u.kind === "party");
@@ -97,6 +98,110 @@
     };
   }
 
+  const STALL_MS = 60000;    // a running run with no step change, fight or movement for this long
+  const STALL_YD = 3;
+  const GAP_MS = 10000;      // a longer hole in the feed (pause, lost serve) starts the comparisons afresh
+  const DEATH_WHY_MS = 10000;
+
+  // Watches consecutive frames and keeps a mark for each death, wipe, pause, and stall.
+  function createWatcher(keep) {
+    const max = keep || 40;
+    let marks = [], version = 0, nextId = 1;
+    let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
+    let still = null;
+
+    function reset() {
+      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = null;
+    }
+    function add(kind, at, pos, title, reason) {
+      const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
+      marks.unshift(m);
+      if (marks.length > max) marks.length = max;
+      version++;
+      return m;
+    }
+    const posOf = (u) => ({ x: +u.x || 0, y: +u.y || 0, z: +u.z || 0 });
+    // Where the party is: its tank, else the middle of its living members (else of all of them).
+    function anchor(party) {
+      const alive = party.filter((u) => !u.dead);
+      const tank = alive.find((u) => u.role === "tank");
+      if (tank) return posOf(tank);
+      const list = alive.length ? alive : party;
+      const sum = list.reduce((s, u) => ({ x: s.x + (+u.x || 0), y: s.y + (+u.y || 0), z: s.z + (+u.z || 0) }), { x: 0, y: 0, z: 0 });
+      const n = list.length || 1;
+      return { x: sum.x / n, y: sum.y / n, z: sum.z / n };
+    }
+
+    function push(frame, nowMs) {
+      const units = (frame && frame.units) || [];
+      const events = (frame && frame.events) || [];
+      const run = (frame && frame.run) || null;
+      const fight = (frame && frame.fight) || null;
+      if (lastAt && nowMs - lastAt > GAP_MS) reset();
+      lastAt = nowMs;
+
+      const byId = new Map(units.map((u) => [String(u.id), u]));
+      const party = units.filter(isParty);
+      const fState = fight ? String(fight.state || "") : "";
+
+      for (const u of party) {
+        const was = prev.get(String(u.id));
+        if (was && !was.dead && u.dead) {
+          add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "").unit = String(u.id);
+        }
+      }
+      // The killer's name arrives as a combat event, sometimes a report after the death itself.
+      for (const e of events) {
+        if (!e || e.kind !== "death" || !e.text) continue;
+        const m = marks.find((k) => k.kind === "death" && !k.reason && nowMs - k.at <= DEATH_WHY_MS &&
+          (k.unit === String(e.dst) || String(e.text).startsWith(k.title)));
+        if (m) { m.reason = clean(e.text, 180); version++; }
+      }
+
+      const allDead = party.length > 0 && party.every((u) => u.dead);
+      const anyAlive = party.some((u) => !u.dead);
+      if (!wiped && ((fState === "wipe" && fightState && fightState !== "wipe") || (allDead && party.some((u) => {
+        const was = prev.get(String(u.id));
+        return was && !was.dead;
+      })))) {
+        wiped = true;
+        add("wipe", nowMs, anchor(party), "Wipe" + (fight && fight.name ? ": " + fight.name : ""), run ? run.note : "");
+      } else if (wiped && anyAlive && fState !== "wipe") {
+        wiped = false;
+      }
+      fightState = fState;
+
+      const rState = run ? run.state : "";
+      if (rState === "paused" && runState === "running" && party.length) {
+        add("pause", nowMs, anchor(party), "Run paused at step " + run.step, run.note);
+      }
+      runState = rState;
+
+      const busy = !run || run.state !== "running" || !party.length || fState === "combat" || allDead || party.some((u) => u.rest);
+      if (busy) still = null;
+      else if (!still || still.step !== run.step || party.some((u) => {
+        const at = still.pos.get(String(u.id));
+        return !at || Math.hypot((+u.x || 0) - at.x, (+u.y || 0) - at.y) > STALL_YD;
+      })) {
+        still = { step: run.step, since: nowMs, marked: false, pos: new Map(party.map((u) => [String(u.id), posOf(u)])) };
+      } else if (!still.marked && nowMs - still.since >= STALL_MS) {
+        still.marked = true;
+        add("stall", still.since, anchor(party), "No progress at step " + run.step, run.note || "No movement or step change for a minute");
+      }
+
+      const next = new Map();
+      for (const u of units) next.set(String(u.id), { dead: !!u.dead });
+      prev = next;
+    }
+
+    return {
+      push,
+      marks: () => marks,
+      version: () => version,
+      clear() { marks = []; version++; reset(); },
+    };
+  }
+
   // ---- the two HUD boxes (run and marks) and the facts under the selected unit
   function createPanels(doc, column, popover, handlers) {
     const make = (tag, cls, parent) => {
@@ -111,8 +216,9 @@
       return e;
     };
     const runBox = make("section", "v3d-panel v3d-run-panel", column);
+    const marksBox = make("section", "v3d-panel v3d-marks-panel", column);
     const facts = popover ? make("div", "v3d-facts", popover) : null;
-    let runSig = "", factsSig = "";
+    let runSig = "", marksSig = "", factsSig = "", openMark = 0, last = null;
 
     function renderRun(run) {
       const r = runLines(run);
@@ -133,6 +239,24 @@
       }
     }
 
+    function renderMarks(marks, version) {
+      const sig = version + ":" + openMark;
+      if (sig === marksSig) return;
+      marksSig = sig;
+      marksBox.hidden = !marks.length;
+      marksBox.replaceChildren();
+      if (!marks.length) return;
+      const head = make("div", "v3d-panel-head", marksBox);
+      line(head, "v3d-panel-title", "Marks");
+      line(head, "v3d-run-next", String(marks.length));
+      for (const m of marks) {
+        const row = make("div", "v3d-mark is-" + m.kind, marksBox);
+        line(row, "", clock(m.at) + " · " + m.title);
+        if (m.id === openMark) line(row, "v3d-run-reason", MARK_KINDS[m.kind] + ": " + (m.reason || "no reason reported"));
+        row.addEventListener("click", () => open(openMark === m.id ? 0 : m.id));
+      }
+    }
+
     function renderFacts(unit, byId, rows) {
       if (!facts) return;
       const pairs = unitFacts(unit, byId);
@@ -146,18 +270,29 @@
       if (unit && isParty(unit) && !unit.player) line(facts, "v3d-sel-hint", "Why not something else: .tb why " + clean(unit.name, 48).split(" ")[0]);
     }
 
+    function open(id) {
+      openMark = id;
+      if (!last) return;
+      renderMarks(last.marks, last.version);
+      if (handlers && handlers.onMark) handlers.onMark(id);
+    }
+
     return {
-      // view: {run, units, popoverId, history(id)}
+      // view: {run, units, popoverId, marks, version, history(id)}
       update(view) {
+        last = view;
         const byId = new Map((view.units || []).map((u) => [String(u.id), u]));
         renderRun(view.run);
+        renderMarks(view.marks, view.version);
         const unit = view.popoverId ? byId.get(String(view.popoverId)) || null : null;
         renderFacts(unit, byId, unit ? view.history(unit.id) : []);
       },
-      runBox, facts,
+      open,
+      openId: () => openMark,
+      runBox, marksBox, facts,
     };
   }
 
-  const api = { runLines, unitFacts, createDecisionLog, createPanels, clock };
+  const api = { runLines, unitFacts, createDecisionLog, createWatcher, createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);

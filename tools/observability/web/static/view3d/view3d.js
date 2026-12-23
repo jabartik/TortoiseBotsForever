@@ -6868,6 +6868,11 @@ function unitAt(e) {
 }
 
 function pickUnit(e) {
+  const mark = markAt(e);
+  if (mark) {
+    debugPanels.open(debugPanels.openId() === mark ? 0 : mark);
+    return;
+  }
   const id = unitAt(e);
   if (id) {
     selectUnit(id);
@@ -6931,7 +6936,84 @@ function updateDebugPanels(units) {
     units: units || [],
     popoverId: state.popoverUnitId,
     history: decisionLog.get,
+    marks: watcher.marks(),
+    version: watcher.version(),
   });
+  syncMarkSprites();
+}
+
+// The marks on the map: one glyph above each spot, rebuilt only when the list or the opened mark changes.
+const MARK_LOOK = {
+  death: ["\u2620", "#f87171"], wipe: ["W", "#ef4444"], pause: ["II", "#f5b041"],
+  stall: ["?", "#f5b041"], switch: ["!", "#fb7185"], late: ["+", "#c084fc"],
+};
+const markGroup = new THREE.Group();
+lineGroup.add(markGroup);
+const markTextures = new Map();
+let markSpriteSig = "";
+
+function markTexture(kind) {
+  let tex = markTextures.get(kind);
+  if (tex) return tex;
+  const [glyph, color] = MARK_LOOK[kind];
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgba(10, 14, 24, 0.9)";
+  g.strokeStyle = color;
+  g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(32, 4); g.lineTo(60, 32); g.lineTo(32, 60); g.lineTo(4, 32); g.closePath();
+  g.fill();
+  g.stroke();
+  g.fillStyle = color;
+  g.font = "800 26px " + bodyFont;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(glyph, 32, 34);
+  tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  markTextures.set(kind, tex);
+  return tex;
+}
+
+function syncMarkSprites() {
+  const open = debugPanels.openId();
+  const sig = watcher.version() + ":" + open;
+  if (sig === markSpriteSig) return;
+  markSpriteSig = sig;
+  for (const sp of markGroup.children.slice()) {
+    markGroup.remove(sp);
+    sp.material.dispose();
+  }
+  for (const m of watcher.marks()) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: markTexture(m.kind), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+    }));
+    const p = Core.worldPos(m.x, m.y, m.z);
+    sp.position.set(p.x, p.y + 2.6, p.z);
+    const size = m.id === open ? 1.8 : 1.1;
+    sp.scale.set(size, size, 1);
+    sp.renderOrder = 13;
+    sp.userData.mark = m.id;
+    markGroup.add(sp);
+  }
+  invalidate();
+}
+
+// The mark under the pointer, or 0.
+function markAt(e) {
+  const rect = canvasRect;
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  let best = 0, bestD = 16;
+  camera.updateMatrixWorld();
+  for (const sp of markGroup.children) {
+    camScratchUnitProj.copy(sp.position).project(camera);
+    if (camScratchUnitProj.z < -1 || camScratchUnitProj.z > 1) continue;
+    const d = Math.hypot((camScratchUnitProj.x * 0.5 + 0.5) * rect.width - x, (-camScratchUnitProj.y * 0.5 + 0.5) * rect.height - y);
+    if (d < bestD) { bestD = d; best = sp.userData.mark; }
+  }
+  return best;
 }
 
 function updateStatusPill() {
@@ -6970,6 +7052,8 @@ function applyAnswer(raw) {
     resetCamVel();
     liveInterp.clear();
     removeMarkers();
+    decisionLog.clear();
+    watcher.clear();
     clearNavTiles();
     clearVmap();
     state.vmapMap = null;
@@ -7027,7 +7111,10 @@ function applyAnswer(raw) {
 
   state.lastUnits = units;
   // A replay seeks back and forth, so only a feed that moves forward is remembered.
-  if (ans.mode !== "replay" && ans.state === "live") decisionLog.push(ans.units, epochNow);
+  if (ans.mode !== "replay" && ans.state === "live") {
+    decisionLog.push(ans.units, epochNow);
+    watcher.push(ans, epochNow);
+  }
   const agent = updateMarkers(units, 0.016);
   state.agentUnit = agent;
   if (!state.focusSet && sceneUnitsArr.length > 0) {
@@ -7281,7 +7368,10 @@ const overlay = Overlay.createOverlay(document, $("overlay"), {
   },
 });
 const decisionLog = Debug.createDecisionLog(8);
-const debugPanels = Debug.createPanels(document, overlay.leftCol, overlay.selPop, {});
+const watcher = Debug.createWatcher(40);
+const debugPanels = Debug.createPanels(document, overlay.leftCol, overlay.selPop, {
+  onMark() { syncMarkSprites(); },
+});
 const bossPanel = overlay.bossCard.parentElement || overlay.bossCard;
 if (typeof ResizeObserver !== "undefined") {
   const observer = new ResizeObserver((entries) => {
@@ -7557,6 +7647,7 @@ function clearFeed() {
   fightMeterTracker.clear();
   overlay.clearFight();
   decisionLog.clear();
+  watcher.clear();
   updateDebugPanels([]);
   clearRunRoute();
   drawPath([]);

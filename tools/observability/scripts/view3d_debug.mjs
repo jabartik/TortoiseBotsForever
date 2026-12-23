@@ -1,6 +1,7 @@
 // Offline checks of the 3D view's debugging aids (issue #1274): node scripts/view3d_debug.mjs
 import assert from "node:assert/strict";
 import Debug from "../web/static/view3d/debug.js";
+import * as THREE from "../web/static/view3d/three.module.min.js";
 import { mountView } from "./view3d_headless.mjs";
 
 let now = 100;
@@ -56,4 +57,59 @@ now += 1000;
 api.applyAnswer(frame([unit(), bot, worm]));
 assert.match(boxText("v3d-facts"), /Doing: frostbolt \(failed\).*Recent.*frostbolt \(failed\) · Frostbolt → Murk Worm.*\.tb why Mage/s);
 console.log("PASS selected unit: facts and recent decisions");
+assert.deepEqual(view.errors, []);
+
+// ---- marks: deaths, wipes, pauses and stalls, with the time and the reason
+const healer = unit({ id: "3", name: "Priest", role: "heal", kind: "party", x: 4 });
+const running = api.Core.normalizeRun({ ...run, state: "running", note: "" });
+const paused = api.Core.normalizeRun(run);
+const kinds = (w) => [...w.marks()].map((m) => m.kind).reverse();
+const w = Debug.createWatcher(40);
+w.push({ units: [unit(), healer], run: running }, 1000);
+w.push({ units: [unit(), { ...healer, dead: true }], run: running }, 2000);
+assert.deepEqual(kinds(w), ["death"]);
+w.push({ units: [unit(), { ...healer, dead: true }], run: paused,
+  events: [{ kind: "death", dst: "3", text: "Priest died (Murk Worm)" }] }, 3000);
+assert.deepEqual(kinds(w), ["death", "pause"]);
+assert.equal(w.marks()[1].reason, "Priest died (Murk Worm)", "the killer arrives a report later");
+assert.equal(w.marks()[0].reason, run.note);
+w.push({ units: [unit({ dead: true }), { ...healer, dead: true }], run: paused }, 4000);
+assert.deepEqual(kinds(w), ["death", "pause", "death", "wipe"]);
+w.push({ units: [unit({ dead: true }), { ...healer, dead: true }], run: paused }, 5000);
+assert.equal(w.marks().length, 4, "a dead party is one wipe");
+
+const s = Debug.createWatcher(40);
+for (let t = 0; t <= 55000; t += 5000) s.push({ units: [unit(), healer], run: running }, 1000 + t);
+assert.equal(s.marks().length, 0);
+for (let t = 60000; t <= 90000; t += 5000) s.push({ units: [unit(), healer], run: running }, 1000 + t);
+assert.deepEqual(kinds(s), ["stall"], "one stall for one standstill");
+assert.equal(s.marks()[0].at, 1000, "timed from when it stopped moving");
+const moving = Debug.createWatcher(40);
+for (let t = 0; t <= 120000; t += 5000) moving.push({ units: [unit({ x: t / 1000 }), healer], run: running }, 1000 + t);
+for (let t = 0; t <= 120000; t += 20000) moving.push({ units: [unit(), healer], run: running }, 200000 + t);
+assert.equal(moving.marks().length, 0, "a walking party and a feed with holes are not stalls");
+
+api.setMode("demo");
+api.setMode("live");
+api.applyAnswer(frame([unit(), healer]));
+now += 1000;
+api.applyAnswer(frame([unit(), { ...healer, dead: true }]));
+assert.match(boxText("v3d-marks-panel"), /Priest died/);
+const find = (e, cls) => (String(e.className || "").startsWith(cls) ? e : e.children.map((c) => find(c, cls)).find(Boolean));
+find(view.ids.get("overlay"), "v3d-mark is-death").fire("click");
+assert.match(boxText("v3d-marks-panel"), /Death: no reason reported/);
+// a click on the glyph on the map opens the same reason
+find(view.ids.get("overlay"), "v3d-mark is-death").fire("click");
+assert.doesNotMatch(boxText("v3d-marks-panel"), /Death:/);
+api.tick();
+const spot = new THREE.Vector3(4, 2.6, 0);
+api.camera.updateMatrixWorld();
+spot.project(api.camera);
+const canvas = view.ids.get("view");
+canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
+const at = { button: 0, pointerId: 1, clientX: (spot.x * 0.5 + 0.5) * 1280, clientY: (-spot.y * 0.5 + 0.5) * 720 };
+canvas.fire("pointerdown", at);
+canvas.fire("pointerup", at);
+assert.match(boxText("v3d-marks-panel"), /Death: no reason reported/);
+console.log("PASS marks: death, wipe, pause, stall, reason on click");
 assert.deepEqual(view.errors, []);

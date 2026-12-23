@@ -289,6 +289,11 @@ main { position: relative; flex: 1; min-height: 0; }
 .v3d-run-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--fg); }
 .v3d-facts { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; }
 .v3d-sel-hint { font-size: 10px; color: var(--muted); }
+.v3d-marks-panel { flex-shrink: 0; max-height: 170px; overflow-y: auto; font-size: 11px; color: var(--fg); overflow-wrap: anywhere; }
+.v3d-mark { cursor: pointer; padding: 2px 0 2px 6px; border-left: 2px solid #f5b041; margin-bottom: 2px; }
+.v3d-mark.is-death, .v3d-mark.is-wipe { border-left-color: #ef4444; }
+.v3d-mark.is-switch { border-left-color: #fb7185; }
+.v3d-mark.is-late { border-left-color: #c084fc; }
 .v3d-run-state.is-paused, .v3d-run-state.is-stopped { color: #f5b041; }
 .v3d-panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
