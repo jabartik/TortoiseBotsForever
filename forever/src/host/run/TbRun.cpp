@@ -4047,10 +4047,10 @@ NeedStart DryStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t from
                 continue;
             uint32 own = member->GetItemCount(item, false);
             if (replacing)
-                for (auto const& [guidLow, given] : RunGivenItems::All())
-                    if (given.run == replacing->runId && given.bot == guid.GetCounter())
-                        if (Item* held = member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guidLow)); held && held->GetEntry() == item)
-                            own -= std::min<uint32>(own, held->GetCount());
+                for (auto const& [lent, row] : RunGivenItems::All())
+                    if (own && row.run == replacing->runId && row.bot == guid.GetCounter() && row.item == item)
+                        if (Item* stack = member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lent)))
+                            own -= std::min<uint32>(own, stack->GetCount());
             if (own)
                 entry.carries.push_back(item);
         }

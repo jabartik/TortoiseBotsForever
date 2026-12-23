@@ -35089,8 +35089,8 @@ def test_scholomance_malicia_leg0_migration_1220():
 
 def test_scholomance_malicia_step8_mop_up_1220():
     """Step 8 (run step 8, the lane guard 10489 32.4 yd out): no row change. The row is a plain pull of 10489 at its own
-    spawn, and the run's pack mop-up pull covers a lone straggler: PackMopUp is on by default in the code and the conf,
-    and the patrol wait calls it before the 'pack not cleared' pause."""
+    spawn, and the run's pack mop-up pull covers a lone straggler when TortoiseBots.Run.PackMopUp is turned on (off by
+    default in the code and the conf); the patrol wait calls it before the 'pack not cleared' pause."""
     problems = []
     before, _bu, got, _gu, _text, err = _malicia_plans()
     if err:
@@ -35101,11 +35101,11 @@ def test_scholomance_malicia_step8_mop_up_1220():
                 abs(float(row['x']) - 200.35) > 0.05 or abs(float(row['y']) - 54.19) > 0.05:
             problems.append(f'{tag} leg 0 seq 8 is not the plain pull of 10489 at 200.35 54.19: {row and (row["kind"], row["entries"], row["flags"])}')
     tuning = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunTuning.h'), encoding='utf-8').read()
-    if not re.search(r'bool packMopUp = true;', tuning):
-        problems.append('DungeonRunTuning.h: packMopUp is not on by default')
+    if not re.search(r'bool packMopUp = false;', tuning):
+        problems.append('DungeonRunTuning.h: packMopUp is not off by default')
     conf = open(os.path.join(ROOT, 'conf', 'tortoisebots.conf.dist'), encoding='utf-8').read()
-    if not re.search(r'^TortoiseBots\.Run\.PackMopUp = 1$', conf, re.M):
-        problems.append('tortoisebots.conf.dist: TortoiseBots.Run.PackMopUp is not 1')
+    if not re.search(r'^TortoiseBots\.Run\.PackMopUp = 0$', conf, re.M):
+        problems.append('tortoisebots.conf.dist: TortoiseBots.Run.PackMopUp is not 0')
     policy = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunPolicy.h'), encoding='utf-8').read()
     if not re.search(r'Tuning\(\)\.packMopUp && !f\.stragglerPull && MopUpPull\(', policy):
         problems.append('DungeonRunPolicy.h: WaitForPatroller no longer calls MopUpPull before the pause')
