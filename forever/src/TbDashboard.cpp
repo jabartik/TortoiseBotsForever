@@ -12,6 +12,9 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolLineage.h"
 #include "ai/playerbot/policy/world/PoolCompositionPolicy.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "ai/playerbot/InstanceBoss.h"
+#endif
 #include "CharacterCache.h"
 #include "Config.h"
 #include "Creature.h"
@@ -74,6 +77,16 @@ namespace pool = TortoiseBots::pool;
 namespace talents = TortoiseBots::talents;
 namespace world = TortoiseBots::world;
 namespace dashlook = TortoiseBots::dashboard_appearance;
+
+// The boss marks of the feed (ai/playerbot/InstanceBoss.h). The boss list is the engine's; without it only the rank says.
+bool DashBoss(Creature const* creature)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    return ai::IsInstanceBoss(creature);
+#else
+    return creature->isWorldBoss();
+#endif
+}
 
 // The dashboard's model.ProtocolVersion this sender writes.
 constexpr int ProtocolVersion = 13;
@@ -882,7 +895,7 @@ void SendDungeonMobs(std::vector<Player*> const& bots, uint64 seq, time_t now)
                 break;
             char const* reaction = viewer->IsHostileTo(mob) ? "h" : viewer->IsFriendlyTo(mob) ? "f" : "n";
             CreatureClassifications const cls = mob->GetCreatureClassification();
-            char const* rank = mob->IsDungeonBoss() ? "b" : (cls == CreatureClassifications::Elite || cls == CreatureClassifications::RareElite) ? "e"
+            char const* rank = DashBoss(mob) ? "b" : (cls == CreatureClassifications::Elite || cls == CreatureClassifications::RareElite) ? "e"
                 : cls == CreatureClassifications::Rare ? "r" : "";
             std::string cast;
             if (Spell const* spell = mob->GetCurrentSpell(CURRENT_GENERIC_SPELL))
@@ -1096,7 +1109,7 @@ void NoteEnemy(FightAcc& fight, Unit const* unit)
     auto& entry = fight.engaged[creature->GetEntry()];
     entry.first = creature->GetName();
     entry.second.insert(creature->GetGUID());
-    if (creature->IsDungeonBoss() && !fight.boss)
+    if (DashBoss(creature) && !fight.boss)
     {
         fight.boss = creature->GetEntry();
         fight.bossName = creature->GetName();
@@ -1877,7 +1890,7 @@ void OnKill(Player* killer, Creature* killed)
     {
         QueueEvent(killer, "Kill", killed->GetName(), std::to_string(killed->GetEntry()));
         if (RunRec* run = RunOf(killed))
-            if (killed->IsDungeonBoss() || std::find(run->bosses.begin(), run->bosses.end(), killed->GetName()) != run->bosses.end())
+            if (DashBoss(killed) || std::find(run->bosses.begin(), run->bosses.end(), killed->GetName()) != run->bosses.end())
                 run->killedAt.try_emplace(killed->GetName(), uint32(time(nullptr) - run->started));
     }
 }
