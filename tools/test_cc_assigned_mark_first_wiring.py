@@ -39,7 +39,7 @@ def check_chooser_first(cc_target, policy):
     calculate = cc_target[cc_target.index("Unit* CcTargetValue::Calculate()"):]
     if 'AI_VALUE(std::string, "run cc family")' not in calculate:
         raise AssertionError("CcTargetValue::Calculate does not scope the first pick to an ORDERED mark")
-    if 'AI_VALUE(Unit*, "rti cc target")' not in calculate:
+    if 'if (Unit* assigned = AI_VALUE(Unit*, "rti cc target"))' not in calculate:
         raise AssertionError("CcTargetValue::Calculate does not read the assigned mark")
     if "CcChooserTakesAssignedMark(" not in calculate:
         raise AssertionError("CcTargetValue::Calculate does not apply CcChooserTakesAssignedMark")
@@ -51,7 +51,7 @@ def check_chooser_first(cc_target, policy):
         raise AssertionError("the ordered-mark test must run before the pick")
     if "strategy.CheckAttacker(assigned" not in calculate:
         raise AssertionError("CcTargetValue::Calculate does not run its own mark through the chooser rules")
-    if calculate.index("CcChooserTakesAssignedMark(") > calculate.index("return FindTarget(&strategy);"):
+    if calculate.index("CcChooserTakesAssignedMark(") > calculate.index("= FindTarget(&strategy)"):
         raise AssertionError("the assigned mark must be picked before the tournament")
     # The family's own cached pick must be dropped with the mark targets: a stale `cc target::<spell>` would hide the new mark.
     if 'HasMyAura(CcAuraName(qualifier), add)' not in calculate:
