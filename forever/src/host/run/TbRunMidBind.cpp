@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -49,6 +50,27 @@ bool PartyCarries(Player* lead, Group* group, std::uint32_t item)
             if (holds(ObjectAccessor::FindPlayer(slot.guid)))
                 return true;
     return false;
+}
+
+// How many pieces of each item a loot or use_item step gives are in the party's bags.
+std::map<std::uint32_t, int> HeldPieces(Player* lead, Group* group, ai::DungeonPlan const& plan)
+{
+    std::set<Player*> members;
+    if (lead && lead->IsInWorld())
+        members.insert(lead);
+    if (group)
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld())
+                members.insert(member);
+    std::map<std::uint32_t, int> out;
+    for (PlanStep const& step : plan.steps)
+        if ((step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::UseItem) && step.item && !out.count(step.item))
+        {
+            int& have = out[step.item];
+            for (Player* const member : members)
+                have += static_cast<int>(member->GetItemCount(step.item, false));
+        }
+    return out;
 }
 
 // The legs the run's optional-need gate would skip: an optional item nobody in the party carries.
@@ -300,7 +322,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
         }
         out.push_back(o);
     }
-    midbind::MarkNeededItems(out, plan);
+    midbind::MarkNeededItems(out, plan, HeldPieces(lead, group, plan));
     return out;
 }
 

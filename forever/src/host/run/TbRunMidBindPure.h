@@ -111,12 +111,13 @@ inline int PiecesNeeded(ai::PlanStep const& s, std::uint32_t item)
 }
 
 // Item chains, read from the end back (A makes what B uses, B makes what a lock needs). Each unfinished use asks for
-// its pieces, and the nearest use_item or item loot row before it gives one each. A giver that nothing asks, while a
-// later row does use its item, is spent: done. A use_item row that is asked is undone (live; the party carrying its item
-// already reads done). A row no later row uses keeps its own reading, as do open rows (their own object) and scripted
-// holds (their rows name no later step). Carried items are not counted: one carried piece reads every loot row of that
-// item done, so a second piece is not fetched again.
-inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& plan)
+// its pieces, and the nearest use_item or item loot row before it gives one each. `held` is how many pieces of each item
+// the party carries: they cover the asked rows from the last one back, each piece once. A covered row is done, an
+// uncovered one is undone (live). A giver that nothing asks, while a later row does use its item, is spent: done. A row
+// no later row uses keeps its own reading, as do open rows (their own object) and scripted holds (their rows name no
+// later step).
+inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& plan,
+    std::map<std::uint32_t, int> held = {})
 {
     std::size_t const count = steps.size() < plan.steps.size() ? steps.size() : plan.steps.size();
     std::size_t lastDone = static_cast<std::size_t>(-1);
@@ -139,8 +140,10 @@ inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& 
                 else
                 {
                     --it->second;
-                    if (steps[i].state == StepState::Unknown)
-                        steps[i].state = StepState::Live;
+                    int& have = held[step.item];
+                    steps[i].state = have > 0 ? StepState::Done : StepState::Live;
+                    if (have > 0)
+                        --have;
                 }
             }
         }
