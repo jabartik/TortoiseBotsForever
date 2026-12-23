@@ -218,14 +218,54 @@ static void TestHoldHasAnEnd()
 {
     int64_t const dismissedAt = 1'000'000;
     CHECK(kDeletionHoldLimitSeconds == 24 * 3600);
-    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt));
-    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 23 * 3600 + 59 * 60 + 59));   // 23:59:59 h: still a hold
-    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600));                    // 24:00 h
-    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 30 * 3600));
+    int64_t const longAgo = 0;   // a start long before the dismissal: the dismissal is the later one
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt, longAgo));
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 23 * 3600 + 59 * 60 + 59, longAgo));   // 23:59:59 h: still a hold
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, longAgo));                    // 24:00 h
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 30 * 3600, longAgo));
     // The clock is the stored dismissed_at, nothing in memory: a restart between the two keeps it. A missing or zero
     // time has no clock yet (the caller writes one at the first hold).
-    CHECK(!DeletionHoldOver(0, dismissedAt + 100 * 3600));
-    CHECK(!DeletionHoldOver(-5, dismissedAt + 100 * 3600));
+    CHECK(!DeletionHoldOver(0, dismissedAt + 100 * 3600, longAgo));
+    CHECK(!DeletionHoldOver(-5, dismissedAt + 100 * 3600, longAgo));
+    // #1314 follow-up: a dismissed_at in the future is missing too (never a hold that ends at once or never).
+    CHECK(!DismissedAtIsClock(dismissedAt + 1, dismissedAt));
+    CHECK(DismissedAtIsClock(dismissedAt, dismissedAt));
+    CHECK(!DeletionHoldOver(dismissedAt + 1000 * 3600, dismissedAt + 30 * 3600, longAgo));
+    // The hold ends at the later of dismissed_at + 24 h and the server start + 15 min: a restart never starts the 24 h
+    // again, and an old hold does not end before players had time to log in and leave.
+    CHECK(kDeletionHoldStartGraceSeconds == 15 * 60);
+    int64_t const restart = dismissedAt + 30 * 3600;
+    CHECK(!DeletionHoldOver(dismissedAt, restart, restart));
+    CHECK(!DeletionHoldOver(dismissedAt, restart + 15 * 60 - 1, restart));
+    CHECK(DeletionHoldOver(dismissedAt, restart + 15 * 60, restart));
+    // A restart shortly before the 24 h are over: the 24 h stay the later bound.
+    int64_t const late = dismissedAt + 23 * 3600 + 55 * 60;
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600, late));
+    CHECK(DeletionHoldOver(dismissedAt, late + 15 * 60, late));
+    // A restart every 23 hours: the hold still ends, in the second run.
+    {
+        int64_t const firstStart = dismissedAt + 23 * 3600;
+        CHECK(!DeletionHoldOver(dismissedAt, firstStart + 15 * 60, firstStart));   // 23:15 h
+        int64_t const secondStart = firstStart + 23 * 3600;
+        CHECK(DeletionHoldOver(dismissedAt, secondStart + 15 * 60, secondStart));  // 46:15 h
+    }
+    // The ledger recovery after the start leaves a row claimed at or after the start.
+    CHECK(!RecoveryLeavesRow(false, 4999, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(false, 0, 5000, 5005));
+    CHECK(RecoveryLeavesRow(false, 5000, 5000, 5005));
+    // A hire hired since the start and still active is never taken.
+    CHECK(RecoveryLeavesRow(false, 5001, 5000, 5005));
+    CHECK(RecoveryLeavesRow(false, 10002, 10000, 10005));
+    // The clock went back five minutes: a DISMISSED hire of the previous process looks newer than this start. It is
+    // taken, whatever its hired_at says.
+    CHECK(!RecoveryLeavesRow(true, 10300, 10000, 10005));
+    CHECK(!RecoveryLeavesRow(true, 10002, 10000, 10005));
+    CHECK(!RecoveryLeavesRow(true, 0, 10000, 10005));
+    // A leftover row dated far in the future (the clock was set back) is stale, not skipped for ever.
+    CHECK(kRecoveryFutureLimitSeconds == 10 * 60);
+    CHECK(RecoveryLeavesRow(false, 5005 + 10 * 60, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(false, 5005 + 10 * 60 + 1, 5000, 5005));
+    CHECK(!RecoveryLeavesRow(false, 5005 + 3600, 5000, 5005));
 
     DeletionFacts f = Facts(DeletionPhase::Read);
     f.read = RowRead::Answered;

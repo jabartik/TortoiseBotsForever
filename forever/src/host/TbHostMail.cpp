@@ -138,7 +138,7 @@ bool SendThroughCore(Player* bot, ObjectGuid const& mailbox, std::string const& 
         return false;
 
     std::uint64_t const postage = kPostage;
-    if (!bot->HasEnoughMoney(copper + postage))
+    if (!bot->HasEnoughMoney(copper + postage) || !poolbags::HireMoneyMayLeave(bot, copper + postage))
         return false;
 
     // The core resolves the recipient itself; the name is normalised here so the online test
@@ -231,6 +231,12 @@ void HandleSendMailWhisper(Player* bot, Player* sender, std::string_view args)
     if (plan.refusal != Refusal::None)
     {
         bot->Whisper(RefusalText(plan.refusal), LANG_UNIVERSAL, sender);
+        return;
+    }
+
+    if (!poolbags::HireMoneyMayLeave(bot, plan.copper + kPostage))
+    {
+        bot->Whisper(hiretrade::kHireMoneyRefusal, LANG_UNIVERSAL, sender);
         return;
     }
 

@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbFeedback.h"
@@ -393,11 +394,14 @@ bool BuyAction::BuyItem(Player* requester, Creature* vendor, VendorItemData cons
                 bot->SetMoney(10000000);
             }
 
-            tbhost::town::BuyItemFromVendorSlot(bot, vendor, slot, itemId, 1);
+            std::string why;
+            tbhost::town::BuyItemFromVendorSlot(bot, vendor, slot, itemId, 1, &why);
             if (ai->HasCheat(BotCheatMask::gold))
             {
                 bot->SetMoney(botMoney);
             }
+            if (why == "kit-money")
+                ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
 
             if (oldCount < AI_VALUE2(uint32, "item count", proto->GetDefaultLocaleName())) //BuyItem Always returns false (unless unique) so we have to check the item counts.
             {
@@ -489,6 +493,11 @@ bool BuyBackAction::Execute(Event& event)
         uint32 price = (bot)->m_activePlayerData->BuybackPrice[slot - BUYBACK_SLOT_START];
         if (bot->GetMoney() < price)
             continue;
+        if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, price))
+        {
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
+            continue;
+        }
 
         tbhost::town::BuyBackItem(bot, vendorguid, slot);
         if (bot->GetItemFromBuyBackSlot(slot) == nullptr)

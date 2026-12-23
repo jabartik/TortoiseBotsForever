@@ -4,6 +4,7 @@
 #include "ObjectGuid.h"
 #include "runtime/policy/hire/HireDeletionPolicy.h"
 #include "runtime/policy/hire/HireDeparturePolicy.h"
+#include "runtime/policy/hire/HireTradePolicy.h"
 
 #include <chrono>
 #include <cstdint>
@@ -103,6 +104,10 @@ public:
     // #1314: item guids this hire received (a player's trade, his own loot); only these may leave him. Memory only.
     void NoteReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);
     bool IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) const;
+    void ForgetReceived(ObjectGuid botGuid, uint64_t itemGuidCounter);   // bought back: the hire's own purchase
+    // #1314: the purse the hire began with, recorded once when it is provisioned; it gives back only what came on top.
+    void SetStartMoney(ObjectGuid botGuid, uint64_t copper);
+    uint64_t StartMoney(ObjectGuid botGuid) const;   // hiretrade::kStartMoneyUnknown until recorded
     void SetBagsGiven(ObjectGuid botGuid, uint32_t count);
 
     // Remote commander (issue #884): a hire may be bound by its own hirer, which
@@ -177,6 +182,7 @@ private:
         // #1314: bags given to the hire by the bag upkeep.
         uint32_t bagsGiven = 0;
         std::unordered_set<uint64_t> received;
+        uint64_t startMoney = hiretrade::kStartMoneyUnknown;
     };
 
     // A dismissed hire whose character is waiting for its asynchronous
@@ -262,6 +268,9 @@ private:
     bool m_ledgerRecovered = false;
     uint64_t m_nextHireOrder = 0;
     time_t m_recoveryRetryAt = 0;
+    // The start of this run (the lifecycle is built when the module loads): the clock of the ledger recovery and the floor of a
+    // deletion hold.
+    time_t const m_startedAt = time(nullptr);
     uint32_t m_updateElapsedMs = 0;
     uint32_t m_restockElapsedMs = 0;
     uint32_t m_bgElapsedMs = 0;

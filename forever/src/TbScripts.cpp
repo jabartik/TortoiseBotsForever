@@ -600,6 +600,7 @@ public:
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::perfguard::Work("pass", "hire", "");
         TortoiseBots::HireLifecycle::Instance().Update(diff);
+        TortoiseBots::poolbags::TickMasterGives();   // the master-loot hand-overs of the last packets (#1314)
         // Alt-bots: the queued group leaves and the alone-in-instance sweep (host/TbHostAltBots.cpp).
         TortoiseBots::perfguard::Work("pass", "altbots", "");
         tbhost::altbots::Update();
@@ -905,7 +906,11 @@ public:
         TortoiseBots::poolbags::NoteHireReceived(player, item);   // what a hire loots is its own to give (#1314)
         TortoiseBots::Dashboard::OnLootItem(player, item);
     }
-    void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
+    void OnMoneyChanged(Player* player, int64& amount) override
+    {
+        TortoiseBots::poolbags::NoteHireMoneyChange(player, amount);
+        TortoiseBots::Dashboard::OnMoneyChanged(player, amount);
+    }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {
         TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);
@@ -1199,6 +1204,8 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // #14: a real player's use of a multi-user object; the packet is only read here (host/TbHostRitualFill.h).
         tbhost::ritualfill::OnPacket(session, packet);
+        // #1314: a master looter's item handed to a hire is the hire's own to give (host/TbPoolBags.cpp).
+        TortoiseBots::poolbags::OnMasterLootPacket(session, packet);
         // The summon routes a real player's use of a summoning ritual / meeting stone starts (host/TbHostSummonFlow.h).
         tbhost::summon::OnPacket(session, packet);
         // #359: a charter offer names its sender only on the sending session (host/TbHostAltGuild.cpp).

@@ -2,6 +2,7 @@
 #include "Mail.h"
 #include "playerbot/playerbot.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbPoolBags.h"
 #include "MailAction.h"
 #include "Player.h"
 #include "host/TbTownHelpers.h"
@@ -227,6 +228,8 @@ public:
             }
         }
 
+        if (mail && !mail->items.empty() && mail->COD && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, mail->COD))
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
         if (mail && !mail->items.empty())
         {
             std::list<uint32> guids;
