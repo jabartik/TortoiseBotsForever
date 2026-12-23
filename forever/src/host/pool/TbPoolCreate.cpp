@@ -205,13 +205,9 @@ ChosenAccount AccountFor(State& s, Step& step)
         s.jobAccountId = 0;
         s.jobAccountName.clear();
     }
-    if (std::uint32_t const room = AccountWithRoom())
-    {
-        std::vector<Account> const accounts = Accounts();
-        for (Account const& account : accounts)
-            if (account.id == room)
-                return chosen(account.id, account.username);
-    }
+    Account room;
+    if (AccountWithRoom(&room))
+        return chosen(room.id, room.username);
     Account reusable;
     if (FindReusableAccount(reusable))
     {

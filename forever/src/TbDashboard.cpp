@@ -2,6 +2,7 @@
 #include "TbBotMgr.h"
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardAppearancePure.h"
+#include "dash/TbDashboardSpreadPure.h"
 #include "dash/TbDashboardStatePure.h"
 #include "host/TbBehaviourStats.h"
 #include "host/TbDashboardAutostartPure.h"
@@ -74,6 +75,7 @@ namespace pool = TortoiseBots::pool;
 namespace talents = TortoiseBots::talents;
 namespace world = TortoiseBots::world;
 namespace dashlook = TortoiseBots::dashboard_appearance;
+namespace spread = TortoiseBots::dashboard_spread;
 
 // The dashboard's model.ProtocolVersion this sender writes.
 constexpr int ProtocolVersion = 13;
@@ -97,6 +99,7 @@ struct Sender
     uint32 statsSinceMs = 0;
     size_t raidOffset = 0;   // the first raid group the next RAIDS cycle lists (the rows rotate past 40)
     bool serverInfoSent = false;
+    bool serverInfoAgain = false;  // somebody listens again: one more SERVER_INFO, beside the minute's
     TortoiseBots::PlayerLagWindow tickWindow{ 30000 };
     std::vector<std::string> events;   // BOT_EVENTS rows waiting for the next cycle
     struct Track
@@ -138,6 +141,25 @@ struct Sender
     };
     std::unordered_map<ObjectGuid, Appearance> appearances;
     uint32 clockMs = 0;   // world milliseconds, ages the appearance entries
+    // The roster rows and sheets of the running cycle, sent a datagram or so a tick (dash/TbDashboardSpreadPure.h). Only guids
+    // are kept from one tick to the next.
+    struct Roster
+    {
+        uint64 seq = 0;
+        time_t now = 0;
+        std::vector<ObjectGuid> bots, players;   // in guid order
+        std::unordered_map<ObjectGuid, TortoiseBots::engine::Telemetry> telemetry;
+        size_t sent = 0, total = 0;
+    } roster;
+    struct Sheets
+    {
+        uint64 seq = 0;
+        std::vector<ObjectGuid> bots;            // in guid order
+        size_t sent = 0, total = 0;
+    } sheets;
+    bool connected = false;       // the socket is connected to the target: "port unreachable" comes back to it
+    bool refused = false;         // a send since the last cycle got that answer
+    spread::Listener listener;
 };
 
 // A bot whose position has not changed for this long while its master is far (same map) is reported STUCK, at most once per StuckRepeatSecs.
@@ -341,7 +363,12 @@ void Send(std::string const& datagram)
 {
     Sender& s = Get();
     boost::system::error_code ec;
-    s.socket->send_to(boost::asio::buffer(datagram), s.target, 0, ec);
+    if (s.connected)
+        s.socket->send(boost::asio::buffer(datagram), 0, ec);
+    else
+        s.socket->send_to(boost::asio::buffer(datagram), s.target, 0, ec);
+    if (ec == boost::asio::error::connection_refused)
+        s.refused = true;
 }
 
 void SendAnomaly(Player* bot, char const* type, char const* severity, std::string const& target, std::string const& details,
@@ -538,8 +565,11 @@ void SendServerInfo()
         ss << ",\"behaviour\":" << behaviourJson;
     ss << '}';
     Send(ss.str());
+}
 
-    // SERVER_INFO goes out once a minute, so every sixtieth one is an hour: the behaviour lines land in the log too.
+// SERVER_INFO goes out once a minute, so every sixtieth of those is an hour: the behaviour lines land in the log too.
+void CountBehaviourMinute()
+{
     static uint32_t behaviourCalls = 0;
     if (++behaviourCalls >= 60)
     {
@@ -809,24 +839,29 @@ void AppendStats(std::ostringstream& ss, Player* bot)
     ss << "]}";
 }
 
-void SendStats(std::vector<Player*> const& bots)
+// One BOT_STATS datagram of the running sheets. A bot that has left the world since they were listed has none.
+void SendStatsDatagram(size_t datagram)
 {
     Sender& s = Get();
-    for (size_t first = 0; first < bots.size(); first += StatsPerDatagram)
+    TortoiseBots::BotMgr& mgr = TortoiseBots::BotMgr::Instance();
+    std::ostringstream ss;
+    ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << s.sheets.seq << ",\"ts\":" << GameTime::GetGameTime()
+       << ",\"type\":\"BOT_STATS\",\"stats\":[";
+    bool first = true;
+    size_t const end = std::min(s.sheets.bots.size(), (datagram + 1) * StatsPerDatagram);
+    for (size_t i = datagram * StatsPerDatagram; i < end; ++i)
     {
-        std::ostringstream ss;
-        ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << s.seq << ",\"ts\":" << GameTime::GetGameTime()
-           << ",\"type\":\"BOT_STATS\",\"stats\":[";
-        for (size_t i = first; i < std::min(bots.size(), first + StatsPerDatagram); ++i)
-        {
-            if (i != first)
-                ss << ',';
-            AppendStats(ss, bots[i]);
-            s.brains[bots[i]->GetGUID()] = ReadBrain(bots[i]);
-        }
-        ss << "]}";
-        Send(ss.str());
+        Player* bot = mgr.FindBot(s.sheets.bots[i]);
+        if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
+            continue;
+        if (!first)
+            ss << ',';
+        first = false;
+        AppendStats(ss, bot);
+        s.brains[bot->GetGUID()] = ReadBrain(bot);
     }
+    ss << "]}";
+    Send(ss.str());
 }
 
 // DUNGEON_MOBS: every dungeon or raid copy with bots in it, its members (and their targets) and the creatures near
@@ -1267,9 +1302,128 @@ void SendAppearances(std::vector<Player*> const& bots, std::vector<Player*> cons
     flush();
 }
 
+// One BOT_BATCH datagram of the running cycle. A bot or player that has left the world since the cycle began has no row.
+void SendRosterBatch(size_t batch)
+{
+    Sender& s = Get();
+    TortoiseBots::BotMgr& mgr = TortoiseBots::BotMgr::Instance();
+    uint64 const seq = s.roster.seq;
+    time_t const now = s.roster.now;
+    size_t const rosterSize = s.roster.bots.size() + s.roster.players.size();
+    size_t const total = s.roster.total;
+    std::ostringstream ss;
+    ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << seq << ",\"ts\":" << now
+       << ",\"type\":\"BOT_BATCH\",\"batch_index\":" << batch << ",\"total_batches\":" << total << ",\"bots\":[";
+    size_t const end = std::min(rosterSize, (batch + 1) * BotsPerBatch);
+    bool first = true;
+    for (size_t i = batch * BotsPerBatch; i < end; ++i)
+    {
+        if (i >= s.roster.bots.size())
+        {
+            // A real player: the same list/map fields, no bot-only detail.
+            Player* player = ObjectAccessor::FindPlayer(s.roster.players[i - s.roster.bots.size()]);
+            if (!player)
+                continue;
+            if (!first)
+                ss << ',';
+            first = false;
+            Powers const power = player->GetPowerType();
+            std::string target;
+            if (Unit* unit = ObjectAccessor::GetUnit(*player, player->GetTarget()))
+                target = unit->GetName();
+            Group* group = player->GetGroup();
+            TortoiseBots::engine::Telemetry const noEngine;
+            ss << "{\"name\":\"" << Escape(player->GetName()) << "\",\"surname\":\""
+               << Escape(sCharacterCache->GetCharacterSurnameByGuid(player->GetGUID()))
+               << "\",\"guid\":" << player->GetGUID().GetCounter()
+               << ",\"player\":true,\"kind\":\"player\",\"class\":\"" << ClassName(player->GetClass()) << "\",\"role\":\"\""
+               << ",\"group\":" << (group ? group->GetGUID().GetCounter() : 0)
+               << ",\"subgroup\":" << (group ? uint32(group->GetMemberGroup(player->GetGUID())) : 0)
+               << (player->FindMap() && player->FindMap()->IsRaid() ? ",\"raid\":true" : "")
+               << ",\"level\":" << uint32(player->GetLevel())
+               << ",\"hp\":" << player->GetHealth() << ",\"max_hp\":" << player->GetMaxHealth()
+               << ",\"power\":" << ShownPower(player, power, player->GetPower(power))
+               << ",\"max_power\":" << ShownPower(player, power, player->GetMaxPower(power))
+               << ",\"power_type\":\"" << PowerName(power) << "\""
+               << ",\"map\":" << player->GetMapId() << ",\"zone\":" << player->GetZoneId() << ",\"instance\":" << player->GetInstanceId()
+               << ",\"x\":" << player->GetPositionX() << ",\"y\":" << player->GetPositionY() << ",\"z\":" << player->GetPositionZ()
+               << ",\"o\":" << player->GetOrientation()
+               << ",\"target\":\"" << Escape(target) << "\",\"strategy\":\"\",\"state\":\""
+               << TortoiseBots::dashboard_state::Name(BaseMacroState(player, noEngine)) << "\""
+               << ",\"xp\":" << player->GetXP() << ",\"next_xp\":" << player->GetXPForNextLevel()
+               << ",\"guild\":\"" << Escape(player->GetGuildName()) << "\"" << UiMapFields(player) << "}";
+            continue;
+        }
+
+        Player* bot = mgr.FindBot(s.roster.bots[i]);
+        if (!bot || !bot->IsInWorld() || !bot->FindMap() || bot->IsBeingTeleported())
+            continue;
+        if (!first)
+            ss << ',';
+        first = false;
+        Powers const power = bot->GetPowerType();
+        std::string target;
+        if (Unit* unit = ObjectAccessor::GetUnit(*bot, bot->GetTarget()))
+            target = unit->GetName();
+        Group* group = bot->GetGroup();
+        Sender::BrainInfo const& brain = s.brains[bot->GetGUID()];
+        TortoiseBots::engine::Telemetry const& engineState = s.roster.telemetry[bot->GetGUID()];
+        uint8 const botState = s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].state : uint8(TortoiseBots::dashboard_state::Idle);
+        ss << "{\"name\":\"" << Escape(bot->GetName()) << "\",\"surname\":\""
+           << Escape(sCharacterCache->GetCharacterSurnameByGuid(bot->GetGUID()))
+           << "\",\"guid\":" << bot->GetGUID().GetCounter()
+           << ",\"player\":false"
+           << ",\"kind\":\"" << (mgr.MasterOf(bot->GetGUID()).IsEmpty() ? "pool" : "hired") << "\""
+           << ",\"class\":\"" << ClassName(bot->GetClass()) << "\",\"role\":\"" << Escape(brain.role) << "\""
+           << ",\"group\":" << (group ? group->GetGUID().GetCounter() : 0)
+           << ",\"subgroup\":" << (group ? uint32(group->GetMemberGroup(bot->GetGUID())) : 0)
+           << (bot->FindMap() && bot->FindMap()->IsRaid() ? ",\"raid\":true" : "")
+           << ",\"level\":" << uint32(bot->GetLevel())
+           << ",\"hp\":" << bot->GetHealth() << ",\"max_hp\":" << bot->GetMaxHealth()
+           << ",\"power\":" << ShownPower(bot, power, bot->GetPower(power)) << ",\"max_power\":" << ShownPower(bot, power, bot->GetMaxPower(power))
+           << ",\"power_type\":\"" << PowerName(power) << "\""
+           << ",\"map\":" << bot->GetMapId() << ",\"zone\":" << bot->GetZoneId() << ",\"instance\":" << bot->GetInstanceId()
+           << ",\"x\":" << bot->GetPositionX() << ",\"y\":" << bot->GetPositionY() << ",\"z\":" << bot->GetPositionZ()
+           << ",\"o\":" << bot->GetOrientation()
+           << ",\"target\":\"" << Escape(target) << "\",\"strategy\":\"" << Escape(brain.combat) << "\",\"strategies_nc\":\"" << Escape(brain.nonCombat)
+           << "\",\"engine\":\"" << brain.engine << "\",\"engine_state\":\"" << Escape(brain.state) << "\",\"state\":\""
+           << TortoiseBots::dashboard_state::Name(botState) << "\""
+           << ",\"last_action\":\"" << Escape(engineState.lastAction) << "\",\"last_trigger\":\"" << Escape(engineState.lastTrigger) << "\""
+           << ",\"travel_purpose\":\"" << Escape(engineState.travelPurpose) << "\",\"travel_to\":\"" << Escape(engineState.travelTo)
+           << "\",\"travel_status\":\"" << Escape(engineState.travelStatus) << "\",\"travel_dist\":" << engineState.travelDist
+           << ",\"xp\":" << bot->GetXP() << ",\"next_xp\":" << bot->GetXPForNextLevel()
+           << ",\"guild\":\"" << Escape(bot->GetGuildName()) << "\"" << UiMapFields(bot)
+           << DriverFields(bot, s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].since : now, now);
+        if (TortoiseBots::engine::CampEnabled())
+        {
+            std::string const camp = TortoiseBots::engine::CampSummary(bot);
+            if (!camp.empty())
+                ss << ",\"camp\":\"" << Escape(camp) << "\"";
+            if (uint32 const campCd = TortoiseBots::engine::CampCooldownSec(bot))
+                ss << ",\"camp_cd_s\":" << campCd;
+        }
+        ss << "}";
+    }
+    ss << "]}";
+    Send(ss.str());
+}
+
+// The cycle's large datagrams that are due `elapsedMs` after it began; `all` of them before the next one begins.
+void SendDue(uint32 elapsedMs, bool all)
+{
+    Sender& s = Get();
+    size_t due = all ? s.roster.total : spread::Due(s.roster.total, elapsedMs, s.intervalMs);
+    while (s.roster.sent < due)
+        SendRosterBatch(s.roster.sent++);
+    due = all ? s.sheets.total : spread::Due(s.sheets.total, elapsedMs, s.intervalMs);
+    while (s.sheets.sent < due)
+        SendStatsDatagram(s.sheets.sent++);
+}
+
 void SendCycle()
 {
     Sender& s = Get();
+    SendDue(0, true);       // what a long tick left of the last cycle, before this one's heartbeat
     TortoiseBots::BotMgr& mgr = TortoiseBots::BotMgr::Instance();
     std::vector<Player*> bots;
     for (ObjectGuid const& guid : mgr.BotGuids())
@@ -1328,102 +1482,45 @@ void SendCycle()
        << ",\"stalled\":" << ratio(TortoiseBots::dashboard_state::Stalled) << ",\"resting\":" << ratio(TortoiseBots::dashboard_state::Resting)
        << ",\"dead\":" << ratio(TortoiseBots::dashboard_state::Dead) << ",\"idle\":" << ratio(TortoiseBots::dashboard_state::Idle) << "}}";
     Send(hb.str());
+    if (spread::NoteBeat(s.listener, std::exchange(s.refused, false)))
+    {
+        // Somebody listens again, maybe a fresh daemon: what goes out once or on change goes out again.
+        s.serverInfoSent = false;
+        s.serverInfoAgain = true;
+        s.appearances.clear();
+    }
     // After the heartbeat: the dashboard drops a SERVER_INFO of a session its heartbeat has not opened yet.
-    if (!s.serverInfoSent || s.serverInfoSinceMs >= 60000)
+    spread::InfoDue const info = spread::ServerInfoDue(s.serverInfoSent, s.serverInfoAgain, s.serverInfoSinceMs);
+    if (info.send)
     {
         SendServerInfo();
         s.serverInfoSent = true;
-        s.serverInfoSinceMs = 0;
+        s.serverInfoAgain = false;
+        if (info.counted)
+        {
+            s.serverInfoSinceMs = 0;
+            CountBehaviourMinute();
+        }
     }
 
-    for (size_t batch = 0; batch < total; ++batch)
+    // The rows go out over the window, the first batch now: rows of one cycle are read up to an interval apart. With nobody
+    // listening they are neither built nor sent; everything else of the cycle runs as ever.
+    if (!s.listener.quiet)
     {
-        std::ostringstream ss;
-        ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << seq << ",\"ts\":" << now
-           << ",\"type\":\"BOT_BATCH\",\"batch_index\":" << batch << ",\"total_batches\":" << total << ",\"bots\":[";
-        size_t const end = std::min(rosterSize, (batch + 1) * BotsPerBatch);
-        for (size_t i = batch * BotsPerBatch; i < end; ++i)
-        {
-            if (i != batch * BotsPerBatch)
-                ss << ',';
-            if (i >= bots.size())
-            {
-                // A real player: the same list/map fields, no bot-only detail.
-                Player* player = players[i - bots.size()];
-                Powers const power = player->GetPowerType();
-                std::string target;
-                if (Unit* unit = ObjectAccessor::GetUnit(*player, player->GetTarget()))
-                    target = unit->GetName();
-                Group* group = player->GetGroup();
-                TortoiseBots::engine::Telemetry const noEngine;
-                ss << "{\"name\":\"" << Escape(player->GetName()) << "\",\"surname\":\""
-                   << Escape(sCharacterCache->GetCharacterSurnameByGuid(player->GetGUID()))
-                   << "\",\"guid\":" << player->GetGUID().GetCounter()
-                   << ",\"player\":true,\"kind\":\"player\",\"class\":\"" << ClassName(player->GetClass()) << "\",\"role\":\"\""
-                   << ",\"group\":" << (group ? group->GetGUID().GetCounter() : 0)
-                   << ",\"subgroup\":" << (group ? uint32(group->GetMemberGroup(player->GetGUID())) : 0)
-                   << (player->FindMap() && player->FindMap()->IsRaid() ? ",\"raid\":true" : "")
-                   << ",\"level\":" << uint32(player->GetLevel())
-                   << ",\"hp\":" << player->GetHealth() << ",\"max_hp\":" << player->GetMaxHealth()
-                   << ",\"power\":" << ShownPower(player, power, player->GetPower(power))
-                   << ",\"max_power\":" << ShownPower(player, power, player->GetMaxPower(power))
-                   << ",\"power_type\":\"" << PowerName(power) << "\""
-                   << ",\"map\":" << player->GetMapId() << ",\"zone\":" << player->GetZoneId() << ",\"instance\":" << player->GetInstanceId()
-                   << ",\"x\":" << player->GetPositionX() << ",\"y\":" << player->GetPositionY() << ",\"z\":" << player->GetPositionZ()
-                   << ",\"o\":" << player->GetOrientation()
-                   << ",\"target\":\"" << Escape(target) << "\",\"strategy\":\"\",\"state\":\""
-                   << TortoiseBots::dashboard_state::Name(BaseMacroState(player, noEngine)) << "\""
-                   << ",\"xp\":" << player->GetXP() << ",\"next_xp\":" << player->GetXPForNextLevel()
-                   << ",\"guild\":\"" << Escape(player->GetGuildName()) << "\"" << UiMapFields(player) << "}";
-                continue;
-            }
-
-            Player* bot = bots[i];
-            Powers const power = bot->GetPowerType();
-            std::string target;
-            if (Unit* unit = ObjectAccessor::GetUnit(*bot, bot->GetTarget()))
-                target = unit->GetName();
-            Group* group = bot->GetGroup();
-            Sender::BrainInfo const& brain = s.brains[bot->GetGUID()];
-            TortoiseBots::engine::Telemetry const& engineState = telemetry[bot->GetGUID()];
-            uint8 const botState = s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].state : uint8(TortoiseBots::dashboard_state::Idle);
-            ss << "{\"name\":\"" << Escape(bot->GetName()) << "\",\"surname\":\""
-               << Escape(sCharacterCache->GetCharacterSurnameByGuid(bot->GetGUID()))
-               << "\",\"guid\":" << bot->GetGUID().GetCounter()
-               << ",\"player\":false"
-               << ",\"kind\":\"" << (mgr.MasterOf(bot->GetGUID()).IsEmpty() ? "pool" : "hired") << "\""
-               << ",\"class\":\"" << ClassName(bot->GetClass()) << "\",\"role\":\"" << Escape(brain.role) << "\""
-               << ",\"group\":" << (group ? group->GetGUID().GetCounter() : 0)
-               << ",\"subgroup\":" << (group ? uint32(group->GetMemberGroup(bot->GetGUID())) : 0)
-               << (bot->FindMap() && bot->FindMap()->IsRaid() ? ",\"raid\":true" : "")
-               << ",\"level\":" << uint32(bot->GetLevel())
-               << ",\"hp\":" << bot->GetHealth() << ",\"max_hp\":" << bot->GetMaxHealth()
-               << ",\"power\":" << ShownPower(bot, power, bot->GetPower(power)) << ",\"max_power\":" << ShownPower(bot, power, bot->GetMaxPower(power))
-               << ",\"power_type\":\"" << PowerName(power) << "\""
-               << ",\"map\":" << bot->GetMapId() << ",\"zone\":" << bot->GetZoneId() << ",\"instance\":" << bot->GetInstanceId()
-               << ",\"x\":" << bot->GetPositionX() << ",\"y\":" << bot->GetPositionY() << ",\"z\":" << bot->GetPositionZ()
-               << ",\"o\":" << bot->GetOrientation()
-               << ",\"target\":\"" << Escape(target) << "\",\"strategy\":\"" << Escape(brain.combat) << "\",\"strategies_nc\":\"" << Escape(brain.nonCombat)
-               << "\",\"engine\":\"" << brain.engine << "\",\"engine_state\":\"" << Escape(brain.state) << "\",\"state\":\""
-               << TortoiseBots::dashboard_state::Name(botState) << "\""
-               << ",\"last_action\":\"" << Escape(engineState.lastAction) << "\",\"last_trigger\":\"" << Escape(engineState.lastTrigger) << "\""
-               << ",\"travel_purpose\":\"" << Escape(engineState.travelPurpose) << "\",\"travel_to\":\"" << Escape(engineState.travelTo)
-               << "\",\"travel_status\":\"" << Escape(engineState.travelStatus) << "\",\"travel_dist\":" << engineState.travelDist
-               << ",\"xp\":" << bot->GetXP() << ",\"next_xp\":" << bot->GetXPForNextLevel()
-               << ",\"guild\":\"" << Escape(bot->GetGuildName()) << "\"" << UiMapFields(bot)
-               << DriverFields(bot, s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].since : now, now);
-            if (TortoiseBots::engine::CampEnabled())
-            {
-                std::string const camp = TortoiseBots::engine::CampSummary(bot);
-                if (!camp.empty())
-                    ss << ",\"camp\":\"" << Escape(camp) << "\"";
-                if (uint32 const campCd = TortoiseBots::engine::CampCooldownSec(bot))
-                    ss << ",\"camp_cd_s\":" << campCd;
-            }
-            ss << "}";
-        }
-        ss << "]}";
-        Send(ss.str());
+        s.roster.seq = seq;
+        s.roster.now = now;
+        s.roster.bots.clear();
+        for (Player* bot : bots)
+            s.roster.bots.push_back(bot->GetGUID());
+        std::sort(s.roster.bots.begin(), s.roster.bots.end());
+        s.roster.players.clear();
+        for (Player* player : players)
+            s.roster.players.push_back(player->GetGUID());
+        std::sort(s.roster.players.begin(), s.roster.players.end());
+        s.roster.telemetry = std::move(telemetry);
+        s.roster.sent = 0;
+        s.roster.total = total;
+        SendDue(0, false);
     }
 
     SendAppearances(bots, players, seq, now);
@@ -1436,7 +1533,14 @@ void SendCycle()
     if (s.statsSinceMs >= StatsIntervalMs)
     {
         s.statsSinceMs = 0;
-        SendStats(bots);
+        s.sheets.seq = seq;
+        s.sheets.bots.clear();
+        for (Player* bot : bots)
+            s.sheets.bots.push_back(bot->GetGUID());
+        std::sort(s.sheets.bots.begin(), s.sheets.bots.end());
+        s.sheets.sent = 0;
+        s.sheets.total = (bots.size() + StatsPerDatagram - 1) / StatsPerDatagram;
+        SendDue(0, false);
     }
 
     if (!s.events.empty())
@@ -1491,6 +1595,10 @@ void LoadConfig()
     if (s.traceDir.empty())
         s.traceDir = LogsDirPath("runs");
     s.socket.reset();
+    s.connected = s.refused = false;
+    s.listener = spread::Listener();
+    s.roster = Sender::Roster();
+    s.sheets = Sender::Sheets();
     if (!s.enabled)
         return;
 
@@ -1513,6 +1621,10 @@ void LoadConfig()
         s.enabled = false;
         return;
     }
+    // Connected only so that "port unreachable" comes back to the sender (nobody listens); unconnected it still sends.
+    boost::system::error_code connectError;
+    s.socket->connect(s.target, connectError);
+    s.connected = !connectError;
     if (!s.session)
         s.session = uint64(time(nullptr));
     TC_LOG_INFO("server.loading", "TortoiseBots: dashboard telemetry to {}:{} every {} ms", host, port, s.intervalMs);
@@ -1529,7 +1641,10 @@ void Update(uint32 diff)
     s.clockMs += diff;
     s.sinceMs += diff;
     if (s.sinceMs < s.intervalMs)
+    {
+        SendDue(s.sinceMs, false);
         return;
+    }
     s.sinceMs = 0;
     SendCycle();
 }
