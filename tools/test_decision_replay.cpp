@@ -589,16 +589,16 @@ void TestLaterRunKeysTuningRoundTrips()
     tuned.patrolGateEndPull = true;
     tuned.stockPotions = true;
     tuned.pullShotStop = true;
-    tuned.packMopUp = false;
+    tuned.packMopUp = true;
     DungeonRun::RunTuning const read = DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned)));
     CHECK(read.restSettleMs == 4000);
     CHECK(read.patrolGateEndPull);
     CHECK(read.stockPotions);
     CHECK(read.pullShotStop);
-    CHECK(!read.packMopUp);
+    CHECK(read.packMopUp);
     DungeonRun::RunTuning const older = DecodeTuning(ParseText("{}"));
     CHECK(older.restSettleMs == 0 && !older.patrolGateEndPull && !older.stockPotions && !older.pullShotStop);
-    CHECK(older.packMopUp);
+    CHECK(older.packMopUp == DungeonRun::RunTuning().packMopUp); // a key a capture lacks takes the current default
 }
 
 void TestFixtureStatus()
