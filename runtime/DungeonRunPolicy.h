@@ -61035,7 +61035,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // party member within its aggro reach, and every reading the party is short of rose since one window ago,
         // to a hard cap of 3 x the cap. A stalled party (drinking blocked) or a hostile near pauses at the old cap.
         bool const capExtend = fullRestRow && capNow && f.restCapExtend && r.restRowMs < 3u * Tuning().restCapMs &&
-            !f.anyInCombat && f.restHostileRead && !f.restHostileNear && r.restRising;
+            !f.anyInCombat && f.restHostileRead && !f.restHostileNear && r.restRising &&
+            !Rested(f, lines); // over the ordinary lines the row ends at its cap as before, judged window or not
         bool const capHit = capNow && !capExtend;
         // Why the row's cap fired, for the pause's own clause: the key off, the hard cap, or the reads that kept it
         // from waiting on. Kept on the run, since a player hold can pause the row on a later tick.

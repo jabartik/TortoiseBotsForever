@@ -2583,6 +2583,33 @@ static void TestRestCapExtendWaitsForAJudgedWindow()
     }
 }
 
+// ... and a party already over the ordinary lines ends its row at the 60 s cap, whatever breaks its rest: nothing to wait for.
+static void TestRestCapExtendNotForAPartyOverTheOrdinaryLines()
+{
+    DungeonPlan plan;
+    PlanStep rest;
+    rest.kind = PlanStepKind::Rest;
+    rest.flags = ai::kPlanFlagRestFull;
+    plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.minHealthPct = 93;
+    f.minHealerManaPct = 93;
+    f.minManaPct = 93;
+    f.restHostileRead = true;
+    f.restCapExtend = true;
+    std::uint32_t restedMs = 0;
+    for (int t = 0; t < 400 && r.state == State::Running && r.step == 0; ++t)
+    {
+        f.anyInCombat = t % 8 >= 6; // adds every 8 s
+        Tick(r, f);
+        if (r.step == 0)
+            restedMs = r.restRowMs;
+    }
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(restedMs <= kRestCapMs);
+}
+
 // TortoiseBots.Run.RestCapExtend: a full-flag rest row at its 60 s cap does not pause while nobody fights the party,
 // no hostile holds a member within its aggro reach, and every reading the party is short of rose since one window
 // ago (still drinking or regenerating); it waits on to a hard cap of 3 x kRestCapMs. A stalled party, a hostile
@@ -120770,6 +120797,7 @@ int main()
     TestRestEndNote();
     TestRestCapExtend();
     TestRestCapExtendWaitsForAJudgedWindow();
+    TestRestCapExtendNotForAPartyOverTheOrdinaryLines();
     TestRestSettle();
     TestRestFightLeavesTheLeadOffStay();
     TestRestFightFocusLeavesTheLeadOffStay();
