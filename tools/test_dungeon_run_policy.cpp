@@ -14760,6 +14760,41 @@ static void TestOpenBringByHand()
     CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
 }
 
+// A fight at the 10 s mark delays the second order. While the run's own bring is pending, landed still means within 3 yd.
+static void TestOpenBringFightAtTheRetry()
+{
+    DungeonPlan const plan = PitBringPlan();
+    Facts const hall = PitBringParty(-20, -352, 31.85f);
+    Facts seven = PitBringParty(57, -530, -4.3f);
+    seven.members[3].x = 57;
+    seven.members[3].y = -537; // one bot 7 yd out
+    Facts fight = seven;
+    fight.anyInCombat = true;
+    fight.members[1].inCombat = true;
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, hall) == "portal");
+    for (int i = 0; i < 20; ++i)
+        CHECK(Tick(r, fight) != "portal");
+    if (r.step != 1 || r.state != State::Running)
+        std::cerr << "fight at the retry: step " << r.step << ", " << r.note << "\n";
+    CHECK(r.state == State::Running && r.step == 1 && r.checkpoint != 1);
+    // The fight over: the second order goes out, once; still out after it, the run pauses naming him.
+    int again = 0;
+    for (int i = 0; i < 3; ++i)
+        if (Tick(r, seven) == "portal")
+            ++again;
+    CHECK(again == 1 && r.state == State::Running && r.step == 1);
+    for (int i = 0; i < 20 && r.state == State::Running; ++i)
+        CHECK(Tick(r, seven) != "portal");
+    CHECK(r.state == State::Paused && r.step == 1 && r.note.find("Roguey") != std::string::npos);
+    // No bring is pending then: brought by hand, the row's radius counts.
+    CHECK(!r.caveBringPending);
+    CHECK(Resume(r));
+    for (int i = 0; i < 3 && r.step < 2; ++i)
+        CHECK(Tick(r, seven) != "portal");
+    CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -118463,6 +118498,7 @@ int main()
     TestOpenBringWayBack();
     TestOpenBringNoLoop();
     TestOpenBringByHand();
+    TestOpenBringFightAtTheRetry();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();

@@ -37635,7 +37635,17 @@ def test_lbrs_omokk_bring_1223():
     if again != rows or len(again_units) != len(units):
         problems.append('the migration is not idempotent')
     # Only the whole old state is changed: a box with any other row or unit row is left as it is (no duplicate key).
-    for seq, column, value in ((87, 'entries', '9201'), (90, 'x', -71.0), (92, 'flags', 64), (99, 'param', 1)):
+    # Every column of a replaced row is in its guard line (a new column would be silently reset to its default).
+    lines = [l for l in text.splitlines() if 'FROM `ai_dungeon_step` WHERE' in l and '`seq` = ' in l and l.lstrip().startswith('AND')]
+    units_lines = [l for l in text.splitlines() if 'FROM `ai_dungeon_step_unit` WHERE' in l and '`idx` = ' in l]
+    missing = sorted({c for c in set(STEP_COLUMNS) | OPTIONAL_STEP_COLUMNS for l in lines if f'`{c}`' not in l} |
+                     {c for c in UNIT_COLUMNS for l in units_lines if f'`{c}`' not in l})
+    if len(lines) != 13 or len(units_lines) != sum(1 for u in before_units if int(u['leg']) == 0 and int(u['seq']) >= 87) or missing:
+        problems.append(f'the guard does not compare every column of every replaced row: {len(lines)} step lines, '
+                        f'{len(units_lines)} unit lines, missing {missing}')
+    for seq, column, value in ((87, 'entries', '9201'), (90, 'x', -71.0), (92, 'flags', 64), (99, 'param', 1),
+                               (90, 'timeout_s', 42), (90, 'ledge', '1 2 3 4'), (95, 'comment', 'hand edit'),
+                               (96, 'hook', 'x'), (99, 'rest_hp_pct', 50)):
         other = {k: dict(v) for k, v in before.items()}
         other[(0, seq)][column] = value
         try:

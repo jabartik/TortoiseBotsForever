@@ -41799,9 +41799,10 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
     if (r.bringRefusedMs)
         r.bringRefusedMs += dt;
     // Everybody who is there now, bots and players, stands at the landing: the row is done, however they got there (the
-    // pinned roster holds a player's slot too, so it is not asked here). While a landing is waited for, within
-    // kBringArriveYd; else (brought by hand, a wipe's return beside it) within the row's radius.
-    float const downYd = r.caveBringPending && r.portalWaitMs < kBringLandMs ? kBringArriveYd : s.radius;
+    // pinned roster holds a player's slot too, so it is not asked here). While the run's own bring is pending, within
+    // kBringArriveYd, however long a fight holds its second order; with none pending (brought by hand, a wipe's return
+    // beside it) within the row's radius.
+    float const downYd = r.caveBringPending ? kBringArriveYd : s.radius;
     bool const allDown = !f.members.empty() && f.members.size() == f.total && f.alive == f.total && !f.dead &&
         !f.unreadMemberSlots && f.leadAlive && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= downYd &&
         std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
@@ -41880,6 +41881,9 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
         }
         Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " did not reach the landing" +
             (r.bringRetried ? " (two tries)" : "") + ". Bring the named to " + landing + " by hand, then .tb run resume");
+        r.caveBringPending = false; // the run's own bring is over: what comes now is brought by hand
+        r.portalDispatched = false;
+        r.portalWaitMs = 0;
         return;
     }
     if (across)
