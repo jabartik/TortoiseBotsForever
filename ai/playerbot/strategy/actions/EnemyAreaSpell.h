@@ -63,14 +63,18 @@ namespace ai
         {
             uint32 const targetA = effects[i].TargetA.GetTarget();
             uint32 const targetB = effects[i].TargetB.GetTarget();
-            uint32 const enemyArea =
-                (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY ||
-                 targetA == TARGET_UNIT_CONE_ENEMY_24 || targetA == TARGET_DEST_DYNOBJ_ENEMY ||
-                 targetA == TARGET_DEST_CASTER_UNK_36) ? targetA :
+            bool const areaIsA = targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY ||
+                targetA == TARGET_UNIT_CONE_ENEMY_24 || targetA == TARGET_DEST_DYNOBJ_ENEMY ||
+                targetA == TARGET_DEST_CASTER_UNK_36;
+            uint32 const enemyArea = areaIsA ? targetA :
                 (targetB == TARGET_UNIT_SRC_AREA_ENEMY || targetB == TARGET_UNIT_DEST_AREA_ENEMY ||
                  targetB == TARGET_UNIT_CONE_ENEMY_24 || targetB == TARGET_DEST_DYNOBJ_ENEMY ||
                  targetB == TARGET_DEST_CASTER_UNK_36) ? targetB : 0;
-            float effectRadius = effects[i].TargetARadiusEntry ? effects[i].TargetARadiusEntry->Radius : 0.0f;
+            // Each target slot has its own radius (SpellEffectInfo::CalcRadius). A caster-centred area (Frost Nova,
+            // Thunder Clap) names the caster in A and the enemies in B, and only B carries the radius.
+            SpellRadiusEntry const* const radiusEntry = !areaIsA && effects[i].TargetBRadiusEntry
+                ? effects[i].TargetBRadiusEntry : effects[i].TargetARadiusEntry;
+            float effectRadius = radiusEntry ? radiusEntry->Radius : 0.0f;
             if (enemyArea)
             {
                 area = true;

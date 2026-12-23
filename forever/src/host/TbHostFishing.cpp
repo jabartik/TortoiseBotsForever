@@ -11,6 +11,7 @@
 #include "host/TbFishingStore.h"
 #include "host/TbLootViewCompat.h"
 #include "runtime/GuildOrderFishingPolicy.h"
+#include "runtime/policy/hire/HireStockPolicy.h"
 
 #include "Bag.h"
 #include "CellImpl.h"
@@ -53,7 +54,7 @@ namespace fishing
 namespace
 {
 
-constexpr std::uint32_t kBaseFishingPoleItemId = 6256;   // Fishing Pole
+constexpr std::uint32_t kBaseFishingPoleItemId = TortoiseBots::hirestock::kBaseFishingPoleItemId;   // Fishing Pole
 constexpr std::uint32_t kFishingBobberEntry = 35591;     // Fishing Bobber
 constexpr float kWalkSpotRangeYd = 800.0f;
 constexpr std::uint32_t kMaxSkillValue = 300;

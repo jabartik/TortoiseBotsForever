@@ -1590,8 +1590,8 @@ bool HasCcTargetTrigger::CcTargetPending()
     // keep it too (marks are advisory there, packs are scripted).
     // Bypass: the "auto cc" strategy (default on for a real player's party
     // in a 5-man dungeon, toggleable via `.bot action auto cc [on|off]`)
-    // lets the bot CC its own smart pick (a loose add on any non-tank group
-    // member that the tank is not on, above 80% health and undotted) in
+    // lets the bot CC its own smart pick (one mob of the pack that nobody
+    // means to kill now, policy/combat/AutoCcPolicy.h) in
     // dungeons. Explicit marks still win: CcTargetValue returns the assigned
     // target first, so an assigned bot never falls through to its auto pick.
     if (!ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT) &&
@@ -1604,7 +1604,10 @@ bool HasCcTargetTrigger::CcTargetPending()
         if (!ccTarget || ccTarget != rtiCcTarget)
             return false;
     }
-    return AI_VALUE2(Unit*, "cc target", getName()) && !AI_VALUE2(Unit*, "current cc target", getName());
+    Unit* const pending = AI_VALUE2(Unit*, "cc target", getName());
+    Unit* const holding = AI_VALUE2(Unit*, "current cc target", getName());
+    // Holding one mob does not keep the bot from the player's mark on another (CcTargetValue moves the hold).
+    return pending && (!holding || (holding != pending && pending == AI_VALUE(Unit*, "rti cc target")));
 }
 
 bool WandBlocksCcTrigger::IsActive()

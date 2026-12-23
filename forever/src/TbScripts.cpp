@@ -884,12 +884,27 @@ public:
     {
         TortoiseBots::Dashboard::OnQuestStatusChange(player, questId);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A quest reward is a hire's own (#1314).
+        if (player && player->GetQuestStatus(questId) == QUEST_STATUS_REWARDED)
+            if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
+            {
+                for (uint32 reward : quest->RewardItemId)
+                    TortoiseBots::poolbags::NoteHireReceivedEntry(player, reward);
+                for (uint32 reward : quest->RewardChoiceItemId)
+                    TortoiseBots::poolbags::NoteHireReceivedEntry(player, reward);
+            }
+#endif
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // An alt's away summary counts the quests it finished while it played on its own (TB OnPlayerCompleteQuest).
         if (player && player->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
             tbhost::altbots::OnQuestCompleted(player);
 #endif
     }
-    void OnLootItem(Player* player, Item* item) override { TortoiseBots::Dashboard::OnLootItem(player, item); }
+    void OnLootItem(Player* player, Item* item) override
+    {
+        TortoiseBots::poolbags::NoteHireReceived(player, item);   // what a hire loots is its own to give (#1314)
+        TortoiseBots::Dashboard::OnLootItem(player, item);
+    }
     void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {
@@ -985,9 +1000,8 @@ public:
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // The item-leg skip's crash ledger: an instance a run gave this bot before the server stopped is destroyed before the
-            // bot can use it (a live run that still owns it keeps it).
-            TortoiseBots::run::CleanupGivenOnLogin(player);
+            // What a run gave this character's earlier Player object is gone with it (memory only).
+            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             // #815: a bot that logged out of a bot-led run's party goes back into it (once, at this login).
             TortoiseBots::run::RestoreRelogOnLogin(player);
 #endif

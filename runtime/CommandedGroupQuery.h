@@ -26,6 +26,8 @@ bool IsInCommandedGroup(Player* bot);
 // control then takes only the run's ordered mark, never a free pick
 // (CcTargetValue). Cheap: a look over the few runs.
 bool IsInRunningDungeonRun(Player* bot);
+// The same, for a run the server leads: not one a player leads.
+bool IsInServerLedDungeonRun(Player* bot);
 // The bot's running run has an active walk covering it (a party move/follow or a walk/summon naming it).
 // Cheap: the same run lookup plus two stored fields; true while the run orders the walk, not for a whole run.
 bool IsInRunWalk(Player* bot);

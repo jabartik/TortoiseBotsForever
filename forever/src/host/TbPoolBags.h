@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
@@ -25,6 +26,17 @@ void BuildCatalog();
 // Fills and upgrades the bot's bag slots. Returns how many items were
 // equipped. `why` labels the log line ("login", "level", "audit").
 std::uint32_t Sync(Player* bot, char const* why);
+
+// Binds everything a freshly provisioned HIRE holds to it (saved with the character), a second lock the core enforces
+// (#1314). Nothing for a bot that is not a hire.
+void BindHireInventory(Player* bot);
+
+// The one question asked at every way an item leaves a bot (sale, trade, mail, auction, bank): may it? Always yes for a
+// bot that is not a hire. A hire gives away only what it RECEIVED (NoteHireReceived: a player's trade, its own loot),
+// never what we stock for it. See HireBagPolicy.h.
+bool HireItemMayLeave(Player* bot, Item* item);
+void NoteHireReceived(Player* bot, Item* item);
+void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack of an entry (a quest reward)
 
 } // namespace poolbags
 } // namespace TortoiseBots

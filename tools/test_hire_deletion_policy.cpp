@@ -68,6 +68,179 @@ static void TestDecisionNames()
     CHECK(std::string(HireDeletionDecisionName(HireDeletionDecision::RefusedAccountMismatch)).find("differs") != std::string::npos);
 }
 
+// Issue #1314: one state machine for the end of a dismissed hire's character: settle out of the group, read the
+// `group_member` row through the async queue, delete, verify that the character is gone, only then drop the ledger row.
+// Every "not now" is the same answer: keep the ledger and try again. Facts are built per case from a quiet baseline.
+static DeletionFacts Facts(DeletionPhase phase)
+{
+    DeletionFacts facts;
+    facts.phase = phase;
+    return facts;
+}
+
+static void TestSettleThenRead()
+{
+    // Out of the group for less than the settle time: the queued group writes may not have landed.
+    CHECK(DecideDeletionStep(Facts(DeletionPhase::Settle)) == DeletionAction::Wait);
+    DeletionFacts settled = Facts(DeletionPhase::Settle);
+    settled.settled = true;
+    CHECK(DecideDeletionStep(settled) == DeletionAction::StartRead);
+    CHECK(kDeletionSettleSeconds == 2);
+}
+
+static void TestReadStates()
+{
+    DeletionFacts f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Pending;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);   // never answered: the ledger stays
+    // A failed read is not "no row": asked again, and after the limit the ledger stays.
+    f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Failed;
+    CHECK(DecideDeletionStep(f) == DeletionAction::StartRead);
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);
+}
+
+static void TestAnsweredRow()
+{
+    DeletionFacts f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Answered;
+    CHECK(DecideDeletionStep(f) == DeletionAction::ReadRowNow);                   // no row in the cached answer: ask once more
+    f.rowPresent = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::ReadRowNow);                   // a row of a group that is gone
+    f.groupLive = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropStaleRow);                // stale row of a live party: never left to the core
+    f.stillMember = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Hold);                         // still in it and the removal is not safe
+    f.removalSafe = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::RemoveFromGroup);
+    // More than one database worker: the queue order is not a proof, so the answer waits a fixed time first.
+    f.callbackWaitOver = false;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    // A hold has no limit: the party belongs to others and the next start tries again.
+    f.callbackWaitOver = true;
+    f.removalSafe = false;
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Hold);
+}
+
+static void TestRemovalSafety()
+{
+    CHECK(!RemovalLeavesOthersGrouped(0, false));
+    CHECK(!RemovalLeavesOthersGrouped(1, false));   // a saved party with one player back: the core would disband it
+    CHECK(RemovalLeavesOthersGrouped(2, false));
+    CHECK(RemovalLeavesOthersGrouped(1, true));     // only the hire's own player and hires: nobody else to lose
+    CHECK(RemovalLeavesOthersGrouped(0, true));
+}
+
+static void TestVerifyBeforeLedger()
+{
+    DeletionFacts f = Facts(DeletionPhase::Verify);
+    f.presence = CharacterPresence::Present;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.presence = CharacterPresence::Unknown;                                      // a failed read never counts as gone
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.abandonOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);
+    f.presence = CharacterPresence::Present;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Keep);
+    f.presence = CharacterPresence::Gone;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
+}
+
+// A normal dismissal, step by step: the row is gone, so nothing but the settle time delays it.
+static void TestNormalDismissalWalk()
+{
+    DeletionFacts f = Facts(DeletionPhase::Settle);
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.settled = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::StartRead);
+    f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Pending;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.read = RowRead::Answered;
+    CHECK(DecideDeletionStep(f) == DeletionAction::ReadRowNow);
+    f.finalRow = FinalRow::Clear;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Delete);
+    f = Facts(DeletionPhase::Verify);
+    f.presence = CharacterPresence::Present;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.presence = CharacterPresence::Gone;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
+}
+
+// Review of 37f1bb8bcb, HIGH 1: with two database workers the cached "no row" can be older than a late INSERT. Directly
+// before the delete the row is read once more, synchronously: a row of a live party is never deleted over.
+static void TestLateRowAfterCachedZero()
+{
+    DeletionFacts f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Answered;                                                   // cached: no row
+    CHECK(DecideDeletionStep(f) == DeletionAction::ReadRowNow);                   // never straight to Delete
+    f.finalRow = FinalRow::Blocks;                                                // the late INSERT is there now
+    CHECK(DecideDeletionStep(f) == DeletionAction::Resettle);                     // no delete: settle and read again
+    f.finalRow = FinalRow::Failed;                                                // no answer is not "no row"
+    CHECK(DecideDeletionStep(f) == DeletionAction::Wait);
+    f.finalRow = FinalRow::Clear;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Delete);
+    // The removal and the stale-row drop are not deletions: they never wait for the final read.
+    f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Answered;
+    f.rowPresent = true;
+    f.groupLive = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropStaleRow);
+}
+
+// Review, HIGH 2: a stale ledger row of a reused guid. An active claim always wins, in every phase.
+static void TestActiveClaimWins()
+{
+    DeletionPhase const phases[] = { DeletionPhase::Settle, DeletionPhase::Read, DeletionPhase::Verify };
+    for (DeletionPhase phase : phases)
+    {
+        DeletionFacts f = Facts(phase);
+        f.activeClaim = true;
+        f.settled = true;
+        f.read = RowRead::Answered;
+        f.presence = CharacterPresence::Gone;                                     // even a "character gone" verdict: not the new hire's
+        CHECK(DecideDeletionStep(f) == DeletionAction::Release);
+        f.finalRow = FinalRow::Clear;
+        CHECK(DecideDeletionStep(f) == DeletionAction::Release);
+    }
+    // No claim: the walk is the old one.
+    DeletionFacts f = Facts(DeletionPhase::Verify);
+    f.presence = CharacterPresence::Gone;
+    CHECK(DecideDeletionStep(f) == DeletionAction::DropLedger);
+}
+
+// Review, MEDIUM: a hold that never ends. 24 h after dismissed_at he leaves the party as any member would.
+static void TestHoldHasAnEnd()
+{
+    int64_t const dismissedAt = 1'000'000;
+    CHECK(kDeletionHoldLimitSeconds == 24 * 3600);
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt));
+    CHECK(!DeletionHoldOver(dismissedAt, dismissedAt + 23 * 3600 + 59 * 60 + 59));   // 23:59:59 h: still a hold
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 24 * 3600));                    // 24:00 h
+    CHECK(DeletionHoldOver(dismissedAt, dismissedAt + 30 * 3600));
+    // The clock is the stored dismissed_at, nothing in memory: a restart between the two keeps it. A missing or zero
+    // time has no clock yet (the caller writes one at the first hold).
+    CHECK(!DeletionHoldOver(0, dismissedAt + 100 * 3600));
+    CHECK(!DeletionHoldOver(-5, dismissedAt + 100 * 3600));
+
+    DeletionFacts f = Facts(DeletionPhase::Read);
+    f.read = RowRead::Answered;
+    f.rowPresent = true;
+    f.groupLive = true;
+    f.stillMember = true;
+    f.removalSafe = false;
+    CHECK(DecideDeletionStep(f) == DeletionAction::Hold);                             // 23:59 h
+    f.holdOver = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::RemoveFromGroup);                  // 24:00 h: leaves as any member would
+    f.holdOver = false;
+    f.removalSafe = true;
+    CHECK(DecideDeletionStep(f) == DeletionAction::RemoveFromGroup);
+}
+
 int main()
 {
     TestAllowed();
@@ -76,6 +249,15 @@ int main()
     TestAccountNotManaged();
     TestAccountMismatch();
     TestDecisionNames();
+    TestSettleThenRead();
+    TestReadStates();
+    TestAnsweredRow();
+    TestRemovalSafety();
+    TestVerifyBeforeLedger();
+    TestNormalDismissalWalk();
+    TestLateRowAfterCachedZero();
+    TestActiveClaimWins();
+    TestHoldHasAnEnd();
     std::printf("hire deletion policy: %d checks passed\n", checks);
     return 0;
 }

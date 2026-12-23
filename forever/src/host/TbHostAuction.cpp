@@ -1,4 +1,5 @@
 #include "host/TbHostAuction.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/policy/ah/AhListingPolicy.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
 
@@ -329,6 +330,8 @@ bool PostItem(Player* bot, Creature* auctioneer, Item* item, uint64_t minBid, ui
 
     if (!bot || !bot->GetSession() || !item)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() > 1)
@@ -373,6 +376,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
 
     if (!bot || !bot->GetSession() || !item || count == 0)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))   // stacks too: a hire sells only what it received (#1314)
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() <= 1)

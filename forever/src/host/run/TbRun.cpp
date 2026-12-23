@@ -37,6 +37,7 @@
 #include "host/run/TbRunRestJunk.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunGhostRescuePure.h"
+#include "host/run/TbRunPotions.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunPlayerLed.h"
@@ -2676,6 +2677,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     bool const pauseForPlayer = partyplayers::Waits(party);
     rec.pausedForPlayer = SystemRun::JoinFlagAfterScan(run.state == State::Running, pauseForPlayer, rec.pausedForPlayer);
     bool const itemsTaken = TickGiven(rec, lead, realPlayer);   // item-leg skip: a bot that left, a joined player, a give again
+    TickRunPotions(rec);                                        // potions: the same two take-backs
     // A server-owned run keeps its old note; a player-bound one names the member it waits for, kept current while the pause lasts.
     partyplayers::LeadCommander const commander = pauseForPlayer ? ReadLeadCommander(rec.leader) : partyplayers::LeadCommander();
     std::string const waitNote = !pauseForPlayer ? std::string()
@@ -3234,8 +3236,12 @@ void TickRun(RunRec& rec, uint32 nowMs)
     if (run.step != rec.seenStep ||
         (run.phase != rec.seenPhase &&
             (run.phase == Phase::Rest || rec.seenPhase == Phase::Rest)))
+    {
         RefillRunAmmo(rec, nowMs);
-    ClearRunRestJunk(rec, nowMs);      // TortoiseBots.Run.JunkAtRests: once per rest, nobody in combat
+        ClearRunRestJunk(rec, nowMs);      // TortoiseBots.Run.JunkAtRests: once per rest, nobody in combat
+        if (!facts.anyInCombat)
+            StockRunPotions(rec, false);
+    }
     Observe(rec, nowMs, &facts);
     if (run.state == State::Done)
         Finish(rec, nowMs, false, run.note);
@@ -3708,6 +3714,8 @@ void Update(uint32 diffMs)
         DrainLedgeHoldNotes();
         DrainStandPullHoldNotes();
     }
+    // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
+    SweepRunItems();
     static uint32 accumulatedMs = 0;
     accumulatedMs += diffMs;
     bool const tick = accumulatedMs >= DungeonRun::kTickMs;
@@ -3976,7 +3984,7 @@ ReplanPreflight PreflightReplan(RunRec* rec)
 }
 
 // CheckStartNeeds for a start that has not happened (`.tb run replan` asks before it stops the run): the party will also have `waiting`, and the
-// stop takes back every item the replaced run handed out, so an instance its ledger lists counts for nothing. Read only.
+// stop takes back every item the replaced run handed out, so a stack its registry entries name counts for nothing. Read only.
 NeedStart DryStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fromStep, RunRec const* replacing, std::vector<Player*> const& waiting)
 {
     NeedStart out;
@@ -4002,10 +4010,10 @@ NeedStart DryStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t from
                 continue;
             uint32 own = member->GetItemCount(item, false);
             if (replacing)
-                if (auto const given = replacing->given.find(guid); given != replacing->given.end())
-                    for (RunRec::GivenItem const& row : given->second)
-                        if (own && row.item == item && member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(row.itemGuid)))
-                            --own;
+                for (auto const& [guidLow, given] : RunGivenItems::All())
+                    if (given.run == replacing->runId && given.bot == guid.GetCounter())
+                        if (Item* held = member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guidLow)); held && held->GetEntry() == item)
+                            own -= std::min<uint32>(own, held->GetCount());
             if (own)
                 entry.carries.push_back(item);
         }
@@ -4350,6 +4358,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     Note(*rec, nowMs, "start", int32(fromStep), plan->name);
     NoteZeroMatchPulls(*rec, nowMs, leader->GetMap());
     RefillRunAmmo(*rec, nowMs);
+    StockRunPotions(*rec, true);
     LogRunTank(leader, tankRoleSet);
     if (rec->raid)
         LogRunRaid(leader, others);
@@ -4559,6 +4568,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     Note(*rec, nowMs, "start", int32(fromStep), plan->name + " (player-led: " + rec->commanderName + ")");
     NoteZeroMatchPulls(*rec, nowMs, tank->GetMap());
     RefillRunAmmo(*rec, nowMs);
+    StockRunPotions(*rec, true);
     LogRunTank(tank, tankRoleSet);
     CheckRunRecord(rec, "StartPlayerLedRun");
     out.rec = rec;
