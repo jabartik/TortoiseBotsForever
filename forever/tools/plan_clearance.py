@@ -30,7 +30,7 @@ Liveness (plan order, legs ascending, seq ascending):
     or a lane with no spawn row) is only ever a WARNING (`UNPULLED lane`, never hidden: dire_maul_north's corridor Brute was such a
     patrol and wiped a run); `unpulled_lanes=True` makes them errors. Pool alternates (guid >= 25000000) are left out;
   `pool_twins_only=True` drops only a high-guid spawn at the same point as a low-guid twin, keeping a custom map's own
-  high-guid spawns; `MAP_OPTIONS[map_id]` (the CLI applies it too) supplies the per-map neutral entries and this flag.
+  high-guid spawns; `MAP_OPTIONS[map_id]` supplies the per-map neutral entries and this flag, applied for every caller.
   `neutral`
     entries are in no pull and ignored; a wanderer's `wander` (yd, optional 9th column of the spawns lists; the committed lists do not
     carry it yet: 0) is taken off the distance.
@@ -280,8 +280,10 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
     pull_walk_yd = walk_yd if pull_walk_yd is None else pull_walk_yd
     pull_walk_error_yd = walk_error_yd if pull_walk_error_yd is None else pull_walk_error_yd
     spawns, paths = spawn_data or P.read_spawns(map_id)
-    neutral = set(neutral)
-    if pool_twins_only:
+    # The map's own neutral entries and real high-guid spawns hold for every caller, so no check can leave them out.
+    options = MAP_OPTIONS.get(map_id, {})
+    neutral = set(neutral) | set(options.get('neutral', ()))
+    if pool_twins_only or options.get('pool_twins_only'):
         # A custom map's live spawns all carry high guids with no low-guid twin (48140010+): keep them real, dropping
         # only the high-guid pool alternative beside a low-guid spawn at the same point.
         low_points = {(s['x'], s['y'], s['z']) for s in spawns if s['guid'] < POOL_GUID}

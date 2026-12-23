@@ -42,6 +42,16 @@ def plan(pull_first):
     return steps, [unit(1, 0, 101, 0.0, 0.0), unit(2, 0, 103, 50.0, -30.0), unit(6, 0, 102, 100.0, 0.0)]
 
 
+# ForeverCore 0.1.44 moved creatures under two plans. Their new rows are a change of their own; until a migration names the
+# Anvilrage Patrols (222525), the checks of those final plans are expected to fail. With the rows they must pass.
+_WORLD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sql', 'world')
+ROWS_0144 = any('222525' in open(os.path.join(_WORLD, name), encoding='utf-8').read() for name in os.listdir(_WORLD))
+
+
+def needs_0144_rows(test):
+    return test if ROWS_0144 else unittest.expectedFailure(test)
+
+
 class PlanClearance(unittest.TestCase):
     def test_walk_and_stand_findings(self):
         errs = run(*plan(False))
@@ -952,6 +962,18 @@ class Tbf1061(unittest.TestCase):
         spawns, _paths = P.read_spawns(2970)
         self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
 
+    @needs_0144_rows
+    def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
+        import test_plan_rows_forever as T
+        _steps, units = T.final_plan('the_drowned_city')
+        self.assertEqual(sorted({(u['leg'], u['seq']) for u in units if int(u['entry']) == 263229}), [])
+
+    @needs_0144_rows
+    def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
+        import test_plan_rows_forever as T
+        steps, units = T.final_plan('blackrock_depths')
+        self.assertEqual([e for e in PC.clearance_errors(steps, units, 230) if ' 222525 ' in e], [])
+
     def test_map_230_patrols_on_high_guids_are_kept_and_the_travellers_are_not_hostile(self):
         # ForeverCore 0.1.44 adds four standing Anvilrage Patrols (222525) and two friendly travellers to Blackrock Depths,
         # all on guids above the pool range, with no low-guid twin: they are real spawns.
@@ -962,7 +984,7 @@ class Tbf1061(unittest.TestCase):
         for spawn in added:
             steps = {(0, 0): row('move', spawn['x'] - 1.0, spawn['y'], z=spawn['z']),
                      (0, 1): row('move', spawn['x'] + 1.0, spawn['y'], z=spawn['z'])}
-            errs = PC.clearance_errors(steps, [], 230, spawn_data=(spawns, paths), **PC.MAP_OPTIONS.get(230, {}))
+            errs = PC.clearance_errors(steps, [], 230, spawn_data=(spawns, paths))     # no options passed
             named = any(f'living {spawn["entry"]} {spawn["guid"]}' in e for e in errs)
             self.assertEqual(named, spawn['entry'] == 222525, (spawn['guid'], errs))
 
