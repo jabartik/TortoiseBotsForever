@@ -4750,6 +4750,11 @@ bool BotInRunningRun(Player* bot)
     return rec && rec->run.state == State::Running;
 }
 
+bool BotInLiveRun(Player* bot)
+{
+    return RunOfBot(bot) != nullptr;
+}
+
 bool BotInRunWalk(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);

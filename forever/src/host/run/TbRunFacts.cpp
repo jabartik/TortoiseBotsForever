@@ -290,8 +290,10 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
 }
 
 // The lead's ranged opener is gone (a gun over the tank's bow, arrows only) although a weapon he can shoot lies in his
-// bags: out of combat he puts it back on, so the stand pull does not pause for want of one. The weapon he takes off is
-// marked as moved by hand, so the gear audit leaves it in the bags.
+// bags: out of combat he puts it back on, so the stand pull does not pause for want of one. The weapon he takes off
+// carries the run's own mark, not a player's: the gear audit leaves it in the bags while he cannot shoot it, and this
+// puts it back on once it is the one that shoots. A player's pins hold: a worn weapon ordered with
+// `.bot equip` stays on, and one kept for the bags stays there.
 void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
 {
     if (lead->IsInCombat())
@@ -299,11 +301,21 @@ void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
     Item* const worn = lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
     if (worn && ai::ItemUsageValue::RangedShootsNow(lead, ai, worn->GetTemplate()))
         return;
+    auto pin = [ai](Item* item)
+    {
+        AiObjectContext* const context = ai->GetAiObjectContext();
+        int32 const id = int32(item->GetEntry());
+        return context->HasValue("force item usage", id) ? context->GetValue<ai::ForceItemUsage>("force item usage", id)->Get()
+                                                         : ai::ForceItemUsage::FORCE_USAGE_NONE;
+    };
+    if (worn && pin(worn) == ai::ForceItemUsage::FORCE_USAGE_EQUIP)
+        return;
     Item* best = nullptr;
-    auto consider = [lead, ai, &best](Item* item)
+    auto consider = [lead, ai, &best, &pin](Item* item)
     {
         uint16 dest = 0;
         if (item && !tbhost::hostmoved::Is(lead->GetGUID(), item->GetGUID()) &&
+            pin(item) != ai::ForceItemUsage::FORCE_USAGE_BAG &&
             ai::ItemUsageValue::RangedShootsNow(lead, ai, item->GetTemplate()) &&
             (!best || item->GetTemplate()->GetBaseItemLevel() > best->GetTemplate()->GetBaseItemLevel()) &&
             lead->CanEquipItem(EQUIPMENT_SLOT_RANGED, dest, item, true) == EQUIP_ERR_OK)
@@ -321,7 +333,7 @@ void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
     lead->SwapItem(best->GetPos(), std::uint16_t((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED));
     if (lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) != best)
         return;
-    tbhost::hostmoved::Note(lead->GetGUID(), taken);
+    tbhost::hostmoved::NoteRunTaken(lead->GetGUID(), taken);
     // The selected ammunition may still be the other weapon's: take a stack of this one's (a thrown weapon has none).
     uint32 const kind = best->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN ? ITEM_SUBCLASS_BULLET : ITEM_SUBCLASS_ARROW;
     if (best->GetTemplate()->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)

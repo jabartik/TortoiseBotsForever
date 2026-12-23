@@ -766,6 +766,11 @@ bool EquipUpgradesAction::Execute(Event& event)
         // `.tb equip` is an explicit order and still wears it.
         if (tbhost::hostmoved::Is(bot->GetGUID(), item->GetGUID()))
             continue;
+        // What a run's put-back took off the lead stays in the bags while he cannot shoot it, or a traded gun would go
+        // straight back on.
+        if (tbhost::hostmoved::IsRunTaken(bot->GetGUID(), item->GetGUID()) &&
+            !ItemUsageValue::RangedShootsNow(bot, ai, item->GetTemplate()))
+            continue;
         // Re-score against the equipment as it stands now: the visitor scored
         // every candidate before the loop ran, so after equipping one item a
         // later candidate would still carry the usage it got for the slot it
