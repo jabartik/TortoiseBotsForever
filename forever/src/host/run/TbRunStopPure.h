@@ -145,6 +145,18 @@ inline bool LeadReadTick(LeadWatch& w, bool leadDead, uint32_t dtMs)
 }
 
 // The pause note of the unreadable lead (a resume goes on, a stop ends the run).
+// #1265: in a player's party a lead bot dead for the binding's grace pauses the run (the binding stays while the run lives).
+inline bool DeadLeadPauseDue(bool playersParty, bool running, uint32_t deadMs, int64_t graceMs)
+{
+    return playersParty && running && graceMs >= 0 && static_cast<int64_t>(deadMs) >= graceMs;
+}
+
+inline std::string DeadLeadPauseNote(std::string const& leadName, uint32_t deadMs)
+{
+    return "the lead bot " + leadName + " has been dead for " + std::to_string(deadMs / 1000) +
+        " s: get out of the fight, .bot revive all, then .bot run resume";
+}
+
 inline std::string UnreadableLeadNote(std::string const& leadName, uint32_t waitedMs)
 {
     return "lead-unreadable: the lead bot " + leadName + " has been out of the world or mid-teleport for " + std::to_string(waitedMs / 1000) +

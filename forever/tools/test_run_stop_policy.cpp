@@ -177,6 +177,23 @@ static void TestLeadDead()
     CHECK(!sp::LeadReadTick(brief, true, 1000));
 }
 
+// #1265: a player's run whose lead bot lies dead past the binding's grace pauses once; a bot-only party never does.
+static void TestDeadLeadPause()
+{
+    CHECK(!sp::DeadLeadPauseDue(true, true, 179999, 180000));
+    CHECK(sp::DeadLeadPauseDue(true, true, 180000, 180000));
+    CHECK(!sp::DeadLeadPauseDue(false, true, 900000, 180000)); // no real player: the proven bot-only runs
+    CHECK(!sp::DeadLeadPauseDue(true, false, 900000, 180000)); // paused or done already
+    CHECK(!sp::DeadLeadPauseDue(true, true, 900000, -1));
+    // The glue zeroes the clock at the pause and a paused run does not tick it: a resume gets a full 180 s again.
+    sp::LeadWatch w;
+    w.deadMs = 0;
+    sp::LeadReadTick(w, true, 1000);
+    CHECK(!sp::DeadLeadPauseDue(true, true, w.deadMs, 180000));
+    sp::LeadReadTick(w, true, 179000);
+    CHECK(sp::DeadLeadPauseDue(true, true, w.deadMs, 180000));
+}
+
 int main()
 {
     TestStop();
@@ -185,6 +202,7 @@ int main()
     TestReleaseAndStart();
     TestLeadUnreadable();
     TestLeadDead();
+    TestDeadLeadPause();
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

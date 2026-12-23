@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""#1265: a player's party wipes and the run is gone. The rules are pure (cmd_binding_life_check.cpp, test_run_stop_policy.cpp,
+test_dungeon_run_policy.cpp); these pin the glue that only builds against the core, and that a bot-led run with a parked
+commander (outside the party, no real player in it) is left as it was."""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def text(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+class PlayerWipeWiring(unittest.TestCase):
+    def test_only_an_in_party_binding_with_a_live_run_holds_the_lead(self):
+        binding = text("forever/src/host/cmd/TbCmdBinding.cpp")
+        facts = binding[binding.index("L::Facts FactsFor("):binding.index("return facts;", binding.index("L::Facts FactsFor("))]
+        self.assertIn("(m.flags & L::FlagInParty) && run::PlayerRunHolds(lead->GetGUID(), commander)", facts)
+        self.assertIn("m.leadDeadSinceMs = NowMs();", facts)  # the grace starts when the run ends
+        run = text("forever/src/host/run/TbRun.cpp")
+        holds = run[run.index("bool PlayerRunHolds("):]
+        holds = holds[:holds.index("\n}\n")]
+        self.assertIn("!Ended(*rec)", holds)
+        self.assertIn("rec->commander == player || rec->bindingPlayer == player", holds)
+
+    def test_a_players_run_pauses_on_a_long_dead_lead_and_a_bot_party_does_not(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        at = run.index("stoppolicy::DeadLeadPauseDue(")
+        pause = run[at:run.index("return;", at)]
+        self.assertIn("IsPlayerLed(rec) || !facts.players.empty()", pause)  # no real player, no pause
+        self.assertIn('PauseWith(rec, "lead-dead");', pause)
+        self.assertIn("rec.leadWatch.deadMs = 0;", pause)
+
+
+if __name__ == "__main__":
+    unittest.main()

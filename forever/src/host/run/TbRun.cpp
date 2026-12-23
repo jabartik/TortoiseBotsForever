@@ -27,6 +27,7 @@
 #include "host/run/TbRunTuning.h"
 #include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunBindingPure.h"
+#include "host/cmd/TbCmdBindingStore.h"
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
@@ -466,6 +467,12 @@ bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
             (!entranceHeld || (rec->run.state == DungeonRun::State::Running && rec->run.entranceWay)))
             return true;
     return false;
+}
+
+bool PlayerRunHolds(ObjectGuid lead, ObjectGuid player)
+{
+    RunRec const* const rec = Find(lead);
+    return rec && !Ended(*rec) && (rec->commander == player || rec->bindingPlayer == player);
 }
 
 std::vector<ai::DungeonPlan const*> PlansInUse()
@@ -2935,6 +2942,16 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
         Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));
+    // #1265: the recovery had the binding's grace: a player's run pauses (a paused run sends no `revive party`, so not at once).
+    if (stoppolicy::DeadLeadPauseDue(IsPlayerLed(rec) || !facts.players.empty(), run.state == State::Running,
+            rec.leadWatch.deadMs, cmd::store::LeadDeadGraceMs()))
+    {
+        DungeonRun::Pause(run, stoppolicy::DeadLeadPauseNote(rec.leaderName, rec.leadWatch.deadMs));
+        PauseWith(rec, "lead-dead");
+        rec.leadWatch.deadMs = 0; // a paused run does not count on: a resume gets the whole grace again
+        Observe(rec, nowMs, nullptr);
+        return;
+    }
     DungeonRun::ApplyPlayerFacts(facts);
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
