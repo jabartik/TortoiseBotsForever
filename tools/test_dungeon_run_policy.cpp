@@ -14653,6 +14653,76 @@ static void TestOpenBringWayBack()
     }
 }
 
+static void TestOpenBringNoLoop()
+{
+    // A member who always ends away from both ends: the crossing is taken back once, then the run pauses naming him.
+    {
+        DungeonPlan const plan = PitWayPlan();
+        Run r = Start(&plan);
+        PitWorld w;
+        w.All(-22, -328, 31.7f);
+        std::size_t seen = 0;
+        for (int i = 0; i < 600 && r.state == State::Running; ++i)
+        {
+            w.Step(r, 4);
+            if (std::count(w.orders.begin(), w.orders.end(), "portal") > static_cast<std::ptrdiff_t>(seen))
+            {
+                ++seen;
+                w.Put(4, 20, -460, -18); // neither at the start point nor by the landing
+            }
+        }
+        if (r.state != State::Paused)
+            std::cerr << "crossing loop: " << seen << " orders, " << r.note << "\n";
+        CHECK(r.state == State::Paused && seen == 2);
+        CHECK(r.note.find("Hunty") != std::string::npos);
+        // The player's resume starts the count over.
+        CHECK(Resume(r) && r.bringBacks == 0);
+    }
+
+    // The row after the landing is a long walk: the party together on the far side goes on from where it stands.
+    DungeonPlan walk = PitWayPlan();
+    walk.steps.erase(walk.steps.begin() + 3); // no rest on the landing
+    walk.steps[3] = Step(PlanStepKind::Move, 20, -470, -18.6f);
+    for (int why = 0; why < 2; ++why)
+    {
+        Run r = Start(&walk);
+        PitWorld w;
+        CrossToPit(r, w);
+        w.All(35, -500, -18);
+        if (!why) // a resume, more than 8 yd from the landing
+        {
+            Pause(r, "a pause on the way");
+            CHECK(Resume(r));
+        }
+        else // the lead bot alone dies and is raised where it lies
+            w.man[0].alive = false;
+        for (int i = 0; i < 60 && r.state == State::Running && r.step < 4; ++i)
+            w.Step(r);
+        if (r.state == State::Paused || r.step < 4)
+            std::cerr << "far side " << why << ": step " << r.step << ", " << r.note << "\n";
+        CHECK(r.state != State::Paused && r.step >= 4); // the walk is the plan's last row
+    }
+
+    // A resume on the landing keeps the landing as the way back: a later wipe still returns there.
+    {
+        DungeonPlan const plan = PitWayPlan();
+        Run r = Start(&plan);
+        PitWorld w;
+        CrossToPit(r, w);
+        Pause(r, "a pause on the landing");
+        CHECK(Resume(r));
+        for (int i = 0; i < 8 && r.state == State::Running && r.regroup; ++i)
+            w.Step(r);
+        CHECK(r.state == State::Running && r.step == 3);
+        w.Wipe();
+        for (int i = 0; i < 150 && r.state == State::Running && !(r.step >= 4 && w.man[0].alive); ++i)
+            w.Step(r);
+        if (r.state != State::Running || r.step < 4)
+            std::cerr << "wipe after a resume: step " << r.step << ", " << r.note << "\n";
+        CHECK(r.state == State::Running && r.step >= 4 && w.man[0].z < 0);
+    }
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -116426,6 +116496,7 @@ int main()
     TestPortalLanding();
     TestOpenBringRoute();
     TestOpenBringWayBack();
+    TestOpenBringNoLoop();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();
