@@ -29,6 +29,10 @@ Proven: a full run of the 80-step plan on ForeverCore 0.1.43 (2026-12-23, level 
 killed all five bosses with 0 deaths, 0 wipes, 0 pauses and 0 helps in 29.2 minutes. Before it, steps 0 to 16 passed
 2 times of 2 with the same rows.
 
+On ForeverCore 0.1.44 the firing stand of pull group 3 (leg 0 seq 9) stands 3 yards further, at -8802.9 2970.0: from the
+old stand a pillar hid an Enchantress. With that row a full run on 0.1.44 (2026-12-23, level 55) finished 80 of 80 steps
+with 0 deaths, 0 wipes and 0 pauses in 27.7 minutes.
+
 Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 80 steps, 34
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not
 live-checked)`; the plan row's own `comment` changes only when the plan is exported again.
