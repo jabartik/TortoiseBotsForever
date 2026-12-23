@@ -183,6 +183,14 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("ai::PlanFollowAtMagma(wet, engaged, slotWet, beside, refused)", follow)
         self.assertNotIn("MoveFollow(target, 0.0f", follow)              # the leader's own spot is not the goal: dry floor beside him is
 
+    def test_the_rest_bars_ranged_chases_and_move_to_too(self):
+        chase = self.body("bool MovementAction::HoldChaseOutOfMagma")
+        self.assertNotIn("return !(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased);", chase)
+        self.assertIn("MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX()", chase)
+        move = self.body("bool MovementAction::MoveTo2(")
+        self.assertIn("MagmaRouteResting(route)", move)
+        self.assertIn("!orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(", move)
+
     def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
         execute = self.body("bool LeaveMagmaAction::Execute")
         self.assertIn("if (next == 0)\n                leaveRejects.Clear();", execute)

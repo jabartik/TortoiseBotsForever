@@ -408,6 +408,8 @@ namespace ai
         // #1265: the follow's start check outside the instance guard: a dry follower waits in front of magma the walk rule does not let him
         // finish (MagmaHazardPolicy.h MagmaFollowAllowed).
         bool HoldFollowAtMagma(Unit* target, float distance, float angle);
+        // #1265: true when the retry cap's rest refuses `route` (walked from the bot's spot): a dry bot, a resting place, magma there.
+        bool MagmaRouteResting(std::vector<ai::MagmaPoint> const& route);
         // AiPlayerbot.AvoidCreatureAuras: true when a move's end point lies in
         // a listed creature's ring (rear flank, set behind, move out of
         // collision refuse it; the hazard registry only bends the path). A

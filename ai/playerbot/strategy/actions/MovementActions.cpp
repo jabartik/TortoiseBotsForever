@@ -3537,6 +3537,29 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         return false;
     }
 
+    // #1265: a resting place (three turn-backs) takes no MoveTo either, on any map. A player's order and the exit's own walk pass.
+    bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
+        static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
+    if (!movePath.empty() && !orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(WorldTimer::getMSTime()))
+    {
+        std::vector<ai::MagmaPoint> route;
+        route.reserve(movePath.getPath().size());
+        for (PathNodePoint const& p : movePath.getPath())
+        {
+            ai::MagmaPoint m;
+            m.x = p.point.getX();
+            m.y = p.point.getY();
+            m.z = p.point.getZ();
+            route.push_back(m);
+        }
+        if (MagmaRouteResting(route))
+        {
+            lastMove.setPath(TravelPath());
+            lastMove.moveFailReason = MOVE_FAIL_MAGMA;
+            return false;
+        }
+    }
+
     if(ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
     {
         for (auto& p : movePath.GetPath())
@@ -4784,6 +4807,21 @@ bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle
     return true;
 }
 
+// #1265: the retry cap's rest for a walk that no other check reads (a ranged chase, a MoveTo): while a place rests, a dry bot starts no route
+// into the magma there.
+bool MovementAction::MagmaRouteResting(std::vector<ai::MagmaPoint> const& route)
+{
+    ai::MagmaTurnBacks const& turnBacks = AI_VALUE(LastMovement&, "last movement").magmaTurnBacks;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (route.empty() || !turnBacks.Resting(nowMs))
+        return false;
+    TerrainInfo const* const terrain = bot->GetMap()->GetTerrain();
+    if (!terrain || LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+        return false;
+    ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
+    return ahead.found && turnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x, ahead.at.y);
+}
+
 bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle)
 {
     // Where the guard runs at all, as above. Outside it (the open world) a melee chase still reads its route for a bot that has just walked
@@ -4791,7 +4829,16 @@ bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, fl
     if (!MagmaGuardOn(bot))
     {
         Unit* const chased = dynamic_cast<Unit*>(target);
-        return !(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased);
+        if (!chased)
+            return false;
+        if (!(distance > 0.0f))
+            return HoldMeleeChaseRoute(chased);
+        // A ranged chase is stopped only by the retry cap's rest, and only where it would walk at all.
+        if ((bot->IsWithinDistInMap(chased, distance) && bot->IsWithinLOSInMap(chased)) ||
+            !MagmaRouteResting(MagmaMeshRoute(bot, chased->GetPositionX(), chased->GetPositionY(), chased->GetPositionZ())))
+            return false;
+        ai->StopMoving();
+        return true;
     }
     // A zero-offset (melee) chase has no angle: the core sends the bot to a
     // random attack point on the melee ring, so the whole ring decides.
