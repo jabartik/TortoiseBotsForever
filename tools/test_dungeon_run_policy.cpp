@@ -13796,13 +13796,6 @@ static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
             f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
         f.seen = false;
         f.pointLiquid = [](float, float, float) { return false; };
-        f.rezBodiesRead = true; // the bodies read clear: the resume keeps the return where it is
-        for (std::string const& name : f.deadNames)
-        {
-            RezBodyRead body;
-            body.name = name;
-            f.rezBodies.push_back(body);
-        }
         f.pointFloorZ = [](float, float, float z) { return z; };
         return f;
     };
@@ -13818,8 +13811,6 @@ static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
     // Up again in part: the priest (Ann), the mage and the rogue 80 yd off, the tank and the hunter dead by the boss.
     Facts part = facts(130.0f, {"Tanky", "Hun"},
         {MemberAt("Ann", 48.0f, 0.0f, 0.0f, 82.0f), MemberAt("Bo", 46.0f, 0.0f, 0.0f, 84.0f), MemberAt("Di", 44.0f, 0.0f, 0.0f, 86.0f)});
-    Pause(r, "a back-off: paused by the test");
-    CHECK(Resume(r));
     std::uint32_t at = 0;
     for (; at <= 120000 && r.state == State::Running && r.ghostRescues.empty(); at += kTickMs)
     {
@@ -14151,8 +14142,8 @@ static void TestSkipOfALivingBossReturnsFirst()
 }
 
 // #1265 (live Zul'Farrak step 81): the run paused with a full wipe's return still owed, and the resume sent `revive party`
-// while the dead lay among the mobs: two more wipes. Such a resume now takes the entrance way of the full wipe: nobody is
-// released where he lies, every dead member rises at the instance entrance (WipeGhostReturn), then the return goes on.
+// while the dead lay among the mobs: two more wipes. Every such resume takes the entrance way of the full wipe: nobody is
+// raised where he lies, every dead member rises at the instance entrance (WipeGhostReturn), then the return goes on.
 static Facts ResumeOwedFacts(std::vector<std::string> const& dead, float x)
 {
     Facts f = Party(x);
@@ -14170,114 +14161,63 @@ static Facts ResumeOwedFacts(std::vector<std::string> const& dead, float x)
     return f;
 }
 
-// One tick with the glue's part played: the bodies' read when asked (`held` lie by a living mob) and the rescue read.
-static std::string ResumeOwedTick(Run& r, Facts& f, std::vector<std::string> const& held)
+// One tick with the glue's part played: the rescue read, when asked.
+static std::string ResumeOwedTick(Run& r, Facts& f)
 {
-    f.rezBodiesRead = r.rezBodyScanWanted;
-    f.rezBodies.clear();
-    if (r.rezBodyScanWanted)
-        for (std::string const& name : f.deadNames)
-        {
-            RezBodyRead body;
-            body.name = name;
-            body.x = 100.0f;
-            if (std::find(held.begin(), held.end(), name) != held.end())
-            {
-                StandPackReach pack;
-                pack.entry = 7246;
-                pack.guid = 77;
-                pack.x = 102.0f;
-                pack.reachYd = 20.0f;
-                body.packs = {pack};
-            }
-            f.rezBodies.push_back(body);
-        }
     if (r.rescueScanWanted)
         RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
     return Tick(r, f, kTickMs);
 }
 
-// The night: a full wipe on the pull, the pause with its return owed, the resume.
-static Run ResumeOwedRun(const DungeonPlan& plan)
-{
-    Run r = Start(&plan, 3);
-    Facts down = ResumeOwedFacts({"Tanky", "Ann", "Bo", "Cy", "Di"}, 95.0f);
-    ResumeOwedTick(r, down, {});
-    CHECK(r.wipeReturnOwed);
-    Pause(r, "a back-off: 8 member deaths in the last 5 min");
-    CHECK(Resume(r));
-    return r;
-}
-
-static void TestResumeOwedWithABodyByMobsTakesTheEntranceWay()
+static void TestResumeOwedTakesTheEntranceWay()
 {
     DungeonPlan plan;
     plan.steps = {Step(PlanStepKind::Move, 0.0f), Step(PlanStepKind::Move, 20.0f), Step(PlanStepKind::Move, 40.0f),
         PullStep(100.0f, {7246})};
     std::vector<std::string> const down = {"Tanky", "Ann", "Bo", "Cy"};
-    // The resume came in the middle of the fight: nothing is released then, and 10 quiet seconds after it the bodies are
-    // read; one lies by a mob, so every dead member goes to the entrance, one raise each, and nobody is released.
+    for (bool const lastDies : {false, true})
     {
-        Run r = ResumeOwedRun(plan);
+        // The night: a full wipe on the pull, the pause with its return owed, the resume in the middle of the fight.
+        Run r = Start(&plan, 3);
+        Facts wipe = ResumeOwedFacts({"Tanky", "Ann", "Bo", "Cy", "Di"}, 95.0f);
+        ResumeOwedTick(r, wipe);
+        CHECK(r.wipeReturnOwed);
+        Pause(r, "a back-off: 8 member deaths in the last 5 min");
+        CHECK(Resume(r));
+        CHECK(r.entranceWay);
         Facts fight = ResumeOwedFacts(down, 95.0f);
         fight.anyInCombat = true;
         for (int i = 0; i < 5; ++i)
-            CHECK(ResumeOwedTick(r, fight, {"Ann"}) != "revive party");
+            CHECK(ResumeOwedTick(r, fight) != "revive party");
         std::vector<std::string> dead = down;
+        if (lastDies)
+            dead.push_back("Di"); // the survivor dies: the regroup starts again inside the same return
         float x = 95.0f;
         std::set<std::string> raised;
-        std::uint32_t quiet = 0;
-        for (; quiet <= 60000 && !dead.empty() && r.state == State::Running; quiet += kTickMs)
+        std::size_t const all = dead.size();
+        for (std::uint32_t ms = 0; ms <= 60000 && !dead.empty() && r.state == State::Running; ms += kTickMs)
         {
             Facts f = ResumeOwedFacts(dead, x);
-            CHECK(ResumeOwedTick(r, f, {"Ann"}) != "revive party");
-            if (!r.ghostRescues.empty())
+            CHECK(ResumeOwedTick(r, f) != "revive party");
+            for (std::string const& name : r.ghostRescues)
             {
-                CHECK(quiet + kTickMs >= kResumeBodyQuietMs);
-                for (std::string const& name : r.ghostRescues)
-                {
-                    raised.insert(name);
-                    dead.erase(std::remove(dead.begin(), dead.end(), name), dead.end());
-                }
+                raised.insert(name);
+                dead.erase(std::remove(dead.begin(), dead.end(), name), dead.end());
                 x = 0.0f; // the entrance
             }
         }
-        CHECK(raised.size() == down.size() && dead.empty());
+        CHECK(raised.size() == all && dead.empty());
         // Everybody up: the owed return walks as always.
         bool rescued = false;
         for (int i = 0; i < 300 && r.state == State::Running && (r.regroup || r.wipeReturnOwed || r.strandOn || r.strandDue); ++i)
         {
             Facts f = ResumeOwedFacts({}, x);
-            std::string const order = ResumeOwedTick(r, f, {});
+            std::string const order = ResumeOwedTick(r, f);
             rescued = rescued || order.compare(0, 7, "rescue ") == 0;
             if (order.compare(0, 12, "rescue from ") == 0)
                 x = 40.0f;
         }
-        CHECK(rescued && r.state == State::Running && !r.wipeReturnOwed);
-    }
-    // Every body clear: the revive as today, nobody raised by name.
-    {
-        Run r = ResumeOwedRun(plan);
-        std::string order;
-        for (int i = 0; i < 6 && order != "revive party"; ++i)
-        {
-            Facts f = ResumeOwedFacts(down, 95.0f);
-            order = ResumeOwedTick(r, f, {});
-            CHECK(r.ghostRescues.empty());
-        }
-        CHECK(order == "revive party");
-    }
-    // Bodies the glue could not read are no clear ones.
-    {
-        Run r = ResumeOwedRun(plan);
-        bool raised = false;
-        for (int i = 0; i < 6; ++i)
-        {
-            Facts f = ResumeOwedFacts(down, 95.0f);
-            CHECK(Tick(r, f, kTickMs) != "revive party");
-            raised = raised || !r.ghostRescues.empty();
-        }
-        CHECK(raised);
+        CHECK(rescued && r.state == State::Running && !r.wipeReturnOwed && !r.entranceWay);
     }
 }
 
@@ -119338,7 +119278,7 @@ int main()
     TestMemberDeathLoopEdges();
     TestLiquidDeathRoundsPauseAtTheSecond();
     TestDeadLeadPausesOnTheRegroupsRevive();
-    TestResumeOwedWithABodyByMobsTakesTheEntranceWay();
+    TestResumeOwedTakesTheEntranceWay();
     TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();

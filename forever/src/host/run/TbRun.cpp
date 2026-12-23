@@ -450,10 +450,12 @@ std::vector<RunRec*> All()
     return out;
 }
 
-bool LiveRunMember(ObjectGuid bot)
+bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
 {
     for (auto const& [guid, rec] : Table())
-        if (rec && stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending) && (rec->leader == bot || rec->bound.count(bot)))
+        if (rec && stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending) && (rec->leader == bot || rec->bound.count(bot)) &&
+            (!entranceHeld || rec->run.entranceWay ||
+                (rec->run.state == DungeonRun::State::Paused && rec->run.wipeReturnOwed && !rec->run.wipeReturnStandRow)))
             return true;
     return false;
 }
@@ -856,7 +858,7 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         t.teleporting = bot->IsBeingTeleported();
         t.inRunInstance = rec.run.plan && rec.instanceId &&
             ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId);
-        // #1265: the entrance way (a resume with the dead by mobs) takes a body to the door too, resurrected on arrival.
+        // #1265: the entrance way (a resume with the return owed) takes a body to the door too, resurrected on arrival.
         if (ghostrescue::DecideRequest(t, !farBody && !rec.run.entranceWay) != ghostrescue::Request::Teleport)
             continue;
         if (farBody)
@@ -3102,7 +3104,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
                         break;
                     }
                 }
-            // #1265: with a full wipe's return owed nobody is released here: the resume below judges the bodies first.
+            // #1265: with a full wipe's return owed nobody is released here: the resume below takes the entrance way.
             if (deadToRelease && !(run.wipeReturnOwed && !run.wipeReturnStandRow))
             {
                 Issue(rec, "revive party", nowMs);

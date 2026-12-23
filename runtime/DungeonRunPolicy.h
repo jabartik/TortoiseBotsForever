@@ -1582,9 +1582,6 @@ constexpr std::uint32_t kReviveBringTries = 2;
 // The lead bot dead with a member waiting for its bring, out of combat, this long: the dead are raised beside that member
 // (DeadLeadRaiseTick).
 constexpr std::uint32_t kDeadLeadRaiseMs = 30000;
-// A resume with a full wipe's return owed reads the bodies only after this long with nobody fighting (when somebody was):
-// units running home are read at home again.
-constexpr std::uint32_t kResumeBodyQuietMs = 10000;
 // A full wipe's return still owed keeps the dead this long out of combat before the dead-lead raise takes them.
 constexpr std::uint32_t kOwedReturnRaiseMs = 45000;
 // A landing's read counts only while the member it lies beside stands this close to where it was read: the raise lands
@@ -5984,13 +5981,7 @@ struct Run
     std::vector<RaiseSpot> raiseSpots;
     std::uint64_t raiseAskAtMs = 0;
     std::string raiseWhy;
-    // A resume with a full wipe's return owed (ResumeEntranceTick): the bodies are still to be judged (asked, and quiet for
-    // kResumeBodyQuietMs after a fight), or one lies by a mob and the dead take the entrance way.
-    bool entranceAsk = false;
-    bool entranceAsked = false;
-    bool entranceFought = false;
-    std::uint32_t entranceQuietMs = 0;
-    bool entranceWay = false;
+    bool entranceWay = false; // a resume with a full wipe's return owed: the dead take the entrance way (ResumeEntranceTick)
     bool raiseSent = false; // a raise beside a spot went out for these dead (the wipe return's ghost raise stands aside)
     bool raiseRefused = false; // ... or its teleport was refused (DeadLeadRaiseRefused)
     // The skip of a living boss (BossSkipArm, BossSkipSettle): the boss row whose living boss was last read, where and how far he wakes;
@@ -11749,8 +11740,6 @@ inline void BeginRegroup(Run& r)
     r.wipeFightAfterUp = false;
     r.wipeFightBeforeUp = false;
     r.wipeDeadSeen = false;
-    r.entranceAsk = r.entranceAsked = r.entranceFought = r.entranceWay = false; // a new regroup, a new judgment
-    r.entranceQuietMs = 0;
     r.deadLeadMs = 0; // the dead-lead raise's clock, asked landings and reason are the regroup's
     r.raiseSpots.clear();
     r.raiseAskAtMs = 0;
@@ -13174,7 +13163,7 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     bool const standOwed = r.wipeReturnOwed && r.wipeReturnStandRow;
     BeginRegroup(r);
     r.wipeReturnStandRow = standOwed;
-    r.entranceAsk = WipeReturnRaisesAtEntrance(r); // #1265: nobody is released where he lies before the bodies are judged
+    r.entranceWay = WipeReturnRaisesAtEntrance(r); // #1265: nobody is raised where he lies
     r.standRefused = standRefusedKept;
     r.standRefusedIdx = standRefusedIdxKept;
     r.walkBackDue = true; // a party revived at the entrance walks back the plan's way
@@ -29888,53 +29877,16 @@ inline bool WipeReturnRaisesAtEntrance(const Run& r)
     return (r.wipeReturnOwed || r.wipeReturnDue) && !r.wipeReturnStandRow;
 }
 
-// #1265 (live Zul'Farrak step 81): a resume with a full wipe's return owed. A dead body by a living hostile, or one not
-// read, takes the entrance way of the full wipe: nobody is released where he lies (the holds cover every dead member),
-// the dead rise at the instance entrance (WipeGhostReturn), then the return walks. All clear: the revive as today.
-inline bool EntranceHoldsRevive(const Run& r)
+// #1265 (live Zul'Farrak step 81): a resume with a full wipe's return owed takes the full wipe's entrance way: nobody is
+// raised where he lies, the dead rise at the instance entrance (WipeGhostReturn), then the return walks. A regroup that
+// starts again inside that return keeps it. Over once all are up, the return is not owed, or the lead bot is in another
+// part of the instance (the return does not own the dead there).
+inline void ResumeEntranceTick(Run& r, const Facts& f)
 {
-    return r.entranceAsk || r.entranceWay;
-}
-inline void ResumeEntranceTick(Run& r, const Facts& f, std::uint32_t dt)
-{
-    // (In another part of the instance the return does not own the dead: nothing to decide, as today.)
     if ((f.dead == 0 && f.leadAlive) || !WipeReturnRaisesAtEntrance(r) || LeadInOtherPart(r, f))
-        r.entranceAsk = r.entranceWay = false;
+        r.entranceWay = false;
     if (r.entranceWay)
-        r.rezBodyHeld = f.deadNames;
-    if (!r.entranceAsk || r.state != State::Running)
-        return;
-    r.rezBodyHeld = f.deadNames; // no resurrection either before the bodies are judged
-    if (f.anyInCombat || f.leadInCombat)
-    {
-        r.entranceFought = true;
-        r.entranceQuietMs = 0;
-        return;
-    }
-    r.entranceQuietMs += dt;
-    if (r.entranceFought && r.entranceQuietMs < kResumeBodyQuietMs)
-        return;
-    if (!r.entranceAsked)
-    {
-        r.entranceAsked = true;
-        r.rezBodyScanWanted = true; // answered on the next tick
-        return;
-    }
-    bool clear = true;
-    for (std::string const& name : f.deadNames)
-    {
-        if (name.empty() || std::find(f.absentNames.begin(), f.absentNames.end(), name) != f.absentNames.end() ||
-            std::find(f.ghostNames.begin(), f.ghostNames.end(), name) != f.ghostNames.end())
-            continue;
-        RezBodyRead const* const body = f.rezBodiesRead ? RezBodyOf(f, name) : nullptr;
-        float yd = 0.0f;
-        if (!body || RezBodyPack(r, f, *body, yd))
-            clear = false;
-    }
-    r.entranceAsk = false;
-    r.entranceWay = !clear;
-    if (clear)
-        r.rezBodyHeld.clear();
+        r.rezBodyHeld = f.deadNames; // no resurrection either
 }
 
 // Whether this tick asks the glue for the dead's bodies' own read (Run::rezBodyScanWanted): someone is dead and the
@@ -50017,7 +49969,7 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
     bool const owed = WipeReturnRaisesAtEntrance(r);
     bool const quiet = f.reviveRouteReturn && f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on &&
         r.state == State::Running && r.plan && !f.leadAlive && !DeadLeadFight(f) && !EngagedPlanBoss(r, f) &&
-        !r.entranceAsk && !r.entranceWay; // the entrance way has the dead
+        !r.entranceWay; // the entrance way has the dead
     // The members a raise can land beside: alive, in the lead bot's copy, on dry ground. Those waiting for their bring
     // first; with a wipe's return owed, every other living member too.
     std::vector<RaiseSpot> spots;
@@ -58095,7 +58047,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     else
         SyncRezBodyHeld(r, f);
     r.rezBodyScanWanted = RezBodyScanDue(r, f);
-    ResumeEntranceTick(r, f, dt);
+    ResumeEntranceTick(r, f);
     DriftUpdate(r, f);
     if (MemberDeathLoopTick(r, f, combatForRounds))
         return order;
@@ -58324,7 +58276,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     if (!r.ghostRescues.empty())
                         r.raiseRefused = false; // the return has taken them: its raise landing is waited for
                     // A member lying as a body still releases (the group revive); a ghost is left to its own run back.
-                    if (f.dead > f.ghosts && !f.rezInProgress && !EntranceHoldsRevive(r) && (!r.reviveSent || r.regroupMs % 60000 < dt))
+                    if (f.dead > f.ghosts && !f.rezInProgress && !r.entranceWay && (!r.reviveSent || r.regroupMs % 60000 < dt))
                     {
                         r.reviveSent = true;
                         order = "revive party";
@@ -58361,7 +58313,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 return order;
             }
             // The walk is no reason to leave a member still dead where it lies: the revive goes out as the regroup's own would (first, then each minute).
-            if ((f.dead > 0 || !f.leadAlive) && !EntranceHoldsRevive(r) && (!r.reviveSent || r.regroupMs % 60000 < dt))
+            if ((f.dead > 0 || !f.leadAlive) && !r.entranceWay && (!r.reviveSent || r.regroupMs % 60000 < dt))
             {
                 r.reviveSent = true;
                 order = "revive party";
@@ -58409,7 +58361,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             {
                 r.note = "regroup: the lead bot revived in another part of the instance: waiting for " +
                     OtherPartDeadNames(f) + " (dead) before the rescue teleport";
-                if (!EntranceHoldsRevive(r) && (!r.reviveSent || r.regroupMs % 60000 < dt))
+                if (!r.entranceWay && (!r.reviveSent || r.regroupMs % 60000 < dt))
                 {
                     r.reviveSent = true;
                     order = "revive party";
@@ -58544,7 +58496,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     ", so no revive there (waiting for the pack to be cleared or moved)";
             else
                 r.note = "regroup: " + WaitNote(r, f) + ", reviving";
-            if (!heldAll && !EntranceHoldsRevive(r) && (!r.reviveSent || r.regroupMs % 60000 < dt))
+            if (!heldAll && !r.entranceWay && (!r.reviveSent || r.regroupMs % 60000 < dt))
             {
                 if (!r.reviveSent && f.rezHold)
                     r.reviveBaseMs = r.regroupMs; // the hold's time is not taken from the corpse run
