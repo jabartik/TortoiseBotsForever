@@ -20,6 +20,7 @@ ACTION = (ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h").read_tex
 SEAM = (ROOT / "runtime/RunReleaseHold.h").read_text()
 REVIVE = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
 BOTMGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
 
 
 def body(text, start, end):
@@ -91,6 +92,19 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         self.assertIn("return ai::MapEntranceFallbackDoor(bot) != 0;", has)
         backstop = body(BOTMGR, "void BotMgr::DeadBackstop(Bot& bot, Player* me)", "\n}\n")
         self.assertIn("door = ai::MapEntranceFallbackDoor(me);", backstop)
+
+    def test_the_entrance_hold_covers_the_releases_that_never_reach_decide(self):
+        # #1265: the commanded bounded wait (a dead leader past 180 s) and the stale-corpse branch ask the same query.
+        backstop = body(BOTMGR, "void BotMgr::DeadBackstop(Bot& bot, Player* me)", "\n}\n")
+        self.assertLess(backstop.index("RunReleaseHold::HeldByRun(me)"), backstop.index("HandleRepopRequest("))
+        stale = body(self.useful, "if (bot->GetCorpse())", "\n            }\n")
+        self.assertIn("&& !TortoiseBots::RunReleaseHold::HeldByRun(bot);", stale)
+        # a player's own order is no auto release: nothing before the auto action asks the hold
+        self.assertNotIn("HeldByRun", ACTION[:ACTION.index("class AutoReleaseSpiritAction")])
+
+    def test_a_paused_or_stopped_run_releases_as_before(self):
+        live = body(RUN, "bool LiveRunMember(ObjectGuid bot, bool entranceHeld)", "\n}\n")
+        self.assertIn("(!entranceHeld || (rec->run.state == DungeonRun::State::Running && rec->run.entranceWay)))", live)
 
 
 if __name__ == "__main__":

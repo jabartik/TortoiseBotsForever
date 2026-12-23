@@ -454,8 +454,7 @@ bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
 {
     for (auto const& [guid, rec] : Table())
         if (rec && stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending) && (rec->leader == bot || rec->bound.count(bot)) &&
-            (!entranceHeld || rec->run.entranceWay ||
-                (rec->run.state == DungeonRun::State::Paused && rec->run.wipeReturnOwed && !rec->run.wipeReturnStandRow)))
+            (!entranceHeld || (rec->run.state == DungeonRun::State::Running && rec->run.entranceWay)))
             return true;
     return false;
 }

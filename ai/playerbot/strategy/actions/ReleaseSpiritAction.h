@@ -278,7 +278,7 @@ namespace ai
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 // A dead body with a stale corpse on its own map can release after the bones (BuildPlayerRepop refuses otherwise).
                 return !bot->IsAlive() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && bot->HasCorpse() &&
-                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId();
+                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() && !TortoiseBots::RunReleaseHold::HeldByRun(bot);
             }
 
 

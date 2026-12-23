@@ -180,9 +180,8 @@ class Run313WiringTest(unittest.TestCase):
 
     def test_a_run_member_is_never_evicted_and_off_map_is_seen(self):
         # The lease answer: a live run's member or leader is a Dungeon crew, which the abandoned sweep exempts.
-        self.assertIn("bool LiveRunMember(ObjectGuid bot);", RUN_HEADER)
-        self.assertIn("bool LiveRunMember(ObjectGuid bot)", RUN_HEADER)
-        live = body(RUN, "bool LiveRunMember(ObjectGuid bot)", "\n}\n")
+        self.assertIn("bool LiveRunMember(ObjectGuid bot, bool entranceHeld = false);", RUN_HEADER)
+        live = body(RUN, "bool LiveRunMember(ObjectGuid bot, bool entranceHeld)", "\n}\n")
         self.assertIn("rec->leader == bot || rec->bound.count(bot)", live)
         self.assertIn("if (TortoiseBots::h3::CommanderGuid(guid).IsEmpty() && !TortoiseBots::run::LiveRunMember(guid))", OWNERSHIP)
         # The sighting the next live run needs: one event per member per time it is seen alive off the plan's map.
