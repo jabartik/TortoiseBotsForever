@@ -1169,7 +1169,41 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
 // Nothing clean among them: the farthest one that is still outside every effect and every reach; none of those and the member stands IN
 // the effect: the shortest way out (DungeonRun::HazardRestShortestOut, hostiles ignored); else it rests where it stands. While the walks are
 // still being read, hazardOutPending holds the rest. Out of combat only (the caller).
-void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::vector<DungeonRun::HazardCloud>& clouds)
+// TortoiseBots.Run.HazardWalkOutFirm: what can keep this member standing (DungeonRun::HazardHold).
+DungeonRun::HazardHold HazardHoldOf(PlayerbotAI* memberAi, Player* bot)
+{
+    using Hold = DungeonRun::HazardHold;
+    if (memberAi->IsRealPlayer())
+        return Hold::Player;
+    if (bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
+        return Hold::Spirit;
+    if (sServerFacade.IsInRoots(bot) || sServerFacade.IsFeared(bot) || sServerFacade.IsCharmed(bot) || bot->IsPolymorphed() ||
+        bot->HasUnitState(UNIT_STATE_STUNNED))
+        return Hold::Control;
+    if (bot->HasAuraType(SPELL_AURA_FEIGN_DEATH))
+        return Hold::Feign;
+    if (bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true))
+    {
+        Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        bool const channel = spell != nullptr;
+        if (!spell)
+            spell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        SpellInfo const* info = spell ? spell->GetSpellInfo() : nullptr;
+        if (info)
+            for (auto const& effect : info->GetEffects())
+                if (effect.Effect == SPELL_EFFECT_HEAL || effect.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
+                {
+                    Unit* const target = memberAi->GetUnit(spell->m_targets.GetUnitTargetGUID());
+                    if ((target ? target : bot)->GetHealthPct() < float(DungeonRun::kHazardUrgentHealPct))
+                        return Hold::UrgentHeal;
+                }
+        return channel ? Hold::Channel : Hold::Cast;
+    }
+    return bot->IsSitState() ? Hold::Seated : Hold::None;
+}
+
+void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::vector<DungeonRun::HazardCloud>& clouds,
+    DungeonRun::Run::HazardWatch const* tried)
 {
     if (!memberAi || !bot || !bot->IsAlive() || !bot->GetMap())
     {
@@ -1215,6 +1249,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     m.hazardCy = closest->y;
     bool const inside = nearDist < closest->radius;
     m.hazardInside = inside;
+    m.hazardHold = HazardHoldOf(memberAi, bot);
     uint32 const now = GameTime::GetGameTimeMS();
     if (sHazardScans.size() > 64)
         sHazardScans.clear();
@@ -1311,8 +1346,26 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     bool checkOwed = false;
     // With a ledge line and no clear point on this side, the scan goes on to the points near the edge and takes the farthest out.
     float const hereClearYd = nearDist - closest->radius;
-    int const pick = DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
-        pending, checkOwed, line.on ? &hereClearYd : nullptr);
+    auto const search = [&]
+    {
+        return DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
+            pending, checkOwed, line.on ? &hereClearYd : nullptr);
+    };
+    // TortoiseBots.Run.HazardWalkOutFirm: about to be ordered again after standing still, he gets the next landing, not the same one
+    // (the same one only when there is no other).
+    std::vector<std::size_t> skipped;
+    if (tried && tried->ms + DungeonRun::kTickMs >= DungeonRun::kHazardFirmMs)
+        for (std::size_t i = 0; i < scan.points.size(); ++i)
+            if (scan.points[i].floorOk && std::fabs(scan.points[i].x - tried->outX) < 1.0f && std::fabs(scan.points[i].y - tried->outY) < 1.0f)
+            {
+                scan.points[i].floorOk = false;
+                skipped.push_back(i);
+            }
+    int pick = search();
+    for (std::size_t const i : skipped)
+        scan.points[i].floorOk = true;
+    if (pick < 0 && !pending && !skipped.empty())
+        pick = search();
     if (checkOwed)
         sHazardReads.Owe(bot->GetGUID().GetCounter());
     if (pick < 0)
@@ -1897,7 +1950,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         }
         m.inCombat = e.inCombat;
         if (DungeonRun::Tuning().hazardRest && sameMap && !e.inCombat)
-            ReadMemberHazard(memberAi, bot, m, f.hazardClouds);
+        {
+            auto const watch = c.rec->run.hazardFirm.find(e.name);
+            ReadMemberHazard(memberAi, bot, m, f.hazardClouds, watch == c.rec->run.hazardFirm.end() ? nullptr : &watch->second);
+        }
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
         m.staying = memberAi && memberAi->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) &&
             !memberAi->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT);

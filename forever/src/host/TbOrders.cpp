@@ -153,6 +153,7 @@ struct Order
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool precisePoint = false;
+    bool hazardFirm = false;    // come: stop what holds him, then walk (TortoiseBots.Run.HazardWalkOutFirm)
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
     uint32 losSerial = 0;       // the line-of-sight pull's move number: the hold this order places carries it (LosPullHoldIs)
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
@@ -1966,8 +1967,19 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             NoteRunHold(bot, ai, o);
         // A normal stay walk may finish four yards short. Keep the hold,
         // but path to the point itself, including from inside that deadband.
+        // The run's walk out of a ground effect takes this way too: the stay walk rests while the bot is inside a ring.
         if (staying && o.fromRun && o.precisePoint && !bot->IsInCombat() && bot->GetMapId() == o.map)
+        {
+            if (o.hazardFirm)
+            {
+                bot->InterruptNonMeleeSpells(false);
+                bot->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
+                directSleepMs = DungeonRun::kHazardFirmMs; // no next cast over the first steps
+            }
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
             MovePointCompat(*bot->GetMotionMaster(), 0, o.x, o.y, o.z, MOVE_PATHFINDING);
+        }
         return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "attack" || o.verb == "assist")
@@ -3457,6 +3469,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
     order.precisePoint = spec.precisePoint;
+    order.hazardFirm = spec.hazardFirm;
     order.disengage = spec.disengage;
     order.placed = spec.placed;
     order.keepCombatStay = spec.keepCombatStay;

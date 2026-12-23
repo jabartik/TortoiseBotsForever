@@ -2129,6 +2129,19 @@ TortoiseBots.Run.PackMopUp = 1
 TortoiseBots.Run.HazardRest = 1
 
 #
+#    TortoiseBots.Run.HazardWalkOutFirm
+#        Description: With HazardRest on, a member INSIDE an effect who is ordered out is moved at once (the stay
+#                     walk rests while he is inside a ring). Not 1 yd in 1.5 s: event "hazard-stuck" with the reason
+#                     and his health; his cast or channel, feign death, meal or drink is ended and he is sent to the
+#                     next landing, again while he stays inside. Never stopped: a heal on somebody under 35 %. Never
+#                     moved: a real player, a Spirit of Redemption, a stunned, rooted or feared member. Re-read by
+#                     .reload config.
+#        Default:     1 (0: the order only sets his stay point, as before)
+#
+
+TortoiseBots.Run.HazardWalkOutFirm = 1
+
+#
 #    TortoiseBots.Run.CrewSweepInsideRadius
 #        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
 #                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a

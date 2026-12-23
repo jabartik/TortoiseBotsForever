@@ -115,7 +115,7 @@ DungeonRunSwim	0	read	ai/playerbot/PlayerbotAIConfig.cpp:273; ai/playerbot/Dunge
 DungeonRunFightForward	1	read	forever/src/host/run/TbRunFacts.cpp:801	run glue
 DungeonRunLightRest	1	read	forever/src/host/run/TbRunFacts.cpp:802	run glue
 DungeonRunAmmoRefill	1	read	forever/src/host/run/TbRunAmmo.cpp:445	run glue: at run start and out-of-combat rest/step boundaries every hunter with a bow, crossbow or gun gets the matching ammo bag (when a bag slot is free) filled with full stacks of the best vendor/crafted ammo for its level, or four full stacks in the bags when no bag slot is free, at most once per 60 s per bot; the bot's ammo is set to it (runtime/RunAmmoPolicy.h)
-DungeonRunPullHoldHealer	1	read	forever/src/host/TbOrders.cpp:469	run glue: the run's own pull holds each healer where it stands under the pull window's release, and lets it go past the pull healer's reach or sight
+DungeonRunPullHoldHealer	1	read	forever/src/host/TbOrders.cpp:470	run glue: the run's own pull holds each healer where it stands under the pull window's release, and lets it go past the pull healer's reach or sight
 DungeonRunPullHealerMana	40	read	forever/src/host/run/TbRunFacts.cpp:843	run glue: a pull waits while the party's lowest living healer is under this mana percent, and the party rests to the line (DungeonRunPolicy.h HealerManaShort)
 DungeonRunPullHealerManaAfterDeath	70	read	forever/src/host/run/TbRunFacts.cpp:844	run glue: the line the next pull uses after a tick with a dead party member; a player resume lets that pull go out below it
 DungeonRunPullHealerWaitSec	90	read	forever/src/host/run/TbRunFacts.cpp:845	run glue: the mana hold's cap; past it the pull goes out with a note at or above the floor, and the run pauses naming the healer below it

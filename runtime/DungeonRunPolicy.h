@@ -115,6 +115,10 @@ constexpr float kHazardRestEdgeYd = 3.0f;
 constexpr float kHazardRestClearYd = 8.0f;
 constexpr std::uint32_t kHazardRestCapMs = 25000;
 constexpr std::uint32_t kHazardRestOrderMs = 4000;
+// TortoiseBots.Run.HazardWalkOutFirm: a member ordered out who has not moved kHazardFirmMovedYd in this long is ordered again.
+constexpr std::uint32_t kHazardFirmMs = 1500;
+constexpr float kHazardFirmMovedYd = 1.0f;
+constexpr std::uint32_t kHazardUrgentHealPct = 35; // a heal on a member (or himself) under this is not stopped
 // The walk-out point (HazardRestPickPoint): clear of EVERY effect by more than the 3 yd that flags a member (no shuttling), over a walk of
 // at most kHazardRestMaxWalkYd, outside every unpulled hostile's real reach by kHazardRestAggroMarginYd (or at least by a yard in the
 // fallback), and a hostile more than kHazardRestFloorDzYd above or below the point stands on another floor.
@@ -1631,6 +1635,7 @@ static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreU
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
 static_assert(RunTuning{}.postClearTetherYd == 12.0f, "TortoiseBots.Run.PostClearTetherYd default is 12");
 static_assert(RunTuning{}.hazardRest == true, "TortoiseBots.Run.HazardRest default is on");
+static_assert(RunTuning{}.hazardWalkOutFirm == true, "TortoiseBots.Run.HazardWalkOutFirm default is on");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
 static_assert(RunTuning{}.ledgeHold == true, "TortoiseBots.Run.LedgeHold default is on");
@@ -2224,6 +2229,10 @@ struct HazardReadBudget
     }
 };
 
+// What the glue sees that can keep an ordered member standing in an effect. None: nothing of it (the order was not carried out: the
+// stay walk rests while he is inside a ring, another action took its place, or the move was refused).
+enum class HazardHold : std::uint8_t { None, Player, Spirit, Control, UrgentHeal, Feign, Channel, Cast, Seated };
+
 struct MemberFact
 {
     std::string name;
@@ -2375,6 +2384,7 @@ struct MemberFact
     bool hazardOutKnown = false;
     bool hazardInside = false;     // it stands INSIDE the effect's radius (not only within kHazardRestEdgeYd of it): 350 a second, no waiting
     bool busy = false;             // casting, channelling, using an object or looting (read with the hazard): it finishes first
+    HazardHold hazardHold = HazardHold::None; // read with the hazard (TortoiseBots.Run.HazardWalkOutFirm)
     bool hazardOutPending = false; // no point yet, the glue is still reading its walks (one a tick): the rest is held, no walk goes out
     float hazardOutX = 0.0f, hazardOutY = 0.0f, hazardOutZ = 0.0f;
     // #1265 (a `sneak` row, Facts::sneakRead): whether the bot holds the row's item, what is left of the item's or its category's
@@ -4618,6 +4628,17 @@ struct Run
         bool out = false, back = false; // got out; came back into the same effect (healthPct: at that re-entry)
     };
     std::unordered_map<std::string, HazardLeft> hazardWalked;
+    // TortoiseBots.Run.HazardWalkOutFirm: the members ordered out of an effect they stand in (HazardFirmJudge).
+    struct HazardWatch
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f; // where he stood at the order, or at his last step
+        float outX = 0.0f, outY = 0.0f;     // the landing the order named
+        std::uint32_t ms = 0;               // how long he has not moved
+        std::uint32_t noted = 0;            // the reasons already logged, a bit each
+    };
+    std::unordered_map<std::string, HazardWatch> hazardFirm;
+    std::string hazardWalkOrder; // this tick's walk-out order to a member inside (the glue moves him at once)
+    bool hazardWalkFirm = false; // ... and stops what holds him: he did not move on the order before
     std::uint32_t hazardSendWaitMs = 0; // ms the pull has waited for the effect over its stand (HazardPullBlocked)
     std::uint32_t hazardClearMs = 0;    // ms since a member last stood in an effect: the two 25 s clocks start over after kHazardRestClearResetMs
     std::uint32_t hazardRestWaitMs = 0; // ms a rest waited for a member that is stuck inside an effect (no walk out of it): per step
@@ -16665,6 +16686,12 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (IsSneakOrder(order))
     {
         SneakOrderRefused(r, order, answer);
+        return;
+    }
+    // TortoiseBots.Run.HazardWalkOutFirm: a second walk out of an effect the host refused: it is tried again, never a pause.
+    if (r.hazardWalkFirm && !r.hazardWalkOrder.empty() && order == r.hazardWalkOrder)
+    {
+        r.note = order + " refused: " + answer;
         return;
     }
     RevokePlayerLedWalkRefused(r, order);
@@ -58520,6 +58547,113 @@ inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, st
             r.hazardOrderAge[m.name] = 0;
 }
 
+// TortoiseBots.Run.HazardWalkOutFirm. A real player is never moved; a Spirit of Redemption, a stunned, rooted or feared member
+// cannot; a heal on somebody under kHazardUrgentHealPct finishes first.
+inline bool HazardFirmMayOrder(HazardHold hold)
+{
+    return hold != HazardHold::Player && hold != HazardHold::Spirit && hold != HazardHold::Control && hold != HazardHold::UrgentHeal;
+}
+
+inline const char* HazardHoldWord(HazardHold hold)
+{
+    switch (hold)
+    {
+        case HazardHold::Player: return "a real player";
+        case HazardHold::Spirit: return "spirit of redemption";
+        case HazardHold::Control: return "stunned, rooted or feared";
+        case HazardHold::UrgentHeal: return "healing a member under 35%";
+        case HazardHold::Feign: return "feign death";
+        case HazardHold::Channel: return "channelling";
+        case HazardHold::Cast: return "casting";
+        case HazardHold::Seated: return "eating or drinking";
+        case HazardHold::None: break;
+    }
+    return "the walk was not carried out";
+}
+
+enum class HazardFirm : std::uint8_t { Drop, Wait, Stands, Order };
+
+// The rule for one watched member, one tick. Drop: dead, out of the effect or in combat himself (no walk-out then). Wait: he moves,
+// or not yet kHazardFirmMs. Stands: he stays and no order can help. Order: stop what holds him and send him again.
+inline HazardFirm HazardFirmJudge(Run::HazardWatch& w, const MemberFact& m, std::uint32_t dt)
+{
+    if (!m.hazard || !m.hazardInside || m.inCombat)
+        return HazardFirm::Drop;
+    if (ai::PlanDistance(m.x, m.y, m.z, w.x, w.y, w.z) >= kHazardFirmMovedYd)
+    {
+        w.x = m.x;
+        w.y = m.y;
+        w.z = m.z;
+        w.ms = 0;
+        return HazardFirm::Wait;
+    }
+    w.ms += dt;
+    if (w.ms < kHazardFirmMs)
+        return HazardFirm::Wait;
+    return HazardFirmMayOrder(m.hazardHold) ? HazardFirm::Order : HazardFirm::Stands;
+}
+
+inline void HazardFirmSent(Run& r, const MemberFact& m, const std::string& order, bool firm)
+{
+    Run::HazardWatch& w = r.hazardFirm[m.name];
+    w.x = m.x;
+    w.y = m.y;
+    w.z = m.z;
+    w.outX = m.hazardOutX;
+    w.outY = m.hazardOutY;
+    w.ms = 0;
+    r.hazardWalkOrder = order;
+    r.hazardWalkFirm = firm;
+}
+
+// TortoiseBots.Run.HazardWalkOutFirm, before the ordinary walk-out: every watched member is judged and each reason he stands is
+// logged once. One order a tick, to the one who has stood longest (the one just ordered starts his clock over).
+inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    const MemberFact* pick = nullptr;
+    std::uint32_t pickMs = 0;
+    for (const MemberFact& m : f.members)
+    {
+        auto const it = r.hazardFirm.find(m.name);
+        if (it == r.hazardFirm.end())
+            continue;
+        HazardFirm const what = HazardFirmJudge(it->second, m, dt);
+        if (what == HazardFirm::Drop)
+        {
+            r.hazardFirm.erase(it);
+            continue;
+        }
+        if (what == HazardFirm::Wait || (!m.hazardOutKnown && m.hazardOutPending))
+            continue;
+        bool const noWay = what == HazardFirm::Order && !m.hazardOutKnown;
+        std::uint32_t const bit = 1u << (noWay ? 31u : static_cast<std::uint32_t>(m.hazardHold));
+        if (!(it->second.noted & bit))
+        {
+            it->second.noted |= bit;
+            Run::EventNote event;
+            event.name = "hazard-stuck";
+            event.why = "hazard stuck: " + m.name + " in effect " + std::to_string(m.hazardSpell) + " has not moved 1 yd in 1.5 s: " +
+                (noWay ? "no clear landing" : HazardHoldWord(m.hazardHold)) + ", health " + std::to_string(m.healthPct) + "%";
+            r.runEvents.push_back(event);
+        }
+        if (what != HazardFirm::Order || noWay || (pick && it->second.ms <= pickMs))
+            continue;
+        MemberFact stopped = m;
+        stopped.busy = false; // his cast is stopped with the order
+        if (HazardWalkExempt(r, f, stopped))
+            continue;
+        pick = &m;
+        pickMs = it->second.ms;
+    }
+    if (!pick || !order.empty())
+        return false;
+    order = WalkOrder(pick->name, pick->hazardOutX, pick->hazardOutY, pick->hazardOutZ);
+    HazardFirmSent(r, *pick, order, true);
+    r.hazardRestSent[pick->name] = 0;
+    r.note = "walking " + pick->name + " out of a hostile ground effect (" + std::to_string(pick->hazardSpell) + "), again";
+    return true;
+}
+
 // TortoiseBots.Run.HazardRest, the walk out: a member that stands in an effect and is not itself in combat or exempt is walked to the
 // point the glue read for it, once it has not moved for kHazardRestIdleMs (one crossing an effect on the run's own walk is not turned
 // back at its edge). One only near it (within kHazardRestEdgeYd) also waits kHazardRestQuietMs after its last run order, and is walked
@@ -58529,8 +58663,10 @@ inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, st
 // with no point gets one event and no walk. A player-led run keeps its own walk. True when an order went.
 inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
+    r.hazardWalkOrder.clear();
     if (r.hazardRestStep != r.step)
     {
+        r.hazardFirm.clear();
         r.hazardRestStep = r.step;
         r.hazardRestMs = 0;
         r.hazardRestGaveUp = false;
@@ -58587,6 +58723,7 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
         }
         r.hazardRestSent.clear();
         r.hazardRestNoPoint.clear();
+        r.hazardFirm.clear();
         return false;
     }
     for (const MemberFact& m : f.members)
@@ -58609,6 +58746,12 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
         event.name = "hazard-rest-end";
         event.why = "hazard rest: still in the effect after " + std::to_string(kHazardRestCapMs / 1000) + " s, the walks stop";
         r.runEvents.push_back(event);
+    }
+    if (Tuning().hazardWalkOutFirm && !r.hazardRestGaveUp && HazardFirmTick(r, f, dt, order))
+    {
+        for (auto& sent : r.hazardRestSent)
+            sent.second += dt; // the other walk-outs' clocks run on
+        return true;
     }
     if (!anyPoint || r.hazardRestGaveUp)
         return false;
@@ -58655,6 +58798,8 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
     r.hazardRestSent[pick->name] = 0;
     r.hazardWalked[pick->name] = {pick->hazardSpell, pick->healthPct, 0, pick->hazardCx, pick->hazardCy, false};
     order = WalkOrder(pick->name, pick->hazardOutX, pick->hazardOutY, pick->hazardOutZ);
+    if (Tuning().hazardWalkOutFirm && pick->hazardInside && HazardFirmMayOrder(pick->hazardHold))
+        HazardFirmSent(r, *pick, order, false);
     r.note = "walking " + pick->name + " out of a hostile ground effect (" + std::to_string(pick->hazardSpell) + ")";
     return true;
 }

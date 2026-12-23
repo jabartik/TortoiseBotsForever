@@ -133,6 +133,7 @@ struct RunTuning
     bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)
     float postClearTetherYd = 12.0f;                     // TortoiseBots.Run.PostClearTetherYd (0: off)
     bool hazardRest = true;                              // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
+    bool hazardWalkOutFirm = true;                       // TortoiseBots.Run.HazardWalkOutFirm
     bool deferredOpenAnyStep = true;                     // TortoiseBots.Run.DeferredOpenAnyStep (off: a deferred open returns only at a later loot row, one at a time, and a stale hold blocks the torch hand-over)
     float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
