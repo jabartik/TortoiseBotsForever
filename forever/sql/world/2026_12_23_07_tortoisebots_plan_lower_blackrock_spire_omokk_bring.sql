@@ -76,7 +76,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`, `flags`, `timeout_s`, `entries`, `comment`, `vendor`, `vendor_item`, `vendor_count`, `object_state`)
   SELECT 'lower_blackrock_spire', 0, 92, 'rest', 0, -20, -352, 31.85, 0, 0, 0, 0, 1048576, 0, '', 'full rest after Omokk', 0, 0, 0, 0 FROM DUAL WHERE @lbrsbring_old = 1;
 INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, `z`, `radius`, `item`, `param`, `door`, `flags`, `timeout_s`, `entries`, `comment`, `vendor`, `vendor_item`, `vendor_count`, `object_state`)
-  SELECT 'lower_blackrock_spire', 0, 93, 'portal', 0, 57, -530, -4.3, 8, 0, 0, 0, 268435456, 0, '', 'bring the bot party to the pit stairs, NOT PROVEN', 0, 0, 0, 0 FROM DUAL WHERE @lbrsbring_old = 1;
+  SELECT 'lower_blackrock_spire', 0, 93, 'portal', 0, 57, -530, -5.88, 8, 0, 0, 0, 268435456, 0, '', 'bring the bot party to the pit stairs, NOT PROVEN', 0, 0, 0, 0 FROM DUAL WHERE @lbrsbring_old = 1;
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
   SELECT 'lower_blackrock_spire', 0, 90, 0, 9198, -26.74, -304.02, 31.8, 'pack', '' FROM DUAL WHERE @lbrsbring_old = 1;
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
