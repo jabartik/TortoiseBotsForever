@@ -582,6 +582,42 @@ static void TestLootTooFarWalksOnce()
     CHECK(r.rewalks == 1);
 }
 
+// #1265: a chest answers 'in use' at 3 yd and the bot is 11 yd off before the retry. Whatever the last answer was, a retry asks where the
+// bot stands now: out of the loot range it is walked back, inside the same limits.
+static void TestLootRetryWalksWhateverTheAnswer()
+{
+    tk::Obs away = Walking(11.0f);
+    away.inRange = false;
+    tk::Obs at = Walking(3.0f);
+    at.inRange = true;
+    for (char const* code : { RC::kCodeBusy, RC::kCodeFailed, RC::kCodeTooFar })
+    {
+        tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+        CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+        tk::NoteActStart(r, false, false, code, "Someone else is opening or looting it right now.");
+        tk::Step s = tk::Advance(r, away, RC::kTaskTickMs);
+        CHECK(s.what == tk::Do::OrderWalk && r.state.stage == RC::TaskStage::Walk);
+        CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    }
+    // the walks are bounded: a bot that is off again each time ends with the last answer
+    tk::TaskRec r = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    for (std::uint32_t i = 0; i < tk::kActRewalks; ++i)
+    {
+        tk::NoteActStart(r, false, false, RC::kCodeBusy, "busy");
+        CHECK(tk::Advance(r, away, RC::kTaskTickMs).what == tk::Do::OrderWalk);
+        CHECK(tk::Advance(r, at, RC::kTaskTickMs).what == tk::Do::BeginAct);
+    }
+    tk::NoteActStart(r, false, false, RC::kCodeBusy, "busy");
+    tk::Step const s = tk::Advance(r, away, RC::kTaskTickMs);
+    CHECK(s.what == tk::Do::Fail && s.code == RC::kCodeBusy);
+    // in place and in range it is still asked again where it stands
+    tk::TaskRec near = tk::MakeRec(tk::Kind::Loot, true, false, 7740, 3.0f);
+    tk::Advance(near, at, RC::kTaskTickMs);
+    tk::NoteActStart(near, false, false, RC::kCodeBusy, "busy");
+    CHECK(tk::Advance(near, at, RC::kTaskTickMs).what == tk::Do::BeginAct && near.rewalks == 0);
+}
+
 static void TestChestCastBudget()
 {
     // A locked chest's Opening cast runs inside the act stage: its 5 s are added on top of the 8 s window wait, so the stage does not time out while
@@ -1160,6 +1196,7 @@ int main()
     TestUseItem();
     TestLoot();
     TestLootTooFarWalksOnce();
+    TestLootRetryWalksWhateverTheAnswer();
     TestLootRefusalText();
     TestChestCastBudget();
     TestLootTimeoutEvidence();

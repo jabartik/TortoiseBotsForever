@@ -500,7 +500,8 @@ struct TaskRec
     RC::TaskState state;
     bool actStarted = false;
     uint32_t actTries = 0;
-    uint32_t rewalks = 0;           // Buy/Quest/Gossip: walks sent after the NPC left interaction range
+    uint32_t rewalks = 0;           // walks sent from the act stage: the target (or the bot) left range after a refused act
+    bool tooFarWalked = false;      // ... and one of them answered a too-far loot act
     uint32_t baseline = 0;          // the packed state of the object when the act began (Open on a door or lever)
     uint32_t atPointMs = 0;
     uint32_t sinceWalkOrderMs = kWalkReorderMs;   // the first look sends the bot (or finds it in range)
@@ -740,13 +741,15 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
     {
         if (r.actTries >= RC::kActTries)
             return Failed(r.lastCode.empty() ? RC::kCodeFailed : r.lastCode.c_str(), r.lastMessage);
-        // A loot object or corpse refused too-far is walked to once more (#1265); still too far after that, the refusal is the answer.
-        bool const lootTooFar = r.lootLike && r.lastCode == RC::kCodeTooFar;
-        if (!o.inRange && r.state.walks && (lootTooFar || (r.lastCode == RC::kCodeUnreachable &&
+        // A loot object or corpse is judged by where the bot stands now, whatever the last answer was (busy, in use, too far): out of the
+        // loot range it is walked back (#1265). Only one such walk answers a too-far; still too far after it, the refusal is the answer.
+        if (!o.inRange && r.state.walks && (r.lootLike || (r.lastCode == RC::kCodeUnreachable &&
             (r.kind == Kind::Buy || r.kind == Kind::Quest || r.kind == Kind::Gossip))))
         {
-            if (r.rewalks < (lootTooFar ? 1u : kActRewalks))
+            bool const tooFar = r.lootLike && r.lastCode == RC::kCodeTooFar;
+            if (r.rewalks < kActRewalks && !(tooFar && r.tooFarWalked))
             {
+                r.tooFarWalked = r.tooFarWalked || tooFar;
                 r.state.stage = RC::TaskStage::Walk;
                 r.sinceWalkOrderMs = kWalkReorderMs;
                 ++r.rewalks;
