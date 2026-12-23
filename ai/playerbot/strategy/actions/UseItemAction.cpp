@@ -362,6 +362,13 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     if (!items.empty())
     {
         itemUsed = items.front();
+        // A dungeon run's given stack of it is used before the bot's own.
+        for (Item* stack : items)
+            if (TortoiseBots::RunGivenItems::Has(stack->GetGUID().GetCounter()))
+            {
+                itemUsed = stack;
+                break;
+            }
     }
     else if (RequiresItemToUse(proto, ai, bot))
     {

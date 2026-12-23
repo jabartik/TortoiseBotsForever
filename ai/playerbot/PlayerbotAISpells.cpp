@@ -35,6 +35,7 @@
 #include "runtime/BossPlanQuery.h"
 #include <shared_mutex>
 #include <unordered_map>
+#include "host/TbRunLent.h"
 
 using namespace ai;
 
@@ -611,6 +612,14 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
 
 bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    // A dungeon run's lent item is not spent by a bot's own casting.
+    if (TortoiseBots::SpendsLentItem(bot, spellid, itemTarget))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_REAGENTS;
+        return false;
+    }
+
     // Denied crowd-control kinds first: before the pet bypass below (a
     // succubus casts Seduction through its own spellbook) and before any
     // other check. The name comes from the template, so its case varies.
@@ -1305,6 +1314,9 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;
@@ -1633,6 +1645,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
 
 bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
     if (FankrissBlocksAoe(this, spellId) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksSpell(this, spellId, nullptr))
@@ -1789,6 +1804,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
     if (FankrissBlocksAoe(this, spellId) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksAreaSpell(this, spellId, x, y, z))

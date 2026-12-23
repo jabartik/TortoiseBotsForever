@@ -1,44 +1,98 @@
 #pragma once
 
-// The item instances a dungeon run GAVE to its bots (spec item-leg-skip D4-D7,
-// review round 2 Codex 1): the exact item GUIDs (low part) the run created,
-// recorded in the crash ledger ai_run_given_item before the bot could use
-// them. The run's take-back destroys exactly these instances (never a bot's
-// own copy of the same item), and the bot paths that move an item to someone
-// else (GiveItemAction, SellAction) refuse them. The
-// core refuses trade, mail and auction of them by the soulbound flag the give
-// sets. World thread only. Plain std, includable without core.
+// The item instances a dungeon run handed to its bots (needed items, potions; later the sneak potion), and the only
+// record of them. The items live in memory only (forever/src/host/run/TbRunGiveItems.cpp: never saved, never merged),
+// so this registry is never saved either: it is empty after a restart, when the items are gone as well. A run end, a
+// leaver or a joining player only MARKS an entry; the world thread's sweep takes the item back and drops the entry.
+// The bot paths that move an item to someone else (GiveItemAction, SellAction, the vendor sale) refuse an item that is
+// in here, and so do the module's own moves between bags (the bag upgrades of EquipAction and TbPoolBags, the unequip
+// command): a lent item stays in its slot. A bot's upkeep and crafting leave it alone (host/TbRunLent.h). World thread only. Plain std, includable without core.
 
 #include <cstdint>
-#include <unordered_set>
+#include <iterator>
+#include <unordered_map>
+#include <vector>
 
 namespace TortoiseBots
 {
 namespace RunGivenItems
 {
 
-inline std::unordered_set<std::uint32_t>& Guids()
+enum class Kind : std::uint8_t
 {
-    static std::unordered_set<std::uint32_t> guids;
-    return guids;
+    Needed,     // the plan's needed items (keys, mallets): DecideGiveTick's holders
+    Potion      // the run's potions
+};
+
+struct Entry
+{
+    std::uint64_t bot = 0;      // the bot's character guid (low part)
+    std::uint32_t run = 0;      // RunRec::runId of the run that gave it
+    Kind kind = Kind::Needed;
+    bool takeBack = false;      // the sweep destroys the item as soon as the bot is in the world
+    std::uint32_t item = 0;     // the item entry lent
+    std::uint32_t seen = 0;     // the stack's count when the sweep last saw it (0: already reported)
+};
+
+// Keyed by the item's guid (low part): guids are unique within one server process.
+inline std::unordered_map<std::uint64_t, Entry>& All()
+{
+    static std::unordered_map<std::uint64_t, Entry> entries;
+    return entries;
 }
 
-inline void Add(std::uint32_t itemGuidLow)
+inline void Add(std::uint64_t itemGuidLow, std::uint64_t bot, std::uint32_t run, Kind kind, std::uint32_t item = 0,
+    std::uint32_t count = 0)
 {
     if (itemGuidLow)
-        Guids().insert(itemGuidLow);
+        All()[itemGuidLow] = Entry{ bot, run, kind, false, item, count };
 }
 
-inline void Erase(std::uint32_t itemGuidLow)
+// True: the run gave this item instance; it never leaves the bot but by the run's own take-back.
+inline bool Has(std::uint64_t itemGuidLow)
 {
-    Guids().erase(itemGuidLow);
+    return !All().empty() && All().count(itemGuidLow) != 0;
 }
 
-// True: the run gave this item instance; it never leaves the bot but by the
-// run's own take-back.
-inline bool Has(std::uint32_t itemGuidLow)
+// True: `bot` holds a lent stack of this item entry.
+inline bool HoldsEntry(std::uint64_t bot, std::uint32_t item)
 {
-    return itemGuidLow && Guids().count(itemGuidLow) != 0;
+    for (auto const& [guid, entry] : All())
+        if (entry.bot == bot && entry.item == item)
+            return true;
+    return false;
+}
+
+// Marks `run`'s entries to be taken back: of `bot` (0 = every bot), of one kind or of all.
+inline void TakeBack(std::uint32_t run, std::uint64_t bot = 0, Kind const* kind = nullptr)
+{
+    for (auto& [item, entry] : All())
+        if (entry.run == run && (!bot || entry.bot == bot) && (!kind || entry.kind == *kind))
+            entry.takeBack = true;
+}
+
+// The bots that hold an item of this kind for `run` which is not marked to go back.
+inline std::vector<std::uint64_t> Holders(std::uint32_t run, Kind kind)
+{
+    std::vector<std::uint64_t> bots;
+    for (auto const& [item, entry] : All())
+    {
+        if (entry.run != run || entry.kind != kind || entry.takeBack)
+            continue;
+        bool known = false;
+        for (std::uint64_t bot : bots)
+            known = known || bot == entry.bot;
+        if (!known)
+            bots.push_back(entry.bot);
+    }
+    return bots;
+}
+
+// The character logged in: what was given to its earlier Player object died with that object.
+inline void ForgetBot(std::uint64_t bot)
+{
+    for (auto it = All().begin(); it != All().end();)
+        it = it->second.bot == bot ? All().erase(it) : std::next(it);
 }
 
 } // namespace RunGivenItems
