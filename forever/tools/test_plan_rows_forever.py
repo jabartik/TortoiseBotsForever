@@ -37464,6 +37464,32 @@ def test_blackmaw_zulfarrak_core0143():
     return problems
 
 
+def test_gnomeregan_core0143():
+    """#1265: the Gnomeregan pulls of leg 3 seq 29 and 31 are plain pulls (flags 8192 to 0), nothing else changes, a
+    second run writes nothing and both rows stay when one old row is not the expected one."""
+    m = '2026_12_23_04_tortoisebots_plan_gnomeregan_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('gnomeregan', skip=m, upto=path)
+    rows, units = final_plan('gnomeregan', upto=path)
+    problems = []
+    changed = sorted(k for k in set(old) | set(rows) if old.get(k) != rows.get(k))
+    if (len(rows), changed, units == old_units) != (180, [(3, 29), (3, 31)], True):
+        problems.append(f'{len(rows)} steps, changed rows {changed}, units unchanged: {units == old_units}')
+    for key in ((3, 29), (3, 31)):
+        if (rows[key]['kind'], int(old[key]['flags']), int(rows[key]['flags'])) != ('pull', 8192, 0):
+            problems.append(f'{key} is not a stand pull made plain')
+    text = _sql_text(path)
+    again, again_units = apply_migration(rows, units, text, 'gnomeregan', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(3, 31)]['entries'] = '1'
+    got, _got_units = apply_migration(wrong, old_units, text, 'gnomeregan', source=m)
+    if got != wrong:
+        problems.append('a row changed although one old row was not the expected one')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37550,6 +37576,12 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_gnomeregan_core0143()
+    print('gnomeregan core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_blackmaw_zulfarrak_core0143()
     print('blackmaw and zulfarrak core 0143 rows:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
