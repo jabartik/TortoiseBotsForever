@@ -764,6 +764,11 @@ def _drowned_city_hops():
     return out
 
 
+DROWNED_CITY_FLOODED = frozenset((48100025, 48100026, 48100027, 48100028, 48100030, 48100031, 48100032, 48100035,
+                                  48100038, 48100053, 48100055, 48100058, 48100063, 48100065, 48100067, 48100068,
+                                  48100070, 48100079))
+
+
 def check_the_drowned_city(steps, units, spawns, paths):
     """The interleaved route stays clear of each living pack, the optional Primeval Elemental and its
     nearest Offerings, and every boss is approached after its own packs are pulled."""
@@ -885,31 +890,20 @@ def check_the_drowned_city(steps, units, spawns, paths):
                 problems.append(f"leg {key[0]} seq {key[1]} pull selects spawn {sp['guid']} ({sp['entry']}) "
                                 f"{d:.1f} yd away owned by {owner_map.get(sp['guid'])} (radius {radius:g})")
 
-    # The flooded-quarter pack (leg 1 seq 42 after the 2026-12-20 route fold): after core 0.1.43 its three members (GUIDs
-    # 48100065/48100067/48100068) stand on the underwater floor (-43.8 to -50.6); the pull's point is swim water and the
-    # default knob stays 0.
-    deep = {g for g in (48100065, 48100067, 48100068)}
-    deep_owners = {owner_map.get(g) for g in deep}
-    swim_flag = 524288
-    if None in deep_owners or len(deep_owners) != 1:
-        problems.append(f'deep flooded-quarter spawns are not one pulled pack: {sorted(deep_owners, key=str)}')
-    else:
-        swim_key = next(iter(deep_owners))
-        swim_row = steps.get(swim_key)
-        if swim_row is None or swim_row['kind'] not in ('move', 'pull', 'boss'):
-            problems.append(f'deep flooded-quarter row {swim_key} is not a move, pull or boss row')
-        elif not int(swim_row['flags']) & swim_flag:
-            problems.append(f'deep flooded-quarter row {swim_key[0]}/{swim_key[1]} has no swim flag 524288')
-        flagged = sorted((k, r['kind']) for k, r in steps.items() if int(r['flags']) & swim_flag)
-        if any(kind not in ('move', 'pull', 'boss') for _, kind in flagged):
-            problems.append('the swim flag is only valid on a move, pull or boss row')
-        # the swim via right before the deep pack (the island edge, route fold) carries it too: it is the way into the water
-        swim_via = (swim_key[0], swim_key[1] - 1)
-        if any(k != swim_key and not (k == swim_via and kind == 'move') for k, kind in flagged):
-            problems.append(f'rows carry the swim flag without deep water: {flagged}')
-        conf = open(os.path.join(ROOT, 'conf', 'aiplayerbot.conf.dist'), encoding='utf-8').read()
-        if not re.search(r'^AiPlayerbot\.DungeonRunSwim\s*=\s*0\b', conf, re.M):
-            problems.append('the default AiPlayerbot.DungeonRunSwim is not 0: the plan flags must switch the swim mode on')
+    # The flooded quarter is left out (2026_12_23_01): its 18 creatures stand deep under water on core 0.1.43. No row
+    # pulls or marks them, no row comes within 25 yd of one (in three dimensions), and no row switches the swim mode on.
+    flooded = [sp for sp in spawns if sp['guid'] in DROWNED_CITY_FLOODED]
+    if len(flooded) != len(DROWNED_CITY_FLOODED):
+        problems.append(f'{len(flooded)} flooded-quarter spawns in the spawn list, want {len(DROWNED_CITY_FLOODED)}')
+    owned = sorted(sp['guid'] for sp in flooded if owner_map.get(sp['guid']) is not None)
+    if owned:
+        problems.append(f'the flooded quarter is left out, but {len(owned)} of its spawns are still pulled: {owned[:5]}')
+    near = sorted(k for k, r in steps.items() if any(
+        math.dist((float(r['x']), float(r['y']), float(r['z'])), (sp['x'], sp['y'], sp['z'])) < 25.0 for sp in flooded))
+    if near:
+        problems.append(f'rows within 25 yd of a flooded-quarter creature: {near[:5]}')
+    if any(int(r['flags']) & 524288 for r in route):
+        problems.append('a row carries the swim flag 524288: the plan has no deep water left')
 
     if not os.path.exists(DROWNED_CITY_HOPS):
         problems.append(f'{os.path.basename(DROWNED_CITY_HOPS)} is missing')
@@ -36087,6 +36081,8 @@ TDC_ROUTE_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_20_12_tortoisebots_plan_the_drowned_city_route_fold.sql')
 TDC_HEIGHTS_MIG = os.path.join(
     ROOT, 'sql', 'world', '2026_12_22_01_tortoisebots_plan_the_drowned_city_core0143_heights.sql')
+TDC_DRY_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_23_01_tortoisebots_plan_the_drowned_city_dry_route.sql')
 
 
 def test_the_drowned_city_route_fold_1220():
@@ -36108,7 +36104,8 @@ def test_the_drowned_city_route_fold_1220():
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
     base_rows, base_units = final_plan('the_drowned_city', skip=(os.path.basename(TDC_ROUTE_MIG),
-                                                               os.path.basename(TDC_HEIGHTS_MIG)))
+                                                               os.path.basename(TDC_HEIGHTS_MIG),
+                                                               os.path.basename(TDC_DRY_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, 'the_drowned_city',
                                      source=os.path.basename(TDC_ROUTE_MIG))
     if (len(got), len(got_units)) != (166, 237):
@@ -36191,11 +36188,6 @@ def test_the_drowned_city_route_fold_1220():
              if got.get((int(u['leg']), int(u['seq'])), {}).get('kind') not in ('pull', 'boss')]
     if stray:
         problems.append(f'unit rows sit on non-pull/boss steps: {sorted(set(stray))[:8]}')
-    # The stand walks the mesh: it is reachable from the pull before it (one complete hop).
-    hop = _drowned_city_hops().get((1, 44))
-    if hop is None or hop[0] != 'complete':
-        problems.append('leg 1 seq 44 (the stand) has no complete navmesh hop')
-
     again, again_units = apply_migration(got, got_units, text, 'the_drowned_city',
                                          source=os.path.basename(TDC_ROUTE_MIG))
     if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
@@ -36227,7 +36219,7 @@ def test_the_drowned_city_leg3_lower_stand_1220():
 
     # the plan before this migration: the later bypass migration (group 27) is left out too
     base_rows, base_units = final_plan(name, skip=(os.path.basename(TDC_LOWER_STAND_MIG), os.path.basename(TDC_BYPASS_MIG),
-                                                   os.path.basename(TDC_HEIGHTS_MIG)))
+                                                   os.path.basename(TDC_HEIGHTS_MIG), os.path.basename(TDC_DRY_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(TDC_LOWER_STAND_MIG))
     if (len(got), len(got_units)) != (166, 237):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 237')
@@ -36314,7 +36306,8 @@ def test_the_drowned_city_bypass_group27_1220():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    base_rows, base_units = final_plan(name, skip=(os.path.basename(mig), os.path.basename(TDC_HEIGHTS_MIG)))
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(mig), os.path.basename(TDC_HEIGHTS_MIG),
+                                                   os.path.basename(TDC_DRY_MIG)))
     got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig))
     if (len(got), len(got_units)) != (166, 234):
         problems.append(f'the plan has {len(got)} steps and {len(got_units)} units, not 166 and 234')
@@ -37197,7 +37190,7 @@ def test_the_drowned_city_core0143_heights_1222():
         (1, 43, 0, 268462, -13500.000, 2636.270, 0.390, -47.430, 48100079),
     ]
 
-    base_rows, base_units = final_plan(name, skip=os.path.basename(mig))
+    base_rows, base_units = final_plan(name, skip=(os.path.basename(mig), os.path.basename(TDC_DRY_MIG)))
     for key, (entries, x, y, old_z, new_z, radius, flags) in step_expect.items():
         row = base_rows.get(key)
         if row is None:
@@ -37272,11 +37265,62 @@ def test_the_drowned_city_core0143_heights_1222():
     for p in ((-13486.77, 2586.12, -47.19), (-13496.46, 2587.43, 0.05)):
         if any(math.dist((float(r['x']), float(r['y']), float(r['z'])), p) <= 15.0 for r in got.values()):
             problems.append(f'a plan row is within 15 yd of Primeval Elemental at {p}')
-    committed, committed_units = final_plan(name)
+    committed, committed_units = final_plan(name, upto=mig)
     if committed != got or sorted(map(repr, committed_units)) != sorted(map(repr, got_units)):
         problems.append('the committed plan is not the plan this migration leaves')
     again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(mig),
                                          creatures=new_creatures)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+def test_the_drowned_city_dry_route_1223():
+    """The Drowned City (TBF #1265): the flooded quarter is left out. On core 0.1.43 its 18 creatures stand deep under
+    water. Live 2026-12-23: two pulls set aside, one killed after a dive, and the swim move left the party in the water, so
+    the walk back to the ramp was refused. Leg 1 seq 37-43 go (the five pulls, the swim move, the deck landing that only
+    led to them) and seq 44-51 become 37-44 with pull group 30 before groups 28 and 29, after 2026_12_22_01. Checks: header, every UPDATE creature-guarded, the rows
+    before and after, no-op where the spawns are at the old height, idempotency."""
+    problems = []
+    name = 'the_drowned_city'
+    mig = TDC_DRY_MIG
+    if not os.path.exists(mig):
+        return [f'{os.path.basename(mig)} is missing']
+    text = open(mig, encoding='utf-8').read()
+    if header_counts(mig, name) != (5, 159, 60, 216):
+        problems.append(f'header counts {header_counts(mig, name)}, want (5, 159, 60, 216)')
+    updates = [q for q in _split_sql_statements(text) if re.match(r"^UPDATE\b", q, re.I)]
+    if any(not re.search(r"EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+`?creature`?\s+WHERE\s+", q, re.I) for q in updates):
+        problems.append('an UPDATE has no creature-table guard')
+
+    base_rows, base_units = final_plan(name, skip=os.path.basename(mig))
+    if (len(base_rows), sum(r['kind'] == 'pull' for r in base_rows.values()), len(base_units)) != (166, 65, 234):
+        problems.append('the plan before the migration is not 166 steps, 65 pulls, 234 units')
+    old_creatures = {48100079: {'id': 268462, 'z': 0.390}}
+    noop_rows, noop_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig),
+                                            creatures=old_creatures)
+    if noop_rows != base_rows or sorted(map(repr, noop_units)) != sorted(map(repr, base_units)):
+        problems.append('the migration is not a no-op where the spawns are still at the old place')
+
+    got, got_units = apply_migration(base_rows, base_units, text, name, source=os.path.basename(mig))
+    if (len(got), sum(r['kind'] == 'pull' for r in got.values()), len(got_units)) != (159, 60, 216):
+        problems.append(f'{len(got)} steps, {len(got_units)} units after the migration, want 159 and 216 (60 pulls)')
+    # every kept row keeps its values; only leg 1 seq 44-51 change their number
+    order = {44: 37, 45: 38, 48: 39, 46: 40, 47: 41, 49: 42, 50: 43, 51: 44}
+    def moved_key(leg, seq):
+        return (leg, order.get(seq, seq)) if leg == 1 else (leg, seq)
+    want = {moved_key(*k): dict(r, seq=moved_key(*k)[1]) for k, r in base_rows.items()
+            if not (k[0] == 1 and 37 <= k[1] <= 43)}
+    if got != want:
+        problems.append(f'steps differ from the expected rows: {sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))[:8]}')
+    want_units = [dict(u, seq=moved_key(int(u['leg']), int(u['seq']))[1]) for u in base_units
+                  if not (int(u['leg']) == 1 and 37 <= int(u['seq']) <= 43)]
+    if sorted(map(repr, got_units)) != sorted(map(repr, want_units)):
+        problems.append('unit rows differ from the expected rows')
+
+    committed, committed_units = final_plan(name, upto=mig)
+    if committed != got or sorted(map(repr, committed_units)) != sorted(map(repr, got_units)):
+        problems.append('the committed plan is not the plan this migration leaves')
+    again, again_units = apply_migration(got, got_units, text, name, source=os.path.basename(mig))
     if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
         problems.append('the migration is not idempotent')
     return problems
@@ -38538,6 +38582,11 @@ def main():
     bad += bool(problems)
     problems = test_the_drowned_city_core0143_heights_1222()
     print('the_drowned_city core 0.1.43 heights 1222:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_the_drowned_city_dry_route_1223()
+    print('the_drowned_city dry route 1223:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)

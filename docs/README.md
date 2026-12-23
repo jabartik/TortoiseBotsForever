@@ -113,7 +113,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Dire Maul West guide](play/dungeons/dire-maul-west.md) | The cleared route, its six legs, 112 pulls, five bosses, the pylon and crystal holds, the level-60 proof and the tank death at step 230. |
 | [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits. |
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The drafted route, its four legs, 33 pulls, five bosses including the Ca'zass boss step, and its known limits. |
-| [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
+| [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
 | [Stratholme Live guide](play/dungeons/stratholme-live.md) | The proven route, three legs, 61 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run. |
