@@ -6,7 +6,7 @@
 // leaver or a joining player only MARKS an entry; the world thread's sweep takes the item back and drops the entry.
 // The bot paths that move an item to someone else (GiveItemAction, SellAction, the vendor sale) refuse an item that is
 // in here, and so do the module's own moves between bags (the bag upgrades of EquipAction and TbPoolBags, the unequip
-// command): a lent item stays in its slot. World thread only. Plain std, includable without core.
+// command): a lent item stays in its slot. A bot's upkeep and crafting leave it alone (host/TbRunLent.h). World thread only. Plain std, includable without core.
 
 #include <cstdint>
 #include <iterator>
@@ -52,6 +52,15 @@ inline void Add(std::uint64_t itemGuidLow, std::uint64_t bot, std::uint32_t run,
 inline bool Has(std::uint64_t itemGuidLow)
 {
     return !All().empty() && All().count(itemGuidLow) != 0;
+}
+
+// True: `bot` holds a lent stack of this item entry.
+inline bool HoldsEntry(std::uint64_t bot, std::uint32_t item)
+{
+    for (auto const& [guid, entry] : All())
+        if (entry.bot == bot && entry.item == item)
+            return true;
+    return false;
 }
 
 // Marks `run`'s entries to be taken back: of `bot` (0 = every bot), of one kind or of all.

@@ -1,0 +1,75 @@
+// A bot's upkeep and crafting leave a lent item alone: what they would make of it is an ordinary, saved item. The
+// profession upkeep's choice of what to disenchant is cut out of TbHostProfessionUpkeep.cpp (find_disenchant.inc); the
+// one question every cast asks is host/TbRunLent.h.
+
+#include "host/run/TbRunGiveItems.h"
+#include "runtime/RunGivenItemRegistry.h"
+#include "ai/playerbot/policy/profession/EnchantUpkeepPolicy.h"
+#ifdef HAS_RUN_LENT
+#include "host/TbRunLent.h"
+#endif
+
+using namespace TortoiseBots;
+using namespace TortoiseBots::run;
+
+static constexpr uint32 kBlade = 7687;       // an uncommon item a plan could need
+static constexpr uint32 kPotion = 13446;
+
+struct BotState
+{
+    uint32 nowMs = 0;
+    std::map<uint64, uint32> failedItems;
+};
+static bool ProtectedItem(Player*, uint32) { return false; }
+
+#include "find_disenchant.inc"
+
+static Player* Bot()
+{
+    ResetWorld();
+    RunGivenItems::All().clear();
+    gObjectMgr.special[kBlade] = ItemTemplate{ 1, 2 /* weapon */, INVTYPE_NON_EQUIP, 0 };
+    gObjectMgr.special[kBlade].quality = 2;
+    return AddPlayer(1);
+}
+
+static void ALentItemIsNotChosenForDisenchanting()
+{
+    Player* bot = Bot();
+    uint64 const lent = GiveRunItem(bot, kBlade, 1, 1, RunGivenItems::Kind::Needed);
+    BotState state;
+    EXPECT(lent && !FindDisenchantItem(bot, state, false), "the lent item was chosen to be disenchanted");
+    Item* own = bot->Loot(kBlade, 1);
+    EXPECT(FindDisenchantItem(bot, state, false) == own, "the bot's own item is no longer chosen");
+}
+
+#ifdef HAS_RUN_LENT
+static void NoCastSpendsALentItem()
+{
+    Player* bot = Bot();
+    gSpellMgr.spells.clear();
+    gSpellMgr.spells[1].Reagent[0] = kPotion;           // a recipe that uses the potion
+    gSpellMgr.spells[2].Targets = TARGET_FLAG_ITEM;     // a spell cast on an item
+    gSpellMgr.spells[3] = SpellInfo{};                  // an item's own use
+    Item* own = bot->Loot(kPotion, 1);
+    EXPECT(!SpendsLentItem(bot, 1, nullptr), "with nothing lent a recipe was refused");
+    uint64 const lentGuid = GiveRunItem(bot, kPotion, 5, 1, RunGivenItems::Kind::Potion);
+    Item* lent = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lentGuid));
+    EXPECT(SpendsLentItem(bot, 1, nullptr), "a recipe that would use a lent reagent was allowed");
+    EXPECT(SpendsLentItem(bot, 2, lent), "a cast on a lent item was allowed");
+    EXPECT(!SpendsLentItem(bot, 2, own), "a cast on an own item was refused");
+    EXPECT(!SpendsLentItem(bot, 3, lent), "using the lent item itself was refused");
+    Player* other = AddPlayer(2);
+    EXPECT(!SpendsLentItem(other, 1, nullptr), "another bot's recipe was refused");
+}
+#endif
+
+int main()
+{
+    ALentItemIsNotChosenForDisenchanting();
+#ifdef HAS_RUN_LENT
+    NoCastSpendsALentItem();
+#endif
+    std::printf("%d check(s) failed\n", gFailed);
+    return gFailed ? 1 : 0;
+}
