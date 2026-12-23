@@ -48447,11 +48447,9 @@ static void TestRegroupRevivesWhileAMemberWalks()
     CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
 }
 
-// O2 (owner decision 2026-10-26): the 5 min player-hold cap (kPlayerHoldCapMs)
-// also ended in a pause only a resume ended (run 1: the ghost was away 7.5
-// min). That pause resumes by itself once its cause is gone: the player alive
-// and back on the plan's map within kGatherYd. Same rules as the lead-back
-// pause: 5 s back in a row, once per step, never a player's own pause.
+// The 5 min player-hold pause ends by itself when its one reason was a player too far off or offline and he is back: up, online,
+// within kGatherYd on the lead bot's floor, nobody fighting, 5 s in a row, once per step. A dead or ghost player, a second reason and
+// a player's own pause wait for `.bot run resume`.
 static PlayerFact HoldPlayer(const std::string& name, bool alive, bool onMap, float yd)
 {
     PlayerFact p;
@@ -48466,69 +48464,98 @@ static void TestPlayerHoldPauseResumesByItself()
 {
     DungeonPlan plan;
     plan.steps = {PullStep(0, {1234}), Step(PlanStepKind::Move, 9)};
-    Run r = Start(&plan);
-    // A ghost out of the instance holds the pull; 5 min of it pauses.
     Facts away;
-    away.players = {HoldPlayer("Pipwren", false, false, 1000.0f)};
-    away.players.front().ghost = true;
-    std::string const hold = PlayerHoldNote(r, away, *Current(r));
-    CHECK(!hold.empty());
-    PausePlayerHold(r, hold);
-    CHECK(r.state == State::Paused && r.playerHoldPaused &&
-        r.note.find("Pipwren is a ghost") != std::string::npos);
-    // Still away (or not back long enough): still paused.
-    CHECK(!PlayerHoldBackWhilePaused(r, away, 10000) && r.state == State::Paused);
-    Facts back = away;
-    back.players = {HoldPlayer("Pipwren", true, true, 10.0f)};
-    CHECK(!PlayerHoldBackWhilePaused(r, back, 3000) && r.state == State::Paused);
-    CHECK(!PlayerHoldBackWhilePaused(r, away, 1000) && r.state == State::Paused && r.playerHoldBackMs == 0);
-    CHECK(!PlayerHoldBackWhilePaused(r, back, 4000) && r.state == State::Paused);
-    CHECK(!PlayerHoldBackWhilePaused(r, back, 1000) && r.state == State::Paused);
-    // Back past 5 s in a row: it goes on by itself, regrouping.
-    CHECK(PlayerHoldBackWhilePaused(r, back, 4000));
-    CHECK(r.state == State::Running && !r.playerHoldPaused);
-    CHECK(r.note.find("the player is back with the party") != std::string::npos);
-    CHECK(r.regroup);
-    // A second player-hold pause on the same step stays paused for good.
-    PausePlayerHold(r, hold);
-    Facts g = away;
-    g.players = {HoldPlayer("Pipwren", true, true, 10.0f)};
-    CHECK(!PlayerHoldBackWhilePaused(r, g, 10000) && r.state == State::Paused);
-    // A player's pause never self-resumes, and clears the hold mark.
-    Run h = Start(&plan);
-    PausePlayerHold(h, hold);
-    PausePlayer(h, "paused by .bot run pause");
-    CHECK(!h.playerHoldPaused);
-    CHECK(!PlayerHoldBackWhilePaused(h, g, 10000) && h.state == State::Paused);
-    // ... and the guard holds on its own even if the mark were left set.
-    h.playerHoldPaused = true;
-    CHECK(!PlayerHoldBackWhilePaused(h, g, 10000) && h.state == State::Paused);
-    // Any other pause after the hold one clears it.
-    Run o = Start(&plan);
-    PausePlayerHold(o, hold);
-    Pause(o, "other");
-    CHECK(!o.playerHoldPaused);
-    CHECK(!PlayerHoldBackWhilePaused(o, g, 10000) && o.state == State::Paused);
-    // A dead or far player is not "back".
-    Run d = Start(&plan);
-    PausePlayerHold(d, hold);
-    Facts dead;
-    dead.players = {HoldPlayer("Pipwren", false, true, 10.0f)};
-    Facts far;
-    far.players = {HoldPlayer("Pipwren", true, true, 1000.0f)};
-    CHECK(!PlayerHoldBackWhilePaused(d, dead, 10000) && d.state == State::Paused);
-    CHECK(!PlayerHoldBackWhilePaused(d, far, 10000) && d.state == State::Paused);
-    // A manual resume and a skip clear it as well.
-    Run m = Start(&plan);
-    PausePlayerHold(m, hold);
-    CHECK(Resume(m) && !m.playerHoldPaused);
-    CHECK(!PlayerHoldBackWhilePaused(m, g, 10000));
-    Run k = Start(&plan);
-    PausePlayerHold(k, hold);
-    CHECK(Skip(k) && !k.playerHoldPaused && k.step == 1);
-    // A running run is untouched.
-    Run u = Start(&plan);
-    CHECK(!PlayerHoldBackWhilePaused(u, g, 10000) && u.state == State::Running);
+    away.players = {HoldPlayer("Pipwren", true, true, 97.1f)};
+    Facts back;
+    back.players = {HoldPlayer("Pipwren", true, true, 5.0f)};
+    auto const held = [&plan](const Facts& f)
+    {
+        Run r = Start(&plan);
+        PausePlayerHold(r, "waited 5 min: " + PlayerHoldNote(r, f, *Current(r)), "; .bot run resume", true);
+        return r;
+    };
+    // He comes back: 5 s in a row, then it goes on by itself, regrouping.
+    {
+        Run r = held(away);
+        CHECK(r.state == State::Paused && r.playerHoldPaused);
+        CHECK(r.note.find("97.1 yd") != std::string::npos);
+        CHECK(r.note.find("goes on by itself once you are within 20 yd of the lead bot, on its floor") != std::string::npos);
+        CHECK(r.resumesByItself);
+        CHECK(r.note.find(".bot run resume") == std::string::npos);
+        CHECK(!PlayerHoldBackWhilePaused(r, away, 10000) && r.state == State::Paused);
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 3000) && r.state == State::Paused);
+        CHECK(!PlayerHoldBackWhilePaused(r, away, 1000) && r.playerHoldBackMs == 0);
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 5000) && r.state == State::Paused);
+        CHECK(PlayerHoldBackWhilePaused(r, back, 1000));
+        CHECK(r.state == State::Running && !r.playerHoldPaused && r.regroup);
+        CHECK(r.note.find("the player is back with the party") != std::string::npos);
+        // A second such pause on the same step waits for him to type it, and says so.
+        PausePlayerHold(r, "waited 5 min", "; .bot run resume", true);
+        CHECK(!r.playerHoldPaused && !r.resumesByItself && r.note == "waited 5 min; .bot run resume");
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 10000) && r.state == State::Paused);
+    }
+    // He comes back during a fight: the 5 s count only out of it.
+    {
+        Run r = held(away);
+        Facts fight = back;
+        fight.anyInCombat = true;
+        CHECK(!PlayerHoldBackWhilePaused(r, fight, 10000) && r.state == State::Paused);
+        fight.anyInCombat = false;
+        fight.players.front().inCombat = true;
+        CHECK(!PlayerHoldBackWhilePaused(r, fight, 10000) && r.state == State::Paused);
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 5000) && PlayerHoldBackWhilePaused(r, back, 1));
+    }
+    // Near but a floor below, offline, not up, a member slot unread, or nobody to read: not back.
+    {
+        Run r = held(away);
+        Facts below = back;
+        below.players.front().z = -9.0f;
+        Facts offline = back;
+        offline.players.front().online = false;
+        Facts dead = back;
+        dead.players.front().alive = false;
+        Facts unread = back;
+        unread.unreadMemberSlots = 1;
+        for (const Facts& f : {below, offline, dead, unread, Facts()})
+            CHECK(!PlayerHoldBackWhilePaused(r, f, 60000) && r.state == State::Paused);
+    }
+    // Two players, one still away.
+    {
+        Facts two = away;
+        two.players.push_back(HoldPlayer("Second", true, true, 4.0f));
+        Run r = held(two);
+        CHECK(!PlayerHoldBackWhilePaused(r, two, 60000) && r.state == State::Paused);
+        two.players.front().yd = 6.0f;
+        CHECK(!PlayerHoldBackWhilePaused(r, two, 5000) && PlayerHoldBackWhilePaused(r, two, 1));
+    }
+    // A pause for another reason at the same time: a dead or ghost player in the same hold, or any other pause after it.
+    {
+        Run r = Start(&plan);
+        PausePlayerHold(r, "waited 5 min: a ghost", "; .bot run resume", false);
+        CHECK(!r.playerHoldPaused && !r.resumesByItself && r.note == "waited 5 min: a ghost; .bot run resume");
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 60000) && r.state == State::Paused);
+        Run other = held(away);
+        Pause(other, "a wipe loop");
+        CHECK(!other.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(other, back, 60000) && other.state == State::Paused);
+        Run own = held(away);
+        PausePlayer(own, "paused by .bot run pause");
+        CHECK(!own.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(own, back, 60000) && own.state == State::Paused);
+        // ... and his pause blocks it on its own, even if the mark were left set.
+        own.playerHoldPaused = true;
+        CHECK(!PlayerHoldBackWhilePaused(own, back, 60000) && own.state == State::Paused);
+    }
+    // A typed resume and a skip leave no mark; a running run is untouched.
+    {
+        Run typed = held(away);
+        CHECK(Resume(typed) && !typed.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(typed, back, 60000));
+        Run skipped = held(away);
+        CHECK(Skip(skipped) && !skipped.playerHoldPaused && skipped.step == 1);
+        Run going = Start(&plan);
+        CHECK(!PlayerHoldBackWhilePaused(going, back, 60000) && going.state == State::Running);
+    }
 }
 
 // Zul'Farrak r3-19z20 / r6-19z24 (PLAN-ZF-NOFIGHT): the island Shadowhunter 7246

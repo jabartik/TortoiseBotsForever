@@ -73,14 +73,14 @@ inline bool SayDue(Wait& wait, std::string const& subject, std::uint32_t dtMs)
 
 // #1265: what a player hears about his run without asking: the lead bot died, the party wiped, the run paused or ended by
 // itself. One line per kind in kTellAgainMs; the wipe line stands for the death line that follows it.
-enum class Told : std::uint8_t { Death, Wipe, Pause, End, Raise };
+enum class Told : std::uint8_t { Death, Wipe, Pause, End, Raise, Back };
 constexpr std::uint32_t kTellAgainMs = 30000;
 constexpr std::uint32_t kWipeCoversDeathMs = 60000; // the death line is due 30 s into a death (kLeadDeadNoteMs)
 
 struct Tell
 {
-    std::uint32_t atMs[5] = {};
-    bool said[5] = {};
+    std::uint32_t atMs[6] = {};
+    bool said[6] = {};
 };
 
 inline bool TellDue(Tell& t, Told kind, std::uint32_t nowMs)
@@ -130,6 +130,12 @@ inline std::string DeadLeadPausedLine(std::string const& lead, std::uint32_t min
 {
     return "TortoiseBots: the run is paused: " + lead + " has been dead for " + std::to_string(minutes) +
         " minutes. Get out of the fight, type .bot revive all, then .bot run resume.";
+}
+
+// A pause that waited for him ended because he is back.
+inline std::string BackLine()
+{
+    return "TortoiseBots: you are back with your bots: the run is going on.";
 }
 
 inline std::string EndLine(std::string const& reason)
