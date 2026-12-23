@@ -6,10 +6,7 @@ the source; each assertion fails on the code before its fix.
 
   1 a skip cancels the skipped step's queued orders, tasks and pull before the next step is observed, and a skip is
     refused while the party is in a fight (a pull that is fighting is not cut under the bots)
-  2 a given item's instance rows and its ledger row are deleted in ONE committed transaction, queued on the
-    asynchronous connection (the core prepares the item deletes for that connection only; a direct commit asserts):
-    the in-memory DestroyItem only marks ITEM_REMOVED for the next inventory save, so a crash before that save must
-    still find the ledger row (the login cleanup is the same ordering)
+  2 (gone: a given item lives in memory only, test_run_memory_items.py)
   3 a hand-out (and a re-grant) reaches only bots on the run's authorized roster, and the same roster decides which
     existing grants are reclaimed
 """
@@ -54,30 +51,6 @@ class SkipCancelsQueuedWork(unittest.TestCase):
         self.assertLess(body.index("CancelRunWork(rec, true)"), body.index("Observe(rec, nowMs, nullptr)"))
 
 
-class CleanupIsOneTransaction(unittest.TestCase):
-    def test_instance_rows_and_ledger_row_commit_together(self):
-        give = text("run/TbRunGiveItems.cpp")
-        drop = function_body(give, r"void DropGivenItem\(uint32 itemGuidLow\)\s*\{")
-        self.assertIn("CharacterDatabase.BeginTransaction()", drop)
-        self.assertIn("Item::DeleteFromDB(trans, itemGuidLow)", drop)
-        self.assertIn("Item::DeleteFromInventoryDB(trans, itemGuidLow)", drop)
-        self.assertIn("ai_run_given_item", drop)
-        self.assertIn("CharacterDatabase.CommitTransaction(trans)", drop)
-        self.assertNotIn("DirectCommitTransaction", drop)
-        # the ledger statement and the instance delete are in the same transaction object
-        self.assertLess(drop.index("BeginTransaction"), drop.index("Item::DeleteFromDB"))
-        self.assertLess(drop.index("Item::DeleteFromDB"), drop.index("CommitTransaction"))
-
-    def test_take_and_login_cleanup_use_the_transaction(self):
-        give = text("run/TbRunGiveItems.cpp")
-        take = function_body(give, r"void TakeGiven\(RunRec& rec, ObjectGuid bot\)\s*\{")
-        self.assertIn("DropGivenItem(row.itemGuid)", take)
-        self.assertNotIn("RunGivenRowDelete(row.itemGuid)", take)
-        cleanup = function_body(give, r"void CleanupGivenOnLogin\(Player\* player\)\s*\{")
-        self.assertIn("DropGivenItem(itemGuidLow)", cleanup)
-        self.assertNotIn("RunGivenRowDelete(itemGuidLow)", cleanup)
-
-
 class RosterBoundsEveryGrant(unittest.TestCase):
     def test_give_filters_by_roster(self):
         give = text("run/TbRunGiveItems.cpp")
@@ -86,9 +59,9 @@ class RosterBoundsEveryGrant(unittest.TestCase):
         self.assertIn("rec.bound.count(guid)", on_roster)
         body = function_body(give, r"void GiveNeeded\(RunRec& rec, Player\* lead, std::vector<RunItemNeed::GiveOrder> const& orders\)\s*\{")
         self.assertIn("OnRoster(rec, bot->GetGUID())", body)
-        self.assertLess(body.index("OnRoster(rec, bot->GetGUID())"), body.index("Item::CreateItem("))
+        self.assertLess(body.index("OnRoster(rec, bot->GetGUID())"), body.index("GiveRunItem(bot, order.item"))
         # ownership is still read right before the grant
-        self.assertLess(body.index("HasItemCount(order.item"), body.index("Item::CreateItem("))
+        self.assertLess(body.index("HasItemCount(order.item"), body.index("GiveRunItem(bot, order.item"))
 
     def test_reclaim_uses_the_roster(self):
         give = text("run/TbRunGiveItems.cpp")

@@ -11,6 +11,7 @@
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
 #include "host/TbSpellHelpers.h"
+#include "runtime/RunGivenItemRegistry.h"
 
 #include "host/TbPetFactory.h"
 #include "host/run/TbRunSneakQuery.h"
@@ -329,7 +330,8 @@ void PlayerbotFactory::InitThrown()
         for (Item* spare : spares.GetResult())
         {
             ItemTemplate const* spareTpl = spare ? spare->GetTemplate() : nullptr;
-            if (!spareTpl || spare->GetEntry() == entry)
+            if (!spareTpl || spare->GetEntry() == entry ||
+                TortoiseBots::RunGivenItems::Has(spare->GetGUID().GetCounter()))   // a run's loan stays
                 continue;
             if (spareTpl->GetBaseRequiredLevel() < tierTpl->GetBaseRequiredLevel())
                 bot->DestroyItem(spare->GetBagSlot(), spare->GetSlot(), true);

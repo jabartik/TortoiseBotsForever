@@ -58,6 +58,10 @@ class RestJunkWiring(unittest.TestCase):
         self.assertEqual(tick.count("ClearRunRestJunk(rec, nowMs);"), 1)
         self.assertLess(tick.index("RefillRunAmmo(rec, nowMs);"), tick.index("ClearRunRestJunk(rec, nowMs);"))
         self.assertLess(tick.index("ClearRunRestJunk(rec, nowMs);"), tick.index("Observe(rec, nowMs, &facts);", tick.index("ClearRunRestJunk(rec, nowMs);")))
+        # On every run tick, never inside a block: the clean-up returns without a word while anybody is still in combat and
+        # has to be asked again during the same rest.
+        before = tick[:tick.index("ClearRunRestJunk(rec, nowMs);")]
+        self.assertEqual(before.count("{") - before.count("}"), 1, "the call stands inside a block of the tick")
 
     def test_host_gate_key_off_does_nothing_and_a_rest_gets_one_clean_up(self):
         body = function_body(HOST, "void ClearRunRestJunk(RunRec& rec, std::uint32_t")

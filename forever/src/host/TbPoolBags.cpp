@@ -5,6 +5,7 @@
 #include "TbBotMgr.h"
 #include "host/TbBackpackSlots.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "runtime/RunGivenItemRegistry.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBagPolicy.h"
 #include "runtime/policy/hire/HireBagPolicy.h"
@@ -153,12 +154,18 @@ bool FindDestination(Player* bot, Item* item, std::uint8_t source,
 
 // Moves every item out of one bag so it can be destroyed and replaced. False
 // when a stack has nowhere to go (the bag keeps what is left and the upgrade
-// waits for the next pass).
+// waits for the next pass). A bag holding a dungeon run's lent item is left as
+// it is, nothing moved.
 bool EvacuateBag(Player* bot, std::uint8_t slot, std::set<std::uint8_t> const& excluded)
 {
     Bag* bag = bot->GetBagByPos(slot);
     if (!bag || bag->IsEmpty())
         return true;
+
+    for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+        if (Item* item = bag->GetItemByPos(i))
+            if (RunGivenItems::Has(item->GetGUID().GetCounter()))
+                return false;
 
     for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
     {
@@ -303,7 +310,8 @@ bool ReplaceStarterAmmoBag(Player* bot, std::vector<Candidate const*> const& amm
                 {
                     Item* stack = bag->GetItemByPos(k);
                     ItemTemplate const* stackProto = stack ? stack->GetTemplate() : nullptr;
-                    if (stackProto && stackProto->GetClass() == ITEM_CLASS_PROJECTILE &&
+                    if (stackProto && !RunGivenItems::Has(stack->GetGUID().GetCounter()) &&
+                        stackProto->GetClass() == ITEM_CLASS_PROJECTILE &&
                         hirebags::MayDropStarterAmmo(stackProto->GetSubClass() == usable))
                         bot->DestroyItem(slot, std::uint8_t(k), true);
                 }

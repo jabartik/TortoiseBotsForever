@@ -1543,6 +1543,21 @@ TortoiseBots.Run.AmmoForeverCrafted = 0
 TortoiseBots.Run.AmmoFreeSlotReserve = 0
 
 #
+#    TortoiseBots.Run.StockPotions
+#        Description: At the start of a dungeon run, and at a rest or step boundary out of combat when fewer than 2 are
+#                     left, every host bot of the party gets 5 healing potions of its level, mana users that are not
+#                     tanks also 5 mana potions. No stack takes one of a bot's last 4 free bag slots. The run takes back
+#                     what is not drunk when it ends; loot of the same potion stays with the bot. Not for hired
+#                     companions or a player's own bots, and nothing with a real player in the party. In a run the server
+#                     leads the tank drinks a healing potion below 30 % health. Each stack lives in memory
+#                     only: it is never saved, so a crash or a logout takes it. Re-read by .reload config; potions already given stay until the
+#                     run ends.
+#        Default:     0
+#
+
+TortoiseBots.Run.StockPotions = 0
+
+#
 #    TortoiseBots.Run.StandPullWanderWaitSec
 #        Description: On a NoWalk stand-pull row whose units all move at random and stand off their own spawns (each spawn
 #                     still within the tank's shot), how long (0-60 seconds) the party waits at the firing stand for them to
