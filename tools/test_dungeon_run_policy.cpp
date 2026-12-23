@@ -107949,32 +107949,37 @@ static void TestStealthBaitInvariantsAndUnreachable()
     }
 }
 
-// Scholomance: the tick that read Alexei Barov dead ends his row, so its facts are not Gandling's. `.tb run status`
-// listed Gandling dead at the first look at his row, while he stood there alive.
+// Scholomance rows 9/30 (move), 9/31 (Barov 10504), 10/0 (Gandling 1853): the tick that read Barov dead must not record
+// Gandling dead, neither when it ends Barov's row nor when it ends a walk back that replayed it.
 static void TestBossReadingNotTakenFromTheLeftRow()
 {
     DungeonPlan plan;
-    plan.steps = {BossStep(0, 10504), BossStep(1, 1853)};
+    plan.steps = {Step(PlanStepKind::Move, 10), BossStep(9, 10504), BossStep(10, 1853)};
     Run r;
     r.plan = &plan;
     r.state = State::Running;
+    r.step = 1;
     Facts f = Party();
     f.bossDeadNearSpot = true;
-    CHECK(ReadingOfCurrentBoss(r, f, 0) == BossReading::Dead);
-    r.step = 1; // the same tick's NextStep
-    CHECK(ReadingOfCurrentBoss(r, f, 0) == BossReading::None);
+    std::size_t read = FactStepIndex(r);
+    CHECK(read == 1);
+    CHECK(ReadingOfCurrentBoss(r, f, read) == BossReading::Dead);
+    r.step = 2; // the same tick's NextStep
+    CHECK(ReadingOfCurrentBoss(r, f, read) == BossReading::None);
+    CHECK(ReadingOfCurrentBoss(r, f, FactStepIndex(r)) == BossReading::Dead);
     Facts alive = Party();
     alive.bossSearchRead = true;
     alive.bossSearchAlive = true;
-    CHECK(ReadingOfCurrentBoss(r, alive, 0) == BossReading::None);
-    CHECK(ReadingOfCurrentBoss(r, alive, 1) == BossReading::Alive);
-    CHECK(ReadingOfCurrentBoss(r, f, 1) == BossReading::Dead);
-    r.walkBack = true; // the tick's facts are the replayed row's
-    r.walkBackIdx = 0;
-    CHECK(ReadingOfCurrentBoss(r, f, 1) == BossReading::None);
-    r.walkBack = false;
-    r.step = 2; // past the plan's end
-    CHECK(ReadingOfCurrentBoss(r, f, 2) == BossReading::None);
+    CHECK(ReadingOfCurrentBoss(r, alive, FactStepIndex(r)) == BossReading::Alive);
+    r.walkBack = true; // the walk back ends on the tick that read the corpse of the boss before
+    r.walkBackIdx = 1;
+    read = FactStepIndex(r);
+    CHECK(read == 1);
+    Tick(r, f);
+    CHECK(!r.walkBack && r.step == 2);
+    CHECK(ReadingOfCurrentBoss(r, f, read) == BossReading::None);
+    r.step = 3; // past the plan's end
+    CHECK(ReadingOfCurrentBoss(r, f, FactStepIndex(r)) == BossReading::None);
 }
 
 // A healer dies on the killing blow. The final row has no next pull to gather for.

@@ -37716,16 +37716,23 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
     return f.bossDeadNearSpot || f.bossOwnDead || (r.bossSeenAlive && f.bossDeadNearLead);
 }
 
-// What `.tb run status` and the run summary take from one tick's facts for the boss of the run's current row. The facts
-// are read before the tick runs: after a tick that ended a row they are the left row's, so the corpse of the boss just
-// killed would read as the next row's boss dead. `seenStep` is the step the glue saw at its last look; a step that moved
-// since records nothing until the next tick's own read, and neither does a walk back (its facts are the replayed row's).
-TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t seenStep)
+// The index of the row the next facts are read for (FactStep: a walk back replays an earlier one); -1: none.
+TB_RUN_FN std::size_t FactStepIndex(const Run& r)
 {
-    if (!r.plan || r.step >= r.plan->steps.size() || r.step != seenStep)
+    const PlanStep* const s = FactStep(r);
+    return s ? static_cast<std::size_t>(s - r.plan->steps.data()) : static_cast<std::size_t>(-1);
+}
+
+// What `.tb run status` and the run summary take from one tick's facts for the boss of the run's current row. `factStep`
+// is FactStepIndex as it was when the facts were read, before the tick ran: facts of another row (the one the tick just
+// ended, or the one a walk back replayed) say nothing of this row's boss, so the corpse of the boss just killed cannot
+// read as the next one's.
+TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t factStep)
+{
+    if (!r.plan || r.step >= r.plan->steps.size() || r.step != factStep)
         return BossReading::None;
     const PlanStep& s = r.plan->steps[r.step];
-    if (s.kind != PlanStepKind::Boss || !s.entry || FactStep(r) != &s)
+    if (s.kind != PlanStepKind::Boss || !s.entry)
         return BossReading::None;
     if (f.bossOwnDead || f.bossDeadNearSpot)
         return BossReading::Dead;
