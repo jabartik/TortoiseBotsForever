@@ -472,6 +472,101 @@ void TestOtherTeamSkipped()
     CHECK(!IsSneakOrder(order) && r.step == 2);
 }
 
+// ---- 7b. everybody at the end: the row is done, whatever state it is in (the review's resume case) ----
+void TestResumeWithThePartyThereWalksNobodyBack()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToWalk(r, w);
+    Pause(r, "test pause");
+    Resume(r, ResumeKind::Player);
+    AtEnd(w);
+    std::string const order = T(r, w);
+    CHECK(order.compare(0, 5, "move ") != 0); // nobody is walked back to the start
+    CHECK(r.state == State::Running && r.step == 2);
+}
+
+// ... also while the drink is out: quiet and pets back in the same tick.
+void TestAtEndDuringDrinkEnds()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToDrink(r, w);
+    AtEnd(w);
+    CHECK(T(r, w) == "sneak end");
+    CHECK(r.step == 2);
+}
+
+// ---- 7c. a missing item pauses with the reason at once, not after the eleven minutes of the cooldown wait ----
+void TestNoItemPausesAtOnce()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.item[2] = false;
+    for (int i = 0; i < 4 && r.state == State::Running; ++i)
+        T(r, w);
+    CHECK(r.state == State::Paused);
+    CHECK(Has(r.note, "Mage") && Has(r.note, "holds no"));
+    Run r2 = Start(&plan, 1);
+    World full;
+    full.item[2] = false;
+    Facts f = Read(full);
+    f.members[2].sneakBagsFull = true;
+    Tick(r2, f);
+    CHECK(r2.state == State::Paused);
+    CHECK(Has(r2.note, "Mage") && Has(r2.note, "full bags"));
+}
+
+// ---- 7d. a second round of drinking: a member still invisible long enough is not waited for on its cooldown ----
+void TestInvisibleMemberNotWaitedFor()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.cdMs[0] = 500000;
+    w.auraMs[0] = 17500;
+    w.item[0] = false;
+    CHECK(T(r, w) == "sneak pets away");
+    CHECK(sneak::NeedsDrink(0) && sneak::NeedsDrink(14999) && !sneak::NeedsDrink(15000));
+}
+
+// ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
+void TestClearIsTheWholeLine()
+{
+    std::vector<sneak::LinePoint> const way{ { 163.0f, 154.0f, 109.5f }, { 130.0f, 154.0f, 109.5f }, { 70.0f, 154.0f, 109.5f } };
+    // 80 yd along the line, well outside 40 yd of its start.
+    CHECK(sneak::LineNear(way, { { 83.0f, 170.0f, 109.5f, 12.0f } }) == 1);
+    CHECK(sneak::LineNear(way, { { 83.0f, 172.0f, 109.5f, 12.0f } }) == 0);
+    CHECK(sneak::LineNear(way, { { 83.0f, 154.0f, 140.0f, 12.0f } }) == 0); // a floor above, out of reach
+    std::vector<sneak::LinePoint> const samples = sneak::LineSamples(way);
+    CHECK(samples.size() >= 10);
+    for (std::size_t i = 1; i < samples.size(); ++i)
+        CHECK(std::fabs(samples[i].x - samples[i - 1].x) <= sneak::kLineStepYd + 0.01f);
+    CHECK(samples.back().x == 70.0f);
+}
+
+// ---- 7f. what the row lent stays owed until the give-back has worked ----
+void TestOwedStaysUntilGivenBack()
+{
+    std::map<std::uint64_t, sneak::Owed> book;
+    book[1].passive = book[1].duePassive = true;
+    book[1].pet = book[1].duePet = true;
+    book[2].passive = true; // lent, not due
+    bool ready = false;
+    auto const give = [&](std::uint64_t, sneak::Owed& o) {
+        if (ready)
+            o.passive = o.pet = false;
+    };
+    sneak::SettleOwed(book, give);
+    CHECK(book.size() == 2 && book[1].passive && book[1].pet);
+    ready = true;
+    sneak::SettleOwed(book, give);
+    CHECK(book.size() == 1 && book.count(2) == 1);
+}
+
 // ---- 8. the plan loader ----
 void TestLoaderRefusals()
 {
@@ -588,6 +683,12 @@ int main()
     RUN(TestRefusedOrderPauses);
     RUN(TestRealPlayer);
     RUN(TestOtherTeamSkipped);
+    RUN(TestResumeWithThePartyThereWalksNobodyBack);
+    RUN(TestAtEndDuringDrinkEnds);
+    RUN(TestNoItemPausesAtOnce);
+    RUN(TestInvisibleMemberNotWaitedFor);
+    RUN(TestClearIsTheWholeLine);
+    RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);
     RUN(TestItemNeed);
     if (gFailures)

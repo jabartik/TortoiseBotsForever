@@ -43,9 +43,13 @@ Answer QuietOff(ObjectGuid leader);
 // Quiet off and the pets back: the row's end (arrived, seen, left).
 Answer End(ObjectGuid leader);
 
-// Everything the run lent, given back; the ledger is dropped. Safe to call with nothing lent.
+// Everything the run lent is due back. What cannot be given back now (a bot teleporting, out of the world, a pet the core will not
+// resummon yet) stays in the ledger until Retry has managed it. Safe to call with nothing lent.
 void Restore(ObjectGuid leader);
 void RestoreBot(ObjectGuid leader, ObjectGuid bot);
+
+// The run module's pass: tries again whatever is due back, for every run, ended ones too.
+void Retry();
 
 // The facts of a sneak row at the current step: creatures of the row's entries within kClearYd of the line's start, and each member's item,
 // cooldown and invisibility aura. Nothing is read on any other row.

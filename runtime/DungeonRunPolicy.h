@@ -2239,6 +2239,7 @@ struct MemberFact
     bool sneakHasItem = false;
     std::uint32_t sneakCdMs = 0;
     std::uint32_t sneakAuraMs = 0;
+    bool sneakBagsFull = false;   // no item and no room for one
 };
 
 // An instance door: where an area trigger into the plan's map puts a player
@@ -53906,6 +53907,7 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
         sm.hasItem = m.sneakHasItem;
         sm.cooldownMs = m.sneakCdMs;
         sm.auraLeftMs = m.sneakAuraMs;
+        sm.bagsFull = m.sneakBagsFull;
         in.members.push_back(sm);
     }
     for (const PlayerFact& p : f.players)
@@ -54025,6 +54027,7 @@ inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t d
     if (out.done)
     {
         r.sneakState.Reset();
+        NoteReached(r, f, r.step);
         NextStep(r, out.text);
     }
 }

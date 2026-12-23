@@ -167,6 +167,7 @@ struct Order
     uint32 recallToken = 0;     // come: the run's member recall walk (DungeonRun::StandHoldRecallToken); 0 = any other come
     uint32 standReturnToken = 0; // come/follow: the firing-stand return move token (DungeonRun::StandReturnMoveToken); 0 = none
     float stayRangeYd = 0.0f;   // come: a tighter stay range than the follow range for this order's point (the fight-back stand return and retreat); 0 = none
+    bool keepPassive = false;   // come: `passive` held when the order runs stays on through the walk (the sneak row's quiet)
 };
 
 struct BotRec
@@ -1896,6 +1897,9 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             handoffAttack = ai->GetAiObjectContext()->GetValue<ObjectGuid>("attack target")->Get();
             handoffSelection = bot->GetTarget();
         }
+        // Read before anything below changes a strategy: the sneak row's walk keeps the quiet the bot holds (`stay` would take it off).
+        bool const keptPassive = o.keepPassive && (ai->HasStrategy("passive", BotState::BOT_STATE_REACTION) ||
+            ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT));
         if (come.reset)
             ai->Reset();
         if (keepHandoff && handoffTarget && handoffTarget->IsAlive() && bot->IsValidAttackTarget(handoffTarget))
@@ -1909,6 +1913,12 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         stay.Set(o.x, o.y, o.z, o.map);
         positions["stay"] = stay;
         ai->SetMovementStrategy("stay");
+        if (keptPassive)
+        {
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+        }
         if (come.passive)
         {
             // F1: the row owns the passive it adds, so its exit never strips one an owner order set (`hold`, `flee`, `.bot co +passive`).
@@ -3419,6 +3429,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.recallToken = spec.recallToken;
     order.standReturnToken = spec.standReturnToken;
     order.stayRangeYd = spec.stayRangeYd;
+    order.keepPassive = spec.keepPassive;
     order.losSerial = spec.losSerial;
     Player* commander = CommanderOf(bot);
     order.owner = (commander && !spec.fromRun) ? commander->GetGUID() : bot->GetGUID();

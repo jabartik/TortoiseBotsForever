@@ -56,6 +56,104 @@ constexpr std::uint32_t kFailuresBeforePause = 2; // failed drinks in a row that
 constexpr float kWalkYdPerSec = 7.0f;           // the walking pace the needed aura time is estimated at
 constexpr std::uint32_t kWalkMarginMs = 1500;   // ... plus this
 
+constexpr std::uint32_t kAuraKeepMs = 15000;      // a second round of drinking leaves a member with this much invisibility alone
+constexpr std::uint32_t kItemGraceMs = 2000;      // a missing item pauses after this: the give of the row comes one tick after the wait begins
+constexpr float kLineMarginYd = 5.0f;             // "clear": no living hostile within its waking reach plus this of any point of the walk
+constexpr float kLineStepYd = 10.0f;              // the hostile read is made every this many yards of the walk
+
+inline bool NeedsDrink(std::uint32_t auraLeftMs) { return auraLeftMs < kAuraKeepMs; }
+
+// ---- the walking line ----
+struct LinePoint
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+struct LinePack
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float reachYd = 0.0f;       // the creature's waking reach against the party
+};
+
+// The points the hostile read is made at: the walk itself, no two more than stepYd apart.
+inline std::vector<LinePoint> LineSamples(const std::vector<LinePoint>& way, float stepYd = kLineStepYd)
+{
+    std::vector<LinePoint> out;
+    for (std::size_t i = 0; i < way.size(); ++i)
+    {
+        if (i == 0)
+        {
+            out.push_back(way[0]);
+            continue;
+        }
+        const LinePoint& a = way[i - 1];
+        const LinePoint& b = way[i];
+        float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        float const len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        int const steps = len > stepYd ? static_cast<int>(std::ceil(len / stepYd)) : 1;
+        for (int s = 1; s <= steps; ++s)
+        {
+            float const f = static_cast<float>(s) / static_cast<float>(steps);
+            out.push_back(LinePoint{ a.x + dx * f, a.y + dy * f, a.z + dz * f });
+        }
+    }
+    return out;
+}
+
+inline float SegmentYd(const LinePoint& a, const LinePoint& b, const LinePack& p)
+{
+    float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    float const len2 = dx * dx + dy * dy + dz * dz;
+    float f = len2 > 0.0f ? ((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / len2 : 0.0f;
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    float const ox = a.x + dx * f - p.x, oy = a.y + dy * f - p.y, oz = a.z + dz * f - p.z;
+    return std::sqrt(ox * ox + oy * oy + oz * oz);
+}
+
+// How many of the hostiles stand within their waking reach plus the margin of any point of the walk.
+inline std::uint32_t LineNear(const std::vector<LinePoint>& way, const std::vector<LinePack>& packs, float marginYd = kLineMarginYd)
+{
+    std::uint32_t near = 0;
+    for (const LinePack& p : packs)
+        for (std::size_t i = 1; i < way.size(); ++i)
+            if (SegmentYd(way[i - 1], way[i], p) <= p.reachYd + marginYd)
+            {
+                ++near;
+                break;
+            }
+    return near;
+}
+
+// ---- what the row lent a bot, and what is still to be given back ----
+struct Owed
+{
+    bool passive = false;       // the run added the `passive` strategy
+    bool pet = false;           // the run put the pet away
+    bool duePassive = false;    // to be given back
+    bool duePet = false;
+};
+
+// Tries every due give-back and drops an entry only when nothing is lent any more: `give(key, owed)` clears `passive` / `pet`
+// when that part really came back, and leaves it set (the bot is teleporting, dead, out of the world) for the next pass.
+template <class Book, class Give>
+inline void SettleOwed(Book& book, Give give)
+{
+    for (auto it = book.begin(); it != book.end();)
+    {
+        Owed& o = it->second;
+        if ((o.duePassive && o.passive) || (o.duePet && o.pet))
+            give(it->first, o);
+        if (!o.passive)
+            o.duePassive = false;
+        if (!o.pet)
+            o.duePet = false;
+        if (!o.passive && !o.pet)
+            it = book.erase(it);
+        else
+            ++it;
+    }
+}
+
 enum class Phase : std::uint8_t { Off, Clear, Gather, Ready, Pets, Drink, Walk, Seen, Player };
 
 inline const char* PhaseName(Phase p)
@@ -118,6 +216,7 @@ struct Member
     bool hasItem = false;
     std::uint32_t cooldownMs = 0;  // what is left of the item's or its category's cooldown
     std::uint32_t auraLeftMs = 0;  // what is left of the invisibility the item's spell gives (0: none)
+    bool bagsFull = false;         // holds no item and has no room for one: the run's give cannot reach it
 };
 
 struct In
@@ -280,6 +379,26 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
         s.Reset();
         s.row = in.row;
     }
+    // Everybody on the other side: the row is done, whatever state it is in (a resume after a pause starts at `Off` with the party
+    // already there, and must never walk anybody back visible).
+    if (!in.members.empty() && in.dead == 0 && in.leadAlive && PartyAtEnd(in))
+    {
+        o.done = true;
+        o.text = "sneak: the party stands on the other side";
+        if (s.phase == Phase::Walk)
+        {
+            std::string aura;
+            for (const Member& m : in.members)
+                if (!m.player)
+                    aura += (aura.empty() ? "" : ", ") + m.name + " " + Secs(m.auraLeftMs) + " s";
+            o.text += " after " + Num1(static_cast<float>(s.walkMs + dt) / 1000.0f) + " s; aura left " + aura;
+        }
+        if (s.Active())
+            o.act = Act::End;
+        s.quiet = false;
+        s.petsAway = false;
+        return o;
+    }
     // Quiet or pets still held by a row that started over (a step entered again): given back first.
     if (s.phase == Phase::Off && s.Active())
     {
@@ -297,20 +416,6 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
         {
             s.phase = Phase::Player;
             s.phaseMs = 0;
-        }
-        std::vector<std::string> away;
-        bool all = !in.members.empty();
-        for (const Member& m : in.members)
-            if (!AtEnd(in, m))
-            {
-                all = false;
-                away.push_back(m.name);
-            }
-        if (all && in.dead == 0)
-        {
-            o.done = true;
-            o.text = "sneak: the party stands on the other side";
-            return o;
         }
         o.pause = true;
         o.text = PlayerText(in);
@@ -424,12 +529,22 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 {
                     if (m.player)
                         continue;
+                    // Invisible with time to spare (a second round of drinking): neither the item nor the cooldown matters. The
+                    // two seconds above kAuraKeepMs are the ticks until the use order goes out.
+                    if (m.auraLeftMs >= kAuraKeepMs + 2000)
+                        continue;
                     if (!m.hasItem)
                     {
-                        worst = &m;
-                        reason = "holds no " + in.itemName;
-                        worstMs = 0;
-                        break;
+                        std::string const why = m.bagsFull ? "has full bags, so " + in.itemName + " cannot be given to it"
+                                                           : "holds no " + in.itemName;
+                        if (m.bagsFull || s.phaseMs >= kItemGraceMs)
+                        {
+                            o.pause = true;
+                            o.text = "sneak: " + m.name + " " + why + "; then .bot run resume";
+                            return o;
+                        }
+                        o.note = "sneak: waiting for " + m.name + ": " + why;
+                        return o;
                     }
                     if (m.cooldownMs > worstMs)
                     {
@@ -549,19 +664,6 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
         case Phase::Walk:
         {
             s.walkMs += dt;
-            if (PartyAtEnd(in))
-            {
-                o.act = Act::End;
-                o.done = true;
-                std::string aura;
-                for (const Member& m : in.members)
-                    if (!m.player)
-                        aura += (aura.empty() ? "" : ", ") + m.name + " " + Secs(m.auraLeftMs) + " s";
-                o.text = "sneak: the party stands on the other side after " + Num1(static_cast<float>(s.walkMs) / 1000.0f) + " s; aura left " + aura;
-                s.quiet = false;
-                s.petsAway = false;
-                return o;
-            }
             if (s.walkMs > WalkLimitMs(in))
             {
                 std::string who;

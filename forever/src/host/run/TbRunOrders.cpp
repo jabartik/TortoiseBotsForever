@@ -1259,7 +1259,8 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
         batch.Back().y = check.point.y;
         batch.Back().z = check.point.z;
         batch.Back().map = bot->GetMapId();
-        batch.Back().stayRangeYd = 0.0f;
+        batch.Back().stayRangeYd = 1.0f;     // arrival is judged at the point, not a stay range short of it
+        batch.Back().keepPassive = true;     // the `stay` mode of this walk must not end the quiet
     }
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))

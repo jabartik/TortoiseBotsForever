@@ -5,12 +5,10 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/run/TbRun.h"
+#include "host/run/TbRunFacts.h"
+#include "host/TbUnitHelpers.h"
 
-#include "Cell.h"
-#include "CellImpl.h"
-#include "Creature.h"
-#include "GridNotifiers.h"
-#include "GridNotifiersImpl.h"
+#include "PathGenerator.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Map.h"
@@ -48,13 +46,10 @@ namespace sneakrow
 {
 namespace
 {
-// What the run lent one bot: the `passive` strategy it added (a bot passive already keeps its own and lends nothing) and whether its pet was put
-// away. Keyed by run leader, then bot: the run's own record, so a run that ends or pauses finds exactly what it has to give back.
-struct Lent
-{
-    bool passive = false;
-    bool pet = false;
-};
+// What the run lent each bot (DungeonRun::sneak::Owed): the `passive` strategy it added (a bot passive already keeps its own and lends
+// nothing) and whether its pet was put away, with what is due back. Keyed by run leader, then bot: the run's own record, so a run that ends
+// or pauses finds exactly what it has to give back, and an entry stays until the give-back has really worked.
+using Lent = DungeonRun::sneak::Owed;
 
 std::map<ObjectGuid, std::map<ObjectGuid, Lent>>& Ledger()
 {
@@ -140,35 +135,66 @@ std::string NameOf(Player* bot)
     return bot ? std::string(bot->GetName()) : std::string("a bot");
 }
 
-// One bot's gift back: its passive when the run lent it, its pet when the run put it away. A bot out of the world keeps nothing to give back
-// (the strategy and the unsummon go with the session).
-void GiveBack(ObjectGuid botGuid, Lent const& lent, bool pets, bool quiet)
+// One try at what is due back: its passive when the run lent it, its pet when the run put it away. Only a part that really came back is
+// cleared: a bot that is teleporting or out of the world, or whose pet the core will not resummon yet (dead, mounted, in flight), stays in
+// the ledger for the next pass (Retry).
+void GiveBack(ObjectGuid botGuid, Lent& lent)
 {
     Player* bot = ObjectAccessor::FindPlayer(botGuid);
     if (!Ready(bot))
         return;
-    if (quiet && lent.passive)
+    if (lent.duePassive && lent.passive)
         if (PlayerbotAI* ai = AiOf(bot))
+        {
             SetPassive(ai, false);
-    if (pets && lent.pet)
+            if (!PassiveOn(ai))
+                lent.passive = false;
+        }
+    if (lent.duePet && lent.pet)
+    {
         bot->ResummonPetTemporaryUnSummonedIfAny();
+        if (bot->GetTemporaryUnsummonedPetNumber() == 0)
+            lent.pet = false;
+    }
 }
 
-struct SneakEntryNear
+// Marks what is due for every entry of one leader and settles it; the leader's map goes once nothing is lent.
+void Settle(std::map<ObjectGuid, std::map<ObjectGuid, Lent>>::iterator leader)
 {
-    Unit const* lead = nullptr;
-    std::vector<uint32> const* entries = nullptr;
-    float x = 0.0f, y = 0.0f, z = 0.0f, range = 0.0f;
-    bool operator()(Unit* unit) const
+    DungeonRun::sneak::SettleOwed(leader->second, [](ObjectGuid bot, Lent& lent) { GiveBack(bot, lent); });
+    if (leader->second.empty())
+        Ledger().erase(leader);
+}
+
+// The walk from the line's start to its end, and the hostiles whose waking reach comes within the margin of any point of it. False: not
+// read (no complete way, or a part of it that cannot be scanned), which is never "clear".
+bool ReadLine(Player* lead, ai::PlanStep const& start, ai::PlanStep const& end, uint32& near)
+{
+    PathGenerator path(lead);
+    G3D::Vector3 const from(start.x, start.y, start.z), to(end.x, end.y, end.z);
+    if (!PathCalculateCompat(path, from, to, false))
+        return false;
+    if (PathTypeCompat(path) & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT | PATHFIND_NOT_USING_PATH))
+        return false;
+    std::vector<DungeonRun::sneak::LinePoint> way{ { start.x, start.y, start.z } };
+    for (G3D::Vector3 const& p : PathPointsCompat(path))
+        way.push_back({ p.x, p.y, p.z });
+    way.push_back({ end.x, end.y, end.z });
+    std::map<uint64, DungeonRun::sneak::LinePack> packs;
+    for (DungeonRun::sneak::LinePoint const& at : DungeonRun::sneak::LineSamples(way))
     {
-        if (!unit || !unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty())
+        std::vector<RunnerPackFact> read;
+        if (!ReadRunnerPacks(lead, ObjectGuid(), at.x, at.y, at.z, read))
             return false;
-        if (std::find(entries->begin(), entries->end(), unit->GetEntry()) == entries->end())
-            return false;
-        float const dx = unit->GetPositionX() - x, dy = unit->GetPositionY() - y, dz = unit->GetPositionZ() - z;
-        return dx * dx + dy * dy + dz * dz <= range * range;
+        for (RunnerPackFact const& pack : read)
+            packs[pack.guid] = DungeonRun::sneak::LinePack{ pack.x, pack.y, pack.z, pack.reachYd };
     }
-};
+    std::vector<DungeonRun::sneak::LinePack> all;
+    for (auto const& entry : packs)
+        all.push_back(entry.second);
+    near = DungeonRun::sneak::LineNear(way, all);
+    return true;
+}
 }
 
 Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots)
@@ -179,6 +205,7 @@ Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots)
         if (!Ready(bot) || !bot->IsAlive())
             continue;
         Lent& lent = Ledger()[leader][bot->GetGUID()];
+        lent.duePet = false;    // away again: a give-back still pending from an earlier row is off
         if (bot->GetPet() || bot->GetTemporaryUnsummonedPetNumber() != 0)
         {
             if (bot->GetPet())
@@ -197,7 +224,12 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
     if (!spellId)
         return Refused("failed", "Item " + std::to_string(itemEntry) + " has no on-use effect.");
     // Everybody is checked before anybody drinks: one bot that cannot leaves the others visible, and that is the whole row's failure.
+    // A second round (the resend, or a new try) leaves a member that is still invisible long enough alone: its potion is on cooldown by now.
+    std::vector<Player*> drinkers;
     for (Player* bot : bots)
+        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId)))
+            drinkers.push_back(bot);
+    for (Player* bot : drinkers)
     {
         if (!Ready(bot) || !bot->IsAlive() || bot->IsInFlight())
             return Refused("unavailable", NameOf(bot) + " is dead, in flight or not in the world.");
@@ -209,15 +241,21 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
             return Refused("unavailable", NameOf(bot) + " has no module session.");
     }
     Answer out;
+    // Everybody is quiet, the ones that keep their invisibility too.
     for (Player* bot : bots)
+        if (PlayerbotAI* const ai = Ready(bot) ? AiOf(bot) : nullptr)
+        {
+            Lent& lent = Ledger()[leader][bot->GetGUID()];
+            lent.duePassive = false;
+            if (!PassiveOn(ai))
+            {
+                SetPassive(ai, true);
+                lent.passive = true;
+            }
+        }
+    for (Player* bot : drinkers)
     {
         PlayerbotAI* const ai = AiOf(bot);
-        Lent& lent = Ledger()[leader][bot->GetGUID()];
-        if (!lent.passive && !PassiveOn(ai))
-        {
-            SetPassive(ai, true);
-            lent.passive = true;
-        }
         if (bot->IsMounted())
             ai->Unmount();
         Item* const item = bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
@@ -240,12 +278,14 @@ Answer QuietOff(ObjectGuid leader)
     Answer out;
     auto found = Ledger().find(leader);
     if (found != Ledger().end())
+    {
         for (auto& entry : found->second)
         {
-            GiveBack(entry.first, entry.second, false, true);
-            entry.second.passive = false;
+            entry.second.duePassive = true;
             ++out.bots;
         }
+        Settle(found);
+    }
     out.ok = true;
     return out;
 }
@@ -266,9 +306,9 @@ void Restore(ObjectGuid leader)
     auto found = Ledger().find(leader);
     if (found == Ledger().end())
         return;
-    for (auto const& entry : found->second)
-        GiveBack(entry.first, entry.second, true, true);
-    Ledger().erase(found);
+    for (auto& entry : found->second)
+        entry.second.duePassive = entry.second.duePet = true;
+    Settle(found);
 }
 
 void RestoreBot(ObjectGuid leader, ObjectGuid bot)
@@ -279,10 +319,14 @@ void RestoreBot(ObjectGuid leader, ObjectGuid bot)
     auto entry = found->second.find(bot);
     if (entry == found->second.end())
         return;
-    GiveBack(bot, entry->second, true, true);
-    found->second.erase(entry);
-    if (found->second.empty())
-        Ledger().erase(found);
+    entry->second.duePassive = entry->second.duePet = true;
+    Settle(found);
+}
+
+void Retry()
+{
+    for (auto it = Ledger().begin(); it != Ledger().end();)
+        Settle(it++);    // settles only what is marked due; the iterator moves on before the map may drop the leader
 }
 
 bool Holds(ObjectGuid leader)
@@ -303,22 +347,15 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     Map* const map = lead->FindMap();
     if (!map || !lead->IsInWorld())
         return;
-    // The creatures this row is about, near the START of the line (not the lead bot: it may still be on its way there). A scan that
-    // spans an unloaded grid proves nothing, so it is not marked read and the row waits for a read instead of walking plain.
-    float const range = DungeonRun::sneak::kClearYd;
-    bool loaded = true;
-    for (float const dx : { -range, range })
-        for (float const dy : { -range, range })
-            if (!map->IsGridLoaded(start.x + dx, start.y + dy))
-                loaded = false;
-    if (loaded)
+    // "Clear" is decided once, as the row starts: the whole walking line, not only its start.
+    if (rec.run.sneakState.row != rec.run.step || rec.run.sneakState.phase == DungeonRun::sneak::Phase::Off)
     {
-        std::list<Creature*> near;
-        SneakEntryNear check{ lead, &row.entries, start.x, start.y, start.z, range };
-        Trinity::CreatureListSearcher<SneakEntryNear> searcher(lead, near, check);
-        Cell::VisitAllObjects(start.x, start.y, map, searcher, range);
-        f.sneakRead = true;
-        f.sneakNear = uint32(near.size());
+        uint32 near = 0;
+        if (ReadLine(lead, start, row, near))
+        {
+            f.sneakRead = true;
+            f.sneakNear = near;
+        }
     }
     uint32 const spellId = UseSpellOfEntry(row.item);
     for (DungeonRun::MemberFact& m : f.members)
@@ -334,6 +371,11 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         if (!Ready(bot))
             continue;
         m.sneakHasItem = bot->GetItemByEntry(row.item, ItemSearchLocation::Inventory) != nullptr;
+        if (!m.sneakHasItem)
+        {
+            ItemPosCountVec dest;
+            m.sneakBagsFull = bot->CanStoreNewItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, row.item, 1) != EQUIP_ERR_OK;
+        }
         if (spellId)
         {
             m.sneakCdMs = CooldownLeftMs(bot, spellId);
@@ -358,6 +400,7 @@ Answer Drink(ObjectGuid, std::vector<Player*> const&, uint32) { return Answer();
 Answer QuietOff(ObjectGuid) { return Answer(); }
 Answer End(ObjectGuid) { return Answer(); }
 void Restore(ObjectGuid) {}
+void Retry() {}
 void RestoreBot(ObjectGuid, ObjectGuid) {}
 void ReadFacts(RunRec&, Player*, DungeonRun::Facts&) {}
 bool Holds(ObjectGuid) { return false; }

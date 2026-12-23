@@ -3670,7 +3670,10 @@ void Update(uint32 diffMs)
     // An ended run has no tick of its own, so its unfinished cc clears retry here: before the empty-table return below, since the last
     // run leaving the table is exactly when a pending clear must still be driven.
     if (tick)
+    {
         RetryPendingCc();
+        sneakrow::Retry();      // #1265: what a sneak row could not give back yet (a bot teleporting, a dead bot's pet), ended runs too
+    }
     // S9 (O9) + Commander P6: tasks (open, loot, use, gossip) tick every 250 ms even when no dungeon run is active.
     {
         perfguard::ScopedWork perfTasks("pass", "run", "tasks");

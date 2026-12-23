@@ -56,14 +56,53 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('sneakrow::RestoreBot(rec.leader, guid)', run)  # a member leaves the roster
         sneak = read('TbRunSneak.cpp')
         restore = function(sneak, 'void Restore(')
-        self.assertIn('GiveBack(entry.first, entry.second, true, true)', restore)
+        self.assertIn('entry.second.duePassive = entry.second.duePet = true;', restore)
         give_back = function(sneak, 'void GiveBack(')
         self.assertIn('SetPassive(ai, false)', give_back)
         self.assertIn('ResummonPetTemporaryUnSummonedIfAny', give_back)
 
     def test_a_bot_that_was_passive_keeps_its_own(self):
         drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
-        self.assertIn('!lent.passive && !PassiveOn(ai)', drink)
+        self.assertIn('if (!PassiveOn(ai))\n            {\n                SetPassive(ai, true);\n                lent.passive = true;', drink)
+
+    def test_the_walk_keeps_the_quiet(self):
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('batch.Back().keepPassive = true', walk)
+        orders = (ROOT / 'forever/src/host/TbOrders.cpp').read_text()
+        self.assertIn('order.keepPassive = spec.keepPassive;', orders)
+        held = orders.index('bool const keptPassive = o.keepPassive')
+        stay = orders.index('ai->SetMovementStrategy("stay");', held)
+        again = orders.index('if (keptPassive)', stay)
+        self.assertLess(held, orders.index('if (come.reset)', held))       # read before anything changes a strategy
+        self.assertLess(again - stay, 120)                                  # set again right after the call that took it off
+        self.assertIn('"+passive", BotState::BOT_STATE_COMBAT', orders[again:again + 400])
+
+    def test_the_walk_arrives_at_the_point(self):
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('batch.Back().stayRangeYd = 1.0f;', walk)
+
+    def test_clear_reads_the_whole_walking_line(self):
+        sneak = read('TbRunSneak.cpp')
+        line = function(sneak, 'bool ReadLine(')
+        for part in ('PathCalculateCompat(path, from, to, false)', 'LineSamples(way)', 'ReadRunnerPacks(lead', 'return false',
+                     'LineNear(way, all)'):
+            self.assertIn(part, line)
+        facts = function(sneak, 'void ReadFacts(')
+        self.assertIn('ReadLine(lead, start, row, near)', facts)
+        self.assertNotIn('kClearYd', sneak)
+
+    def test_a_second_round_leaves_the_invisible_alone(self):
+        drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
+        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId))', drink)
+        self.assertLess(drink.index('NeedsDrink('), drink.index('"cooldown"'))
+
+    def test_what_is_due_back_is_retried(self):
+        self.assertIn('sneakrow::Retry();', function(read('TbRun.cpp'), 'void Update('))
+        sneak = read('TbRunSneak.cpp')
+        self.assertNotIn('Ledger().erase', function(sneak, 'void Restore('))
+        give_back = function(sneak, 'void GiveBack(')
+        self.assertIn('GetTemporaryUnsummonedPetNumber() == 0', give_back)
+        self.assertIn('if (!PassiveOn(ai))', give_back)
 
     def test_facts_and_give_glue(self):
         run = read('TbRun.cpp')
