@@ -32,7 +32,7 @@ From the root of the ForeverCore checkout:
 ### 1. Put the module in the tree
 
 ```bash
-git clone https://gitlab.com/tortoisebots/TortoiseBots.git src/modules/TortoiseBots
+git clone https://gitlab.com/tortoisebots/TortoiseBotsForever.git src/modules/TortoiseBots
 ```
 
 The core discovers it through `trinity_add_module`; no core file is edited.
@@ -84,22 +84,24 @@ To install the program yourself instead, configure with `-DTORTOISEBOTS_DASHBOAR
 
 ## Database
 
-The module ships SQL in two folders, both idempotent and both delivered by the core's updater or by hand:
+The module ships SQL in three folders, all idempotent and all delivered by the core's updater or by hand:
 
 | Folder | Contents |
 | :--- | :--- |
 | `forever/sql/world/` | Dungeon plan tables and plan rows, boss rows, spec weight scales, travel-node tables, the zone-level cache, the named-location table with its fishing spots and Alterac Valley points, the bot text table and the help-topic table. |
 | `forever/sql/characters/` | Module tables: pool registry and reset state, commander bindings, guild orders and guild bot rank, disenchant queue, AI value store, custom strategies, per-character flags (the add-on hint's "told once" row), resist-gear holds. |
+| `forever/sql/hotfixes/` | Rows for the separate hotfixes database: the hire recruiters' greetings. |
 
 ### Delivering it through the core updater
 
-1. Copy `forever/sql/world/` to `<SourceDirectory>/sql/tortoisebots/world/` and `forever/sql/characters/` to `<SourceDirectory>/sql/tortoisebots/characters/`.
+1. Copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
 2. Once per database, add the include row:
    ```sql
    INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
    INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/characters', 'RELEASED');
+   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/hotfixes', 'RELEASED');
    ```
-   The first row goes into the world database, the second into the characters database.
+   The first row goes into the world database, the second into the characters database, the third into the hotfixes database.
 3. Restart the worldserver. The updater applies every file it has not seen (or whose hash changed) in file-name order.
 
 `forever/sql/world/2026_11_30_00_tortoisebots_named_locations.sql` must be applied: it creates `ai_playerbot_named_location` and loads the 52,766 fishing spots and the 17 Alterac Valley points. A bot decides where to fish from those rows. Without the file the travel manager finds no fish rows, logs `No persisted fish locations` and names this migration, and pool bots only fish the water around them.
@@ -111,9 +113,10 @@ On a server without the include rows, run the file against the right database, f
 ```bash
 mysql -u USER -p world < forever/sql/world/2026_11_20_00_tortoisebots_plans.sql
 mysql -u USER -p characters < forever/sql/characters/2026_11_20_01_tb_pool.sql
+mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
 ```
 
-Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world` or `characters`). Only the travel-node and zone-level files name `world` themselves.
+Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Only the travel-node and zone-level files name `world` themselves.
 
 **Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. That path is for a server whose user may not. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
 
@@ -139,13 +142,13 @@ There is no release semver in the module itself: the build identifies itself as 
    cd src/modules/TortoiseBots
    git pull
    ```
-2. Re-run configure, build and install from the core root:
+2. The configure downloads the dashboard program only when the build folder has none yet. To get the new one, delete `build/tortoise-observability/` first. Then re-run configure, build and install from the core root:
    ```bash
    cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
    cmake --build build -j"$(nproc)"
    cmake --install build
    ```
-3. Copy any new SQL. Your `worldserver.conf.d/tortoisebots.conf` and `aiplayerbot.conf` are kept; merge new keys from the `.dist` templates by hand.
+3. Copy any new SQL from all three folders to `<SourceDirectory>/sql/tortoisebots/` again (or apply the new files by hand, in file-name order). Your `worldserver.conf.d/tortoisebots.conf` and `aiplayerbot.conf` are kept; merge new keys from the `.dist` templates by hand.
 4. Before restarting a running world, check from the core root that it is safe:
    ```bash
    python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world running --db-defaults ~/.my.cnf \

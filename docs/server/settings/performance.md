@@ -59,7 +59,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`PlayerSaveInterval`](#playersaveinterval) | `90000` | How often characters are saved, in milliseconds. |
 | [`GridUnload`](#gridunload--basemaploadallgrids) | `1` | Unload unused grids to save memory. |
 | [`BaseMapLoadAllGrids`](#gridunload--basemaploadallgrids) | `0` | Load every grid of the base maps at startup. |
-| [`Respawn.DynamicMode`](#respawn-dynamicmode) | `1` | Scale respawn timers with the number of players in the zone. |
+| [`Respawn.DynamicMode`](#respawndynamicmode) | `1` | Scale respawn timers with the number of players in the zone. |
 
 ## Bot scheduling and budgets
 
