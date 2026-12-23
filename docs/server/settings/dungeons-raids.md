@@ -22,6 +22,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
+| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | `0` | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
 | [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
@@ -82,6 +83,19 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.RangedReachHoverTarget`](#aiplayerbotrangedreachhovertarget) | `0` | A ranged damage dealer closes under a hovering boss inside a dungeon. |
 
 ## Settings
+
+### `AiPlayerbot.AvoidAoeKeepLanding`
+A bot stepping out of a ground effect walks to the spot it chose.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+The step is not ordered again and not interrupted while its walk is under way. It ends on arrival, when an effect covers the spot, when the bot has not moved for a second, when another movement takes over (a player's command, a run order, a teleport) or, with `AiPlayerbot.AvoidAoePackGuard`, when the way would now wake an enemy. A bot without a target looks for a clear spot all round, the near ones first. The bot's other reactions wait until the step ends.
+
+Off: the step is chosen again about ten times a second.
+
+</details>
 
 ### `AiPlayerbot.AvoidAoePackGuard`
 A bot stepping out of a ground effect does not walk into another group of enemies.

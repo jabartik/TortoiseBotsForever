@@ -433,6 +433,30 @@ namespace ai
         return !endHurts(way.back()) && !wakes(way);
     }
 
+    // AiPlayerbot.AvoidAoeKeepLanding (#1265): a step ordered again every 0.1 s, each time elsewhere, leaves a bot standing.
+    constexpr std::uint32_t kAoeKeepStallMs = 1000;
+    struct AoeKeptStep
+    {
+        std::uint32_t splineId = 0;
+        AoePoint landing, last; // `last`: where the bot last moved to, at `movedMs`
+        std::uint32_t movedMs = 0;
+    };
+
+    // `walking`: that very spline is under way (not arrived, no other order). Kept while its landing is clear and the bot moves.
+    inline bool AoeStepKept(AoeKeptStep& step, bool walking, AoePoint const& bot, std::uint32_t nowMs,
+        std::vector<AoeHazardCircle> const& hazards)
+    {
+        if (!walking || LandingInsideHazard(hazards, step.landing.x, step.landing.y, step.landing.z))
+            return false;
+        float const dx = bot.x - step.last.x, dy = bot.y - step.last.y;
+        if (dx * dx + dy * dy > 0.25f)
+        {
+            step.last = bot;
+            step.movedMs = nowMs;
+        }
+        return std::uint32_t(nowMs - step.movedMs) < kAoeKeepStallMs;
+    }
+
     // Radius gate shared by all three sensor cases.
     inline bool IsAvoidableAoeRadius(float radius)
     {

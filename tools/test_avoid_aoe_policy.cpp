@@ -417,6 +417,92 @@ static void TestPackLaunch()
     CHECK(ai::AoeWalkWakes(flyer, {from, AoePoint{6.0f, 0.0f, 0.0f}}, SeesAll));
 }
 
+// AiPlayerbot.AvoidAoeKeepLanding (#1265): a member at (200,116) between the clouds of two ghouls, no target, the reaction
+// engine every 100 ms. Without the key every pass orders a new step; with it one walk is kept until it ends.
+struct KeepSim
+{
+    std::vector<AoeHazardCircle> clouds{{201.0f, 124.0f, 0.0f, 8.0f}, {199.0f, 115.0f, 0.0f, 8.0f}};
+    AoePoint bot{200.0f, 116.0f, 0.0f};
+    ai::AoeKeptStep step;
+    bool walking = false;
+    int orders = 0;
+    std::vector<std::uint32_t> orderedMs;
+
+    bool Inside(AoePoint const& p) const { return LandingInsideHazard(clouds, p.x, p.y, p.z); }
+
+    // The nearest point clear of every cloud: sixteen headings, the near step first.
+    bool Order(std::uint32_t nowMs)
+    {
+        float headings[kAoeFallbackHeadings] = {};
+        AoeFallbackHeadings(headings);
+        for (float const yd : {6.0f, 12.0f, 20.0f})
+            for (float const heading : headings)
+            {
+                AoePoint const to{bot.x + yd * std::cos(heading), bot.y + yd * std::sin(heading), 0.0f};
+                if (Inside(to))
+                    continue;
+                ++orders;
+                orderedMs.push_back(nowMs);
+                step = ai::AoeKeptStep{std::uint32_t(orders), to, bot, nowMs};
+                walking = true;
+                return true;
+            }
+        return false;
+    }
+
+    // Runs `ms` of passes; `yd` walked each pass toward the landing.
+    void Run(std::uint32_t fromMs, std::uint32_t ms, bool keep, float yd)
+    {
+        for (std::uint32_t now = fromMs; now < fromMs + ms; now += 100)
+        {
+            if (!(keep && walking && ai::AoeStepKept(step, walking, bot, now, clouds)) && Inside(bot))
+                Order(now);
+            float const left = std::hypot(step.landing.x - bot.x, step.landing.y - bot.y);
+            if (!walking)
+                continue;
+            if (left <= yd)
+            {
+                bot = step.landing;
+                walking = false;
+                continue;
+            }
+            bot.x += (step.landing.x - bot.x) * yd / left;
+            bot.y += (step.landing.y - bot.y) * yd / left;
+        }
+    }
+};
+
+static void TestKeepLanding()
+{
+    // Key off: an order every pass while he is still inside a cloud (measured: every 0.1 s).
+    KeepSim off;
+    off.Run(1000, 700, false, 0.7f);
+    CHECK(off.orders >= 7);
+    // Key on: one order, kept until the landing is reached.
+    KeepSim on;
+    on.Run(1000, 1000, true, 0.7f);
+    CHECK(on.orders == 1);
+    on.Run(2000, 3000, true, 0.7f);
+    CHECK(on.orders == 1 && !on.walking && !on.Inside(on.bot));
+    // The landing is covered on the way: one new one.
+    KeepSim covered;
+    covered.Run(1000, 300, true, 0.7f);
+    covered.clouds.push_back({covered.step.landing.x, covered.step.landing.y, 0.0f, 3.0f});
+    covered.Run(1300, 3000, true, 0.7f);
+    CHECK(covered.orders == 2 && !covered.Inside(covered.bot));
+    // Blocked: nothing moves for a second, then a new order; not before.
+    KeepSim blocked;
+    blocked.Run(1000, 1000, true, 0.0f);
+    CHECK(blocked.orders == 1);
+    blocked.Run(2000, 500, true, 0.0f);
+    CHECK(blocked.orders == 2 && blocked.orderedMs[1] - blocked.orderedMs[0] == ai::kAoeKeepStallMs);
+    // Arrived, another order, a teleport: the walk is over.
+    ai::AoeKeptStep step{1, {10.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};
+    CHECK(ai::AoeStepKept(step, true, {1.0f, 0.0f, 0.0f}, 1100, {}));
+    CHECK(!ai::AoeStepKept(step, false, {2.0f, 0.0f, 0.0f}, 1200, {}));
+    std::cout << "  [PASS] a step-out walk is kept until it ends\n";
+}
+
 static void TestPackGuard()
 {
     // 1. The real case (Scholomance 12-23): the tank at (180.8, 89.0) in a 5 yd cloud, an idle elite at (197.6, 79.6).
@@ -1065,6 +1151,7 @@ int main()
     }
 
     TestPackGuard();
+    TestKeepLanding();
     TestPackLaunch();
     TestPackLastResort();
 

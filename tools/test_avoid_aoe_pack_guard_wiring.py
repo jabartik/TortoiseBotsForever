@@ -21,6 +21,7 @@ def body(source, signature):
 
 MOVE = text("ai/playerbot/strategy/actions/MovementActions.cpp")
 STEP = body(MOVE, "bool AvoidAoeAction::StrafeToSafety(")
+SLEEPERS = body(MOVE, "void AvoidAoeAction::PackSleepers(")
 
 
 class AvoidAoePackGuardWiringTest(unittest.TestCase):
@@ -35,12 +36,13 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
     def test_the_enemy_read_is_the_guards_own_and_no_shared_list_can_switch_it_off(self):
         self.assertNotIn('"possible targets no los"', STEP)
         self.assertIn("if (AoeEnemyReadDue(packEnemiesMs, readNow)", STEP)
+        self.assertIn("PackSleepers(sleepers, sleeperUnits);", STEP)
         self.assertIn("bot->GetCreatureListWithEntryInGrid(found, 0, kAoePackReadYd);", STEP)
         self.assertIn("packGuard ? noFlatGuard : AI_VALUE(std::list<ObjectGuid>, \"possible targets\");", STEP)
-        self.assertIn("creature->IsInCombat() || creature->GetVictim()", STEP)
-        self.assertIn("AggroWakeRangeYd(creature->GetAttackDistance(bot)", STEP)
-        self.assertIn("creature->CanFly() ? wakeYd + kAoePackMarginYd", STEP)
-        self.assertIn("CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach()", STEP)
+        self.assertIn("creature->IsInCombat() || creature->GetVictim()", SLEEPERS)
+        self.assertIn("AggroWakeRangeYd(creature->GetAttackDistance(bot)", SLEEPERS)
+        self.assertIn("creature->CanFly() ? wakeYd + kAoePackMarginYd", SLEEPERS)
+        self.assertIn("CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach()", SLEEPERS)
 
     def test_every_guarded_walk_is_judged_again_at_its_launch(self):
         launch = STEP[STEP.index("auto guardedMove = ["):STEP.index("#1265 ledge hold: a landing")]
@@ -116,7 +118,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("kAoePackRetryMs", body(MOVE, "bool AvoidAoeAction::PackSearchBackedOff() const"))
 
     def test_passive_hostiles_and_totems_are_no_pack(self):
-        self.assertIn("creature->IsTotem() || creature->HasReactState(REACT_PASSIVE)", STEP)
+        self.assertIn("creature->IsTotem() || creature->HasReactState(REACT_PASSIVE)", SLEEPERS)
 
     def test_the_own_trail_is_kept_only_with_the_key(self):
         trail = body(text("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::UpdateOwnTrail()")

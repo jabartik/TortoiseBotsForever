@@ -7288,6 +7288,57 @@ bool AvoidAoeAction::ReactionDefersCastBreak() const
     return PackGuardOn() || ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, ai::LedgeHoldStepOutArmed(ai, bot));
 }
 
+void AvoidAoeAction::PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const
+{
+    for (ObjectGuid const& guid : packEnemies)
+    {
+        Unit* const found = ai->GetUnit(guid);
+        Creature* const creature = found ? found->ToCreature() : nullptr;
+        // A passive creature or a totem never comes by itself: it is no pack.
+        if (!creature || !sServerFacade.IsAlive(creature) || creature->IsInCombat() || creature->GetVictim() ||
+            creature->IsTotem() || creature->HasReactState(REACT_PASSIVE) || creature->IsTrigger() ||
+            creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) || creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE) ||
+            creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || FindProximityMine(creature->GetMapId(), creature->GetEntry()))
+            continue;
+        float const wakeYd = AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
+            creature->GetCombatReach(), bot->GetCombatReach());
+        float const upYd = creature->CanFly() ? wakeYd + kAoePackMarginYd
+            : CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach();
+        sleepers.push_back({ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(), wakeYd, upYd });
+        units.push_back(creature);
+    }
+}
+
+bool AvoidAoeAction::ReactionEndsEarly() const
+{
+    if (!sPlayerbotAIConfig.avoidAoeKeepLanding)
+        return false;
+    // Over on arrival, on another movement (a player's order, a run hold), a teleport, or a command waiting for the engine.
+    bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
+        bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->GetId() == keptStep.splineId &&
+        !ai->QueuedChatCommandCount();
+    std::vector<AoeHazardCircle> hazards, clouds;
+    if (walking)
+    {
+        CollectDamagingTrapHazards(ai, bot, hazards); // the cached lists: no scan of its own
+        CollectDamagingDynObjHazards(ai, bot, clouds);
+        hazards.insert(hazards.end(), clouds.begin(), clouds.end());
+    }
+    AoePoint const here{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+    if (!AoeStepKept(keptStep, walking, here, WorldTimer::getMSTime(), hazards))
+        return true;
+    if (!PackGuardOn())
+        return false;
+    // The pack guard still holds for the rest of the way, by the enemies it read last.
+    std::vector<AoeSleeper> sleepers;
+    std::vector<Creature*> units;
+    PackSleepers(sleepers, units);
+    return AoeWalkWakes(sleepers, { here, keptStep.landing }, [&](std::size_t i, AoePoint const& p)
+    {
+        return IsWithinLOSCompat(units[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
+    });
+}
+
 bool AvoidAoeAction::Execute(Event& event)
 {
     (void)event;
@@ -7307,6 +7358,18 @@ bool AvoidAoeAction::Execute(Event& event)
     RecallPetFromHazard(radius, center);
     AoeStepOutcome outcome = AoeStepOutcome::None;
     bool const moved = StrafeToSafety(center, radius, &outcome);
+    // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
+    if (moved && sPlayerbotAIConfig.avoidAoeKeepLanding)
+    {
+        SetDuration(sPlayerbotAIConfig.reactDelay);
+        if (bot->movespline->Initialized() && !bot->movespline->Finalized())
+        {
+            G3D::Vector3 const to = bot->movespline->FinalDestination();
+            keptStep = { bot->movespline->GetId(), { to.x, to.y, to.z },
+                { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() }, WorldTimer::getMSTime() };
+            SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
+        }
+    }
     if (!moved && !keepoutSource.IsEmpty() && keepoutRow)
         keepoutNoLandingUntilMs = CreatureAuraNoLandingUntilMs(*keepoutRow, WorldTimer::getMSTime());
     if (hazardIsMine)
@@ -7621,7 +7684,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     Unit* target = AI_VALUE(Unit*, "current target");
     // Ordered offsets (policy): strafes off the target first, straight
     // lines after; straight landings must stay in the combat band.
-    float offsets[5] = {};
+    float offsets[kAoeFallbackHeadings] = {};
     int count = 0;
     bool const melee = ai->IsMelee(bot);
     bool tanking = false;
@@ -7650,6 +7713,12 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         // lets it through with no band check to reject it).
         offsets[0] = 0.0f;
         count = 1;
+        // AiPlayerbot.AvoidAoeKeepLanding: one direction points into the other cloud. All round, the near step first.
+        if (sPlayerbotAIConfig.avoidAoeKeepLanding)
+        {
+            AoeFallbackHeadings(offsets);
+            count = kAoeFallbackHeadings;
+        }
     }
     else if (melee)
         count = MeleeAoeCandidates(tanking, offsets);
@@ -7738,23 +7807,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             packEnemiesMap = bot->GetMapId();
             packEnemiesInstance = bot->GetInstanceId();
         }
-        for (ObjectGuid const& guid : packEnemies)
-        {
-            Unit* unit = ai->GetUnit(guid);
-            Creature* const creature = unit ? unit->ToCreature() : nullptr;
-            // A passive creature or a totem never comes by itself: it is no pack.
-            if (!creature || !sServerFacade.IsAlive(creature) || creature->IsInCombat() || creature->GetVictim() ||
-                creature->IsTotem() || creature->HasReactState(REACT_PASSIVE) || creature->IsTrigger() ||
-                creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) || creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE) ||
-                creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || FindProximityMine(creature->GetMapId(), creature->GetEntry()))
-                continue;
-            float const wakeYd = AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
-                creature->GetCombatReach(), bot->GetCombatReach());
-            float const upYd = creature->CanFly() ? wakeYd + kAoePackMarginYd
-                : CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach();
-            sleepers.push_back({ creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(), wakeYd, upYd });
-            sleeperUnits.push_back(creature);
-        }
+        PackSleepers(sleepers, sleeperUnits);
     }
     auto wayTo = [&](std::vector<WorldPosition> const& route)
     {
@@ -7843,7 +7896,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // Candidate point for a heading: `stepYd` from the bot, on the same-level floor.
     auto candidateAt = [&](int i, float stepYd, WorldPosition& cand)
     {
-        bool const hazardAnchored = (i == count - 1) && count > 3;
+        bool const hazardAnchored = target && (i == count - 1) && count > 3;
         float const heading = hazardAnchored ? angleFromHazard : angleToTarget + offsets[i];
         cand = botPos + WorldPosition(0, stepYd * cos(heading), stepYd * sin(heading), 0.0f);
         float candZ = 0.0f;
