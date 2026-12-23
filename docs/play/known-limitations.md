@@ -58,6 +58,7 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 
 ## What bots cannot do
 
+- Follow you across magma in a dungeon or raid. A bot refuses even a narrow strip with no dry way round (Molten Core, Blackrock Depths, Blackrock Spire, Ragefire Chasm) and joins you again when you come back to its side.
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Chat with players on their own. They answer orders and the questions the engine knows; there is no conversation model.
 - Hold a raid together without a player or a GameMaster: the run leader is a GameMaster command, and the boss rules it would need are not ported.
