@@ -67,6 +67,25 @@ class RunRecallWiring(unittest.TestCase):
     def test_the_key_ships_off(self):
         self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.RecallWalkFirst\s*=\s*0\s*$")
 
+    def test_the_lead_tank_walks_back_before_he_attacks(self):
+        # Scholomance r3 step 223: three walk orders in 10 s, the tank stayed 18.4 yd off the fight point (1.5 against his attacks).
+        run = body(read("ai/playerbot/strategy/triggers/GenericTriggers.cpp"), "bool RunRecallTrigger::IsActive()")
+        key = run.index('GetBoolDefault("TortoiseBots.Run.StandHoldWalkFirst", false, true)')
+        self.assertLess(key, run.index("TortoiseBots::run::StandHoldWalkOfLead(bot)"))
+        # Ahead of the member recall's own key: one key on is enough for its own walk.
+        self.assertLess(key, run.index('GetBoolDefault("TortoiseBots.Run.RecallWalkFirst"'))
+        self.assertIn("for (Group::MemberSlot const& slot : group->GetMemberSlots())", run)
+        self.assertIn("lead.healerInDanger = ai::StandWalkHealerInDanger(members, sPlayerbotAIConfig.criticalHealth);", run)
+        self.assertIn("if (ai::StandHoldWalksFirst(lead) && ReturnToStayPositionTrigger::IsActive())", run)
+
+    def test_the_host_answers_only_for_the_lead_on_his_walk_back(self):
+        run = body(read("forever/src/host/run/TbRun.cpp"), "bool StandHoldWalkOfLead(Player* bot)")
+        for part in ("rec->leader == bot->GetGUID()", "DungeonRun::State::Running", "DungeonRun::StandHoldOwnsTankNow(rec->run)"):
+            self.assertIn(part, run)
+
+    def test_the_lead_key_ships_off(self):
+        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.StandHoldWalkFirst\s*=\s*0\s*$")
+
 
 if __name__ == "__main__":
     unittest.main()
