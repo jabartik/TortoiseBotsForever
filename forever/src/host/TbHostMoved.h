@@ -23,11 +23,19 @@ inline std::map<ObjectGuid, std::set<ObjectGuid>>& Moved()
     return moved;
 }
 
+// Bots with a move recorded since their poll last checked the set against the bags.
+inline std::set<ObjectGuid>& Unchecked()
+{
+    static std::set<ObjectGuid> bots;
+    return bots;
+}
+
 inline void Note(ObjectGuid const& botGuid, ObjectGuid const& item)
 {
     if (botGuid.IsEmpty() || item.IsEmpty())
         return;
     Moved()[botGuid].insert(item);
+    Unchecked().insert(botGuid);
 }
 
 inline bool Is(ObjectGuid const& botGuid, ObjectGuid const& item)
@@ -38,15 +46,17 @@ inline bool Is(ObjectGuid const& botGuid, ObjectGuid const& item)
     return it != Moved().end() && it->second.count(item) != 0;
 }
 
-// Whether the bot has any host-moved entry: the poll then reads its bags in full, to drop the ones that left.
-inline bool Any(ObjectGuid const& botGuid)
+// Whether a move was recorded since the last Prune: the poll then reads its bags in full once. After that an entry can
+// only go stale when the bags change, and a changed bag is read in full anyway.
+inline bool NewMoves(ObjectGuid const& botGuid)
 {
-    return Moved().count(botGuid) != 0;
+    return Unchecked().count(botGuid) != 0;
 }
 
 // Drops the entries that are no longer in the bags (the poll calls this with the live bag set it just read).
 inline void Prune(ObjectGuid const& botGuid, std::set<ObjectGuid> const& live)
 {
+    Unchecked().erase(botGuid);
     auto it = Moved().find(botGuid);
     if (it == Moved().end())
         return;

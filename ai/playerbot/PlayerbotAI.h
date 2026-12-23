@@ -501,7 +501,7 @@ public:
     // World thread. Returns how many queued commands were dropped.
     size_t DropQueuedMovementOrders();
 	std::string HandleRemoteCommand(std::string command);
-    // Somebody reads the engine's action text (`.bot action`, the run trace): a bot nobody groups formats it from now on.
+    // Somebody reads the engine's action text (`debug action`, the run trace): a bot nobody groups formats it from now on.
     void NoteActionTextAsked();
     bool ActionTextAsked() const;
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);

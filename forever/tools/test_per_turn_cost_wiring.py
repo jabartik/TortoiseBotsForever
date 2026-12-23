@@ -53,6 +53,11 @@ class PerTurnCost(unittest.TestCase):
         self.assertLess(check.index("!actionFailures.Size()"), check.index("FailureKey("))
 
 
+    def test_a_direct_trigger_check_keeps_its_name_for_the_watchdog(self):
+        value = body(text("ai/playerbot/strategy/values/EngineValues.cpp"), "bool TriggerActiveValue::Calculate()")
+        self.assertLess(value.index('perfguard::ScopedWork perfWork("engine", "triggers.isactive", name.c_str());'),
+                        value.index("trigger->Check()"))
+
     def test_the_repair_costs_have_an_interval(self):
         values = text("ai/playerbot/strategy/values/BudgetValues.h")
         self.assertIn('MaxGearRepairCostValue(PlayerbotAI* ai) : RepairCostValue(ai, "max repair cost", 60)', values)

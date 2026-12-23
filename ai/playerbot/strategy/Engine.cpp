@@ -1390,10 +1390,14 @@ void Engine::LogAction(const char* format, ...)
 {
     Player* bot = ai->GetBot();
     bool const logged = !sPlayerbotAIConfig.logInGroupOnly || bot->GetGroup();
-    // Formatting every line of every turn is for a reader: the log (above), or `.bot action` and the run trace, which
-    // read the last lines of a bot nobody groups only once they have asked.
+    // Formatting every line of every turn is for a reader: the log (above), or `debug action` and the run trace, which
+    // read the last lines of a bot nobody groups only once they have asked. What is no longer written is dropped, so
+    // nobody is handed an old fight's lines as current ones.
     if (!logged && !ai->ActionTextAsked())
+    {
+        lastAction.clear();
         return;
+    }
 
     char buf[1024];
 

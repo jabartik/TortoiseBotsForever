@@ -132,7 +132,7 @@ inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
         if (item)
             now.Add(item->GetGUID().GetCounter());
     });
-    if (!BagPollNeeded(memo.bagInit, memo.bagSettled, tbhost::hostmoved::Any(bot->GetGUID()), memo.bagSignature, now))
+    if (!BagPollNeeded(memo.bagInit, memo.bagSettled, tbhost::hostmoved::NewMoves(bot->GetGUID()), memo.bagSignature, now))
         return;
     memo.bagSignature = now;
 

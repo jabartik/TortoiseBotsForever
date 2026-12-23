@@ -36,7 +36,7 @@ static void TestBagSignature()
     CHECK(BagPollNeeded(true, true, false, last, Bags({11, 12, 99})));     // swapped for another
     CHECK(BagPollNeeded(false, true, false, last, last));                  // the first poll takes the baseline
     CHECK(BagPollNeeded(true, false, false, last, last));                  // a new item still waits for its event
-    CHECK(BagPollNeeded(true, true, true, last, last));                    // a host-moved item is pruned by the read
+    CHECK(BagPollNeeded(true, true, true, last, last));                    // a new host move is checked once
 }
 
 static void TestActionText()

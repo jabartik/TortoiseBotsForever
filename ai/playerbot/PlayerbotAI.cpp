@@ -6961,6 +6961,12 @@ void PlayerbotAI::LiftRunHold(bool restoreDefault)
 
 void PlayerbotAI::NoteActionTextAsked()
 {
+    // A new ask of a bot that writes nothing right now: what its engines still hold is from an old group or an old ask
+    // (an engine that has not run since never dropped it itself).
+    if (!ActionTextAsked() && sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+        for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; i++)
+            if (engines[i])
+                engines[i]->ClearLastAction();
     actionTextAsked = true;
     actionTextAskedMs = WorldTimer::getMSTime();
 }

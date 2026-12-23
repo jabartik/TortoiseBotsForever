@@ -23,10 +23,10 @@ struct BagSignature
 };
 
 // Whether the poll has to read the bags into a set: not seeded yet, new items still waiting to be announced (one a poll),
-// an item the host moved itself (its entry is pruned by the full read), or bags that are not the ones of the last poll.
-inline bool BagPollNeeded(bool seeded, bool settled, bool hostMoved, BagSignature const& last, BagSignature const& now)
+// a host move recorded since the last full read (checked once), or bags that are not the ones of the last poll.
+inline bool BagPollNeeded(bool seeded, bool settled, bool newHostMove, BagSignature const& last, BagSignature const& now)
 {
-    return !seeded || !settled || hostMoved || !(last == now);
+    return !seeded || !settled || newHostMove || !(last == now);
 }
 } // namespace loot
 } // namespace tbhost
