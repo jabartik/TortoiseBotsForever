@@ -3043,6 +3043,8 @@ struct Facts
     std::vector<UnitFact> standPatrols;
     // The lowest level of a living party bot, read with standPatrols (0: not read): the patrol gate's counted-in pull.
     std::uint32_t standPartyLevel = 0;
+    // standPatrols left a patrol out (the list's cut, or the scan's): TortoiseBots.Run.PatrolGateEndPull counts none then.
+    bool standPatrolsCut = false;
     // A stand-pull pull row: the formations of the creatures of its entries whose DB spawn lies in its radius, found by
     // guid on the map wherever they are, alive or dead (ScopeStandPullFacts: the pack is known before any of it is in
     // the read's range, and after the member in the radius died).
@@ -25727,6 +25729,8 @@ TB_RUN_FN bool PullHoldHealerKeep(float ydToTank, bool sightToTank, bool pullLan
     return !pullLanded || PullHoldHealerStillHeld(ydToTank, sightToTank);
 }
 
+inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target); // with the patrol gate below
+
 // Gathers the party, crowd-controls the plan's cc targets of the pack (a
 // `cc <mark> <guid> <bot>` each, once per unit and step, PickCcOrder), then
 // sends `pullback <guid>`.
@@ -25763,6 +25767,9 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         r.note = WaitNote(r, f) + ": no pull while a party member is dead";
         return;
     }
+    // TortoiseBots.Run.PatrolGateEndPull: the count of a pull with patrols counted in is read again before it goes out.
+    if (!hop && !walkBack && !PatrolGateShotCheck(r, f, u))
+        return;
     // #1016: the stand cannot see the unit: the tank may step off it for the sight only as far as the row allows, and the run walks
     // it there itself (a pause with the line, once, past that).
     if (StandPullNoLosCheck(r, f, u, hop, body, dt, order))
@@ -36185,16 +36192,16 @@ inline bool PatrolNeverCounted(const Run& r, const Facts& f, const UnitFact& u)
         (!u.level || !f.standPartyLevel || u.level >= f.standPartyLevel + kPatrolGateEndEliteLevels);
 }
 
-// Whether the row's first hold has ended: the second hold's clearance is narrow.
-inline bool PatrolGateNarrowed(const Run& r)
+// Whether the row's first hold has ended: the second hold's clearance is narrow (never on an incomplete patrol read).
+inline bool PatrolGateNarrowed(const Run& r, const Facts& f)
 {
-    return Tuning().patrolGateEndPull && r.standPullEndStage;
+    return Tuning().patrolGateEndPull && r.standPullEndStage && !f.standPatrolsCut;
 }
 
 // The row's clearance `yd` as the patrol `u` is judged by it: narrow on a narrowed row, unless `u` never counts in.
 inline float PatrolGateYd(const Run& r, const Facts& f, const UnitFact& u, float yd)
 {
-    return PatrolGateNarrowed(r) && !PatrolNeverCounted(r, f, u) ? std::min(yd, kPatrolGateEndYd) : yd;
+    return PatrolGateNarrowed(r, f) && !PatrolNeverCounted(r, f, u) ? std::min(yd, kPatrolGateEndYd) : yd;
 }
 
 // How one listed patrol unit stands to a pull: near the lead bot, on the pull's way, by the step-off point, or past the
@@ -36215,7 +36222,7 @@ inline PatrolNear StandPullPatrolNear(const Run& r, const Facts& f, const UnitFa
         return n;
     if (pull.formation && u.formation == pull.formation)
         return n; // its own formation comes with it anyway
-    bool const narrow = PatrolGateNarrowed(r) && !PatrolNeverCounted(r, f, u);
+    bool const narrow = PatrolGateNarrowed(r, f) && !PatrolNeverCounted(r, f, u);
     float const leadClearYd = PatrolGateYd(r, f, u, clearYd);
     float const wayClearYd = PatrolGateYd(r, f, u, pathClearYd);
     n.pathYd = StandPullWayYd(f, pull, u.x, u.y, u.z);
@@ -36459,6 +36466,109 @@ inline void PatrolGateEvent(Run& r, const char* name, const std::string& why)
     r.runEvents.push_back(event);
 }
 
+// The pull as it would go now with patrols counted in: the row's living units, and every patrol unit that is counted in
+// already, holds the pull (`holders`) or walks in the formation of such a unit (`formations`).
+struct PatrolGatePull
+{
+    std::size_t pack = 0;
+    std::vector<std::uint64_t> patrol;
+    const UnitFact* never = nullptr; // one of the patrol that is never counted in
+    std::string units;               // "(2 of this pack and 4 of the patrol: ...)"
+    std::string first;               // the first patrol unit, for the pause line
+    std::size_t Sum() const { return pack + patrol.size(); }
+};
+inline PatrolGatePull PatrolGateBuild(const Run& r, const Facts& f, const std::unordered_set<std::uint64_t>& holders,
+    const std::unordered_set<std::uint64_t>& formations)
+{
+    PatrolGatePull p;
+    std::unordered_set<std::uint64_t> pack;
+    for (const UnitFact& u : f.units)
+        if (u.hostile && !r.passed.count(u.guid))
+            pack.insert(u.guid);
+    for (const UnitFact& u : f.packResidue)
+        if (PackResidueOpenUnit(r, f, u))
+            pack.insert(u.guid);
+    for (const UnitFact& u : f.patrollers)
+        if (PatrollerToWaitFor(r, f, u))
+            pack.insert(u.guid);
+    p.pack = pack.size();
+    std::string list;
+    for (const UnitFact& u : f.standPatrols)
+    {
+        if (!u.hostile || pack.count(u.guid) || r.passed.count(u.guid) ||
+            (!r.standPullCounted.count(u.guid) && !holders.count(u.guid) &&
+                !(u.formation && formations.count(u.formation))))
+            continue;
+        if (!p.never && PatrolNeverCounted(r, f, u))
+            p.never = &u;
+        if (p.patrol.empty())
+            p.first = std::to_string(u.entry) + " " + GuidArg(u.guid);
+        if (p.patrol.size() < 8)
+            list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid);
+        p.patrol.push_back(u.guid);
+    }
+    if (p.patrol.size() > 8)
+        list += " (+" + std::to_string(p.patrol.size() - 8) + " more)";
+    p.units = "(" + std::to_string(p.pack) + " of this pack and " + std::to_string(p.patrol.size()) + " of the patrol: " +
+        list + ")";
+    return p;
+}
+
+// The units a pull with patrols may bring: the row's `item`, else kPatrolGateEndUnits.
+inline std::uint32_t PatrolGateLimit(const PlanStep& s)
+{
+    return s.item ? s.item : kPatrolGateEndUnits;
+}
+
+inline std::string PatrolGateOverLimit(const PlanStep& s, const PatrolGatePull& p)
+{
+    return std::to_string(p.Sum()) + " units would come with this pull, over the row's limit of " +
+        std::to_string(PatrolGateLimit(s)) + " " + p.units;
+}
+
+// The pause of a pull the patrol may not come with: a resume pulls it as a plain pull.
+inline void PatrolGatePause(Run& r, const Facts& f, const PlanStep& s, const std::string& who, const std::string& how,
+    const std::string& why, const UnitFact* unit)
+{
+    MarkStandPullSpent(r);
+    if (StandPullNoWalk(s))
+        StandPullWaitPause(r, f, s, StandPullCannotShootLine(who, why), unit);
+    else
+        Pause(r, "patrol pull: patrol " + who + " " + how + ": " + why +
+            ": pull them, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+}
+
+// The last read before the pull on `target` goes out with patrols counted in: the pack or the patrol may have grown since
+// the count. False: nothing is sent (the run paused; or the patrol read is incomplete, nothing is counted from it and the
+// patrol is waited for again).
+inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || r.standPullCounted.empty() || f.anyInCombat)
+        return true;
+    if (f.standPatrolsCut)
+    {
+        r.standPullShotGuid = 0; // the pull never went out
+        r.standPullCounted.clear();
+        r.note = "patrol pull: the patrol read is incomplete: nothing is counted into the pull, waiting again";
+        return false;
+    }
+    std::unordered_set<std::uint64_t> formations;
+    for (const UnitFact& u : f.standPatrols)
+        if (u.formation && r.standPullCounted.count(u.guid))
+            formations.insert(u.formation);
+    PatrolGatePull const p = PatrolGateBuild(r, f, {}, formations);
+    if (p.patrol.empty() || (!p.never && p.Sum() <= PatrolGateLimit(*s)))
+        return true;
+    std::string const why = p.never
+        ? std::to_string(p.never->entry) + " " + GuidArg(p.never->guid) + " is never counted into a pull (a boss or a high elite)"
+        : PatrolGateOverLimit(*s, p);
+    r.standPullCounted.clear(); // the player's answer pulls what stands there
+    r.standPullShotGuid = 0;
+    PatrolGatePause(r, f, *s, p.first, "was counted into this pull", why, &target);
+    return false;
+}
+
 // The end of a bounded blocker's hold (`other`) on the pulls `pulls`. After the first hold the row does not pause: the
 // clearance drops to kPatrolGateEndYd for one more. A patrol still holding after that is counted into the pull with its
 // whole formation, and the shot goes out, unless the row's units and the patrol's together are over the row's `item`
@@ -36467,6 +36577,8 @@ inline void PatrolGateEvent(Run& r, const char* name, const std::string& why)
 inline bool PatrolGateHoldEnd(Run& r, const Facts& f, const PlanStep& s, const std::vector<const UnitFact*>& pulls,
     const UnitFact& other, float clearYd, float pathClearYd, std::uint32_t dt)
 {
+    if (f.standPatrolsCut)
+        return false; // nothing is narrowed or counted from an incomplete patrol read
     std::string const who = std::to_string(other.entry) + " " + GuidArg(other.guid);
     auto const held = [&]()
     {
@@ -36491,70 +36603,28 @@ inline bool PatrolGateHoldEnd(Run& r, const Facts& f, const PlanStep& s, const s
                 if (u.formation)
                     formations.insert(u.formation);
             }
-    std::unordered_set<std::uint64_t> pack;
-    for (const UnitFact& u : f.units)
-        if (u.hostile && !r.passed.count(u.guid))
-            pack.insert(u.guid);
-    for (const UnitFact& u : f.packResidue)
-        if (PackResidueOpenUnit(r, f, u))
-            pack.insert(u.guid);
-    for (const UnitFact& u : f.patrollers)
-        if (PatrollerToWaitFor(r, f, u))
-            pack.insert(u.guid);
-    std::vector<std::uint64_t> counted;
-    std::string list;
-    std::size_t earlier = 0;
-    for (const UnitFact& u : f.standPatrols)
-    {
-        if (!u.hostile || pack.count(u.guid) || r.passed.count(u.guid))
-            continue;
-        if (r.standPullCounted.count(u.guid))
-        {
-            ++earlier;
-            continue;
-        }
-        if (!holders.count(u.guid) && !(u.formation && formations.count(u.formation)))
-            continue;
-        if (PatrolNeverCounted(r, f, u))
-        {
-            if (r.standPullEndStage == 1)
-                PatrolGateEvent(r, "patrol-gate-second-over", "patrol " + who + " still holds after the second hold: " +
-                    std::to_string(u.entry) + " " + GuidArg(u.guid) + " is never counted in");
-            r.standPullEndStage = 2;
-            return false;
-        }
-        if (counted.size() < 8)
-            list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid);
-        counted.push_back(u.guid);
-    }
-    if (counted.empty())
+    PatrolGatePull const p = PatrolGateBuild(r, f, holders, formations);
+    bool fresh = false; // a unit not counted in yet
+    for (std::uint64_t guid : p.patrol)
+        fresh = fresh || !r.standPullCounted.count(guid);
+    if (!fresh)
         return false;
-    if (counted.size() > 8)
-        list += " (+" + std::to_string(counted.size() - 8) + " more)";
-    std::size_t const sum = pack.size() + earlier + counted.size();
-    std::uint32_t const limit = s.item ? s.item : kPatrolGateEndUnits;
-    std::string const units = "(" + std::to_string(pack.size()) + " of this pack and " +
-        std::to_string(earlier + counted.size()) + " of the patrol: " + list + ")";
+    std::string const sum = std::to_string(p.Sum()) + " units, limit " + std::to_string(PatrolGateLimit(s)) + " " + p.units;
     if (r.standPullEndStage == 1)
         PatrolGateEvent(r, "patrol-gate-second-over", "patrol " + who + " still holds after the second hold: " +
-            std::to_string(sum) + " units, limit " + std::to_string(limit) + " " + units);
+            (p.never ? std::to_string(p.never->entry) + " " + GuidArg(p.never->guid) + " is never counted in" : sum));
     r.standPullEndStage = 2;
-    if (sum > limit)
+    if (p.never)
+        return false;
+    if (p.Sum() > PatrolGateLimit(s))
     {
-        MarkStandPullSpent(r); // the gate is spent: a resume pulls as a plain pull
-        std::string const why = std::to_string(sum) + " units would come with this pull, over the row's limit of " +
-            std::to_string(limit) + " " + units;
-        if (StandPullNoWalk(s))
-            StandPullWaitPause(r, f, s, StandPullCannotShootLine(who, why), pulls.front());
-        else
-            Pause(r, "patrol pull: patrol " + who + " never left in two holds: " + why +
-                ": pull them, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+        PatrolGatePause(r, f, s, who, "never left in two holds", PatrolGateOverLimit(s, p), pulls.front());
         return true;
     }
     PatrolGateNextHold(r);
-    r.standPullCounted.insert(counted.begin(), counted.end());
-    r.note = "patrol pull: patrol " + who + " never left in two holds: counted into this pull, " + std::to_string(sum) +
-        " units in all, within the limit of " + std::to_string(limit) + " " + units;
+    r.standPullCounted.insert(p.patrol.begin(), p.patrol.end());
+    r.note = "patrol pull: patrol " + who + " never left in two holds: counted into this pull, " + std::to_string(p.Sum()) +
+        " units in all, within the limit of " + std::to_string(PatrolGateLimit(s)) + " " + p.units;
     PatrolGateEvent(r, "patrol-gate-counted", r.note);
     return held();
 }

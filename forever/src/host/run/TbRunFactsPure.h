@@ -2158,9 +2158,10 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
 // kMaxStandPatrols kept: the ones standing on a way a pull can run (kStandPullPathClearYd of it) first, then the nearest.
 // Returns how many.
 inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float rowZ, std::vector<StandPatrolObs> const& seen,
-    StandPatrolLapFn const& lapOf = StandPatrolLapFn())
+    StandPatrolLapFn const& lapOf = StandPatrolLapFn(), bool seenCut = false)
 {
     f.standPatrols.clear();
+    f.standPatrolsCut = false;
     if (!StandPatrolsWanted(f, r))
         return 0;
     float const range = StandPatrolScanYd(f, r);
@@ -2247,9 +2248,31 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
     });
     if (ranked.size() > kMaxStandPatrols)
         ranked.resize(kMaxStandPatrols);
+    std::vector<StandPatrolObs const*> listed;
+    listed.reserve(ranked.size());
     for (RankedPatrol const& entry : ranked)
+        listed.push_back(entry.obs);
+    // #1265 TortoiseBots.Run.PatrolGateEndPull: a kept patrol brings its whole formation, past the cut, the range and the
+    // floor band, so the count never misses a member (the boss among them). A patrol still left out, here or by the scan's
+    // own cut (`seenCut`), marks the read incomplete.
+    if (DungeonRun::Tuning().patrolGateEndPull)
     {
-        StandPatrolObs const* o = entry.obs;
+        std::vector<std::uint64_t> formations;
+        for (StandPatrolObs const* o : listed)
+            if (o->formation)
+                formations.push_back(o->formation);
+        for (StandPatrolObs const& o : seen)
+            if (o.formation && o.handle && o.hostile && o.attackable && o.alive && !o.inCombat && !own(o) &&
+                std::find(formations.begin(), formations.end(), o.formation) != formations.end() &&
+                std::find(listed.begin(), listed.end(), &o) == listed.end())
+                listed.push_back(&o);
+        f.standPatrolsCut = seenCut;
+        for (StandPatrolObs const* o : kept)
+            if (std::find(listed.begin(), listed.end(), o) == listed.end())
+                f.standPatrolsCut = true;
+    }
+    for (StandPatrolObs const* o : listed)
+    {
         UnitFact u;
         u.guid = o->handle;
         u.entry = o->entry;
