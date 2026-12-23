@@ -13819,7 +13819,7 @@ inline std::string LootDecayedPauseText(const PlanStep& s)
 
 // Whether step `s` takes `item` as an input: `open` and `use_on` read `item`, `use_item` reads `entry` (`item` is its
 // created output), and any of the three may read a secondary `param`.
-inline bool StepNeedsItem(const PlanStep& s, std::uint32_t item)
+TB_RUN_FN bool StepNeedsItem(const PlanStep& s, std::uint32_t item)
 {
     if (!item)
         return false;

@@ -106871,6 +106871,185 @@ static void TestMidBindChooseStart()
     }
 }
 
+// #1297: what a mid-dungeon bind reads: an unseen unit is living, a done boss state decides, move and rest rows are
+// never the start, and a start far from the lead is walked to.
+static void TestMidBindReadRules()
+{
+    namespace MB = TortoiseBots::run::midbind;
+    using S = MB::StepState;
+    auto const npos = static_cast<std::size_t>(-1);
+    CHECK(MB::PackState(true, false, false) == S::Live);
+    CHECK(MB::PackState(false, true, false) == S::Done);
+    CHECK(MB::PackState(false, false, false) == S::Unknown);
+    CHECK(MB::PackState(false, true, true) == S::Live);
+    CHECK(MB::PackState(false, false, true) == S::Live);
+    CHECK(MB::EncounterNamed("Lady Sarevess", "lady sarevess"));
+    CHECK(!MB::EncounterNamed("Lady Sarevess", "Gelihast"));
+    CHECK(!MB::EncounterNamed("", ""));
+    CHECK(MB::ReadlessState(PlanStepKind::Move, 257) == S::Unknown);
+    CHECK(MB::ReadlessState(PlanStepKind::Hold, 0) == S::Unknown);
+    {
+        std::vector<MB::StepObs> v(4);
+        v[0].state = S::Done;
+        v[1].state = MB::ReadlessState(PlanStepKind::Move, 0);
+        v[2].state = MB::ReadlessState(PlanStepKind::Rest, 0);
+        v[3].state = S::Live;
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 3);
+        // Only route rows left: nothing to run.
+        v[3].state = S::Done;
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).why == "every step reads cleared");
+    }
+    {
+        std::vector<MB::StepObs> v(3);
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = -40.0f;
+        v[1].state = S::Done;
+        v[2].state = S::Live; v[2].x = 200.0f;
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == 0);
+        v[0].x = 10.0f;
+        CHECK(MB::ChooseStart(v, true, 150, 0, 0).walkFrom == npos);
+    }
+    {
+        // A pack with a dead unit loads the grids up to it, but does not clear the unread steps before it.
+        std::vector<MB::StepObs> v(3);
+        v[0].state = S::Done;
+        v[1].state = S::Unknown;
+        v[2].state = S::Live; v[2].reached = true;
+        CHECK(MB::LastReached(v) == 2);
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 1);
+    }
+    {
+        // A row's spawn 8.6 yd off (`near`) is read: alive beside dead packmates, the pack is living.
+        TortoiseBots::run::UnitCheck near;
+        near.result = TortoiseBots::run::UnitResult::Near;
+        near.yd = 8.6f;
+        near.spawnId = 77;
+        CHECK(MB::ReadableSpawn(near) == 77u);
+        near.result = TortoiseBots::run::UnitResult::Missing;
+        CHECK(MB::ReadableSpawn(near) == 0u);
+    }
+    // A boss step goes by the boss alone: its own spawn dead is done even under a not-done state; otherwise only a done
+    // encounter clears it, so dead adds never hide a living summoned boss.
+    CHECK(MB::BossStepState(true, MB::BossRecord::NotDone) == S::Done);
+    CHECK(MB::BossStepState(true, MB::BossRecord::None) == S::Done);
+    CHECK(MB::BossStepState(false, MB::BossRecord::Done) == S::Done);
+    CHECK(MB::BossStepState(false, MB::BossRecord::NotDone) == S::Live);
+    // Only adds dead (the boss's own rows read nothing), nothing recorded.
+    CHECK(MB::BossStepState(false, MB::BossRecord::None) == S::Live);
+    {
+        // A move point out of reach is not walked to: straight as before. One within reach, before the start, is.
+        std::vector<MB::StepObs> v(4);
+        v[0].state = S::Done; v[0].walkPoint = true; v[0].x = -100.0f;
+        v[1].state = S::Done;
+        v[2].state = S::Route;
+        v[3].state = S::Live; v[3].x = 200.0f;
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == npos);
+        v[2].walkPoint = true; v[2].x = 60.0f;
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0).walkFrom == 2);
+        CHECK(MB::ChooseStart(v, true, 100, 0, 0, 30.0f).walkFrom == npos);
+    }
+    {
+        // use_item is undone while a later step still needs the item it makes.
+        ai::DungeonPlan plan;
+        plan.steps.resize(3);
+        plan.steps[0].kind = PlanStepKind::UseItem; plan.steps[0].entry = 7740; plan.steps[0].item = 7733;
+        plan.steps[1].kind = PlanStepKind::Pull;
+        plan.steps[2].kind = PlanStepKind::UseOn; plan.steps[2].item = 7733;
+        std::vector<MB::StepObs> v(3);
+        v[1].state = S::Done;
+        MB::MarkNeededItems(v, plan);
+        CHECK(v[0].state == S::Live);
+        v[0].state = S::Unknown; v[2].state = S::Done;
+        MB::MarkNeededItems(v, plan);
+        CHECK(v[0].state == S::Done);
+    }
+    {
+        // A chain A -> B -> open, then a pack. Door open: the spent chain is done. Door shut: living from the first
+        // missing link.
+        ai::DungeonPlan plan;
+        plan.steps.resize(4);
+        plan.steps[0].kind = PlanStepKind::UseItem; plan.steps[0].entry = 1; plan.steps[0].item = 2;
+        plan.steps[1].kind = PlanStepKind::UseItem; plan.steps[1].entry = 2; plan.steps[1].item = 3;
+        plan.steps[2].kind = PlanStepKind::Open; plan.steps[2].item = 3;
+        plan.steps[3].kind = PlanStepKind::Pull;
+        std::vector<MB::StepObs> v(4);
+        v[2].state = S::Done; v[3].state = S::Live;
+        MB::MarkNeededItems(v, plan);
+        CHECK(MB::ChooseStart(v, true, 0, 0, 0).start == 3);
+        std::vector<MB::StepObs> shut(4);
+        shut[2].state = S::Live; shut[3].state = S::Done;
+        MB::MarkNeededItems(shut, plan);
+        CHECK(shut[0].state == S::Live && shut[1].state == S::Live);
+        shut[0].state = S::Done; shut[1].state = S::Unknown;
+        MB::MarkNeededItems(shut, plan);
+        CHECK(MB::ChooseStart(shut, true, 0, 0, 0).start == 1);
+        // A loot row whose item is already spent is done, one still needed keeps its own reading.
+        plan.steps[0].kind = PlanStepKind::Loot;
+        std::vector<MB::StepObs> loot(4);
+        loot[0].state = S::Live; loot[2].state = S::Done; loot[3].state = S::Live;
+        MB::MarkNeededItems(loot, plan);
+        CHECK(loot[0].state == S::Done);
+        loot[0].state = S::Live; loot[1].state = S::Unknown; loot[2].state = S::Live;
+        MB::MarkNeededItems(loot, plan);
+        CHECK(loot[0].state == S::Live);
+    }
+    {
+        // Uldaman's staff: two ingredients (entry and param). An open door or a made staff ends the demand for both,
+        // even with a corpse still lying there.
+        ai::DungeonPlan plan;
+        plan.steps.resize(5);
+        plan.steps[0].kind = PlanStepKind::Loot; plan.steps[0].item = 7740;
+        plan.steps[1].kind = PlanStepKind::Loot; plan.steps[1].item = 7741;
+        plan.steps[2].kind = PlanStepKind::UseItem; plan.steps[2].entry = 7740; plan.steps[2].param = 7741;
+        plan.steps[2].item = 7733;
+        plan.steps[3].kind = PlanStepKind::Open; plan.steps[3].item = 7733;
+        plan.steps[4].kind = PlanStepKind::Pull;
+        std::vector<MB::StepObs> door(5);
+        door[0].state = S::Done; door[1].state = S::Live; door[3].state = S::Done; door[4].state = S::Live;
+        MB::MarkNeededItems(door, plan);
+        CHECK(MB::ChooseStart(door, true, 0, 0, 0).start == 4);
+        std::vector<MB::StepObs> made(5);
+        made[0].state = S::Live; made[1].state = S::Live; made[2].state = S::Done; made[3].state = S::Live;
+        MB::MarkNeededItems(made, plan);
+        CHECK(made[0].state == S::Done);
+        CHECK(made[1].state == S::Done);
+    }
+    {
+        // Two braziers, a torch each: a demand is met by the nearest producer before its use and stops there.
+        ai::DungeonPlan plan;
+        plan.steps.resize(4);
+        plan.steps[0].kind = PlanStepKind::Loot; plan.steps[0].item = 11885;
+        plan.steps[1].kind = PlanStepKind::Open; plan.steps[1].item = 11885;
+        plan.steps[2].kind = PlanStepKind::Loot; plan.steps[2].item = 11885;
+        plan.steps[3].kind = PlanStepKind::Open; plan.steps[3].item = 11885;
+        std::vector<MB::StepObs> lit(4);
+        lit[0].state = S::Live; lit[1].state = S::Done; lit[2].state = S::Live; lit[3].state = S::Live;
+        MB::MarkNeededItems(lit, plan);
+        CHECK(MB::ChooseStart(lit, true, 0, 0, 0).start == 2);
+        // Both unlit: one producer each.
+        std::vector<MB::StepObs> both(4);
+        both[0].state = S::Live; both[1].state = S::Live; both[2].state = S::Live; both[3].state = S::Live;
+        MB::MarkNeededItems(both, plan);
+        CHECK(both[0].state == S::Live && both[2].state == S::Live);
+    }
+    {
+        // One use that needs two pieces takes them from the two nearest producers; an earlier third one is spare.
+        ai::DungeonPlan plan;
+        plan.steps.resize(4);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            plan.steps[i].kind = PlanStepKind::Loot;
+            plan.steps[i].item = 5;
+        }
+        plan.steps[3].kind = PlanStepKind::Open; plan.steps[3].item = 5; plan.steps[3].param = 5;
+        std::vector<MB::StepObs> v(4);
+        v[0].state = S::Live; v[1].state = S::Live; v[2].state = S::Live; v[3].state = S::Live;
+        MB::MarkNeededItems(v, plan);
+        CHECK(v[1].state == S::Live && v[2].state == S::Live);
+        CHECK(v[0].state == S::Done);
+    }
+    CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
+}
+
 // #1297: Start(plan, K) with startStep = P and ArmPlacedReplay(P) walks the plan's own points from P, never a
 // direct order to K first.
 static void TestMidBindArmedReplayWalksPlanPoints()
@@ -109607,6 +109786,7 @@ int main()
     TestLeadTravelMapOffMapGluePath();
     TestRescueLandingGluePath();
     TestMidBindChooseStart();
+    TestMidBindReadRules();
     TestMidBindArmedReplayWalksPlanPoints();
     TestPostClearTetherArmsOnStandPullClear();
     TestPostClearTetherKeyOffDoesNothing();

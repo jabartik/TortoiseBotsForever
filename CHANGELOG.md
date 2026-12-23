@@ -38,6 +38,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: a stand pull of a walker shoots only when sight holds at its path positions 0.5-2.0 s ahead (from the stand and the tank), and a pull cast that fails on line of sight is latched and ends the pull at once with `stand-pull-shot-los-failed`, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
 - Run: the stand-pull ahead sight follows the walker's walked waypoint legs 0.5-2.25 s ahead (node-to-node legs, the core's 1.5 s early turn, node delays), uses the spell's own sight query and logs `stand-pull-ahead-blocked` once per 5 s per unit with the walker and first blocked sample, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
 - Run: a mid-dungeon lead bind starts at the first live step behind `TortoiseBots.Run.MidBindResume` (default off) (Fixes #1297)
+- Run: under `TortoiseBots.Run.MidBindResume` an unseen unit counts as living, a done boss encounter clears its step, plain move and rest rows are never the start, a start more than 60 yd away is walked to along the plan, and the answer names the step (#1297)
 - Run: a fight-tether walk-back avoids idle packs behind `TortoiseBots.Run.TetherIdleGuard` (default off)
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 - Run: the fight-tether target hold waits for the walk checks behind `TortoiseBots.Run.TetherHoldAfterChecks` (default off)
