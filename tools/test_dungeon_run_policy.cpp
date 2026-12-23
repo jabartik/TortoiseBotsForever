@@ -78708,13 +78708,13 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     CHECK(nsn.state == State::Paused && nsn.waivedBosses.empty());
     CHECK(nsn.note.find("(a script summons him) (.bot run skip if he is already dead)") != std::string::npos);
     plan.steps[0].flags = 0;
-    // Dead in a loaded part with another spawn unloaded: still boss down.
+    // Another spawn dead in a loaded part with a spawn unread: no proof, the unread one may be him. The pause stays.
     Run du = Start(&plan);
     toWindow(du, f);
     Facts deadUnloaded = dead;
     deadUnloaded.bossSearchUnloaded = true;
     Tick(du, deadUnloaded);
-    CHECK(du.state == State::Running && du.step == 1 && du.note.find("boss down: his corpse lies at 330.0") == 0);
+    CHECK(du.state == State::Paused && du.step == 0 && du.note.find("an unloaded area was not searched") != std::string::npos);
     // Not read (no glue answer): the old pause and note.
     Run o = Start(&plan);
     toWindow(o, f);

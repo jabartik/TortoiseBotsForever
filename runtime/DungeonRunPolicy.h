@@ -40930,7 +40930,9 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                 : ": skipped, not cleared (he stays alive elsewhere after his wait)"));
             return;
         }
-        if (f.bossSearchRead && f.bossSearchDead)
+        // A dead spawn other than the step's own proves the kill only from a complete search: the spawn in the unread grid
+        // may be him, alive. (The step's own spawn dead is judged above and needs no such thing.)
+        if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded)
         {
             BossSearchDown(r, f, s, awayMs);
             return;

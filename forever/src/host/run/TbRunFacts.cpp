@@ -2973,6 +2973,7 @@ fx::BossSpawnObs ObserveSpawn(Ctx& c, uint32 spawnId, bool own)
         o.respawnPending = c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime();
         if (CreatureData const* data = sObjectMgr->GetCreatureData(spawnId))
             o.gridLoaded = c.map->IsGridLoaded(data->spawnPoint.GetPositionX(), data->spawnPoint.GetPositionY());
+        o.inactive = sPoolMgr->IsPartOfAPool<Creature>(spawnId) != 0 && !c.map->GetPoolData().IsSpawnedObject<Creature>(spawnId);
     }
     return o;
 }

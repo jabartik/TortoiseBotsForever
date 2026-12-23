@@ -1242,6 +1242,7 @@ struct BossSpawnObs
     bool isOwn = false;             // the step's own spawn
     bool loaded = false;
     bool gridLoaded = true;         // the spawn's grid is loaded
+    bool inactive = false;          // a pool row this instance did not spawn: never the boss here
     bool alive = false;
     bool respawnPending = false;    // not loaded and a future respawn time: dead, body gone
     std::uint32_t entry = 0;
@@ -1256,7 +1257,8 @@ inline void ReadBossSearch(Facts& f, ai::PlanStep const& step, std::vector<BossS
     {
         if (!s.loaded && !s.respawnPending)
         {
-            if (!s.gridLoaded)
+            // A pool row the instance did not spawn is not a spot the search missed, whatever its grid.
+            if (!s.gridLoaded && !s.inactive)
                 f.bossSearchUnloaded = true;
             continue;
         }
