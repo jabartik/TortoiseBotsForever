@@ -163,6 +163,8 @@ namespace ai
     {
         std::vector<StandPullWalkPoint> route;
         unsigned searches = 0;
+        // A failed search skips on, so that the eight of them spread over the half turn, not over 40 degrees of it.
+        float const skip = kWaitStepPiRad / kWaitStepMaxRouteSearches - kWaitStepAngleStepRad;
         for (float tryAngle = kWaitStepAngleStepRad; tryAngle < kWaitStepPiRad; tryAngle += kWaitStepAngleStepRad)
         {
             StandPullWalkPoint point;
@@ -172,17 +174,18 @@ namespace ai
             if (searches++ == kWaitStepMaxRouteSearches)
                 break;
             route.clear();
-            if (!routeTo(point, route) || route.size() < 2 || WaitStepRouteCrossesTarget(route, target))
-                continue;
-            bool wakes = false;
+            bool refused = !routeTo(point, route) || route.size() < 2 || WaitStepRouteCrossesTarget(route, target);
             for (WaitStepPack const& pack : packs)
-                if (WaitStepRouteWakes(route, pack))
+                if (!refused && WaitStepRouteWakes(route, pack))
                 {
-                    wakes = true;
+                    refused = true;
                     break;
                 }
-            if (wakes)
+            if (refused)
+            {
+                tryAngle += skip;
                 continue;
+            }
             out = point;
             return true;
         }
