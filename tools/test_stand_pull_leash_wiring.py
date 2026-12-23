@@ -445,8 +445,9 @@ class ProximityMineWiringTest(unittest.TestCase):
         # its own scan, wide enough for the widest landing: the cached 15 yd trigger list does not reach it (Codex review of #1083)
         self.assertIn("GetCreatureListWithEntryInGrid(found, mine.entry, ProximityMineScanYd(mine, kWidestAoeStepYd))", fn)
         self.assertLess(fn.index("damagingHazards.push_back(ProximityMineCircle("), fn.index("LandingInsideHazard(damagingHazards"))
-        unpulled = fn[fn.index("bool nearUnpulled = false;"):fn.index("if (nearUnpulled)")]
+        unpulled = fn[fn.index("auto nearUnpulled = "):fn.index("for (int pass = 0; pass < 3; ++pass)")]
         self.assertIn("FindProximityMine(unit->GetMapId(), unit->GetEntry())", unpulled)
+        self.assertIn("if (nearUnpulled(out))\n                continue;", fn)
 
     def test_mine_step_out_dispatches_the_route_it_scored(self):
         # Codex review of #1134 H1: passing only the landing let the dispatcher substitute a cached last path or re-plan

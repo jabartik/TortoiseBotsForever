@@ -88,7 +88,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 A bot stepping out of a ground effect walks to the spot it chose.
 **Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
 
-Without a line in the config file it is on in a five-man dungeon run and off everywhere else: raid runs, raids,
+Without a line in the config file it is on in a five-man dungeon run (a paused run too) and off everywhere else: raid runs, raids,
 battlegrounds, a player's own party and bot-only groups outside a run. A line with `0` or `1` rules everywhere.
 
 <details>

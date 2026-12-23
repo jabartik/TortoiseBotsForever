@@ -81,7 +81,8 @@ namespace ai
     constexpr int kAoeAtSourceTargetB = 15;
 
     // AiPlayerbot.AvoidAoeKeepLanding as it applies to one bot. A config line (`lineSet`) rules everywhere; without one it is on
-    // in a five-man dungeon run (`run` and no `raid`) and off everywhere else: raids, and a party outside a run.
+    // in a five-man dungeon run (`run`: not ended, paused included; and no `raid`) and off everywhere else: raids, and a party
+    // outside a run.
     inline bool AoeKeepLandingOn(bool value, bool lineSet, bool run, bool raid)
     {
         return lineSet ? value : run && !raid;
@@ -144,6 +145,7 @@ namespace ai
         float z = 0.0f;
         std::size_t route = 0;      // the caller's index of the route scored for it (a mine's)
         float exitYd = 0.0f;        // the walk to leave the effect (AvoidAoePackGuard); 0 for every landing without it
+        bool nearIdle = false;      // within aggro range of an enemy nobody has pulled (read without AvoidAoePackGuard)
     };
 
     // A step-out's landing must clear every damaging circle, not only the one it
@@ -172,15 +174,27 @@ namespace ai
     // being stepped out of. -1 when every candidate stands in fire - the caller
     // then stays put; a landing in the next fire is not an escape from this one.
     inline int ChooseClearAoeLanding(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current,
-        const AoeLanding* landings, int count)
+        const AoeLanding* landings, int count, bool idleLast = false)
     {
         int best = -1;
         for (int i = 0; i < count; ++i)
-            // Shorter by half a yard, or not at all: the 6, 12 and 20 yd steps of one heading leave at the same yard.
-            if ((best < 0 || landings[i].exitYd + 0.5f < landings[best].exitYd) &&
-                !InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
+        {
+            if (best >= 0)
+            {
+                // `idleLast`: a landing by an idle pack only when no other is clear.
+                if (idleLast && landings[i].nearIdle != landings[best].nearIdle)
+                {
+                    if (landings[i].nearIdle)
+                        continue;
+                }
+                // Shorter by half a yard, or not at all: the 6, 12 and 20 yd steps of one heading leave at the same yard.
+                else if (!(landings[i].exitYd + 0.5f < landings[best].exitYd))
+                    continue;
+            }
+            if (!InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
                 !LandingInsideHazard(hazards, landings[i].x, landings[i].y, landings[i].z))
                 best = i;
+        }
         return best;
     }
 
@@ -197,7 +211,8 @@ namespace ai
     // the line gives way to the next, at most kAoeLineDispatchTries a ring. When the line left landings out and none was walked, the
     // ring is searched again at the short steps (a mine's too: `collect` puts them through the same exit checks).
     // A pick the move refuses for another reason ends a search without a line. With one, the next pick is taken on another side
-    // (at most kAoeLineRefusedTries): the refusal says nothing of the other sides, and staying in the effect kills (#1265).
+    // (at most kAoeLineRefusedTries): the refusal says nothing of the other sides, and staying in the effect kills (#1265). Those
+    // extra sides take a landing by an idle pack last; under AvoidAoePackGuard `collect` and the dispatch refuse it anyway.
     template <class Collect, class Dispatch>
     inline bool AoeRingSearch(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current, const float (&steps)[3],
         bool& lineLeftOut, Collect collect, Dispatch dispatch)
@@ -217,7 +232,7 @@ namespace ai
                     collect(stepYd, landings);
             for (int tries = 0; tries < kAoeLineDispatchTries;)
             {
-                int const pick = ChooseClearAoeLanding(hazards, current, landings.data(), int(landings.size()));
+                int const pick = ChooseClearAoeLanding(hazards, current, landings.data(), int(landings.size()), refused > 0);
                 if (pick < 0)
                     break;
                 AoeDispatch const result = dispatch(landings[pick]);
@@ -264,6 +279,41 @@ namespace ai
     constexpr float kAoePackSampleYd = 3.0f;     // the way is judged every this many yards
     constexpr float kAoePackTrailBackYd = 30.0f; // how far back along its own trail a bot goes when no heading is free
     constexpr unsigned kAoePackRetryMs = 1000;   // a search that found nothing is not repeated sooner
+
+    // A step out on a row with a ledge line that found no way (#1265): tried again after kAoePackRetryMs for the first
+    // kAoeStayQuickTries, then every kAoeStaySlowRetryMs, for a search costs some two hundred path reads.
+    constexpr int kAoeStayQuickTries = 3;
+    constexpr unsigned kAoeStaySlowRetryMs = 3000;
+    constexpr unsigned kAoeStayResetMs = 10000;  // a failure this long after the last one starts the count again
+    struct AoeStayClock
+    {
+        std::uint32_t atMs = 0;
+        int fails = 0;
+    };
+    inline void AoeStayNote(AoeStayClock& clock, bool moved, std::uint32_t nowMs)
+    {
+        if (moved)
+        {
+            clock = AoeStayClock();
+            return;
+        }
+        bool const again = clock.fails > 0 && std::uint32_t(nowMs - clock.atMs) < kAoeStayResetMs;
+        clock.fails = !again ? 1 : clock.fails > kAoeStayQuickTries ? clock.fails : clock.fails + 1;
+        clock.atMs = nowMs;
+    }
+    inline bool AoeStayBackedOff(AoeStayClock const& clock, std::uint32_t nowMs)
+    {
+        return clock.fails > 0 && std::uint32_t(nowMs - clock.atMs) <
+            (clock.fails > kAoeStayQuickTries ? kAoeStaySlowRetryMs : kAoePackRetryMs);
+    }
+
+    // Whether the engine stops a walk when it PICKS the step out, before anything is searched. Not on a row with a ledge line:
+    // the step may find no way there, and the walk under way (the run's own walk out of the effect) goes on. A step that
+    // launches replaces it.
+    inline bool AoeStepStopsAtPick(bool ledgeStepArmed)
+    {
+        return !ledgeStepArmed;
+    }
 
     struct AoeSleeper
     {

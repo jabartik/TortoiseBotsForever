@@ -269,6 +269,65 @@ static void TestLedgeStepOutNextSide()
         CHECK(std::hypot(dispatched[i].x - dispatched[i - 1].x, dispatched[i].y - dispatched[i - 1].y) > ai::kAoeLineRefusedApartYd);
 }
 
+// The extra sides take a landing by an idle pack last; the first pick is chosen as before.
+static void TestLedgeStepOutIdlePackLast()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    std::vector<AoeHazardCircle> const none;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        if (stepYd != 8.0f)
+            return;
+        out.push_back({8.0f, 0.0f, 0.0f, 0, 0.0f, true});   // the first pick, by a pack as before
+        out.push_back({0.0f, 8.0f, 0.0f, 0, 0.0f, true});
+        out.push_back({-8.0f, 0.0f, 0.0f, 0, 0.0f, false});
+    };
+    std::vector<float> dispatched;
+    bool leftOut = true;
+    auto first = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l.x);
+        return dispatched.size() < 2 ? ai::AoeDispatch::Refused : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, first));
+    CHECK(dispatched.size() == 2 && dispatched[0] == 8.0f && dispatched[1] == -8.0f);
+    // With nothing else clear the landing by the pack is still taken.
+    AoeLanding const only[1] = {{0.0f, 8.0f, 0.0f, 0, 0.0f, true}};
+    CHECK(ChooseClearAoeLanding(none, cloud, only, 1, true) == 0);
+}
+
+// The walk under way is stopped at the pick as before, except on a row with a ledge line.
+static void TestLedgeStepOutLeavesTheWalk()
+{
+    CHECK(ai::AoeStepStopsAtPick(false));
+    CHECK(!ai::AoeStepStopsAtPick(true));
+}
+
+// A step that found no way: again after a second for the first three tries, then every three seconds.
+static void TestLedgeStepOutRetryClock()
+{
+    ai::AoeStayClock clock;
+    CHECK(!ai::AoeStayBackedOff(clock, 500));
+    std::uint32_t now = 1000;
+    for (int i = 1; i <= 3; ++i, now += 1000)
+    {
+        ai::AoeStayNote(clock, false, now);
+        CHECK(ai::AoeStayBackedOff(clock, now + 999) && !ai::AoeStayBackedOff(clock, now + 1000));
+    }
+    for (int i = 4; i <= 6; ++i, now += 3000)
+    {
+        ai::AoeStayNote(clock, false, now);
+        CHECK(ai::AoeStayBackedOff(clock, now + 2999) && !ai::AoeStayBackedOff(clock, now + 3000));
+    }
+    ai::AoeStayNote(clock, true, now);                        // a step that launched
+    CHECK(!ai::AoeStayBackedOff(clock, now));
+    for (int i = 0; i < 4; ++i)
+        ai::AoeStayNote(clock, false, now);
+    ai::AoeStayNote(clock, false, now + ai::kAoeStayResetMs); // another effect, long after
+    CHECK(clock.fails == 1);
+}
+
 // A landing whose launch the core dropped (duration 0): the next one, and the line left nothing out.
 static void TestLedgeStepOutNextAfterNoLaunch()
 {
@@ -696,6 +755,9 @@ int main()
     TestLedgeStepOutShortRing();
     TestLedgeStepOutNextPick();
     TestLedgeStepOutNextSide();
+    TestLedgeStepOutIdlePackLast();
+    TestLedgeStepOutLeavesTheWalk();
+    TestLedgeStepOutRetryClock();
     TestLedgeStepOutNextAfterNoLaunch();
     TestLedgeStepOutShortRingForAMine();
     TestLedgeStepOutDefersCastCut();

@@ -60,6 +60,7 @@
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "playerbot/playerbot.h"
 #include "host/TbAoeKeepLanding.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbBotSay.h"
@@ -128,7 +129,7 @@ bool KeepLandingOn(Player* bot)
     Group* const group = bot->GetGroup();
     bool const raid = (bot->GetMap() && bot->GetMap()->IsRaid()) || (group && group->isRaidGroup());
     return ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,
-        TortoiseBots::BotCommands::IsInRunningDungeonRun(bot), raid);
+        TortoiseBots::run::BotInLiveRun(bot), raid); // paused too: a fight goes on through a pause
 }
 }
 

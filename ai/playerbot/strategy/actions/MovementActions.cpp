@@ -7365,15 +7365,22 @@ bool AvoidAoeAction::PackGuardOn() const
 
 bool AvoidAoeAction::PackSearchBackedOff() const
 {
-    // On a row with a ledge line too: a step that found no way is tried again after a second, not after the reaction
-    // engine's 5 s stand-down, for a cloud kills in seconds (#1265).
-    return packNoWayMs && WorldTimer::getMSTimeDiff(packNoWayMs, WorldTimer::getMSTime()) < kAoePackRetryMs &&
-        (PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot));
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    if (packNoWayMs && PackGuardOn() && WorldTimer::getMSTimeDiff(packNoWayMs, nowMs) < kAoePackRetryMs)
+        return true;
+    // On a row with a ledge line a step that found no way is tried again soon, not after the reaction engine's 5 s
+    // stand-down, for a cloud kills in seconds (#1265).
+    return AoeStayBackedOff(ledgeStay, nowMs) && ai::LedgeHoldStepOutArmed(ai, bot);
 }
 
 bool AvoidAoeAction::ReactionExemptFromStandDown() const
 {
     return PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot);
+}
+
+bool AvoidAoeAction::ShouldReactionInterruptMovement() const
+{
+    return AoeStepStopsAtPick(ai::LedgeHoldStepOutArmed(ai, bot));
 }
 
 bool AvoidAoeAction::ReactionDefersCastBreak() const
@@ -7474,11 +7481,8 @@ bool AvoidAoeAction::Execute(Event& event)
         LogMineStep(outcome, moved);
     if (!moved && outcome == AoeStepOutcome::LedgeHeld)
         LogLedgeStay();
-    if (!moved && ai::LedgeHoldStepOutArmed(ai, bot))
-    {
-        std::uint32_t const failedMs = WorldTimer::getMSTime();
-        packNoWayMs = failedMs ? failedMs : 1; // PackSearchBackedOff: again in a second
-    }
+    if (ai::LedgeHoldStepOutArmed(ai, bot))
+        AoeStayNote(ledgeStay, moved, WorldTimer::getMSTime()); // PackSearchBackedOff: when to look again
     return moved;
 }
 
@@ -8048,6 +8052,30 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             bestMineRoute = route;
         }
     };
+    // Within aggro range of an enemy nobody has pulled (none read under the pack guard: its own test stands).
+    auto nearUnpulled = [&](WorldPosition const& out)
+    {
+        for (ObjectGuid const& guid : possibleTargets)
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (!unit || !sServerFacade.IsAlive(unit) || unit == bot)
+                continue;
+            if (unit->GetVictim())
+                continue;
+            // The idle keep-out creature being stepped away from is not an
+            // unpulled hostile to avoid: every landing is within its aggro
+            // range. Other unpulled hostiles still count.
+            if (guid == keepoutSource)
+                continue;
+            // A proximity mine (#1080) wakes nothing: it is the hazard, the ring test above already keeps the landing out of it.
+            if (unit->IsCreature() && FindProximityMine(unit->GetMapId(), unit->GetEntry()))
+                continue;
+            if (sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(unit, out.getX(), out.getY()),
+                sPlayerbotAIConfig.aggroDistance))
+                return true;
+        }
+        return false;
+    };
     for (int pass = 0; pass < 3; ++pass)
     {
         // First pass keeps the failed-heading veto; the retries drop it. The
@@ -8142,31 +8170,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             }
             else if (!botPos.canPathTo(out, bot) || stepOverLedge(out))
                 continue;
-            bool nearUnpulled = false;
-            // The pack guard above reads the real wake ranges, the way too, in place of the flat landing distance.
-            for (ObjectGuid const& guid : possibleTargets)
-            {
-                Unit* unit = ai->GetUnit(guid);
-                if (!unit || !sServerFacade.IsAlive(unit) || unit == bot)
-                    continue;
-                if (unit->GetVictim())
-                    continue;
-                // The idle keep-out creature being stepped away from is not an
-                // unpulled hostile to avoid: every landing is within its aggro
-                // range. Other unpulled hostiles still count.
-                if (guid == keepoutSource)
-                    continue;
-                // A proximity mine (#1080) wakes nothing: it is the hazard, the ring test above already keeps the landing out of it.
-                if (unit->IsCreature() && FindProximityMine(unit->GetMapId(), unit->GetEntry()))
-                    continue;
-                if (sServerFacade.IsDistanceLessThan(sServerFacade.GetDistance2d(unit, out.getX(), out.getY()),
-                    sPlayerbotAIConfig.aggroDistance))
-                {
-                    nearUnpulled = true;
-                    break;
-                }
-            }
-            if (nearUnpulled)
+            if (nearUnpulled(out))
                 continue;
             // A clean exit over the lead's travel (a wall forces the long way
             // round): no step-out while one fits, but the shortest is kept.
@@ -8281,7 +8285,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 }
                 else if (!botPos.canPathTo(cand, bot) || stepOverLedge(cand))
                     continue;
-                landings.push_back(AoeLanding{ cand.getX(), cand.getY(), cand.getZ(), landingRoutes.size(), packExitYd });
+                landings.push_back(AoeLanding{ cand.getX(), cand.getY(), cand.getZ(), landingRoutes.size(), packExitYd,
+                    nearUnpulled(cand) });
                 if (hazardIsMine || packGuard)
                     landingRoutes.push_back(std::move(route));
             }

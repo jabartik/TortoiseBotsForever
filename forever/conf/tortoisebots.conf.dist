@@ -2200,8 +2200,9 @@ TortoiseBots.Run.QuestLootTooFarNext = 0
 #                     run. On such a row the step out of a
 #                     ground effect or a mine is tested too, strictly: no point of the step may lie 0.5 yd or more past the
 #                     line (for a member already past it: farther out than he stands). Such landings are left out of the
-#                     search; with no other the member stays and looks again a second later. A landing the move refuses is
-#                     followed by one on another side. The way out of magma or slime is not tested.
+#                     search; with no other the member stays and looks again a second later (after three tries every 3 s), and
+#                     the walk he is on goes on. A landing the move refuses is followed by one on another side. The way out
+#                     of magma or slime is not tested.
 #                     Off: rows with a ledge line behave as before. Read at configuration load
 #                     (.reload config applies it); with the key off the run table is not scanned.
 #        Default:     1

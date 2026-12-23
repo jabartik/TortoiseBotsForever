@@ -683,11 +683,19 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("return PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot);",
                       part("bool AvoidAoeAction::ReactionExemptFromStandDown() const"))
         backoff = part("bool AvoidAoeAction::PackSearchBackedOff() const")
-        self.assertIn("kAoePackRetryMs", backoff)
-        self.assertIn("(PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot))", backoff)
+        self.assertIn("return AoeStayBackedOff(ledgeStay, nowMs) && ai::LedgeHoldStepOutArmed(ai, bot);", backoff)
         execute = part("bool AvoidAoeAction::Execute(Event& event)")
-        self.assertIn("if (!moved && ai::LedgeHoldStepOutArmed(ai, bot))", execute)
-        self.assertIn("packNoWayMs = failedMs ? failedMs : 1;", execute)
+        self.assertIn("AoeStayNote(ledgeStay, moved, WorldTimer::getMSTime());", execute)
+
+    def test_the_pick_leaves_the_walk_under_way_on_a_ledge_row(self):
+        move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+        cls = header[header.index("class AvoidAoeAction"):header.index("enum class AoeStepOutcome")]
+        self.assertIn("virtual bool ShouldReactionInterruptMovement() const override;", cls)
+        start = move.index("bool AvoidAoeAction::ShouldReactionInterruptMovement() const")
+        self.assertIn("return AoeStepStopsAtPick(ai::LedgeHoldStepOutArmed(ai, bot));", move[start:move.index("\n}\n", start)])
+        step = move[move.index("bool AvoidAoeAction::StrafeToSafety("):]
+        self.assertNotIn("StopMoving()", step[:step.index("\n}\n")])
 
 
 if __name__ == "__main__":

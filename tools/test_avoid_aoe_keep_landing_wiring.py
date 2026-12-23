@@ -30,7 +30,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         gate = factory[factory.index("bool KeepLandingOn(Player* bot)"):factory.index("namespace autocc", factory.index("bool KeepLandingOn(Player* bot)"))]
         self.assertIn("ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,", gate)
         self.assertIn("group && group->isRaidGroup()", gate)
-        self.assertIn("IsInRunningDungeonRun(bot), raid);", gate)
+        self.assertIn("run::BotInLiveRun(bot), raid);", gate)  # a paused run keeps the rule
         # Every bot-side read goes through it.
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
         for source in (MOVE, near):
