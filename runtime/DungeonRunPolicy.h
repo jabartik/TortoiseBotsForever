@@ -18932,6 +18932,17 @@ inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, 
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }
 
+// #1265: once a plain crossing's hold is armed, member `m` is landed only strictly: on the landing's floor within the row's
+// radius (ExactHopMemberLanded's rule), or, where a slope or stairs put him lower or farther, with a walking route of at most
+// kLandingWalkablePathYd to the landing point. Standing on another floor under the landing with no such route is no landing.
+inline bool DirectMemberLanded(const MemberFact& m, const ExactHopLanding& hop, float radiusYd)
+{
+    return !m.airborne && hop.groundValid &&
+        (RemoteCommander::DirectLandedOnGround(m.x, m.y, m.z, hop.x, hop.y, hop.z, radiusYd > 0.0f ? radiusYd : kArriveYd,
+             true, hop.groundZ) ||
+            HopLandPathOk(m, kLandingWalkablePathYd));
+}
+
 // #1265: whether a plain crossing `row` the lead bot has arrived on leaves a member behind: the landing hold then keeps
 // the row, as it does for every exact hop.
 inline bool DirectFollowerLeftBehind(const Run& r, const Facts& f, std::size_t row)
@@ -19125,7 +19136,9 @@ TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float
     if (!r.plan || r.state != State::Running || r.hopRaidSeen)
         return false;
     std::size_t const row = CrossingRow(r);
-    if (row >= r.plan->steps.size() || !r.plan->steps[row].exactLaunch || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
+    // An exact hop's row, or (#1265) a plain crossing whose landing hold is armed (DirectMemberLanded reads the way).
+    if (row >= r.plan->steps.size() || r.plan->steps[row].kind != PlanStepKind::MoveDirect ||
+        (!r.plan->steps[row].exactLaunch && r.notLandedRow != row))
         return false;
     const PlanStep& s = r.plan->steps[row];
     bool const noted = r.hopCrossedRow == row && r.hopCrossed.count(name) != 0;
@@ -19180,7 +19193,8 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
-        if (plainFrom && hop.groundValid && DirectMemberAcross(m, hop, *plainFrom))
+        // #1265: the hold is armed: a plain crossing counts only a strict landing (DirectMemberAcross arms it, never ends it).
+        if (!s.exactLaunch && (m.offPlanMap || m.otherCopy || m.held || m.frozen || DirectMemberLanded(m, hop, s.radius)))
             continue;
         HopSide side = HopSideOf(r, f, row, m, hop);
         if (plainFrom && !m.airborne && std::fabs(m.z - plainFrom->z) <= kLaunchSideDzYd &&
@@ -19189,7 +19203,8 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
             side = HopSide::Launch;
         // Off the landing's height only a way read on this tick lets him through, noted or not (HopPassesNow).
         bool const passes = !s.exactLaunch || f.raid.on || !hop.groundValid || HopPassesNow(m.z, m, hop);
-        if (passes && hop.groundValid && !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing))
+        if (s.exactLaunch && passes && hop.groundValid && !m.airborne &&
+            (ExactHopMemberLanded(m, hop) || side == HopSide::Landing))
             continue;
         if (passes && r.hopCrossedRow == row && r.hopCrossed.count(m.name))
             continue; // he crossed (noted): never judged again
