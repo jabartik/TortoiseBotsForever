@@ -3798,7 +3798,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -20867,6 +20867,8 @@ inline CcPick PickCcOrderPlan(const Run& r, const Facts& f, std::uint64_t pullGu
     return pick;
 }
 
+inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u); // below (the kill order rows)
+
 // Facts::autoCc: the pack's best candidate for the raid's crowd control, the
 // plan's cc_priority/cc_always only a hint (RunAutoCcBetter) and RunCcBotFor
 // picking the bot. Never the pull target, the lead bot's target, a unit an
@@ -20893,7 +20895,7 @@ inline CcPick RunAutoCcPickOrder(const Run& r, const Facts& f, std::uint64_t pul
         auto const refused = r.ccRefusals.find(u.guid);
         if (u.guid == pullGuid || !Pullable(r, f, u) || r.ccSent.count(u.guid) || BossStepUnit(step, u.entry, u.formOf) ||
             PlanBossEntry(r, u.entry) || r.plan->KillFirstRank(u.entry) >= 0 || FightKillFirst(f, u.guid) ||
-            f.bossTacticNoCc.count(u.entry) || u.polymorphed || u.partyHits || RunCcSkipsUnit(r, u) ||
+            TacticNoCc(r, f, u) || u.polymorphed || u.partyHits || RunCcSkipsUnit(r, u) ||
             (refused != r.ccRefusals.end() && refused->second >= kCcRefusalLimit) ||
             u.victimTank || u.guid == f.leadTargetGuid || (r.focusGuid && u.guid == r.focusGuid) ||
             r.healerGuardAssigned.count(u.guid) || RespawnsQuickly(u.respawnSec) ||
@@ -21119,7 +21121,7 @@ inline bool RunAutoCcFightTick(Run& r, const Facts& f, const PlanStep& s, std::u
                 (r.focusGuid && u.guid == r.focusGuid) ||
                 BossStepUnit(&s, u.entry, u.formOf) || PlanBossEntry(r, u.entry) ||
                 (r.plan && r.plan->KillFirstRank(u.entry) >= 0) || FightKillFirst(f, u.guid) ||
-                f.bossTacticNoCc.count(u.entry) || r.healerGuardAssigned.count(u.guid) ||
+                TacticNoCc(r, f, u) || r.healerGuardAssigned.count(u.guid) ||
                 RespawnsQuickly(u.respawnSec) ||
                 (reapplied != r.ccReapplied.end() && reapplied->second >= kRunCcReapplies))
                 continue;
@@ -25041,6 +25043,83 @@ inline bool PackFocusSparesEntry(const Run& r, const std::vector<std::uint32_t>&
     return BossTacticOwnsEntryIn(r, keys, entry, true);
 }
 
+// kPlanFlagKillOrder: the largest party the flag acts for. A raid run and a larger party pick as without it.
+constexpr std::uint32_t kKillOrderMaxParty = 5;
+
+// Whether the current step is a pull or boss row with the kill order flag that applies to this party.
+inline bool KillOrderStep(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    return s && (s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss) &&
+        (s->flags & ai::kPlanFlagKillOrder) != 0 && !f.raid.on && f.total <= kKillOrderMaxParty;
+}
+
+// The boss entries whose kill_first rows the kill order reads: every engaged unit's, and on a boss step the step's boss.
+inline std::vector<std::uint32_t> KillOrderKeys(const PlanStep& s, const Facts& f)
+{
+    std::vector<std::uint32_t> keys;
+    if (s.kind == PlanStepKind::Boss)
+        keys.push_back(s.entry);
+    for (const UnitFact& u : f.engagedUnits)
+        keys.push_back(u.entry);
+    return keys;
+}
+
+// The lowest priority number an open kill_first tactic row keyed on one of `keys` gives the entry; -1 when none names it.
+// A row with an aura or health gate is not read.
+inline int KillOrderPriority(const Run& r, const std::vector<std::uint32_t>& keys, std::uint32_t entry)
+{
+    int best = -1;
+    if (!r.liveTactics || !r.plan || !entry)
+        return best;
+    for (std::uint32_t const key : keys)
+    {
+        const std::vector<ai::BossTacticRow>* const rows = key ? r.liveTactics->Rows(r.plan->map, key) : nullptr;
+        if (!rows)
+            continue;
+        for (const ai::BossTacticRow& row : *rows)
+            if (row.kind == ai::BossTacticKind::KillFirst && !ai::RowGateSet(row) &&
+                ai::TacticSubjectEntry(row) == entry && (best < 0 || row.priority < best))
+                best = row.priority;
+    }
+    return best;
+}
+
+// Whether the automatic crowd control leaves the unit alone for the map's boss tactics (Facts::bossTacticNoCc). On a kill
+// order step an entry the order names is not left alone as a whole: a unit of it may be held while another one of the
+// entry stays free for the focus (the focus itself and a held unit are no candidates anyway). An entry a linked_death
+// or seek_aura row of the fight names stays left alone.
+inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (!f.bossTacticNoCc.count(u.entry))
+        return false;
+    if (!KillOrderStep(r, f))
+        return true;
+    const PlanStep& s = *Current(r);
+    // Before the pull nothing is engaged: the step's own pack keys the rows.
+    std::vector<std::uint32_t> keys = KillOrderKeys(s, f);
+    for (const UnitFact& v : f.units)
+        keys.push_back(v.entry);
+    if (KillOrderPriority(r, keys, u.entry) < 0)
+        return true;
+    for (std::uint32_t const key : keys)
+    {
+        const std::vector<ai::BossTacticRow>* const rows = key ? r.liveTactics->Rows(r.plan->map, key) : nullptr;
+        if (!rows)
+            continue;
+        for (const ai::BossTacticRow& row : *rows)
+            if ((row.kind == ai::BossTacticKind::LinkedDeath || row.kind == ai::BossTacticKind::SeekAura) &&
+                ai::TacticSubjectEntry(row) == u.entry)
+                return true;
+    }
+    for (const std::vector<UnitFact>* const list : {&f.units, &f.engagedUnits, &f.partyAttackers})
+        for (const UnitFact& v : *list)
+            if (v.guid != u.guid && v.entry == u.entry && v.hostile && v.attackable && !v.evading && !v.polymorphed &&
+                !r.ccSent.count(v.guid))
+                return false;
+    return true;
+}
+
 // The pack's own focus. The run's skull otherwise comes from the plan's kill_first list alone, so a wing whose list
 // names one entry (scarlet_library: 4291, its Scarlet Diviner) had a skull on that entry's pulls and none on the
 // others — "the tank only marks the Scarlet Diviners". When no kill_first unit of this fight is eligible, the step's
@@ -25054,6 +25133,10 @@ inline bool PackFocusSparesEntry(const Run& r, const std::vector<std::uint32_t>&
 // AiPlayerbot.DungeonRunPackFocusSparesTacticUnits leaves every unit the boss tactics own out on every step kind
 // (PackFocusSparesEntry): a boss engaged before his boss step is skulled on a move step otherwise, and that skull's
 // attack order takes every bot's target off the unit its row's seek needs.
+// A row with kPlanFlagKillOrder (KillOrderStep): a unit an open kill_first tactic row names (KillOrderPriority) that
+// passes the same vetoes is picked ahead of all of the above, the step's boss and the rows' own adds included: the lowest
+// priority number, then the focused one, then the nearest. None such: the rule without the flag. The plan's own
+// kill_first skull stays first.
 inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
@@ -25065,9 +25148,17 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
     if (!pullOrMove && !boss)
         return nullptr;
     // A skull the run set on a kill_first unit is never replaced by the fallback while that unit lives, even passive (in
-    // no combat yet): the pack's own pick waits for its death.
-    if (LivingKillFirstUnit(r, f, r.focusGuid))
+    // no combat yet): the pack's own pick waits for its death. On a kill order step the rows' priorities may move a
+    // tactic row's skull; the plan's own kill_first stays.
+    bool const killOrder = KillOrderStep(r, f);
+    const UnitFact* const kept = LivingKillFirstUnit(r, f, r.focusGuid);
+    if (kept && (!killOrder || r.plan->KillFirstRank(kept->entry) >= 0))
         return nullptr;
+    std::vector<std::uint32_t> orderKeys;
+    if (killOrder)
+        orderKeys = KillOrderKeys(*s, f);
+    const UnitFact* ordered = nullptr;
+    int orderedPriority = 0;
     bool const sparesTacticUnits = f.packFocusSparesTacticUnits;
     std::vector<std::uint32_t> tacticKeys;
     if (sparesTacticUnits)
@@ -25084,18 +25175,30 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
         if (IsProtectedPartyUnit(u, protectedGuids) || !u.hostile || !u.attackable || u.evading || !u.engaged || u.polymorphed || FleeingFocusVetoed(r, f, u) ||
             r.ccSent.count(u.guid))
             continue;
+        // Its focus was refused a moment ago (kFocusRefusedIgnoreMs).
+        auto const refused = r.focusRefused.find(u.guid);
+        if (refused != r.focusRefused.end() && r.runMs < refused->second)
+            continue;
+        if (u.guid != r.focusGuid && u.distLead > kKillFirstMaxYd)
+            continue;
+        if (killOrder)
+        {
+            int const priority = KillOrderPriority(r, orderKeys, u.entry);
+            bool const isHeld = u.guid == r.focusGuid;
+            if (priority >= 0 && (!ordered || priority < orderedPriority ||
+                    (priority == orderedPriority && ordered->guid != r.focusGuid &&
+                        (isHeld || u.distLead < ordered->distLead))))
+            {
+                ordered = &u;
+                orderedPriority = priority;
+            }
+        }
         // A boss step's fallback is for its adds: the boss itself and the units its own rows name keep their rule.
         if (boss && (IsStepBoss(*s, u) || (r.plan && r.plan->KillFirstRank(u.entry) >= 0) ||
                 BossTacticOwnsEntry(r, *s, u.entry)))
             continue;
         // The boss tactics own the unit: its row fights it, the fallback does not.
         if (sparesTacticUnits && PackFocusSparesEntry(r, tacticKeys, u.entry))
-            continue;
-        // Its focus was refused a moment ago (kFocusRefusedIgnoreMs).
-        auto const refused = r.focusRefused.find(u.guid);
-        if (refused != r.focusRefused.end() && r.runMs < refused->second)
-            continue;
-        if (u.guid != r.focusGuid && u.distLead > kKillFirstMaxYd)
             continue;
         int const cls = u.caster ? 0 : 1;
         if (u.guid == r.focusGuid)
@@ -25109,11 +25212,31 @@ inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)
             bestClass = cls;
         }
     }
+    if (ordered)
+        return ordered;
+    if (kept)
+        return nullptr;
     // The focused unit stays against a unit of its own class (PickKillFirst's rule): the nearest of a class changes as
     // the tank and the mobs move, and each change would move the skull and every bot's attack before anything died.
     if (held && heldClass == bestClass)
         return held;
     return best;
+}
+
+// The run event line of a focus the kill order chose (kPlanFlagKillOrder): written where the order goes out, so once per
+// choice or change. Nothing for a focus the order does not name.
+inline void NoteKillOrderFocus(Run& r, const Facts& f, const UnitFact& u)
+{
+    if (!KillOrderStep(r, f))
+        return;
+    int const priority = KillOrderPriority(r, KillOrderKeys(*Current(r), f), u.entry);
+    if (priority < 0)
+        return;
+    Run::EventNote event;
+    event.name = "kill-order";
+    event.why = "kill order: step " + std::to_string(r.step + 1) + ": focus " + std::to_string(u.entry) + " spawn " +
+        std::to_string(u.spawnId) + " priority " + std::to_string(priority);
+    r.runEvents.push_back(event);
 }
 
 // The firing stand on the lead bot's navmesh path to a unit (the glue's
@@ -59403,7 +59526,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         else if (const UnitFact* p = PickPackFocus(r, f))
         {
             if (p->guid != r.focusGuid)
+            {
+                NoteKillOrderFocus(r, f, *p);
                 order = IssueKillFirstFocus(r, *p, FocusMovesSkull(f.totemFocus, p->creatureType == kCreatureTotem));
+            }
         }
         else if (r.focusGuid != 0 && FocusGone(r, f))
             DropFocus(r);
