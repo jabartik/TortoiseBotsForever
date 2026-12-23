@@ -164,6 +164,34 @@ namespace
     }
 }
 
+bool ai::InterruptKeptBack(PlayerbotAI* ai, std::string const& interruptSpell, Unit* unit)
+{
+    if (!sPlayerbotAIConfig.interruptKeepForListed || !unit)
+        return false;
+    Player* bot = ai->GetBot();
+    Spell* cast = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!cast || !cast->m_spellInfo)
+        cast = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    uint32 const castId = cast && cast->m_spellInfo ? cast->m_spellInfo->Id : 0;
+    bool handRowForCaster = false, handRowListed = false;
+    ReadHandInterruptRows(bot, unit, castId, handRowForCaster, handRowListed);
+    DungeonPlan const* plan = TortoiseBots::run::PlanOfMember(bot);
+    if (MustInterruptCast(handRowForCaster, handRowListed, plan && PlanInterruptListed(plan->interruptSpells, castId)))
+        return false;
+    // A listed caster in this fight: an enemy with a hand interrupt row, casting or not.
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* other = ai->GetUnit(guid);
+        if (!other || !other->IsAlive())
+            continue;
+        ReadHandInterruptRows(bot, other, 0, handRowForCaster, handRowListed);
+        if (handRowForCaster)
+            return InterruptKeptForListed(false, true, tbhost::GuidKey(bot->GetGUID()),
+                InterruptReserveKicker(BuildKickers(bot, interruptSpell.c_str(), other)));
+    }
+    return false;
+}
+
 Unit* InterruptTargetValue::Calculate()
 {
     std::string const interruptSpell = qualifier;
@@ -287,6 +315,10 @@ Unit* InterruptTargetValue::Calculate()
             continue;
 
         if (!ai->IsInterruptableSpellCasting(unit, interruptSpell, true))
+            continue;
+
+        // AiPlayerbot.InterruptKeepForListed: kept for a listed cast.
+        if (InterruptKeptBack(ai, interruptSpell, unit))
             continue;
 
         // A held CC mark (Moon or "rti cc", in its hold window or under a

@@ -884,6 +884,9 @@ public:
     // its target off the tank (bot threat plus the spell's flat threat under 110 % of the tank's in melee, 130 %
     // ranged). Earth Shock and Death Coil interrupt rows stay gated. Off = as before (vetoed at the high line).
     bool interruptIgnoresThreat = false;
+    // While an enemy with a hand `ai_boss_tactic` interrupt row is in the fight, the party's best ready kicker keeps
+    // its interrupt for listed casts (InterruptRotationPolicy.h InterruptKeptForListed). Off = as before.
+    bool interruptKeepForListed = false;
     // AiPlayerbot.AoeIgnoresLooseTrash (#1265): the area-spell threat check leaves out a non-elite enemy that attacks
     // somebody who is no tank of the group (ThreatCapPolicy.h AoeThreatIgnores). Off = as before.
     bool aoeIgnoresLooseTrash = false;

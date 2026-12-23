@@ -156,6 +156,25 @@ namespace ai
         return 0;
     }
 
+    // AiPlayerbot.InterruptKeepForListed. The kicker that keeps its interrupt while a listed caster is in the fight:
+    // the best ready one for that caster, in the rotation's rank; 0 when nobody is ready.
+    inline std::uint64_t InterruptReserveKicker(std::vector<InterruptKicker> const& kickers)
+    {
+        for (std::uint64_t guid : RankInterruptKickers(kickers))
+            for (InterruptKicker const& k : kickers)
+                if (k.guid == guid && k.ready)
+                    return guid;
+        return 0;
+    }
+
+    // Whether `self` keeps its interrupt instead of spending it on a cast nobody lists. With another kicker ready as
+    // the reserve, `self` may spend its own.
+    inline bool InterruptKeptForListed(bool castListed, bool listedCasterAlive, std::uint64_t self,
+        std::uint64_t reserve)
+    {
+        return !castListed && listedCasterAlive && (!reserve || reserve == self);
+    }
+
     // Shared by every bot in the process, keyed by group guid. One order per
     // fight: it is latched by the first listed cast any member sees and is kept
     // while the group fights, so a cooldown coming up mid-fight does not

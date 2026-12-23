@@ -252,6 +252,21 @@ int main()
 
     InterruptRotationRegistry::Clear(group);
 
+    // Keep-for-listed: the best ready kicker for the listed caster holds back; the others may spend theirs.
+    {
+        std::vector<InterruptKicker> const party{ { 10, true, true, 3.0f }, { 20, true, false, 30.0f },
+            { 30, false, true, 1.0f } };
+        CHECK(InterruptReserveKicker(party) == 10);                     // ready and in reach first
+        CHECK(InterruptReserveKicker({ { 20, true, false, 30.0f }, { 30, false, true, 1.0f } }) == 20);
+        CHECK(InterruptReserveKicker({ { 30, false, true, 1.0f } }) == 0);
+        CHECK(InterruptKeptForListed(false, true, 10, 10));             // the reserve keeps its kick
+        CHECK(!InterruptKeptForListed(false, true, 20, 10));            // another one is ready: free
+        CHECK(InterruptKeptForListed(false, true, 10, 0));              // nobody else ranked: keep
+        CHECK(!InterruptKeptForListed(true, true, 10, 10));             // a listed cast is always taken
+        CHECK(!InterruptKeptForListed(false, false, 10, 10));           // no listed caster: kick as before
+    }
+    std::cout << "  [PASS] the kick kept for a listed cast\n";
+
     std::cout << "All interrupt-rotation policy tests passed.\n";
     return 0;
 }

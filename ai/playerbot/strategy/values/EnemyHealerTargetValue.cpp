@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "EnemyHealerTargetValue.h"
+#include "InterruptTargetValue.h"
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -25,6 +26,9 @@ Unit* EnemyHealerTargetValue::Calculate()
             continue;
 
         if (!ai->IsInterruptableSpellCasting(unit, spell, true))
+            continue;
+        // AiPlayerbot.InterruptKeepForListed: kept for a listed cast.
+        if (InterruptKeptBack(ai, spell, unit))
             continue;
 
         // A real heal only: "positive" also covers self buffs such as Lightning Shield.
