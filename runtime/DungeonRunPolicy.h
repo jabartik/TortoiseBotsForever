@@ -282,6 +282,7 @@ constexpr std::uint32_t kStuckSummonMs = 15000;   // in a regroup's gather: a fa
 constexpr std::uint32_t kStragglerWalkMs = 45000;
 constexpr std::uint32_t kStragglerSummonMs = 45000;
 constexpr std::uint32_t kStragglerSettleMs = 10000;
+constexpr float kStuckBringYd = 2.0f; // moved less than this since its summon: stuck where it stands (StuckGatherBring)
 // A raid member left far behind (a stale follow after a teleport): a raid's gather radius (30 yd) times three, past
 // every formation station. Out of reach this long with no fight on (RunawaySummon), the farthest such bot is summoned
 // to the lead bot: kRunawaySummonsPerStep bots a step at most, kRunawayResummonMs apart, never on a boss step.
@@ -5231,8 +5232,13 @@ struct Run
     {
         std::uint32_t count = 0;
         std::uint64_t lastMs = 0;
+        bool spotRead = false; // where it stood on the first tick after that summon (NoteSummonSpots)
+        float x = 0.0f, y = 0.0f, z = 0.0f;
     };
     std::unordered_map<std::string, StepSummon> stepSummons;
+    // The bots the gather's ceiling already brought on this step for standing stuck (StuckGatherBring): one a bot a step,
+    // kept and cleared with the runaway budget below.
+    std::unordered_set<std::string> stuckBrought;
     // A raid bot out of reach far behind the lead bot (RunawaySummon): how long it has been out (a bot back in reach
     // is erased), the step's summons and the run clock of the last one (kRunawaySummonsPerStep a step,
     // kRunawayResummonMs apart: one clock for the step, not one per bot). Cleared with the step's summons.
@@ -8556,6 +8562,7 @@ TB_RUN_FN void ResetStep(Run& r)
         r.wedgedSummons = 0;
         r.wedgedLastMs = 0;
         r.wedgedSummoned.clear();
+        r.stuckBrought.clear();
         r.wedgedStep = r.step;
     }
     r.directRefusedOn = false;
@@ -8945,6 +8952,22 @@ inline void MarkSummoned(Run& r, const std::string& name)
     Run::StepSummon& s = r.stepSummons[name];
     ++s.count;
     s.lastMs = r.runMs;
+    s.spotRead = false;
+}
+
+// Where each member stands on the first tick after its last summon: StuckGatherBring reads how far it came since.
+inline void NoteSummonSpots(Run& r, const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+    {
+        auto const s = r.stepSummons.find(m.name);
+        if (s == r.stepSummons.end() || s->second.spotRead)
+            continue;
+        s->second.spotRead = true;
+        s->second.x = m.x;
+        s->second.y = m.y;
+        s->second.z = m.z;
+    }
 }
 
 // The run clock a bot was last seen dead (every tick): a bot that died and came back after its last summon is
@@ -11055,6 +11078,7 @@ inline bool HandoffUnreachableSummon(Run& r, const Facts& f, const std::string& 
 // bot is summoned once (past the limit, or when it is walking but not coming)
 // unless it is in a fight; and if none of that applies: the pause, with the
 // text the caller gave.
+inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order); // defined with the far bring (below FarBringTick)
 // A direct step's gather (direct): the farthest bot may also be one within
 // kGatherYd that the glue's test finds not with the lead bot (NotWithLead), and
 // one summoned already this step is summoned again by DirectSummonAllowed; the
@@ -11204,6 +11228,13 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
     {
         EnterPhase(r, Phase::Gather);
         r.note = "gathering: a member out of one walk's reach is being brought to the lead bot";
+        return;
+    }
+    // A member stuck on terrain that neither the walk nor the summon moved: the teleport comes before the pause.
+    if (StuckGatherBring(r, f, order))
+    {
+        if (r.state == State::Running)
+            EnterPhase(r, Phase::Gather);
         return;
     }
     Pause(r, pauseText);
@@ -50240,6 +50271,51 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
     return false;
 }
 
+// A member stuck on terrain at a gathering point (#1265, Shaper's Terrace step 3: a hunter on the cliff's drop; a path
+// walk and two summons did not move it): before the gather's ceiling pauses, the run's own `bring` teleports it to the
+// lead bot. Only a member this step summoned that has moved under kStuckBringYd since, once a member a step (a pause and
+// resume keeps that), and only as the far bring may: a run no player leads, bots only, no raid, the teleport key on,
+// nobody in combat, the lead bot alive, on its floor and on safe footing. True: `order` is the bring, or the run paused
+// on the far bring's own keeps-falling-behind cap.
+inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order)
+{
+    if (!order.empty() || !f.reviveRouteReturn || r.playerLed || f.raid.on || !f.players.empty() || f.unreadMemberSlots != 0)
+        return false;
+    if (!f.leadAlive || f.leadOffFloor || f.leadFalling || f.leadInCombat || f.anyInCombat || LeadInOtherPart(r, f) ||
+        EngagedPlanBoss(r, f) || PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ))
+        return false;
+    const MemberFact* pick = nullptr;
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier || m.frozen || m.held || m.inCombat || m.attackers || m.offPlanMap ||
+            m.otherCopy || !OutOfGather(m) || OnCcWait(r, m.name) || r.stuckBrought.count(m.name) ||
+            r.reviveBring.count(m.name) || r.routeReturn.count(m.name) || r.farBringDue.count(m.name) ||
+            MemberQualifiesForRouteReturn(r, f, m))
+            continue;
+        auto const s = r.stepSummons.find(m.name);
+        if (s == r.stepSummons.end() || !s->second.spotRead)
+            continue;
+        float const dx = m.x - s->second.x, dy = m.y - s->second.y, dz = m.z - s->second.z;
+        if (dx * dx + dy * dy + dz * dz >= kStuckBringYd * kStuckBringYd)
+            continue;
+        if (!pick || m.yd > pick->yd)
+            pick = &m;
+    }
+    if (!pick)
+        return false;
+    r.stuckBrought.insert(pick->name);
+    if (FarBringStepLimit(r, pick->name))
+    {
+        PauseKeepsFallingBehind(r, pick->name, pick->yd);
+        return true;
+    }
+    r.bringWhy = "stuck at a gathering point";
+    order = "bring " + pick->name;
+    r.note = "gather: " + pick->name + " has not moved since its summon, " + Num(pick->yd) +
+        " yd from the lead bot: bringing it to the lead bot";
+    return true;
+}
+
 // The owner's wait rule: drops the fallen that are back (alive and within
 // kGatherYd of the lead bot), then starts the regroup when one is not. The
 // lead bot dead itself: the regroup's revive brings it back (at the entrance
@@ -57164,6 +57240,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.anchorPathWanted = false;
     UpdateStill(r, f, dt);
     UpdateStraggle(r, f, dt);
+    NoteSummonSpots(r, f);
     UpdateSummonWalks(r, f, dt);
     r.fetchOn = TeleportReturnOn(f);
     r.holdOn = f.reviveHoldYd > 0.0f;
