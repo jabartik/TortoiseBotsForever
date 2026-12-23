@@ -1531,17 +1531,9 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
         hold->second.epoch = ai->MovementEpoch();
 }
 
-// TortoiseBots.Run.HoldClearOfIdle (the walks are held in ai::LedgeHoldReachHeld and ai::LedgeHoldNet): a member inside an
-// idle pack's range is walked to the tank's safe spot, and a tank whose walk is held takes an enemy in his reach.
+// TortoiseBots.Run.HoldClearOfIdle (the chase is held in ai::IdleClearReachHeld): a tank whose chase is held is not left idle.
 void SuperviseIdleClear(Player* bot, PlayerbotAI* ai)
 {
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    if (ai::IdleClearCallBack(ai, bot, x, y, z))
-    {
-        if (PartyWalkAllowed(ai, x, y, z))
-            MovePointCompat(*bot->GetMotionMaster(), 0, x, y, z, MOVE_PATHFINDING);
-        return;
-    }
     if (!ai::IdleClearEngageDue(ai, bot))
         return;
     // The lead engage's own picks (a healer's attacker first, then the nearest), those in melee reach only.

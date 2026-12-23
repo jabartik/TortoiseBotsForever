@@ -4669,7 +4669,7 @@ struct Run
     // StandTankHoldTick): the run's own engage, pick-up and focus leave him on the walk (StandHoldOwnsTankNow).
     bool standHoldOwnsTank = false;
     bool standHoldReleased = false;
-    bool standIdleClear = false;           // TortoiseBots.Run.HoldClearOfIdle: the key, outside a raid (StandIdleClearPoint)
+    bool standIdleClear = false;           // TortoiseBots.Run.HoldClearOfIdle: the key, outside a raid (StandIdleClearNow)
     bool standHoldInterceptOn = false;      // Maraudon 286: the tank's meeting point with a ringed pack (latched for the fight)
     float standHoldInterceptX = 0.0f, standHoldInterceptY = 0.0f, standHoldInterceptZ = 0.0f;
     bool standHoldEmergency = false;       // dmn-r12: the release was an emergency (tank hurt, a member hit or hurt), not the timeout, the distance or spent walks
@@ -22725,10 +22725,10 @@ TB_RUN_FN bool StandHoldOwnsTankNow(const Run& r)
 }
 
 // TortoiseBots.Run.HoldClearOfIdle: from the stand hold's release until the hold goes (the fight's end, the step's change) the
-// stand's fight stays clear of idle packs. The row's fight point then, else nullptr.
-TB_RUN_FN const PlanStep* StandIdleClearPoint(const Run& r)
+// stand's fight stays clear of idle packs.
+TB_RUN_FN bool StandIdleClearNow(const Run& r)
 {
-    return r.standIdleClear && r.standHoldReleased && r.standHoldStep == r.step ? StandPullFightAnchor(r) : nullptr;
+    return r.standIdleClear && r.standHoldReleased && r.standHoldStep == r.step;
 }
 
 inline void ClearStandTankHold(Run& r)

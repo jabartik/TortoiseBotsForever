@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Wiring checks for TortoiseBots.Run.HoldClearOfIdle: the released stand fight stays clear of idle packs.
 
-Pure rules: tools/test_idle_clear_policy.cpp. This file pins the four places that act on them (the reach and chase hold,
-the net on the walk under way, the call-back walk, the tank's enemy in reach), the key and the raid exclusion.
+Pure rules: tools/test_idle_clear_policy.cpp. This file pins the two places that act on them (the start of a reach, the
+tank's enemy in reach), the way out, the key and the raid exclusion.
 
     python3 -m unittest tools/test_idle_clear_wiring.py
 """
@@ -42,39 +42,45 @@ class IdleClearWiring(unittest.TestCase):
     def test_the_key_off_returns_before_any_run_is_read(self):
         read = body("forever/src/host/run/TbRun.cpp", "bool IdleClearOfMember(Player* member,")
         self.assertLess(read.index("!tuning::HoldClearOfIdleOn()"), read.index("RunOfBot(member)"))
-        mine = body(REACH, "bool IdleClearReadOf(PlayerbotAI* ai, Player* bot, IdleClearRead& read)")
-        self.assertLess(mine.index("TortoiseBots::run::IdleClearOfMember("), mine.index("GetAiObjectContext()"))
+        rule = body(REACH, "bool ai::IdleClearReachHeld(")
+        self.assertLess(rule.index("TortoiseBots::run::IdleClearOfMember("), rule.index("GetAiObjectContext()"))
 
     def test_the_rule_is_the_runs_after_the_release_and_off_in_raids(self):
         tick = body("runtime/DungeonRunPolicy.h", "inline void StandTankHoldTick(")
         self.assertIn("r.standIdleClear = Tuning().holdClearOfIdle && !f.raid.on;", tick)
-        point = body("runtime/DungeonRunPolicy.h", "TB_RUN_FN const PlanStep* StandIdleClearPoint(const Run& r)")
-        self.assertIn("r.standIdleClear && r.standHoldReleased && r.standHoldStep == r.step", point)
+        now = body("runtime/DungeonRunPolicy.h", "TB_RUN_FN bool StandIdleClearNow(const Run& r)")
+        self.assertIn("r.standIdleClear && r.standHoldReleased && r.standHoldStep == r.step", now)
 
-    def test_site_one_the_reach_and_chase_hold(self):
-        held = body(REACH, "bool ai::LedgeHoldReachHeld(")
-        self.assertLess(held.index("IdleClearReachHeld(ai, bot, target)"), held.index("mm.MoveIdle()"))
+    def test_only_the_start_of_a_reach_is_held(self):
+        actions = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
+        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))", actions)
+        self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target, chaseDist)"),
+                        actions.index("MoveIntoRange(target, chaseDist)"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
-        for needle in ("IsFriendlyTo(bot, target)", "ai::IdleClearRouteHeld(", "IdleClearHurtsHealer(bot, target)",
-                       "StandPullPlayerOrdered(ai, target)"):
+        for needle in ("IdleClearHolds(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
+                       "IdleClearHurtsHealer(bot, target)", "StandPullPlayerOrdered(ai, target)",
+                       "ai::FormationPackSeen(bot, end.x, end.y, end.z, pack)"):
             self.assertIn(needle, rule)
+        # A running walk is left alone: the rule ends no motion.
+        for banned in ("StopMoving", "MoveIdle", "Clear()"):
+            self.assertNotIn(banned, rule)
+        for untouched in ("bool ai::LedgeHoldReachHeld(", "void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)",
+                          "void ai::LedgeHoldSupervise("):
+            self.assertNotIn("IdleClear", body(REACH, untouched))
 
-    def test_site_two_the_net_stops_the_walk_under_way(self):
-        net = body(REACH, "void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)")
-        self.assertLess(net.index("IdleClearReadOf(ai, bot, idle)"), net.index("ai::IdleClearRouteHeld(walk, idle.packs"))
-        self.assertLess(net.index("ai::IdleClearRouteHeld(walk"), net.index("bot->StopMoving()"))
-        self.assertIn("!IdleClearCriticalPatient(bot)", net)
+    def test_the_way_out_is_kept_once_a_fight_on_the_lead(self):
+        rule = body(REACH, "bool ai::IdleClearReachHeld(")
+        self.assertIn("GetAI(lead)", rule)
+        order = [rule.index(n) for n in ("run.fight != fight", "run.stall.off", "IdleClearPartyInReach(ai, bot, health)",
+                                         "ai::IdleClearStallTick(run.stall, inReach, health,")]
+        self.assertEqual(order, sorted(order))
 
-    def test_site_three_and_four_the_call_back_and_the_enemy_in_reach(self):
-        call = body(REACH, "bool ai::IdleClearCallBack(")
-        self.assertLess(call.index("ai::IdleClearCallsBack(call)"), call.index("ai::IdleClearRouteHeld(route"))
+    def test_the_tank_takes_an_enemy_in_reach(self):
         supervise = body(ORDERS, "void SuperviseIdleClear(Player* bot, PlayerbotAI* ai)")
-        order = [supervise.index(n) for n in ("ai::IdleClearCallBack(", "PartyWalkAllowed(", "MovePointCompat(",
-                                              "ai::IdleClearEngageDue(", "PickPartyAttackersForLead(",
+        order = [supervise.index(n) for n in ("ai::IdleClearEngageDue(", "PickPartyAttackersForLead(",
                                               "bot->IsWithinMeleeRange(pick.unit)", "EngagePartyAttackerForLead(")]
         self.assertEqual(order, sorted(order))
-        tick = body(ORDERS, "void BeforeEngineTick(")
-        self.assertLess(tick.index("ai::LedgeHoldNet(ai, bot);"), tick.index("SuperviseIdleClear(bot, ai);"))
+        self.assertIn("SuperviseIdleClear(bot, ai);", body(ORDERS, "void BeforeEngineTick("))
 
 
 if __name__ == "__main__":
