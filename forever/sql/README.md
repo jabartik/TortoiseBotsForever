@@ -315,6 +315,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql` | Scarlet Cathedral: the packs are pulled from stands with full rests, one group at a time (TBF #1265); 73 -> 99 steps; one full run, 99 of 99, 0 deaths. |
 | `world/2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql` | Blackfathom Deeps: rows for the places that failed on core 0.1.44 (TBF #1265); 388 -> 384 steps; one full run, 384 of 384 steps, 0 deaths, 0 wipes, 0 pauses. |
 | `world/2026_12_23_50_tortoisebots_plan_city_of_dalaran_live_checked.sql` | City of Dalaran plan comment after its full runs: `plan v1, live-checked`. Metadata only: an UPDATE of `ai_dungeon_plan`, no step, leg or unit row changes | plan comment only |
+| `world/2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql` | Razorfen Kraul: the way as it is walked, gaps crossed by direct steps (TBF #1265); 449 -> 486 steps; one full run, 486 of 486, 0 deaths. |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 
