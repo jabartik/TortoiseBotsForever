@@ -815,11 +815,16 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         if (!spot.anchor.empty())
         {
             Player* const anchor = ObjectAccessor::FindPlayerByName(spot.anchor.c_str());
+            if (bot->IsAlive() || bot->IsBeingTeleported())
+                continue; // up, or on its way already
             if (!anchor || anchor == bot || !anchor->IsInWorld() || !anchor->IsAlive() || !rec.run.plan ||
                 anchor->GetMapId() != rec.run.plan->map || anchor->GetInstanceId() != rec.instanceId ||
-                !GhostOwnedByRun(rec, lead, anchor->GetGUID()) || !GhostOwnedByRun(rec, lead, guid) || bot->IsAlive() ||
-                bot->IsBeingTeleported())
+                !GhostOwnedByRun(rec, lead, anchor->GetGUID()) || !GhostOwnedByRun(rec, lead, guid))
+            {
+                DungeonRun::DeadLeadRaiseRefused(rec.run, "the raise of " + name + " did not go out: " + spot.anchor +
+                    " is no spot to raise beside any more");
                 continue;
+            }
             WorldLocation const point(rec.run.plan->map, spot.x, spot.y, spot.z, anchor->GetOrientation());
             std::string const where = spot.atPoint ? "onto the last clear point" : "beside " + spot.anchor;
             h3::Rec line("teleport");
@@ -827,7 +832,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                 false, false);
             std::string const refusal = moved.code.empty() ? std::string("no answer") : moved.code;
             if (!moved)
-                rec.run.raiseWhy = "the teleport of " + name + " " + where + " was refused (" + refusal + ")";
+                DungeonRun::DeadLeadRaiseRefused(rec.run,
+                    "the teleport of " + name + " " + where + " was refused (" + refusal + ")");
             Note(rec, nowMs, "revive", int32(at), moved
                 ? name + ": raised by the teleport " + where + " (the lead bot lay dead)"
                 : name + ": still dead, its corpse kept (the teleport " + where + " was refused: " + refusal + ")");

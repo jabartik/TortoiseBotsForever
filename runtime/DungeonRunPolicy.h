@@ -5982,6 +5982,7 @@ struct Run
     std::uint64_t raiseAskAtMs = 0;
     std::string raiseWhy;
     bool raiseSent = false; // a raise beside a spot went out for these dead (the wipe return's ghost raise stands aside)
+    bool raiseRefused = false; // ... or its teleport was refused (DeadLeadRaiseRefused)
     // The skip of a living boss (BossSkipArm, BossSkipSettle): the boss row whose living boss was last read, where and how far he wakes;
     // the row whose skip waits for the party's return to the last clear point, and whether that return was started; the
     // row the run already paused once for (no second pause), and whether it stands in that pause now.
@@ -11743,6 +11744,7 @@ inline void BeginRegroup(Run& r)
     r.raiseAskAtMs = 0;
     r.raiseWhy.clear();
     r.raiseSent = false;
+    r.raiseRefused = false;
     // A new regroup judges its own ghosts; a far body's rescue queued on this very tick (FarGhostRaise runs before the regroup
     // opens) keeps its try, so the cap and the spacing count every attempt.
     for (auto it = r.ghostRescueTries.begin(); it != r.ghostRescueTries.end();)
@@ -49903,6 +49905,15 @@ inline bool DeadLeadFight(const Facts& f)
     });
 }
 
+// The glue could not carry out a dead-lead raise's teleport: nothing went out, so a wipe return's ghost raise keeps its
+// right (the try still counts towards the cap), and the 240 s pause names why.
+TB_RUN_FN void DeadLeadRaiseRefused(Run& r, std::string const& why)
+{
+    r.raiseWhy = why;
+    r.raiseSent = false;
+    r.raiseRefused = true;
+}
+
 // The dead-lead raise counts quiet time with the lead bot dead. Read at the tick's top: a fight tick that another rule
 // ends early (a walk out of a hazard) restarts it all the same.
 inline void DeadLeadClockReset(Run& r, const Facts& f)
@@ -49932,6 +49943,7 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
     {
         r.raiseWhy.clear();
         r.raiseSent = false;
+        r.raiseRefused = false;
     }
     bool const owed = WipeReturnRaisesAtEntrance(r);
     bool const quiet = f.reviveRouteReturn && f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on &&
@@ -58232,10 +58244,14 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                         (f.ghosts > 0 && (f.ghosts == f.dead ||
                             r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)));
                 // #1265: once the dead-lead raise has sent the dead somewhere (raiseSent), this return's ghost raise, to
-                // a lead bot that lies dead, stands aside: the two never act together. No clear spot is no raise, and
-                // the ghosts stay this return's. The return itself stays owed.
-                if ((wipeReturnReleases || ghostOnly) && (f.leadAlive || !r.raiseSent) && WipeGhostReturn(r, f))
+                // a lead bot that lies dead, stands aside: the two never act together. No clear spot and a refused
+                // teleport are no raise, and the ghosts stay this return's; after a refusal only ghosts do (it cannot
+                // bring a body to a dead lead bot, and would spend the raise's tries). The return itself stays owed.
+                if ((wipeReturnReleases || ghostOnly) &&
+                    (f.leadAlive || (!r.raiseSent && (!r.raiseRefused || f.ghosts > 0))) && WipeGhostReturn(r, f))
                 {
+                    if (!r.ghostRescues.empty())
+                        r.raiseRefused = false; // the return has taken them: its raise landing is waited for
                     // A member lying as a body still releases (the group revive); a ghost is left to its own run back.
                     if (f.dead > f.ghosts && !f.rezInProgress && (!r.reviveSent || r.regroupMs % 60000 < dt))
                     {

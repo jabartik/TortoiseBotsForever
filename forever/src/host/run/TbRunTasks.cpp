@@ -1676,6 +1676,7 @@ static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai
         if (!bot || bot->FindMap() != map)
             continue; // the readiness check refuses a member who is not here
         std::vector<RunnerPackFact> packs;
+        // A unit evading from beyond the scan is not missed by the raise: it waits 30 s or more after the last combat, the run home takes about 10 s.
         if (!ReadRunnerPacks(bot, ObjectGuid::Empty, gate.x, gate.y, gate.z, packs))
             return "the hostiles round the landing could not be read";
         for (RunnerPackFact const& pack : packs)

@@ -42,7 +42,7 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         self.assertIn("GhostOwnedByRun(rec, lead, guid)", raise_)
         # onto the coordinates that were read, never onto wherever the anchor stands by now
         self.assertIn("h4::TeleportBotNextTo(bot, anchor, true, line, &point,", raise_)
-        self.assertIn("rec.run.raiseWhy =", raise_)  # a refused teleport is named by the 240 s pause
+        self.assertEqual(raise_.count("DungeonRun::DeadLeadRaiseRefused(rec.run,"), 2)  # a raise that did not go out
 
 
 class BossSkipWiring(unittest.TestCase):

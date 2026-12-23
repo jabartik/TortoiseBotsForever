@@ -13924,6 +13924,30 @@ static void TestDeadLeadClockRestartsOnAFightTickThatEndsEarly()
     SetTuning(saved);
 }
 
+// A refused raise is no raise: two ghosts, the lead among them, the one attempt refused and every later spot blocked. The
+// owed wipe return's ghost raise still gets its turn once their run back timed out, with no "still dead" pause first.
+static void TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    Run r = DeadLeadRun(plan, {"Ann"});
+    r.wipeReturnOwed = true;
+    Facts f = DeadLeadFacts();
+    f.ghosts = 2;
+    f.ghostNames = {"Tanky", "Cy"};
+    UntilRaise(r, f, RaiseClear, 90000);
+    CHECK(!r.ghostRescues.empty() && r.ghostRescueAt.anchor == "Ann");
+    DeadLeadRaiseRefused(r, "the teleport of Tanky beside Ann was refused (in-combat)");
+    bool returned = false;
+    for (std::uint32_t ms = 0; ms <= kWipeGhostRunBackMs + 60000 && r.state == State::Running && !returned; ms += kTickMs)
+    {
+        RaiseTick(r, f, [](RaiseSpot const&) { return "a hostile (entry 5)"; });
+        returned = !r.ghostRescues.empty();
+    }
+    CHECK(returned);
+    CHECK(r.regroupMs >= kWipeGhostRunBackMs);
+    CHECK(r.ghostRescueAt.anchor.empty());
+}
+
 static void TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone()
 {
     DungeonPlan const plan = DeadLeadPlan();
@@ -119183,6 +119207,7 @@ int main()
     TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart();
     TestDeadLeadRaiseLandsWhereTheLandingWasRead();
     TestDeadLeadClockRestartsOnAFightTickThatEndsEarly();
+    TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn();
     TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn();
     TestSkipOfALivingBossReturnsFirst();
     TestFewDeadReviveBeforePull();
