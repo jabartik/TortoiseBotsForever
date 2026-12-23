@@ -2,6 +2,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_orders.cpp -o /tmp/test_run_orders && /tmp/test_run_orders
 // It runs next to the run leader's own header (runtime/DungeonRunPolicy.h) so that every refusal text is checked against the policy's parsers.
 #include "forever/src/host/run/TbRunOrdersPure.h"
+#include "forever/src/host/TbOrderOutcomePure.h"
 #include "runtime/DungeonRunPolicy.h"
 
 #include <cmath>
@@ -776,6 +777,106 @@ static void TestExactHopLandingBoundaryRoundTrip()
     }
 }
 
+// A plain `move_direct` crossing (no exact launch): the start row, the crossing, a rest.
+static ai::DungeonPlan PlainPlan()
+{
+    ai::DungeonPlan plan = HopPlan(14, 1, 5);
+    plan.steps[0].flags = 0;
+    ai::NormalizePlanStep(plan.steps[0]);
+    plan.steps[1].exactLaunch = false;
+    return plan;
+}
+
+// The run with the plain crossing's order out, the lead bot still on the start.
+static DR::Run AtPlainCrossing(const ai::DungeonPlan& plan, DR::Facts& f)
+{
+    f = PartyAtHop();
+    f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2.0f;
+    DR::Run r = DR::Start(&plan, 1);
+    std::string order;
+    for (int i = 0; i < 12 && order.find(" direct") == std::string::npos; ++i)
+        order = DR::Tick(r, f);
+    CHECK(order == "move 14.0 1.0 5.0 direct" && r.step == 1);
+    return r;
+}
+
+// Ticks until a member's own crossing goes out (the landing hold's resend); "" when none does.
+static std::string TickToJump(DR::Run& r, const DR::Facts& f)
+{
+    for (std::uint32_t ms = 0; ms < 2 * DR::kLandingResendFirstMs + 5000; ms += DR::kTickMs)
+    {
+        std::string const order = DR::Tick(r, f);
+        if (order.compare(0, 5, "walk ") == 0 && order.find(" direct") != std::string::npos)
+            return order;
+    }
+    return std::string();
+}
+
+// #1265: the glue's slot read and Settle over the real outcome ring. A required follower's crossing that failed is read by its own
+// number although a newer order of that bot has taken its record, and the answer reaches the run.
+static void TestReplacedFollowerCrossingKeepsItsOwnAnswer()
+{
+    TortoiseBots::h3::OrderOutcomeRing ring;
+    bool cancelCounts = false;
+    auto const own = [&ring](uint32_t seq, std::string& word) { return ring.Find(seq, word); };
+    auto const look = [&](int, uint32_t seq) { return od::ReadSlot(seq, 40u, std::string("ok"), own, cancelCounts); };
+    od::PendingOrder<int> crossing;
+    crossing.order = "move 14.0 1.0 5.0 direct";
+    crossing.queuedMs = 100;
+    crossing.slots.push_back({ 1, 30, false, true });
+    crossing.slots.push_back({ 2, 31, false, true });
+    std::string failure;
+    ring.Push(30, "ok");
+    ring.Push(31, "queued");
+    CHECK(!od::Settle(crossing, 100, look, failure));                       // its own order has not run yet
+    ring.Push(31, "fail:not-landed");
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.compare(0, 11, "not-landed:") == 0);
+    std::string const notLanded = failure;
+    ring.Push(31, "fail:cancelled");
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.empty());     // the host withdrew it
+    cancelCounts = true;
+    CHECK(od::Settle(crossing, 100, look, failure) && !failure.empty());    // the stand hold's walk is refunded by it
+    cancelCounts = false;
+    crossing.slots[1].seq = 32;                                             // no word of its own is known
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.empty());
+
+    ai::DungeonPlan const plan = PlainPlan();
+    DR::Facts f;
+    DR::Run r = AtPlainCrossing(plan, f);
+    DR::OrderRefused(r, crossing.order, notLanded, &f);
+    CHECK(r.state == DR::State::Running && r.phase != DR::Phase::Walk && r.note.find("re-reading") != std::string::npos);
+}
+
+// #1265: a plain direct crossing does not end while a member is still on the start's side; a member past the landing is across.
+static void TestPlainCrossingDoesNotEndWithAFollowerBehind()
+{
+    ai::DungeonPlan const plan = PlainPlan();
+    {
+        DR::Facts f;
+        DR::Run r = AtPlainCrossing(plan, f);
+        f.leadX = 14.0f;
+        f.members = {HopMember("Tanky", 14, 1, 5, 0), HopMember("Roguey", 2, 1, 5, 12)};
+        f.maxMemberYd = 12.0f;
+        DR::Tick(r, f);
+        CHECK(r.step == 1 && r.note.find("waiting for the party on the landing") != std::string::npos);
+        std::string const jump = TickToJump(r, f);
+        CHECK(jump == "walk Roguey 14.0 1.0 5.0 direct" && r.step == 1); // the retry: he crosses from the start again
+        f.members[1] = HopMember("Roguey", 13, 1, 5, 1);
+        DR::Tick(r, f);
+        CHECK(r.step == 2);
+    }
+    {
+        DR::Facts f;
+        DR::Run r = AtPlainCrossing(plan, f);
+        f.leadX = 14.0f;
+        f.members = {HopMember("Tanky", 14, 1, 5, 0), HopMember("Roguey", 19, 1, 5, 5)};
+        f.maxMemberYd = 5.0f;
+        DR::Tick(r, f);
+        CHECK(r.step == 2);
+    }
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -890,6 +991,8 @@ int main()
     TestDirectLandedFollowerHeldOut();
     TestDirectFollowerLandingRecheck();
     TestExactHopLandingBoundaryRoundTrip();
+    TestReplacedFollowerCrossingKeepsItsOwnAnswer();
+    TestPlainCrossingDoesNotEndWithAFollowerBehind();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();

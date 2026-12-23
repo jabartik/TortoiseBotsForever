@@ -846,6 +846,37 @@ inline bool BodyWalkRoutePackVeto(std::vector<Point> const& route, std::vector<B
     return false;
 }
 
+// What one slot of a pending order reads, from the bot's newest order (`lastSeq`, `lastResult`) and, by number, from the outcome ring
+// (`own`). Once a newer order has taken the bot's record, the slot is read by its OWN word: superseded only when none is known any more
+// (never held, or dropped from the ring) or when the host withdrew the order unrun (fail:cancelled). `cancelCounts`: the stand hold's
+// walk, whose withdrawal the hold is told about.
+template <class Own>
+inline SlotResult ReadSlot(uint32_t seq, uint32_t lastSeq, std::string const& lastResult, Own own, bool cancelCounts)
+{
+    SlotResult r;
+    if (lastSeq > seq)
+    {
+        std::string word;
+        if (!own(seq, word) || word == "fail:evicted" || (word == "fail:cancelled" && !cancelCounts))
+            r.state = SlotState::Superseded;
+        else if (word == "ok")
+            r.state = SlotState::Ok;
+        else if (word.compare(0, 5, "fail:") == 0)
+        {
+            r.state = SlotState::Failed;
+            r.result = word;
+        }
+    }
+    else if (lastSeq == seq && lastResult == "ok")
+        r.state = SlotState::Ok;
+    else if (lastSeq == seq && lastResult.compare(0, 5, "fail:") == 0)
+    {
+        r.state = SlotState::Failed;
+        r.result = lastResult;
+    }
+    return r;
+}
+
 // One look at a pending order. Returns true when it is settled (drop it); `failure` is then non-empty exactly when the order failed: no decisive bot
 // carried it out and at least one reported a failure (or never ran it), or one required bot failed. A decisive success settles it as done at once; every
 // required slot must succeed (all are waited for, any failure settles it as failed at once). A superseded slot (a later order of the same bot replaced its
