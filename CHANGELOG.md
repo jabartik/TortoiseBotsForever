@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)
+- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up.
 - Run leader: a pause because a pack holds a resume (`would walk into a live pack`, `a pack holds the way to the firing stand`) now says `resume again to go on anyway`; a second resume lifts that gate once for the step, a stand pull then going as a plain pull (#1265)
 - Run: in dungeon runs the tank now finishes the walk back to the fight point before attacking again (a mob on a healer is still taken at once); off by default, `TortoiseBots.Run.StandHoldOwnsTank = 1` turns it on (#1265)
 - Dungeon runs: with `TortoiseBots.Run.RestSettleMs` a full rest waits until the healer's buffs are cast and his mana is back (default off) (#1265)
