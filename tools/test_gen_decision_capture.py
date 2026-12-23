@@ -24,6 +24,7 @@ import gen_decision_capture as gen  # noqa: E402
 #   passed             the units a pull already passed
 #   stealthPassed      plan rows walked through while their pack was stealthed (game state)
 #   stepPass/aheadNotedPass  run counters (how many times a step was entered)
+#   orderPass          the step pass the run's queued orders were sent in (#1265), a copy of stepPass
 #   goalKey            the no-motion guard's goal (StallGoalKey: a hash of a spot, not a credential)
 #   liquidExitSkip     a count of dry points a refused lead walk passed over ("Skip" ends in ip)
 #   keyNpc*            the plan's key NPC (#1055 crew guard): creature handle, entry, name, state and death time, not a credential
@@ -41,6 +42,7 @@ PRIVACY_ALLOW = {
     "skip": "dryPointSkip",
     "botKeysForPlayers": "doorKeys",
     "stepPass": "runPass",
+    "orderPass": "runPass",
     "passes": "routePass",
     "aheadNotedPass": "runPass",
     "passSpotKnown": "islandPass",
