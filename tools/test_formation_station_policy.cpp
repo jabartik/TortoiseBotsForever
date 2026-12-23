@@ -465,7 +465,7 @@ static bool Replaced(float& x, float& y, float& z, float leaderX, float leaderY,
     std::size_t count, FormationStationSpot const* taken, std::size_t takenCount, Sees&& sees)
 {
     FormationSightMemory sight;
-    return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, packs, count, taken, takenCount, sight, sees) ==
+    return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, packs, count, taken, takenCount, sight, 1000, sees) ==
         FormationSlotRead::Replaced;
 }
 
@@ -480,7 +480,7 @@ static void TestIdleEnemyRefusesSlot()
     auto refuseBy = [&](StandPullIdlePack const* packs, std::size_t count) {
         return [=](float& x, float& y, float& z, bool) {
             FormationSightMemory sight;
-            return FormationStationSafeSlot(x, y, z, leaderX, leaderY, 0.0f, packs, count, nullptr, 0, sight,
+            return FormationStationSafeSlot(x, y, z, leaderX, leaderY, 0.0f, packs, count, nullptr, 0, sight, 1000,
                 [](StandPullIdlePack const&, float, float, float) { return true; });
         };
     };
@@ -514,10 +514,10 @@ static void TestIdleEnemyRefusesSlot()
     // The long line takes more than the rays of one tick: nothing is decided, then the same end of the line.
     cx = slotX, cy = slotY;
     FormationSightMemory longLine;
-    CHECK(FormationStationSafeSlot(cx, cy, cz, leaderX, leaderY, 0.0f, &wide, 1, nullptr, 0, longLine, inView) ==
+    CHECK(FormationStationSafeSlot(cx, cy, cz, leaderX, leaderY, 0.0f, &wide, 1, nullptr, 0, longLine, 1000, inView) ==
         FormationSlotRead::Waiting);
     CHECK(Near(cx, slotX) && Near(cy, slotY));
-    CHECK(FormationStationSafeSlot(cx, cy, cz, leaderX, leaderY, 0.0f, &wide, 1, nullptr, 0, longLine, inView) ==
+    CHECK(FormationStationSafeSlot(cx, cy, cz, leaderX, leaderY, 0.0f, &wide, 1, nullptr, 0, longLine, 1000, inView) ==
         FormationSlotRead::Replaced);
     CHECK(Near(FormationStationDistance(cx, cy, leaderX, leaderY), kFormationStationApartYd, 0.01f));
 
@@ -543,7 +543,7 @@ static void TestNeverNearerThanTheSlot()
     FormationSightMemory toTheSide;
     FormationSlotRead read = FormationSlotRead::Waiting;
     for (int tick = 0; tick < 6 && read == FormationSlotRead::Waiting; ++tick)
-        read = FormationStationSafeSlot(x, y, z, 0.0f, 14.0f, 0.0f, &pack, 1, nullptr, 0, toTheSide, seen);
+        read = FormationStationSafeSlot(x, y, z, 0.0f, 14.0f, 0.0f, &pack, 1, nullptr, 0, toTheSide, 1000, seen);
     CHECK(read == FormationSlotRead::NoSpot);
     CHECK(Near(x, 15.5f) && Near(y, 0.0f));
 
@@ -596,12 +596,12 @@ static void TestSightFromTheReplacement()
         ++rays;
         return pack.x == 28.0f || px <= 4.0f;
     };
-    CHECK(FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, packs, 2, nullptr, 0, sight, corner) == FormationSlotRead::Waiting);
+    CHECK(FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, packs, 2, nullptr, 0, sight, 1000, corner) == FormationSlotRead::Waiting);
     CHECK(Near(x, 8.0f) && Near(y, 0.0f));
     CHECK(rays == kFormationStationMaxRays);
     // The next tick goes on: nothing on the line is clear, so the end beside the leader, farther from both than the slot.
     rays = 0;
-    CHECK(FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, packs, 2, nullptr, 0, sight, corner) == FormationSlotRead::Replaced);
+    CHECK(FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, packs, 2, nullptr, 0, sight, 1000, corner) == FormationSlotRead::Replaced);
     CHECK(Near(x, 1.5f) && rays <= kFormationStationMaxRays);
     x = 8.0f;
 
@@ -627,7 +627,7 @@ static int WalkRejectedSlot(float slotX, float packX, float& walkX)
     {
         FormationStationTick(memory, 3, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, slotX, 0.0f, 0.0f, 0, false, 1000 + 100 * tick, false,
             [&](float& x, float& y, float& z, bool) {
-                return FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, memory.sight,
+                return FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, memory.sight, 1000 + 100 * tick,
                     [](StandPullIdlePack const&, float, float, float) { return true; });
             });
         CHECK(!memory.wantWalk || !Near(memory.slotX, slotX)); // never to the rejected slot
@@ -640,30 +640,31 @@ static int WalkRejectedSlot(float slotX, float packX, float& walkX)
     return 0;
 }
 
-// What the rays said is forgotten once the slot, the leader or the enemy has moved more than 1 yd.
-static void TestSightForgotten()
+// A kept answer is one enemy's, with both ends where they were (0.5 yd), for 2 s.
+static void TestSightKept()
 {
-    StandPullIdlePack pack{25.0f, 0.0f, 20.0f, 0.0f};
+    StandPullIdlePack pack{25.0f, 0.0f, 20.0f, 0.0f, 7};
     FormationSightMemory sight;
     int rays = 0;
     auto const count = [&](StandPullIdlePack const&, float, float, float) { ++rays; return true; };
-    auto const read = [&](float slotX, float leaderX) {
+    auto const read = [&](float slotX, std::uint32_t nowMs) {
         float x = slotX, y = 0.0f, z = 0.0f;
         rays = 0;
-        return FormationStationSafeSlot(x, y, z, leaderX, 0.0f, 0.0f, &pack, 1, nullptr, 0, sight, count);
+        return FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, sight, nowMs, count);
     };
-    CHECK(read(8.0f, 0.0f) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays);
-    CHECK(read(8.0f, 0.0f) == FormationSlotRead::Replaced && rays == 1);
-    CHECK(read(8.5f, 0.0f) != FormationSlotRead::Waiting); // moved less: kept
-    CHECK(rays <= 1);
-    CHECK(read(9.5f, 0.0f) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays); // the slot moved
-    sight.rays.clear();
-    read(8.0f, 0.0f);
-    read(8.0f, 0.0f);
-    CHECK(read(8.0f, -1.5f) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays); // the leader moved
-    read(8.0f, -1.5f);
-    pack.x = 23.5f; // the enemy moved
-    CHECK(read(8.0f, -1.5f) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays);
+    CHECK(read(8.0f, 1000) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays);
+    CHECK(read(8.0f, 1100) == FormationSlotRead::Replaced && rays == 1);
+    CHECK(read(8.25f, 1200) == FormationSlotRead::Replaced && rays == 0); // every spot moved less than 0.5 yd
+    CHECK(read(8.0f, 3200) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays); // old answers are read again
+    read(8.0f, 3300);
+    pack.x = 24.25f; // the enemy moved
+    CHECK(read(8.0f, 3400) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays);
+    read(8.0f, 3500);
+    pack.id = 8; // another unit on the same spot
+    CHECK(read(8.0f, 3600) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays);
+    read(8.0f, 3700);
+    pack.z = 1.0f; // one floor step up
+    CHECK(read(8.0f, 3800) == FormationSlotRead::Waiting && rays == kFormationStationMaxRays);
 }
 
 static void TestRaysRunOut()
@@ -706,7 +707,7 @@ static void TestLeaderWalksPastPacks()
         else
             FormationStationTick(memory, 3, botX, botY, leaderX, 0.0f, 0.0f, slotX, slotY, 0.0f, 0, true, now, moving,
                 [&](float& x, float& y, float& z, bool stands) {
-                    return stands ? FormationStationSafeSlot(x, y, z, leaderX, 0.0f, 0.0f, packs, 2, nullptr, 0, memory.sight,
+                    return stands ? FormationStationSafeSlot(x, y, z, leaderX, 0.0f, 0.0f, packs, 2, nullptr, 0, memory.sight, now,
                                         inView)
                                   : FormationStationMovingRead(x, y, z, packs, 2, inView);
                 });
@@ -766,12 +767,27 @@ static void TestLeaderWalksPastPacks()
     CHECK(found != 0);
 }
 
+// The leader at (0, 0), the slot (8, 0), two enemies waking at 20 yd less than 1 yd apart: (25, 0) hidden, (25, 0.75) in
+// sight. One enemy's blocked ray answers nothing for the other.
+static void TestNeighboursRaysAreTheirOwn()
+{
+    StandPullIdlePack const packs[] = {{25.0f, 0.0f, 20.0f, 0.0f, 1}, {25.0f, 0.75f, 20.0f, 0.0f, 2}};
+    float x = 8.0f, y = 0.0f, z = 0.0f;
+    FormationSightMemory sight;
+    int rays = 0;
+    FormationSlotRead const read = FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, packs, 2, nullptr, 0, sight, 1000,
+        [&](StandPullIdlePack const& pack, float, float, float) { ++rays; return pack.y > 0.5f; });
+    CHECK(read != FormationSlotRead::Clear);
+    CHECK(rays >= 2);
+}
+
 int main()
 {
+    TestNeighboursRaysAreTheirOwn();
     TestLeaderWalksPastPacks();
     TestEighthSpotOnTheSecondTick();
     TestRaysRunOut();
-    TestSightForgotten();
+    TestSightKept();
     TestSightFromTheReplacement();
     TestFarEnemyBlocksNothing();
     TestNeverNearerThanTheSlot();

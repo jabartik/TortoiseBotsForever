@@ -136,6 +136,7 @@ namespace ai
         float y = 0.0f;
         float radius = 0.0f; // the range it wakes on the member (PullAggroEstimatePolicy.h AggroWakeRangeYd)
         float z = 0.0f;      // the unit's own height: the reach is measured in 3D, as the core's is
+        std::uint64_t id = 0; // the unit's guid key, for a reader that keeps what it learnt about this one unit
     };
 
     // The pull window's exemption lets a healer's support walk through, and the reach keeps its chosen casting point even when the

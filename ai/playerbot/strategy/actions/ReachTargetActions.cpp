@@ -860,7 +860,8 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || !unit->IsInWorld())
             continue;
-        out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
+        out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+            TortoiseBots::guid::Key(guid)});
     }
     return true;
 }

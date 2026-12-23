@@ -9,6 +9,7 @@
 // game state, so the rule stays testable in
 // tools/test_formation_station_policy.cpp. No core includes.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -76,21 +77,18 @@ namespace ai
     // and the next tick goes on. NoSpot: refused and no spot takes its place, the follow action keeps him by the leader.
     enum class FormationSlotRead : std::uint8_t { Clear, Replaced, Waiting, NoSpot };
 
-    // What the sight rays said, kept over ticks: forgotten once the slot or the leader has moved more than
-    // kFormationStationSightMovedYd; an enemy that moved as far is read again.
+    // What the sight rays said, kept over ticks. One answer is one enemy (its guid) seen or not from one spot: it is reused
+    // only for that enemy with both ends where they were, and read again once it is old (FormationStationSafeSlot).
     struct FormationSightMemory
     {
         struct Ray
         {
-            float packX;
-            float packY;
-            int point; // 0 the slot, i the i-th step along the line (the last step is its end)
+            std::uint64_t enemy;
+            float fromX, fromY, fromZ; // the spot judged
+            float toX, toY, toZ;       // the enemy
+            std::uint32_t readMs;
             bool seen;
         };
-        float slotX = 0.0f;
-        float slotY = 0.0f;
-        float leaderX = 0.0f;
-        float leaderY = 0.0f;
         std::vector<Ray> rays;
     };
 
@@ -212,10 +210,11 @@ namespace ai
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
     }
 
-    // The sight rays one member's slot may cost a tick, and how far a slot, leader or enemy moves before they are read again.
+    // The sight rays one member's slot may cost a tick; how far either end of a kept answer may have moved, and how long it is
+    // kept.
     constexpr int kFormationStationMaxRays = 6;
-    constexpr float kFormationStationSightMovedYd = 1.0f;
-    constexpr std::size_t kFormationStationKeptRays = 256;
+    constexpr float kFormationStationSightSameYd = 0.5f;
+    constexpr std::uint32_t kFormationStationSightKeptMs = 2000;
 
     // At most one member per replaced spot: they are at least this far apart, from each other and from the leader.
     constexpr float kFormationStationApartYd = 1.5f;
@@ -231,32 +230,26 @@ namespace ai
     // nearest the slot, else the end of the line beside the leader if it is farther than the slot from every enemy that would
     // wake at the slot or there. An enemy wakes at a point when the point is inside its waking range plus the margin and
     // `sees(pack, x, y, z)` says that very point sees it. The sight is asked only for a point in range, at most
-    // kFormationStationMaxRays times a tick; `sight` keeps what was asked, so a tick that runs out goes on where it stopped.
-    // Replaced: (x, y, z) is the replacement.
+    // kFormationStationMaxRays times a tick; `sight` keeps what was asked, so a tick that runs out goes on where it stopped;
+    // what is not read is not clear yet. Replaced: (x, y, z) is the replacement.
     template <class Sees>
     inline FormationSlotRead FormationStationSafeSlot(float& x, float& y, float& z, float leaderX, float leaderY,
         float leaderZ, StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken,
-        std::size_t takenCount, FormationSightMemory& sight, Sees&& sees)
+        std::size_t takenCount, FormationSightMemory& sight, std::uint32_t nowMs, Sees&& sees)
     {
-        if (FormationStationDistance(x, y, sight.slotX, sight.slotY) > kFormationStationSightMovedYd ||
-            FormationStationDistance(leaderX, leaderY, sight.leaderX, sight.leaderY) > kFormationStationSightMovedYd ||
-            sight.rays.size() >= kFormationStationKeptRays) // a patrol walking to and fro beside a slot that stands
-            sight.rays.clear();
-        if (sight.rays.empty())
-        {
-            sight.slotX = x;
-            sight.slotY = y;
-            sight.leaderX = leaderX;
-            sight.leaderY = leaderY;
-        }
+        sight.rays.erase(std::remove_if(sight.rays.begin(), sight.rays.end(), [nowMs](FormationSightMemory::Ray const& ray) {
+            return nowMs - ray.readMs > kFormationStationSightKeptMs;
+        }), sight.rays.end());
         int used = 0;
         bool spent = false; // a ray more was needed: nothing further is decided this tick
-        auto const wakes = [&](std::size_t p, int point, float px, float py, float pz) {
-            if (FormationStationPointClear(px, py, pz, &packs[p], 1))
+        auto const wakes = [&](std::size_t p, float px, float py, float pz) {
+            StandPullIdlePack const& pack = packs[p];
+            if (FormationStationPointClear(px, py, pz, &pack, 1))
                 return false;
             for (FormationSightMemory::Ray const& ray : sight.rays)
-                if (ray.point == point && FormationStationDistance(ray.packX, ray.packY, packs[p].x, packs[p].y) <=
-                        kFormationStationSightMovedYd)
+                if (ray.enemy == pack.id &&
+                    StandPullLeashDistance(ray.fromX, ray.fromY, ray.fromZ, px, py, pz) <= kFormationStationSightSameYd &&
+                    StandPullLeashDistance(ray.toX, ray.toY, ray.toZ, pack.x, pack.y, pack.z) <= kFormationStationSightSameYd)
                     return ray.seen;
             if (used == kFormationStationMaxRays)
             {
@@ -264,17 +257,17 @@ namespace ai
                 return true;
             }
             ++used;
-            bool const seen = sees(packs[p], px, py, pz);
-            sight.rays.push_back({packs[p].x, packs[p].y, point, seen});
+            bool const seen = sees(pack, px, py, pz);
+            sight.rays.push_back({pack.id, px, py, pz, pack.x, pack.y, pack.z, nowMs, seen});
             return seen;
         };
-        auto const clear = [&](int point, float px, float py, float pz) {
+        auto const clear = [&](float px, float py, float pz) {
             for (std::size_t p = 0; p < count; ++p)
-                if (wakes(p, point, px, py, pz))
+                if (wakes(p, px, py, pz))
                     return false;
             return true;
         };
-        if (clear(0, x, y, z))
+        if (clear(x, y, z))
             return FormationSlotRead::Clear;
         if (spent)
             return FormationSlotRead::Waiting;
@@ -301,7 +294,7 @@ namespace ai
             float const along = i * kFormationStationSafeStepYd;
             float const t = (along < reach ? along : reach) / length;
             float const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
-            if (free(px, py) && clear(i, px, py, pz))
+            if (free(px, py) && clear(px, py, pz))
                 return take(t);
             if (spent)
                 return FormationSlotRead::Waiting;
@@ -316,7 +309,7 @@ namespace ai
             if (StandPullLeashDistance(ex, ey, ez, packs[p].x, packs[p].y, packs[p].z) >
                 StandPullLeashDistance(x, y, z, packs[p].x, packs[p].y, packs[p].z))
                 continue;
-            if (wakes(p, 0, x, y, z) || wakes(p, steps, ex, ey, ez))
+            if (wakes(p, x, y, z) || wakes(p, ex, ey, ez))
                 return spent ? FormationSlotRead::Waiting : FormationSlotRead::NoSpot;
         }
         return take(end);
