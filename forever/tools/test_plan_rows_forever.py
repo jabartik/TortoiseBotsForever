@@ -3462,6 +3462,10 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
         return plan_value, None
     parsed = []
     for clause in guards:
+        if re.fullmatch(r"@\w+\s*=\s*\d+", clause):
+            # a session variable from the step guards: like an untracked column, only harmless without map or comment
+            parsed.append((None, clause))
+            continue
         match = re.fullmatch(r"`?(\w+)`?\s*=\s*('[^']*'|-?\d+(?:\.\d+)?)", clause, re.I)
         if not match:
             raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
@@ -31235,8 +31239,8 @@ def test_kroldok_leg2_upper_route():
     if not os.path.exists(path):
         return [f'{KROLDOK_LEG2_UPPER_ROUTE} is missing']
     errors = []
-    final_steps, final_units = final_plan('kroldok_stronghold')
-    base_steps, base_units = final_plan('kroldok_stronghold', skip='leg2_upper_route')
+    final_steps, final_units = final_plan('kroldok_stronghold', upto=KROLDOK_LEG2_UPPER_ROUTE)
+    base_steps, base_units = final_plan('kroldok_stronghold', skip='leg2_upper_route', upto=KROLDOK_LEG2_UPPER_ROUTE)
 
     def pos(r):
         return (float(r['x']), float(r['y']), float(r['z']))
@@ -31372,7 +31376,7 @@ def test_kroldok_leg4_upper_route():
     if not os.path.exists(path):
         return [f'{KROLDOK_LEG4_UPPER_ROUTE} is missing']
     errors = []
-    final_steps, final_units = final_plan('kroldok_stronghold')
+    final_steps, final_units = final_plan('kroldok_stronghold', upto=KROLDOK_LEG4_UPPER_ROUTE)
     base_steps, base_units = final_plan('kroldok_stronghold', skip='leg4_upper_route')
 
     def pos(r):
@@ -35848,7 +35852,7 @@ def test_alcaz_prison_cazass_boss_step():
     if not os.path.exists(path):
         return [f'{ALCAZ_CAZASS} is missing: Alcaz Prison still has no boss step for 255997']
     text = open(path, encoding='utf-8').read()
-    rows, units = final_plan('alcaz_prison')
+    rows, units = final_plan('alcaz_prison', upto=ALCAZ_CAZASS)
     was_rows, was_units = final_plan('alcaz_prison', skip='cazass')
 
     def pos(r):
