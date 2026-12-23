@@ -83,9 +83,8 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
         return false;
 
     // The floor and terrain checks of one candidate; only the height is taken from them.
-    auto const ground = [&](float x, float y, float& z) -> bool
+    auto const settle = [&](float x, float y, float& z) -> bool
     {
-
         // TerrainHeight already searches from z + 2.0f, so pass fromZ + (kStairSearchHeadroom - 2.0f)
         // to search downward from fromZ + 4.0f (crypt stairs behind a downhill leader) without adding +6.0f.
         // Accept hits <= fromZ + kFloorStepUpMaxYd (stairs/ramps); only when a hit sits clearly above
@@ -138,7 +137,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     };
 
     float const wantZ = z;
-    if (!ground(spotX, spotY, z))
+    if (!settle(spotX, spotY, z))
         return false;
 
     auto const takes = [&](float x, float y, float height)
@@ -153,7 +152,7 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     return ai::SpotOutsideExit(fromX, fromY, spotX, spotY, [&](float x, float y)
     {
         float height = wantZ;
-        if (!ground(x, y, height) || takes(x, y, height))
+        if (!settle(x, y, height) || takes(x, y, height))
             return false;
         spotX = x;
         spotY = y;
