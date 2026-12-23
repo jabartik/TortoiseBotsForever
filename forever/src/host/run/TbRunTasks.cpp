@@ -1667,7 +1667,8 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
 // The living hostile that would wake on the landing (the largest waking reach of any member plus 5 yd: a lower or larger
 // member is woken farther out than the lead bot), as a refusal's text; empty when the landing is clear. Entries the portal
 // row lists are expected there. A read that fails is no clear landing.
-static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai::PlanStep const& gate)
+static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai::PlanStep const& gate,
+    bool waitForEvader = false)
 {
     map->LoadGridsInRange(gate.x, gate.y, DungeonRun::kFleeScanYd);
     for (Player* bot : bots)
@@ -1679,6 +1680,10 @@ static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai
             return "the hostiles round the landing could not be read";
         for (RunnerPackFact const& pack : packs)
         {
+            // A unit running home is judged neither where it is nor where it goes: home in seconds, the landing is read
+            // again then.
+            if (waitForEvader && pack.evading)
+                return "a hostile (entry " + std::to_string(pack.entry) + ") is running home near the landing";
             // A passive, unattackable or already engaged unit wakes on nobody.
             if (pack.inert || std::find(gate.entries.begin(), gate.entries.end(), pack.entry) != gate.entries.end())
                 continue;
@@ -1698,7 +1703,7 @@ std::string LandingHostileAt(std::vector<Player*> const& bots, Map* map, float x
     spot.x = x;
     spot.y = y;
     spot.z = z;
-    return LandingHostile(bots, map, spot);
+    return LandingHostile(bots, map, spot, /*waitForEvader=*/true);
 }
 
 // The crossings the core has no way for (kBringRoutes: Behemoth to Varrox, Omokk's hall to the Spire's pit). This is a

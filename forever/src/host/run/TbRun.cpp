@@ -808,8 +808,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         // would leave it alive there with its corpse gone. It keeps its corpse run.
         if (lead && bot != lead && bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId())
             continue;
-        // #1265: the lead bot lies dead and a member waits for its bring (the policy's DeadLeadRaiseTick): raised BY the
-        // teleport beside that member, or onto the point the policy read clear, in that member's copy. A refused
+        // #1265: the lead bot lies dead (the policy's DeadLeadRaiseTick): raised BY the teleport onto the spot the policy
+        // read clear (a member's place as read, or a plan point), in that member's copy. A refused
         // teleport leaves the body where it lay, and the 240 s pause names the refusal.
         DungeonRun::RaiseSpot const& spot = rec.run.ghostRescueAt;
         if (!spot.anchor.empty())
@@ -823,8 +823,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
             WorldLocation const point(rec.run.plan->map, spot.x, spot.y, spot.z, anchor->GetOrientation());
             std::string const where = spot.atPoint ? "onto the last clear point" : "beside " + spot.anchor;
             h3::Rec line("teleport");
-            h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, anchor, true, line, spot.atPoint ? &point : nullptr,
-                false, false, true, false, false);
+            h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, anchor, true, line, &point, false, false, true,
+                false, false);
             std::string const refusal = moved.code.empty() ? std::string("no answer") : moved.code;
             if (!moved)
                 rec.run.raiseWhy = "the teleport of " + name + " " + where + " was refused (" + refusal + ")";
