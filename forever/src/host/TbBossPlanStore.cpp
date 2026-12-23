@@ -120,46 +120,30 @@ bool Enabled()
 
 namespace
 {
-// A boss the core renumbered keeps its stored plan: the row moves to today's key, unless a plan is already stored there (the
-// newer one). Read from the core's own creatures, so an older core leaves its rows alone, and a second start moves nothing.
+// A boss the core renumbered keeps its stored plan and its place in a saved kill order (CarryOver, TbBossPlanPure.h).
+// Read from the core's own creatures, so an older core leaves its rows alone, and a second start moves nothing.
 void CarryOverRenumbered(std::map<Key, std::map<std::uint32_t, Plan>>& loaded, std::size_t& total)
 {
     auto has = [](std::uint32_t entry) { return sObjectMgr->GetCreatureTemplate(entry) != nullptr; };
     std::vector<std::string> statements;
     for (auto& [owner, plans] : loaded)
     {
-        std::map<std::uint32_t, std::pair<int, std::uint32_t>> best;   // today's key -> rank, stored key
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> moved;    // stored key, today's key
-        for (auto const& [stored, plan] : plans)
+        Carried carried = CarryOver(owner.second, plans, has);
+        for (std::uint32_t const key : carried.write)
         {
-            StoredKey const now = CurrentKey(owner.second, stored, has);
-            auto const [at, fresh] = best.try_emplace(now.key, now.rank, stored);
-            if (!fresh && now.rank < at->second.first)
-                at->second = { now.rank, stored };
-            if (now.key != stored)
-                moved.emplace_back(stored, now.key);
-        }
-        if (moved.empty())
-            continue;
-        std::map<std::uint32_t, Plan> next;
-        for (auto const& [key, winner] : best)
-        {
-            next[key] = plans[winner.second];
-            if (winner.second == key)
-                continue;
-            std::string text = PlanText(next[key]);
+            std::string text = PlanText(carried.plans[key]);
             CharacterDatabase.EscapeString(text);
             statements.push_back(Trinity::StringFormat(
                 "INSERT INTO `tortoise_bots_boss_plan` (`account`, `map`, `boss`, `plan`) VALUES ({}, {}, {}, '{}') "
                 "ON DUPLICATE KEY UPDATE `plan` = VALUES(`plan`)",
                 owner.first, owner.second, key, text));
         }
-        for (auto const& [stored, key] : moved)
+        for (std::uint32_t const key : carried.drop)
             statements.push_back(Trinity::StringFormat(
                 "DELETE FROM `tortoise_bots_boss_plan` WHERE `account` = {} AND `map` = {} AND `boss` = {}",
-                owner.first, owner.second, stored));
-        total -= plans.size() - next.size();
-        plans = std::move(next);
+                owner.first, owner.second, key));
+        total -= plans.size() - carried.plans.size();
+        plans = std::move(carried.plans);
     }
     if (statements.empty())
         return;

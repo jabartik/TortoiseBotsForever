@@ -169,15 +169,51 @@ static void Fights()
     // A plan stored under a renumbered boss moves to the live id, on a core that has the new creature and not the old one.
     auto live = [](std::uint32_t entry) { return entry < 8387000; };
     auto standIns = [](std::uint32_t entry) { return entry >= 8387000; };
-    CHECK(CurrentKey(3052, 8387025, live).key == 259911 && CurrentKey(3052, 8387026, live).key == 259912);
-    CHECK(CurrentKey(3052, 8387025, standIns).key == 8387025 && CurrentKey(3052, 8387025, standIns).rank == 0);
-    CHECK(CurrentKey(3052, 259911, live).key == 259911 && CurrentKey(3052, 259911, live).rank == 0);
-    CHECK(CurrentKey(2981, 8387015, live).key == 250079 && CurrentKey(3052, 8387027, live).key == 259913);
-    // Stormwraith alone and the pair name one fight: the pair's own row wins, then a live id, then a stand-in.
-    CHECK(CurrentKey(2981, 257638, live).rank < CurrentKey(2981, 250071, live).rank);
-    CHECK(CurrentKey(2981, 250071, live).rank < CurrentKey(2981, 8387004, live).rank);
-    CHECK(CurrentKey(2981, 8387004, live).key == 257638 && CurrentKey(36, 639, live).key == 639);
+    CHECK(CurrentKey(3052, 8387025, live) == 259911 && CurrentKey(3052, 8387026, live) == 259912);
+    CHECK(CurrentKey(3052, 8387025, standIns) == 8387025 && CurrentKey(3052, 259911, live) == 259911);
+    CHECK(CurrentKey(2981, 8387015, live) == 250079 && CurrentKey(3052, 8387027, live) == 259913);
+    CHECK(CurrentKey(2981, 8387004, live) == 257638 && CurrentKey(36, 639, live) == 639);
+    // Which fights belong together is not which row may move: the stand-in's own row stays on a core that still has it.
+    CHECK(CurrentKey(2981, 8387004, standIns) == 8387004 && CurrentKey(2981, 8387024, standIns) == 8387024);
+    CHECK(CurrentKey(3052, 8387023, live) == 8387023);      // the pair keeps its first id as the key
     CHECK(FightKey(36, 639) == 639 && !MultiFightOf(36, 639) && !MultiFightOf(533, 0) && !MultiFightOf(36, 16063));
+}
+
+// Stored plans against the two cores: the older one has the stand-ins, the newer one the live ids.
+static void CarryingOver()
+{
+    auto live = [](std::uint32_t entry) { return entry < 8387000; };
+    auto standIns = [](std::uint32_t entry) { return entry >= 8387000; };
+    Plan own;
+    own.noAoe = true;
+    Plan stormwraith;
+    stormwraith.noFear = true;
+
+    // Both Sylvestris and Stormwraith rows: untouched on the older core; on the newer one the fight's own row wins.
+    std::map<std::uint32_t, Plan> const both = { { 257638, own }, { 8387004, stormwraith } };
+    Carried const older = CarryOver(2981, both, standIns);
+    CHECK(older.write.empty() && older.drop.empty() && older.plans.size() == 2 && older.plans.at(8387004).noFear);
+    Carried const newer = CarryOver(2981, both, live);
+    CHECK(newer.plans.size() == 1 && newer.plans.at(257638).noAoe && !newer.plans.at(257638).noFear);
+    CHECK(newer.write.empty() && newer.drop == std::vector<std::uint32_t>{ 8387004 });
+    // Stormwraith's alone moves to the fight.
+    Carried const alone = CarryOver(2981, { { 8387004, stormwraith } }, live);
+    CHECK(alone.plans.at(257638).noFear && alone.write == std::vector<std::uint32_t>{ 257638 });
+
+    // A renumbered boss in a saved custom order keeps its place among the adds.
+    Plan custom;
+    custom.kill = KillOrder::Custom;
+    custom.order = { 11, 8387025, 12 };
+    Carried const moved = CarryOver(3052, { { 8387025, custom } }, live);
+    CHECK(moved.plans.at(259911).order == (std::vector<std::uint32_t>{ 11, 259911, 12 }));
+    CHECK(moved.write == std::vector<std::uint32_t>{ 259911 } && moved.drop == std::vector<std::uint32_t>{ 8387025 });
+    CHECK(PickPlanTarget(moved.plans.at(259911), { Unit(12, false, 5.0f), Unit(259911, true, 5.0f) }) == 1);
+    CHECK(CarryOver(3052, { { 8387025, custom } }, standIns).plans.at(8387025).order == custom.order);
+    // Already under today's key with an old id in its order: the same row is written again, and only once.
+    Carried const inPlace = CarryOver(3052, { { 259911, custom } }, live);
+    CHECK(inPlace.write == std::vector<std::uint32_t>{ 259911 } && inPlace.drop.empty());
+    Carried const again = CarryOver(3052, inPlace.plans, live);
+    CHECK(again.write.empty() && again.drop.empty());
 }
 
 static void Spots()
@@ -269,6 +305,7 @@ int main()
     Targets();
     CrowdControl();
     Fights();
+    CarryingOver();
     Spots();
     TankWalk();
     std::printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "ok", checks, failures);

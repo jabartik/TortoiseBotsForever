@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -288,8 +289,8 @@ inline std::uint32_t FightKey(std::uint32_t map, std::uint32_t entry)
 }
 
 // ---- plans stored before the core renumbered a boss ----
-// ForeverCore 0.1.44 gave these raid stand-ins their live ids. A multi-boss fight keeps its first (old) id as the key, so
-// only a boss that moved on its own needs its stored plan carried over; 8387004 also covers a plan of Stormwraith alone.
+// ForeverCore 0.1.44 gave these raid stand-ins their live ids. Which creatures make one fight is kMultiFights, on every
+// core; whether a stored row may move is this table, and only on a core that has the new creature and not the old one.
 
 struct Renumbered
 {
@@ -300,33 +301,77 @@ struct Renumbered
 
 inline constexpr Renumbered kRenumbered[] =
 {
+    { 2981, 263564, 250081 },      // Vaelorian, of the Time-Lost Battalion
     { 2981, 8387004, 250071 },     // Stormwraith
     { 2981, 8387015, 250079 },     // the Wild King
+    { 3052, 8387023, 259905 },     // Ravus
+    { 3052, 8387024, 259906 },     // Darlissa
     { 3052, 8387025, 259911 },     // Del'lynar Songwood
     { 3052, 8387026, 259912 },     // Sonya Darkhallow
     { 3052, 8387027, 259913 },     // Umbrinoth
 };
 
-struct StoredKey
+// `has(entry)`: this core has that creature. The id itself when nothing renumbered it here.
+template <class Has>
+inline std::uint32_t CurrentEntry(std::uint32_t map, std::uint32_t entry, Has has)
 {
-    std::uint32_t key = 0;   // the key the stored plan belongs under with this core
-    int rank = 0;            // when two rows name one key the lower wins: stored under it, another live id, a renumbered one
+    for (Renumbered const& row : kRenumbered)
+        if (row.map == map && row.oldEntry == entry && has(row.newEntry) && !has(row.oldEntry))
+            return row.newEntry;
+    return entry;
+}
+
+// The key a row stored under `stored` belongs under: its own unless the boss was renumbered here.
+template <class Has>
+inline std::uint32_t CurrentKey(std::uint32_t map, std::uint32_t stored, Has has)
+{
+    std::uint32_t const entry = CurrentEntry(map, stored, has);
+    return entry == stored ? stored : FightKey(map, entry);
+}
+
+struct Carried
+{
+    std::map<std::uint32_t, Plan> plans;   // as they are now, by key
+    std::vector<std::uint32_t> write;      // keys whose row has to be written
+    std::vector<std::uint32_t> drop;       // stored keys whose row has moved
 };
 
-// `has(entry)`: this core has that creature. A core that still has the old creature keeps the old plan where it is.
+// One account's plans on one map: rows move to today's key and saved custom orders name today's creatures. A row already
+// under that key is the newer plan and wins.
 template <class Has>
-inline StoredKey CurrentKey(std::uint32_t map, std::uint32_t stored, Has has)
+inline Carried CarryOver(std::uint32_t map, std::map<std::uint32_t, Plan> const& stored, Has has)
 {
-    std::uint32_t entry = stored;
-    bool renumbered = false;
-    for (Renumbered const& row : kRenumbered)
-        if (row.map == map && row.oldEntry == stored && has(row.newEntry) && !has(row.oldEntry))
+    Carried out;
+    auto translated = [&](Plan const& plan, bool& changed)
+    {
+        Plan next = plan;
+        for (std::uint32_t& entry : next.order)
         {
-            entry = row.newEntry;
-            renumbered = true;
+            std::uint32_t const now = CurrentEntry(map, entry, has);
+            changed = changed || now != entry;
+            entry = now;
         }
-    std::uint32_t const key = FightKey(map, entry);
-    return { key, key == stored ? 0 : (renumbered ? 2 : 1) };
+        return next;
+    };
+    for (auto const& [key, plan] : stored)
+        if (CurrentKey(map, key, has) == key)
+        {
+            bool changed = false;
+            out.plans[key] = translated(plan, changed);
+            if (changed)
+                out.write.push_back(key);
+        }
+    for (auto const& [key, plan] : stored)
+    {
+        std::uint32_t const now = CurrentKey(map, key, has);
+        if (now == key)
+            continue;
+        out.drop.push_back(key);
+        bool changed = false;
+        if (out.plans.try_emplace(now, translated(plan, changed)).second)
+            out.write.push_back(now);
+    }
+    return out;
 }
 
 // ---- which order decides a damage dealer's target ----
