@@ -1,5 +1,5 @@
 // The telemetry sender's pacing (TbDashboard.cpp): the large datagrams of a cycle go out a few a tick, and a sender nobody
-// listens to keeps to its heartbeat. Plain data, no core: forever/tools/test_dashboard_spread.cpp runs it on its own.
+// listens to builds no roster rows. Plain data, no core: forever/tools/test_dashboard_spread.cpp runs it on its own.
 #pragma once
 
 #include <cstddef>
@@ -7,13 +7,18 @@
 
 namespace TortoiseBots::dashboard_spread
 {
+// The dashboard drops a cycle that is not complete 10 s after its first datagram (its pending TTL), whatever the send interval:
+// the window never grows past half of that.
+constexpr std::uint32_t kMaxWindowMs = 5000;
+
 // How many of a cycle's `total` datagrams are due `elapsedMs` after it started: the first at once, the rest evenly over nine
-// tenths of the interval, so that the window's last ticks still have room for the last one.
+// tenths of the interval (at most kMaxWindowMs), so that the interval's last ticks still have room for the last one.
 inline std::size_t Due(std::size_t total, std::uint32_t elapsedMs, std::uint32_t intervalMs)
 {
     if (!total)
         return 0;
-    std::uint64_t const span = std::uint64_t(intervalMs) * 9 / 10;
+    std::uint64_t const share = std::uint64_t(intervalMs) * 9 / 10;
+    std::uint64_t const span = share < kMaxWindowMs ? share : kMaxWindowMs;
     if (elapsedMs >= span)
         return total;
     std::size_t const due = std::size_t(std::uint64_t(elapsedMs) * total / span) + 1;

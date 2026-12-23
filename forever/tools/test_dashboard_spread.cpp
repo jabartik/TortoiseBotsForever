@@ -61,6 +61,22 @@ void TestEveryDatagramOncePerWindowAndFewATick()
     CHECK(Due(12, 5000, 2000) == 12);               // a long tick: everything that is left
 }
 
+// 450 bots at a 15 s interval: the daemon drops a cycle that is not complete 10 s after its first batch.
+void TestALongIntervalStillFinishesBeforeTheDaemonGivesUp()
+{
+    std::size_t sent = 0;
+    std::uint32_t last = 0;
+    for (std::uint32_t elapsed = 0; elapsed < 15000 && sent < 12; elapsed += 50)
+        if (std::size_t const due = Due(12, elapsed, 15000); due > sent)
+        {
+            sent = due;
+            last = elapsed;
+        }
+    std::cout << "15 s interval: the last of 12 batches goes out at " << last << " ms\n";
+    CHECK(sent == 12);
+    CHECK(last < 10000);
+}
+
 // Nothing listens: the host answers each sent datagram "port unreachable", and the next send gets that answer instead of
 // going out. So every other heartbeat is refused; the sender must stay quiet through the ones that are not.
 void TestQuietWhileNothingListens()
@@ -84,6 +100,7 @@ void TestQuietWhileNothingListens()
 int main()
 {
     TestEveryDatagramOncePerWindowAndFewATick();
+    TestALongIntervalStillFinishesBeforeTheDaemonGivesUp();
     TestQuietWhileNothingListens();
     std::cout << "dashboard spread: PASS\n";
     return 0;

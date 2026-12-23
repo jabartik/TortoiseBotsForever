@@ -1478,29 +1478,7 @@ void SendCycle()
        << ",\"stalled\":" << ratio(TortoiseBots::dashboard_state::Stalled) << ",\"resting\":" << ratio(TortoiseBots::dashboard_state::Resting)
        << ",\"dead\":" << ratio(TortoiseBots::dashboard_state::Dead) << ",\"idle\":" << ratio(TortoiseBots::dashboard_state::Idle) << "}}";
     Send(hb.str());
-    if (spread::NoteBeat(s.listener, std::exchange(s.refused, false)))
-    {
-        // Somebody listens again, maybe a fresh daemon: what goes out once or on change goes out again.
-        s.serverInfoSent = false;
-        s.appearances.clear();
-    }
-    if (s.listener.quiet)
-    {
-        // Nobody listens: the heartbeat alone goes out. The runs are files and the fights name their roles, so both keep
-        // their clock and the roles of the bots in a dungeon are still read.
-        UpdateFights(bots, seq, now);
-        UpdateRuns(bots, now);
-        s.statsSinceMs += s.intervalMs;
-        if (s.statsSinceMs >= StatsIntervalMs)
-        {
-            s.statsSinceMs = 0;
-            for (Player* bot : bots)
-                if (Map* map = bot->FindMap(); map && map->IsDungeon())
-                    s.brains[bot->GetGUID()] = ReadBrain(bot);
-        }
-        s.events.clear();
-        return;
-    }
+    spread::NoteBeat(s.listener, std::exchange(s.refused, false));
     // After the heartbeat: the dashboard drops a SERVER_INFO of a session its heartbeat has not opened yet.
     if (!s.serverInfoSent || s.serverInfoSinceMs >= 60000)
     {
@@ -1509,21 +1487,25 @@ void SendCycle()
         s.serverInfoSinceMs = 0;
     }
 
-    // The rows go out over the window, the first batch now: rows of one cycle are read up to an interval apart.
-    s.roster.seq = seq;
-    s.roster.now = now;
-    s.roster.bots.clear();
-    for (Player* bot : bots)
-        s.roster.bots.push_back(bot->GetGUID());
-    std::sort(s.roster.bots.begin(), s.roster.bots.end());
-    s.roster.players.clear();
-    for (Player* player : players)
-        s.roster.players.push_back(player->GetGUID());
-    std::sort(s.roster.players.begin(), s.roster.players.end());
-    s.roster.telemetry = std::move(telemetry);
-    s.roster.sent = 0;
-    s.roster.total = total;
-    SendDue(0, false);
+    // The rows go out over the window, the first batch now: rows of one cycle are read up to an interval apart. With nobody
+    // listening they are neither built nor sent; everything else of the cycle runs as ever.
+    if (!s.listener.quiet)
+    {
+        s.roster.seq = seq;
+        s.roster.now = now;
+        s.roster.bots.clear();
+        for (Player* bot : bots)
+            s.roster.bots.push_back(bot->GetGUID());
+        std::sort(s.roster.bots.begin(), s.roster.bots.end());
+        s.roster.players.clear();
+        for (Player* player : players)
+            s.roster.players.push_back(player->GetGUID());
+        std::sort(s.roster.players.begin(), s.roster.players.end());
+        s.roster.telemetry = std::move(telemetry);
+        s.roster.sent = 0;
+        s.roster.total = total;
+        SendDue(0, false);
+    }
 
     SendAppearances(bots, players, seq, now);
     SendDungeonMobs(bots, seq, now);

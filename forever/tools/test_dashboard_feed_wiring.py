@@ -113,20 +113,23 @@ class DashboardFeedWiring(unittest.TestCase):
         self.assertIn("mgr.FindBot(", batch)                              # no pointer is kept between ticks
         self.assertIn("IsBeingTeleported()", batch)
 
-    def test_nobody_listening_leaves_the_heartbeat_and_the_clocks(self):
+    def test_nobody_listening_skips_the_bot_rows_and_nothing_else(self):
         cpp = text("forever/src/TbDashboard.cpp")
         self.assertIn("s.socket->connect(s.target", cpp)                  # only a connected socket hears "port unreachable"
         self.assertIn("boost::asio::error::connection_refused", cpp)
         cycle = re.search(r"void SendCycle\(\)\s*\{(.*?)\n\}", cpp, re.S).group(1)
-        quiet = cycle[cycle.index("if (s.listener.quiet)"):]
-        quiet = quiet[:quiet.index("return;")]
-        for kept in ("UpdateFights(", "UpdateRuns(", "ReadBrain("):
-            self.assertIn(kept, quiet)
-        for dropped in ("SendServerInfo(", "SendAppearances(", "SendDungeonMobs(", "SendRaids("):
-            self.assertNotIn(dropped, quiet)
-            self.assertLess(cycle.index("if (s.listener.quiet)"), cycle.index(dropped))
-        self.assertLess(cycle.index("TrackBots("), cycle.index("if (s.listener.quiet)"))
         self.assertLess(cycle.index("HEARTBEAT"), cycle.index("NoteBeat("))
+        self.assertEqual(cycle.count("s.listener.quiet"), 1)
+        self.assertNotIn("return;", cycle)
+        rows = cycle[cycle.index("if (!s.listener.quiet)"):]
+        rows = rows[:rows.index("\n    }")]
+        self.assertIn("s.roster.total = total;", rows)
+        # SendRaids keeps the raid tracking and SendServerInfo drives the hourly behaviour log: both run as ever.
+        for kept in ("SendServerInfo(", "SendRaids(", "SendAppearances(", "SendDungeonMobs(", "UpdateFights(", "UpdateRuns(",
+                     "s.sheets", "BOT_EVENTS"):
+            self.assertNotIn(kept, rows)
+            self.assertIn(kept, cycle)
+        self.assertNotIn("serverInfoSent = false", cycle)                 # no extra SERVER_INFO: the hourly log counts them
 
 
 if __name__ == "__main__":
