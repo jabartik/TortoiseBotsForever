@@ -393,6 +393,8 @@ bool LootAheadInCombatAllows(const Run& r, const std::string& order);
 
 bool LootAheadInCombatWalkLive(const Run& r, std::uint64_t guid);
 
+bool TorchRowNotNeeded(const Run& r, const PlanStep& s);
+
 std::size_t EventStartStep(const Run& r);
 
 std::size_t EventGossipStartStep(const Run& r);

@@ -119541,6 +119541,8 @@ static void TestLastTorchRowPassedWhenNoBrazierNeedsIt()
         f.taskBagsComplete = true;
         f.carrier = "Tanky";
         f.carrierBusy = c.orderOut;
+        // The host asks the same thing before its full-bags check: full bags pause no row the policy passes.
+        CHECK(TorchRowNotNeeded(r, plan.steps[2]) == c.passed);
         std::string const order = Tick(r, f);
         if (c.passed)
         {
