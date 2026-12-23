@@ -70,6 +70,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "host/run/TbRun.h"      // ForgetOwnStay
 #include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
@@ -617,6 +618,13 @@ std::string HeldMovement(Brain* brain)
         if (pai->HasStrategy(movement, BotState::BOT_STATE_NON_COMBAT))
             return movement;
     return {};
+}
+
+void ForgetMovedStay(Brain* brain)
+{
+    PlayerbotAI* pai = brain ? brain->ai : nullptr;
+    if (pai && pai->GetBot() && pai->PlayerMovedSinceStay())
+        run::ForgetOwnStay(pai->GetBot()->GetGUID());
 }
 
 void HoldMovement(Brain* brain, std::string const& movement)
@@ -1573,6 +1581,7 @@ bool HasPinnedTravelTarget(Player*) { return false; }
 bool ToldToStay(Player*) { return false; }
 std::string HeldMovement(Brain*) { return {}; }
 void HoldMovement(Brain*, std::string const&) {}
+void ForgetMovedStay(Brain*) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
     return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };

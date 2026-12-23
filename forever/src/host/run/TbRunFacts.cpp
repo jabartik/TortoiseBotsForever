@@ -5307,6 +5307,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     // No AiPlayerbot.DungeonRunAutoCc line: a five-man run marks nothing, a raid run as before (AutoCcKeyOn).
     f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet, true, rec.raid);
     f.autoCcRisky = f.autoCc && cfg.autoCcRisky;
+    f.lowKillFirstPct = fx::LowKillFirstPct(f.lowKillFirstPct, rec.raid);
     // The core's active family assistance radius (CreatureFamilyAssistanceRadius; 0 disables it).
     f.standAssistRadiusYd = sWorld ? std::max(0.0f, sWorld->getFloatConfig(CONFIG_CREATURE_FAMILY_ASSISTANCE_RADIUS))
                                    : DungeonRun::kStandClearAssistYd;
