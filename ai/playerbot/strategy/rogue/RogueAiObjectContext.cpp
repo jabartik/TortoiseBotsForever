@@ -203,6 +203,7 @@ namespace ai
                 creators["sap cc mark"] = [](PlayerbotAI* ai) { return new SapCcMarkTrigger(ai); };
                 creators["in stealth"] = [](PlayerbotAI* ai) { return new InStealthTrigger(ai); };
                 creators["no stealth"] = [](PlayerbotAI* ai) { return new NoStealthTrigger(ai); };
+                creators["stealth party fight"] = [](PlayerbotAI* ai) { return new StealthPartyFightTrigger(ai); };
                 creators["stealth"] = [](PlayerbotAI* ai) { return new StealthTrigger(ai); };
                 creators["sprint"] = [](PlayerbotAI* ai) { return new SprintTrigger(ai); };
                 creators["blade flurry near cc"] = [](PlayerbotAI* ai) { return new BladeFlurryNearCcTrigger(ai); };

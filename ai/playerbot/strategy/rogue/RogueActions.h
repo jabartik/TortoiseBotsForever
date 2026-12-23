@@ -61,6 +61,8 @@ namespace ai
         {
             if (ai->CastSpell("stealth", bot))
             {
+                // A player's order carries its owner; only the bot's own Stealth is left for a party fight.
+                context->GetValue<int32>("manual int", "rogue own stealth")->Set(event.getOwner() ? 0 : 1);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_NON_COMBAT);
                 ai::LogCastCancel(ai, "rogue_stealth", CURRENT_MELEE_SPELL);

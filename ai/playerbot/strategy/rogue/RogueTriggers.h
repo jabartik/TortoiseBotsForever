@@ -2,6 +2,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "../../../runtime/policy/class/RogueStealthPolicy.h"
 
 namespace ai
 {
@@ -186,6 +187,38 @@ namespace ai
         }
     };
 
+    // An own-accord Stealth (CastStealthAction marks it) that has sat through a party fight past the openers' window.
+    class StealthPartyFightTrigger : public Trigger
+    {
+    public:
+        StealthPartyFightTrigger(PlayerbotAI* ai) : Trigger(ai, "stealth party fight") {}
+
+        bool IsActive() override
+        {
+            if (!ai->HasAura("stealth", bot))
+            {
+                context->GetValue<int32>("manual int", "rogue own stealth")->Set(0);
+                fightingSinceMs = 0;
+                return false;
+            }
+
+            if (!ai->IsGroupMemberNearInCombat())
+            {
+                fightingSinceMs = 0;
+                return false;
+            }
+
+            uint32 const now = WorldTimer::getMSTime();
+            if (!fightingSinceMs)
+                fightingSinceMs = now;
+            return TortoiseBots::LeaveStealthForPartyFight(AI_VALUE2(int32, "manual int", "rogue own stealth") != 0, true,
+                WorldTimer::getMSTimeDiff(fightingSinceMs, now));
+        }
+
+    private:
+        uint32 fightingSinceMs = 0;
+    };
+
     class StealthTrigger : public Trigger
     {
     public:
@@ -193,7 +226,10 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (ai->HasAura("stealth", bot) || sServerFacade.IsInCombat(bot) || !sServerFacade.IsSpellReady(bot, 1784))
+            // Not while the party fights either: the rogue's own combat flag drops between two mobs of one fight.
+            if (ai->HasAura("stealth", bot) ||
+                !TortoiseBots::AutoStealthAllowed(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat()) ||
+                !sServerFacade.IsSpellReady(bot, 1784))
             {
                 return false;
             }

@@ -463,6 +463,11 @@ void RogueStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "unstealth",
         NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+
+    // Above the openers: they had their window.
+    triggers.push_back(new TriggerNode(
+        "stealth party fight",
+        NextAction::array(0, new NextAction("unstealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -476,6 +481,11 @@ void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
     triggers.push_back(new TriggerNode(
         "unstealth",
         NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+
+    // Above the openers: they had their window.
+    triggers.push_back(new TriggerNode(
+        "stealth party fight",
+        NextAction::array(0, new NextAction("unstealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
