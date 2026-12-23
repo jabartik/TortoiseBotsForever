@@ -947,7 +947,7 @@ LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
             for (GroupReference const& ref : group->GetMembers())
                 if (Player* const member = ref.GetSource(); member && member != bot && member->IsInCombat())
                     f.otherInCombat = true;
-    f.far = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
+    f.farOff = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
     // A running encounter counts also when no boss is in the bot's own list (the party dead, the boss submerged, only adds left).
     InstanceScript const* const script = bot->GetInstanceScript();
     f.bossOrPlayer = bot->GetCombatManager().HasPvPCombat() || (script && script->IsEncounterInProgress());

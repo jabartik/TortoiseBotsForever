@@ -296,7 +296,7 @@ struct LoneFight
     bool callerInCombat = false;
     bool botInCombat = false;
     bool otherInCombat = false;   // any other member of the caller's or the bot's group
-    bool far = false;             // another map, or more than kLoneFightFarYd away
+    bool farOff = false;          // another map, or more than kLoneFightFarYd away
     bool bossOrPlayer = false;    // the bot's fight is with a boss or a player
 };
 
@@ -306,7 +306,7 @@ enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
 inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs, std::uint32_t& leftS)
 {
     leftS = 0;
-    if (!f.ownRights || f.callerInCombat || !f.botInCombat || f.otherInCombat || !f.far || f.bossOrPlayer)
+    if (!f.ownRights || f.callerInCombat || !f.botInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer)
     {
         sinceMs = 0;
         return LoneFightVerdict::No;
