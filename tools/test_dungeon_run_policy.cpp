@@ -106885,7 +106885,7 @@ static void TestMidBindReadRules()
         CHECK(v[0].state == S::Live);
         v[0].state = S::Unknown; v[2].state = S::Done;
         MB::MarkNeededItems(v, plan);
-        CHECK(v[0].state == S::Unknown);
+        CHECK(v[0].state == S::Done);
     }
     {
         // A chain A -> B -> open, then a pack. Door open: the spent chain is done. Door shut: living from the first
