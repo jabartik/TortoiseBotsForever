@@ -36,6 +36,7 @@
 #include "host/TbHostRelocate.h"
 #include "host/TbHostSocial.h"
 #include "runtime/GuildOrderStore.h"
+#include "runtime/RunReleaseHold.h"
 #include "TbBotSession.h"
 #include "AccountMgr.h"
 #include "AreaTriggerDataStore.h"
@@ -163,7 +164,7 @@ std::string AbortReasonText(TransferAbortParams const& denied)
 namespace
 {
 // L8 (package L): reason TRANSFER_ABORT_DIFFICULTY has two sources (Maps/Map.cpp:2010: no MapDifficulty row, id 0; Player::Satisfy,
-// Entities/Player/Player.cpp:22123: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
+// Entities/Player/Player.cpp:22124: a failed MapDifficultyXCondition, id != 0). For the second, read the failed condition's PlayerCondition: a
 // minimum level the player is under is "level too low for this instance (needs N)" (measured live: level 9 refused, 10 allowed for Ragefire
 // Chasm); any other condition is "refused by an entry condition". The text of the other reasons is AbortReasonText's.
 std::string EntryRefusalText(TransferAbortParams const& denied, uint32 mapId, Player* who)
@@ -214,7 +215,7 @@ std::string EntryRefusalCode(TransferAbortParams const& denied, std::string cons
 }
 
 // N1 (package N): the ONE place the module asks the core whether a character may enter a map. Map::PlayerCannotEnter reaches InstanceMap::CannotEnter
-// (Maps/Map.cpp:3156-3162), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
+// (Maps/Map.cpp:3164-3170), which ABORTS the server when the player already stands in the instance it is asked about (live: package L, twice). So the
 // question is never asked for a character that is not in the world, is being teleported, or whose map id IS the one asked about. Returns the code and the
 // reason in words; an empty code = the core has no objection (or the map is not a dungeon).
 // H4 (C1): CanEnterMap (below) and the entry code both go through here: `grep PlayerCannotEnter forever/src` finds this one call.
@@ -2209,7 +2210,7 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     if (!map || !map->ToInstanceMap() || !map->IsDungeon() || !IsCommandedHere(bot, me))
         return;
     if (me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsResurrectRequested() || me->IsBeingTeleported() || !me->GetSession() || !ReleaseHasEntrance(me) ||
-        tbhost::pet::PetLoadPending(me))
+        tbhost::pet::PetLoadPending(me) || RunReleaseHold::HeldByRun(me)) // #1265: the run's entrance way has it
         return;
     TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in map {} (instance {}) with nothing raising it: it releases (the bounded wait); it comes back at the entrance",
         me->GetName(), bot.deadMs / 1000, map->GetId(), me->GetInstanceId());

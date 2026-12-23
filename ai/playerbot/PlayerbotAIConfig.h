@@ -1387,6 +1387,8 @@ public:
     bool botLfgChat;
     // Bots stay out of listed creatures' permanent damaging auras, e.g. Maraudon's Creeping Sludge (opt-in).
     bool avoidCreatureAuras;
+    // The step out of a ground effect neither lands by nor walks past a pack nobody has pulled (#1265).
+    bool avoidAoePackGuard;
     // Bots may fly the taxi paths a core repair fixes (TaxiPathPolicy.h).
     bool allowRepairedTaxiPaths;
     // Test shortcut: a bot that boards a taxi arrives at the destination

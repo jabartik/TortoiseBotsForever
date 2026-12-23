@@ -257,5 +257,38 @@ inline RaidPlan PlanHireRaid(RaidPlanInput const& in)
     return plan;
 }
 
+// The running totals of one accepted raid job. A hirer's next job can start while the previous one's hires are still
+// mustering, so a late refusal is matched to its job by `batch`, never by the hirer.
+struct RaidTally
+{
+    uint32_t batch = 0;
+    uint32_t hired = 0;
+    uint32_t tanks = 0;
+    uint32_t healers = 0;
+    uint32_t dps = 0;
+    uint64_t fee = 0;
+    std::string stopWhy;   // set here: the job's next step reports it and ends the job
+};
+
+// Stops the job of this batch and takes back its queued hires that will not be made or charged. False when no job
+// carries the batch any more (it has reported); nothing else is touched.
+template <class Jobs>
+inline bool StopRaidBatchIn(Jobs& jobs, uint32_t batch, std::string const& why, uint32_t tanks, uint32_t healers,
+    uint32_t dps, uint64_t fee)
+{
+    for (RaidTally& job : jobs)
+        if (job.batch == batch && job.stopWhy.empty())
+        {
+            job.hired -= std::min(job.hired, tanks + healers + dps);
+            job.tanks -= std::min(job.tanks, tanks);
+            job.healers -= std::min(job.healers, healers);
+            job.dps -= std::min(job.dps, dps);
+            job.fee -= std::min(job.fee, fee);
+            job.stopWhy = why;
+            return true;
+        }
+    return false;
+}
+
 } // namespace hire
 } // namespace TortoiseBots

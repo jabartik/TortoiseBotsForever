@@ -111,12 +111,21 @@ problem.
 - **Nothing scripted.** The stronghold has no object row and no event hold, so there is no door wait and no gossip to
   fail. A pause here is a walk or a pack, never a scripted event.
 
+## The Mugg floor on core 0.1.43
+
+On ForeverCore 0.1.43 Overlord Mugg and his two Centurions hit 7 to 8 times harder than in the proof run. The rows
+now kill the Centurions first (`kill_first`) and rest the party to 90 % health and 95 % mana before the last two pulls
+(steps 131 and 132). Steps 128 to 133 were played 3 times of 3 at level 45 with these rows: 0 deaths, 0 wipes, 0 pauses.
+The margin is thin: the healer's mana fell to 0-15 % in the Mugg fight, and the party's lowest health was 7 % once.
+This is a segment proof; no full run has been played with these rows.
+
 ## Known limits
 
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   Ashka's row is the only one with an order; the other five boss steps only give the party its target.
-- **The plan carries no kill-first or crowd-control lists.** `kill_first`, `cc_priority`, `cc_always` and `cc_never`
-  are empty; the only first-kill units are Ashka's two adds, on her own row.
+- **One kill-first entry, no crowd-control lists.** `kill_first` is `257885`, the Twilight Centurion, and applies to
+  every Centurion pack of the plan; `cc_priority`, `cc_always` and `cc_never` are empty. Ashka's two adds are the
+  first-kill units on her own row.
 - **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
   page; the plan's own `comment` column changes only when the plan is exported again.
 - **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The

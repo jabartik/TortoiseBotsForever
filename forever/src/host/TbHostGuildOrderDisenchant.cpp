@@ -14,7 +14,7 @@
 // tbhost::guild::SendMailNow (TbHostGuild.cpp). The skill
 // and loot gates are the core's own (Item::GetDisenchantLootId /
 // GetDisenchantSkillRequired, Item.cpp:2491,2521), not TB's item-level
-// formula: the cast check in Spell.cpp:8252-8276 reads the same two.
+// formula: the cast check in Spell.cpp:8261-8285 reads the same two.
 //
 // World thread, from BotMgr's per-bot pass beside TickBotOrder and
 // TickGuildMail. No database call here: the store API owns every query.
@@ -72,7 +72,7 @@ using TortoiseBots::GuildOrders::DisenchantServiceResult;
 using TortoiseBots::GuildOrders::DisenchantVerdict;
 
 // The client's Disenchant spell. The core decides whether it may be cast
-// (SPELL_EFFECT_DISENCHANT, Spell.cpp:8252-8276); a server whose spell table
+// (SPELL_EFFECT_DISENCHANT, Spell.cpp:8261-8285); a server whose spell table
 // moved refuses the cast and the service mails the item back.
 constexpr uint32_t kSpellDisenchant = 13262;
 

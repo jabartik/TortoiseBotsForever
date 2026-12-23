@@ -141,5 +141,10 @@ void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker);
 // ai::kLedgeHoldEventThrottleMs (the unsigned clock difference, ai::LedgeHoldEventDue). Safe to call from a map thread; does
 // nothing when the member is in no run.
 void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry, float x, float y, float z);
+
+// AiPlayerbot.AvoidAoePackGuard (#1265): one step out of a ground effect (`why`: who, the effect, from, to, the branch and the
+// nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The
+// caller spaces them. Safe to call from a map thread; does nothing when the member is in no run.
+void NoteCloudStep(Player* member, char const* why);
 }
 }

@@ -2,6 +2,7 @@
 #include "DungeonPlanMgr.h"
 #include "BossTacticsMgr.h"
 #include "DungeonPlanDataCheck.h"
+#include "host/run/TbRunSneakQuery.h"
 
 #include "DB2Stores.h"
 
@@ -102,6 +103,7 @@ namespace
         world.hasGameObject = [](std::uint32_t entry) { return sObjectMgr->GetGameObjectTemplate(entry) != nullptr; };
         world.hasItem = [](std::uint32_t entry) { return sObjectMgr->GetItemTemplate(entry) != nullptr; };
         world.hasAreaTrigger = [](std::uint32_t entry) { return sAreaTriggerStore.LookupEntry(entry) != nullptr; };
+        world.itemSummons = [](std::uint32_t entry) { return TortoiseBots::run::sneakrow::ItemUseSummons(entry); };
         world.hasSpawnOnMap = [&spawns](std::uint32_t map, std::uint32_t entry)
         {
             auto it = spawns.find((static_cast<std::uint64_t>(map) << 32) | entry);

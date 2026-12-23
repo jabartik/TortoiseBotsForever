@@ -9,11 +9,12 @@ FAKES = ROOT / "forever" / "tools" / "run_give_fakes"
 RUN = ROOT / "forever" / "src" / "host" / "run"
 
 STUBS = (
-    "Bag.h", "DatabaseEnv.h", "GameObject.h", "Group.h", "Item.h", "ItemTemplate.h", "Log.h", "ObjectAccessor.h",
+    "Bag.h", "GameObject.h", "Group.h", "Item.h", "ItemTemplate.h", "Log.h", "ObjectAccessor.h",
     "ObjectGuid.h", "ObjectMgr.h", "Player.h", "SharedDefines.h", "TbBotMgr.h", "host/TbBackpackSlots.h",
-    "host/TbCharStore.h", "host/run/TbRun.h", "playerbot/PlayerbotAI.h", "playerbot/PlayerbotAIConfig.h",
+    "host/run/TbRun.h", "playerbot/PlayerbotAI.h", "playerbot/PlayerbotAIConfig.h",
     "playerbot/strategy/actions/LootRollAction.h", "runtime/DungeonRunPolicy.h", "runtime/DungeonRunTuning.h",
     "runtime/HireLifecycle.h", "runtime/RunItemNeedFacts.h", "SpellInfo.h", "SpellMgr.h", "QuestDef.h",
+    "host/TbH3.h", "host/run/TbRunSneak.h",
 )
 
 

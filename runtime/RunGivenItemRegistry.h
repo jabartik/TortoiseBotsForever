@@ -90,6 +90,39 @@ inline std::vector<std::uint64_t> Holders(std::uint32_t run, Kind kind)
     return bots;
 }
 
+// The bots that hold anything for `run` which is not marked to go back.
+inline std::vector<std::uint64_t> Bots(std::uint32_t run)
+{
+    std::vector<std::uint64_t> bots = Holders(run, Kind::Needed);
+    std::vector<std::uint64_t> const potions = Holders(run, Kind::Potion);
+    for (std::uint64_t bot : potions)
+    {
+        bool known = false;
+        for (std::uint64_t other : bots)
+            known = known || other == bot;
+        if (!known)
+            bots.push_back(bot);
+    }
+    return bots;
+}
+
+// The run host's answer to "is this bot still `run`'s, and the run live or waiting for its release" (set by the give).
+using LoanLiveFn = bool (*)(std::uint32_t run, std::uint64_t bot);
+inline LoanLiveFn& LoanLive()
+{
+    static LoanLiveFn live = nullptr;
+    return live;
+}
+
+// True: a loan `bot` may not drink or use now. An item of its own is never barred.
+inline bool Barred(std::uint64_t itemGuidLow, std::uint64_t bot)
+{
+    if (!Has(itemGuidLow))
+        return false;
+    Entry const& entry = All().at(itemGuidLow);
+    return entry.takeBack || entry.bot != bot || (LoanLive() && !LoanLive()(entry.run, bot));
+}
+
 // The character logged in: what was given to its earlier Player object died with that object.
 inline void ForgetBot(std::uint64_t bot)
 {

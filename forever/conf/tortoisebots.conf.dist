@@ -1454,6 +1454,19 @@ TortoiseBots.Run.StandHoldRecallSec = 0
 TortoiseBots.Run.StandHoldRangedHitKeep = 0
 
 #
+#    TortoiseBots.Run.StandHoldOwnsTank
+#        Description: With 1, while the stand hold of a plan's stand pull is walking the tank back, the run's own engage on
+#                     arrival, pick-up, focus and party-wide attack and follow orders leave him out, so he finishes the walk
+#                     before attacking again. A mob on a healer still goes to him, and so does everything once he is back (the
+#                     row's walk allowance, 8 yd unless the row sets another) or the hold is released. A player's own
+#                     orders, raids, events and a lead bot that is not the tank are not touched. With 0 those orders take
+#                     him off the walk. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldOwnsTank = 0
+
+#
 #    TortoiseBots.Run.StandPullAdoptArrival
 #        Description: A stand-pull row whose fight opens at the stand before its pullback went out (the walkers reached the
 #                     stand first, so no pull armed the leash or the tank's hold) counts that fight as the row's pull: the
@@ -1607,30 +1620,6 @@ TortoiseBots.Run.PatrollerShotGate = 0
 #
 
 TortoiseBots.Run.StandPullShotLosAhead = 0
-
-#
-#    TortoiseBots.Run.StandPullAssistClear
-#        Description: On a stand-pull pull row carrying flag 1048576 (a pull with 8192 and 16777216, never 536870912 or
-#                     2147483648), hold the shot while another eligible creature outside the authored pack (not an exact
-#                     row member) can assist the target now or at its 0-2.25 s predicted positions, within the core's
-#                     configured CreatureFamilyAssistanceRadius (default 10 yd; 0 disables) plus StandPullAssistMarginYd. The hold logs stand-assist-hold, repeats
-#                     every 5 s, logs stand-assist-clear once on clearance and pauses after 120 s with
-#                     stand-assist-timeout naming the blockers. 0 keeps today's shot. Re-read by .reload config; a
-#                     running run uses the new value on its next tick.
-#        Default:     0
-#
-
-TortoiseBots.Run.StandPullAssistClear = 0
-
-#
-#    TortoiseBots.Run.StandPullAssistMarginYd
-#        Description: Extra distance (0-5 yd, clamped; default 0.5) over the core's configured CreatureFamilyAssistanceRadius (default 10 yd; 0 disables) within which
-#                     another eligible creature blocks an assist-clear stand-pull shot. Read at load and on .reload
-#                     config; a running run uses the new value on its next tick.
-#        Default:     0.5
-#
-
-TortoiseBots.Run.StandPullAssistMarginYd = 0.5
 
 #
 #    TortoiseBots.Run.StallShortStepOff
@@ -1854,6 +1843,20 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 TortoiseBots.Run.PatrolGateDirection = 0
 
 #
+#    TortoiseBots.Run.PatrolGateEndPull
+#        Description: What a stand-pull pull row does when its wait for another patrol ends without a clear way. On: it does
+#                     not pause at once but holds once more with a 20 yd clearance. A patrol still inside after that is
+#                     counted into the pull with its group and the shot goes out, unless the pack and the patrol together
+#                     are more than the row's `item` (4 without one): then the run pauses naming them. A boss, a unit a boss
+#                     row lists and an elite 3 or more levels above the party are never counted in and keep the full
+#                     clearance. Off pauses when the first wait ends. Re-read on .reload config; a running run uses the new
+#                     value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrolGateEndPull = 0
+
+#
 #    TortoiseBots.Run.RepullSharedSpawns
 #        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
 #                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when
@@ -1925,6 +1928,33 @@ TortoiseBots.Run.RespawnedPackClears = 0
 #
 
 TortoiseBots.Run.PullStepCapSec = 0
+
+#
+#    TortoiseBots.Run.PullShotStop
+#        Description: With 1, every plain weapon-shot pull (not a pull spell such as Lightning Bolt) that is not a
+#                     player's own stops the walking puller once the target is in the shot's range and in sight, so
+#                     the shot goes out (it is refused while he walks,
+#                     and he can walk on into the pack). With 0 only a dungeon run's pull rows with flag 1048576 do
+#                     this. Nothing changes while the puller or a party member is in combat. Stand pulls are not
+#                     touched. Re-read on .reload config; a running run uses the new value on
+#                     its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PullShotStop = 0
+
+#
+#    TortoiseBots.Run.RestSettleMs
+#        Description: A plan rest row with flag 1048576 (rest to full), and the mana demand of a pull or boss row with
+#                     its own rest_mana_pct, is met only once its lines have held this many milliseconds with no member
+#                     casting or drinking: buffs are cast after the meal, and their mana is
+#                     drunk back before the pull. The wait adds 30 s per row at most, the rest cap and its pause stay as
+#                     they are (at most 30000; 4000 is the suggested value). 0 ends the row the moment the lines are met.
+#                     Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestSettleMs = 0
 
 #
 #    TortoiseBots.Run.IgnoreUnattackable

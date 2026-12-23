@@ -14,7 +14,10 @@
 //   Gather everybody alive, nobody in combat, everybody within kGatherYd of the lead bot, the lead bot at the start.
 //   Ready  every member holds the item and it is off cooldown (item and category), else wait (note names the seconds), at most
 //          kReadyCapMs, then pause naming member and reason.
-//   Pets   `sneak pets away` (the core's own temporary unsummon), once.
+//   Pets   `sneak pets away`: every bot goes quiet FIRST (nothing acts on its own, nothing may be summoned), then pets, guardians, totems
+//          and demons go. Before the item is used, and again before the walk, no member may have one out or be summoning one (a
+//          companion is none): one still there is sent away again, kPetSendAgain times at most, then the row pauses. One that shows
+//          up on the walk is sent away at the next tick.
 //   Drink  `sneak drink <item>`: quiet on, one use order per member in the same tick. All must show the aura within kAuraWaitMs
 //          (one resend at kAuraResendMs). Not all: `sneak quiet off`, nobody walks, back to Ready; the second failure in a row
 //          pauses naming who.
@@ -24,7 +27,7 @@
 //          Afterwards: everybody alive on the end side: done; else back to the start and Gather.
 //   Player a real player in the party: the bots do nothing; the row pauses with the text and is done on a resume once the party
 //          stands within the radius.
-// Quiet (every action that breaks invisibility stays off) and the pets are held by the host and given back on EVERY way out
+// Quiet (every action that breaks invisibility stays off), the summon block and the pets are held by the host and given back on EVERY way out
 // (done, seen, pause, stop, wipe, leader change, a member who leaves, reload): the policy's `sneak end` covers its own exits, the
 // host's ledger (TbRunSneak.cpp) covers the run's (CancelRunWork).
 
@@ -53,6 +56,7 @@ constexpr std::uint32_t kGatherCapMs = 120000;  // the longest wait for the part
 constexpr std::uint32_t kAuraWaitMs = 2500;     // every member shows the aura within this after the use order
 constexpr std::uint32_t kAuraResendMs = 1200;   // ... and the use order is sent once more here
 constexpr std::uint32_t kFailuresBeforePause = 2; // failed drinks in a row that pause the row
+constexpr std::uint32_t kPetSendAgain = kFailuresBeforePause; // a pet still out at the look is sent away this many more times, then the pause
 constexpr float kWalkYdPerSec = 7.0f;           // the walking pace the needed aura time is estimated at
 constexpr std::uint32_t kWalkMarginMs = 1000;   // ... the use order goes out only when every walker's invisibility lasts this much longer
 
@@ -150,6 +154,8 @@ struct Owed
     bool pet = false;           // the run put the pet away
     bool duePassive = false;    // to be given back
     bool duePet = false;
+    bool block = false;         // nothing may be summoned: from the pets-away order until the pets are due back
+    bool starter = false;       // a hunter's first pet was refused while blocked: given after the release
 };
 
 // Tries every due give-back and drops an entry only when nothing is lent any more: `give(key, owed)` clears `passive` / `pet`
@@ -160,13 +166,15 @@ inline void SettleOwed(Book& book, Give give)
     for (auto it = book.begin(); it != book.end();)
     {
         Owed& o = it->second;
-        if ((o.duePassive && o.passive) || (o.duePet && o.pet))
+        if (o.duePet)
+            o.block = false;        // the pets are due back: they may be called again, whether or not the give-back works yet
+        if ((o.duePassive && o.passive) || (o.duePet && o.pet) || (o.starter && !o.block))
             give(it->first, o);
         if (!o.passive)
             o.duePassive = false;
         if (!o.pet)
             o.duePet = false;
-        if (!o.passive && !o.pet)
+        if (!o.passive && !o.pet && !o.block && !o.starter)
             it = book.erase(it);
         else
             ++it;
@@ -205,6 +213,7 @@ struct State
     bool drinkSent = false;
     bool resent = false;
     bool walkSent = false;
+    std::uint32_t petResends = 0;                   // pets-away orders sent again since the pets step
     bool quiet = false;
     bool petsAway = false;
     std::vector<std::string> turnedBack;            // walkers sent back to the start after they lost the invisibility on the way
@@ -240,6 +249,7 @@ struct Member
     std::uint32_t auraLeftMs = 0;  // what is left of the invisibility the item's spell gives (0: none)
     bool bagsFull = false;         // holds no item and has no room for one: the run's give cannot reach it
     float wayYd = -1.0f;           // the length of the way he will walk to the end point; < 0: no route (or not read yet)
+    std::uint32_t petsOut = 0;     // pets, guardians, totems and demons he has out or is summoning
 };
 
 struct In
@@ -367,6 +377,40 @@ inline bool PartyAtEnd(const In& in)
     for (const Member& m : in.members)
         if (!AtEnd(in, m))
             return false;
+    return true;
+}
+
+// What the party's bots have out, or are summoning, that would walk beside it visible; `who` names the owners.
+inline std::uint32_t PetsOut(const In& in, std::string& who)
+{
+    std::uint32_t n = 0;
+    for (const Member& m : in.members)
+        if (!m.player && m.petsOut)
+        {
+            n += m.petsOut;
+            who += (who.empty() ? "" : ", ") + m.name;
+        }
+    return n;
+}
+
+// The look before the item and before the walk. True: something is still there and `o` is the tick's verdict (sent away again, or
+// after kPetSendAgain of those the pause).
+inline bool PetsStillOut(State& s, const In& in, Out& o)
+{
+    std::string who;
+    std::uint32_t const n = PetsOut(in, who);
+    if (!n)
+        return false;
+    std::string const what = std::to_string(n) + " pet(s) still out (" + who + ")";
+    if (s.petResends >= kPetSendAgain)
+    {
+        o.pause = true;
+        o.text = "sneak: " + what + " after " + std::to_string(s.petResends) + " more tries to send them away; dismiss them, then .bot run resume";
+        return true;
+    }
+    ++s.petResends;
+    o.act = Act::PetsAway;
+    o.note = "sneak: " + what + ": sent away again";
     return true;
 }
 
@@ -673,6 +717,8 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             // Pets: one order, then the drink on the next tick.
             o.act = Act::PetsAway;
             s.petsAway = true;
+            s.quiet = true;
+            s.petResends = 0;
             s.phase = Phase::Drink;
             s.phaseMs = 0;
             s.drinkSent = false;
@@ -690,6 +736,8 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
         {
             if (!s.drinkSent)
             {
+                if (PetsStillOut(s, in, o))
+                    return o;
                 s.drinkSent = true;
                 s.quiet = true;
                 s.drinkMs = 0;
@@ -712,6 +760,8 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             }
             if (all)
             {
+                if (PetsStillOut(s, in, o))
+                    return o;
                 s.phase = Phase::Walk;
                 s.phaseMs = 0;
                 s.walkMs = 0;
@@ -765,6 +815,13 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 o.pause = true;
                 o.text = "sneak: the walk took more than " + std::to_string(WalkLimitMs(in) / 1000) + " s: " + (who.empty() ? std::string("somebody is missing") : who) +
                     " is not at " + Num1(in.endX) + " " + Num1(in.endY) + " " + Num1(in.endZ) + "; then .bot run resume";
+                return o;
+            }
+            std::string owners;
+            if (std::uint32_t const out = PetsOut(in, owners))
+            {
+                o.act = Act::PetsAway;
+                o.note = "sneak: " + std::to_string(out) + " pet(s) out on the way (" + owners + "): sent away";
                 return o;
             }
             // A walker whose invisibility ran out on the way, with nobody in combat (no hostile noticed him), goes on to the nearer end: to

@@ -36,7 +36,7 @@ inline bool PetDismissCommandCompat(Player* bot, Pet* pet)
 }
 
 // Visit every guardian the bot controls except its pet and totems, with a snapshot of the list (a visitor may dismiss one). T
-// `CallForAllControlledUnits(visitor, CONTROLLED_GUARDIANS)`; F `Unit::m_Controlled` (Unit.h:1279, one set of pets, guardians, totems, charms).
+// `CallForAllControlledUnits(visitor, CONTROLLED_GUARDIANS)`; F `Unit::m_Controlled` (Unit.h:1282, one set of pets, guardians, totems, charms).
 // The visitor is called as visitor(Unit*).
 template <class Visitor>
 inline void ForAllGuardiansCompat(Player* bot, Visitor&& visitor)
@@ -49,7 +49,7 @@ inline void ForAllGuardiansCompat(Player* bot, Visitor&& visitor)
 
 // Is the bot's pet dead. T (StatsValues.cpp PetIsDeadValue): the pet object is not alive, or the pet guid is set with no object. F removes a dead
 // hunter pet's body after its timer (Pet.cpp:835-837, saved PET_SAVE_NOT_IN_SLOT) and then keeps only the stable row with Health 0; Call Pet refuses
-// with SPELL_FAILED_DONT_REPORT while any active pet is dead (Spell.cpp:6913-6921) and Revive Pet reads that row (Spell.cpp:6822-6846), so the value
+// with SPELL_FAILED_DONT_REPORT while any active pet is dead (Spell.cpp:6918-6926) and Revive Pet reads that row (Spell.cpp:6827-6851), so the value
 // must read true for it or "no pet" fires and Call Pet fails silently for ever (G2). A pet that is out reads by its own state.
 inline bool PetDeadCompat(Player const* bot)
 {

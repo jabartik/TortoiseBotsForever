@@ -53,7 +53,7 @@ class SneakWiring(unittest.TestCase):
         run = read('TbRun.cpp')
         cancel = function(run, 'void CancelRunWork(')
         self.assertIn('sneakrow::Restore(rec.leader)', cancel)     # pause, stop, release, skip, command pause
-        self.assertIn('sneakrow::RestoreBot(rec.leader, guid)', run)  # a member leaves the roster
+        self.assertIn('TakeLoans(rec, guid);', run)  # a member leaves the roster
         sneak = read('TbRunSneak.cpp')
         restore = function(sneak, 'void Restore(')
         self.assertIn('entry.second.duePassive = entry.second.duePet = true;', restore)
@@ -62,8 +62,58 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('ResummonPetTemporaryUnSummonedIfAny', give_back)
 
     def test_a_bot_that_was_passive_keeps_its_own(self):
-        drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
-        self.assertIn('if (!PassiveOn(ai))\n            {\n                SetPassive(ai, true);\n                lent.passive = true;', drink)
+        quiet = function(read('TbRunSneak.cpp'), 'void Quiet(')
+        self.assertIn('if (!PassiveOn(ai))\n    {\n        SetPassive(ai, true);\n        lent.passive = true;', quiet)
+        self.assertIn('lent.block = true;', quiet)
+        self.assertIn('Quiet(ai, ', function(read('TbRunSneak.cpp'), 'Answer Drink('))
+
+    def test_everybody_is_quiet_before_the_first_pet_goes(self):
+        away = function(read('TbRunSneak.cpp'), 'Answer PetsAway(')
+        self.assertLess(away.index('Quiet(ai, '), away.index('SendAway('))
+        # two passes: all bots quiet first, then the pets
+        self.assertEqual(away.count('for (Player* bot : bots)'), 2)
+        send = function(read('TbRunSneak.cpp'), 'void SendAway(')
+        self.assertLess(send.index('->Unmount()'), send.index('UnsummonPetTemporaryIfAny'))   # a dismount calls the pet back
+        for part in ('InterruptSpell(', 'UnSummon()', 'IsCompanion(', 'TC_LOG_INFO'):
+            self.assertIn(part, send)
+
+    def test_the_look_counts_what_is_out_or_being_summoned(self):
+        sneak = read('TbRunSneak.cpp')
+        count = function(sneak, 'uint32 SummonsOut(')
+        for part in ('m_Controlled', 'IsAlive()', 'IsCompanion(', 'CastingSummon('):
+            self.assertIn(part, count)
+        self.assertIn('CREATURE_TYPE_NON_COMBAT_PET', function(sneak, 'bool IsCompanion('))
+        self.assertIn('m.sneakPets = SummonsOut(bot)', function(sneak, 'void ReadFacts('))
+
+    def test_a_starter_pet_waits_for_the_release(self):
+        factory = (ROOT / 'forever/src/host/TbHostPetFactory.cpp').read_text()
+        give = function(factory, 'GiveResult GiveHunterPet(Player* bot, bool saveToDb)')
+        self.assertLess(give.index('sneakrow::HoldsStarterPet(bot)'), give.index('CreateTamedPetFrom('))
+        sneak = read('TbRunSneak.cpp')
+        holds = function(sneak, 'bool HoldsStarterPet(Player* bot)')
+        self.assertIn('.block', holds)
+        self.assertIn('.starter = true', holds)
+        self.assertIn('autohunterpet::Sync(bot,', function(sneak, 'void GiveBack('))
+
+    def test_the_plan_check_asks_the_gates_own_summon_rule(self):
+        self.assertIn('IsSummonSpell(', function(read('TbRunSneak.cpp'), 'bool ItemUseSummons(std::uint32_t itemEntry)'))
+        loader = (ROOT / 'ai/playerbot/DungeonPlanMgr.cpp').read_text()
+        self.assertIn('world.itemSummons = ', loader)
+        self.assertIn('sneakrow::ItemUseSummons(', loader)
+
+    def test_no_summon_is_cast_while_the_row_holds_the_pets(self):
+        sneak = read('TbRunSneak.cpp')
+        block = function(sneak, 'bool BlocksSummon(PlayerbotAI* ai')
+        self.assertIn('.block', block)
+        self.assertIn('IsSummonSpell(', block)
+        effects = function(sneak, 'bool IsSummonSpell(')
+        for effect in ('SPELL_EFFECT_SUMMON)', 'SPELL_EFFECT_SUMMON_PET', 'SPELL_EFFECT_RESURRECT_PET', 'SPELL_EFFECT_TAMECREATURE',
+                       'SPELL_EFFECT_CREATE_TAMED_PET'):
+            self.assertIn(effect, effects)
+        # the gate every cast and item use of the bot AI passes, ahead of its "no boss plan" shortcut
+        plan = (ROOT / 'forever/src/host/TbHostBossPlanFight.cpp').read_text()
+        gate = function(plan, 'bool BlocksSpell(PlayerbotAI* ai')
+        self.assertLess(gate.index('sneakrow::BlocksSummon(ai, spellId)'), gate.index('AnyPlan()'))
 
     def test_the_walk_keeps_the_quiet(self):
         walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
@@ -107,10 +157,11 @@ class SneakWiring(unittest.TestCase):
     def test_every_way_a_member_leaves_restores_first(self):
         run = read('TbRun.cpp')
         release = function(run, 'void ReleaseMember(')
-        self.assertLess(release.index('sneakrow::RestoreBot(rec.leader, guid)'), release.index('rec.bound.find(guid)'))   # kick, leave
+        self.assertLess(release.index('TakeLoans(rec, guid);'), release.index('rec.bound.find(guid)'))   # kick, leave
+        self.assertIn('sneakrow::RestoreBot(rec.leader, bot);', function(read('TbRunGiveItems.cpp'), 'void TakeLoans('))
         self.assertIn('sneakrow::RestoreLeaving(leader);', function(run, 'void OnBotLogout('))                           # logout
         sync = function(run, 'void SyncBinding(')
-        self.assertRegex(sync, r'== BindingEntry::Other\)\s*\n\s*sneakrow::RestoreBot\(rec\.leader, slot\.guid\);')     # taken over
+        self.assertRegex(sync, r'== BindingEntry::Other\)\s*\n\s*TakeLoans\(rec, slot\.guid\);')     # taken over
         self.assertIn('RestoreBot(leader->first, bot)', function(read('TbRunSneak.cpp'), 'void RestoreLeaving('))
         walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
         self.assertIn('h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander', walk)

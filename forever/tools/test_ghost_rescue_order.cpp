@@ -34,6 +34,35 @@ int main()
         CHECK(gr::DecideRequest(t, true) == gr::Request::Wait);
         CHECK(gr::DecideArrival(t) == gr::Arrival::Wait); // not arrived yet: no resurrect
     }
+    // #1265: the entrance way takes a body that was never released too: teleported, resurrected only on arrival.
+    {
+        gr::TargetFacts t = PartyGhost();
+        t.ghost = false;
+        t.bodyAllowed = true;
+        CHECK(gr::DecideRequest(t, false) == gr::Request::Teleport);
+        t.atEntrance = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+        t.atEntrance = true;
+        t.entranceClear = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+        t.entranceClear = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Resurrect);
+        t.alive = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+    }
+    // #1265: a raise whose teleport is acknowledged late stays dead: nothing while he is moving, resurrected once landed.
+    {
+        gr::TargetFacts t = PartyGhost();
+        t.ghost = false;
+        t.bodyAllowed = true;
+        t.entranceClear = true;
+        t.teleporting = true;
+        t.atEntrance = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+        t.teleporting = false;
+        t.atEntrance = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Resurrect);
+    }
     // Departed / not-owned / alive / not-released ghosts are dropped and never teleported.
     {
         gr::TargetFacts t = PartyGhost();

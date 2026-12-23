@@ -571,6 +571,36 @@ void TestFightBackRangedFollowTuningRoundTrips()
     CHECK(DecodeTuning(older).fightBackRangedFollow == false);
 }
 
+// The stand hold's key on the tank's walk back, the same round trip.
+void TestStandHoldOwnsTankTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.standHoldOwnsTank = true;
+    CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).standHoldOwnsTank == true);
+    CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == false);
+}
+
+// The run keys the policy reads that the tuning had not carried yet, the same round trip: a capture taken with them
+// replays with them. A record without them keeps the shipped values (pack mop-up on).
+void TestLaterRunKeysTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.restSettleMs = 4000;
+    tuned.patrolGateEndPull = true;
+    tuned.stockPotions = true;
+    tuned.pullShotStop = true;
+    tuned.packMopUp = true;
+    DungeonRun::RunTuning const read = DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned)));
+    CHECK(read.restSettleMs == 4000);
+    CHECK(read.patrolGateEndPull);
+    CHECK(read.stockPotions);
+    CHECK(read.pullShotStop);
+    CHECK(read.packMopUp);
+    DungeonRun::RunTuning const older = DecodeTuning(ParseText("{}"));
+    CHECK(older.restSettleMs == 0 && !older.patrolGateEndPull && !older.stockPotions && !older.pullShotStop);
+    CHECK(older.packMopUp == DungeonRun::RunTuning().packMopUp); // a key a capture lacks takes the current default
+}
+
 void TestFixtureStatus()
 {
     Fixture fixture;
@@ -1052,6 +1082,8 @@ int main()
     TestPatrollerShotGateTuningRoundTrips();
     TestStallShortStepOffTuningRoundTrips();
     TestFightBackRangedFollowTuningRoundTrips();
+    TestLaterRunKeysTuningRoundTrips();
+    TestStandHoldOwnsTankTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

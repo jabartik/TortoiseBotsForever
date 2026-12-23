@@ -107,7 +107,7 @@ The shipped boss-tactic SQL carries a row for Instructor Malicia, The Ravenian, 
 These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.
 
 - **Hall patroller and lap guard (live steps 59 to 60).** The first run paused at step 59 ('a unit still fights at the firing stand of step 60') and near-wiped at step 60 (four of five died; the run recovered). After a live fix the second run passed steps 59 to 91 with no death.
-- **Malicia room (live step 97).** A later segment stopped at the first centre pull on the 120 s assist-clear timeout, with no death. The room has not been passed and Instructor Malicia has not been killed in a recorded run.
+- **Malicia room (live step 97).** A later segment stopped at the first centre pull on the 120 s timeout of an optional shot hold (since removed), with no death. The room has not been passed and Instructor Malicia has not been killed in a recorded run.
 - **Polkelt room (live step 282).** A back-off pause with 8 deaths at the pull of the Spectral Researcher (10499); a later run passed step 282 and killed Polkelt.
 - **Respawn wipe (live step 426).** The leg 0 lower hall packs respawn after two hours (7,200 s). A segment wiped at step 426 on packs killed two hours earlier; that was a setup effect, not a plan defect, and a full run slower than two hours will meet the same respawns.
 - **Jandice Barov leg (live step 559).** A run from step 414 paused at step 559 with The Ravenian, Polkelt and Lady Illucia Barov dead; a fix request was written and is still open.

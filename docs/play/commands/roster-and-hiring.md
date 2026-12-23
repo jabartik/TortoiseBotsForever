@@ -97,6 +97,7 @@ The character stays yours. It keeps your gear and bags, spends gold only on trai
 - Once it joins your party, the companion introduces itself in party chat once: its spec, class and role with the talent split (for example, `My spec is frost mage (dps), talents 0/7/0.`), then up to ten key spells it actually knows.
 - `AiPlayerbot.HireMaxBotsPerPlayer` (default 4) caps your live companions. The fee is `AiPlayerbot.HireBaseCostCopper` escalated by the party multipliers and scaled by level; it is charged only once the character exists, and a hire that fails later is undone with the fee returned. `AiPlayerbot.HireFreeMinSecurity` waives it for staff accounts.
 - Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `group-full`, `poor`, `tier-locked`, `failed`.
+- **Raid entry (ForeverCore 0.1.44).** The server asks for an attunement or a key item at Onyxia's Lair, Blackwing Lair and Naxxramas. A companion gets them when you have them yourself; you are never given anything. A raid preset for a raid you cannot enter, and a hire made from inside an instance whose entry you do not meet, is refused with the server's own sentence before anything is created or charged. A companion hired before you earned the attunement does not get it: hire it again. A hire by composition (`3t 12h 24d`) from outside names no raid, so it is not refused.
 - With `AiPlayerbot.VariedCompanionGear = 1`, companions of one class and spec get different but equally strong pieces: five rogues of one tier no longer wear five identical kits, and their average item levels stay within two item levels of each other. The two rings and the two trinkets always hold two different pieces.
 
 ### `.bot hire raid`
@@ -114,7 +115,7 @@ Hires a whole raid in one command. It is a command, not a recruiter page: set `A
 - **Level and tier:** `level=<n>` applies to the whole roster with the same clamp as a single hire, and a tier follows the same rules: it counts only at level 60, only up to your unlocked tier (`tier-locked` otherwise), and is ignored below 60.
 - **Batches:** the companions are hired two at a time, about every 250 ms, tanks first, then healers, then damage. A loading screen pauses the sequence, and it stops if you leave the group or go offline. Stopping mid-way reports how many arrived; each hire keeps the usual single-hire rollback.
 - **Summary:** the closing line reports how many companions arrived, their role split, the tier and the fee, followed by the addon's `TBM:HIRE_RAID|<ok|partial>|...` line.
-- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `raid-full`, `too-many`, `poor`, `tier-locked`, `not-leader`, `raids-off`, `party-in-instance`, `busy`, `failed`.
+- Refusals name a code: `disabled`, `no-permission`, `recruiter-required`, `bad-choice`, `cap`, `raid-full`, `too-many`, `poor`, `tier-locked`, `not-leader`, `raids-off`, `party-in-instance`, `attunement`, `busy`, `failed`.
 
 ## GameMaster Roster Commands
 

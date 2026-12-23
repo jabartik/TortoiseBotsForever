@@ -311,7 +311,7 @@ class HazardStepOut(unittest.TestCase):
         self.assertIn("dispatchLaunched = true;", dispatch)
         self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchLaunched = launchMs > 0;"))
         move = body(moves, r"bool MovementAction::MoveTo2\(")
-        veto = move.index("if (ledgeStep && !dispatchLaunched)")
+        veto = move.index("if ((ledgeStep || launchGuard) && !dispatchLaunched)")   # the pack guard's walks too
         self.assertLess(move.index("if (!DispatchMovement("), veto)
         self.assertLess(veto, move.index("if (castCutWaits && dispatchLaunched && bot == mover"))
         self.assertIn("return false;", move[veto:veto + 250])

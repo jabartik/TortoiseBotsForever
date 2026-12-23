@@ -79,7 +79,9 @@ namespace
 bool HeldNoEntrance(Player* bot)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    return bot && !bot->IsAlive() && TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot);
+    // #1265: a run whose dead take the entrance way holds them too (a release would raise one where he lies).
+    return bot && !bot->IsAlive() && (TortoiseBots::run::LiveRunMember(bot->GetGUID(), true) ||
+        (TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot)));
 #else
     (void)bot;
     return false;

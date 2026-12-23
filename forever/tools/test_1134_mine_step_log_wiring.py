@@ -75,7 +75,7 @@ class MineStepLogWiring(unittest.TestCase):
         strafe = body(MOVEMENT, "bool AvoidAoeAction::StrafeToSafety(", "\nbool FleeWithPetAction::Execute(")
         last_resort = body(strafe, "if (!bestMineRoute.empty() &&", "return false;")
         self.assertIn("*outcome = AoeStepOutcome::LastResort;", last_resort)
-        self.assertEqual(strafe.count("*outcome = AoeStepOutcome::Moved;"), 3)
+        self.assertEqual(strafe.count("*outcome = AoeStepOutcome::Moved;"), 4)  # ordinary, keep-out step away, ring, own trail
 
 
 class MineHoldLogWiring(unittest.TestCase):

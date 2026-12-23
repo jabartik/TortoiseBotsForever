@@ -7,6 +7,8 @@
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "PullActions.h"
 #include "host/run/TbRunPlan.h"   // WaitWalkerStillVetted: the walker pull's isolation, re-read before its opener
+#include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.PullShotStop
 #include "PatchwerkSoakerActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "PathGenerator.h"           // #313: the healer stand's navmesh check
@@ -514,6 +516,42 @@ PullAction::PullAction(PlayerbotAI* ai, std::string name) : CastSpellAction(ai, 
     InitPullAction();
 }
 
+namespace
+{
+// The cast check refuses a cast-time shot while the puller walks, and Execute, which stops him first, never runs: he
+// walks on into the pack. Where asked (the run's pull row or the key, never a player's own pull and never a stand
+// pull), true when a shot would go out once he stands: in the pull's range and sight, nothing else in its way. A few
+// stops per pull only, so a refusal that shows only to a standing caster cannot hold him. Never in a fight, his own or
+// a party member's: a patrol found them, and stopping to shoot the idle mob would pull a second pack.
+bool PartyInCombat(Player* bot)
+{
+    if (bot->IsInCombat())
+        return true;
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() && member->IsInWorld() &&
+                member->GetMapId() == bot->GetMapId() && member->IsInCombat())
+                return true;
+    return false;
+}
+
+bool PullShotStopReady(PlayerbotAI* ai, Player* bot, PullStrategy* strategy, Unit* target)
+{
+    constexpr uint32 kPullShotStopTries = 3;
+    if (!TortoiseBots::DungeonRun::Tuning().pullShotStop && !TortoiseBots::run::BotRunPullShotStop(bot))
+        return false;
+    if (PartyInCombat(bot))
+        return false;
+    if (strategy->IsPullPlayerOrdered() || strategy->IsCommandStationary() ||
+        strategy->GetPullShotStops() >= kPullShotStopTries || strategy->GetPullActionName() != "shoot")
+        return false;
+    float const distance = target->GetDistance(bot);
+    return distance <= strategy->GetRange() && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
+        bot->IsValidAttackTarget(target) && !bot->HasAuraType(SPELL_AURA_MOD_SILENCE) &&
+        !bot->HasUnitFlag(UNIT_FLAG_PACIFIED) && strategy->GetRangedBlocker(distance) == PullRangedBlocker::None;
+}
+}
+
 bool PullAction::Execute(Event& event)
 {
     InitPullAction();
@@ -560,10 +598,15 @@ bool PullAction::Execute(Event& event)
 
             if (sServerFacade.isMoving(bot))
             {
+                bool const forShot = PullShotStopReady(ai, bot, strategy, target);
                 // Force stop
                 ai->StopMoving();
                 strategy->RequestPull(target, false);
-                return false;
+                // A stop for the shot takes the whole turn, or a queued melee reach walks him on again.
+                if (!forShot)
+                    return false;
+                strategy->NotePullShotStop();
+                return true;
             }
 
             // An assigned Patchwerk main waits at its firing point until every
@@ -669,9 +712,23 @@ bool PullAction::isPossible()
         Unit* target = strategy->GetTarget();
         if (!spellName.empty() && target)
         {
+            // Our stop stood him for this shot. A fight that starts before it goes out holds it, or it would pull a
+            // second pack (without the stop he would still be walking); not when the target itself is what came.
+            if (strategy->WasPullShotStopped() && PartyInCombat(bot))
+            {
+                strategy->ResetPullShotStops(); // the fight gives the pull its stops back
+                if (!PullTargetEngaged(target, bot))
+                    return false;
+            }
+
             if (!ai->CanCastSpell(spellName, target, true, nullptr, true))
             {
-                return false;
+                // Refused only because he walks: let Execute stop him.
+                SpellCastResult result = SPELL_CAST_OK;
+                if (!PullShotStopReady(ai, bot, strategy, target))
+                    return false;
+                return !ai->CanCastSpell(spellName, target, true, nullptr, true, false, false, &result) &&
+                    result == SPELL_FAILED_MOVING;
             }
         }
     }

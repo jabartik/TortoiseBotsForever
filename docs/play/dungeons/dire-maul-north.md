@@ -24,13 +24,13 @@ guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 6
 # Dire Maul North Guide
 
 Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan has been run end to end at level 60: a full
-self-driven run reached the end of the plan (194 of 194 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus, Captain
+self-driven run reached the end of the 194-step plan (194 of 194 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus, Captain
 Kromcrush and King Gordok (with Cho'Rush the Observer), with 0 wipes and 0 member deaths. Guard Slip'kik (14323)
 cannot be attacked on this core and is left alone; nothing after him needs him dead.
 
 - **Recommended level:** 60.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a five-bot party.
-- **Plan:** `dire_maul_north` (5 legs, 194 steps, 74 pulls, 236 unit rows).
+- **Plan:** `dire_maul_north` (5 legs, 195 steps, 74 pulls, 236 unit rows).
 
 ## Before you start
 
@@ -108,6 +108,13 @@ Mage-Lord's interrupt rows for Polymorph (13323) and Flamestrike (16102), and a 
   stand pulls, and group 9 is one formation stand pull from stand B (537.61 483.58 29.73) with the Warlock in the row.
 - **The Carrion Swarmers (leg 2 seq 9).** The old plain pull walked the tank 43 yd off the party into the ten
   Swarmers. They are now a stand pull from S (453.5 540.2 -22.1).
+
+## Pull group 0 on core 0.1.43
+
+Leg 0 now opens with a firing stand round the corner: the party rests to 95 %, shoots pull group 0 from there and fights
+it at the entrance. Every later step number of the plan is one higher than in the runs described here. Steps 0 to 6 were
+played 3 times of 3 at level 60: 0 deaths, 0 wipes, 0 pauses; the stand can wait 150 to 180 seconds for the patrol.
+This is a segment proof; no full run has been played with these rows.
 
 ## Known limits
 

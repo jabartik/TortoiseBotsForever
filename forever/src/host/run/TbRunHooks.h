@@ -42,10 +42,12 @@ void Update(uint32_t diffMs);
 // `bot` is any member of a run's party; the answers are those of the run of the party's leader, and "no run" (false / 0 / null) when there is none or it is
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
+bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
 // The run's active walk covers this member (a party move/follow or a walk/summon naming it): BotCommands::IsInRunWalk.
 bool BotInRunWalk(Player* bot);
 bool BotRunTankInInstance(Player* bot);                         // BotCommands::IsRunTankInInstance (the run's IsTankMember, on the plan's map, in the run's instance)
 bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::IsRunKillFirst (the plan's kill_first list)
+bool BotRunPullShotStop(Player* bot);                           // the running run's current row is a `pull` with kPlanFlagPullShotStop
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
 void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)
 uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::BoundRunPlanMap (0: no bound run)

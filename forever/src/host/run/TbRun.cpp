@@ -189,6 +189,13 @@ std::vector<PendingLedgeHoldNote>& PendingLedgeHoldNotes()
     return notes;
 }
 
+// The steps out of a ground effect (NoteCloudStep): queued like the ledge notes, under their mutex.
+std::vector<std::pair<ObjectGuid, std::string>>& PendingCloudStepNotes()
+{
+    static std::vector<std::pair<ObjectGuid, std::string>> notes;
+    return notes;
+}
+
 // The last `ledge-hold` event queued per member AND source ("<guid counter>:<source>" -> game time ms), under LedgeHoldNoteMutex.
 std::unordered_map<std::string, uint32>& LedgeHoldNoteLast()
 {
@@ -451,10 +458,11 @@ std::vector<RunRec*> All()
     return out;
 }
 
-bool LiveRunMember(ObjectGuid bot)
+bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
 {
     for (auto const& [guid, rec] : Table())
-        if (rec && stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending) && (rec->leader == bot || rec->bound.count(bot)))
+        if (rec && stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending) && (rec->leader == bot || rec->bound.count(bot)) &&
+            (!entranceHeld || (rec->run.state == DungeonRun::State::Running && rec->run.entranceWay)))
             return true;
     return false;
 }
@@ -737,9 +745,8 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
     // Review r8: nor does the wipe's one chosen entrance.
     if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)
     {
-        rec.ghostRescuePending.clear();
+        std::erase_if(rec.ghostRescuePending, [](auto const& p) { return p.second.raise.empty(); });
         rec.ghostRescueDoor = 0;
-        return;
     }
     if (rec.ghostRescuePending.empty())
         return;
@@ -754,6 +761,7 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
         t.inWorld = bot && bot->IsInWorld();
         t.owned = bot && GhostOwnedByRun(rec, lead, pending.guid);
         t.ghost = bot && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        t.bodyAllowed = rec.run.entranceWay || !pending.raise.empty(); // #1265
         t.alive = bot && bot->IsAlive();
         t.teleporting = bot && bot->IsBeingTeleported();
         t.inRunInstance = bot && rec.run.plan &&
@@ -777,13 +785,16 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
             bot->SpawnCorpseBones();
             bool const alive = bot->IsAlive();
             Note(rec, nowMs, "revive", int32(at), ghostrescue::ReportSuccess(alive)
-                ? pending.name + ": revived at the instance entrance by the teleport (the full wipe's return)"
+                ? pending.name + (pending.raise.empty() ? std::string(": revived at the instance entrance by the teleport (the full wipe's return)")
+                                                        : ": raised by the teleport " + pending.raise + " (the lead bot lay dead)")
                 : pending.name + ": still a ghost, its corpse kept (the entrance resurrection did not raise it)");
             it = rec.ghostRescuePending.erase(it);
             continue;
         }
         if (verdict == ghostrescue::Arrival::Drop)
         {
+            if (!pending.raise.empty() && !t.alive)
+                DungeonRun::DeadLeadRaiseRefused(rec.run, "the raise of " + pending.name + " " + pending.raise + " did not land");
             it = rec.ghostRescuePending.erase(it);
             continue;
         }
@@ -809,6 +820,49 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         // would leave it alive there with its corpse gone. It keeps its corpse run.
         if (lead && bot != lead && bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId())
             continue;
+        // #1265: the lead bot lies dead (the policy's DeadLeadRaiseTick): raised BY the teleport onto the spot the policy
+        // read clear (a member's place as read, or a plan point), in that member's copy. A refused
+        // teleport leaves the body where it lay, and the 240 s pause names the refusal.
+        DungeonRun::RaiseSpot const& spot = rec.run.ghostRescueAt;
+        if (!spot.anchor.empty())
+        {
+            Player* const anchor = ObjectAccessor::FindPlayerByName(spot.anchor.c_str());
+            if (bot->IsAlive() || bot->IsBeingTeleported())
+                continue; // up, or on its way already
+            if (!anchor || anchor == bot || !anchor->IsInWorld() || !anchor->IsAlive() || !rec.run.plan ||
+                anchor->GetMapId() != rec.run.plan->map || anchor->GetInstanceId() != rec.instanceId ||
+                (!spot.atPoint && anchor->GetTransport()) || // it boarded since the read
+                !GhostOwnedByRun(rec, lead, anchor->GetGUID()) || !GhostOwnedByRun(rec, lead, guid))
+            {
+                DungeonRun::DeadLeadRaiseRefused(rec.run, "the raise of " + name + " did not go out: " + spot.anchor +
+                    " is no spot to raise beside any more");
+                continue;
+            }
+            WorldLocation const point(rec.run.plan->map, spot.x, spot.y, spot.z, anchor->GetOrientation());
+            std::string const where = spot.atPoint ? "onto the last clear point" : "beside " + spot.anchor;
+            // Dead over the teleport: this core raises a same-map mover where it stood before the teleport is acknowledged.
+            // The entrance recovery's pending state resurrects it once it has landed on the spot (ApplyGhostRescueArrivals).
+            if (!ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
+                !bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId))
+            {
+                DungeonRun::DeadLeadRaiseRefused(rec.run, "the teleport of " + name + " " + where + " was refused");
+                Note(rec, nowMs, "revive", int32(at), name + ": still dead, its corpse kept (the teleport " + where + " was refused)");
+                continue;
+            }
+            RunRec::GhostRescuePending pending;
+            pending.guid = guid;
+            pending.name = name;
+            pending.mapId = rec.run.plan->map;
+            pending.instanceId = rec.instanceId;
+            pending.x = spot.x;
+            pending.y = spot.y;
+            pending.z = spot.z;
+            pending.sentMs = nowMs;
+            pending.raise = where;
+            rec.ghostRescuePending[guid] = pending;
+            Note(rec, nowMs, "revive", int32(at), name + ": teleported dead " + where + ", raised once it has landed");
+            continue;
+        }
         // #1045: a released member whose corpse lies far from the living lead bot (the policy's FarGhostRaise; a full wipe's
         // return owns its own ghosts) is raised BY the teleport (the core's revive at the teleport), so a teleport the host
         // refuses (a fight, an entry refusal) leaves the ghost and its corpse as they were and the policy tries again later:
@@ -825,7 +879,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         t.teleporting = bot->IsBeingTeleported();
         t.inRunInstance = rec.run.plan && rec.instanceId &&
             ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId);
-        if (ghostrescue::DecideRequest(t, !farBody) != ghostrescue::Request::Teleport)
+        // #1265: the entrance way (a resume with the return owed) takes a body to the door too, resurrected on arrival.
+        if (ghostrescue::DecideRequest(t, !farBody && !rec.run.entranceWay) != ghostrescue::Request::Teleport)
             continue;
         if (farBody)
         {
@@ -922,7 +977,7 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         }
         // Right before the teleport verify party membership, run ownership and released-ghost state by GUID.
         if (!GhostOwnedByRun(rec, lead, guid) || bot->GetGUID() != guid || !bot->IsInWorld() || bot->IsAlive() ||
-            bot->IsBeingTeleported() || !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            bot->IsBeingTeleported() || (!bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && !rec.run.entranceWay))
         {
             Note(rec, nowMs, "revive", int32(at),
                 name + ": still a ghost, its corpse kept (not a party ghost of this run any more for the full wipe's return)");
@@ -1370,8 +1425,8 @@ bool BindMember(RunRec& rec, Player* bot, Player* tank)
 
 void ReleaseMember(RunRec& rec, ObjectGuid guid)
 {
-    // #1265: what a sneak row lent the member goes back first, while he still is the run's (kick, leave, run end).
-    sneakrow::RestoreBot(rec.leader, guid);
+    // #1265, #1385: what the run lent the member goes back first, while he still is its own (kick, leave, run end).
+    TakeLoans(rec, guid);
     auto const it = rec.bound.find(guid);
     if (it == rec.bound.end())
         return;
@@ -1454,9 +1509,9 @@ void SyncBinding(RunRec& rec, Group* group, Player* lead)
                           [&] { h3::SetCommander(slot.guid, rec.leader); });
             continue;
         }
-        // #1265: a member a player took over keeps nothing a sneak row lent him.
+        // #1265, #1385: a member a player took over keeps nothing the run lent him.
         if (boundByRun && BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader) == BindingEntry::Other)
-            sneakrow::RestoreBot(rec.leader, slot.guid);
+            TakeLoans(rec, slot.guid);
         if (boundByRun)
             continue;
         // A roster transfer into the party is not the run's to take when another live run already holds the bot: that run's orders and
@@ -1533,7 +1588,7 @@ void SyncPlayerLedRoster(RunRec& rec, Group* group, uint32 nowMs)
         // role as the one to restore instead of inheriting this run's pending restore.
         RetireStartRole(rec, guid, why);
         h3::CancelRunOrders(guid);         // what the run queued for it before the change dies with the roster entry (CancelRunWork cannot reach it after)
-        sneakrow::RestoreBot(rec.leader, guid);   // #1265: what a sneak row lent the bot goes back with the roster entry
+        TakeLoans(rec, guid);              // #1265, #1385: what the run lent the bot goes back with the roster entry
         if (bot)
         {
             // Before the roster entry goes: the sight-pull hold this run placed on it cannot be found through RunOf afterwards.
@@ -2903,7 +2958,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     {
         // A revived member's run-back refused `unreachable`: beside the lead now, not after the policy's stall budget.
         TeleportRevivedRefused(rec, lead, failure.order, failure.text, nowMs);
-        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts);
+        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts, failure.orderNo);
     }
     // A revived member a teleport is still bringing in is no straggler for this tick's gather (and a water rescue's teleport
     // started above counts too): the policy decides on facts that do not count it, and no resume is needed to undo a pause.
@@ -3003,6 +3058,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
         perfguard::ScopedWork perfCaptureAfter("pass", "run", "capture-after");
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
     }
+    // #1265: before anything this tick sends: the orders from the next number on are the open step's and crossing row's. After
+    // the capture has taken the tick's result: these fields are the glue's, and a replay runs the tick alone.
+    DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);
     // Drop the departure stays before dispatch, including a manual landing or a timeout.
     if (!run.portalGatherMs || run.state != DungeonRun::State::Running)
         tasks::ReleasePortalWalks(rec.leader);
@@ -3071,7 +3129,8 @@ void TickRun(RunRec& rec, uint32 nowMs)
                         break;
                     }
                 }
-            if (deadToRelease)
+            // #1265: with a full wipe's return owed nobody is released here: the resume below takes the entrance way.
+            if (deadToRelease && !(run.wipeReturnOwed && !run.wipeReturnStandRow))
             {
                 Issue(rec, "revive party", nowMs);
                 // The run's revive raised these members at the entrance: the policy's revive bring owns them from here
@@ -3670,6 +3729,30 @@ void DrainLedgeHoldNotes()
     }
 }
 
+// The world-tick half of NoteCloudStep, the `cloud-step` event.
+void DrainCloudStepNotes()
+{
+    std::vector<std::pair<ObjectGuid, std::string>> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingCloudStepNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (auto const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.first && !rec->bound.count(note.first)))
+                continue;
+            Note(*rec, nowMs, "cloud-step", int32(rec->run.step), note.second);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteStandPullHold: the report goes onto the tank's run here, on the thread that owns the table, and the
 // run's own tick decides it AFTER the policy refreshed the leash's clocks (ActOnStandPullHoldStall) with that tick's damage and
 // engaged units. Pausing here read the fight as it stood before the refresh, so a unit that came or was hurt in between paused the
@@ -3712,9 +3795,13 @@ void Update(uint32 diffMs)
         perfguard::ScopedWork perfDrainNotes("pass", "run", "drain-notes");
         DrainInterruptNotes();
         DrainLedgeHoldNotes();
+        DrainCloudStepNotes();
         DrainStandPullHoldNotes();
     }
     // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
+    // #1385: a bot that left, logged out or was taken over loses its loans at once, a paused or stopping run's too.
+    for (RunRec* rec : All())
+        TakeLostLoans(*rec);
     SweepRunItems();
     static uint32 accumulatedMs = 0;
     accumulatedMs += diffMs;
@@ -3984,7 +4071,7 @@ ReplanPreflight PreflightReplan(RunRec* rec)
 }
 
 // CheckStartNeeds for a start that has not happened (`.tb run replan` asks before it stops the run): the party will also have `waiting`, and the
-// stop takes back every item the replaced run handed out, so an instance its ledger lists counts for nothing. Read only.
+// stop takes back every item the replaced run handed out, so a stack its registry entries name counts for nothing. Read only.
 NeedStart DryStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fromStep, RunRec const* replacing, std::vector<Player*> const& waiting)
 {
     NeedStart out;
@@ -4332,6 +4419,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->orderSeen = std::move(staging.orderSeen);
     rec->raidRoles = std::move(staging.raidRoles);
     rec->roleChanges = std::move(changes);
+    rec->bindingPlayer = BindingPlayerOf(leader->GetGUID());    // before the gives: they ask whose the tank is
     ClearStartBags(*rec, nowMs, bagParty, bagPicks, needs.items);
     GiveNeeded(*rec, leader, needs.give);
     if (!needs.warn.empty())
@@ -4346,7 +4434,6 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     rec->run.liveTactics = &ai::GetBossTactics();
     rec->instanceId = leader->GetInstanceId();     // R6 (review item 4)
-    rec->bindingPlayer = BindingPlayerOf(leader->GetGUID());
     rec->bindingPlayerInParty = !rec->bindingPlayer.IsEmpty() && group->IsMember(rec->bindingPlayer);
     h3::HoldRunLead(leader->GetGUID(), true);      // R6 (review item 5)
     rec->lastTickMs = nowMs;
@@ -4757,6 +4844,11 @@ bool BotInRunningRun(Player* bot)
     return rec && rec->run.state == State::Running;
 }
 
+bool BotInLiveRun(Player* bot)
+{
+    return RunOfBot(bot) != nullptr;
+}
+
 bool BotInRunWalk(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);
@@ -4777,6 +4869,15 @@ bool BotRunTankInInstance(Player* bot)
     // The run's own tank read (IsTankMember, never the stored role bit), and only in the copy of the plan's map the run
     // started in: back at the entrance the bot is in an ordinary fight and keeps its flee.
     return ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) && IsTankMember(bot);
+}
+
+bool BotRunPullShotStop(Player* bot)
+{
+    RunRec* rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running)
+        return false;
+    ai::PlanStep const* const step = DungeonRun::Current(rec->run);
+    return step && step->kind == ai::PlanStepKind::Pull && (step->flags & ai::kPlanFlagPullShotStop);
 }
 
 bool BotRunKillFirst(Player* bot, uint32_t entry)
@@ -5408,6 +5509,16 @@ void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker)
     note.target = target->GetGUID();
     note.blocker = blocker;
     notes.push_back(note);
+}
+
+void NoteCloudStep(Player* member, char const* why)
+{
+    if (!member || !why)
+        return;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::vector<std::pair<ObjectGuid, std::string>>& notes = PendingCloudStepNotes();
+    if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
+        notes.emplace_back(member->GetGUID(), why);
 }
 
 void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)

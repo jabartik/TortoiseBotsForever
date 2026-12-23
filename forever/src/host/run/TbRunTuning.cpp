@@ -173,6 +173,10 @@ void LoadConfig()
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.WadeDepthYd", defaults.wadeDepthYd), 0.5f, 5.0f, defaults.wadeDepthYd,
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
+    tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop);
+    tuning.standHoldOwnsTank = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank);
+    tuning.restSettleMs = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.RestSettleMs",
+        sConfigMgr->GetIntDefault("TortoiseBots.Run.RestSettleMs", std::int32_t(defaults.restSettleMs)), 0, 30000, clamped));
     tuning.postClearTetherYd = BoundedFloat("TortoiseBots.Run.PostClearTetherYd",
         sConfigMgr->GetFloatDefault("TortoiseBots.Run.PostClearTetherYd", defaults.postClearTetherYd), 0.0f, 30.0f,
         defaults.postClearTetherYd, clamped);
@@ -185,6 +189,7 @@ void LoadConfig()
     tuning.stealthPassedDeadClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StealthPassedDeadClear", defaults.stealthPassedDeadClear);
     tuning.heldLeadJoinsOwnRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HeldLeadJoinsOwnRow", defaults.heldLeadJoinsOwnRow);
     tuning.patrolGateDirection = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateDirection", defaults.patrolGateDirection);
+    tuning.patrolGateEndPull = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateEndPull", defaults.patrolGateEndPull);
     tuning.repullSharedSpawns = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RepullSharedSpawns", defaults.repullSharedSpawns);
     tuning.deferredOpenAnyStep = sConfigMgr->GetBoolDefault("TortoiseBots.Run.DeferredOpenAnyStep", defaults.deferredOpenAnyStep);
     tuning.torchBodyMarginYd = BoundedFloat("TortoiseBots.Run.TorchBodyMarginYd",
@@ -194,10 +199,6 @@ void LoadConfig()
     tuning.pullStepCapMs = SecondsOf("TortoiseBots.Run.PullStepCapSec", defaults.pullStepCapMs, 0, 3600, clamped);
     tuning.patrollerShotGate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrollerShotGate", defaults.patrollerShotGate);
     tuning.standPullShotLosAhead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullShotLosAhead", defaults.standPullShotLosAhead);
-    tuning.standPullAssistClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAssistClear", defaults.standPullAssistClear);
-    tuning.standPullAssistMarginYd = BoundedFloat("TortoiseBots.Run.StandPullAssistMarginYd",
-        sConfigMgr->GetFloatDefault("TortoiseBots.Run.StandPullAssistMarginYd", defaults.standPullAssistMarginYd), 0.0f, 5.0f,
-        defaults.standPullAssistMarginYd, clamped);
     tuning.stallShortStepOff = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StallShortStepOff", defaults.stallShortStepOff);
     tuning.ignoreUnattackable = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IgnoreUnattackable", defaults.ignoreUnattackable);
     tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate);

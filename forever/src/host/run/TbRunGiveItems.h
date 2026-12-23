@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
@@ -48,12 +49,25 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 // a loot item).
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind);
 
+// The stack of `item` the run lent `bot`, or nullptr: what is drunk or used before a stack of the bot's own.
+Item* LentItemOf(Player* bot, uint32 item);
+
 // Hands `orders` to the party's bots, one instance per (bot, item). A bot that already carries the item gets nothing.
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders);
 
 // Asks back everything the run gave: for `bot` (or every bot when the guid is empty), and sweeps: a bot in the world loses
 // it at once, one between two places when it has landed.
 void TakeGiven(RunRec& rec, ObjectGuid bot = ObjectGuid::Empty);
+
+// The one answer to "is `bot` still this run's": its leader or a member it bound, in a party with the leader, under the
+// command the run has it (a player-led run's player; else the leader, or for the tank the player the run started on).
+bool RunsBot(RunRec const& rec, ObjectGuid bot);
+
+// Everything the run lent `bot` goes back: the items and what a sneak row lent.
+void TakeLoans(RunRec& rec, ObjectGuid bot);
+
+// TakeLoans for each holder that is no longer the run's, whatever ended that. Every update, in any state of the run.
+void TakeLostLoans(RunRec& rec);
 
 // World thread, every update: destroys what was asked back from a bot in the world (one between two places waits) and
 // drops the entries of a character with no Player object.

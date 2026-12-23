@@ -9,29 +9,12 @@ using namespace TortoiseBots::run;
 
 static constexpr uint32 kKey = 5397;
 
-// The world-thread sweep that takes the marked items back, and what a login does about a character's old items.
-static void Sweep()
-{
-#ifdef HAS_RUN_ITEM_SWEEP
-    SweepRunItems();
-#endif
-}
-static void Login(Player* player)
-{
-#ifdef HAS_RUN_ITEM_SWEEP
-    ForgetGivenItems(player->GetGUID());
-#else
-    CleanupGivenOnLogin(player);
-#endif
-}
+// A login of the character: what its earlier Player object was given is forgotten.
+static void Login(Player* player) { ForgetGivenItems(player->GetGUID()); }
 // A new server process: its memory is empty.
 static void Restart()
 {
-#ifdef HAS_RUN_ITEM_SWEEP
     RunGivenItems::All().clear();
-#else
-    RunGivenItems::Guids().clear();
-#endif
     CoreStart();
     Records().clear();
 }
@@ -60,7 +43,7 @@ struct World
     void TakeBack()
     {
         TakeGiven(*rec);
-        Sweep();
+        SweepRunItems();
     }
 };
 
@@ -118,7 +101,7 @@ static void AStopDuringATeleportTakesOnArrival()
     w.TakeBack();
     EXPECT(w.bot->GetItemCount(kKey) == 1, "an item was taken between two places");
     w.bot->teleporting = false;
-    Sweep();
+    SweepRunItems();
     EXPECT(w.bot->GetItemCount(kKey) == 0, "the item stayed after the arrival");
 }
 
@@ -138,7 +121,7 @@ static void ALogoutAndLoginLeaveNoItem()
     w.bot->Save();
     Player* bot = Relog(w.bot);
     Login(bot);
-    Sweep();
+    SweepRunItems();
     EXPECT(bot->GetItemCount(kKey) == 0, "the item is there after a logout and a login");
 }
 
@@ -154,13 +137,12 @@ static void ARealItemUnderTheSameGuidIsUntouched()
     EXPECT(real && real->GetGUID().GetCounter() == guid, "the scenario needs the guid handed out again");
     bot->Save();
     Login(bot);
-    Sweep();
+    SweepRunItems();
     EXPECT(bot->GetItemCount(kKey) == 1, "a real item under the old guid was destroyed");
     EXPECT(gDb.items.count(guid) == 1, "a real item under the old guid was deleted");
     EXPECT(!RunGivenItems::Has(guid), "a real item under the old guid counts as the run's");
 }
 
-#ifdef HAS_RUN_ITEM_SWEEP
 static void ContainersLootItemsAndTooManyAreRefused()
 {
     World w;
@@ -189,10 +171,20 @@ static void AUsedUpItemIsDroppedAndAKeptOneStaysTheRuns()
     EXPECT(RunGivenItems::Has(item->GetGUID().GetCounter()), "the given item does not count as the run's");
     uint32 one = 1;
     w.bot->DestroyItemCount(item, one, true);
-    Sweep();
+    SweepRunItems();
     EXPECT(RunGivenItems::Holders(1, RunGivenItems::Kind::Needed).size() == 1, "a used item's entry went before the run took back");
     w.TakeBack();
     EXPECT(RunGivenItems::All().empty(), "the entry of a used up item stayed");
+}
+
+// The lent stack is the one used, also with a stack of the bot's own of the same item.
+static void TheLentStackIsFoundBesideAnOwnOne()
+{
+    World w;
+    Item* lent = w.Give();
+    Item* own = w.bot->Loot(kKey, 1);
+    EXPECT(own != lent && LentItemOf(w.bot, kKey) == lent, "the lent stack was not found");
+    EXPECT(LentItemOf(w.bot, kKey + 1) == nullptr, "a stack of another item was found");
 }
 
 static void ARemovedRunsItemsStillGoBack()
@@ -201,7 +193,7 @@ static void ARemovedRunsItemsStillGoBack()
     w.Give();
     TakeGiven(*w.rec);
     Records().clear();
-    Sweep();
+    SweepRunItems();
     EXPECT(w.bot->GetItemCount(kKey) == 0, "the item stayed after the record went");
 }
 
@@ -214,14 +206,120 @@ static void OneBotsTakeBackLeavesTheOthers()
     w.rec->bound[other->guid] = {};
     GiveNeeded(*w.rec, w.bot, { { w.bot->name, kKey }, { other->name, kKey } });
     TakeGiven(*w.rec, other->guid);
-    Sweep();
+    SweepRunItems();
     EXPECT(other->GetItemCount(kKey) == 0, "the leaver kept its item");
     EXPECT(w.bot->GetItemCount(kKey) == 1, "another bot's item was taken");
 }
-#endif
+
+// The tank and one bound member, each with a lent key and a lent potion.
+struct Loans : World
+{
+    Player* member = AddPlayer(2);
+    ObjectGuid const outsider = ObjectGuid::Create<HighGuid::Player>(99);
+    Loans()
+    {
+        h3::Commanders().clear();
+        sneakrow::Restored().clear();
+        group->slots.push_back({ member->guid, member->name });
+        member->group = group;
+        rec->bound[member->guid] = {};
+        h3::Commanders()[member->guid] = bot->guid;
+        for (Player* who : { bot, member })
+        {
+            GiveRunItem(who, kKey, 1, rec->runId, RunGivenItems::Kind::Needed);
+            GiveRunItem(who, 13446, 5, rec->runId, RunGivenItems::Kind::Potion);
+        }
+    }
+    static bool Barred(Player* who, uint32 item)
+    {
+        Item* const stack = who->First(item);
+        return stack && RunGivenItems::Barred(stack->guid.GetCounter(), who->guid.GetCounter());
+    }
+    static uint32 Held(Player* who) { return who->GetItemCount(kKey) + who->GetItemCount(13446); }
+    void Update()
+    {
+        TakeLostLoans(*rec);
+        SweepRunItems();
+    }
+};
+
+static void ATakenOverBotLosesEveryLoan()
+{
+    Loans w;
+    w.Update();
+    EXPECT(w.Held(w.member) == 6 && !w.Barred(w.member, kKey), "a member of the run lost its loans");
+    h3::Commanders()[w.member->guid] = w.outsider;
+    EXPECT(w.Barred(w.member, kKey) && w.Barred(w.member, 13446), "a taken over bot may still use a loan before the update");
+    EXPECT(!w.Barred(w.bot, 13446), "the tank's potion was barred too");
+    w.Update();
+    EXPECT(w.Held(w.member) == 0, "a taken over bot kept a loan");
+    EXPECT(w.Held(w.bot) == 6, "the tank lost its loans");
+    EXPECT(!sneakrow::Restored().empty() && sneakrow::Restored().back() == w.member->guid, "what a sneak row lent stayed");
+    GiveNeeded(*w.rec, w.bot, { { w.member->name, kKey } });
+    EXPECT(w.Held(w.member) == 0, "a taken over bot got an item again");
+}
+
+static void TheTankTakenOverLosesItsLoansToo()
+{
+    Loans w;
+    w.rec->bindingPlayer = w.outsider;
+    h3::Commanders()[w.bot->guid] = w.outsider;       // the player the run started on: still the run's
+    w.Update();
+    EXPECT(w.Held(w.bot) == 6, "the binding player's own tank lost its loans");
+    h3::Commanders()[w.bot->guid] = ObjectGuid::Create<HighGuid::Player>(98);
+    w.Update();
+    EXPECT(w.Held(w.bot) == 0, "the tank somebody else took over kept a loan");
+}
+
+static void APlayerLedRunsBotStaysUnderItsPlayer()
+{
+    Loans w;
+    w.rec->commander = w.outsider;
+    h3::Commanders()[w.bot->guid] = w.outsider;
+    h3::Commanders()[w.member->guid] = w.outsider;
+    w.Update();
+    EXPECT(w.Held(w.bot) == 6 && w.Held(w.member) == 6, "a player-led run's bots lost their loans");
+    h3::Commanders()[w.member->guid] = ObjectGuid::Empty;
+    w.Update();
+    EXPECT(w.Held(w.member) == 0 && w.Held(w.bot) == 6, "a released bot of a player-led run kept a loan");
+}
+
+static void LeavingWhileTheReleaseWaitsTakesAtOnce()
+{
+    Loans w;
+    w.rec->stopped = true;
+    w.rec->endedMs = 1;
+    w.rec->releasePending = true;
+    w.Update();
+    EXPECT(w.Held(w.member) == 6 && !w.Barred(w.member, 13446), "the party's fight after a stop lost its potions");
+    Group other;
+    other.slots = { { w.member->guid, w.member->name } };
+    w.group->slots.pop_back();
+    w.member->group = &other;
+    EXPECT(w.Barred(w.member, 13446), "a member who left may still drink before the update");
+    w.Update();
+    EXPECT(w.Held(w.member) == 0, "a member who left kept a loan");
+    EXPECT(w.Held(w.bot) == 6, "the tank lost its loans");
+}
+
+static void AReleasedRunsLoanIsBarredAndOwnItemsNeverAre()
+{
+    Loans w;
+    Item* own = w.member->Loot(13444, 2);
+    w.rec->endedMs = 1;                 // ended, nothing pending
+    EXPECT(w.Barred(w.member, 13446), "a released run's loan is still usable");
+    EXPECT(!RunGivenItems::Barred(own->guid.GetCounter(), w.member->guid.GetCounter()), "an own item was barred");
+    Records().clear();
+    EXPECT(w.Barred(w.member, 13446), "a forgotten run's loan is still usable");
+}
 
 int main()
 {
+    ATakenOverBotLosesEveryLoan();
+    TheTankTakenOverLosesItsLoansToo();
+    APlayerLedRunsBotStaysUnderItsPlayer();
+    LeavingWhileTheReleaseWaitsTakesAtOnce();
+    AReleasedRunsLoanIsBarredAndOwnItemsNeverAre();
     GiveSaveCrashLoadNoItem();
     AChangedItemIsSavedAndStillGone();
     AGivenItemInABagIsNotSaved();
@@ -230,13 +328,12 @@ int main()
     TheTakeBackNeedsNoSecondTick();
     ALogoutAndLoginLeaveNoItem();
     ARealItemUnderTheSameGuidIsUntouched();
-#ifdef HAS_RUN_ITEM_SWEEP
     ContainersLootItemsAndTooManyAreRefused();
     FullBagsRefuseWithoutMerging();
     AUsedUpItemIsDroppedAndAKeptOneStaysTheRuns();
+    TheLentStackIsFoundBesideAnOwnOne();
     ARemovedRunsItemsStillGoBack();
     OneBotsTakeBackLeavesTheOthers();
-#endif
     std::printf("%d check(s) failed\n", gFailed);
     return gFailed ? 1 : 0;
 }

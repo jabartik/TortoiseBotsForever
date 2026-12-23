@@ -6,9 +6,12 @@
 
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
+#include "host/TbAutoHunterPet.h"
+#include "host/run/TbRunGiveItems.h"
 #include "host/TbUnitHelpers.h"
 
 #include "PathGenerator.h"
+#include "Creature.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Map.h"
@@ -20,6 +23,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "TemporarySummon.h"
 
 #include "PlayerbotAIStorage.h"
 #include "TbBotSession.h"
@@ -47,8 +51,8 @@ namespace sneakrow
 namespace
 {
 // What the run lent each bot (DungeonRun::sneak::Owed): the `passive` strategy it added (a bot passive already keeps its own and lends
-// nothing) and whether its pet was put away, with what is due back. Keyed by run leader, then bot: the run's own record, so a run that ends
-// or pauses finds exactly what it has to give back, and an entry stays until the give-back has really worked.
+// nothing), the summon block and whether its pet was put away, with what is due back. Keyed by run leader, then bot: the run's own record,
+// so a run that ends or pauses finds exactly what it has to give back, and an entry stays until the give-back has really worked.
 using Lent = DungeonRun::sneak::Owed;
 
 std::map<ObjectGuid, std::map<ObjectGuid, Lent>>& Ledger()
@@ -80,6 +84,80 @@ void SetPassive(PlayerbotAI* ai, bool on)
     ai->ChangeStrategy(change, BotState::BOT_STATE_REACTION);
     ai->ChangeStrategy(change, BotState::BOT_STATE_NON_COMBAT);
     ai->ChangeStrategy(change, BotState::BOT_STATE_COMBAT);
+}
+
+// The `passive` strategy, lent (a bot that was passive already keeps its own), and the summon block. Passive alone is not enough: it
+// vetoes the combat and non-combat engines only, not a reaction, a command's direct action or a cast already asked for.
+void Quiet(PlayerbotAI* ai, Lent& lent)
+{
+    lent.duePassive = false;
+    lent.duePet = false;    // away again: a give-back still pending from an earlier row is off
+    lent.block = true;
+    if (!PassiveOn(ai))
+    {
+        SetPassive(ai, true);
+        lent.passive = true;
+    }
+}
+
+// A spell that puts a unit beside its caster: pets (call, revive, tame), demons, guardians, totems.
+bool IsSummonSpell(SpellInfo const* info)
+{
+    return info && (info->HasEffect(SPELL_EFFECT_SUMMON) || info->HasEffect(SPELL_EFFECT_SUMMON_PET) ||
+        info->HasEffect(SPELL_EFFECT_RESURRECT_PET) || info->HasEffect(SPELL_EFFECT_TAMECREATURE) ||
+        info->HasEffect(SPELL_EFFECT_CREATE_TAMED_PET));
+}
+
+bool CastingSummon(Player* bot, CurrentSpellTypes slot)
+{
+    Spell* const spell = bot->GetCurrentSpell(slot);
+    return spell && spell->getState() != SPELL_STATE_FINISHED && IsSummonSpell(spell->GetSpellInfo());
+}
+
+// A vanity pet: the core's creatures never start an attack on one (Creature::CanStartAttack), and it is a unit of its own, so its
+// owner stays invisible. It is left alone.
+bool IsCompanion(Unit const* unit)
+{
+    Creature const* const creature = unit->ToCreature();
+    return creature && creature->GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET;
+}
+
+// What `bot` has out that would walk beside it visible (a pet, also one still loading, a guardian, a totem, a demon, a charmed
+// creature), and one more for a summon it is casting.
+uint32 SummonsOut(Player* bot)
+{
+    uint32 out = 0;
+    for (Unit const* unit : bot->m_Controlled)
+        if (unit && unit->IsAlive() && !IsCompanion(unit))
+            ++out;
+    if (CastingSummon(bot, CURRENT_GENERIC_SPELL) || CastingSummon(bot, CURRENT_CHANNELED_SPELL))
+        ++out;
+    return out;
+}
+
+// Everything `bot` has out or is summoning goes: the cast is interrupted, the pet is put away by the core's temporary unsummon (and
+// comes back with Restore), its own guardians, totems and summoned demons are unsummoned for good. A creature it only charms is left
+// (released it would attack): the policy's look still counts it and pauses.
+void SendAway(Player* bot, PlayerbotAI* ai, Lent& lent)
+{
+    uint32 const out = SummonsOut(bot);
+    if (ai && bot->IsMounted())
+        ai->Unmount();      // first: the dismount calls the pet back
+    for (CurrentSpellTypes const slot : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+        if (CastingSummon(bot, slot))
+            bot->InterruptSpell(slot);
+    bool const hasPet = bot->GetPet() || !bot->GetPetGUID().IsEmpty();
+    if (hasPet)
+        bot->UnsummonPetTemporaryIfAny();
+    if (hasPet || bot->GetTemporaryUnsummonedPetNumber() != 0)
+        lent.pet = true;
+    std::vector<Unit*> const controlled(bot->m_Controlled.begin(), bot->m_Controlled.end());
+    for (Unit* unit : controlled)
+        if (unit && unit->IsAlive() && !unit->IsPet() && unit->GetOwnerGUID() == bot->GetGUID() && !IsCompanion(unit))
+            if (TempSummon* const summon = unit->ToTempSummon())
+                summon->UnSummon();
+    if (out)
+        TC_LOG_INFO("tortoisebots", "sneak: sent away {} pet(s) or summon(s) of {}", out, bot->GetName());
 }
 
 // The item's first on-use spell, 0 when it has none.
@@ -155,6 +233,11 @@ void GiveBack(ObjectGuid botGuid, Lent& lent)
         bot->ResummonPetTemporaryUnSummonedIfAny();
         if (bot->GetTemporaryUnsummonedPetNumber() == 0)
             lent.pet = false;
+    }
+    if (lent.starter && !lent.block && bot->IsAlive())
+    {
+        lent.starter = false;       // before the call: it asks HoldsStarterPet again
+        autohunterpet::Sync(bot, "sneak row release");
     }
 }
 
@@ -254,18 +337,16 @@ bool ReadLine(Player* lead, ai::PlanStep const& start, ai::PlanStep const& end, 
 Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots)
 {
     Answer out;
+    // First nobody acts on his own any more, for the whole party, then the pets go: the other way round a hunter calls its pet back
+    // between the two.
+    for (Player* bot : bots)
+        if (PlayerbotAI* const ai = Ready(bot) && bot->IsAlive() ? AiOf(bot) : nullptr)
+            Quiet(ai, Ledger()[leader][bot->GetGUID()]);
     for (Player* bot : bots)
     {
         if (!Ready(bot) || !bot->IsAlive())
             continue;
-        Lent& lent = Ledger()[leader][bot->GetGUID()];
-        lent.duePet = false;    // away again: a give-back still pending from an earlier row is off
-        if (bot->GetPet() || bot->GetTemporaryUnsummonedPetNumber() != 0)
-        {
-            if (bot->GetPet())
-                bot->UnsummonPetTemporaryIfAny();
-            lent.pet = true;
-        }
+        SendAway(bot, AiOf(bot), Ledger()[leader][bot->GetGUID()]);
         ++out.bots;
     }
     out.ok = true;
@@ -298,21 +379,15 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
     // Everybody is quiet, the ones that keep their invisibility too.
     for (Player* bot : bots)
         if (PlayerbotAI* const ai = Ready(bot) ? AiOf(bot) : nullptr)
-        {
-            Lent& lent = Ledger()[leader][bot->GetGUID()];
-            lent.duePassive = false;
-            if (!PassiveOn(ai))
-            {
-                SetPassive(ai, true);
-                lent.passive = true;
-            }
-        }
+            Quiet(ai, Ledger()[leader][bot->GetGUID()]);
     for (Player* bot : drinkers)
     {
         PlayerbotAI* const ai = AiOf(bot);
         if (bot->IsMounted())
             ai->Unmount();
-        Item* const item = bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
+        // The run's lent stack is drunk before a stack of the bot's own.
+        Item* const lentStack = LentItemOf(bot, itemEntry);
+        Item* const item = lentStack ? lentStack : bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
         auto* const session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
         tbhost::itemcast::ItemSpellUse used;
         {
@@ -387,6 +462,42 @@ void RestoreLeaving(ObjectGuid bot)
     }
 }
 
+bool BlocksSummon(PlayerbotAI* ai, std::uint32_t spellId)
+{
+    if (Ledger().empty() || !ai || !ai->GetBot())
+        return false;
+    ObjectGuid const bot = ai->GetBot()->GetGUID();
+    for (auto const& leader : Ledger())
+    {
+        auto const entry = leader.second.find(bot);
+        if (entry != leader.second.end() && entry->second.block)
+            return IsSummonSpell(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
+    }
+    return false;
+}
+
+bool HoldsStarterPet(Player* bot)
+{
+    if (!bot)
+        return false;
+    for (auto& leader : Ledger())
+    {
+        auto const entry = leader.second.find(bot->GetGUID());
+        if (entry != leader.second.end() && entry->second.block)
+        {
+            entry->second.starter = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ItemUseSummons(std::uint32_t itemEntry)
+{
+    uint32 const spellId = UseSpellOfEntry(itemEntry);
+    return spellId && IsSummonSpell(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
+}
+
 WalkerPoint WalkerPointOf(Player* bot, float x, float y, float z, size_t row, bool again)
 {
     Way& way = Ways()[bot->GetGUID()];
@@ -455,6 +566,7 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
             continue;
         if (rec.run.sneakState.phase != DungeonRun::sneak::Phase::Walk)   // nothing asks for a way once they walk
             m.sneakWayYd = WalkerPointOf(bot, row.x, row.y, row.z, rec.run.step, starting).yd;
+        m.sneakPets = SummonsOut(bot);
         m.sneakHasItem = bot->GetItemByEntry(row.item, ItemSearchLocation::Inventory) != nullptr;
         if (!m.sneakHasItem)
         {
@@ -481,6 +593,9 @@ namespace run
 namespace sneakrow
 {
 Answer PetsAway(ObjectGuid, std::vector<Player*> const&) { return Answer(); }
+bool BlocksSummon(PlayerbotAI*, std::uint32_t) { return false; }
+bool HoldsStarterPet(Player*) { return false; }
+bool ItemUseSummons(std::uint32_t) { return false; }
 Answer Drink(ObjectGuid, std::vector<Player*> const&, uint32) { return Answer(); }
 Answer QuietOff(ObjectGuid) { return Answer(); }
 Answer End(ObjectGuid) { return Answer(); }

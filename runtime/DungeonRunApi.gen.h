@@ -168,7 +168,10 @@ void ClearPlayerLedWalkCover(Run& r);
 
 bool IsLiquidExitOrder(const Run& r, const std::string& order);
 
-void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr);
+void NoteOrderWindow(Run& r, std::uint32_t nextNo);
+
+void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
+    std::uint32_t orderNo = 0);
 
 const PlanStep* EventHoldAhead(const Run& r);
 
@@ -214,6 +217,8 @@ void StandLeashPausedTick(Run& r, bool leadAlive, float leadX, float leadY, floa
     std::uint32_t dt);
 
 bool StandTankHoldKeeps(const Run& r);
+
+bool StandHoldOwnsTankNow(const Run& r);
 
 std::uint32_t StandHoldWalkToken(const Run& r);
 
@@ -405,6 +410,8 @@ ai::HoldTankLeash HoldTankLeashFor(const Run& r);
 bool ReachAggroCounts(float ydFromPullTarget);
 
 void RevivePartySent(Run& r, const Facts& f);
+
+void DeadLeadRaiseRefused(Run& r, std::string const& why);
 
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 

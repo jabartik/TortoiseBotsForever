@@ -229,6 +229,18 @@ bool LootObject::ReopenableByOrder(Player* bot, GameObject* go, bool playerOrder
     return ai::AllowReopenOrderedChest(true, true, playerOrder, lootLeftForBot, anotherLooter);
 }
 
+bool LootObject::NeedsQuestFromNode(Player* bot, GameObject* go)
+{
+    if (!bot || !go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || go->getLootState() == GO_NOT_READY)
+        return false;
+    GameObjectTemplate const* info = go->GetGOInfo();
+    return bot->HasQuestForGO(go->GetEntry())
+        || bot->GetQuestStatus(info->chest.questID) == QUEST_STATUS_INCOMPLETE
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestLoot, bot)
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestPersonalLoot, bot)
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestPushLoot, bot);
+}
+
 // A working farm order owns the bot's skinning: only a corpse whose skin can
 // yield the ordered item is queued. The free sweep otherwise emptied every
 // skinnable kill around the farm spot, so a Thick Leather order filled its
@@ -625,7 +637,7 @@ bool LootObject::IsLootPossible(Player* bot, char const** why)
             {
                 if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
-                    if (go->ActivateToQuest(bot))
+                    if (NeedsQuestFromNode(bot, go))
                     {
                         bool hasQuestItems = false;
                         for (auto& entry : GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", -1*int(go->GetEntry())))

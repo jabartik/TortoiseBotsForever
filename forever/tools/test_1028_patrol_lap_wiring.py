@@ -113,7 +113,7 @@ class PlainFallbackKey(unittest.TestCase):
         # and the one it returns is ranked: the pull's way first, then the step-off point, then the nearest (the wait and
         # the pause name the patrol on the way).
         scan = block(policy, "inline const UnitFact* StandPullOtherPatrol(", "// The gate's automatic plain release read the pull's way")
-        self.assertIn("if (nearPath || nearStepOff)", scan)
+        self.assertIn("if (n.path || n.stepOff)", scan)
         self.assertIn("anyNearPath = true;", scan)
         self.assertLess(scan.index("anyNearPath = true;"), scan.index("int const rank = nearPath ? 3"))
         # The gate's own plain release is read again at the dispatch, never a pull into another patrol.

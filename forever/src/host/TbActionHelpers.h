@@ -28,7 +28,7 @@ constexpr uint32 ITEM_SPELLTRIGGER_ON_NO_DELAY_USE = 0xFFFFFFFFu;
 constexpr SpellState SpellStateLastCompat = SPELL_STATE_IDLE;
 
 // The size a world object adds to distances. T Object.h:862 (the default DEFAULT_WORLD_OBJECT_SIZE, overridden by units with the
-// bounding radius field and by game objects with their display size); F has the bounding radius on Unit only (Unit.h:732) and
+// bounding radius field and by game objects with their display size); F has the bounding radius on Unit only (Unit.h:735) and
 // says the player radius is "also used for any non Unit world objects" (ObjectDefines.h:39).
 // DIFFERENT ANSWER for a game object or a dynamic object: T its display size, F the player radius.
 inline float ObjectBoundingRadiusCompat(WorldObject const* obj)
@@ -39,7 +39,7 @@ inline float ObjectBoundingRadiusCompat(WorldObject const* obj)
 }
 
 // A unit's melee reach. T Unit.cpp:11024-11033: the combat reach, at least 1.5; F has no separate melee reach (the combat reach
-// field, Unit.h:730), so the same clamp is applied to it. T's 1.5 is the Turtle value (F's own minimum, MIN_MELEE_REACH, is 2.0
+// field, Unit.h:733), so the same clamp is applied to it. T's 1.5 is the Turtle value (F's own minimum, MIN_MELEE_REACH, is 2.0
 // and is applied by Unit::GetMeleeRange, which GetCombatReachCompat uses).
 inline float MeleeReachCompat(Unit const* unit)
 {
@@ -52,7 +52,7 @@ inline float MeleeReachCompat(Unit const* unit)
 //    for the whole airborne stretch, jump or drop alike, so JUMPING reads true for a drop too.
 // ---------------------------------------------------------------------------------------------------------------
 
-// Does the unit carry the movement flag. T Unit's HasMovementFlag(flag) reads m_movementInfo; F Unit.h:1798 HasUnitMovementFlag
+// Does the unit carry the movement flag. T Unit's HasMovementFlag(flag) reads m_movementInfo; F Unit.h:1801 HasUnitMovementFlag
 // (the name HasMovementFlag is MovementInfo's member on F, so no macro).
 inline bool HasMovementFlagCompat(Unit const* unit, uint64 flag)
 {
@@ -176,7 +176,7 @@ inline bool TeleportToCompat(Player* player, uint32 mapId, float x, float y, flo
 // (World.h:523), F `getFloatConfig(CONFIG_LISTEN_RANGE_YELL)` (World.h:239, :737). The two cores' own configured values.
 inline float ListenRangeYellCompat() { return sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_YELL); }
 
-// Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:892 SetEmoteState.
+// Stop the unit's emote loop. T Unit.h:643 HandleEmoteState(id) (0 = none); F Unit.h:895 SetEmoteState.
 inline void HandleEmoteStateCompat(Unit* unit, uint32 emote)
 {
     unit->SetEmoteState(static_cast<Emote>(emote));
@@ -202,10 +202,10 @@ inline bool LineHitsCollisionModelCompat(Map const* map, float x1, float y1, flo
 // T Map::IsBattleGround, F Map.h:386 IsBattleground.
 inline bool MapIsBattlegroundCompat(Map const* map) { return map->IsBattleground(); }
 
-// The unit the player's client is moving. T Player::GetMover; F Unit.h:1299 GetUnitBeingMoved (the unit under direct client control).
+// The unit the player's client is moving. T Player::GetMover; F Unit.h:1302 GetUnitBeingMoved (the unit under direct client control).
 inline Unit* PlayerMoverCompat(Player* player) { return player->GetUnitBeingMoved(); }
 
-// Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1769 UpdateSpeed(type) always
+// Recompute one speed. T Unit::UpdateSpeed(type, forced) (forced = send the change at once); F Unit.h:1772 UpdateSpeed(type) always
 // sends it.
 inline void UpdateSpeedCompat(Unit* unit, UnitMoveType type, bool /*forced*/) { unit->UpdateSpeed(type); }
 

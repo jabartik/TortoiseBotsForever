@@ -6,6 +6,7 @@
 #pragma once
 
 #include "host/run/TbRun.h"
+#include "host/run/TbRunSneakQuery.h"
 
 #include <string>
 #include <vector>
@@ -30,7 +31,9 @@ struct Answer
     uint32 bots = 0;        // how many bots the act reached
 };
 
-// Every living bot of `bots` unsummons its pet temporarily (a warlock's demon, a hunter's pet); recorded so Restore puts it back.
+// Every living bot of `bots` goes quiet and may summon nothing; then its pet is unsummoned temporarily (recorded so Restore puts it
+// back), its guardians, totems and summoned demons are unsummoned, and a summon it is casting is interrupted. Sent again for whatever
+// is there again.
 Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots);
 
 // Every living bot goes quiet (the `passive` strategy, lent: a bot that was passive already keeps its own) and uses `item` in the same call,

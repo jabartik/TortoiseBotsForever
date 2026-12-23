@@ -6,14 +6,12 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from run_give_world import ROOT, run_scenarios  # noqa: E402
+from run_give_world import run_scenarios  # noqa: E402
 
 
 class RunItemsLiveOnlyInMemory(unittest.TestCase):
     def test_scenarios(self):
-        host = (ROOT / "forever" / "src" / "host" / "run" / "TbRunGiveItems.h").read_text()
-        defines = ("HAS_RUN_ITEM_SWEEP",) if "SweepRunItems" in host else ()
-        code, output = run_scenarios("memory_scenarios.cpp", ["TbRunGiveItems.cpp"], defines)
+        code, output = run_scenarios("memory_scenarios.cpp", ["TbRunGiveItems.cpp"])
         self.assertEqual(code, 0, output)
 
 

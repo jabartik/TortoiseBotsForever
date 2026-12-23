@@ -32,6 +32,38 @@ static Member Bot(std::uint8_t level, bool manaUser)
     return m;
 }
 
+// The required level of every potion of the two ladders, as the server's item data has it (ItemSparse.db2, core
+// 0.1.43). A bot is never given a potion above its level, at any level a run is played on.
+struct PotionLevel
+{
+    std::uint32_t item;
+    std::uint8_t required;
+};
+static constexpr PotionLevel kRequired[] = {
+    { 118, 1 }, { 858, 3 }, { 929, 12 }, { 1710, 21 }, { 3928, 35 }, { 13446, 45 },           // healing
+    { 2455, 5 }, { 3385, 14 }, { 3827, 22 }, { 6149, 31 }, { 13443, 41 }, { 13444, 49 },      // mana
+};
+
+static unsigned RequiredLevelOf(std::uint32_t item)
+{
+    for (PotionLevel const& row : kRequired)
+        if (row.item == item)
+            return row.required;
+    return 255;     // a potion of the ladder that this table does not know
+}
+
+static void EveryLevelCanDrinkWhatItIsGiven()
+{
+    for (unsigned level = 1; level <= 60; ++level)
+    {
+        std::vector<Order> const orders = PlanStock(true, false, true, { Bot(std::uint8_t(level), true) });
+        for (Order const& order : orders)
+            CHECK(RequiredLevelOf(order.item) <= level);
+        if (level >= 13)
+            CHECK(orders.size() == 2);      // a healing and a mana potion from 13 up
+    }
+}
+
 static void WhoGetsWhat()
 {
     // A warrior and a priest at 60: 5 Major Healing each, 5 Major Mana for the priest alone.
@@ -119,6 +151,7 @@ static void DrinkLines()
 
 int main()
 {
+    EveryLevelCanDrinkWhatItIsGiven();
     WhoGetsWhat();
     NotForTheseAndNotWithAPlayer();
     NothingTwice();

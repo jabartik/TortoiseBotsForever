@@ -2,7 +2,7 @@
 id: play-dungeons-blackrock-depths
 title: "Blackrock Depths Guide"
 category: play
-summary: "Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 933 steps, 251 pulls, 12 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
+summary: "Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 958 steps, 245 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
 tags: [guide, dungeon, blackrock-depths, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,8 +16,8 @@ order: 30
 reference_order: 5
 level: 60
 status: "Not finished. Run to the end of the live plan on 2026-12-21, played in five parts: 3 wipes, 4 pauses, 1 help; three fixes during the run"
-players_blurb: "The draft route, ten legs, 251 pulls and 12 boss steps, the run keys and the open stops; not finished."
-guide_blurb: "the ten legs, 251 pulls and 12 boss steps, a draft with open stops"
+players_blurb: "The draft route, ten legs, 245 pulls and 11 boss steps, the run keys and the open stops; not finished."
+guide_blurb: "the ten legs, 245 pulls and 11 boss steps, a draft with open stops"
 ---
 
 # Blackrock Depths Guide
@@ -26,8 +26,8 @@ guide_blurb: "the ten legs, 251 pulls and 12 boss steps, a draft with open stops
 
 - **Run level:** 60. Every recorded run used a level-60 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan on dev:** `blackrock_depths` (10 legs, 933 steps, 251 pulls, 12 boss steps).
-- **Live plan:** The plan on dev has 933 steps. The recorded runs used a longer live plan of 953 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
+- **Plan on dev:** `blackrock_depths` (10 legs, 958 steps, 245 pulls, 11 boss steps).
+- **Live plan:** The plan on dev has 958 steps. The recorded runs used a longer live plan of 953 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
 
 ## Horde quest "The Royal Rescue": read before the last leg
 
@@ -75,15 +75,15 @@ The plan on dev is ten legs, and the run plays them in order.
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `high_interrogator_gerstahn` | 74 | 30 | 30 pulls, boss step High Interrogator Gerstahn (9018) at seq 73. |
-| 1 | `houndmaster_grebmar` | 366 | 65 | 65 pulls, boss step Houndmaster Grebmar (9319) at seq 365. |
-| 2 | `bael` | 37 | 6 | 6 pulls, boss step Bael'Gar (9016) at seq 36. |
-| 3 | `general_angerforge` | 19 | 11 | 11 pulls, boss step General Angerforge (9033) at seq 18. |
-| 4 | `golem_lord_argelmach` | 94 | 21 | 21 pulls, boss step Golem Lord Argelmach (8983) at seq 93. |
-| 5 | `lord_incendius` | 61 | 22 | 22 pulls, boss step Lord Incendius (9017) at seq 60. |
+| 1 | `houndmaster_grebmar` | 391 | 69 | 69 pulls, boss step Houndmaster Grebmar (9319) at seq 390. |
+| 2 | `bael` | 42 | 5 | 5 pulls, boss step Bael'Gar (9016) at seq 41. |
+| 3 | `general_angerforge` | 55 | 21 | 21 pulls, boss step General Angerforge (9033) at seq 54. |
+| 4 | `golem_lord_argelmach` | 58 | 11 | 11 pulls, boss step Golem Lord Argelmach (8983) at seq 57. |
+| 5 | `lord_incendius` | 65 | 24 | 24 pulls, boss step Lord Incendius (9017) at seq 64. |
 | 6 | `fineous_darkvire` | 17 | 12 | 12 pulls, boss step Fineous Darkvire (9056) at seq 16. |
-| 7 | `ambassador_flamelash` | 101 | 10 | 10 pulls, boss step Plugger Spazzring (9499) at seq 28, boss step Phalanx (9502) at seq 30, boss step Ambassador Flamelash (9156) at seq 100. |
-| 8 | `magmus` | 147 | 66 | 66 pulls, a gossip step at seq 22, an event hold at seq 23, an event hold at seq 111, boss step Magmus (9938) at seq 119. |
-| 9 | `emperor_dagran_thaurissan` | 17 | 8 | 8 pulls, boss step Emperor Dagran Thaurissan (9019) at seq 16. |
+| 7 | `ambassador_flamelash` | 105 | 12 | 12 pulls, the bar door quest, boss step Phalanx (9502) at seq 34, boss step Ambassador Flamelash (9156) at seq 104. |
+| 8 | `magmus` | 133 | 52 | 52 pulls, a gossip step at seq 22, an event hold at seq 23, the braziers at seq 60 and 66, an event hold at seq 103, boss step Magmus (9938) at seq 111. |
+| 9 | `emperor_dagran_thaurissan` | 18 | 9 | 9 pulls, boss step Emperor Dagran Thaurissan (9019) at seq 16. |
 
 ## The bosses
 
@@ -92,17 +92,33 @@ The shipped boss-tactic SQL carries no row for the bosses of this map: a boss st
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
 | High Interrogator Gerstahn (9018) | 0 / 73 | Boss step with adds 8912, 8890 and 8921. |
-| Houndmaster Grebmar (9319) | 1 / 365 | Boss step with add 8921. |
-| Bael'Gar (9016) | 2 / 36 | Boss step. |
-| General Angerforge (9033) | 3 / 18 | Boss step with add 8901. |
-| Golem Lord Argelmach (8983) | 4 / 93 | Boss step with adds 8906 and 8907. |
-| Lord Incendius (9017) | 5 / 60 | Boss step. |
+| Houndmaster Grebmar (9319) | 1 / 390 | Boss step with add 8921. |
+| Bael'Gar (9016) | 2 / 41 | Boss step. |
+| General Angerforge (9033) | 3 / 54 | Boss step with add 8901. |
+| Golem Lord Argelmach (8983) | 4 / 57 | Boss step with adds 8906 and 8907. |
+| Lord Incendius (9017) | 5 / 64 | Boss step. |
 | Fineous Darkvire (9056) | 6 / 16 | Boss step with adds 8897 and 8905. |
-| Plugger Spazzring (9499) | 7 / 28 | Boss step (timeout 300 s): Plugger starts the bar patrol. |
-| Phalanx (9502) | 7 / 30 | Boss step (timeout 300 s) after the plan waits up to 120 s for the Bar Door (object 170571): the Phalanx event. |
-| Ambassador Flamelash (9156) | 7 / 100 | Boss step. |
-| Magmus (9938) | 8 / 119 | Boss step after both braziers and the golem doors. His death opens the throne door (object 170575), which the plan waits up to 120 s for. |
+| Phalanx (9502) | 7 / 34 | Boss step (timeout 300 s) after the plan waits up to 120 s for the Bar Door (object 170571): the Phalanx event. |
+| Ambassador Flamelash (9156) | 7 / 104 | Boss step. |
+| Magmus (9938) | 8 / 111 | Boss step after both braziers and the golem doors. His death opens the throne door (object 170575), which the plan waits up to 120 s for. |
 | Emperor Dagran Thaurissan (9019) | 9 / 16 | Last boss step; the plan ends here. |
+
+## The group 14, arena and brazier rows on core 0.1.43
+
+Leg 1 now fights pull group 14 on a point away from a patrol's lap after a full rest, and rests before the arena packs.
+Leg 8 opens brazier 174745 straight after 174744 with the same torch, which lives 300 seconds; the old rows between
+them stay behind as the fallback when the torch is missing, and the walk north after the braziers is gone. This order
+needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (it ships as `0`).
+
+The braziers and Magmus are proven in three tries of 3 at level 60 (both braziers lit, Magmus dead, 0 wipes, 0 pauses;
+the healer died twice in the third). The arena and group 14 rows were played twice each with 0 deaths, 0 wipes and
+0 pauses. These are segment proofs: no full run has been played with these rows.
+
+## The Anvilrage Patrols of core 0.1.44
+
+ForeverCore 0.1.44 adds four standing Anvilrage Patrols (level 48 elite) inside four packs of leg 0 (steps 14, 36, 37
+and 56). The plan names them in those pulls. Step 14 was three hounds and is now three hounds and an elite that can stun
+the tank. These rows need ForeverCore 0.1.44 and were played live on it: steps 0-60 once.
 
 ## Weak spots and open stops
 

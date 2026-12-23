@@ -109,7 +109,10 @@ class Executor(unittest.TestCase):
         self.assertIn("ctx.fromRun ? (ctx.commander.IsEmpty() ? lead->GetGUID() : ctx.commander)", ORDERS)
 
     def test_the_tank_follows_in_a_player_led_run(self):
-        self.assertIn('(ctx.fromRun && bot == party.lead && ctx.commander.IsEmpty()) ? "stay" : "follow"', ORDERS)
+        self.assertIn("bool const botLed = ctx.fromRun && ctx.commander.IsEmpty();", ORDERS)
+        self.assertIn("run::RunFollowVerb(botLed, bot == party.lead, tankWalksBack)", ORDERS)
+        hold = (ROOT / "forever" / "src" / "host" / "run" / "TbRunHoldPure.h").read_text()
+        self.assertIn('if (!botLedRun || !isLead)\n        return "follow";', hold)
         revive = func(ORDERS, "OrderAnswer DoReviveParty(")
         self.assertEqual(revive.count("!ctx.commander.IsEmpty()"), 2)
 

@@ -124,8 +124,25 @@ static void APotionIsNoNeededItemsHolder()
     EXPECT(RunGivenItems::Holders(p->rec.runId, RunGivenItems::Kind::Potion).size() == 2, "the potions' holders are not the two bots");
 }
 
+static void ATakenOverBotGetsNoMorePotions()
+{
+    Party* p = MakeParty();
+    h3::Commanders().clear();
+    StockRunPotions(p->rec, true);
+    uint64 const lent = StackOf(p->healer, kMana);
+    EXPECT(lent && !RunGivenItems::Barred(lent, p->healer->guid.GetCounter()), "the healer's potion is not usable");
+    h3::Commanders()[p->healer->guid] = ObjectGuid::Create<HighGuid::Player>(99);
+    EXPECT(RunGivenItems::Barred(lent, p->healer->guid.GetCounter()), "a taken over bot may still drink the loan");
+    Tick(p);
+    EXPECT(p->healer->GetItemCount(kMana) == 0, "a taken over bot kept its potions");
+    StockRunPotions(p->rec, false);
+    EXPECT(p->healer->GetItemCount(kMana) == 0, "a taken over bot was restocked");
+    h3::Commanders().clear();
+}
+
 int main()
 {
+    ATakenOverBotGetsNoMorePotions();
     OwnThreeGivenFiveLootOneLeavesFour();
     DrinkingAGivenStackSavesNoItem();
     ADrunkUpStackIsSimplyGone();

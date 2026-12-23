@@ -7,6 +7,8 @@
 
 #include "TbBotMgr.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbH3.h"
+#include "host/run/TbRunSneak.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
@@ -94,13 +96,6 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
     return out;
 }
 
-// The run orders only its roster: its leader, or a member it bound. A player-led run's later joiner, and a member whose
-// commander changed, drop out of it at once, so no hand-out or reclaim may reach them.
-bool OnRoster(RunRec const& rec, ObjectGuid guid)
-{
-    return guid == rec.leader || rec.bound.count(guid) != 0;
-}
-
 Player* PartyBotNamed(Player* lead, std::string const& name)
 {
     if (!lead || !lead->GetGroup())
@@ -135,6 +130,15 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
                     return true;
     return false;
 }
+
+// What the bot AI's use of a loan asks (RunGivenItems::Barred): the run goes on or waits for its release, and the bot is its own.
+bool LoanIsLive(uint32 run, uint64 bot)
+{
+    for (RunRec* rec : All())
+        if (rec->runId == run)
+            return (!Ended(*rec) || rec->releasePending) && RunsBot(*rec, ObjectGuid::Create<HighGuid::Player>(bot));
+    return false;
+}
 }
 
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind)
@@ -165,6 +169,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     Item* stored = bot->StoreItem(dest, given, true);
     if (!stored)
         return 0;
+    RunGivenItems::LoanLive() = &LoanIsLive;
     stored->SetState(ITEM_UNCHANGED, bot);
     uint64 const guid = stored->GetGUID().GetCounter();
     RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
@@ -209,6 +214,15 @@ void SweepRunItems()
             bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
         it = entries.erase(it);
     }
+}
+
+Item* LentItemOf(Player* bot, uint32 item)
+{
+    for (auto const& [guid, entry] : RunGivenItems::All())
+        if (entry.bot == bot->GetGUID().GetCounter())
+            if (Item* held = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid)); held && held->GetEntry() == item)
+                return held;
+    return nullptr;
 }
 
 void ForgetGivenItems(ObjectGuid bot)
@@ -287,7 +301,7 @@ void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> c
         if (!order.item || order.bot.empty())
             continue;
         Player* bot = PartyBotNamed(lead, order.bot);
-        if (!InWorldPlayer(bot) || !BotMgr::Instance().IsBot(bot->GetGUID()) || !OnRoster(rec, bot->GetGUID()))
+        if (!InWorldPlayer(bot) || !BotMgr::Instance().IsBot(bot->GetGUID()) || !RunsBot(rec, bot->GetGUID()))
             continue;
         if (bot->HasItemCount(order.item, 1, false))
             continue;   // its own copy: nothing given
@@ -310,6 +324,42 @@ void TakeGiven(RunRec& rec, ObjectGuid bot)
     SweepRunItems();    // at once from a bot in the world: the next count of the bags no longer sees them
 }
 
+bool RunsBot(RunRec const& rec, ObjectGuid guid)
+{
+    if (guid != rec.leader && !rec.bound.count(guid))
+        return false;
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(guid);
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group || !group->IsMember(rec.leader) || !group->IsMember(guid))
+        return false;
+    if (IsPlayerLed(rec))
+        return h3::CommanderGuid(guid) == rec.commander;
+    if (guid != rec.leader)
+    {
+        // An empty entry is one the run puts back itself (SyncBinding); another commander's is a takeover.
+        ObjectGuid const stored = h3::StoredCommander(guid);
+        return stored.IsEmpty() || stored == rec.leader;
+    }
+    ObjectGuid const commander = h3::CommanderGuid(guid);
+    return commander.IsEmpty() || commander == rec.bindingPlayer || BotMgr::Instance().IsBot(commander);
+}
+
+void TakeLoans(RunRec& rec, ObjectGuid bot)
+{
+    sneakrow::RestoreBot(rec.leader, bot);
+    TakeGiven(rec, bot);
+}
+
+void TakeLostLoans(RunRec& rec)
+{
+    for (uint64 bot : RunGivenItems::Bots(rec.runId))
+    {
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(bot);
+        if (!RunsBot(rec, guid))
+            TakeLoans(rec, guid);
+    }
+}
+
 bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
 {
     if (!lead)
@@ -329,9 +379,11 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
         in.givenBots.push_back(bot);
     // The run's authorized roster, not every member of the lead bot's group: a bot off the roster (a player-led run's
     // later joiner, a member whose commander changed) may not hold a plan item, so its grants are reclaimed.
-    in.groupBots.push_back(rec.leader.GetCounter());
+    if (RunsBot(rec, rec.leader))
+        in.groupBots.push_back(rec.leader.GetCounter());
     for (auto const& entry : rec.bound)
-        in.groupBots.push_back(entry.first.GetCounter());
+        if (RunsBot(rec, entry.first))
+            in.groupBots.push_back(entry.first.GetCounter());
     RunItemNeed::GiveTickPlan const plan = RunItemNeed::DecideGiveTick(in);
     RunGivenItems::Kind const needed = RunGivenItems::Kind::Needed;
     for (uint64 left : plan.takeBots)
@@ -372,6 +424,10 @@ namespace run
 uint64 GiveRunItem(Player*, uint32, uint32, uint32, RunGivenItems::Kind) { return 0; }
 void SweepRunItems() {}
 void ForgetGivenItems(ObjectGuid) {}
+bool RunsBot(RunRec const&, ObjectGuid) { return false; }
+void TakeLoans(RunRec&, ObjectGuid) {}
+void TakeLostLoans(RunRec&) {}
+Item* LentItemOf(Player*, uint32) { return nullptr; }
 }
 }
 

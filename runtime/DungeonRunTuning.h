@@ -119,11 +119,10 @@ struct RunTuning
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrolGateDirection = false;                    // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
+    bool patrolGateEndPull = false;                      // TortoiseBots.Run.PatrolGateEndPull (off: a stand pull's patrol hold that ends pauses the row)
     bool repullSharedSpawns = false;                     // TortoiseBots.Run.RepullSharedSpawns (off: a zero-match pull row is skipped not-cleared)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
-    bool standPullAssistClear = false;                   // TortoiseBots.Run.StandPullAssistClear (off: no assist-clear shot hold)
-    float standPullAssistMarginYd = 0.5f;                // TortoiseBots.Run.StandPullAssistMarginYd (0-5 yd over the core's 10 yd assistance radius)
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
     bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
     bool bodyPullFloorFilter = false;                    // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
@@ -139,6 +138,9 @@ struct RunTuning
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
     std::uint32_t pullStepCapMs = 0;                     // TortoiseBots.Run.PullStepCapSec (0: off)
     bool ledgeHold = false;                              // TortoiseBots.Run.LedgeHold (off: a plan row's ledge line holds nothing; on: the stand leash's give-up never releases a ledge row)
+    bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
+    bool standHoldOwnsTank = false;                      // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
+    std::uint32_t restSettleMs = 0;                      // TortoiseBots.Run.RestSettleMs (0: a full-flag rest row ends the moment its lines are met)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -158,17 +160,18 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
-        a.patrolGateDirection == b.patrolGateDirection && a.repullSharedSpawns == b.repullSharedSpawns &&
+        a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&
+        a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&
-        a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAssistClear == b.standPullAssistClear &&
-        a.standPullAssistMarginYd == b.standPullAssistMarginYd && a.standPullAwayLocate == b.standPullAwayLocate &&
+        a.standPullShotLosAhead == b.standPullShotLosAhead && a.standPullAwayLocate == b.standPullAwayLocate &&
         a.stallShortStepOff == b.stallShortStepOff && a.ignoreUnattackable == b.ignoreUnattackable &&
         a.bodyPullFloorFilter == b.bodyPullFloorFilter && a.bodyPullAfterLap == b.bodyPullAfterLap &&
         a.packMopUp == b.packMopUp && a.hazardRest == b.hazardRest && a.crewSweepInsideRadius == b.crewSweepInsideRadius &&
         a.gossipWaitCountsFight == b.gossipWaitCountsFight && a.questLootTooFarNext == b.questLootTooFarNext &&
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
-        a.pullStepCapMs == b.pullStepCapMs;
+        a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
+        a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

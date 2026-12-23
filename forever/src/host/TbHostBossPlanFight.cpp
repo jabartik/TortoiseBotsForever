@@ -6,6 +6,7 @@
 #include "host/TbH3.h"
 #include "host/TbHostBossPlanCatalog.h"
 #include "host/TbSpellHelpers.h"
+#include "host/run/TbRunSneakQuery.h"
 #include "TbBotMgr.h"
 
 #include "playerbot/playerbot.h"
@@ -502,6 +503,9 @@ bool OverridesRunOrder(PlayerbotAI* ai, Player* bot, ObjectGuid unit)
 
 bool BlocksSpell(PlayerbotAI* ai, std::uint32_t spellId)
 {
+    // #1265: every cast and item use of the bot AI passes here; a `sneak` row that holds the bot's pets lets nothing be summoned.
+    if (run::sneakrow::BlocksSummon(ai, spellId))
+        return true;
     if (!AnyPlan() || !ai || !spellId)
         return false;
     FightPtr const fight = FightOf(ai->GetBot());

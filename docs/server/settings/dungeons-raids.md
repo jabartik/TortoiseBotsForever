@@ -22,6 +22,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
+| [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
 | [`AiPlayerbot.BotAreaTriggers`](#aiplayerbotbotareatriggers) | *(empty)* | Allowlist of scripted area triggers a bot may start for its party. |
@@ -81,6 +82,27 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.RangedReachHoverTarget`](#aiplayerbotrangedreachhovertarget) | `0` | A ranged damage dealer closes under a hovering boss inside a dungeon. |
 
 ## Settings
+
+### `AiPlayerbot.AvoidAoePackGuard`
+A bot stepping out of a ground effect does not walk into another group of enemies.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+It applies to every bot, in and outside dungeon runs.
+
+- A step is taken only when its end and the whole way there stay farther from every enemy that is not fighting yet than the range at which it wakes on the bot, plus 2 yards. Sight is judged from the enemy to the point walked, so a group round a corner counts. Enemies already fighting are not counted. A bot already inside that margin may walk out of it, never nearer.
+- Among the free spots of the wider search, the one with the shortest way out of the effect is taken.
+- With no free heading in a fight, the bot walks towards a party member who stands clear of every effect (the tank first, within 30 yards) and stops where the effects end, at least 5 yards short of him; else it takes a free spot without the 2 yard margin, still outside every wake range; else it walks back along its own recent steps (at most 30 yards). Outside a fight its own steps come first. It never walks into another group, and a spot still inside an effect does not count.
+- With none of these it stays, goes on casting and healing, and looks again a second later.
+- Passive creatures and totems are not counted as enemies to avoid.
+- A run records each such step as a `cloud-step` event: who, the effect, from, to, how (`ordinary`, `ring`, `member`, `no-margin`, `trail` or `stays`) and the nearest idle enemy with its remaining room.
+- Land mines and the permanent creature auras of `AiPlayerbot.AvoidCreatureAuras` are stepped away from as before.
+
+Off: the step's end is held 22 yards from idle enemies only in its first search, and the wider search looks at no enemy at all.
+
+</details>
 
 ### `AiPlayerbot.AvoidCreatureAuras`
 Keeps bots out of the permanent damage aura of a few creatures.
@@ -259,7 +281,7 @@ With this on, a pull that brings more bodies than `AiPlayerbot.DungeonRunAutoCcA
 
 The families are the mage's Polymorph, a priest's Shackle Undead, a warlock's Banish, a druid's Hibernate, a warlock's Seduction while its succubus lives, a paladin's Repentance, and, only with `AiPlayerbot.DungeonRunAutoCcRisky`, Fear and Scare Beast. A rogue's Sap needs a real player as its master, which a bot-led run does not have, so it is not ordered there. A hunter's Freezing Trap is never an automatic pick (a trap only freezes a mob that walks onto it); the hunter's class row still uses a mark a player or the plan set.
 
-Only elite units are candidates, plus any unit the plan lists in `cc_always`/`cc_priority`; a unit the plan lists in `cc_never` is never marked. The pull target, the tank's own target, the party's focus, a unit the boss tactics kill first (or must die together with) and a unit the party has dotted are left alone, as is a unit that already carries a hold or whose spawn comes back within a minute. A unit may be more than three levels over its bot's, in which case another bot is tried. The order names its family, so only that class row casts on the mark; the run records the icon and clears its own icons and the bots' marks when the run ends.
+Only elite units are candidates, plus any unit the plan lists in `cc_always`/`cc_priority`; a unit the plan lists in `cc_never` is never marked. The pull target, the tank's own target, the party's focus, a unit the boss tactics kill first (or must die together with) and a unit the party has dotted are left alone, as is a unit that already carries a hold or whose spawn comes back within a minute. On a plan row with the kill order flag (`32768`), a type the boss tactics kill first may have one of its units held while another of it stays free. A unit may be more than three levels over its bot's, in which case another bot is tried. The order names its family, so only that class row casts on the mark; the run records the icon and clears its own icons and the bots' marks when the run ends.
 
 Off: the run uses only the plan's own crowd-control rows, and no automatic mark is placed.
 
@@ -398,6 +420,7 @@ The Forever SQL creates the boss-tactic table but ships no rows for it, so on a 
 
 ### `AiPlayerbot.DungeonRunLowKillFirstPct`
 Health percent at or under which an engaged `kill_first` unit is focused ahead of every `kill_first` rank.
+(A plan's own `pull` or `boss` row can also set the kill order for one fight: flag `32768`, see the dungeon run leader guide.)
 **Default:** `0` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** needed
 
 <details>
@@ -733,8 +756,6 @@ the own-pack rule the bound refused the tank its own dryads.
 A no-walk stand-pull row's shot walk is bounded to 10 yd off its stand: the core's pull action can walk the tank at the unit before any fight starts (the shot missed or the unit walked out of sight), so once the tank is more than 10 yd off the stand with no fight yet and the pull went out from the stand, the run calls the pull off and walks the tank back to the stand. It writes a `stand-pull-shot-recall` event naming the distance and the unit. A second such recall on the step pauses the run naming the unit (two shots drew no fight before the tank walked 10 yd off the stand); `.bot run resume` waits another lap at the stand for it (or `.bot run skip`). Rows without the no-walk flag are unchanged.
 
 A body pull (step flag `536870912` beside `8192`, `16777216` and `67108864`) is the fight-back stand pull for a unit the stand cannot see: the party is placed at the fight point first (within the hold radius, 20 s, then a pause naming the member) and counted gathered there (the normal gather and healer gates do not call it back to the tank), a 40 yd read around the tank's step-off point vetoes any idle unit not of the row (its own patrollers included) within its reach plus 3 yd of the way from the tank's current position to that point (a step-off point that moves materially during the walk is read again), and then the tank walks alone to the point, up to 18 yd from the stand, for the sight with a tank-only `walk` order (its retries and recall also tank-only, so the party stays at the fight point). The walk writes `body-pull-walk`; a fight it draws is adopted as the row's pull (`body-pull-aggro`) with the leash and tank hold armed, and a joiner from outside the row sets a pause that waits until the fight is over (`body-pull-join`; another unit of the row itself is no joiner, and an outside unit that starts the fight still latches it). With no fight the walk is recalled to the stand after 20 s (`body-pull-recall`) and the second 20 s walk pauses. Its shot walk is bounded to 20 yd off the stand, and the leash's roam distance while the hold is live is the nearer of its fight-point anchor and the stand, so the tank at its step-off point keeps the party held; after a release it reads the fight-point anchor, so an emergency release splits the members off the far point as before. A patrol that leaves the shot or sight band after the scan began is walked for from where the scan read it; an unread way pauses at 5 s.
-
-With `TortoiseBots.Run.StandPullAssistClear` on and a stand-pull pull row carrying flag `1048576` (with `8192` and `16777216`, never `536870912` or `2147483648`), the shot is held while another eligible creature outside the authored pack (not an exact row member) can assist the target now or at its 0-2.25 s predicted positions within the core's configured `CreatureFamilyAssistanceRadius` (default 10 yd; 0 disables the hold) plus `StandPullAssistMarginYd`. A hold logs `stand-assist-hold` (step, target spawn, nearest blocker entry/guid/spawn/xyz/distance/limit/aheadMs and total count) on the first blocked tick and every 5 s, `stand-assist-clear` once when the read clears, and pauses after 120 s blocked with `stand-assist-timeout` naming the blockers; an unread target holds too and a resume rechecks before any shot.
 
 The opening is logged whatever the key says: `stand-pull-order` when the pullback goes out (where the tank stands and its distance from the stand) and
 `stand-pull-open` on the fight's first tick (the same two numbers), and `stand-pull-tank-hold` for each walk back. With `TortoiseBots.Run.StandPullShotLosAhead` on, the `stand-pull-order` line also says `sight ahead yes/no (n samples)` with the walker's position and the last sample's position: the walker's positions 0.5-2.25 s ahead along its waypoint path (node-to-node legs, the 1.5 s early relaunch on long legs without a delay, node delays and backwards paths; its live spline on an exact-spline path; the walk from the arrived node without a spline) were in sight from the stand and, while the tank stands within 8 yd of the stand, from the tank, using the spell's own sight query (the creature's hit-sphere point, collision height, combat reach, `ModelIgnoreFlags::M2` and the lead bot's phase shift). A sample out of sight holds the shot and logs `stand-pull-ahead-blocked` at most once per 5 s per unit with the step, unit, walker position, first blocked offset and its point, and the stand or lead side. A pull cast that fails with `SPELL_FAILED_LINE_OF_SIGHT` and starts no fight is latched by pull guid and ends the pull at the top of the stand-pull sub-ticks, before the fight-back member walk, with a `stand-pull-shot-los-failed` event naming the step, unit, tank position and distance from the stand (`stand-pull-shot-los-failed` never ends a pull that has a fight).

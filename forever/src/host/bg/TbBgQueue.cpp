@@ -431,7 +431,7 @@ bool SendPort(Player* player, std::uint32_t listId, bool accept)
     return true;
 }
 
-// D5: the core's own pair, as BattleGroundHandler.cpp:575-582 does it, on every slot the bot holds for `listId`. The queue is
+// D5: the core's own pair, as BattleGroundHandler.cpp:594-601 does it, on every slot the bot holds for `listId`. The queue is
 // re-evaluated at once: the removed group must not stay matched into a selection pool.
 bool RemoveQueueSlots(Player* player, std::uint32_t listId, std::uint32_t bracket)
 {

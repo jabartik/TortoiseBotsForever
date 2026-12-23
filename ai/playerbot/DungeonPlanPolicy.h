@@ -170,8 +170,8 @@ namespace ai
     // DeferUnreachablePack); with this flag it pauses the run as before. Any other kind with this flag is refused (BadParam).
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
     // open_proof only: the proof entry is a creature (alive). Taken: 128 kPlanFlagStandPullPathParam, 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard, 67108864 kPlanFlagStandPullFightBack, 134217728 kPlanFlagLandingOnly, 268435456 kPlanFlagPartyBring, 536870912 kPlanFlagStandPullBody, 1073741824 kPlanFlagDoneAttackable, 2147483648 kPlanFlagStealthBait; no free bit left (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
-    // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
-    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull on a rest row and kPlanFlagStandPullAssistClear on a pull row).
+    // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold, the latter's bit also kPlanFlagKillOrder on a pull or boss; 65536 kPlanFlagEscortNpc;
+    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull on a rest row and kPlanFlagPullShotStop on a pull row).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
     // boss only: the boss may stand out of the party's reach by design (Stormwrought Ruins' Eldermaw 62661 swims a
     // pool whose bed is the only navmesh, cut off from the shore; specs/sw-eldermaw.md). Where the step would pause on
@@ -226,6 +226,12 @@ namespace ai
     // Run::startNpcDeadStep); a run resumed at the hold itself waits for a hostile unit as before. Any other kind, a hold with
     // a done flag, and a hold with kPlanFlagResetToGossip are refused (BadParam).
     constexpr std::uint32_t kPlanFlagDeadGossipOk = 32768;
+    // pull or boss only, "kill order" (the same bit as kPlanFlagDeadGossipOk: no free bit is left, so the loader and every
+    // reader check the row's kind). The step's skull follows a kill order: on a pull row the order of its own `entries`
+    // list, on a boss row the priorities of the open (ungated) kill_first tactic rows keyed on a unit of the fight or on
+    // the step's boss; ahead of the pack's own fallback (runtime/DungeonRunPolicy.h
+    // PickPackFocus, KillOrderStep). Five-man parties only. A row without it picks as before.
+    constexpr std::uint32_t kPlanFlagKillOrder = 32768;
     // hold only, a units hold (no done flag): the hold's event has a start NPC (the gossip step before it, e.g. the Disciple of Naralex) that must stay
     // alive for the escort to finish. The run reads that NPC around the lead bot; dead or gone for 10 s it stops the event with a named reason and goes
     // back to the gossip once (DungeonRunPolicy.h kEscortNpcGoneMs, EventFailed), so a respawned NPC can start it again. Any other kind is refused.
@@ -252,12 +258,12 @@ namespace ai
     // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
     // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
     constexpr std::uint32_t kPlanFlagRestFull = 1048576;
-    // pull only, together with kPlanFlagStandPull and kPlanFlagStandPullNoWalk, without kPlanFlagStandPullBody or
-    // kPlanFlagStealthBait (the same bit as kPlanFlagRestFull; the loader and every reader check the row's kind): with
-    // TortoiseBots.Run.StandPullAssistClear on, the stand pull holds its shot while another eligible creature outside
-    // the authored pack (not an exact row member) can assist the target now or at its predicted impact, and pauses
-    // after 120 s blocked. Any other kind, or a pull without those two flags or with body/stealth-bait, is refused.
-    constexpr std::uint32_t kPlanFlagStandPullAssistClear = 1048576;
+    // pull only, bit 20 shared with kPlanFlagRestFull (each read on its own step kind): a plain ranged pull of the run's
+    // current row stops a walking puller for his shot (PullActions.cpp PullShotStopReady). The cast check refuses a shot
+    // while he walks, so without it he can walk on into the pack. A stand pull fires from where he stands and reads
+    // nothing here. TortoiseBots.Run.PullShotStop does the same on every pull that is not a player's own. No committed row
+    // carried the bit when it took this meaning. Any kind but pull and rest is refused (BadParam).
+    constexpr std::uint32_t kPlanFlagPullShotStop = 1048576;
     // hold with kPlanFlagDoneData, no kPlanFlagEncounter: the data's own value only ever rises through the script's phases
     // (Zul'Farrak's pyramid event, data 1: 3 wave 1 ... 7 wave 3, 8 all trolls dead), so the hold is done when the data reads
     // `param` OR MORE, not only exactly `param`. Without it a hold that is entered after the event already passed its phase
@@ -925,7 +931,9 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagResetToGossip) && step.kind != PlanStepKind::Hold)
             return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagDeadGossipOk) && step.kind != PlanStepKind::Hold)
+        // Bit 32768 is kPlanFlagDeadGossipOk on a hold and kPlanFlagKillOrder on a pull or boss row.
+        if ((step.flags & kPlanFlagDeadGossipOk) && step.kind != PlanStepKind::Hold && step.kind != PlanStepKind::Pull &&
+            step.kind != PlanStepKind::Boss)
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagEscortNpc) && step.kind != PlanStepKind::Hold)
             return PlanStepRefusal::BadParam;
@@ -945,13 +953,8 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
             return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagStandPullAssistClear) && step.kind != PlanStepKind::Rest &&
-            step.kind != PlanStepKind::Pull)
-            return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagStandPullAssistClear) && step.kind == PlanStepKind::Pull &&
-            (!(step.flags & kPlanFlagStandPull) || !(step.flags & kPlanFlagStandPullNoWalk) ||
-             (step.flags & kPlanFlagStandPullBody) || (step.flags & kPlanFlagStealthBait)))
-            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest && step.kind != PlanStepKind::Pull)
+            return PlanStepRefusal::BadParam; // the same bit on a pull is kPlanFlagPullShotStop
         if ((step.flags & kPlanFlagDoneDataAtLeast) &&
             (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
             return PlanStepRefusal::BadParam;

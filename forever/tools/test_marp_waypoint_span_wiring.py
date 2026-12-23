@@ -37,8 +37,9 @@ class WaypointSpanGlue(unittest.TestCase):
         self.assertNotIn("== WAYPOINT_MOTION_TYPE", self.glue)
         # the four own reads: ObserveCreature, wait_clear's scan, the stand pull's units, the other patrols' scan
         self.assertEqual(self.glue.count("o.ownWaypoint = WalksWaypointPath(creature);"), 4)
-        # ... and the four formation-leader reads next to them, plus the lap read's and the body-pull scan's
-        self.assertEqual(self.glue.count("WalksWaypointPath(leader)"), 6)
+        # ... and the four formation-leader reads next to them, plus the lap read's, the body-pull scan's and the rescue read's
+        # standing test (StandsStill, #1265)
+        self.assertEqual(self.glue.count("WalksWaypointPath(leader)"), 7)
 
     def test_the_lap_read_uses_the_helper(self):
         lap = block(self.glue, "std::uint32_t PatrolLapMs(RunState* state, Creature* creature)", "// Once per spawn per run")

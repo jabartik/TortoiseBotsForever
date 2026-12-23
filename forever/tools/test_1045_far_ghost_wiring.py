@@ -118,7 +118,7 @@ class FarGhostWiring(unittest.TestCase):
         self.assertIn("pending.sentMs", arrivals)
         self.assertIn("t.sinceSentMs = nowMs >= pending.sentMs ? nowMs - pending.sentMs : 0u;", arrivals)
         self.assertIn("if (!rec.run.wipeReturnOwed && !rec.run.wipeReturnDue)", arrivals)
-        self.assertIn("rec.ghostRescuePending.clear();", arrivals)
+        self.assertIn("std::erase_if(rec.ghostRescuePending, [](auto const& p) { return p.second.raise.empty(); });", arrivals)
         self.assertIn("bot ? bot->GetLevel() : 0u", arrivals)
         self.assertIn("rec.run.plan, /*loneTrashGate=*/false, bot->GetLevel())", requests)
         finish = glue[glue.index("uint32 Finish(RunRec& rec"):]

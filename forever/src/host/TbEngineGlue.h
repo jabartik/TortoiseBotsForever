@@ -95,7 +95,7 @@ inline bool HasSpellCategoryCooldownCompat(Player const* player, uint32 category
 
 // Turn a unit to an angle now and tell the clients. T sets the orientation and sends a movement heartbeat
 // (`Unit::SendHeartBeat`); F has no such call (the heartbeat belongs to the movement generators) and turns a unit with a facing
-// spline, `SetFacingTo(ori, force)` (Unit.h:1226), which sets the orientation at its end and tells the clients itself.
+// spline, `SetFacingTo(ori, force)` (Unit.h:1229), which sets the orientation at its end and tells the clients itself.
 inline void SetOrientationAndSendCompat(Unit* unit, float angle) { unit->SetFacingTo(angle, true); }
 
 // The unit a chase or follow movement generator is going after (nullptr when the current generator is neither). T moved the
@@ -106,7 +106,7 @@ Unit* TargetedMovementTargetCompat(Unit* unit);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Auras, for the action log's dump of what a bot carries. T keeps a map of aura holders by spell id and 64 visible slots
-// as unit fields; F keeps the applied auras in a multimap by spell id (Unit.h:1343) and the visible ones in a set ordered by slot.
+// as unit fields; F keeps the applied auras in a multimap by spell id (Unit.h:1346) and the visible ones in a set ordered by slot.
 // ---------------------------------------------------------------------------------------------------------------
 inline std::vector<uint32> AuraSpellIdsCompat(Unit const* unit)
 {
@@ -172,7 +172,7 @@ inline ReputationRank const* ForcedReputationRankCompat(Player const* player, Fa
 }
 
 // Flags of a unit and a player. T `HasFlag(UNIT_FIELD_FLAGS, mask)` / `HasFlag(PLAYER_FLAGS, mask)` on the object's update fields,
-// F `HasUnitFlag` / `HasPlayerFlag` on the update data (Unit.h:872, Player.h:3059). Same bits by name.
+// F `HasUnitFlag` / `HasPlayerFlag` on the update data (Unit.h:875, Player.h:3059). Same bits by name.
 inline bool IsPlayerControlledCompat(Unit const* unit) { return unit->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED); }
 inline bool IsContestedPvpCompat(Player const* player) { return player->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP); }
 
