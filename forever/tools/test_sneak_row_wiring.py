@@ -62,8 +62,42 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('ResummonPetTemporaryUnSummonedIfAny', give_back)
 
     def test_a_bot_that_was_passive_keeps_its_own(self):
-        drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
-        self.assertIn('if (!PassiveOn(ai))\n            {\n                SetPassive(ai, true);\n                lent.passive = true;', drink)
+        quiet = function(read('TbRunSneak.cpp'), 'void Quiet(')
+        self.assertIn('if (!PassiveOn(ai))\n    {\n        SetPassive(ai, true);\n        lent.passive = true;', quiet)
+        self.assertIn('lent.block = true;', quiet)
+        self.assertIn('Quiet(ai, ', function(read('TbRunSneak.cpp'), 'Answer Drink('))
+
+    def test_everybody_is_quiet_before_the_first_pet_goes(self):
+        away = function(read('TbRunSneak.cpp'), 'Answer PetsAway(')
+        self.assertLess(away.index('Quiet(ai, '), away.index('SendAway('))
+        # two passes: all bots quiet first, then the pets
+        self.assertEqual(away.count('for (Player* bot : bots)'), 2)
+        send = function(read('TbRunSneak.cpp'), 'void SendAway(')
+        self.assertLess(send.index('->Unmount()'), send.index('UnsummonPetTemporaryIfAny'))   # a dismount calls the pet back
+        for part in ('InterruptSpell(', 'UnSummon()', 'IsCompanion(', 'TC_LOG_INFO'):
+            self.assertIn(part, send)
+
+    def test_the_look_counts_what_is_out_or_being_summoned(self):
+        sneak = read('TbRunSneak.cpp')
+        count = function(sneak, 'uint32 SummonsOut(')
+        for part in ('m_Controlled', 'IsAlive()', 'IsCompanion(', 'CastingSummon('):
+            self.assertIn(part, count)
+        self.assertIn('CREATURE_TYPE_NON_COMBAT_PET', function(sneak, 'bool IsCompanion('))
+        self.assertIn('m.sneakPets = SummonsOut(bot)', function(sneak, 'void ReadFacts('))
+
+    def test_no_summon_is_cast_while_the_row_holds_the_pets(self):
+        sneak = read('TbRunSneak.cpp')
+        block = function(sneak, 'bool BlocksSummon(PlayerbotAI* ai')
+        self.assertIn('.block', block)
+        self.assertIn('IsSummonSpell(', block)
+        effects = function(sneak, 'bool IsSummonSpell(')
+        for effect in ('SPELL_EFFECT_SUMMON)', 'SPELL_EFFECT_SUMMON_PET', 'SPELL_EFFECT_RESURRECT_PET', 'SPELL_EFFECT_TAMECREATURE',
+                       'SPELL_EFFECT_CREATE_TAMED_PET'):
+            self.assertIn(effect, effects)
+        # the gate every cast and item use of the bot AI passes, ahead of its "no boss plan" shortcut
+        plan = (ROOT / 'forever/src/host/TbHostBossPlanFight.cpp').read_text()
+        gate = function(plan, 'bool BlocksSpell(PlayerbotAI* ai')
+        self.assertLess(gate.index('sneakrow::BlocksSummon(ai, spellId)'), gate.index('AnyPlan()'))
 
     def test_the_walk_keeps_the_quiet(self):
         walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')

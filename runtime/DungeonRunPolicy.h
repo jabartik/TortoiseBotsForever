@@ -2370,6 +2370,7 @@ struct MemberFact
     std::uint32_t sneakAuraMs = 0;
     bool sneakBagsFull = false;   // no item and no room for one
     float sneakWayYd = -1.0f;     // the walk to the row's end from where he stands; < 0: no route (or not read)
+    std::uint32_t sneakPets = 0;  // pets, guardians, totems and demons he has out or is summoning (a companion is none)
 };
 
 // An instance door: where an area trigger into the plan's map puts a player
@@ -55370,6 +55371,7 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
         sm.auraLeftMs = m.sneakAuraMs;
         sm.bagsFull = m.sneakBagsFull;
         sm.wayYd = m.sneakWayYd;
+        sm.petsOut = m.sneakPets;
         in.members.push_back(sm);
     }
     for (const PlayerFact& p : f.players)

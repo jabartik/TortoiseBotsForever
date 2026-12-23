@@ -86,6 +86,7 @@ struct World
     float spread = 1.0f;         // every member this far from the lead bot (the lead bot at 0)
     float offX[5] = { 0, 0, 0, 0, 0 };
     float way[5] = { 0, 0, 0, 0, 0 }; // the walked way to the end; 0: the straight line, < 0: no route
+    std::uint32_t pets[5] = { 0, 0, 0, 0, 0 }; // pets, guardians, totems, demons out or being summoned
 };
 
 const char* const kNames[5] = { "Tanky", "Healy", "Mage", "Rogue", "Hunty" };
@@ -119,6 +120,7 @@ Facts Read(const World& w)
         m.sneakWayYd = w.way[i] != 0.0f ? w.way[i] : std::sqrt((m.x - kEndX) * (m.x - kEndX) + (m.y - kEndY) * (m.y - kEndY));
         m.sneakCdMs = w.cdMs[i];
         m.sneakAuraMs = w.auraMs[i];
+        m.sneakPets = w.pets[i];
         f.members.push_back(m);
         if (w.combat[i])
         {
@@ -166,7 +168,7 @@ void ToDrink(Run& r, World& w)
 {
     std::string order = T(r, w); // gather -> ready -> pets away
     CHECK(order == "sneak pets away");
-    CHECK(r.sneakState.petsAway && !r.sneakState.quiet);
+    CHECK(r.sneakState.petsAway && r.sneakState.quiet); // passive goes with the pets order, before anything is unsummoned
     order = T(r, w);
     CHECK(order == kDrink);
     CHECK(r.sneakState.quiet);
@@ -804,6 +806,94 @@ void TestOwedStaysUntilGivenBack()
     CHECK(book.size() == 1 && book.count(2) == 1);
 }
 
+// The pets-away order quiets everybody; the drink follows only when the next look finds nobody with a pet out.
+void TestPetCalledBackBeforeTheDrink()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    CHECK(T(r, w) == "sneak pets away");
+    CHECK(r.sneakState.quiet);
+    w.pets[4] = 1; // the hunter's pet is back
+    CHECK(T(r, w) == "sneak pets away");
+    CHECK(Has(r.note, "1 pet(s) still out") && Has(r.note, "Hunty"));
+    w.pets[4] = 0;
+    CHECK(T(r, w) == kDrink);
+    CHECK(r.state == State::Running);
+}
+
+// A pet that stays: sent away twice more, then the pause; the potion is never used.
+void TestPetStillOutPauses()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    CHECK(T(r, w) == "sneak pets away");
+    w.pets[4] = 1;
+    w.pets[2] = 1;
+    CHECK(T(r, w) == "sneak pets away");
+    CHECK(T(r, w) == "sneak pets away");
+    std::string const order = T(r, w);
+    CHECK(!IsSneakOrder(order));
+    CHECK(r.state == State::Paused);
+    CHECK(Has(r.note, "2 pet(s) still out") && Has(r.note, ".bot run resume"));
+    CHECK(!r.sneakState.Active());
+}
+
+// A pet that appears after the potion keeps the walk back until it is gone.
+void TestPetBeforeTheWalkHoldsIt()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToDrink(r, w);
+    Everyone(w, 18000);
+    w.pets[4] = 1;
+    CHECK(T(r, w) == "sneak pets away");
+    w.pets[4] = 0;
+    CHECK(T(r, w) == "sneak walk 92.0 155.0 109.5 3.0");
+}
+
+// A pet that appears on the walk is sent away at the next tick, every time, and the walk goes on.
+void TestPetOnTheWayIsSentAway()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToWalk(r, w);
+    for (int i = 0; i < 2; ++i)
+    {
+        w.pets[4] = 1;
+        CHECK(T(r, w) == "sneak pets away");
+        CHECK(Has(r.note, "Hunty"));
+        w.pets[4] = 0;
+        CHECK(T(r, w).empty());
+    }
+    CHECK(r.state == State::Running && r.sneakState.phase == sneak::Phase::Walk);
+    AtEnd(w);
+    CHECK(T(r, w) == "sneak end");
+    CHECK(r.step == 2 && !r.sneakState.Active());
+}
+
+// The summon block: kept while only the quiet goes (a failed drink), lifted once the pets are due back (done, failed, stopped, left),
+// also for a bot that cannot be given its pet yet and for one that had nothing else lent.
+void TestSummonBlockLifted()
+{
+    std::map<std::uint64_t, sneak::Owed> book;
+    book[1].block = true;                    // passive already, no pet: nothing but the block
+    book[2].block = book[2].passive = book[2].pet = true;
+    auto const notReady = [](std::uint64_t, sneak::Owed&) {};
+    sneak::SettleOwed(book, notReady);
+    CHECK(book.size() == 2 && book[1].block && book[2].block);
+    book[1].duePassive = book[2].duePassive = true; // quiet off after a failed drink
+    sneak::SettleOwed(book, notReady);
+    CHECK(book.size() == 2 && book[1].block && book[2].block);
+    book[1].duePet = book[2].duePet = true;         // the row's end, a pause, a stop
+    sneak::SettleOwed(book, notReady);
+    CHECK(book.count(1) == 0);
+    CHECK(book.count(2) == 1 && !book[2].block && book[2].pet);
+}
+
 // ---- 8. the plan loader ----
 void TestLoaderRefusals()
 {
@@ -938,6 +1028,11 @@ int main()
     RUN(TestOwnSpotAcrossAWallTakesTheCentre);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
+    RUN(TestPetCalledBackBeforeTheDrink);
+    RUN(TestPetStillOutPauses);
+    RUN(TestPetBeforeTheWalkHoldsIt);
+    RUN(TestPetOnTheWayIsSentAway);
+    RUN(TestSummonBlockLifted);
     RUN(TestLoaderRefusals);
     RUN(TestItemNeed);
     if (gFailures)
