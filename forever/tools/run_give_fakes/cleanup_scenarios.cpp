@@ -145,6 +145,16 @@ static void ACrashInTheSettlementLeavesNoHalf()
     EXPECT(gDb.items.empty() && gDb.ledger.empty(), "the next start did not finish");
 }
 
+// The database user may not alter tables: the settlement stops, the server goes on, nothing is deleted.
+static void AColumnThatCannotBeAddedDeletesNothing()
+{
+    TwoLeftovers();
+    gDb.columns["ai_run_given_item"].erase("stamp");
+    gAlterRefused = true;
+    Startup();
+    EXPECT(gDb.items.size() == 2 && gDb.ledger.size() == 2, "something went without the column");
+}
+
 static void NoLeftoversCostOneRead()
 {
     ResetWorld();
@@ -165,6 +175,7 @@ int main()
     AnUnansweredReadKeepsTheRow();
     ACrashInTheSettlementLeavesNoHalf();
     NoLeftoversCostOneRead();
+    AColumnThatCannotBeAddedDeletesNothing();
 #endif
     std::printf("cleanup scenarios: %d failed\n", gFailed);
     return gFailed ? 1 : 0;

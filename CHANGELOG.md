@@ -7,7 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: every item a run gives (plan items, potions) is counted: what a bot uses is noted as it uses it, and only the run's unused share is taken back, also after a teleport; looted copies stay with the bot
 - Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (default off; needs the characters migration `2026_12_23_00_tb_run_given_left.sql`; #1265)
 
-- Run leader and AhBot: rows an earlier server start left (run-given items, auction sales) are settled once at world startup, before any login, and nothing is deleted for them afterwards; characters migration `2026_12_23_01_tb_row_stamp.sql` adds a `stamp` column
+- Run leader and AhBot: closes a gap in how what an earlier server start left is handled; characters migration `2026_12_23_10_tb_row_stamp.sql`
 - AhBot: finishing a sale at startup removes only item rows that are still that sale's (same item, owned by the seller)
 - Run leader: a needed item a run hands out always gets its own ledger row, replacing a leftover row of the same item guid (#1265)
 - Run leader: after a crash, a bot's login cleanup of run-given items deletes only an item that bot holds, of the ledger's kind; an item guid handed out again is left alone (#1265)

@@ -207,7 +207,7 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
             "state.payoutCommits.push_back(SendSoldMail(record))", "state.payoutCommits.push_back(SendRefundMail(record))",
             "DisposeJournalItems(record, true)", "TbCharStore::DropLeftoverBuyout(record.auctionId)")
     require(leftovers, "SettleLeftoverSales", "TbCharStore::LoadBuyouts(", "record.stamp == TbCharStore::ProcessStamp()",
-            "SettleLeftoverSale(state, record)", "TbCharStore::MarkBuyoutOpen(record.auctionId)")
+            "SettleLeftoverSale(state, record)", "TbCharStore::MarkBuyout(record.auctionId, TbCharStore::kOpenRow)")
     if "if (evidence->auctionListed)" in recover:
         raise AssertionError("a listed journal row must not be dropped on its own (review: a split can commit a "
                              "payout and leave the delete behind)")

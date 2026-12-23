@@ -42,6 +42,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -82,6 +83,9 @@ constexpr std::uint32_t kSettlementChecksPerTick = 4;
 constexpr std::uint64_t kPayoutRetryMs = 1000;
 // A leftover sale owes at most a row delete or bid write and two mails; one more pass reads the end.
 constexpr std::uint32_t kLeftoverPasses = 4;
+// A leftover row's unanswered read at startup is asked this many more times, this far apart.
+constexpr std::uint32_t kLeftoverReadRetries = 3;
+constexpr std::uint32_t kLeftoverRetryWaitMs = 1000;
 
 struct ItemState
 {
@@ -886,6 +890,15 @@ std::optional<bool> AuctionIsTheSales(TbCharStore::BuyoutRecord const& record)
         (record.itemGuids.empty() || matching == record.itemGuids.size());
 }
 
+// An earlier start's row under the number of a sale about to be journalled: the write replaces it.
+void LogReplacedRow(std::uint32_t auctionId)
+{
+    if (std::optional<std::uint64_t> const seller = TbCharStore::OlderBuyoutSeller(auctionId))
+        TC_LOG_WARN("tortoisebots",
+            "TortoiseBots: the journal row an earlier start kept for auction {} (seller character {}) is replaced by a new sale under that number",
+            auctionId, *seller);
+}
+
 // One bid the rule asked for: journal it, then write the outbid bidder's refund and the auctionhouse row in one
 // transaction. The outbid bidder and the poster are offline (IsMarketListing), so nothing reaches a live mailbox
 // before the commit. The refund is written in the settlement (not by the core's own outbid call) so it carries the
@@ -903,6 +916,7 @@ bool StartBid(State& state, AuctionHouseObject* house, std::uint32_t houseId, st
         return true;
 
     TbCharStore::BuyoutRecord const record = MakeBidRecord(houseId, auctionId, *posting, buyer, amount);
+    LogReplacedRow(auctionId);
     if (!TbCharStore::RecordBuyout(record))
     {
         TC_LOG_ERROR("tortoisebots",
@@ -1027,6 +1041,7 @@ bool StepBuyOne(State& state)
         return StartBid(state, house, houseId, auctionId, posting, buyer, eval.amount);
 
     TbCharStore::BuyoutRecord const record = MakeBuyoutRecord(houseId, auctionId, *posting, buyer, total);
+    LogReplacedRow(auctionId);
     if (!TbCharStore::RecordBuyout(record))
     {
         TC_LOG_ERROR("tortoisebots",
@@ -1877,34 +1892,50 @@ void SettleLeftoverSales()
             return;
         }
     }
-    std::optional<std::vector<TbCharStore::BuyoutRecord>> const rows = TbCharStore::LoadBuyouts();
+    std::optional<std::vector<TbCharStore::BuyoutRecord>> rows = TbCharStore::LoadBuyouts();
+    for (std::uint32_t retry = 0; !rows && retry < kLeftoverReadRetries; ++retry)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(kLeftoverRetryWaitMs));
+        rows = TbCharStore::LoadBuyouts();
+    }
     if (!rows)
     {
-        TC_LOG_WARN("tortoisebots", "TortoiseBots: the auction journal could not be read; its rows are kept for the next start");
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the auction journal could not be read at startup; its rows are kept for the next start");
         return;
     }
-    std::uint32_t unread = 0, open = 0;
+    std::uint32_t open = 0;
     for (TbCharStore::BuyoutRecord const& record : *rows)
     {
-        if (record.stamp == TbCharStore::ProcessStamp())
+        if (record.stamp == TbCharStore::ProcessStamp() || record.stamp == TbCharStore::kHeldRow)
             continue;
-        switch (SettleLeftoverSale(state, record))
+        // A read that does not answer is asked again now: by the next start the seller may have emptied his mail or the
+        // listing may have run out, and the row would pay a second time.
+        Leftover outcome = SettleLeftoverSale(state, record);
+        for (std::uint32_t retry = 0; outcome == Leftover::Unread && retry < kLeftoverReadRetries; ++retry)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kLeftoverRetryWaitMs));
+            outcome = SettleLeftoverSale(state, record);
+        }
+        switch (outcome)
         {
             case Leftover::Unread:
-                ++unread;
+                TbCharStore::MarkBuyout(record.auctionId, TbCharStore::kHeldRow);
+                TC_LOG_ERROR("tortoisebots",
+                    "TortoiseBots: the journal row of auction {} in house {} (seller character {}, {} copper) could not be checked at startup; it is kept and never paid automatically",
+                    record.auctionId, record.houseId, record.sellerGuid, record.total);
                 break;
             case Leftover::Open:
-                TbCharStore::MarkBuyoutOpen(record.auctionId);
+                TbCharStore::MarkBuyout(record.auctionId, TbCharStore::kOpenRow);
                 ++open;
                 break;
             case Leftover::Done:
                 break;
         }
     }
-    if (unread || open)
+    if (open)
         TC_LOG_WARN("tortoisebots",
-            "TortoiseBots: of the auction journal's rows of earlier starts, {} could not be checked and {} still owe a payout; both are tried again at the next start",
-            unread, open);
+            "TortoiseBots: {} auction journal row(s) of earlier starts still owe a payout; tried again at the next start",
+            open);
 }
 
 void Update(std::uint32_t diff)

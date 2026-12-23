@@ -11,53 +11,6 @@
 
 inline constexpr int ITEM_REMOVED = 2;
 
-namespace TbCharStore
-{
-inline constexpr char const* kBuyoutTable = "tortoise_bots_ahbot_buyout";
-
-struct BuyoutEvidence
-{
-    bool auctionListed = false;
-    bool soldMail = false;
-    bool refundMail = false;
-};
-struct BidEvidence
-{
-    bool auctionListed = false;
-    uint64 rowBidder = 0;
-    uint64 rowAmount = 0;
-    bool refundMail = false;
-};
-
-inline std::string GuidListSql(std::vector<uint64> const& guids)
-{
-    std::string out;
-    for (uint64 guid : guids)
-        out += (out.empty() ? "" : ",") + std::to_string(guid);
-    return out;
-}
-inline bool HasBuyoutJournal(bool* = nullptr) { return gFail != "information_schema"; }
-inline std::optional<std::vector<BuyoutRecord>> LoadBuyouts()
-{
-    ++gQueries;
-    if (gFail == "journal")
-        return std::nullopt;
-    std::vector<BuyoutRecord> rows;
-    for (auto const& [id, record] : gDb.journal)
-        rows.push_back(record);
-    return rows;
-}
-inline bool DropBuyout(uint32 id)
-{
-    if (gCommitsLeft && gDb.journal.count(id) && gDb.journal[id].stamp == ProcessStamp())
-        gDb.journal.erase(id);
-    return true;
-}
-inline void DropLeftoverBuyout(uint32 id) { if (gCommitsLeft) gDb.journal.erase(id); }
-inline void MarkBuyoutOpen(uint32 id) { if (gCommitsLeft && gDb.journal.count(id)) gDb.journal[id].stamp = kOpenRow; }
-inline void DeleteAuctionRow(uint32 id) { if (gCommitsLeft) gDb.auctions.erase(id); }
-}
-
 struct AuctionPosting
 {
     uint32 Id = 0;
@@ -115,13 +68,14 @@ inline State& Get()
 inline constexpr uint32 kJournalRecoveryPerTick = 8;
 inline constexpr uint64 kJournalRecoveryRetryMs = 5000;
 inline constexpr uint32 kLeftoverPasses = 4;
+inline constexpr uint32 kLeftoverReadRetries = 3;
+inline constexpr uint32 kLeftoverRetryWaitMs = 0;    // the test does not sleep
 inline uint64 NowMs() { return 0; }
 inline bool PayoutsInFlight(State&) { return false; }
-inline void UpgradeBuyoutJournal() {}
 
 inline std::optional<TbCharStore::BuyoutEvidence> EvidenceFor(TbCharStore::BuyoutRecord const& record)
 {
-    if (gFail == "evidence")
+    if (Unanswered("evidence"))
         return std::nullopt;
     std::string const id = std::to_string(record.auctionId);
     return TbCharStore::BuyoutEvidence{ gDb.auctions.count(record.auctionId) != 0, gDb.mail.count("sold:" + id) != 0,

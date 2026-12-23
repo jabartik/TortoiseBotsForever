@@ -15,7 +15,7 @@ import run_give_world  # noqa: E402
 SOURCE = run_give_world.ROOT / "forever" / "src" / "host" / "TbHostAhBot.cpp"
 # Every journal function a startup or a tick may delete through; the ones a build has are cut, in source order.
 FUNCTIONS = (
-    "CommitAndWait", "DisposeJournalItems", "AuctionIsTheSales", "FinishListedJournalSale", "WaitForPayouts",
+    "UpgradeBuyoutJournal", "CommitAndWait", "DisposeJournalItems", "AuctionIsTheSales", "FinishListedJournalSale", "WaitForPayouts",
     "SettleLeftoverSale", "SettleLeftoverSales", "RecoverBuyouts",
 )
 

@@ -245,7 +245,7 @@ static void AnUnreadColumnProbeDefersTheLoginCleanup()
     Player* bot = AddPlayer(1);
     gDb.items[200] = DbItem{ 1, kMana, 8, INVENTORY_SLOT_BAG_0, 23 };
     gDb.ledger[200] = LedgerRow{ 1, kMana, 5, 1000 };
-    gFail = "left_count probe";
+    gFail = "'left_count'";
     bot->Load();
     CleanupGivenOnLogin(bot);
     EXPECT(bot->GetItemCount(kMana) == 8, "the stack was destroyed on an unanswered probe");
