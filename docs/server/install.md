@@ -137,73 +137,123 @@ There is no release semver in the module itself: the build identifies itself as 
 
 ## Updating
 
-Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux; set these five names to your own paths first.
+Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.
+
+Set these names to your own paths and database names first, and set them again in every new terminal:
 
 ```bash
 CORE=~/ForeverCore                 # the core checkout
 BIN=~/server/bin                   # worldserver and bnetserver
 CONF=~/server/etc                  # the folder with worldserver.conf
-SRC=$CORE                          # SourceDirectory in worldserver.conf (empty there: the core checkout)
-BACKUP=~/tortoisebots-backup       # a new, empty folder
+SRC=~/ForeverCore                  # SourceDirectory in worldserver.conf (empty there: the core checkout)
+BACKUP=~/tortoisebots-backup-$(date +%Y-%m-%d)   # this update's own folder; in a new terminal write its name out
+AUTH_DB=auth                       # the four database names from your worldserver.conf
+CHARACTERS_DB=characters
+WORLD_DB=world
+HOTFIXES_DB=hotfixes
 ```
 
-The database commands read the user, password and host from your MySQL option file (`~/.my.cnf`, `[client]` section, readable by you only). The names `auth`, `characters`, `world` and `hotfixes` are the defaults: use the names from your `worldserver.conf`.
+The database commands read the user, password and host from your MySQL option file (`~/.my.cnf`, `[client]` section, readable by you only). A block that starts with `( set -eu` stops at its first failing command, and an empty name stops it too. Its `echo` line prints only when everything before it worked: **do not go on without that line.**
 
 1. **Stop the server.** In the worldserver console type `server shutdown 10`, then stop bnetserver.
-2. **Back up the databases**, all four:
+2. **Back up the databases**, all four. The block refuses a folder that already exists, so an older backup is never written over.
    ```bash
-   mkdir -p "$BACKUP/db" "$BACKUP/bin"
-   for db in auth characters world hotfixes; do
-     mysqldump --single-transaction --routines --events --hex-blob --databases "$db" > "$BACKUP/db/$db.sql" || echo "BACKUP FAILED: $db"
-   done
+   ( set -eu
+     umask 077
+     mkdir "${BACKUP:?}"
+     mkdir "${BACKUP:?}/db"
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       mysqldump --single-transaction --routines --events --hex-blob --databases "$db" > "${BACKUP:?}/db/$db.part"
+       mv "${BACKUP:?}/db/$db.part" "${BACKUP:?}/db/$db.sql"
+     done
+     echo "Step 2 done: ${BACKUP:?}"
+   )
    ```
-   Do not go on if a line says `BACKUP FAILED`.
-3. **Back up the config files, the programs and the SQL folder**, and write down the versions you run now:
+   If step 2 or step 3 fails half way, set `BACKUP` to a new name and run step 2 and step 3 again.
+3. **Back up the config files, the whole program folder and the SQL folder**, and write down the versions you run now. The program folder holds your certificate and key too.
    ```bash
-   cp -a "$CONF" "$BACKUP/conf"
-   cp -a "$BIN"/worldserver "$BIN"/bnetserver "$BIN"/tortoise-observability* "$BACKUP/bin/"
-   cp -a "$SRC/sql" "$BACKUP/sql"
-   git -C "$CORE" rev-parse HEAD > "$BACKUP/core-version"
-   git -C "$CORE/src/modules/TortoiseBots" rev-parse HEAD > "$BACKUP/module-version"
+   ( set -eu
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       test -s "${BACKUP:?}/db/$db.sql"
+     done
+     mkdir "${BACKUP:?}/bin" "${BACKUP:?}/conf" "${BACKUP:?}/sql"
+     cp -a "${BIN:?}/." "${BACKUP:?}/bin/"
+     cp -a "${CONF:?}/." "${BACKUP:?}/conf/"
+     cp -a "${SRC:?}/sql/." "${BACKUP:?}/sql/"
+     git -C "${CORE:?}" rev-parse HEAD > "${BACKUP:?}/core-version"
+     git -C "${CORE:?}/src/modules/TortoiseBots" rev-parse HEAD > "${BACKUP:?}/module-version"
+     touch "${BACKUP:?}/complete"
+     echo "Step 3 done: the backup is complete"
+   )
    ```
-   The dashboard program is only there if you installed it; without it `cp` reports that one name and copies the rest.
-4. **Get the new module version** (it names the core version it needs): check out the release tag. If you follow a branch instead, use `git pull`.
+   Do not make another backup of this folder after step 4 has begun: it would hold the new version.
+4. **Get the new module version** (it names the core version it needs): check out the release tag. If you follow a branch instead, use `git pull` in place of the `git checkout` line.
    ```bash
-   cd "$CORE/src/modules/TortoiseBots"
-   git fetch --tags
-   git checkout <release tag>
+   ( set -eu
+     RELEASE=v1.0.0                 # the release you update to
+     test -f "${BACKUP:?}/complete"
+     cd "${CORE:?}/src/modules/TortoiseBots"
+     git fetch --tags
+     git checkout "${RELEASE:?}"
+     echo "Step 4 done"
+   )
    ```
-5. **Update the core to the pinned version**, with its database files. Keep your databases: never load the base database files over them.
+5. **Update the core to the pinned version**, with its database files. Keep your databases: never load the base database files over them. The block stops when your core is newer than the pinned version, or has commits of its own: going back to an older core on databases a newer one has changed can keep the server from starting. In that case stop here and keep your core, or go back.
    ```bash
-   cd "$CORE"
-   git fetch
-   git checkout "$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     cd "${CORE:?}"
+     git fetch
+     pin="$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
+     if ! git merge-base --is-ancestor HEAD "${pin:?}"; then
+       echo "STOP: your core is not older than the pinned version ${pin:?}"
+       exit 1
+     fi
+     git checkout "${pin:?}"
+     if [ "${SRC:?}" != "${CORE:?}" ]; then
+       cp -a "${CORE:?}/sql/." "${SRC:?}/sql/"
+     fi
+     echo "Step 5 done"
+   )
    ```
-   If `SourceDirectory` is not the core checkout, copy the core's new `sql/` folder there too.
-6. **Build and install.** Delete the old dashboard download first, or the old dashboard program is kept.
+6. **Build and install.** The old dashboard download is deleted first, or the old dashboard program is kept. The install writes the core's own `bnetserver.cert.pem` and `bnetserver.key.pem` into the program folder, so the block puts yours back afterwards.
    ```bash
-   rm -rf build/tortoise-observability
-   cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
-   cmake --build build -j"$(nproc)"
-   cmake --install build
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     cd "${CORE:?}"
+     rm -rf "${CORE:?}/build/tortoise-observability"
+     cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+     cmake --build build -j"$(nproc)"
+     cmake --install build
+     for file in bnetserver.cert.pem bnetserver.key.pem; do
+       if [ -f "${BACKUP:?}/bin/$file" ]; then
+         cp -a "${BACKUP:?}/bin/$file" "${BIN:?}/$file"
+       fi
+     done
+     echo "Step 6 done"
+   )
    ```
-7. **Copy the module's SQL** and make sure all three databases have their include row. Servers set up from an older page often have no row for `hotfixes`.
+7. **Copy the module's SQL** and make sure all three databases have their include row. Servers set up from an older page often have no row for `hotfixes`. The paths in the rows are the same whatever your databases are called.
    ```bash
-   mkdir -p "$SRC/sql/tortoisebots"
-   cp -a src/modules/TortoiseBots/forever/sql/world src/modules/TortoiseBots/forever/sql/characters \
-     src/modules/TortoiseBots/forever/sql/hotfixes "$SRC/sql/tortoisebots/"
-   for db in world characters hotfixes; do
-     mysql "$db" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/$db', 'RELEASED')"
-   done
+   ( set -eu
+     module="${CORE:?}/src/modules/TortoiseBots/forever/sql"
+     mkdir -p "${SRC:?}/sql/tortoisebots"
+     cp -a "${module:?}/world" "${module:?}/characters" "${module:?}/hotfixes" "${SRC:?}/sql/tortoisebots/"
+     mysql "${WORLD_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/world', 'RELEASED')"
+     mysql "${CHARACTERS_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/characters', 'RELEASED')"
+     mysql "${HOTFIXES_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/hotfixes', 'RELEASED')"
+     echo "Step 7 done"
+   )
    ```
-   If you apply SQL by hand instead, skip the rows and run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
+   If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
 8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
 9. **See what the first start will run** (needs the `pymysql` package):
    ```bash
-   python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world stopped \
-     --db-defaults ~/.my.cnf --source-dir "$SRC" --worldserver-conf "$CONF/worldserver.conf"
+   python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
+     --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \
+     --world-db "${WORLD_DB:?}" --characters-db "${CHARACTERS_DB:?}" --hotfixes-db "${HOTFIXES_DB:?}"
    ```
-   It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read.
+   It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
 10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
 
     | Log line | Meaning |
@@ -223,21 +273,39 @@ The database commands read the user, password and host from your MySQL option fi
 This returns the server to the moment of the backup: everything played since then is lost.
 
 1. Stop worldserver and bnetserver.
-2. Replace all four databases. Drop them first: loading a backup over an updated database leaves the new tables behind.
+2. Set the names from the start of [Updating](#updating) again. `BACKUP` is the folder step 2 made: write its name out, for example `BACKUP=~/tortoisebots-backup-2026-01-31`, with your date.
+3. Replace all four databases. They are dropped first: loading a backup over an updated database leaves the new tables behind. Nothing is dropped unless the backup is complete.
    ```bash
-   for db in auth characters world hotfixes; do
-     test -s "$BACKUP/db/$db.sql" && mysql -e "DROP DATABASE $db" && mysql < "$BACKUP/db/$db.sql"
-   done
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       test -s "${BACKUP:?}/db/$db.sql"
+     done
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       mysql -e "DROP DATABASE IF EXISTS \`$db\`"
+       mysql < "${BACKUP:?}/db/$db.sql"
+     done
+     echo "Databases are back"
+   )
    ```
-3. Put back the programs, the config files and the SQL folder:
+4. Put back the programs, the config files and the SQL folder. The SQL folder of the update is kept beside it under a dated name.
    ```bash
-   cp -a "$BACKUP"/bin/. "$BIN/"
-   cp -a "$BACKUP"/conf/. "$CONF/"
-   git -C "$CORE" checkout "$(cat "$BACKUP/core-version")"
-   git -C "$CORE/src/modules/TortoiseBots" checkout "$(cat "$BACKUP/module-version")"
-   mv "$SRC/sql" "$SRC/sql.new" && cp -a "$BACKUP/sql" "$SRC/sql"
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     cp -a "${BACKUP:?}/bin/." "${BIN:?}/"
+     cp -a "${BACKUP:?}/conf/." "${CONF:?}/"
+     core="$(cat "${BACKUP:?}/core-version")"
+     module="$(cat "${BACKUP:?}/module-version")"
+     git -C "${CORE:?}" checkout "${core:?}"
+     git -C "${CORE:?}/src/modules/TortoiseBots" checkout "${module:?}"
+     if [ -d "${SRC:?}/sql" ]; then
+       mv "${SRC:?}/sql" "${SRC:?}/sql.updated-$(date +%Y-%m-%d-%H%M%S)"
+     fi
+     cp -a "${BACKUP:?}/sql" "${SRC:?}/sql"
+     echo "Files are back"
+   )
    ```
-4. Start the server. It must not apply any update.
+5. Start the server. It must not apply any update.
 
 ### Checking before a restart
 
