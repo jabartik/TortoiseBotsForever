@@ -57,7 +57,6 @@ constexpr float kWalkYdPerSec = 7.0f;           // the walking pace the needed a
 constexpr std::uint32_t kWalkMarginMs = 1500;   // ... plus this
 
 constexpr std::uint32_t kAuraKeepMs = 15000;      // a second round of drinking leaves a member with this much invisibility alone
-constexpr std::uint32_t kRoundMs = 4000;          // the ticks between a failed round and the next use order
 constexpr std::uint32_t kItemGraceMs = 2000;      // a missing item pauses after this: the give of the row comes one tick after the wait begins
 constexpr float kLineMarginYd = 5.0f;             // "clear": no living hostile within its waking reach plus this of any point of the walk
 constexpr float kLineStepYd = 10.0f;              // the hostile read is made every this many yards of the walk
@@ -202,7 +201,6 @@ struct State
     bool auraLogged = false;
     std::uint32_t seenCount = 0;
     std::string who;                                // the member the last wait or failure names
-    std::vector<std::string> kept;                  // the members a failed round left invisible long enough: not drinking again
 
     bool Active() const { return quiet || petsAway; }
     void Reset() { *this = State(); }
@@ -301,20 +299,20 @@ inline bool AtEnd(const In& in, const Member& m)
     return m.onMap && AtPoint(m.x, m.y, m.z, in.endX, in.endY, in.endZ, ArriveYd(in), kHeightYd);
 }
 
-// Some of the party is over already (a resume after a pause in the middle): nobody is walked back and nobody gathers, the ones
-// left behind drink where they stand and walk.
-inline bool AnyAtEnd(const In& in)
-{
-    for (const Member& m : in.members)
-        if (AtEnd(in, m))
-            return true;
-    return false;
-}
-
 // On the end side: nearer to the end than to the start (the seen party's way out: it is not walked back through the room).
 inline bool EndSide(const In& in, const Member& m)
 {
     return m.onMap && Dist3(m.x, m.y, m.z, in.endX, in.endY, in.endZ) < Dist3(m.x, m.y, m.z, in.startX, in.startY, in.startZ);
+}
+
+// Some of the party is over already, or on the end side of the line (a resume after a pause in the middle): nobody is walked back and nobody gathers, the ones
+// left behind drink where they stand and walk.
+inline bool AnyAtEnd(const In& in)
+{
+    for (const Member& m : in.members)
+        if (EndSide(in, m))
+            return true;
+    return false;
 }
 
 inline float LineYd(const In& in)
@@ -331,16 +329,6 @@ inline std::uint32_t NeededAuraMs(const In& in)
 inline std::uint32_t WalkTimeMs(const In& in)
 {
     return static_cast<std::uint32_t>(LineYd(in) / kWalkYdPerSec * 1000.0f);
-}
-
-// A member that need not drink again: it has enough invisibility left, or had it when the round failed and the few ticks of
-// the next round are all that has gone since (kRoundMs).
-inline bool KeptInvisible(const State& s, const In& in, const Member& m)
-{
-    std::uint32_t const keep = KeepAuraMs(WalkTimeMs(in));
-    if (m.auraLeftMs >= keep)
-        return true;
-    return std::find(s.kept.begin(), s.kept.end(), m.name) != s.kept.end() && m.auraLeftMs + kRoundMs >= keep;
 }
 
 inline std::string Place(const Member& m)
@@ -568,8 +556,9 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 {
                     if (m.player || AtEnd(in, m))
                         continue;
-                    // Invisible with time to spare (a second round of drinking): neither the item nor the cooldown matters.
-                    if (KeptInvisible(s, in, m))
+                    // Invisible with time to spare for the whole walk: neither the item nor the cooldown matters. Anybody with less
+                    // waits out the cooldown, so a second round goes out only when everybody still has enough.
+                    if (m.auraLeftMs >= KeepAuraMs(WalkTimeMs(in)))
                         continue;
                     if (!m.hasItem)
                     {
@@ -654,7 +643,6 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 s.walkMs = 0;
                 s.walkSent = true;
                 s.failures = 0;
-                s.kept.clear();
                 o.act = Act::Walk;
                 std::uint32_t const needed = NeededAuraMs(in);
                 std::string shortAura;
@@ -673,11 +661,6 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             {
                 // Not everybody: nobody walks, quiet off, back to Ready.
                 ++s.failures;
-                // Judged now, in whole seconds: by the next tick another second of it is gone.
-                s.kept.clear();
-                for (const Member& m : in.members)
-                    if (!m.player && (m.auraLeftMs + 999) / 1000 * 1000 >= KeepAuraMs(WalkTimeMs(in)))
-                        s.kept.push_back(m.name);
                 s.quiet = false;
                 s.drinkSent = false;
                 s.resent = false;

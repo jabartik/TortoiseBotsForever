@@ -578,8 +578,8 @@ void TestPartlyAcrossLeadLeftBehind()
     CHECK(order == "sneak pets away");
 }
 
-// ---- 7h. a failed round: the members that got their invisibility are not waited for on their cooldown ----
-void TestFailedRoundKeepsTheInvisible()
+// ---- 7h. a failed round: 15 s at the failure are too little by the next round, so it waits out the cooldown, no second use ----
+void TestFailedRoundWaitsOutTheCooldown()
 {
     DungeonPlan plan = Plan();
     Run r = Start(&plan, 1);
@@ -589,17 +589,32 @@ void TestFailedRoundKeepsTheInvisible()
     w.auraMs[4] = 0;                 // the hunter's did not take
     for (int i = 0; i < 4; ++i)
         w.cdMs[i] = 600000;          // the others drank
-    bool again = false;
-    for (int i = 0; i < 8 && !again; ++i)
+    int later = 0;
+    for (int i = 0; i < 8; ++i)
     {
         std::string const order = T(r, w);
         for (int m = 0; m < 4; ++m)
             w.auraMs[m] -= 1000;     // a second a tick
-        if (r.sneakState.failures == 1 && order == kDrink)
-            again = true;
+        if (r.sneakState.failures == 1 && order.compare(0, 11, "sneak drink") == 0)
+            ++later;
     }
-    CHECK(again);
-    CHECK(r.state == State::Running);
+    CHECK(later == 0);
+    CHECK(r.state == State::Running && Has(r.note, "on cooldown"));
+}
+
+// ---- 7i. paused 5 yd short of the landing: on the end side, so nobody is walked back ----
+void TestShortOfTheLandingWalksNobodyBack()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    AtEnd(w);
+    w.x = kEndX + 5.0f;
+    std::string order = T(r, w);
+    CHECK(order.compare(0, 5, "move ") != 0);
+    CHECK(order == "sneak pets away");
+    order = T(r, w);
+    CHECK(order == kDrink);
 }
 
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
@@ -758,7 +773,8 @@ int main()
     RUN(TestInvisibleMemberNotWaitedFor);
     RUN(TestPartlyAcrossOnlyTheLeftBehindDrinks);
     RUN(TestPartlyAcrossLeadLeftBehind);
-    RUN(TestFailedRoundKeepsTheInvisible);
+    RUN(TestFailedRoundWaitsOutTheCooldown);
+    RUN(TestShortOfTheLandingWalksNobodyBack);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);
