@@ -195,9 +195,19 @@ static void TestEndFollows()
     CHECK(!sp::EndFollows(true, false, true));      // the player's own stay is kept
 }
 
+// Whether an order leaves a run's stay the run's: one that edits no movement mode (`repair`, `sell`, a pull that failed before it moved anyone).
+static void TestRunStayMark()
+{
+    CHECK(sp::RunStayStays(true, false, true));     // `repair` during a run, a failed pull: the mark comes back, the stay is never saved
+    CHECK(!sp::RunStayStays(true, true, true));     // a movement order (`follow`, a `co +stay`) owns the bot now
+    CHECK(!sp::RunStayStays(true, false, false));   // no stay left to mark
+    CHECK(!sp::RunStayStays(false, false, true));   // the player's stay is never marked
+}
+
 int main()
 {
     TestStop();
+    TestRunStayMark();
     TestEndFollows();
     TestEndStay();
     TestStopFights();

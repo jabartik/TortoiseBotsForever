@@ -118,6 +118,13 @@ inline bool EndFollows(bool ownStay, bool untilEnd, bool masterNear)
     return !ownStay && !untilEnd && masterNear;
 }
 
+// An order that edited no movement mode (a sell, a repair, a pull that failed) leaves a run's stay the run's: without the mark the run's end
+// takes it for the player's, and it is saved.
+inline bool RunStayStays(bool wasRunStay, bool movementEdited, bool staying)
+{
+    return wasRunStay && !movementEdited && staying;
+}
+
 // The lead's watch, kept on the run record.
 struct LeadWatch
 {

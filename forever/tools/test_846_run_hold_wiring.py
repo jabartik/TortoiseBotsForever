@@ -108,6 +108,28 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         self.assertIn("!holdOrder && !sightOwned && !keepsRunStay", run)
         self.assertIn("ai->SetRunHoldActive(true);", run)
 
+    def _after_the_order(self):
+        orders = text("host/TbOrders.cpp")
+        run = block(orders, "bool const holdOrder =", "// A hold order installed its own hold")
+        dispatch = run.index("RunOrderDispatch(o.verb,")
+        self.assertLess(run.index("bool const runStay = !holdOrder && ai->RunHoldActive();"), run.index("ai->SetRunHoldActive(false);"))
+        self.assertLess(run.index("uint32 const movement = ai->MovementEpoch();"), dispatch)
+        return run[dispatch:]
+
+    def test_a_repair_during_a_run_keeps_the_mark(self):
+        # no verb list and no run-only test on the way back: a hand `repair` or `sell` qualifies
+        after = self._after_the_order()
+        self.assertIn("run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,", after)
+        self.assertNotIn('"repair"', after)
+        self.assertNotIn("o.fromRun", after)
+
+    def test_a_failed_pull_keeps_the_mark(self):
+        # the order's result is not asked: a `pull` that returned fail:pull moved nobody
+        after = self._after_the_order()
+        mark = after[:after.index("ai->SetRunHoldActive(true);")]
+        self.assertIn("RunStayStays(", mark)
+        self.assertNotIn("result ==", mark)
+
     def test_a_stay_from_before_the_run_is_noted_before_the_role_change(self):
         run = text("host/run/TbRun.cpp")
         start = block(run, "StartOutcome StartRun(Player* leader", "StartOutcome WouldStart(")
