@@ -11894,6 +11894,7 @@ constexpr std::uint32_t kBringLandMs = 10000;   // ... and this long for each la
 constexpr std::uint32_t kBringAgainMs = 3000;   // a refused order goes out again after this long, for kBringGatherMs
 constexpr float kBringWalkYd = 80.0f;           // the lead bot walks to the start point from no farther, on its floor
 constexpr float kBringWalkDz = 10.0f;
+constexpr float kBringFloorsYd = 10.0f;         // two ends this far apart in height tell the sides apart by height
 constexpr float kBringTogetherYd = 40.0f;       // past the landing: a party this near the lead bot on the far side goes on
 
 // A guarded bring's order the host refused (a patrol passes the landing, a fight starts that tick) waits and goes out
@@ -41131,16 +41132,19 @@ TB_RUN_FN void PinCheckpointRoster(Run& r, const std::vector<std::uint64_t>& slo
     r.portalWaitMs = 0;
 }
 
-// Past a guarded bring at plan row `idx`: the lead bot and every member on the far side (none nearer to the start point
-// than to the landing) and within kBringTogetherYd of the lead. Such a party needs no way back.
+// Past a guarded bring at plan row `idx`: the lead bot and every member on the far side (by height, where the two ends
+// lie kBringFloorsYd or more apart; else none nearer to the start point than to the landing) and within kBringTogetherYd of the lead. Such a party needs no way back.
 inline bool TogetherAcrossBring(const Run& r, const Facts& f, std::size_t idx)
 {
     PlanStep const& landing = r.plan->steps[idx];
     BringRoute const* const route = BringRouteAt(*r.plan, idx, landing);
     if (!route || !route->guarded)
         return false;
+    bool const byHeight = std::fabs(route->fromZ - landing.z) >= kBringFloorsYd;
     auto across = [&](float x, float y, float z)
     {
+        if (byHeight)
+            return std::fabs(z - landing.z) < std::fabs(z - route->fromZ);
         return ai::PlanDistance(x, y, z, route->fromX, route->fromY, route->fromZ) >=
             ai::PlanDistance(x, y, z, landing.x, landing.y, landing.z);
     };

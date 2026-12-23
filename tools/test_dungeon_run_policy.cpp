@@ -14683,13 +14683,16 @@ static void TestOpenBringNoLoop()
     DungeonPlan walk = PitWayPlan();
     walk.steps.erase(walk.steps.begin() + 3); // no rest on the landing
     walk.steps[3] = Step(PlanStepKind::Move, 20, -470, -18.6f);
-    for (int why = 0; why < 2; ++why)
+    for (int why = 0; why < 4; ++why)
     {
         Run r = Start(&walk);
         PitWorld w;
         CrossToPit(r, w);
-        w.All(35, -500, -18);
-        if (!why) // a resume, more than 8 yd from the landing
+        if (why < 2)
+            w.All(35, -500, -18);
+        else // the walk's far end: nearer to the start point on the map, a floor below it
+            w.All(-2, -428, -18.7f);
+        if (!(why % 2)) // a resume, more than 8 yd from the landing
         {
             Pause(r, "a pause on the way");
             CHECK(Resume(r));
