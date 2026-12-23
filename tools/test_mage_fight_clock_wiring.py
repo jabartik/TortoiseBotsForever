@@ -44,7 +44,7 @@ class MageFightClockWiringTest(unittest.TestCase):
         text = (MAGE / "FrostMageStrategy.cpp").read_text()
         m = re.search(r'"ranged pack aoe",\s*NextAction::array\(0, new NextAction\("blizzard", ACTION_HIGH \+ 1\.5f\)', text)
         self.assertIsNotNone(m)
-        self.assertRegex(text, r'"ranged medium aoe after opener",\s*NextAction::array\(0, new NextAction\("flamestrike", ACTION_HIGH \+ 1\)')
+        self.assertRegex(text, r'"ranged medium aoe after opener::flamestrike",\s*NextAction::array\(0, new NextAction\("flamestrike", ACTION_HIGH \+ 1\)')
         self.assertRegex(text, r'"flamestrike window",\s*NextAction::array\(0, new NextAction\("blizzard", ACTION_HIGH \+ 2\)')
 
     def test_fire_and_arcane_unchanged(self):
