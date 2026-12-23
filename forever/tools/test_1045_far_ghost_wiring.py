@@ -82,6 +82,10 @@ class FarGhostWiring(unittest.TestCase):
         self.assertNotIn("TeleportBotNextTo", far)
         self.assertIn('if (lead->GetTransport() || !SendDeadRaise(rec, bot, lead, lead->GetWorldLocation(), "to the lead bot", nowMs))', far)
         self.assertNotIn("h4::TeleportBotNextTo(bot, lead, true", glue)
+        # only the far body is raised on a landing a hostile holds; the dead-lead raise and the entrance keep the check
+        self.assertIn("rec.ghostRescuePending[guid].anyLanding = true;", far)
+        self.assertEqual(glue.count(".anyLanding = true;"), 1)
+        self.assertIn("t.anyLanding = pending.anyLanding;", arrivals)
         # the full wipe's ghost: the run map and copy, the validated corpse-door selection and entrance fallback
         # checked against the run's wing, a clear live read, then the ghost teleport; missing, unread, held or
         # refused keeps ghost and corpse

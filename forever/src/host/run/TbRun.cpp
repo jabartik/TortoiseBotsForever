@@ -784,6 +784,7 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
         t.owned = bot && GhostOwnedByRun(rec, lead, pending.guid);
         t.ghost = bot && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
         t.bodyAllowed = rec.run.entranceWay || !pending.raise.empty(); // #1265
+        t.anyLanding = pending.anyLanding;
         t.alive = bot && bot->IsAlive();
         t.teleporting = bot && bot->IsBeingTeleported();
         t.inRunInstance = bot && rec.run.plan &&
@@ -903,6 +904,8 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
                 Note(rec, nowMs, "revive", int32(at), name + ": still a ghost, its corpse kept (the teleport to the lead bot was refused)");
                 continue;
             }
+            // Held beside the lead bot it would lie by a pack, where no revive takes it: raised on landing, as before.
+            rec.ghostRescuePending[guid].anyLanding = true;
             Note(rec, nowMs, "revive", int32(at),
                 name + ": teleported dead to the lead bot, raised once it has landed (its corpse lay far from the lead bot)");
             continue;
