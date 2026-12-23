@@ -59,6 +59,8 @@
 #include "host/TbHostTransport.h"
 #include "playerbot/SwimPathPolicy.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/policy/move/LeadRoutePolicy.h"
+#include "../../../../runtime/DungeonRunTuning.h" // TortoiseBots.Run.HoldUnreachableLead
 #include "playerbot/policy/move/PathTurnSmoothingPolicy.h"
 #include "SpellAuraDefines.h"
 #include "playerbot/MoveFailNotePolicy.h"
@@ -246,6 +248,23 @@ namespace
         if (!unit || !unit->IsPlayer() || !unit->IsInWorld() || unit == bot)
             return nullptr;
         return unit->ToPlayer();
+    }
+
+    // TortoiseBots.Run.HoldUnreachableLead (LeadRoutePolicy.h): whether this `follow` / `reach leader` walk goes the wrong way round
+    // to a fighting run lead. Judged by the route's own points: a node route leaves no path type.
+    bool WalksAwayFromFightingLead(Player* bot, PlayerbotAI* ai, std::string const& action, TravelPath& route, WorldPosition const& goal)
+    {
+        if (!TortoiseBots::DungeonRun::Tuning().holdUnreachableLead || (action != "follow" && action != "reach leader"))
+            return false;
+        Player* const lead = RunLeadOf(bot, ai);
+        if (!lead || !lead->IsInCombat() || lead->FindMap() != bot->FindMap())
+            return false;
+        std::vector<ai::LeadRoutePoint> points;
+        for (PathNodePoint const& p : route.getPath())
+            points.push_back({ p.point.getX(), p.point.getY(), p.point.getZ() });
+        return ai::LeadRouteLeadsAway(points, { goal.getX(), goal.getY(), goal.getZ() },
+            { lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() },
+            { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() });
     }
 
     // The map's own height with the bot's retry of a vmap miss at the full search distance.
@@ -3500,6 +3519,18 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         lastMove.movePathType = WorldPosition::LastPathStepType();
     }
 
+    bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
+        static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
+    // #1265: while the run's lead fights, the member does not walk the wrong way round to him: it stands and fights what comes to it.
+    // The first try after that fight walks as before.
+    if (!exactPath && !orderedNow && WalksAwayFromFightingLead(bot, ai, getName(), movePath, endPos))
+    {
+        lastMove.setPath(TravelPath()); // not reused: the next try reads the route afresh
+        ai->StopMoving();
+        lastMove.moveFailReason = MOVE_FAIL_LEAD_UNREACHABLE;
+        return false;
+    }
+
     lastMove.setPath(movePath);
 
     // A bot in water whose own route goes nowhere: the core's swim (SwimHandoff). Round 1: the
@@ -3602,8 +3633,6 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     }
 
     // #1265: a resting place (three turn-backs) takes no MoveTo either, on any map. A player's order and the exit's own walk pass.
-    bool const orderedNow = playerOrdered || (lastMove.playerOrderMs != 0 &&
-        static_cast<uint32>(WorldTimer::getMSTime() - lastMove.playerOrderMs) < ai::kLeaveMagmaPlayerOrderMs);
     if (!movePath.empty() && !orderedNow && !lastMove.exitLatch.own && lastMove.magmaTurnBacks.Resting(WorldTimer::getMSTime()))
     {
         std::vector<ai::MagmaPoint> route;
