@@ -4,6 +4,7 @@
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
 #include "playerbot/policy/class/CatStealthOpenerPolicy.h"
+#include "playerbot/policy/combat/StealthOpenerPolicy.h"
 
 namespace ai
 {
@@ -30,7 +31,7 @@ namespace ai
     {
         ProwlFacts facts;
         facts.hasAura = ai->HasAura("prowl", bot);
-        facts.inCombat = sServerFacade.IsInCombat(bot);
+        facts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
         facts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
         facts.hasFightTarget = target != nullptr;
         facts.distance = target ? sServerFacade.GetDistance2d(bot, target) : 0.0f;

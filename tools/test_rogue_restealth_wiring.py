@@ -22,6 +22,14 @@ class RogueRestealthWiringTest(unittest.TestCase):
         self.assertIn("openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), "
                       "ai->IsGroupMemberNearInCombat());", rogue)
 
+    def test_the_cat_follows_the_same_rule(self):
+        party = "StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());"
+        attack = (ROGUE.parent / "actions/AttackAction.cpp").read_text()
+        cat = body(attack, "if (bot->GetClass() == CLASS_DRUID)", "bot->GetClass() == CLASS_ROGUE)")
+        self.assertIn("openerFacts.inCombat = " + party, cat)
+        prowl = body((ROGUE.parent / "druid/DruidTriggers.h").read_text(), "inline ProwlFacts MakeProwlFacts", "\n    }")
+        self.assertIn("facts.inCombat = " + party, prowl)
+
     def test_the_stealth_row_reads_the_party(self):
         trigger = body((ROGUE / "RogueTriggers.h").read_text(), "class StealthTrigger", "\n    };")
         self.assertIn("!TortoiseBots::AutoStealthAllowed(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat())",

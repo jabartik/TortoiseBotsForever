@@ -80,6 +80,9 @@ int main()
     StealthOpenerFacts partyFight = opener;
     partyFight.inCombat = StealthOpenerInCombat(false, true);
     CHECK(!HoldsSwingForStealth(partyFight));
+    ProwlFacts inPartyFight = ready;
+    inPartyFight.inCombat = StealthOpenerInCombat(false, true);
+    CHECK(!ShouldProwl(inPartyFight)); // no Prowl in the middle of a party fight
     CHECK(StealthOpenerInCombat(true, false));
     CHECK(!StealthOpenerInCombat(false, false)); // a quiet approach still waits for it
     // Knowing no usable opener means no hold at all (a low-level cat/rogue).
