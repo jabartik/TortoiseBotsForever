@@ -136,9 +136,9 @@ Most SQL files do not name their database in their statements, so always pipe ea
 
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
 
-- a build of a release tag says the release alone, for example `0.4.1`;
+- only a build of a release tag from a git checkout says the release alone, for example `0.4.1`;
 - any other commit, for example on `dev`, says the last release plus the short commit: `0.4.1+0123456789`, with `-modified` added when tracked files differ from that commit;
-- a source archive without git, or a build machine without git, says the release and `commit unknown`.
+- when no commit can be read (a source archive, also one of a release, a copy without `.git`, or a build machine without git) it says `0.4.1+unknown`.
 
 `core unknown` means that the core was built without git.
 

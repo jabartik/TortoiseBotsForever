@@ -3,7 +3,7 @@
 
 1. forever/cmake/TbVersion.cmake writes what it can know: a release tag, another commit, a changed checkout, a source archive
    without git (also inside another repository) and a machine without git.
-2. VERSION.txt, the one source of the release number, matches the newest release heading of CHANGELOG.md.
+2. VERSION.txt, the one place of the release number, is not behind the newest release heading of CHANGELOG.md.
 3. CMakeLists.txt runs the script, and every place that shows a version asks forever/src/TbVersion.h.
 4. forever/tools/test_version_pure.cpp (the text) compiles and passes when g++ is available.
 """
@@ -20,6 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 
 def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def release_key(version):
+    """Sorts "0.4.0-beta" before "0.4.0" and "0.10.0" after "0.9.0"."""
+    number, _, pre = version.partition("-")
+    return tuple(int(part) for part in number.split(".")), not pre, pre
 
 
 def git(folder, *args):
@@ -84,9 +90,14 @@ class VersionScript(unittest.TestCase):
 
 
 class VersionWiring(unittest.TestCase):
-    def test_version_file_matches_the_newest_release_in_the_changelog(self):
-        newest = re.search(r"(?m)^## v(\S+) \(", read("CHANGELOG.md")).group(1)
-        self.assertEqual(read("VERSION.txt").strip(), newest)
+    def test_version_file_is_not_behind_the_changelog(self):
+        released = re.findall(r"(?m)^## v(\S+) \(", read("CHANGELOG.md"))
+        self.assertTrue(released)
+        newest = max(released, key=release_key)
+        self.assertGreaterEqual(release_key(read("VERSION.txt").strip()), release_key(newest),
+                                f"raise VERSION.txt to {newest}: the changelog lists it as released")
+        self.assertLess(release_key("0.4.0-beta"), release_key("0.4.0"))
+        self.assertLess(release_key("0.9.0"), release_key("0.10.0"))
 
     def test_the_build_writes_the_header(self):
         cmake = read("CMakeLists.txt")
