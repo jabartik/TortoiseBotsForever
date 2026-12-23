@@ -3815,7 +3815,8 @@ void ClearStartBags(RunRec& rec, uint32 nowMs, std::vector<Player*> const& party
 }
 
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
-                              DungeonRun::StartFrom from, std::string const& fromValue, DungeonRun::UntilArgs const& until)
+                              DungeonRun::StartFrom from, std::string const& fromValue, DungeonRun::UntilArgs const& until,
+                              ai::DungeonPlanTable const* rows)
 {
     StartPreflight out;
     auto const refuse = [&out](char const* code, std::string detail)
@@ -3846,7 +3847,7 @@ StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string 
             }
         }
     }
-    ai::DungeonPlanTable& table = ai::GetDungeonPlans();
+    ai::DungeonPlanTable const& table = rows ? *rows : ai::GetDungeonPlans();
     if (!table.Sealed())
         return refuse("not-loaded", "the dungeon plans are not loaded (the plan loader has not run, or the module is off)");
     ai::DungeonPlan const* plan = FindPlan(table, planName);

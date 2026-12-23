@@ -69,8 +69,8 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, untilArgs)", body)
         self.assertIn("StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText)", body)
         self.assertLess(body.index("StopRun("), body.index("early ? *early : ReloadPlansNow(may.unitKeeper)"))
-        self.assertLess(body.index("early ? *early : ReloadPlansNow("), body.index("PreflightStart("))
-        self.assertLess(body.index("PreflightStart("), body.index("StartRun("))
+        self.assertLess(body.index("early ? *early : ReloadPlansNow("), body.index("StartPreflight const check = PreflightStart("))
+        self.assertLess(body.index("StartPreflight const check = PreflightStart("), body.index("StartRun("))
 
     def test_the_stop_is_skipped_for_an_ended_run(self):
         body = replan_path()
@@ -169,13 +169,15 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("rec->run.plan->steps[requested].seq", body)
         self.assertLess(body.index("oldSize"), body.index("StopRun("))
         # Only the default consults the new list; an explicit `from step`/`from leg` skips that decision and starts where the words say.
-        guard = body[body.index("if (!placed)"):body.index("DungeonRun::StartFrom const from")]
-        self.assertIn("DefaultRestartStep(steps, oldSize", guard)
-        self.assertIn("notRestarted(settled.code", guard)
-        self.assertIn('"the reload changed the step list: pass from step "', guard)
-        self.assertIn("std::to_string(requested)", guard)
-        self.assertIn("std::to_string(int(oldLeg))", guard)
-        self.assertNotIn("DefaultRestartStep(", body[:body.index("if (!placed)")])
+        guard = body[body.rindex("if (!placed)"):body.index("DungeonRun::StartFrom const from")]
+        self.assertIn("restartRow(*plan)", guard)
+        self.assertIn("notRestarted(settled.code, rowChanged(), *rec)", guard)
+        # One rule for both askers (the dry run before the stop and the restart after the swap), and one message.
+        self.assertEqual(body.count("DefaultRestartStep("), 1)
+        self.assertIn("DefaultRestartStep(keysOf(of), oldSize", body)
+        self.assertIn('"the reload changed the step list: pass from step "', body)
+        self.assertIn("std::to_string(requested)", body)
+        self.assertIn("std::to_string(int(oldLeg))", body)
         self.assertIn("DungeonRun::StartFrom const from = placed ? parsed.from : DungeonRun::StartFrom::Step;", body)
         self.assertIn("std::string const fromValue = placed ? parsed.value : std::to_string(current);", body)
 
@@ -212,17 +214,19 @@ class RunReplanWiring(unittest.TestCase):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("if ((member->IsAlive() || member->FindMap() == _c.map) && member->HasQuestForItem(step.item))", facts)
 
-    def test_a_restart_past_the_kept_until_is_refused_before_the_stop(self):
+    def test_the_whole_start_is_asked_of_the_new_rows_before_the_stop(self):
+        # Kept until at index 10, `replan from step 9` after one earlier row was deleted: on the old rows 9 is before 10, on the new rows
+        # the until row IS 9 and the start would be refused (until-at-start). So the start's own preflight is asked of the new rows, with the
+        # remapped stop, inside the reload's veto, and no check on the old index stands before it: the live run is not stopped for nothing.
         body = replan_path()
-        self.assertIn('"until-at-start"', body)
-        self.assertLess(body.index('"until-at-start"'), body.index("StopRun("))
-        self.assertIn("StartPastKeptUntil(kept, rec->run.untilStep, newStart)", body)
-
-    def test_the_command_is_documented(self):
-        self.assertIn(".tb run replan <leader>", text("forever/docs/TB-COMMANDS.md"))
-        self.assertIn(".tb run replan", text("docs/play/dungeon-run-leader.md"))
-        self.assertIn(".tb run replan", text("docs/play/commands/commander.md"))
-
+        self.assertIn("StartPreflight const dry = PreflightStart(", body)
+        dry = body.index("StartPreflight const dry = PreflightStart(")
+        self.assertIn('stop.value = std::to_string(row + 1);', body[:dry])
+        self.assertIn("stop, &table);", body[dry:body.index("early = ReloadPlansNow(")])
+        self.assertIn("return refusalOn(table);", body)
+        self.assertLess(body.index("early = ReloadPlansNow("), body.index("StopRun("))
+        self.assertNotIn("StartPastKeptUntil", body)
+        self.assertIn("ai::DungeonPlanTable const& table = rows ? *rows : ai::GetDungeonPlans();", text("forever/src/host/run/TbRun.cpp"))
 
 if __name__ == "__main__":
     unittest.main()

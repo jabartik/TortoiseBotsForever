@@ -384,7 +384,8 @@ struct StartPreflight
 };
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
                               DungeonRun::StartFrom from, std::string const& fromValue,
-                              DungeonRun::UntilArgs const& until = DungeonRun::UntilArgs());
+                              DungeonRun::UntilArgs const& until = DungeonRun::UntilArgs(),
+                              ai::DungeonPlanTable const* rows = nullptr);   // the plan table to ask; null = the installed one (replan asks the new rows)
 
 // The one preflight of `.tb run stop|pause|resume` and of the provider's `stoprun`/`pauserun`/`resumerun`: the run (`rec` null = no-run;
 // the command looks it up by the leader's name, the provider by the leader's guid) and the access rule `.tb run` applies to its leader.

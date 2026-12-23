@@ -934,21 +934,35 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // No `from`: the step the run stands on. The reload may move that row, so the old list's size and the row's (leg, seq) are kept before the
         // stop replaces the record's plan and index.
         size_t const requested = rec->run.step;
+        std::size_t const oldSize = rec->run.plan ? rec->run.plan->steps.size() : 0;
+        std::uint8_t const oldLeg = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].leg : 0;
+        std::uint16_t const oldSeq = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].seq : 0;
+        bool const placed = parsed.from != DungeonRun::StartFrom::Beginning;
+        // A plan's rows by (leg, seq).
+        auto const keysOf = [](ai::DungeonPlan const& of)
+        {
+            std::vector<replanpolicy::StepKey> keys;
+            keys.reserve(of.steps.size());
+            for (ai::PlanStep const& step : of.steps)
+                keys.push_back(replanpolicy::StepKey{ step.leg, step.seq });
+            return keys;
+        };
+        // No `from`: restart the row, not the index. A changed list size, or a missing (leg, seq), would restart at another step and report a
+        // success for a route the party never walked.
+        auto const restartRow = [&](ai::DungeonPlan const& of)
+        {
+            return replanpolicy::DefaultRestartStep(keysOf(of), oldSize, replanpolicy::StepKey{ oldLeg, oldSeq });
+        };
+        auto const rowChanged = [&]()
+        {
+            return "the reload changed the step list: pass from step " + std::to_string(requested) + " or from leg " + std::to_string(int(oldLeg));
+        };
         // The run's own `until` limit stays unless the line types another. It names a ROW: its (leg, seq) on the rows the run has is looked up in
-        // the new rows, which are therefore read BEFORE the stop (a row that is gone refuses the replan and the run goes on); the start's
-        // preflight below then gets it as `until step N` of the new rows.
+        // the new rows. The whole start is then asked of the new rows (the start's own preflight, dry) BEFORE the stop: the live run ends only
+        // when the restart will not be refused.
         std::optional<PlanSwap> early;
         {
             std::string const kept = replanpolicy::KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText);
-            // Checked before the stop, on the rows the run has: a restart at or past the kept limit leaves the run as it is.
-            std::size_t newStart = requested;
-            if (!kept.empty() && rec->run.plan && parsed.from != DungeonRun::StartFrom::Beginning &&
-                facts::ResolvePlacedStart(*rec->run.plan, parsed.from, parsed.value, newStart) != DungeonRun::FromResult::Ok)
-                newStart = requested;
-            if (replanpolicy::StartPastKeptUntil(kept, rec->run.untilStep, newStart))
-                return Fail(handler, args, "run", "until-at-start", "the run's until stops before step " +
-                    std::to_string(rec->run.untilStep + 1) + " and the replan would start at step " + std::to_string(newStart + 1) +
-                    ": add an until to the replan line");
             if (!kept.empty())
             {
                 DungeonRun::UntilArgs const again = DungeonRun::TakeUntil(Lower(kept));
@@ -960,40 +974,52 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 ai::PlanStep const& old = rec->run.plan->steps[rec->run.untilStep];
                 replanpolicy::StepKey const at{ old.leg, old.seq };
                 std::string const planName = rec->planName;
-                std::string const gone = "the run's until row (leg " + std::to_string(int(at.leg)) + " seq " + std::to_string(at.seq) +
-                    ") is not in the new plan rows: the run goes on; type an until on the replan line";
                 std::size_t row = 0;
-                auto const rowIn = [&](ai::DungeonPlanTable const& table)
+                std::string refusal;   // why the start on these rows would be refused ("" = it would not)
+                auto const refusalOn = [&](ai::DungeonPlanTable const& table) -> std::string
                 {
+                    refusal = "no-plan";
                     ai::DungeonPlan const* next = FindPlan(table, planName);
-                    if (!next)
-                        return false;
-                    std::vector<replanpolicy::StepKey> keys;
-                    keys.reserve(next->steps.size());
-                    for (ai::PlanStep const& step : next->steps)
-                        keys.push_back(replanpolicy::StepKey{ step.leg, step.seq });
+                    if (!next || next->steps.empty())
+                        return planName + " is not a plan with steps in the new rows";
+                    std::vector<replanpolicy::StepKey> const keys = keysOf(*next);
                     row = replanpolicy::RowOf(keys, at);
-                    return row < keys.size();
+                    if (row >= keys.size())
+                    {
+                        refusal = "until-row-gone";
+                        return "the run's until row (leg " + std::to_string(int(at.leg)) + " seq " + std::to_string(at.seq) +
+                            ") is not in the new plan rows; type an until on the replan line";
+                    }
+                    std::size_t current = requested;
+                    if (!placed)
+                    {
+                        replanpolicy::RestartStep const settled = restartRow(*next);
+                        refusal = settled.code;
+                        if (!refusal.empty())
+                            return rowChanged();
+                        current = settled.index;
+                    }
+                    DungeonRun::UntilArgs stop = untilArgs;
+                    stop.kind = DungeonRun::UntilKind::Step;
+                    stop.value = std::to_string(row + 1);
+                    StartPreflight const dry = PreflightStart(handler, FindOnline(leaderName), rec->leaderName, planName,
+                        placed ? parsed.from : DungeonRun::StartFrom::Step, placed ? parsed.value : std::to_string(current), stop, &table);
+                    refusal = dry.code;
+                    return dry.detail;
                 };
-                bool missing = false;
-                early = ReloadPlansNow(may.unitKeeper, [&](ai::DungeonPlanTable const& next)
-                {
-                    missing = !rowIn(next);
-                    return missing ? gone : std::string();
-                });
+                early = ReloadPlansNow(may.unitKeeper, [&](ai::DungeonPlanTable const& table) { return refusalOn(table); });
                 if (!early->swapped)
-                    return Fail(handler, args, "run", missing ? "until-row-gone" : "reload-refused", missing ? gone : early->why);
-                if (!rowIn(ai::GetDungeonPlans()))
-                    return Fail(handler, args, "run", "until-row-gone", gone);
+                    return Fail(handler, args, "run", refusal.empty() ? "reload-refused" : refusal, early->why + ": the run goes on");
+                // A database without the unit table does not ask during the reload: ask the installed rows.
+                std::string const why = refusalOn(ai::GetDungeonPlans());
+                if (!refusal.empty())
+                    return Fail(handler, args, "run", refusal, why + ": the run goes on");
                 if (untilArgs.kind == DungeonRun::UntilKind::Step)
                     untilArgs.text = "until step " + std::to_string(row + 1);
                 untilArgs.kind = DungeonRun::UntilKind::Step;
                 untilArgs.value = std::to_string(row + 1);
             }
         }
-        std::size_t const oldSize = rec->run.plan ? rec->run.plan->steps.size() : 0;
-        std::uint8_t const oldLeg = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].leg : 0;
-        std::uint16_t const oldSeq = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].seq : 0;
         if (!Ended(*rec))
         {
             StopOutcome const stopped = StopRun(*rec, nowMs, "replan");
@@ -1030,20 +1056,12 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         ai::DungeonPlan const* plan = FindPlan(ai::GetDungeonPlans(), rec->planName);
         if (!plan || plan->steps.empty())
             return notRestarted("no-plan", rec->planName + " is not a loaded plan with steps after the reload", *rec);
-        bool const placed = parsed.from != DungeonRun::StartFrom::Beginning;
         std::size_t current = requested;
         if (!placed)
         {
-            // No `from`: restart the row, not the index. A changed list size, or a missing (leg, seq), would restart at another step and report a
-            // success for a route the party never walked.
-            std::vector<replanpolicy::StepKey> steps;
-            steps.reserve(plan->steps.size());
-            for (ai::PlanStep const& step : plan->steps)
-                steps.push_back(replanpolicy::StepKey{ step.leg, step.seq });
-            replanpolicy::RestartStep const settled = replanpolicy::DefaultRestartStep(steps, oldSize, replanpolicy::StepKey{ oldLeg, oldSeq });
+            replanpolicy::RestartStep const settled = restartRow(*plan);
             if (settled.code[0] != '\0')
-                return notRestarted(settled.code, "the reload changed the step list: pass from step " + std::to_string(requested) + " or from leg " +
-                    std::to_string(int(oldLeg)), *rec);
+                return notRestarted(settled.code, rowChanged(), *rec);
             current = settled.index;
         }
         DungeonRun::StartFrom const from = placed ? parsed.from : DungeonRun::StartFrom::Step;
