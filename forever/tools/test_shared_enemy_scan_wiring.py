@@ -36,6 +36,10 @@ class SharedEnemyScanWiringTest(unittest.TestCase):
         self.assertIn("FilterStoredEnemies(store.guids,", shared)
         self.assertIn("bot->GetPhaseShift(),\n            inRange, targets);", shared)
         self.assertNotIn("NoteSpatialScan", shared)
+        # One grid search a read, and a short list that renewed the wide scan keeps only what is in its own range.
+        self.assertEqual(shared.count("FindPossibleTargets("), 1)
+        self.assertRegex(shared, r"if \(rangeCheck < sharedRange\)\s+targets\.remove_if\(\[&inRange\]\(Unit\* unit\) "
+                                 r"\{ return !inRange\(unit\); \}\);")
 
     def test_teleport_age_and_standing_follower(self):
         ack = body(read("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::HandleTeleportAck()")
