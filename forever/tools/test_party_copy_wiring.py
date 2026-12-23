@@ -34,6 +34,20 @@ class PartyCopy(unittest.TestCase):
         call = tick.index("RememberPartyCopy(group, lead)")
         self.assertLess(call, tick.index("// ---- paused: only the pauses that end by themselves are watched ----"))
 
+    def test_the_hook_builds_without_the_engine_too(self):
+        # OnAddMember is compiled with TORTOISEBOTS_SLICE1 off as well: its include must not stand in the slice-only block.
+        scripts = text("forever/src/TbScripts.cpp")
+        depth = 0
+        for line in scripts.splitlines():
+            if line.startswith("#if"):
+                depth += 1
+            elif line.startswith("#endif"):
+                depth -= 1
+            elif line == '#include "host/TbPartyCopy.h"':
+                self.assertEqual(depth, 0)
+                return
+        self.fail("TbPartyCopy.h is not included")
+
     def test_the_facts_say_another_copy(self):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("p.otherCopy = p.onMap && bot->GetMap() != lead->GetMap();", facts)

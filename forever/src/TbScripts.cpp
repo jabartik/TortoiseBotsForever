@@ -80,7 +80,6 @@
 #include "host/TbHostCosmetic.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostAbandoned.h"
-#include "host/TbPartyCopy.h"
 #include "host/TbHostMimic.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
@@ -95,6 +94,7 @@
 #endif
 #endif
 #include "host/TbLootBoost.h"
+#include "host/TbPartyCopy.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
