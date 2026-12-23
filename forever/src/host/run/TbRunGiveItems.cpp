@@ -288,6 +288,7 @@ void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> c
 void TakeGiven(RunRec& rec, ObjectGuid bot)
 {
     RunGivenItems::TakeBack(rec.runId, bot.GetCounter());
+    SweepRunItems();    // at once from a bot in the world: the next count of the bags no longer sees them
 }
 
 bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
@@ -318,6 +319,8 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
         RunGivenItems::TakeBack(rec.runId, left, &needed);
     if (plan.takeAll)
         RunGivenItems::TakeBack(rec.runId, 0, &needed);
+    if (plan.takeAll || !plan.takeBots.empty())
+        SweepRunItems();    // before the give again and the pause's warning read the bags
     if (plan.giveAgain && rec.run.plan)
     {
         // Nothing held any more and no real player (or the key on): give again from the current step.

@@ -51,7 +51,8 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
 // Hands `orders` to the party's bots, one instance per (bot, item). A bot that already carries the item gets nothing.
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders);
 
-// Asks back everything the run gave: for `bot` (or every bot when the guid is empty). The next sweep destroys it.
+// Asks back everything the run gave: for `bot` (or every bot when the guid is empty), and sweeps: a bot in the world loses
+// it at once, one between two places when it has landed.
 void TakeGiven(RunRec& rec, ObjectGuid bot = ObjectGuid::Empty);
 
 // World thread, every update: destroys what was asked back from a bot in the world (one between two places waits) and

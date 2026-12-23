@@ -122,6 +122,15 @@ static void AStopDuringATeleportTakesOnArrival()
     EXPECT(w.bot->GetItemCount(kKey) == 0, "the item stayed after the arrival");
 }
 
+// The run's end empties the bags at once, so a start right after it counts no old item.
+static void TheTakeBackNeedsNoSecondTick()
+{
+    World w;
+    w.Give();
+    TakeGiven(*w.rec);
+    EXPECT(w.bot->GetItemCount(kKey) == 0, "the item stayed until a later tick");
+}
+
 static void ALogoutAndLoginLeaveNoItem()
 {
     World w;
@@ -218,6 +227,7 @@ int main()
     AGivenItemInABagIsNotSaved();
     LootStaysWhenTheGivenItemGoesBack();
     AStopDuringATeleportTakesOnArrival();
+    TheTakeBackNeedsNoSecondTick();
     ALogoutAndLoginLeaveNoItem();
     ARealItemUnderTheSameGuidIsUntouched();
 #ifdef HAS_RUN_ITEM_SWEEP
