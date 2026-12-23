@@ -177,9 +177,19 @@ static void TestLeadDead()
     CHECK(!sp::LeadReadTick(brief, true, 1000));
 }
 
+// What a bot-led run's end gives a bot (after the run's own stays were lifted): it stays only on the player's stay.
+static void TestEndStay()
+{
+    CHECK(!sp::EndKeepsStay(false, false, false));      // stop, or pause then stop: the run's stay was lifted, the bot follows
+    CHECK(!sp::EndKeepsStay(false, true, true));        // a stay the run's pull still holds is not the player's
+    CHECK(sp::EndKeepsStay(true, false, false));        // the player's stay from before the run comes back
+    CHECK(sp::EndKeepsStay(false, true, false));        // a stay ordered by hand (during a pause) is kept
+}
+
 int main()
 {
     TestStop();
+    TestEndStay();
     TestStopFights();
     TestOwnership();
     TestReleaseAndStart();

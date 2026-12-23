@@ -86,10 +86,28 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         self.assertIn("ai->SetRunHoldActive(true);", hold)
         self.assertIn("RememberLeadStand(bot);", hold)
 
-    def test_the_rescue_and_the_end_of_a_bot_led_run_are_marked(self):
+    def test_the_rescue_is_marked_and_a_run_end_leaves_no_run_stay(self):
         self.assertIn("ai->SetRunHoldActive(true);", text("host/run/TbRunOrders.cpp"))
-        stay = block(text("host/run/TbRun.cpp"), "uint32 StayParty(", "// R6 (review item 1)")
-        self.assertIn("ai->SetRunHoldActive(!playerLed);", stay)
+        run = text("host/run/TbRun.cpp")
+        stay = block(run, "uint32 StayParty(", "// R6 (review item 1)")
+        self.assertNotIn("SetRunHoldActive", stay)
+        # stop, and pause then stop: the run's stays are lifted before the role restore rebuilds the kits (which forgets the mark)
+        take = block(run, "void TakeBackRunStays(", "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{")
+        self.assertIn("ai->RunHoldActive()", take)
+        self.assertIn("ai->LiftRunHold(true);", take)
+        release = block(run, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{", "uint32 Finish(RunRec& rec")
+        self.assertLess(release.index("TakeBackRunStays(rec);"), release.index("RestoreStartRoles("))
+
+    def test_a_stay_from_before_the_run_is_remembered(self):
+        run = text("host/run/TbRun.cpp")
+        self.assertIn("NoteOwnStay(rec, bot);", block(run, "bool BindMember(", "bool HeldByOtherRun("))
+        self.assertIn("NoteOwnStay(staging, leader);", run)
+        self.assertIn("rec->ownStay = std::move(staging.ownStay);", run)
+
+    def test_the_runs_stay_is_never_saved(self):
+        store = (ROOT / "forever/src/slice/SliceDbStore.cpp").read_text()
+        save = block(store, "void SaveAll(", "void ResetAll(")
+        self.assertIn("ai->RunHoldActive()", save)
 
     def test_a_pull_hold_owns_its_stay_not_the_run(self):
         pull = (ROOT / "ai" / "playerbot" / "strategy" / "actions" / "PullActions.cpp").read_text()

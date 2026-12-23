@@ -120,7 +120,9 @@ class Executor(unittest.TestCase):
 class EndAndKeys(unittest.TestCase):
     def test_end_sends_follow(self):
         body = func(RUN_CPP, "uint32 StayParty(RunRec const& rec)")
-        self.assertIn('playerLed ? "follow chat shortcut" : "stay chat shortcut"', body)
+        # a bot-led end follows too, unless the bot stands on a stay that is the player's (#1265)
+        self.assertIn("!playerLed && stoppolicy::EndKeepsStay(", body)
+        self.assertIn('stays ? "stay chat shortcut" : "follow chat shortcut"', body)
 
     def test_the_word(self):
         pure = (RUN / "TbRunPlayerLedPure.h").read_text()
