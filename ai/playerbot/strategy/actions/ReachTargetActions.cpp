@@ -1903,9 +1903,9 @@ bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::Ledge
     if (type == CHASE_MOTION_TYPE)
     {
         Unit* const target = sServerFacade.GetChaseTarget(mover);
-        if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId())
+        if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId() &&
+            ai::LedgeHoldChaseWaitingMotion(mover->ToPlayer() != nullptr, target->GetPositionX(), target->GetPositionY(), remaining))
         {
-            remaining.push_back(ai::LedgeHoldXY{target->GetPositionX(), target->GetPositionY()});
             endX = target->GetPositionX();
             endY = target->GetPositionY();
             endZ = target->GetPositionZ();
@@ -2009,7 +2009,7 @@ void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
             endZ = target->GetPositionZ();
         }
         // The recall sends the pet to follow its owner: when that walk is itself a way over the line (the owner stands past it) the pet
-        // only stops and holds where it stands.
+        // only ends its attack and holds where it stands.
         ai::LedgeHoldNetPetRecall(ai, bot, pet,
             ai::LedgeHoldPetRecallAllowed(petHold, pet->GetPositionX(), pet->GetPositionY(), bot->GetPositionX(), bot->GetPositionY()));
         std::string const source = std::string("net:pet-") + petName;

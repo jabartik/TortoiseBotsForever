@@ -113100,11 +113100,30 @@ static void TestLedgeHoldPetNetOverThePit()
     CHECK(!ai::LedgeHoldPetNetStops(line, 4.0f, -581.8f, true, false, 8.0f, -581.6f, true, 4.5f, -581.6f, idle));
     CHECK(!ai::LedgeHoldPetNetStops(line, 4.0f, -581.8f, false, false, 32.9f, -582.9f, true, 4.5f, -581.6f, idle));
     CHECK(!ai::LedgeHoldPetNetStops(line, 28.0f, -582.0f, true, false, 32.9f, -582.9f, true, 4.5f, -581.6f, idle));
+    // A ranged pet on the near side shooting over the pit has a chase with no spline: that states no walk, so it stays and shoots.
+    std::vector<ai::LedgeHoldXY> waiting;
+    CHECK(!ai::LedgeHoldChaseWaitingMotion(false, 4.5f, -581.6f, waiting));
+    CHECK(!ai::LedgeHoldPetNetStops(line, 28.0f, -582.0f, true, false, 32.9f, -582.9f, true, 4.5f, -581.6f, waiting));
+    // A member's chase with no spline yet is still his walk to the target.
+    std::vector<ai::LedgeHoldXY> walking;
+    CHECK(ai::LedgeHoldChaseWaitingMotion(true, 4.5f, -581.6f, walking));
+    CHECK(ai::LedgeHoldNetStops(line, 28.0f, -582.0f, true, false, walking));
     // The row is over (step 59 names no line) and the fight is not: the pets' row stays the last marked one until nobody fights.
     CHECK(ai::LedgeHoldFightStepNext(ai::kNoLedgeFightStep, 57, true, true) == 57);
     CHECK(ai::LedgeHoldFightStepNext(58, 59, false, true) == 58);
     CHECK(ai::LedgeHoldFightStepNext(58, 59, false, false) == ai::kNoLedgeFightStep);
     CHECK(ai::LedgeHoldFightStepNext(ai::kNoLedgeFightStep, 59, false, true) == ai::kNoLedgeFightStep);
+    // Row 58 ends out of combat and a new fight starts before the first tick on row 59: that fight is not the row's.
+    std::size_t const quiet = ai::LedgeHoldFightStepNext(58, 58, true, false);
+    CHECK(quiet == ai::kNoLedgeFightStep);
+    CHECK(ai::LedgeHoldFightStepNext(quiet, 59, false, true) == ai::kNoLedgeFightStep);
+    // Pet 1 yd past, owner and its melee victim 2 yd past (near side = +y): it stays with him and fights.
+    ai::LedgeHold flat;
+    CHECK(ai::LedgeHoldFromText("0 0 10 0", flat));
+    CHECK(!ai::LedgeHoldPetNetStops(flat, 5.0f, -1.0f, true, false, 5.0f, -2.0f, true, 5.0f, -2.0f, idle));
+    CHECK(!ai::LedgeHoldPetNetStops(flat, 5.0f, -1.0f, true, false, 5.0f, -2.0f, true, 5.0f, -2.0f, {{5.0f, -2.0f}}));
+    CHECK(!ai::LedgeHoldPetNetStops(flat, 5.0f, -1.0f, true, false, 5.0f, -20.0f, false, 0.0f, 0.0f, {{5.0f, -20.0f}}));  // follows him
+    CHECK(ai::LedgeHoldPetNetStops(flat, 5.0f, -1.0f, true, false, 5.0f, -2.0f, true, 5.0f, -5.0f, {{5.0f, -5.0f}}));     // farther than both
 }
 
 // Part B.1: the route test on the real LBRS line (16 -577 -> 37 -592, near side = the east deck): a route that starts above -3 yd and has a

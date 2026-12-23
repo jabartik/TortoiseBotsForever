@@ -4487,7 +4487,7 @@ struct Run
     std::map<std::string, std::uint32_t> ledgeHoldMemberPct;
     bool ledgeHoldPlayers = false;
     std::string ledgeHoldPauseWhy;
-    // The last marked row whose fight is not over: the pets' hold stays on it (ai::LedgeHoldFightStepNext).
+    // The marked row whose fight is still on: the pets' hold stays on it after the row (ai::LedgeHoldFightStepNext).
     std::size_t ledgeHoldFightStep = ai::kNoLedgeFightStep;
     bool standLeashArrived = false;       // dmn-r10: a unit of the pulled pack came within ai::kStandPullChaseYd of the stand (StandLeashAwayTick); ends the leash's pull window
     std::uint64_t standLeashHpSum = 0;    // the engaged units' hp last tick, to see party damage
