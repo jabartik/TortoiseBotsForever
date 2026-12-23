@@ -19,6 +19,7 @@
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <set>
 
@@ -238,9 +239,11 @@ namespace ai
         // BOTPERF window counters for ResolveMovePath: a call answered from the cached
         // route is a reuse, a call that plans the route again is a rebuild. BotManager
         // reads and resets both when it writes the BOTPERF line.
+        // Asked with the vertices about to be launched (the mover's first), right before the launch; false: no launch.
+        using LaunchGuard = std::function<bool(std::vector<G3D::Vector3> const&)>;
         // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
-            char const* actionName = "land walk", int32* launchMsOut = nullptr);
+            char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -316,6 +319,9 @@ namespace ai
         bool ledgeStepRefused = false;
         // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
         bool dispatchLaunched = false;
+        // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
+        // under way and breaks a cast only once launched.
+        LaunchGuard launchGuard;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -611,6 +617,9 @@ namespace ai
         // AiPlayerbot.AvoidAoePackGuard: the last search that found no way, and the last `cloud-step` line.
         uint32 packNoWayMs = 0;
         uint32 packStepLogMs = 0;
+        // Its own read of the enemies round the bot (AoeEnemyReadDue).
+        std::vector<ObjectGuid> packEnemies;
+        uint32 packEnemiesMs = 0, packEnemiesMap = 0, packEnemiesInstance = 0;
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
         void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,

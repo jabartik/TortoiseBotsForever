@@ -32,15 +32,41 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
                       body(MOVE, "bool AvoidAoeAction::PackGuardOn() const"))
         self.assertIn("bool const packGuard = PackGuardOn();", STEP)
 
-    def test_one_read_of_the_enemies_and_every_way_is_judged_by_the_same_test(self):
-        self.assertEqual(STEP.count('"possible targets no los"'), 1)
-        self.assertNotIn("GetCreatureListWithEntryInGrid(found, creature", STEP)
+    def test_the_enemy_read_is_the_guards_own_and_no_shared_list_can_switch_it_off(self):
+        self.assertNotIn('"possible targets no los"', STEP)
+        self.assertIn("if (AoeEnemyReadDue(packEnemiesMs, readNow)", STEP)
+        self.assertIn("bot->GetCreatureListWithEntryInGrid(found, 0, kAoePackReadYd);", STEP)
+        self.assertIn("packGuard ? noFlatGuard : AI_VALUE(std::list<ObjectGuid>, \"possible targets\");", STEP)
         self.assertIn("creature->IsInCombat() || creature->GetVictim()", STEP)
         self.assertIn("AggroWakeRangeYd(creature->GetAttackDistance(bot)", STEP)
-        self.assertIn("if (!out.isPathTo(route) || stepOverLedge(out) || wakesPack(wayTo(route)))", STEP)  # ordinary
-        self.assertIn("if (wakesPack(way))", STEP)                                                          # ring
-        self.assertIn("!wakesPack(wayTo(route))", STEP)                                                     # member, trail
-        self.assertIn("packGuard ? noFlatGuard : possibleTargets", STEP)
+        self.assertIn("creature->CanFly() ? wakeYd + kAoePackMarginYd", STEP)
+        self.assertIn("CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach()", STEP)
+
+    def test_every_guarded_walk_is_judged_again_at_its_launch(self):
+        launch = STEP[STEP.index("auto guardedMove = ["):STEP.index("#1265 ledge hold: a landing")]
+        self.assertIn("launchGuard = [&](std::vector<G3D::Vector3> const& vertices)", launch)
+        self.assertIn("AoeLaunchAllowed(", launch)
+        self.assertIn("CollectDamagingTrapHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
+        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
+        self.assertIn("launchGuard = nullptr;", launch)
+        self.assertIn("return moved && launched;", launch)
+        # ordinary, ring, member and trail all walk through it
+        self.assertEqual(STEP.count("guardedMove("), 4)
+        dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
+        self.assertEqual(dispatch.count("!launchGuard("), 2)
+        self.assertIn("!launchGuard && !movePath.GetPath().empty()", dispatch)
+        land = body(MOVE, "bool MovementAction::LaunchLandWalk(")
+        self.assertLess(land.index("!(*launchGuard)(judged)"), land.index("bot->GetMotionMaster()->Add("))
+
+    def test_a_member_far_off_is_read_for_the_effects_round_him(self):
+        member = STEP[STEP.index("auto toMember = [&]()"):STEP.index("auto noMargin = [&]()")]
+        self.assertIn("CollectDamagingTrapHazardsAt(ai, bot, m.pos.x, m.pos.y, m.pos.z,", member)
+        self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, m.pos.x, m.pos.y, m.pos.z,", member)
+
+    def test_a_guarded_walk_breaks_a_cast_only_once_it_launched(self):
+        move = body(MOVE, "bool MovementAction::MoveTo2(")
+        self.assertIn("bool const castCutWaits = supportWalkRouteGuard || ledgeStep || static_cast<bool>(launchGuard);", move)
+        self.assertIn("if ((ledgeStep || launchGuard) && !dispatchLaunched)", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):
         self.assertLess(STEP.index("AoeRingSearch("), STEP.index("AoeTrailStep("))
@@ -63,6 +89,12 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("packMarginYd = kAoePackMarginYd;", STEP)
         self.assertIn('ringBranch = "no-margin";', STEP)
 
+    def test_the_walk_to_a_member_judges_the_whole_way_and_stops_where_it_is_clear(self):
+        member = STEP[STEP.index("auto toMember = [&]()"):STEP.index("auto noMargin = [&]()")]
+        self.assertLess(member.index("wakesPack(way)"), member.index("AoeFirstClearOnWay(way, clearThere, stop)"))
+        self.assertIn("return guardedMove(stop.x, stop.y, stop.z, botPos.getPathTo(part, bot));", member)
+        self.assertNotIn("walkTo(", member)
+
     def test_a_bot_that_stays_keeps_its_cast_and_looks_again_after_a_second(self):
         header = text("ai/playerbot/strategy/actions/MovementActions.h")
         cls = header[header.index("class AvoidAoeAction"):header.index("enum class AoeStepOutcome")]
@@ -75,19 +107,13 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertNotIn("kAoePackRetryMs", STEP)
         self.assertIn("kAoePackRetryMs", body(MOVE, "bool AvoidAoeAction::PackSearchBackedOff() const"))
 
-    def test_passive_hostiles_and_totems_are_no_pack_and_a_fighting_flee_uses_the_wake_range(self):
+    def test_passive_hostiles_and_totems_are_no_pack(self):
         self.assertIn("creature->IsTotem() || creature->HasReactState(REACT_PASSIVE)", STEP)
-        self.assertIn('bool const fullWake = sPlayerbotAIConfig.avoidAoePackGuard && getName() == "flee from area";', MOVE)
 
     def test_the_own_trail_is_kept_only_with_the_key(self):
         trail = body(text("ai/playerbot/PlayerbotAI.cpp"), "void PlayerbotAI::UpdateOwnTrail()")
         self.assertIn("!sPlayerbotAIConfig.avoidAoePackGuard", trail)
         self.assertIn("FollowTrailRecord(ownTrail", trail)
-
-    def test_flee_from_area_uses_the_same_range(self):
-        self.assertIn("target, walkYd, fullWake);", MOVE)
-        veto = body(text("ai/playerbot/FleeManager.cpp"), "IdleMobVeto::IdleMobVeto(")
-        self.assertIn("? AggroWakeRangeYd(attack, creature->m_CombatDistance", veto)
 
 
 if __name__ == "__main__":

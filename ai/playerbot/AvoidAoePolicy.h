@@ -230,6 +230,7 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         float wakeYd = 0.0f; // 0: it never wakes by itself
+        float upYd = kAoePackFloorDzYd;
     };
 
     // Mines and creature keep-outs have their own picks, which the key does not change.
@@ -254,14 +255,16 @@ namespace ai
         for (std::size_t i = 0; i < sleepers.size(); ++i)
         {
             AoeSleeper const& s = sleepers[i];
-            if (s.wakeYd <= 0.0f || std::fabs(p.z - s.z) > kAoePackFloorDzYd)
+            if (s.wakeYd <= 0.0f || std::fabs(p.z - s.z) > s.upYd)
                 continue;
             float const dist = AoePointDistance(p.x, p.y, p.z, s.x, s.y, s.z);
             float const slack = dist >= s.wakeYd ? 0.5f : 0.01f;
-            if (dist >= s.wakeYd + marginYd || dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack)
+            if (dist >= s.wakeYd + marginYd || !sees(i, p))
                 continue;
-            if (sees(i, p))
-                return true;
+            // No nearer than the bot stands is no harm only from a mob that sees him there: round a corner it is news.
+            if (dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack && sees(i, from))
+                continue;
+            return true;
         }
         return false;
     }
@@ -362,6 +365,30 @@ namespace ai
         return -1;
     }
 
+    // Where a walk towards a party member stops: the first point of `way` (every kAoePackSampleYd, each corner and the end) that
+    // `clear` takes. His own spot would put a healer in cleave range and bring a tank's mobs to the healer. False: none.
+    template <class Clear>
+    inline bool AoeFirstClearOnWay(std::vector<AoePoint> const& way, Clear clear, AoePoint& out)
+    {
+        for (std::size_t n = 1; n < way.size(); ++n)
+        {
+            AoePoint const& a = way[n - 1];
+            AoePoint const& b = way[n];
+            int const samples = 1 + int(AoePointDistance(a.x, a.y, a.z, b.x, b.y, b.z) / kAoePackSampleYd);
+            for (int k = 1; k <= samples; ++k)
+            {
+                float const t = float(k) / float(samples);
+                AoePoint const p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+                if (clear(p))
+                {
+                    out = p;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // In a fight the party (a member, then the ways without the margin) comes before the bot's own trail; out of one the trail
     // is first. Stays: none of them, and nothing is walked.
     enum class AoeLastResort { Member, NoMargin, Trail, Stays };
@@ -378,6 +405,28 @@ namespace ai
         if (inFight && trail())
             return AoeLastResort::Trail;
         return AoeLastResort::Stays;
+    }
+
+    constexpr float kAoePackReadYd = 70.0f;
+    constexpr unsigned kAoePackReadMs = 1000;
+
+    // The guard reads the enemies itself: a shared value list is refreshed on one clock per bot and may hand back an old or an
+    // empty one. `lastMs` 0: never read.
+    inline bool AoeEnemyReadDue(std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !lastMs || std::uint32_t(nowMs - lastMs) >= kAoePackReadMs;
+    }
+
+    // What is really launched, judged right before it: the core starts at the mover, so the first vertex is replaced by his
+    // spot. `endHurts(end)`: the end lies in an effect (the destination's own read); `wakes(way)`: the pack test.
+    template <class EndHurts, class Wakes>
+    inline bool AoeLaunchAllowed(AoePoint const& mover, std::vector<AoePoint> const& vertices, EndHurts endHurts, Wakes wakes)
+    {
+        if (vertices.empty())
+            return false;
+        std::vector<AoePoint> way{ mover };
+        way.insert(way.end(), vertices.size() > 1 ? vertices.begin() + 1 : vertices.begin(), vertices.end());
+        return !endHurts(way.back()) && !wakes(way);
     }
 
     // Radius gate shared by all three sensor cases.

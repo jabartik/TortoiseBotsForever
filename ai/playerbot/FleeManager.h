@@ -37,9 +37,7 @@ namespace ai
     class IdleMobVeto
     {
     public:
-        // `wakeRange`: each mob's real wake range (AggroWakeRangeYd) instead of its bare attack distance.
-        IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> const& units, Unit* ignore, float stepLength,
-            bool wakeRange = false);
+        IdleMobVeto(PlayerbotAI* ai, Player* bot, std::list<ObjectGuid> const& units, Unit* ignore, float stepLength);
         bool Wakes(float x, float y) const;
         // A relevant sleeper did not fit the table (more than kMaxSleepers in reach): it was not read, so a veto that found nothing is no
         // proof of a clear way. Exactly kMaxSleepers is not saturated.
