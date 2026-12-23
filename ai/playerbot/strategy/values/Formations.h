@@ -6,6 +6,7 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 
 class Map;
+namespace G3D { class Vector3; }
 
 namespace ai
 {
@@ -31,6 +32,9 @@ namespace ai
 
     // Whether such a trigger lies where a follow of `radius` around `target` may put the bot.
     bool FollowNearExit(Player* bot, WorldObject* target, float radius);
+
+    // Whether a path of the bot's own crosses an exit while its master is still in the instance (a master who left is followed).
+    bool PathCrossesExit(Player* bot, std::vector<G3D::Vector3> const& path);
 
     class Formation : public AiNamedObject
     {

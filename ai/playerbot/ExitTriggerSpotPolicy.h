@@ -28,14 +28,13 @@ namespace ai
             inExit(x, y + kExitSpotMarginYd, z) || inExit(x, y - kExitSpotMarginYd, z);
     }
 
-    // Whether the straight walk of a unit that stands outside leads through an exit. A long walk follows its own path and is
-    // not judged; a unit already inside is the core's to take.
+    // Whether the straight line enters an exit, whatever its length. A unit already inside is the core's to take.
     template <class InExit>
-    bool ExitWalkCrosses(float fromX, float fromY, float fromZ, float toX, float toY, float toZ, InExit const& inExit)
+    bool ExitLineCrosses(float fromX, float fromY, float fromZ, float toX, float toY, float toZ, InExit const& inExit)
     {
         float const dx = toX - fromX, dy = toY - fromY;
         float const length = std::sqrt(dx * dx + dy * dy);
-        if (!(length <= kExitWalkJudgedYd) || inExit(fromX, fromY, fromZ))
+        if (!std::isfinite(length) || inExit(fromX, fromY, fromZ))
             return false;
         int const steps = static_cast<int>(length / kExitWalkSampleYd) + 1;
         for (int i = 1; i <= steps; ++i)
@@ -43,6 +42,34 @@ namespace ai
             float const t = static_cast<float>(i) / static_cast<float>(steps);
             if (inExit(fromX + dx * t, fromY + dy * t, fromZ + (toZ - fromZ) * t))
                 return true;
+        }
+        return false;
+    }
+
+    // Whether the straight walk of a unit that stands outside leads through an exit. A long walk follows its own path and is
+    // judged when that path is launched (ExitPathCrosses).
+    template <class InExit>
+    bool ExitWalkCrosses(float fromX, float fromY, float fromZ, float toX, float toY, float toZ, InExit const& inExit)
+    {
+        float const dx = toX - fromX, dy = toY - fromY;
+        return std::sqrt(dx * dx + dy * dy) <= kExitWalkJudgedYd &&
+            ExitLineCrosses(fromX, fromY, fromZ, toX, toY, toZ, inExit);
+    }
+
+    // The path about to be walked, from where the unit stands: a detour or a cached route may cross an exit though both its
+    // ends lie clear.
+    template <class Points, class InExit>
+    bool ExitPathCrosses(float x, float y, float z, Points const& path, InExit const& inExit)
+    {
+        if (inExit(x, y, z))
+            return false;
+        for (auto const& p : path)
+        {
+            if (ExitLineCrosses(x, y, z, p.x, p.y, p.z, inExit))
+                return true;
+            x = p.x;
+            y = p.y;
+            z = p.z;
         }
         return false;
     }

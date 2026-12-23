@@ -205,6 +205,7 @@ namespace ai
             creators["formation station"] = [](PlayerbotAI* ai) { return new FormationStationTrigger(ai); };
             creators["master target active"] = [](PlayerbotAI* ai) { return new MasterTargetActiveTrigger(ai); };
             creators["stop follow"] = [](PlayerbotAI* ai) { return new StopFollowTrigger(ai); };
+            creators["exit follow"] = [](PlayerbotAI* ai) { return new ExitFollowTrigger(ai); };
 
             // Register freefollow triggers
             creators["wander far"] = [](PlayerbotAI* ai) { return new WanderFarTrigger(ai); };
