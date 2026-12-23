@@ -6,7 +6,10 @@
 // leaver or a joining player only MARKS an entry; the world thread's sweep takes the item back and drops the entry.
 // The bot paths that move an item to someone else (GiveItemAction, SellAction, the vendor sale) refuse an item that is
 // in here, and so do the module's own moves between bags (the bag upgrades of EquipAction and TbPoolBags, the unequip
-// command): a lent item stays in its slot. A bot's upkeep and crafting leave it alone (host/TbRunLent.h). World thread only. Plain std, includable without core.
+// command): a lent item stays in its slot. A bot's upkeep and crafting leave it alone (host/TbRunLent.h).
+//
+// The free food and water (host/TbAutoFood.cpp) carry the same mark, as Kind::Ration: no run owns them and nothing takes them
+// back. They leave a bot by being eaten, or thrown out to make way. World thread only. Plain std, includable without core.
 
 #include <cstdint>
 #include <iterator>
@@ -21,7 +24,8 @@ namespace RunGivenItems
 enum class Kind : std::uint8_t
 {
     Needed,     // the plan's needed items (keys, mallets): DecideGiveTick's holders
-    Potion      // the run's potions
+    Potion,     // the run's potions
+    Ration      // a bot's free food or water (run 0)
 };
 
 struct Entry
@@ -52,6 +56,12 @@ inline void Add(std::uint64_t itemGuidLow, std::uint64_t bot, std::uint32_t run,
 inline bool Has(std::uint64_t itemGuidLow)
 {
     return !All().empty() && All().count(itemGuidLow) != 0;
+}
+
+inline bool IsRation(std::uint64_t itemGuidLow)
+{
+    auto const it = All().find(itemGuidLow);
+    return it != All().end() && it->second.kind == Kind::Ration;
 }
 
 // The stacks of this item entry on record for `bot`. One that is used up stays on record until the run takes back:
@@ -120,7 +130,7 @@ inline bool Barred(std::uint64_t itemGuidLow, std::uint64_t bot)
     if (!Has(itemGuidLow))
         return false;
     Entry const& entry = All().at(itemGuidLow);
-    return entry.takeBack || entry.bot != bot || (LoanLive() && !LoanLive()(entry.run, bot));
+    return entry.takeBack || entry.bot != bot || (entry.kind != Kind::Ration && LoanLive() && !LoanLive()(entry.run, bot));
 }
 
 // The character logged in: what was given to its earlier Player object died with that object.

@@ -17,6 +17,24 @@
 
 namespace TortoiseBots
 {
+// Throws out the bot's free ration stacks of `item` (they are worth nothing and are stocked again) and returns how many units went.
+inline std::uint32_t DropRations(Player* bot, std::uint32_t item)
+{
+    std::uint32_t gone = 0;
+    for (std::uint64_t guid : RunGivenItems::GuidsOf(bot->GetGUID().GetCounter(), item))
+    {
+        if (!RunGivenItems::IsRation(guid))
+            continue;
+        if (Item* stack = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid)))
+        {
+            gone += stack->GetCount();
+            bot->DestroyItem(stack->GetBagSlot(), stack->GetSlot(), true);
+        }
+        RunGivenItems::All().erase(guid);
+    }
+    return gone;
+}
+
 // True: `bot` has a lent stack of this item entry in its bags.
 inline bool HoldsLent(Player* bot, std::uint32_t item)
 {
@@ -74,7 +92,9 @@ inline bool SpendsLentItem(Player* bot, std::uint32_t spellId, Item const* targe
     SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!spell)
         return false;
-    if (target && (spell->Targets & TARGET_FLAG_ITEM) && RunGivenItems::Has(target->GetGUID().GetCounter()))
+    // A free ration may be the target (feeding a pet): no spell makes anything of food.
+    if (target && (spell->Targets & TARGET_FLAG_ITEM) && RunGivenItems::Has(target->GetGUID().GetCounter()) &&
+        !RunGivenItems::IsRation(target->GetGUID().GetCounter()))
         return true;
     for (std::uint32_t i = 0; i < MAX_SPELL_REAGENTS; ++i)
         if (spell->Reagent[i] > 0 && HoldsLent(bot, std::uint32_t(spell->Reagent[i])))
