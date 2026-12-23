@@ -1853,6 +1853,7 @@ static void TestMoveHealerGather()
     {
         MemberFact m = Mem(name, yd);
         m.healer = true;
+        m.healerSight = true;
         return m;
     };
     auto party = [](std::vector<MemberFact> members)
@@ -1887,6 +1888,30 @@ static void TestMoveHealerGather()
         CHECK(Tick(r, f) != walk && r.phase == Phase::Gather);
         f = party({Mem("Tanky", 0), healer("Healy", 15)});
         CHECK(Tick(r, f) == walk);
+    }
+    // Codex on batch i: a winding route takes the healer straight below the tank. Near is no cover: it takes his sight and his
+    // floor, and a route return still under way is no arrival.
+    {
+        Run r = started();
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 115)})) == "move 0.0 0.0 0.0");
+        MemberFact below = healer("Healy", 12);
+        below.dz = -12.0f;
+        below.healerSight = false;
+        CHECK(Tick(r, party({Mem("Tanky", 0), below})) != walk && r.phase == Phase::Gather);
+        below.healerSight = true; // seen through a gap: still another floor
+        CHECK(Tick(r, party({Mem("Tanky", 0), below})) != walk && r.phase == Phase::Gather);
+        MemberFact blind = healer("Healy", 12);
+        blind.healerSight = false; // around a corner, or nobody read it
+        CHECK(Tick(r, party({Mem("Tanky", 0), blind})) != walk && r.phase == Phase::Gather);
+        Run walking = r;
+        walking.routeReturn["Healy"] = {};
+        CHECK(MoveWaitsForHealer(walking, party({Mem("Tanky", 0), healer("Healy", 12)})));
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 12)})) == walk);
+        // Another floor does not start the walk either.
+        Run w = started();
+        MemberFact under = healer("Healy", 30);
+        under.dz = -12.0f;
+        CHECK(Tick(w, party({Mem("Tanky", 0), under})) != walk && w.phase == Phase::Gather);
     }
     // 35 yd starts the walk; a walk under way is never stopped for the healer.
     {
@@ -45438,6 +45463,43 @@ static void TestRouteReturnNoTeleportOntoALeadOffTheFloor()
     CHECK(r.state == State::Running);
 }
 
+// Codex on batch i: every route return's teleport lands on the lead bot's own spot, so it takes the stuck gather's safe
+// landing: a read floor under a lead bot that is not falling and stands in no damaging liquid. Both kinds of route (the
+// walk to the lead bot, and the cleared points after a summon that failed), and the far bring a dropped route leaves.
+static void TestRouteReturnTeleportNeedsASafeLanding()
+{
+    DungeonPlan p;
+    p.steps = { Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::Move, 40, 0, 0), Step(PlanStepKind::Move, 80, 0, 0),
+        Step(PlanStepKind::Pull, 80, {11322}) };
+    for (bool const afterSummon : {false, true})
+        for (int unsafe = 0; unsafe < 4; ++unsafe)
+        {
+            Run r = Start(&p);
+            r.step = 3;
+            if (afterSummon)
+                r.summonRouteDue.insert("Healer");
+            else
+                r.waitFor.insert("Healer");
+            Facts f = Party(80);
+            f.reviveRouteReturn = true;
+            f.routeReturnFarYd = 30.0f;
+            f.routeReturnStallMs = 60000;
+            f.moveReachYd = 150.0f;
+            f.leadFalling = unsafe == 1;
+            f.leadFloorUnread = unsafe == 2;
+            if (unsafe == 3)
+                f.pointLiquid = [](float, float, float) { return true; }; // no swim water: magma
+            MemberFact healer = Mem("Healer", 180.0f);
+            healer.x = -100.0f;
+            f.members = {healer};
+            f.maxMemberYd = 180.0f;
+            bool brought = false;
+            for (int i = 0; i < 40 && r.state == State::Running; ++i)
+                brought = Tick(r, f, 10000).rfind("bring", 0) == 0 || brought;
+            CHECK(brought == (unsafe == 0));
+        }
+}
+
 // #801: a member that keeps closing on the lead bot is never teleported: every 5 yd it bettered restarts the stall budget,
 // however long the walk takes.
 static void TestRouteReturnProgressKeepsWalking()
@@ -73605,7 +73667,7 @@ static void TestHealerGatherKeepsTheFiringStandGate()
     f.leadY = kDmnS2bY;
     f.leadZ = kDmnS2bZ;
     f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX - 1.0f, kDmnS2bY)};
-    f.members[1].healer = true;
+    f.members[1].healer = f.members[1].healerSight = true;
     f.members[1].yd = f.maxMemberYd = 115.0f;
     f.pointLiquid = [](float, float, float) { return false; };
     f.pointFloorZ = [](float, float, float z) { return z; };
@@ -122504,6 +122566,7 @@ int main()
     TestRouteReturnTeleportsToTheLeadAfterTheStall();
     TestRouteReturnProgressKeepsWalking();
     TestRouteReturnNoTeleportOntoALeadOffTheFloor();
+    TestRouteReturnTeleportNeedsASafeLanding();
     TestRouteReturnNeverTeleportsWithAPlayerInTheParty();
     TestRouteReturnEndsAtTheLeadBot();
     TestRouteReturnClockDoesNotSurviveAPause();
