@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: when enemies still attack the party as a run ends, the bots keep fighting and are told to stay only once nothing has attacked them for 3 seconds, or after 60 seconds (#1265)
 - Dungeon runs: with `TortoiseBots.Run.HoldUnreachableLead = 1` a bot on a gallery or ledge with no way down to the fighting tank stays where it is instead of walking the long way round through other enemies; off by default (#1265)
 - Run: with `TortoiseBots.Run.RecallWalkFirst = 1` a member called back to the fight point walks there before its next cast instead of casting until it dies (default off; #1265)
 - Bots no longer walk or follow out of an instance while you stand near its exit: a running follow is stopped there, and no path of theirs leads through it (#1265)

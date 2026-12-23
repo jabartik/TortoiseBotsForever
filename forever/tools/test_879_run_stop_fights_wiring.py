@@ -84,7 +84,7 @@ class TheRunTakesItsMarksWithIt(unittest.TestCase):
         drop = next(line for line in body.splitlines() if "ApplyStopCombatDrops(rec, nowMs)" in line)
         self.assertEqual(len(drop) - len(drop.lstrip()), 4)
         self.assertGreater(body.index("ApplyStopCombatDrops(rec, nowMs)"), body.index("ClearRunMarks(rec)"))
-        self.assertLess(body.index("ApplyStopCombatDrops(rec, nowMs)"), body.index("if (deferRelease)"))
+        self.assertLess(body.index("ApplyStopCombatDrops(rec, nowMs)"), body.index("if (deferRelease || rec.endFight)"))
         tick = function_body(run, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("Finish(rec, nowMs, false, run.note)", tick)
         skip = function_body(run, r"SkipOutcome SkipRun\(RunRec& rec, uint32 nowMs, Player\* commander\)\s*\{")

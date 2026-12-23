@@ -4,6 +4,9 @@
 #include "forever/src/host/run/TbRunStopPure.h"
 
 #include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
 
 namespace sp = TortoiseBots::run::stoppolicy;
 
@@ -204,9 +207,46 @@ static void TestRunStayMark()
     CHECK(!sp::RunStayStays(false, false, true));   // the player's stay is never marked
 }
 
+// A natural end while something still attacks the party (Stratholme: the Crimson Riflemen outlive Willey): the end's stay and combat
+// drops wait until nothing has attacked it for kEndQuietMs, at most kEndFightMaxMs after the end.
+static void TestEndInAFight()
+{
+    uint32_t quiet = 0;
+    CHECK(sp::DecideEndRelease(true, quiet, 1000, 1000, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 5000, false) == sp::ReleaseAction::Wait);   // left alone from here
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 5000 + sp::kEndQuietMs - 1, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(true, quiet, 1000, 7000, false) == sp::ReleaseAction::Wait);    // attacked again: the quiet starts over
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 9000, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(false, quiet, 1000, 9000 + sp::kEndQuietMs, false) == sp::ReleaseAction::Release);
+    uint32_t busy = 0;
+    CHECK(sp::DecideEndRelease(true, busy, 1000, 1000 + sp::kEndFightMaxMs - 1, false) == sp::ReleaseAction::Wait);
+    CHECK(sp::DecideEndRelease(true, busy, 1000, 1000 + sp::kEndFightMaxMs, false) == sp::ReleaseAction::Release);
+    CHECK(sp::DecideEndRelease(true, busy, 1000, 2000, true) == sp::ReleaseAction::ReleaseSkipStay);   // a hand order wins, as for a stop
+    CHECK(sp::kEndQuietMs == 3000);
+    CHECK(sp::kEndFightMaxMs == 60000);
+}
+
+// The end's fight is still the run's: a death in it counts once, a raised member counts again if it dies again, and all dead is a wipe.
+static void TestEndFightDeaths()
+{
+    std::set<std::string> seen{ "Early" };          // died before the end: counted then
+    sp::EndFightLook look = sp::LookAtEndFight(seen, { { "Early", false }, { "Priest", false }, { "Tank", true } });
+    CHECK(look.newlyDead == std::vector<std::string>{ "Priest" });
+    CHECK(!look.wiped);
+    CHECK(sp::LookAtEndFight(seen, { { "Early", false }, { "Priest", false }, { "Tank", true } }).newlyDead.empty());
+    CHECK(sp::LookAtEndFight(seen, { { "Priest", true }, { "Tank", true } }).newlyDead.empty());
+    CHECK(sp::LookAtEndFight(seen, { { "Priest", false }, { "Tank", true } }).newlyDead.size() == 1);
+    look = sp::LookAtEndFight(seen, { { "Early", false }, { "Priest", false }, { "Tank", false } });
+    CHECK(look.wiped);
+    CHECK(look.newlyDead == std::vector<std::string>{ "Tank" });
+    CHECK(!sp::LookAtEndFight(seen, {}).wiped);     // nobody in the world is no wipe
+}
+
 int main()
 {
     TestStop();
+    TestEndInAFight();
+    TestEndFightDeaths();
     TestRunStayMark();
     TestEndFollows();
     TestEndStay();

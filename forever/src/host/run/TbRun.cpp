@@ -1117,6 +1117,28 @@ bool UnderAttack(Player* bot)
     return !bot->getAttackers().empty() || (petLive && !pet->getAttackers().empty());
 }
 
+// The run's party as the group stands, each member once (a player led along is read, never written).
+std::set<ObjectGuid> PartyAsItStands(RunRec const& rec)
+{
+    std::vector<ObjectGuid> const bound = PartyGuids(rec);
+    std::set<ObjectGuid> party(bound.begin(), bound.end());
+    if (Player* lead = InWorld(rec.leader))
+        if (Group* group = lead->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                party.insert(slot.guid);
+    return party;
+}
+
+// Whether anything attacks a living member of the party or its pet.
+bool PartyAttacked(RunRec const& rec)
+{
+    for (ObjectGuid guid : PartyAsItStands(rec))
+        if (Player* member = InWorld(guid))
+            if (member->IsAlive() && UnderAttack(member))
+                return true;
+    return false;
+}
+
 // R6 (review item 1): everything the run still has in flight dies with it. The run's orders are queued (the executor's call) and run by the bots' engines at
 // their next tick, up to 15 s later; a stop or a pause that came between the call and that tick must not be followed by a pull, a move, a focus attack or a
 // rest. For the leader and every bound member: the queued orders of the run (fromRun) are removed (a hand-typed order stays), and a pull the run started (the
@@ -1195,6 +1217,11 @@ void ClearRunMarks(RunRec& rec)
 // attacking keeps its fight. Bounded to kStopDropPasses per record: the pass at the stop/end, one re-check kStopDropRecheckMs later.
 void ApplyStopCombatDrops(RunRec& rec, uint32 nowMs)
 {
+    if (rec.endFight)
+    {
+        rec.stopDropPasses = stoppolicy::kStopDropPasses;   // the party fights on: ReleaseParty lets go once it is left alone
+        return;
+    }
     for (ObjectGuid guid : PartyGuids(rec))
     {
         Player* bot = InWorld(guid);
@@ -1442,6 +1469,31 @@ void NoteDeath(RunRec& rec, uint32 nowMs, int32 step, std::string const& member)
     NoteWithUnit(rec, nowMs, "death", step, unit,
         run::DescribeDeath(member, cause, fallen != nullptr,
             fallen ? fallen->GetPositionX() : 0.0f, fallen ? fallen->GetPositionY() : 0.0f, fallen ? fallen->GetPositionZ() : 0.0f));
+}
+
+// #1265: the end's fight is still the run's, so a death or a wipe in it counts in the run (an ended run is not ticked: Observe never
+// reads it, and a try that wiped here would read as cleared).
+void CountEndFight(RunRec& rec, uint32 nowMs)
+{
+    std::vector<std::pair<std::string, bool>> inWorld;
+    for (ObjectGuid guid : PartyAsItStands(rec))
+        if (Player* member = InWorld(guid))
+            inWorld.emplace_back(member->GetName(), member->IsAlive());
+    stoppolicy::EndFightLook const look = stoppolicy::LookAtEndFight(rec.seenDead, inWorld);
+    ai::DungeonPlan const* plan = rec.run.plan;
+    int32 const current = plan && rec.run.step < plan->steps.size() ? int32(rec.run.step) : -1;
+    for (std::string const& name : look.newlyDead)
+    {
+        ++rec.deaths;
+        NoteDeath(rec, nowMs, current, name);
+    }
+    if (look.wiped && !rec.seenWipe)
+    {
+        rec.wipesSeen = rec.wipes + 1;     // one more than the report has, whoever counted the earlier ones
+        rec.wipes = rec.wipesSeen;
+        Note(rec, nowMs, "wipe", current);
+    }
+    rec.seenWipe = look.wiped;
 }
 
 // #1265: a stay a bot stands on as the run takes it up, not one a run gave, is the player's: the run's end keeps it.
@@ -1982,6 +2034,15 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
 // a fight (#805): Finish defers it, Update runs it. Returns how many bots the `stay` worked on.
 uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 {
+    if (rec.endFight)
+    {
+        rec.endFight = false;
+        if (!skipStay)                      // a hand order came in: what the bot was told to fight stays its target
+        {
+            rec.stopDropPasses = 0;
+            ApplyStopCombatDrops(rec, nowMs);
+        }
+    }
     tasks::RestoreLootMethod(rec, nowMs);          // the group keeps no free-for-all detour after the run
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
@@ -2025,12 +2086,16 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
         DungeonRun::EndLosPull(rec.run);
     h3::ReleaseLosPullHold(rec.runId);
     ClearRunMarks(rec);
+    // A natural end while something still attacks the party: done is said now, but nobody is told to stay and no fight is dropped
+    // until it has been left alone (a melee bot told to stay here stood idle while the rest of the pack killed the casters).
+    rec.endFight = !stopped && !deferRelease && !rec.corrupt && !DungeonRun::CombatLetGo(rec.run) && PartyAttacked(rec);
+    rec.endQuietSinceMs = 0;
     // #879: the drop runs while the record still has its party: ReleaseParty gives every binding back (`rec.bound` empties), and a late end pass
     // would then only see the leader.
     rec.stopDropPasses = 0;
     ApplyStopCombatDrops(rec, nowMs);       // one pass now; Update runs the re-check kStopDropRecheckMs on
     uint32 stayed = 0;
-    if (deferRelease)
+    if (deferRelease || rec.endFight)
     {
         CancelRunWork(rec, true);           // the run gives no order from here on, and no pull it started pulls another pack
         ReleaseHopStays(rec);               // #1265: the exact hop's stays end with the run
@@ -3933,13 +3998,20 @@ void Update(uint32 diffMs)
         perfguard::ScopedWork perfRelease("pass", "run", "release");
         std::string who, verb;
         bool const handOrder = OutsideOrder(*rec, who, verb);
-        bool const inCombat = PartyInCombat(*rec);
-        stoppolicy::ReleaseAction const action = stoppolicy::DecideRelease(inCombat, rec->releasePendingSinceMs, nowMs, handOrder);
+        bool const endFight = rec->endFight;   // ReleaseParty clears it
+        if (endFight)
+            CountEndFight(*rec, nowMs);
+        bool const inCombat = endFight ? PartyAttacked(*rec) : PartyInCombat(*rec);
+        stoppolicy::ReleaseAction const action = endFight
+            ? stoppolicy::DecideEndRelease(inCombat, rec->endQuietSinceMs, rec->releasePendingSinceMs, nowMs, handOrder)
+            : stoppolicy::DecideRelease(inCombat, rec->releasePendingSinceMs, nowMs, handOrder);
         if (action == stoppolicy::ReleaseAction::Wait)
             return;
         uint32 const stayed = ReleaseParty(*rec, nowMs, action == stoppolicy::ReleaseAction::ReleaseSkipStay);
-        std::string const how = action == stoppolicy::ReleaseAction::ReleaseSkipStay ? "released early: hand order (" + verb + " to " + who + "), no stay"
-            : inCombat ? "the party was released after " + std::to_string(kReleasePendingMaxMs / 1000) + " s in combat"
+        std::string const how = endFight && rec->seenWipe ? std::string("the party wiped in the fight after the end, released")
+            : action == stoppolicy::ReleaseAction::ReleaseSkipStay ? "released early: hand order (" + verb + " to " + who + "), no stay"
+            : inCombat ? "the party was released after " +
+                  std::to_string((endFight ? stoppolicy::kEndFightMaxMs : kReleasePendingMaxMs) / 1000) + " s in combat"
                        : "the fight is over, the party was released";
         NoteTaskEvent(*rec, nowMs, "release", -1, how + " (stay=" + std::to_string(stayed) + ")");
         // The leader logged out while the release waited: its ended record goes now (OnBotLogout left it for this release).
