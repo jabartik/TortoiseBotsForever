@@ -169,7 +169,6 @@ public:
 
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(this); }
 
-    void CommitTransaction(CharacterDatabaseTransaction const& transaction) { DirectCommitTransaction(transaction); }
     void DirectCommitTransaction(CharacterDatabaseTransaction const& transaction)
     {
         if (transaction)

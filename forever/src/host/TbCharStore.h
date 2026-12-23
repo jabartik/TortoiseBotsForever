@@ -149,16 +149,4 @@ inline void Transaction(std::vector<std::string> const& statements)
         trans->Append(sql.c_str());
     CharacterDatabase.DirectCommitTransaction(trans);
 }
-
-// The same transaction, queued on the database worker behind everything queued before it (the core's character save is queued
-// the same way). Nothing waits: only for rows nobody reads before the queue has run.
-inline void TransactionAsync(std::vector<std::string> const& statements)
-{
-    if (statements.empty())
-        return;
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    for (std::string const& sql : statements)
-        trans->Append(sql.c_str());
-    CharacterDatabase.CommitTransaction(trans);
-}
 } // namespace TbCharStore

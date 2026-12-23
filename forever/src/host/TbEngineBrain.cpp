@@ -26,7 +26,6 @@
 #include "host/TbOnyxiaGround.h"
 #include "host/TbRaidReactions.h"
 #include "slice/SliceDbStore.h"
-#include "slice/SliceDbStorePure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -73,7 +72,6 @@
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
-#include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
 #include "TbBotMgr.h"
@@ -100,7 +98,6 @@ struct Brain
     uint32 pendingMs = 0;        // R4: world time the engine has not been given yet (Tick hands it over in steps of kMinEngineStepMs)
     ObjectGuid autoCcGroupGuid;  // last group/master facts ApplyAutoCcDefault saw; a change re-applies the auto CC default
     ObjectGuid autoCcMasterGuid;
-    bool lonePoolLogout = false; // BotMgr::DropBrain: a pool bot nobody holds is logging out (MarkLonePoolLogout)
 };
 
 namespace
@@ -419,15 +416,8 @@ void Dispose(Brain* brain)
     // reach it afterwards), then the action log, then the AI itself.
     // Piece c-store: the saved values go to characters.ai_playerbot_db_store before the AI is gone (by guidLow: the
     // Player may be mid-logout, so no Player is touched). A brain that never entered the world saved nothing anyway.
-    // A lone pool bot's save is queued like the character's own; everybody else's is waited for. `lonePoolLogout` is set only for
-    // a brain dropped while its Player is still there, so the relation may be asked.
     if (brain->ai && brain->guidLow)
-    {
-        bool const queued = brain->lonePoolLogout && ai::slice::aistore::QueueLogoutSave(true, brain->ai->HasPlayerRelation(),
-            TortoiseBots::ClaimLifecycle::Instance().IsClaimed(brain->guidLow),
-            sConfigMgr->GetIntDefault("CharacterDatabase.WorkerThreads", 1, true));
-        ai::slice::aistore::SaveValues(brain->ai, brain->guidLow, std::string(), queued);
-    }
+        ai::slice::aistore::SaveValues(brain->ai, brain->guidLow, std::string());
     if (brain->bot)
         PlayerbotAIStorage::Instance().RemoveAI(brain->bot);
     if (brain->guidLow)
@@ -1250,12 +1240,6 @@ void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)
         pai->PersistStandLeashPetStance(keepLiveHold);
 }
 
-void MarkLonePoolLogout(Brain* brain, bool lone)
-{
-    if (brain)
-        brain->lonePoolLogout = lone;
-}
-
 void Destroy(Brain* brain)
 {
     // The Player is still alive here (Destroy runs before it is deleted) and the core saves its pet with the stance it has: a parked
@@ -1522,7 +1506,6 @@ void AnchorBotAt(Player*, uint32, float, float, float) {}
 void Tick(Brain*, uint32) {}
 void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
-void MarkLonePoolLogout(Brain*, bool) {}
 void RestoreStandLeashPet(Player*) {}
 void PersistStandLeashPetStance(Player*, bool) {}
 void NoteThrown(Brain*, uint32, bool) {}

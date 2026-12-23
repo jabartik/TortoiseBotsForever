@@ -584,8 +584,6 @@ public:
     unsigned failStatement = 0;
     unsigned attemptedStatements = 0;
 
-    // The queued commit: the fake applies it at once, which is what the queue does by the next read.
-    void CommitTransaction(CharacterDatabaseTransaction const& trans) { DirectCommitTransaction(trans); }
     void DirectCommitTransaction(CharacterDatabaseTransaction const& trans)
     {
         auto const oldAccounts = accounts;

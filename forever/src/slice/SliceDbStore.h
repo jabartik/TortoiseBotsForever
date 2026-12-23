@@ -23,7 +23,7 @@ namespace aistore
 void LoadValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset);
 // Writes the context's saved values over this bot+preset's `value` rows in one synchronous transaction (strategy
 // rows are left alone, used at brain teardown). Does less when the table or a column is missing.
-void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset, bool queued = false);
+void SaveValues(PlayerbotAI* ai, uint32_t guid, std::string const& preset);
 
 // Full strategy + value store operations (P135-B).
 void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset);
