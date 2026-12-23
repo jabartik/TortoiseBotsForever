@@ -39,6 +39,8 @@ namespace ai
         std::function<bool(std::uint32_t)> hasCreature;
         std::function<bool(std::uint32_t)> hasGameObject;
         std::function<bool(std::uint32_t)> hasItem;
+        // Whether the item's on-use spell summons something (a `sneak` row's item must not).
+        std::function<bool(std::uint32_t)> itemSummons;
         std::function<bool(std::uint32_t)> hasAreaTrigger;
         // Whether the map has a spawn of the entry at all (a summoned creature has none).
         std::function<bool(std::uint32_t, std::uint32_t)> hasSpawnOnMap;
@@ -167,6 +169,9 @@ namespace ai
                 case PlanStepKind::Sneak:
                     if (!step.item || !world.hasItem(step.item))
                         return PlanCheckPoint(step, "sneak item " + std::to_string(step.item) + " does not exist");
+                    if (world.itemSummons && world.itemSummons(step.item))
+                        return PlanCheckPoint(step, "sneak item " + std::to_string(step.item) +
+                            " summons a pet, totem or guardian when used (it would walk visible beside the party)");
                     break;
                 case PlanStepKind::Lua:
                     break; // the hook name is a script entry point, not a world id
