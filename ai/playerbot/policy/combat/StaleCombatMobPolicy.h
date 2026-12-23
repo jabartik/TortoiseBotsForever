@@ -16,7 +16,9 @@
 // creature with a script of its own, while a living party member is near, has no victim by design (UpdateVictim drops it)
 // and its script owns the fight (Blackmaw Hold's Unbound Spirit, #1265): no clock runs while something attacks the party
 // (the script's waves) or a member of the group attacks or damages the creature itself (a quest rift, a pylon, an egg), and
-// it goes home only after kStaleScriptedQuietMs in which neither did, so the party is not held in combat for ever. Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
+// it goes home only after kStaleScriptedQuietMs in which neither did, so the party is not held in combat for ever. Never
+// a training dummy in use: it has no victim by design, and sent home it loses every aura and combat reference mid-fight.
+// Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
 
 namespace ai
 {
@@ -41,6 +43,7 @@ namespace ai
         bool partyNear = false;         // a living party member within kStaleScriptedNearYd of it
         bool partyAttacked = false;     // something attacks such a member or its pet
         bool partyAttacksIt = false;    // a member (or his pet) attacks it, or damage over time of the group ticks on it
+        bool dummyInUse = false;        // a training dummy this bot is ordered on, or one somebody swings at
         std::uint32_t msWithoutVictim = 0;
     };
 
@@ -60,7 +63,7 @@ namespace ai
     // True while the mob counts as a candidate: the clock runs only while this holds.
     inline bool StaleCombatMobCandidate(StaleCombatMobFacts const& f)
     {
-        return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading &&
+        return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading && !f.dummyInUse &&
             !(StaleCombatMobHeldByScript(f) && (f.partyAttacked || f.partyAttacksIt));
     }
 

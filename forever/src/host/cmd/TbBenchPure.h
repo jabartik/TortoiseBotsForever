@@ -312,6 +312,7 @@ struct ResultMeta
     bool pet = false;
     std::string kit;
     int slot = -1;
+    std::uint32_t resets = 0;   // the dummy left combat mid-fight this often
 };
 
 inline double ComputeDps(std::uint64_t damage, double secs)
@@ -352,7 +353,8 @@ inline std::string FormatResultLine(ResultMeta const& meta, BenchTally const& ta
         " spells=" + std::to_string(tally.SpellCount()) +
         " pet=" + (meta.pet ? "1" : "0") +
         " kit=" + meta.kit +
-        " slot=" + std::to_string(meta.slot);
+        " slot=" + std::to_string(meta.slot) +
+        " resets=" + std::to_string(meta.resets);
 }
 
 inline std::string FormatSpellLine(std::string_view botName, SpellRow const& row, double secs, std::uint64_t totalDamage)

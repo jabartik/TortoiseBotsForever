@@ -109,6 +109,8 @@ struct Fight
     uint32 levelWanted = 0;
     bool dummy = false;
     bool dummyActive = false;
+    bool dummyHeld = false;     // the dummy was in combat at the last tick
+    uint32 resets = 0;          // times it left combat or evaded after that
     bool fightBack = false;
     uint32 durationMs = 0;
     int slot = -1;
@@ -500,6 +502,7 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         meta.pet = fight.pet;
         meta.kit = fight.kit;
         meta.slot = fight.slot;
+        meta.resets = fight.resets;
 
         bench::BenchTally tallyCopy;
         {
@@ -625,6 +628,14 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
                 if (!fight.fightBack && creature->GetVictim())
                     creature->AttackStop();
             }
+        if (dummy)
+        {
+            // A reset takes every aura and combat reference off the dummy: the bench must not use such a fight.
+            bool const held = dummy->IsInCombat() && !dummy->IsInEvadeMode();
+            if (fight.dummyHeld && !held)
+                ++fight.resets;
+            fight.dummyHeld = held;
+        }
         if (dummy && bot->IsAlive())
         {
             if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot))

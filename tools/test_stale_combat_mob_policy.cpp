@@ -94,6 +94,12 @@ int main()
     CHECK(!StaleCombatMobCandidate(raid) && !StaleCombatMobEvades(raid));
     // Only the scripted passive creature: an unscripted mob nobody can reach goes home however hard the party tries.
     raid.scripted = false;        CHECK(StaleCombatMobEvades(raid));
+
+    // A training dummy in use never has a victim: sent home every 10 s, a dummy fight lost its debuffs and targets.
+    StaleCombatMobFacts d;
+    d.alive = true; d.inCombat = true; d.passive = true; d.msWithoutVictim = 300000; d.dummyInUse = true;
+    CHECK(!StaleCombatMobCandidate(d) && !StaleCombatMobEvades(d));
+    d.dummyInUse = false;         CHECK(StaleCombatMobEvades(d));                              // left behind: rest again
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }
