@@ -26,4 +26,3 @@ inline constexpr char const* kBackLine =
     "TortoiseBots: your bots are back. If you were in a dungeon run, go back in and use .bot run start.";
 }
 }
-}

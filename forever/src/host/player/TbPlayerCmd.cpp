@@ -1109,8 +1109,17 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     {
         static std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> asked;   // world thread only, like the waits
         std::uint32_t wait = 0;
-        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs,
-            asked[{ SummonStampCaller(caller), bot->GetGUID().GetCounter() }], wait);
+        // The wait counts one fight: with none of the foes of the last ask left, this is another one and its minute starts over.
+        static std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<ObjectGuid>> foes;
+        std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
+        std::vector<ObjectGuid>& seen = foes[key];
+        auto const& refs = bot->GetCombatManager().GetPvECombatRefs();
+        if (!refs.empty() && std::none_of(seen.begin(), seen.end(), [&refs](ObjectGuid const& foe) { return refs.count(foe) != 0; }))
+            asked[key] = 0;
+        seen.clear();
+        for (auto const& [guid, ref] : refs)
+            seen.push_back(guid);
+        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, asked[key], wait);
         if (lone == LoneFightVerdict::Wait)
         {
             Refuse(player, "summon", "in-combat", bot->GetName() + " is fighting alone, away from you. If its fight does not end, "

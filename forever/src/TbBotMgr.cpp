@@ -65,6 +65,7 @@
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
+#include "behavior/PlayerConvenience.h"
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
@@ -3383,7 +3384,11 @@ void BotMgr::Think(Bot& bot, Player* me)
     // No master: the bot only does what the console tells it (WalkBy, AttackNearest).
     if (bot.master.IsEmpty())
         return;
-    bot.move.WentAlong(me->GetMapId(), me->IsAlive());
+    bool summoned = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    summoned = PlayerConvenience::Instance().IsBusy(me->GetGUID());
+#endif
+    bot.move.WentAlong(me->GetMapId(), me->IsAlive(), summoned);
     // H4: while the host walks the bot into an area trigger, nothing else steers it (the engine is down and is not built again until the entry ends).
     if (bot.entry.active)
         return;

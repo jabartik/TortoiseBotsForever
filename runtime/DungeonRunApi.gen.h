@@ -445,6 +445,10 @@ std::uint32_t PartyDead(const Facts& f);
 
 void ApplyPlayerFacts(Facts& f);
 
+void ForgetPlayerRaise(Run& r);
+
+void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
+
 void EndLosPull(Run& r);
 
 std::vector<Run::EventNote> TakeRunEvents(Run& r);

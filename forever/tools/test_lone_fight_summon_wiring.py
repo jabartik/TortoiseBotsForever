@@ -23,6 +23,11 @@ class LoneFightSummonWiringTest(unittest.TestCase):
                        "HasPvPCombat()", "script && script->IsEncounterInProgress()", "IsDungeonBoss()", "isWorldBoss()", "kLoneFightFarYd"):
             self.assertIn(needle, facts)
 
+    def test_the_wait_starts_over_when_none_of_the_last_asks_foes_is_left(self):
+        reset = CMD.index("asked[key] = 0;")
+        self.assertIn("return refs.count(foe) != 0;", CMD[:reset])
+        self.assertLess(reset, CMD.index("DecideLoneFight(LoneFightOf("))
+
     def test_a_summon_that_comes_uses_the_ask_up(self):
         pure = (ROOT / "forever/src/host/player/TbPlayerAuthPure.h").read_text()
         self.assertIn("sinceMs = 0;   // used up: the next lone fight waits its own minute", pure)

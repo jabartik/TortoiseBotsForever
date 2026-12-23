@@ -36,6 +36,14 @@ class OwnedReturn(unittest.TestCase):
         self.assertIn("session->PlayerDisconnected()", src)
         self.assertIn("TortoiseBots.Player.ReturnBotsMinutes = 0", text("forever/conf/tortoisebots.conf.dist"))
 
+    def test_a_second_lost_connection_takes_the_newest_word_not_the_older_records(self):
+        src = text("forever/src/host/TbOwnedReturn.cpp")
+        logout = src[src.index("void NoteLogout(Player* player)"):src.index("void NoteLogin(Player* player)")]
+        self.assertNotIn("memory = old->second", logout)
+        older = logout[logout.index("old->second.added"):logout.index("g_memories.erase(guid);")]
+        self.assertIn("if (mgr.IsOwnedBot(bot) && mgr.AddingOwnerBnetOf(bot) == session->GetBattlenetAccountId())", older)
+        self.assertIn("memory.moves[bot] = mgr.MovementOrderOf(bot);", older)
+
     def test_nothing_about_a_run_and_a_bot_that_cannot_be_added_is_said_and_dropped(self):
         src = text("forever/src/host/TbOwnedReturn.cpp")
         for never in ("run::", "TbRun.h", "MidBindResume", "GetInstanceId"):
