@@ -37909,6 +37909,7 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_30_tortoisebots_plan_the_shapers_terrace_dry_way_first.sql', 'the_shapers_terrace', 197, 197, 341),
     ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
     ('2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql', 'zulfarrak', 291, 292, 140),
+    ('2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql', 'shadowfang_keep', 319, 319, 138),
 )
 
 

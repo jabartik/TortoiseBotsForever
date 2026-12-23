@@ -305,6 +305,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_30_tortoisebots_plan_the_shapers_terrace_dry_way_first.sql` | The Shaper's Terrace legs 1 and 5 (TBF #1265): the dry way before group 13, group 11 before 8; no count changes; played 4 of 4 as segments. |
 | `world/2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql` | Ruins of Lordaeron leg 2 (TBF #1265): two pulls wait 180 s for their patrol; no count changes; played 3 of 3 as a segment. |
 | `world/2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql` | Zul'Farrak legs 7 and 8 (TBF #1265): the step 81 fight as four small pulls; 291 -> 292 steps; played 4 of 4 as a segment. |
+| `world/2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql` | Shadowfang Keep leg 0 (TBF #1265): the packs on the way come before the pack behind them; counts unchanged; full run at level 24. |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 

@@ -62,12 +62,12 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `rethilgore` | 5 | 3 | 3 pulls, boss step Rethilgore (3914) at seq 4. |
+| 0 | `rethilgore` | 7 | 5 | 5 pulls, boss step Rethilgore (3914) at seq 6. |
 | 1 | `razorclaw_the_butcher` | 32 | 16 | 16 pulls, boss step Razorclaw the Butcher (3886) at seq 31. |
 | 2 | `baron_silverlaine` | 17 | 9 | 9 pulls, boss step Baron Silverlaine (3887) at seq 16. |
 | 3 | `commander_springvale` | 16 | 4 | 4 pulls, boss step Commander Springvale (4278) at seq 15. |
 | 4 | `courtyard_door` | 28 | 0 | a gossip step at seq 25, a gossip step at seq 26. |
-| 5 | `odo_the_blindwatcher_yard` | 91 | 10 | 10 pulls. |
+| 5 | `odo_the_blindwatcher_yard` | 89 | 8 | 8 pulls. |
 | 6 | `odo_the_blindwatcher` | 63 | 4 | 4 pulls, boss step Odo the Blindwatcher (4279) at seq 62. |
 | 7 | `fenrus_the_devourer` | 45 | 13 | 13 pulls up the stair, boss step Fenrus the Devourer (4274) at seq 42. |
 | 8 | `wolf_master_nandos` | 18 | 3 | 3 pulls, boss step Wolf Master Nandos (3927) at seq 17. |
@@ -79,7 +79,7 @@ The plan carries eight boss steps. The shipped boss-tactic SQL carries a row for
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
-| Rethilgore (3914) | 0 / 4 | Boss step with adds 3861 and 3851, right after the first three pulls. |
+| Rethilgore (3914) | 0 / 6 | Boss step with adds 3861 and 3851, right after the first five pulls. |
 | Razorclaw the Butcher (3886) | 1 / 31 | Boss step with adds 3875 and 2110. |
 | Baron Silverlaine (3887) | 2 / 16 | Boss step. |
 | Commander Springvale (4278) | 3 / 15 | Boss step. Springvale's room is the worst spot of the earlier run (see below). |
@@ -107,6 +107,10 @@ caught up 36 seconds after the tank. A full run with these rows followed; see Pr
 
 ## Proof
 
+- **Full run with the new leg 0 order (2026-12-23, level 24):** 319 of 319 steps in 64 minutes, 64 of 64 pulls, all eight
+  bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps and no skipped pack. Leg 0 now fights the two packs on the way before
+  the pack behind them (steps 0 to 39 were also played 3 times of 3). Legs 1 to 5 count two steps later than in the runs
+  below.
 - **Full run on core 0.1.43 (2026-12-23, level 24):** 319 of 319 steps in 61 minutes, all eight bosses dead, 63 of 64
   pulls, 0 deaths, 0 wipes, 0 pauses, 0 helps. The run skipped one pack itself in leg 0 (pull group 1).
   Unlike the older run below, it also had the sight pull on (`AiPlayerbot.DungeonRunLosPull = 1`), a time cap of 720
