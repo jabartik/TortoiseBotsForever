@@ -34,4 +34,26 @@ assert.match(boxText("v3d-run-panel"), /paused.*waiting for the healer's mana.*n
 api.applyAnswer(frame([unit()]));
 assert.equal(boxText("v3d-run-panel"), "", "no run, no box");
 console.log("PASS run box: state, reason and next steps");
+
+// ---- the selected unit: what it does, on whom, and the decisions before
+const bot = unit({ id: "2", name: "Mage Frost", role: "dps", kind: "party", action: "frostbolt", result: "F", target: "90",
+  cc: "r", rest: "d", moving: true, cast_info: { name: "Frostbolt", left_ms: 1200, total_ms: 2500, target: "90" } });
+const worm = { id: "90", name: "Murk Worm", kind: "hostile", x: 5, y: 0, z: 0, hp: 50, max_hp: 100 };
+const facts = Debug.unitFacts(bot, new Map([["90", worm]])).map((f) => [...f].join(": "));
+assert.deepEqual([...facts], ["Doing: frostbolt (failed)", "Target: Murk Worm", "Casting: Frostbolt → Murk Worm · 1.2s",
+  "Control: rooted", "Resting: drinking", "Movement: moving"]);
+const log = Debug.createDecisionLog(2);
+log.push([bot, worm], 1000);
+log.push([bot, worm], 2000);
+assert.equal(log.get("2").length, 1, "an unchanged decision is one row");
+log.push([{ ...bot, action: "blink" }, worm], 3000);
+log.push([{ ...bot, action: "drink" }, worm], 4000);
+assert.deepEqual([...log.get("2")].map((r) => r.at), [4000, 3000], "newest first, capped");
+assert.equal(log.get("90").length, 0, "only the party is remembered");
+api.applyAnswer(frame([unit(), bot, worm]));
+api.state.popoverUnitId = "2";
+now += 1000;
+api.applyAnswer(frame([unit(), bot, worm]));
+assert.match(boxText("v3d-facts"), /Doing: frostbolt \(failed\).*Recent.*frostbolt \(failed\) · Frostbolt → Murk Worm.*\.tb why Mage/s);
+console.log("PASS selected unit: facts and recent decisions");
 assert.deepEqual(view.errors, []);

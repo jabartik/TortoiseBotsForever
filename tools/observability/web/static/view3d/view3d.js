@@ -6926,7 +6926,12 @@ function refreshOverlay(units, nowMs) {
 // The run box under the party frame: redrawn only when what it says changes.
 function updateDebugPanels(units) {
   const run = state.answer && state.answer.run;
-  debugPanels.update({ run: units && units.length ? run : null });
+  debugPanels.update({
+    run: units && units.length ? run : null,
+    units: units || [],
+    popoverId: state.popoverUnitId,
+    history: decisionLog.get,
+  });
 }
 
 function updateStatusPill() {
@@ -7021,6 +7026,8 @@ function applyAnswer(raw) {
   }
 
   state.lastUnits = units;
+  // A replay seeks back and forth, so only a feed that moves forward is remembered.
+  if (ans.mode !== "replay" && ans.state === "live") decisionLog.push(ans.units, epochNow);
   const agent = updateMarkers(units, 0.016);
   state.agentUnit = agent;
   if (!state.focusSet && sceneUnitsArr.length > 0) {
@@ -7273,6 +7280,7 @@ const overlay = Overlay.createOverlay(document, $("overlay"), {
     refreshOverlay(state.lastUnits, performance.now());
   },
 });
+const decisionLog = Debug.createDecisionLog(8);
 const debugPanels = Debug.createPanels(document, overlay.leftCol, overlay.selPop, {});
 const bossPanel = overlay.bossCard.parentElement || overlay.bossCard;
 if (typeof ResizeObserver !== "undefined") {
@@ -7548,6 +7556,7 @@ function clearFeed() {
   castTimeline.clear();
   fightMeterTracker.clear();
   overlay.clearFight();
+  decisionLog.clear();
   updateDebugPanels([]);
   clearRunRoute();
   drawPath([]);
