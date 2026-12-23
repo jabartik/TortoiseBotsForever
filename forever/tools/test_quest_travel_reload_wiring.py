@@ -105,5 +105,53 @@ class QuestTravelReload(unittest.TestCase):
         self.assertIn("reloaded_ = false;", values)
 
 
+def lambda_at(text, launch):
+    """The lambda of the std::async call that starts at `launch`: from there to the brace that closes its body."""
+    start = text.index("{", text.index("]", text.index("[", launch)))
+    depth = 0
+    for k in range(start, len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[launch:k + 1]
+    raise AssertionError(launch)
+
+
+class QuestSearchesStayOffWorkers(unittest.TestCase):
+    """The core frees the quest templates (ObjectMgr::LoadQuests) before OnAfterReload runs, so no wait in the module's
+    reload hook can protect a search on a worker thread: a search that reads quests runs on the thread that asks."""
+
+    CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
+
+    def test_the_quest_request_is_never_launched_on_a_worker(self):
+        start = self.CHOOSER.index("bool RequestQuestTravelTargetAction::Execute(")
+        quest = self.CHOOSER[start:self.CHOOSER.index("bool RequestQuestTravelTargetAction::isAllowed()", start)]
+        launch = quest[quest.index("std::async("):]
+        self.assertTrue(launch.startswith("std::async(std::launch::deferred,"),
+                        "the quest search reads Quest data on a worker thread with AsyncTravelPartitions")
+
+    def test_a_named_request_stays_home_for_a_quest_purpose(self):
+        start = self.CHOOSER.index("bool RequestTravelTargetAction::Execute(")
+        named = self.CHOOSER[start:self.CHOOSER.index("RequestTravelTargetAction::isAllowed()", start)]
+        self.assertIn("ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose)",
+                      named)
+        self.assertIn("std::async((onWorker ? std::launch::async : std::launch::deferred),", named)
+
+    def test_no_other_worker_search_names_a_quest_purpose(self):
+        marker = "std::async((sPlayerbotAIConfig.asyncTravelPartitions"
+        launch = self.CHOOSER.find(marker)
+        seen = 0
+        while launch >= 0:
+            body = lambda_at(self.CHOOSER, launch)
+            self.assertNotIn("TravelDestinationPurpose::Quest", body)
+            self.assertNotIn("TravelDestinationPurpose::None", body)
+            self.assertNotIn("(uint32)purpose", body)
+            seen += 1
+            launch = self.CHOOSER.find(marker, launch + 1)
+        self.assertGreater(seen, 5)
+
+
 if __name__ == "__main__":
     unittest.main()
