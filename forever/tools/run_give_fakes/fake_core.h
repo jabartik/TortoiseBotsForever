@@ -438,10 +438,6 @@ public:
             if (visit(item) == ItemSearchCallbackResult::Stop)
                 return;
     }
-    static bool IsBagPos(uint16) { return false; }
-    InventoryResult CanUnequipItem(uint16, bool) const { return EQUIP_ERR_OK; }
-    uint32 equipErrors = 0;                  // what the bot was told
-    void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
 
     // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
