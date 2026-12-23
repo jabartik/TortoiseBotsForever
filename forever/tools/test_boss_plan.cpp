@@ -160,6 +160,10 @@ static void Fights()
     CHECK(FightKey(533, 16063) == 16064 && FightKey(533, 16064) == 16064 && MultiFightOf(533, 16062));
     for (MapBoss const& boss : kMoreBosses)
         CHECK(boss.map != 0 && boss.entry != 0);
+    // ForeverCore 0.1.44 gave the raid stand-ins their live ids: old and new ids are the same fight under the same key.
+    CHECK(FightKey(3052, 259905) == 8387023 && FightKey(3052, 259906) == 8387023 && FightKey(3052, 8387024) == 8387023);
+    CHECK(FightKey(2981, 250082) == 8387011 && FightKey(2981, 250085) == 8387011 && FightKey(2981, 8387013) == 8387011);
+    CHECK(FightKey(2981, 250081) == 263564 && FightKey(2981, 250080) == 263564 && FightKey(2981, 261790) == 263564);
     CHECK(FightKey(36, 639) == 639 && !MultiFightOf(36, 639) && !MultiFightOf(533, 0) && !MultiFightOf(36, 16063));
 }
 

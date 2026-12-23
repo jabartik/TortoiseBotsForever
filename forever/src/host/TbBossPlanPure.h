@@ -213,8 +213,11 @@ inline constexpr MultiFight kMultiFights[] =
     { 531, "The Twin Emperors",       { 15276, 15275 } },
     { 533, "The Four Horsemen",       { 16064, 16065, 16062, 16063 } },
     { 3052, "Khalith and Arrax",      { 259902, 271308 } },
-    { 3052, "Ravus and Darlissa",     { 8387023, 8387024 } },
-    { 2981, "Council of Thorns",      { 8387011, 8387012, 8387013 } },
+    // Raid stand-ins got their live ids (ForeverCore 0.1.44): the old ids stay first, so a saved plan keeps its key and an
+    // older core is still matched.
+    { 3052, "Ravus and Darlissa",     { 8387023, 8387024, 259905, 259906 } },
+    { 2981, "Council of Thorns",      { 8387011, 8387012, 8387013, 250082, 250083, 250084, 250085 } },
+    { 2981, "Time-Lost Battalion",    { 263564, 250081, 250080, 261790 } },
 };
 
 inline MultiFight const* MultiFightOf(std::uint32_t map, std::uint32_t entry)
@@ -266,6 +269,8 @@ inline constexpr MapBoss kMoreBosses[] =
     { 3001, 253201 }, { 3001, 261974 }, { 3001, 262081 }, { 3001, 262297 }, { 3001, 272561 },   // Titanosaur, Cinder, Bolt, Snowtalon, Vitrix
     { 3052, 259902 }, { 3052, 259904 }, { 3052, 271308 },               // Khalith the Dreadspinner, Elder Tangleclaw, Broodweaver Arrax
     { 3052, 8387023 }, { 3052, 8387024 }, { 3052, 8387025 }, { 3052, 8387026 },  // Ravus, Darlissa, Del'lynar Songwood, Sonya Darkhallow
+    { 3052, 259905 }, { 3052, 259906 }, { 3052, 259911 }, { 3052, 259912 },      // the same four on ForeverCore 0.1.44
+    { 2981, 250082 },                                                            // Elder Sendariel: the live council is only elite
 };
 
 // Units with the boss rank or flag nobody fights: the dragons that help or tell a story, and Nefarian's human shape.
