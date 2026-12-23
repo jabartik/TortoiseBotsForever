@@ -32,7 +32,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.CombatTimeline`](#aiplayerbotcombattimeline) | `0` | The boss timeline in each fight record: health, target changes and watched auras. |
 | [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level. |
 | [`AiPlayerbot.DungeonRunAuraGatedTargets`](#aiplayerbotdungeonrunauragatedtargets) | `0` | Bots without a row's aura leave the unit that needs it alone. |
-| [`AiPlayerbot.DungeonRunAutoCc`](#aiplayerbotdungeonrunautocc) | `0` | The run leader marks crowd control on a pack from the spells the party really has. |
+| [`AiPlayerbot.DungeonRunAutoCc`](#aiplayerbotdungeonrunautocc) | *(unset)* | The run leader marks crowd control on a pack from the spells the party really has. |
 | [`AiPlayerbot.DungeonRunAutoCcAbove`](#aiplayerbotdungeonrunautoccabove) | `2` | Bodies a pull may bring before the automatic crowd control starts. |
 | [`AiPlayerbot.DungeonRunAutoCcRisky`](#aiplayerbotdungeonrunautoccrisky) | `0` | The automatic crowd control may also use Fear and Scare Beast. |
 | [`AiPlayerbot.DungeonRunCarrierHold`](#aiplayerbotdungeonruncarrierhold) | `0` | A cursed bot keeps its own Shade instead of switching to the raid's focus. |
@@ -286,7 +286,11 @@ Off: bots target it like any other creature and their damage is wasted.
 
 ### `AiPlayerbot.DungeonRunAutoCc`
 The run leader marks crowd control on a pack from the spells the party really has.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
+
+Without a line in the config file it is off in a five-man dungeon run, as the 1.0 proof runs were, and on everywhere else:
+raid runs, raids, battlegrounds, a player's own party and bot-only groups outside a run behave as before. A line with `0`
+or `1` rules everywhere. Besides the run's marks, the setting keeps damage over time off a marked or crowd-controlled enemy.
 
 <details>
 <summary>How it works in detail</summary>

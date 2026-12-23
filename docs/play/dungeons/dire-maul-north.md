@@ -127,7 +127,7 @@ This is a segment proof; no full run has been played with these rows.
 - **Tactic rows cover three encounters on the map.** Only Captain Kromcrush (14325), the Gordok Mage-Lord (11444) and
   the Gordok Warlock (11448) have map 429 `ai_boss_tactic` rows. Guard Mol'dar, Guard Fengus, Cho'Rush and King
   Gordok use the general class AI.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The run
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark. `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build; the plan's authored
   stand pulls are the rows that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
@@ -153,7 +153,7 @@ This is a segment proof; no full run has been played with these rows.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `0` | Off in the proof: the plan's body pulls and stand pulls are its own rows. On by default since 1.0, so set `0` to match. |

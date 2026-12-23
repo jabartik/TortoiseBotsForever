@@ -2,6 +2,7 @@
 
 #include "CreatureData.h"
 #include "playerbot/playerbot.h"
+#include "host/TbAutoCc.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/strategy/values/TargetValue.h"
@@ -75,7 +76,7 @@ inline Unit* WarlockSpreadAttackerTarget(PlayerbotAI* ai, std::string const& spe
             if (!unit || unit == current)
                 return false;
 
-            bool const autoCcRule = sPlayerbotAIConfig.dungeonRunAutoCc ||
+            bool const autoCcRule = TortoiseBots::autocc::KeyOn(ai->GetBot()) ||
                 ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT);
             bool const ccMarkOrControlled = ccGuard.IsCcMarkedUnit(unit) ||
                 FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit);

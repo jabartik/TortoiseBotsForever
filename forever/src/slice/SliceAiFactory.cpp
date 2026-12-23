@@ -121,6 +121,14 @@ namespace TortoiseBots
 {
 namespace autocc
 {
+bool KeyOn(Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    bool const raid = (bot->GetMap() && bot->GetMap()->IsRaid()) || (group && group->isRaidGroup());
+    return ai::autocc::AutoCcKeyOn(sPlayerbotAIConfig.dungeonRunAutoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet,
+        TortoiseBots::BotCommands::IsInRunningDungeonRun(bot), raid);
+}
+
 void ApplyAutoCcDefault(Player* player, PlayerbotAI* ai)
 {
     if (!player || !ai || !ai->GetAiObjectContext())

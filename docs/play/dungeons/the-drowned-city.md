@@ -53,7 +53,7 @@ The run leader is a GameMaster tool. Bind the party to its tank first, then star
 player key.
 
 **Run keys.** Nothing to set. The proof runs had `AiPlayerbot.DungeonRunStallGuards = 1` and
-`AiPlayerbot.DungeonRunAutoCc = 0` (both the defaults since 1.0), `AiPlayerbot.DungeonRunStandPullPreCc = 0` and
+`AiPlayerbot.DungeonRunAutoCc = 0` (both what a five-man run does without a line since 1.0), `AiPlayerbot.DungeonRunStandPullPreCc = 0` and
 `AiPlayerbot.DungeonRunMaxMinutes = 240` (the default is `720` now). `AiPlayerbot.DungeonSelfClear` must be on
 (default `1`).
 

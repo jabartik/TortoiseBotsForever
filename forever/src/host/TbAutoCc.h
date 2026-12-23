@@ -13,5 +13,7 @@ namespace autocc
 // combat engine holds neither marker, and takes a default one back out when
 // the default no longer applies. "auto cc off" is the player's explicit off.
 void ApplyAutoCcDefault(Player* bot, PlayerbotAI* ai);
+// AiPlayerbot.DungeonRunAutoCc as it applies to this bot now (ai::autocc::AutoCcKeyOn).
+bool KeyOn(Player* bot);
 }
 }

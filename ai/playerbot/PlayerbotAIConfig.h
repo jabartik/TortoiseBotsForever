@@ -1293,6 +1293,7 @@ public:
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.
     bool dungeonRunAutoCc;
+    bool dungeonRunAutoCcSet = false;   // a config line names the key (AutoCcKeyOn, policy/combat/AutoCcPolicy.h)
     uint32 dungeonRunAutoCcAbove;
     // A kill_first unit at or under this health (percent) is the run's focus ahead of every rank (DungeonRunPolicy.h
     // LowKillFirstUnit). 0: off.

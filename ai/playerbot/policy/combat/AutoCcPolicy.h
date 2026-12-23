@@ -51,6 +51,13 @@ namespace autocc
         return (hasRealPlayerMaster || inDungeonRun) && inParty && !raidContext && !inBattleground;
     }
 
+    // AiPlayerbot.DungeonRunAutoCc as it applies to one bot. Without a config line `value` is on, except in a five-man
+    // dungeon run (`run` and no `raid`): the proof runs of 1.0 ran without it. A line (`lineSet`) rules everywhere.
+    inline bool AutoCcKeyOn(bool value, bool lineSet, bool run, bool raid)
+    {
+        return value && (lineSet || raid || !run);
+    }
+
     enum class AutoCcDefaultDecision : std::uint8_t
     {
         None = 0,

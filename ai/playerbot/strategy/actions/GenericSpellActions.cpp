@@ -3,6 +3,7 @@
 
 #include <ctime>
 
+#include "host/TbAutoCc.h"
 #include "host/TbGuidKey.h"
 #include "host/TbItemCast.h"
 #include "host/TbSpellChains.h"
@@ -824,7 +825,7 @@ namespace
                 GetBossTactics().RequiredAura(ai->GetBot()->GetMapId(), target->GetEntry())))
             return false;
         CcGuard ccGuard(ai);
-        bool const autoCcRule = sPlayerbotAIConfig.dungeonRunAutoCc ||
+        bool const autoCcRule = TortoiseBots::autocc::KeyOn(ai->GetBot()) ||
             ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT);
         bool const ccMarkOrControlled = ccGuard.IsCcMarkedUnit(target) ||
             FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target);
