@@ -33,7 +33,7 @@ guide_blurb: "the ten legs, 245 pulls and 11 boss steps, a draft with open stops
 
 The run kills Princess Moira (8929) together with the Emperor, and the quest needs her alive. No setting or order spares her, so decide before the last leg, the throne room:
 
-- To keep the run out of that leg, start it with `until leg emperor_dagran_thaurissan`, for example `.bot run start blackrock_depths until leg emperor_dagran_thaurissan` (bot-led runs only). The run stops before the leg's first step and the party stays where it stands.
+- To keep the run out of that leg, start it with `until leg emperor_dagran_thaurissan`, for example `.bot run start blackrock_depths until leg emperor_dagran_thaurissan` (bot-led runs only). The run stops before the leg's first step and the bots follow you again.
 - On a run that is already going, type `.bot run stop` before the last leg starts; `.bot run status` shows the step and the leg.
 - `.bot run skip` does not spare her: it leaves out one step, and the plan still has steps in that room that can draw her.
 

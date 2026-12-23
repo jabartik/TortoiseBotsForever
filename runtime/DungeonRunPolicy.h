@@ -12054,7 +12054,7 @@ inline bool StopAtUntil(Run& r)
         return true;
     }
     EndRunEarly(r, "stopped before step " + std::to_string(r.untilStep + 1) + " (" + r.untilText +
-        "): the party stays where it stands");
+        "): the run ends here");
     return true;
 }
 

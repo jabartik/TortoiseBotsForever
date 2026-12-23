@@ -26,6 +26,7 @@
 #include "host/TbCharStore.h"
 #include "DatabaseEnv.h"
 
+#include <algorithm>
 #include <list>
 #include <set>
 #include <string>
@@ -254,6 +255,15 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         // A run's temporary sight-pull hold is an overlay on the live engines, never part of the saved settings: its stay is left out and the mode it
         // replaced is written in its place (#1248).
         ai->SightHoldSnapshot(state, out);
+        // #1265: a run's stay is its hold, never a saved setting: follow is written instead (the combat engine has none).
+        auto const stay = std::find(out.begin(), out.end(), "stay");
+        if (ai->RunHoldActive() && stay != out.end())
+        {
+            if (state == BotState::BOT_STATE_COMBAT)
+                out.erase(stay);
+            else
+                *stay = "follow";
+        }
         return FormatStrategies(out);
     };
 

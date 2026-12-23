@@ -238,6 +238,7 @@ struct RunRec
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
     struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };
     std::vector<RoleChange> roleChanges;
+    std::set<ObjectGuid> ownStay;   // #1265: members that stood on a player's stay when the run took them up
     // #351: each member's last known raid role, by guid, kept while its slot is in the roster: a member out of the world has no Player to ask, and an
     // absent healer must still count into the raid's core-down test. Rebuilt each raid tick from the members in the world (a role changed mid-run is
     // picked up there).

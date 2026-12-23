@@ -1024,14 +1024,14 @@ RunRec* RunOfGroupLeader(ObjectGuid groupLeader)
 
 // ---- what the run leader's order executor (package O6, TbRunOrders.h) does not cover: the end of a run and the run's own skull mark ----
 
-// `stay` for the leader and every member at the end of a run, by the action `.tb order <bot> stay` runs (TbOrders.cpp `Run`: "stay chat shortcut"), called here
-// at once on the world thread (the engines tick in BotMgr::Update before this tick, never inside it). Returns how many bots it worked on: the reply says so.
+// The movement the leader and every member end a run with, by the action `.tb order <bot> follow|stay` runs (TbOrders.cpp `Run`), called here at once on the
+// world thread (the engines tick in BotMgr::Update before this tick, never inside it). `follow`, so the bots are not left standing; `stay` only for a bot on
+// the player's own stay (stoppolicy::EndKeepsStay). Returns how many bots it worked on: the reply says so.
 uint32 StayParty(RunRec const& rec)
 {
-    // A player-led run ends with the bots following the player again (their commander), not standing where the run left them.
+    // A player-led run ends with the bots following the player again (their commander), whatever they stood on.
     bool const playerLed = IsPlayerLed(rec);
     Player* const owner = InWorld(playerLed ? rec.commander : rec.leader);
-    char const* const action = playerLed ? "follow chat shortcut" : "stay chat shortcut";
     uint32 stayed = 0;
     for (ObjectGuid guid : PartyGuids(rec))
     {
@@ -1039,14 +1039,28 @@ uint32 StayParty(RunRec const& rec)
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !ai->GetAiObjectContext())
             continue;
-        if (ai->DoSpecificAction(action, Event("tb order", std::string(), owner ? owner : bot), true))
-        {
-            // #846: a bot-led run's last stay is the run's hold; the player-led follow is not.
-            ai->SetRunHoldActive(!playerLed);
+        bool const stays = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0,
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT), ai->HasPullWindow());
+        if (ai->DoSpecificAction(stays ? "stay chat shortcut" : "follow chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
             ++stayed;
-        }
     }
     return stayed;
+}
+
+// #1265: the stays the run itself gave end with it, also on a release that gives no order (a hand order came in). The hand-ordered bot carries no run
+// mark and is left alone. Before the role restore: it rebuilds the kits and forgets whose stay it was.
+void TakeBackRunStays(RunRec const& rec)
+{
+    for (ObjectGuid guid : PartyGuids(rec))
+    {
+        Player* bot = InWorld(guid);
+        PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+        if (!ai || !ai->GetAiObjectContext() || !ai->RunHoldActive())
+            continue;
+        ai->LiftRunHold(true);
+        if (rec.ownStay.count(guid))
+            ai->DoSpecificAction("stay chat shortcut", Event("tb order", std::string(), bot), true);
+    }
 }
 
 // Issue #1265: the stays the exact hop's walks to its launch left on members (DungeonRun::Run::hopStayWho) end when the run pauses, is skipped or ends:
@@ -1405,6 +1419,14 @@ void NoteDeath(RunRec& rec, uint32 nowMs, int32 step, std::string const& member)
             fallen ? fallen->GetPositionX() : 0.0f, fallen ? fallen->GetPositionY() : 0.0f, fallen ? fallen->GetPositionZ() : 0.0f));
 }
 
+// #1265: a stay a bot stands on as the run takes it up, not one a run gave, is the player's: the run's end keeps it.
+void NoteOwnStay(RunRec& rec, Player* bot)
+{
+    PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (ai && !ai->RunHoldActive() && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+        rec.ownStay.insert(bot->GetGUID());
+}
+
 // ---- the binding (decision D1): the tank is every other member's commander for the run; `.tb run stop` and the end of the run restore the old one ----
 bool BindMember(RunRec& rec, Player* bot, Player* tank)
 {
@@ -1414,6 +1436,7 @@ bool BindMember(RunRec& rec, Player* bot, Player* tank)
     previous.commanded = !h3::CommanderGuid(guid).IsEmpty();
     if (!BotManager::Instance().BindBotMaster(guid, tank->GetGUID()))
         return false;
+    NoteOwnStay(rec, bot);
     h3::SetCommander(guid, tank->GetGUID());
     rec.bound[guid] = previous;
     rec.orderSeen[guid] = h3::LastOrder(guid).seq;
@@ -1932,8 +1955,9 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
     h3::HoldRunLead(rec.leader, false);
-    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the stay below must come after it
-    // skipStay: a hand order came in after the stop; the roles still go back, the `stay` that would override that order does not.
+    TakeBackRunStays(rec);
+    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the order below must come after it
+    // skipStay: a hand order came in after the stop; the roles still go back, the order that would override it does not.
     uint32 const stayed = skipStay ? 0 : StayParty(rec);
     if (rec.run.focusIconClear)
     {
@@ -4377,6 +4401,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     staging.leader = leader->GetGUID();
     staging.leaderName = name;
     staging.raid = verdict.raidRun;
+    NoteOwnStay(staging, leader);
     for (Player* member : others)
         if (!BindMember(staging, member, leader))
         {
@@ -4416,6 +4441,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->run.untilStep = untilStep;
     rec->run.untilText = untilText;
     rec->bound = std::move(staging.bound);
+    rec->ownStay = std::move(staging.ownStay);
     rec->orderSeen = std::move(staging.orderSeen);
     rec->raidRoles = std::move(staging.raidRoles);
     rec->roleChanges = std::move(changes);

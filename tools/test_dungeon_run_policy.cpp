@@ -39394,7 +39394,7 @@ static void TestUntilStopsBeforeTheBossStep()
     f.leadX = 10;
     CHECK(Tick(r, f).empty()); // the stand's arrival: no order of the boss step
     CHECK(r.state == State::Done && r.step == 2);
-    CHECK(r.note.find("stopped before step 3 (until boss): the party stays where it stands") == 0);
+    CHECK(r.note.find("stopped before step 3 (until boss): the run ends here") == 0);
     std::string const note = r.note;
     CHECK(Tick(r, f).empty() && r.state == State::Done && r.step == 2 && r.note == note);
 }
@@ -39412,7 +39412,7 @@ static void TestUntilSkipAndJumpStop()
     r.untilText = "until step 3";
     CHECK(Skip(r));
     CHECK(r.state == State::Done && r.step == 2);
-    CHECK(r.note.find("stopped before step 3 (until step 3): the party stays where it stands") == 0);
+    CHECK(r.note.find("stopped before step 3 (until step 3): the run ends here") == 0);
     // A jump that sets the step straight at the stop (AbandonDeferRetry): no order that tick.
     DungeonPlan jumps;
     jumps.steps = {Step(PlanStepKind::Move, 5, 0, 0), Step(PlanStepKind::Move, 10, 0, 0), Step(PlanStepKind::Move, 15, 0, 0)};
@@ -39453,7 +39453,7 @@ static void TestUntilStopsAJumpInTheTickBody()
     f.units = {Unit(9, 9, 8)};
     CHECK(Tick(r, f).empty());
     CHECK(r.state == State::Done && r.step == 3 && r.untilHit);
-    CHECK(r.note.find("stopped before step 4 (until boss): the party stays where it stands") == 0);
+    CHECK(r.note.find("stopped before step 4 (until boss): the run ends here") == 0);
     CHECK(r.deferGivenUp == std::vector<std::size_t>{1});
     CHECK(r.note.find("(1 pack left alive") != std::string::npos);
     std::string const note = r.note;
