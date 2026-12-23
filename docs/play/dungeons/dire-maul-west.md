@@ -34,7 +34,9 @@ Kalendris. All five bosses are still fought.
 
 At step 234 Illyanna Ravenoak and her wolf Ferra are pulled first, before the five-mob pack beside her (step 238): the
 party shoots them when her walk brings her to its east end, fights them 55 yd from the pack and rests to full. A live
-test at level 60 on core 0.1.43 played steps 229-246 with these rows twice, with no death, wipe or pause.
+test at level 60 on core 0.1.43 played steps 229-246 with these rows twice as a segment, with no death, wipe or pause.
+In one full run with these rows the party wiped at step 234: Illyanna and Ferra walked into it before the shot, which
+depends on where they are on their lap. These rows are not proven for a full run.
 
 Of the new part, a live test at level 60 on core 0.1.43 played the two west packs, group 12, Magister Kalendris and most
 of the way out three times, with no death. The walk from Tendris past the hall to the east stairs, the gallery walk
@@ -116,6 +118,8 @@ a kill. The full run on the earlier route killed all five; the live test of the 
   316-320), the end of the way out (steps 347-351) and the last leg (steps 446-447) have not been played. The steps
   after 246 have not been played since Illyanna is pulled first.
 - **Two rests are new and untested**, the one after pull group 13 (step 75) and the one before group 12 (step 334).
+- **Step 234 is not proven for a full run.** It passed two segment tries and failed once in a full run: Illyanna and
+  Ferra walked into the party before the shot and the party wiped.
 - **Pull group 12 is a known weak place** (step 336): Magister Kalendris joined it once and the party wiped.
 - **Spectres can join the fights in the ghost hall.** They are invisible until they engage. In two of the three live
   tries some joined and died; nobody died. Once a four-creature ghost fight broke out on the way out.
@@ -151,7 +155,7 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 | :--- | :--- | :--- |
 | Full run, 2026-12-15, earlier route (594 steps) | level 60 | CLEARED: plan done end to end: 594 of 594 steps, 112 of 112 pulls, Tendris Warpwood (11489), Illyanna Ravenoak (11488), Magister Kalendris (11487), Immol'thar (11496) and Prince Tortheldrin (11486) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 5 member deaths (the tank at step 230 of that route). |
 | Parts of this route, core 0.1.43 | level 60 | West packs, group 12, Magister Kalendris and most of the way out: three tries, 0 deaths, 0 wipes, 0 pauses. |
-| Illyanna first, steps 229-246, core 0.1.43 | level 60 | Two tries, 0 deaths, 0 wipes, 0 pauses. |
+| Illyanna first, steps 229-246, core 0.1.43 | level 60 | Two segment tries, 0 deaths, 0 wipes, 0 pauses. One full run wiped at step 234. |
 
 ## The keys the proof used
 

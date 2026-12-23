@@ -5,13 +5,15 @@
 -- boss row stays and reads "boss down" at once. Step numbers below are those of the plan with this file, counted from 0:
 -- step 234 is the new pull, step 238 the pack.
 --
--- PROVEN LIVE, 2 of 2 tries, steps 229-246 (these rows as live edits, fresh instance each): 0 deaths, 0 wipes, 0 pauses.
+-- PLAYED 2 of 2 AS A SEGMENT, steps 229-246 (these rows as live edits, fresh instance each): 0 deaths, 0 wipes, 0 pauses.
 --   Only Illyanna and Ferra came at step 234, and the pack's five (with their Cadaverous Worms) at step 238.
 --   Settings: level 60 party (warrior tank, priest, mage, rogue, hunter), core 0.1.43, DungeonRunLosPull = 1,
 --     DungeonRunStallGuards = 1, DungeonRunAutoCc = 0, DungeonRunStandPullPreCc = 0, PatrolGateDirection = 1,
 --     PatrollerShotGate = 0, StandPullShotLosAhead = 0.
 --   Potions: given at the setup only. Drunk per try: mana priest 4, hunter 4, mage 1; healing none.
--- NOT PROVEN: the steps after 246 with these rows.
+-- FAILED once in a full run with these rows: wipe at step 234, Illyanna and Ferra walked into the party before the shot
+--   (it depends on where they are on their lap).
+-- NOT PROVEN for a full run, and not the steps after 246 with these rows.
 -- Known weak place, not changed here: pull group 12 (step 336, step 332 before this file). Magister Kalendris joined it
 --   once and the party wiped.
 --
