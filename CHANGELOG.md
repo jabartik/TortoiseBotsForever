@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Run: a plain crossing now waits for a follower left standing on the floor below the landing (#1265)
 - While the party waits after a pull, a bot whose first ways are blocked now looks round its whole side of the target for a spot (#1265)
 - Run: a dungeon run's bots stop chasing a fleeing enemy that dropped off a ledge again (the rule had stopped working) (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
