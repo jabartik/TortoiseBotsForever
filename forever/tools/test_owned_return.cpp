@@ -24,10 +24,9 @@ int main()
     CHECK(!ret::StillDue(10, 600001));
     CHECK(!ret::StillDue(0, 1));                  // the key switched off meanwhile
 
-    // Without MidBindResume a bare start begins at step 1, so the line names the step (from 1, as `from step` takes it).
-    CHECK(ret::GoOnLine("deadmines", 72, false) ==
-          "TortoiseBots: your bots are back. The run can go on: .bot run start deadmines from step 72");
-    CHECK(ret::GoOnLine("deadmines", 72, true) == "TortoiseBots: your bots are back. The run can go on: .bot run start deadmines");
+    // One fixed line when they are all in; nothing about a run is remembered.
+    CHECK(std::string(ret::kBackLine) ==
+          "TortoiseBots: your bots are back. If you were in a dungeon run, go back in and use .bot run start.");
 
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;

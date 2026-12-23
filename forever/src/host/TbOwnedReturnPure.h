@@ -4,7 +4,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
 
 namespace TortoiseBots
 {
@@ -22,11 +21,9 @@ inline bool StillDue(std::uint32_t minutes, std::uint32_t goneMs)
     return minutes && goneMs <= std::uint64_t(minutes) * 60000u;
 }
 
-// Without MidBindResume a bare start begins at step 1, so the line names the step (from 1, as `from step` takes it).
-inline std::string GoOnLine(std::string const& plan, std::uint32_t step, bool midBind)
-{
-    return "TortoiseBots: your bots are back. The run can go on: .bot run start " + plan +
-        (midBind ? std::string() : " from step " + std::to_string(step));
+// Said once when the bots that could be added are all in his party. Nothing about a run is remembered.
+inline constexpr char const* kBackLine =
+    "TortoiseBots: your bots are back. If you were in a dungeon run, go back in and use .bot run start.";
 }
 }
 }

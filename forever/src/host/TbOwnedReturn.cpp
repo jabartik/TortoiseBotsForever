@@ -7,10 +7,8 @@
 
 #include "TbBotMgr.h"
 #include "host/player/TbPlayerCmd.h"
-#include "host/run/TbRun.h"
 
 #include "CharacterCache.h"
-#include "Chat.h"
 #include "Config.h"
 #include "GameTime.h"
 #include "Group.h"
@@ -33,8 +31,6 @@ namespace
 struct Memory
 {
     std::vector<ObjectGuid> bots;
-    std::string plan;               // his own run's plan (empty: none), the step it stood at (from 1) and its copy
-    uint32 step = 0, map = 0, instance = 0;
     uint32 lostMs = 0;
     bool added = false;             // he is back and the bots were asked for
 };
@@ -71,7 +67,6 @@ void NoteLogout(Player* player)
                 memory.bots.push_back(slot.guid);
     if (!Remembers(Minutes(), false, session->PlayerDisconnected(), memory.bots.size()))
         return;                     // a `/logout` forgets what was remembered
-    run::OwnRunOf(guid, memory.plan, memory.step, memory.map, memory.instance);
     memory.lostMs = GameTime::GetGameTimeMS();
     memory.added = false;
     g_memories[guid] = memory;
@@ -87,25 +82,37 @@ void NoteLogin(Player* player)
         g_memories.erase(itr);
         return;
     }
-    // `.bot add` itself, with its checks (limits, ownership, a party led by someone else); only its refusals are passed on.
-    std::vector<std::string> replies;
+    // `.bot add` itself, with its checks (limit, already online, ownership, a party led by someone else). A bot it refuses is said
+    // with the refusal and not waited for.
+    std::vector<ObjectGuid> asked;
+    std::vector<std::string> refusals;
     std::string names;
-    TortoiseBots::player::SetReplySink(&replies);
     for (ObjectGuid const& bot : itr->second.bots)
     {
         std::string name;
         if (!sCharacterCache->GetCharacterNameByGuid(bot, name))
             continue;
+        std::vector<std::string> replies;
+        TortoiseBots::player::SetReplySink(&replies);
         TortoiseBots::player::Dispatch(player, "add " + name);
+        TortoiseBots::player::SetReplySink(nullptr);
+        auto const refused = std::find_if(replies.begin(), replies.end(),
+            [](std::string const& reply) { return reply.find(": refused ") != std::string::npos; });
+        if (refused != replies.end())
+        {
+            refusals.push_back(*refused + " (" + name + ")");
+            continue;
+        }
+        asked.push_back(bot);
         names += (names.empty() ? "" : ", ") + name;
     }
-    TortoiseBots::player::SetReplySink(nullptr);
-    TortoiseBots::player::Say(player, "TortoiseBots: you are back: adding your bots again: " + names);
-    for (std::string const& reply : replies)
-        if (reply.find(": refused ") != std::string::npos)
-            TortoiseBots::player::Say(player, reply);
+    if (!asked.empty())
+        TortoiseBots::player::Say(player, "TortoiseBots: you are back: adding your bots again: " + names);
+    for (std::string const& refusal : refusals)
+        TortoiseBots::player::Say(player, refusal);
+    itr->second.bots = asked;
     itr->second.added = true;
-    if (itr->second.plan.empty())
+    if (asked.empty())
         g_memories.erase(itr);
 }
 
@@ -124,20 +131,18 @@ void Update(std::uint32_t diffMs)
             itr = g_memories.erase(itr);
             continue;
         }
-        // All of them in his party, and he and they in the run's copy.
+        // All of them in his party.
         Player* const player = memory.added ? ObjectAccessor::FindPlayer(itr->first) : nullptr;
-        if (!player || !player->GetGroup() || player->GetMapId() != memory.map || player->GetInstanceId() != memory.instance ||
-            !std::all_of(memory.bots.begin(), memory.bots.end(), [player](ObjectGuid const& guid)
+        if (!player || !player->GetGroup() || !std::all_of(memory.bots.begin(), memory.bots.end(), [player](ObjectGuid const& guid)
             {
                 Player* const bot = ObjectAccessor::FindPlayer(guid);
-                return bot && bot->GetGroup() == player->GetGroup() && bot->GetMap() == player->GetMap();
+                return bot && bot->GetGroup() == player->GetGroup();
             }))
         {
             ++itr;
             continue;
         }
-        ChatHandler(player->GetSession()).SendSysMessage(GoOnLine(memory.plan, memory.step,
-            sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", false)).c_str());
+        TortoiseBots::player::Say(player, kBackLine);
         itr = g_memories.erase(itr);
     }
 }

@@ -33,15 +33,16 @@ class OwnedReturn(unittest.TestCase):
         self.assertIn("mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId()", src)
         self.assertIn('TortoiseBots::player::Dispatch(player, "add " + name);', src)
         self.assertIn("session->PlayerDisconnected()", src)
-        self.assertIn("run::OwnRunOf(guid,", src)
         self.assertIn("TortoiseBots.Player.ReturnBotsMinutes = 0", text("forever/conf/tortoisebots.conf.dist"))
 
-    def test_only_his_own_run_is_remembered(self):
-        run = text("forever/src/host/run/TbRun.cpp")
-        body = run[run.index("bool OwnRunOf(ObjectGuid player,"):]
-        body = body[:body.index("\n}\n")]
-        self.assertIn("rec->commander != player && rec->bindingPlayer != player", body)
-        self.assertIn("Ended(*rec)", body)
+    def test_nothing_about_a_run_and_a_bot_that_cannot_be_added_is_said_and_dropped(self):
+        src = text("forever/src/host/TbOwnedReturn.cpp")
+        for never in ("run::", "TbRun.h", "MidBindResume", "GetInstanceId"):
+            self.assertNotIn(never, src)
+        self.assertNotIn("OwnRunOf", text("forever/src/host/run/TbRun.cpp"))
+        login = src[src.index("void NoteLogin(Player* player)"):src.index("void Update(std::uint32_t diffMs)")]
+        self.assertIn('reply.find(": refused ")', login)
+        self.assertIn("itr->second.bots = asked;", login)
 
 
 if __name__ == "__main__":

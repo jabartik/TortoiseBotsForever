@@ -2414,9 +2414,9 @@ TortoiseBots.Player.ReviveTestMode = 0
 #
 #    TortoiseBots.Player.ReturnBotsMinutes
 #        Description: Your own `.bot add` characters log out with you, as ever. With a number of minutes here, after you LOSE YOUR
-#                     CONNECTION the server remembers which of them were in your party and your run; log in again on the same character
-#                     within that time and they are added again by `.bot add` itself, and a line says when the run can go on. Nothing
-#                     is started for you, and a `/logout` or a server restart forgets it. 10 is a good value. Not proven live yet.
+#                     CONNECTION the server remembers which of them were in your party; log in again on the same character within
+#                     that time and they are added again by `.bot add` itself, and a line says when they are in. No run is started
+#                     for you, and a `/logout` or a server restart forgets it. 10 is a good value. Not proven live yet.
 #        Default:     0 (off)
 #
 

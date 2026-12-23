@@ -476,21 +476,6 @@ std::vector<RunRec*> All()
     return out;
 }
 
-bool OwnRunOf(ObjectGuid player, std::string& plan, uint32& step, uint32& map, uint32& instance)
-{
-    for (RunRec const* rec : All())
-    {
-        if (Ended(*rec) || !rec->run.plan || (rec->commander != player && rec->bindingPlayer != player))
-            continue;
-        plan = rec->planName;
-        step = uint32(rec->run.step + 1);
-        map = rec->run.plan->map;
-        instance = rec->instanceId;
-        return true;
-    }
-    return false;
-}
-
 bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
 {
     for (auto const& [guid, rec] : Table())
