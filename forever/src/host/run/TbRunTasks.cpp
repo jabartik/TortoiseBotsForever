@@ -801,6 +801,9 @@ ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
     // A lent item is not handed in, as on the other hand-in paths. Before the accept: a quest can complete with it.
     if (TortoiseBots::HandsInLent(bot, quest))
         return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
+    if (TortoiseBots::HandsInRation(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: " + task.botName +
+            " has too few of its own, and a free ration does not count.");
     bool accepted = false;
     if (status == QUEST_STATUS_NONE)
     {

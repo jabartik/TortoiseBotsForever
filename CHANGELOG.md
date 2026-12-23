@@ -6,6 +6,15 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Dungeon runs: at a ledge, a bot standing in a cloud tries the other sides when its first step is refused, and tries again after a second instead of five (#1265)
 - Dungeon runs: a bot stepping out of a cloud or a fire now finishes the step in five-man dungeon runs (`AiPlayerbot.AvoidAoeKeepLanding`, on there without a config line, off everywhere else; a line with `0` or `1` rules everywhere). A config file made from an older template has `AiPlayerbot.AvoidAoeKeepLanding = 0` and keeps the old behaviour: delete that line to get the new default (#1244, #1265)
+- `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
+- Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
+- Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
+- `.bot hire` where chat hiring is off now says what to do: talk to a `<Mercenary Hire>` recruiter and choose there
+- `.bot summon` no longer answers `no-spot` in low places such as a dungeon entrance: the sight check beside you asked for twice your height of headroom
+- A bot left in the open world while you are on another map (inside a dungeon) now fights back when something attacks it, instead of standing in an endless fight that also blocked `.bot summon`
+- `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)
+- `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)
+- A gap with the bots' free food and water is closed: these rations cannot be sold or traded.
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
 - Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still; proven by a full run (#1265)
@@ -33,6 +42,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots no longer walk or follow out of an instance while you stand near its exit: a running follow is stopped there, and no path of theirs leads through it (#1265)
 - Run: on a sneak step a rogue in Stealth (or a druid in Prowl) leaves it first and walks with the others instead of standing still (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather` the tank waits for a healer that can reach him (same floor, in sight, not still walking back), and no teleport lands a bot on a lead bot that is falling, over an unread floor or in lava (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls; proven by a full run (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Razorfen Kraul: the way as it is walked, gaps crossed by direct steps; proven by a full run (#1265)
 - Run: a bot raised by a teleport (the lead bot dead, or its own body far off) is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - With `AiPlayerbot.AvoidAoeKeepLanding = 1` a bot no longer stands at the edge of a damaging cloud that still hits it: the effect is read with the bot's own reach (#1265)
@@ -57,7 +67,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - New key `AiPlayerbot.AoeIgnoresLooseTrash` (default off): one loose non-elite enemy no longer keeps the bots from casting area spells on a pack (#1265)
 - Run: when a bot-led dungeon run ends or is stopped, your bots follow you if you stand close by on the same floor; otherwise they wait where they are, and they follow again after their next login. A bot you had told to stay still stays. A run that stops at `until` waits there (#1265)
 - `.bot run status` now says what a player-led run waits for and why a run is paused; a player-led run says a wait of 20 s on you in chat once, and a pack a floor away is named `one floor down` or `up`
-- A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way)
+- A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way); one told to stay or guard stays outside, and still does when you come back out
 - `.bot stay` / `follow` / `attack` / `flee` refused because of a dungeon run now say why and what works (`.bot run pause` or `stop`)
 - `.bot run start` after bots were logged out and added again no longer answers `not-leader` for the old binding's lead: that binding is dropped and your party is bound anew
 - Docs: your own `.bot add` characters log out with you at once; only hired companions wait for you

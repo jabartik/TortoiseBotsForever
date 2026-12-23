@@ -14,6 +14,10 @@
 namespace TortoiseBots {
 namespace DungeonRun {
 
+// TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet this near beyond it may be turning back
+// toward the stand; it holds the pull until it is seen walking away (Scholomance step 48, Blackrock Depths step 480).
+constexpr float kPatrolGateApproachYd = 20.0f;
+
 // A crossing the run may make with no walkable way: a portal row with kPlanFlagPartyBring brings the bot party, but only
 // between a listed (map, from point, landing) pair. A third route is one line below; plan rows cannot add one.
 constexpr float kBringArriveYd = 3.0f; // a guarded bring has landed a member only this near the landing

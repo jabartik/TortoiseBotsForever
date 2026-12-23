@@ -180,12 +180,19 @@ bool InBattleground(Player* player)
 }
 
 // One member's role, the way the dungeon finder's fill reads it: a bot's group role, then its own spec mask; a human's
-// listing, party, remembered role or specialization. Unknown counts as damage.
+// listing, party or remembered role, else his talents (a holy priest who ticked nothing is the healer). Unknown counts as damage.
 std::uint8_t MemberRole(Player* member, Group* group)
 {
     if (!BotMgr::Instance().IsBot(member->GetGUID()))
-        return lfgroles::RoleOf(member, group);
-    if (std::uint8_t const core = lfgfill::EngineRoleOfCore(group->GetLfgRoles(member->GetGUID())))
+    {
+        std::uint8_t named = lfgroles::LfgRole(member->GetGUID());
+        if (!named && group)
+            named = lfgfill::EngineRoleOfCore(group->GetLfgRoles(member->GetGUID()));
+        if (!named)
+            named = lfgroles::SoloRole(member->GetGUID());
+        return dtele::MemberRoleBit(named, h3::TalentRole(member));
+    }
+    if (std::uint8_t const core = group ? lfgfill::EngineRoleOfCore(group->GetLfgRoles(member->GetGUID())) : 0)
         return core;
     std::uint8_t const natural = h3::BotNaturalRoles(member);
     if (natural & lfgfill::RoleTank)
@@ -206,7 +213,7 @@ Composition CompositionOf(Player* player)
     if (!group)
     {
         c.members = 1;
-        std::uint8_t const role = lfgroles::RoleOf(player, nullptr);
+        std::uint8_t const role = MemberRole(player, nullptr);
         (role & lfgfill::RoleTank ? c.tanks : role & lfgfill::RoleHealer ? c.healers : c.dps)++;
         return c;
     }

@@ -93,6 +93,8 @@ UNSET_DEFAULTS = {
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.DungeonRunLowKillFirstPct":
+        "five-man runs only: a raid run keeps the plan's own kill order",
     "AiPlayerbot.DungeonRunAuraTactics":
         "1: the bots act on a boss's aura rules (holds, cleanse ranking, flee, freeze, taunt-after, tank swap) and its health gates. "
         "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",

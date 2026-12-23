@@ -96,6 +96,24 @@ static void ALentStackStaysAndTheBagIsLeftWhole()
     }
 }
 
+// A free ration does not hold a bag back: it is thrown out, never moved.
+static void ARationIsThrownOutAndTheBagIsSwapped()
+{
+    Player* bot = Bot(4);
+    Item* own = bot->Loot(kOwn, 1);
+    uint64 const ration = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::Ration);
+    Item* ownPotion = bot->Loot(kPotion, 1);
+    bot->Save();
+    bool reached = false, carried = false;
+    Step(bot, bot->GetBagByPos(kOld), kOld, NewBag(0), reached, carried);
+    EXPECT(reached, "a free ration held the bag back");
+    EXPECT(!bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(ration)) && !RunGivenItems::Has(ration), "the ration stayed");
+    EXPECT(own->GetBagSlot() == kOther && ownPotion->GetBagSlot() == kOther && ownPotion->count == 1 &&
+        bot->GetItemCount(kPotion) == 1, "the ration stacks were mixed with the bot's own");
+    bot->Save();
+    EXPECT(!gItemInNoSlot, "the save found an item in no slot");
+}
+
 static void WithoutALentItemTheBagEmptiesAsBefore()
 {
     Player* bot = Bot(4);
@@ -135,6 +153,7 @@ static void WithNoRoomNothingIsTakenOut()
 int main()
 {
     ALentStackStaysAndTheBagIsLeftWhole();
+    ARationIsThrownOutAndTheBagIsSwapped();
     WithoutALentItemTheBagEmptiesAsBefore();
     ABiggerBagCarriesOwnItemsWithTheSwap();
     WithNoRoomNothingIsTakenOut();

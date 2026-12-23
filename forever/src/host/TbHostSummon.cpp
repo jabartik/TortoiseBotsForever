@@ -49,12 +49,12 @@ float SummonAngle(Player* origin)
 }
 
 // The two questions the beside-spot walk asks of the world: the floor under a ring point (Map's height search, the way
-// WorldObject::UpdateGroundPositionZ asks it) and the summoner's line of sight to that point, raised by the moving
-// character's collision height.
+// WorldObject::UpdateGroundPositionZ asks it) and the summoner's line of sight to that point. The core raises both ends to the
+// summoner's collision height itself: raised again here, the ray climbed 2 yd and every spot under a low ceiling was refused.
 class PlayerSpotProbe final : public SummonSpotProbe
 {
 public:
-    PlayerSpotProbe(Player* origin, Player* moved) : _origin(origin), _moved(moved) {}
+    explicit PlayerSpotProbe(Player* origin) : _origin(origin) {}
 
     float OriginX() const override { return _origin->GetPositionX(); }
     float OriginY() const override { return _origin->GetPositionY(); }
@@ -71,12 +71,11 @@ public:
 
     bool InLineOfSight(float x, float y, float z) const override
     {
-        return _origin->IsWithinLOS(x, y, z + _moved->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+        return _origin->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS);
     }
 
 private:
     Player* _origin;
-    Player* _moved;
 };
 
 void CountCancel(std::unordered_map<uint64, uint32>& cancels, ObjectGuid botGuid)
@@ -193,7 +192,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
     if (IsBusy(bot->GetGUID()))
         return Refuse(outcome, "busy", "that bot is already being summoned");
 
-    PlayerSpotProbe probe(origin, bot);
+    PlayerSpotProbe probe(origin);
     float x = 0.0f, y = 0.0f, z = 0.0f;
     if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
         return Refuse(outcome, "no-spot", "there is no room to summon next to you");

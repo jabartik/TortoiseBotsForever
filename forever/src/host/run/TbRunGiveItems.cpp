@@ -3,25 +3,105 @@
 
 #include "host/run/TbRun.h"
 
+#include "host/TbBackpackSlots.h"
+
+#include "Bag.h"
+#include "Item.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "SharedDefines.h"
+
+// The one give stands in both builds: the free food and water are made with it too (host/TbAutoFood.cpp).
+namespace TortoiseBots
+{
+namespace run
+{
+namespace
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+bool LoanIsLive(uint32 run, uint64 bot);
+#endif
+
+bool InWorldPlayer(Player* player)
+{
+    return player && player->IsInWorld() && !player->IsBeingTeleported() && player->FindMap();
+}
+
+// A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
+{
+    auto const fits = [&](uint8 bag, uint8 slot)
+    {
+        if (bot->GetItemByPos(bag, slot))
+            return false;
+        dest.clear();
+        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
+            dest.front().pos == uint16((bag << 8) | slot);
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
+        if (fits(INVENTORY_SLOT_BAG_0, slot))
+            return true;
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        if (Bag* bag = bot->GetBagByPos(bagSlot))
+            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                if (fits(bagSlot, uint8(slot)))
+                    return true;
+    return false;
+}
+}
+
+uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind)
+{
+    if (!InWorldPlayer(bot) || !count)
+        return 0;
+    // A container holds other items and a loot item stores its loot in the database: neither can live in memory alone.
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item);
+    if (!proto || proto->GetInventoryType() == INVTYPE_BAG || proto->GetClass() == ITEM_CLASS_CONTAINER ||
+        proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
+        return 0;
+    ItemPosCountVec dest;
+    if (!EmptySlotFor(bot, item, count, dest))
+        return 0;
+    Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
+    if (!given)
+        return 0;
+    given->SetBinding(true);
+    // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
+    // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it
+    // (the core asks the target) and refuses a split, a trade, mail, auction, guild bank, bank deposit and equip of it.
+    // It does not stop the core's move into a bag (CanStoreItem), so the module's own moves ask the registry and leave a
+    // lent item where it is. A position row a later change may still write has no item row, so it is never read (the
+    // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
+    // unused.
+    given->FSetState(ITEM_UNCHANGED);
+    given->m_lootGenerated = true;
+    Item* stored = bot->StoreItem(dest, given, true);
+    if (!stored)
+        return 0;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    RunGivenItems::LoanLive() = &LoanIsLive;
+#endif
+    stored->SetState(ITEM_UNCHANGED, bot);
+    uint64 const guid = stored->GetGUID().GetCounter();
+    RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
+    return guid;
+}
+}
+}
+
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "host/TbBackpackSlots.h"
 #include "host/TbH3.h"
 #include "host/run/TbRunSneak.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
-#include "Bag.h"
 #include "GameObject.h"
 #include "Group.h"
-#include "Item.h"
-#include "ItemTemplate.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
-#include "ObjectMgr.h"
-#include "Player.h"
-#include "SharedDefines.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -37,11 +117,6 @@ namespace run
 {
 namespace
 {
-bool InWorldPlayer(Player* player)
-{
-    return player && player->IsInWorld() && !player->IsBeingTeleported() && player->FindMap();
-}
-
 // The party as the policy's Member list: the lead bot first (the order everybody reads holders and give orders in), then the rest
 // of the group. An offline bot is skipped; an offline real player counts as a real player with nothing in its bags.
 std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32> const& items)
@@ -109,28 +184,6 @@ Player* PartyBotNamed(Player* lead, std::string const& name)
     return nullptr;
 }
 
-// A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
-bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
-{
-    auto const fits = [&](uint8 bag, uint8 slot)
-    {
-        if (bot->GetItemByPos(bag, slot))
-            return false;
-        dest.clear();
-        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
-            dest.front().pos == uint16((bag << 8) | slot);
-    };
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
-        if (fits(INVENTORY_SLOT_BAG_0, slot))
-            return true;
-    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
-        if (Bag* bag = bot->GetBagByPos(bagSlot))
-            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
-                if (fits(bagSlot, uint8(slot)))
-                    return true;
-    return false;
-}
-
 // What the bot AI's use of a loan asks (RunGivenItems::Barred): the run goes on or waits for its release, and the bot is its own.
 bool LoanIsLive(uint32 run, uint64 bot)
 {
@@ -141,47 +194,17 @@ bool LoanIsLive(uint32 run, uint64 bot)
 }
 }
 
-uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind)
-{
-    if (!InWorldPlayer(bot) || !count)
-        return 0;
-    // A container holds other items and a loot item stores its loot in the database: neither can live in memory alone.
-    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item);
-    if (!proto || proto->GetInventoryType() == INVTYPE_BAG || proto->GetClass() == ITEM_CLASS_CONTAINER ||
-        proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
-        return 0;
-    ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest))
-        return 0;
-    Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
-    if (!given)
-        return 0;
-    given->SetBinding(true);
-    // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
-    // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it
-    // (the core asks the target) and refuses a split, a trade, mail, auction, guild bank, bank deposit and equip of it.
-    // It does not stop the core's move into a bag (CanStoreItem), so the module's own moves ask the registry and leave a
-    // lent item where it is. A position row a later change may still write has no item row, so it is never read (the
-    // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
-    // unused.
-    given->FSetState(ITEM_UNCHANGED);
-    given->m_lootGenerated = true;
-    Item* stored = bot->StoreItem(dest, given, true);
-    if (!stored)
-        return 0;
-    RunGivenItems::LoanLive() = &LoanIsLive;
-    stored->SetState(ITEM_UNCHANGED, bot);
-    uint64 const guid = stored->GetGUID().GetCounter();
-    RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
-    return guid;
-}
-
 void SweepRunItems()
 {
     auto& entries = RunGivenItems::All();
     for (auto it = entries.begin(); it != entries.end();)
     {
         RunGivenItems::Entry& entry = it->second;
+        if (entry.kind == RunGivenItems::Kind::Ration)
+        {
+            ++it;                       // never taken back: nothing to watch (host/TbAutoFood.cpp drops its own)
+            continue;
+        }
         ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(entry.bot);
         if (!ObjectAccessor::FindConnectedPlayer(owner))
         {
@@ -421,7 +444,6 @@ namespace TortoiseBots
 {
 namespace run
 {
-uint64 GiveRunItem(Player*, uint32, uint32, uint32, RunGivenItems::Kind) { return 0; }
 void SweepRunItems() {}
 void ForgetGivenItems(ObjectGuid) {}
 bool RunsBot(RunRec const&, ObjectGuid) { return false; }

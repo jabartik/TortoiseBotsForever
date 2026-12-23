@@ -41,9 +41,11 @@
 #include "BattlenetAccountMgr.h"
 #include "Chat.h"
 #include "Config.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
 #include "DB2Stores.h"
 #include "Define.h"
+#include "InstanceScript.h"
 #include "GitRevision.h"
 #include "Group.h"
 #include "Log.h"
@@ -933,6 +935,29 @@ void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
+// The facts of DecideLoneFight, read off the live party, the instance and the bot's own combat list.
+LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
+{
+    LoneFight f;
+    f.ownRights = ownRights;
+    f.callerInCombat = player->IsInCombat();
+    f.botInCombat = bot->IsInCombat();
+    for (Group* const group : { player->GetGroup(), bot->GetGroup() })
+        if (group)
+            for (GroupReference const& ref : group->GetMembers())
+                if (Player* const member = ref.GetSource(); member && member != bot && member->IsInCombat())
+                    f.otherInCombat = true;
+    f.far = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
+    // A running encounter counts also when no boss is in the bot's own list (the party dead, the boss submerged, only adds left).
+    InstanceScript const* const script = bot->GetInstanceScript();
+    f.bossOrPlayer = bot->GetCombatManager().HasPvPCombat() || (script && script->IsEncounterInProgress());
+    for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+        if (Unit* const other = ref ? ref->GetOther(bot) : nullptr)
+            if (Creature* const creature = other->ToCreature(); creature && (creature->IsDungeonBoss() || creature->isWorldBoss()))
+                f.bossOrPlayer = true;
+    return f;
+}
+
 // D-8: the shared teleport's own refusal, read back out of its reply record (status=refused, code=, msg=; grammar v2 encodes every
 // value, hence the decode). Its wording is the only copy: the player line repeats it instead of restating the rules.
 void TeleportRefusal(h3::Rec const& rec, std::string& code, std::string& text)
@@ -1079,7 +1104,21 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     dials.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
     // #842: the owner dials follow the caller's own rights (a party member summoning a world bot nobody owns raises nothing, pulls
     // nothing out of a fight and repairs nothing).
-    TortoiseBots::SummonConditions const conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
+    TortoiseBots::SummonConditions conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
+    if (!conditions.allowInCombat && bot->IsAlive())
+    {
+        static std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> asked;   // world thread only, like the waits
+        std::uint32_t wait = 0;
+        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs,
+            asked[{ SummonStampCaller(caller), bot->GetGUID().GetCounter() }], wait);
+        if (lone == LoneFightVerdict::Wait)
+        {
+            Refuse(player, "summon", "in-combat", bot->GetName() + " is fighting alone, away from you. If its fight does not end, "
+                "type .bot summon " + bot->GetName() + " again in " + std::to_string(wait) + " s and it comes to you anyway");
+            return true;
+        }
+        conditions.allowInCombat = lone == LoneFightVerdict::Come;
+    }
     TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
         TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false,
             /*joinDestParty*/ true);
