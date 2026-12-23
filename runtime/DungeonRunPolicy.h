@@ -41241,6 +41241,10 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
     for (const StandPackReach& u : *full)
     {
+        // #1265 (Alcaz Prison 10): another floor's unit that neither a sight line nor a walk reaches cannot wake on the return
+        // (the body scan's rule and key, TortoiseBots.Run.BodyPullFloorFilter).
+        if (Tuning().bodyPullFloorFilter && BodyPullScanOtherFloor(u.z, s.z, u.reachable))
+            continue;
         if (!StandingUnitHoldsNothing(r, f, pull, s, u))
             counted.push_back(u);
         else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))

@@ -409,6 +409,8 @@ fx::HoldSpot CreatureHoldSpot(Creature const* creature)
     return fx::RescueHoldSpot(creature->IsInEvadeMode(), now, home);
 }
 
+// Defined with the point reads below (TortoiseBots.Run.BodyPullFloorFilter).
+bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z);
 // Defined beside WalksWaypointPath.
 std::uint64_t FormationOf(Ctx& c, Creature* creature);
 bool StandsStill(Creature* creature);
@@ -515,6 +517,14 @@ void ReadRescueFacts(Ctx& c, float x, float y, float z, DungeonRun::Facts& f, bo
         reach.standing = StandsStill(creature);
         reach.formation = FormationOf(c, creature);
         reach.aquatic = creature->IsAquatic();
+        // #1265: the fight-back return's read judges another floor as the body scan does (the same helper, limit and key): a
+        // sight line from the point or the lead bot, or a navmesh route from the lead bot.
+        if (!loneTrashGate && DungeonRun::Tuning().bodyPullFloorFilter && c.rec &&
+            c.rec->run.standFightBackStandStep != static_cast<std::size_t>(-1) &&
+            std::fabs(reach.z - z) > DungeonRun::kBodyPullFloorDz)
+            reach.reachable = BodyPullPackReachable(c.lead, x, y, z, reach.x, reach.y, reach.z) ||
+                IsInLineOfSightCompat(map, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() + 2.0f,
+                    reach.x, reach.y, reach.z + 2.0f);
         f.rescueReach.push_back(reach);
     }
     f.rescueRead = true;
