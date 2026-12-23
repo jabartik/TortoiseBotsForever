@@ -334,6 +334,11 @@ def check_buyer_wiring(service, guild, pure, store, pricing_h, pricing_cpp, pool
     update_body = function_body(service, "void Update(")
     if "ProcessSettlements(" in update_body:
         raise AssertionError("settlement reads must run inside the budgeted slice, not at the top of Update")
+    require(update_body, "Update", "RetryHold(state, NowMs())")
+    require(start_bid, "StartBid", "if (OlderRowBlocks(state, auctionId))")
+    require(step, "StepBuyOne", "if (OlderRowBlocks(state, auctionId))")
+    if "DELETE" in journal_write:
+        raise AssertionError("writing a journal row must delete none")
     # Only the world's startup works an earlier start's rows: no tick deletes anything for them.
     for gone in ("RecoverBuyouts(", "JournalReady(", "SettleLeftoverSale"):
         if gone in update_body:

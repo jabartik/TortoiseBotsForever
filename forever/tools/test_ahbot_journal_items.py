@@ -16,7 +16,7 @@ SOURCE = run_give_world.ROOT / "forever" / "src" / "host" / "TbHostAhBot.cpp"
 # Every journal function a startup or a tick may delete through; the ones a build has are cut, in source order.
 FUNCTIONS = (
     "UpgradeBuyoutJournal", "CommitAndWait", "DisposeJournalItems", "AuctionIsTheSales", "FinishListedJournalSale", "WaitForPayouts",
-    "SettleLeftoverSale", "SettleLeftoverSales", "RecoverBuyouts",
+    "SettleLeftoverSale", "OlderRowBlocks", "HoldOlderRows", "RetryHold", "SettleLeftoverSales", "RecoverBuyouts",
 )
 
 
@@ -48,6 +48,10 @@ class JournalAfterARestart(unittest.TestCase):
     def test_only_the_startup_deletes_and_only_the_sales_own(self):
         source = SOURCE.read_text()
         defines = []
+        if "void RetryHold(State& state" in source:
+            defines.append("HAS_HOLD_RETRY")
+        if "bool OlderRowBlocks(State& state" in source:
+            defines.append("HAS_OLDER_ROW_CHECK")
         if "void SettleLeftoverSales()" in source:
             defines.append("HAS_LEFTOVER_SALES")
         if "void RecoverBuyouts(State& state)" in source:

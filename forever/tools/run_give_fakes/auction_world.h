@@ -3,6 +3,8 @@
 #pragma once
 
 #include "fake_core.h"
+
+#include <unordered_set>
 #include "host/TbHostAhBotBuyerPure.h"
 
 #define TC_LOG_ERROR(...) ((void)0)
@@ -58,6 +60,11 @@ struct State
     uint32 recoveryCursor = 0;
     uint64 recoveryRetryAtMs = 0;
     uint64 bids = 0;
+    bool holdPending = false;
+    bool holdAll = false;
+    std::vector<uint32> holdIds;
+    uint64 holdRetryAtMs = 0;
+    std::unordered_set<uint32> olderRowLogged;
 };
 inline State& Get()
 {
@@ -70,6 +77,7 @@ inline constexpr uint64 kJournalRecoveryRetryMs = 5000;
 inline constexpr uint32 kLeftoverPasses = 4;
 inline constexpr uint32 kLeftoverReadRetries = 3;
 inline constexpr uint32 kLeftoverRetryWaitMs = 0;    // the test does not sleep
+inline constexpr uint64 kHoldRetryMs = 30000;
 inline uint64 NowMs() { return 0; }
 inline bool PayoutsInFlight(State&) { return false; }
 

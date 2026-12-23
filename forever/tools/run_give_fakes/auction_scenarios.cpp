@@ -7,6 +7,23 @@
 
 #include "journal_functions.inc"
 
+// A new world: empty database, a buyer state as a fresh server has it.
+static void Reset()
+{
+    ResetWorld();
+    Get() = State();
+}
+
+// The world tick's retry of a held mark, at time `nowMs`.
+static void HoldTick(uint64 nowMs)
+{
+#ifdef HAS_HOLD_RETRY
+    RetryHold(Get(), nowMs);
+#else
+    (void)nowMs;
+#endif
+}
+
 static void Startup()
 {
 #ifdef HAS_LEFTOVER_SALES
@@ -64,7 +81,7 @@ static void Listed(uint32 auction, uint32 owner, uint32 guid)
 // The sale finished, only its row stayed; the seller then gets a new item of the same kind under the same guid.
 static void ARecycledGuidOfTheSameSellerAndKind()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     gDb.mail.insert("sold:7");
     Startup();
@@ -76,7 +93,7 @@ static void ARecycledGuidOfTheSameSellerAndKind()
 // The same, with the new item already there when the server starts (a row left over several starts).
 static void ARecycledGuidAlreadyInTheSellersBags()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     gDb.mail.insert("sold:7");
     gDb.items[10] = SellersItem(true);
@@ -89,7 +106,7 @@ static void ARecycledGuidAlreadyInTheSellersBags()
 // The id now belongs to another auction, of the same seller, with another item of the same kind.
 static void ARecycledAuctionId()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     gDb.mail.insert("sold:7");
     Listed(7, 5, 20);
@@ -102,7 +119,7 @@ static void ARecycledAuctionId()
 #ifdef HAS_LEFTOVER_SALES
 static void APaidSaleStillListedIsFinished()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     Listed(7, 5, 10);
     gDb.mail.insert("sold:7");
@@ -114,7 +131,7 @@ static void APaidSaleStillListedIsFinished()
 
 static void AListedSaleNobodyPaidStaysListed()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     Listed(7, 5, 10);
     Startup();
@@ -124,7 +141,7 @@ static void AListedSaleNobodyPaidStaysListed()
 
 static void AMissingSoldMailIsSentThenFinished()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     gDb.items[10] = SellersItem(false);
     Startup();
@@ -134,7 +151,7 @@ static void AMissingSoldMailIsSentThenFinished()
 
 static void ARowKeptOpenDeletesNothing()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     TbCharStore::MarkBuyout(7, TbCharStore::kOpenRow);
     gDb.items[10] = SellersItem(false);
@@ -144,15 +161,30 @@ static void ARowKeptOpenDeletesNothing()
     EXPECT(gDb.journal.count(7) == 0, "the paid open row stayed");
 }
 
-static void AnUnreadJournalDecidesNothing()
+// The journal (or the column probe) does not answer at startup: nothing is bought, the rows are held as soon as the
+// database answers, and no later start pays for them.
+static void AnUnreadJournalIsHeldAndBuysNothingUntilThen()
 {
-    ResetWorld();
-    Journal(7, 10);
-    gDb.items[10] = SellersItem(false);
-    gFail = "FROM `tortoise_bots_ahbot_buyout`";
-    Startup();
-    EXPECT(gDb.items.count(10) == 1 && gDb.mail.empty(), "something was done on an unread journal");
-    EXPECT(Stamp(7) == "111", "the row changed");
+    for (char const* fail : { "FROM `tortoise_bots_ahbot_buyout`", "information_schema" })
+    {
+        Reset();
+        Journal(7, 10);
+        gDb.items[10] = SellersItem(false);
+        gFail = fail;
+        Startup();
+        EXPECT(gDb.items.count(10) == 1 && gDb.mail.empty(), "something was done on an unread journal");
+        EXPECT(!Get().buyoutsRecovered, "the buyer goes on before the rows are held");
+        HoldTick(0);
+        EXPECT(!Get().buyoutsRecovered, "held without an answer");
+        gFail.clear();
+        HoldTick(10000);
+        EXPECT(!Get().buyoutsRecovered, "tried again before 30 s");
+        HoldTick(30000);
+        EXPECT(Stamp(7) == "2" && Get().buyoutsRecovered, fail);
+        TbCharStore::ProcessStamp() = 2000;
+        Startup();
+        EXPECT(gDb.mail.empty() && gDb.items.count(10) == 1, "the next start paid or deleted for a held row");
+    }
 }
 
 // A read of a row that never answers: the row is held, and no later start pays or deletes for it.
@@ -160,7 +192,7 @@ static void AnUnreadRowIsNeverPaidAutomatically()
 {
     for (char const* fail : { "evidence", "FROM `item_instance`", "FROM `auctionhouse`" })
     {
-        ResetWorld();
+        Reset();
         Journal(7, 10);
         gDb.items[10] = SellersItem(false);
         gDb.mail.insert("sold:7");
@@ -178,7 +210,7 @@ static void AnUnreadRowIsNeverPaidAutomatically()
 
 static void AReadThatAnswersOnTheRetryIsSettled()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     gDb.items[10] = SellersItem(false);
     gDb.mail.insert("sold:7");
@@ -188,22 +220,48 @@ static void AReadThatAnswersOnTheRetryIsSettled()
     EXPECT(gDb.journal.count(7) == 0 && gDb.items.count(10) == 0, "the sale was not finished on the retry");
 }
 
-static void ANewSaleReplacesAnOlderRowUnderItsNumber()
+// An older row under the number of a new listing can still owe somebody: it stays, and the listing is left alone.
+static void AnOlderRowUnderTheNumberIsNeverReplaced()
 {
-    ResetWorld();
+    Reset();
     Journal(7, 10);
     TbCharStore::BuyoutRecord record;
     record.auctionId = 7;
     record.sellerGuid = 9;
     record.itemEntry = 100;
     record.itemGuids = { 20 };
-    EXPECT(TbCharStore::RecordBuyout(record), "the new sale has no journal row");
-    EXPECT(Stamp(7) == "1000" && gDb.journal[7]["seller_guid"] == "9", "the older row stayed in its place");
+    EXPECT(!TbCharStore::RecordBuyout(record), "the new sale was journalled over the older row");
+    EXPECT(Stamp(7) == "111" && gDb.journal[7]["seller_guid"] == "5", "the older row was dropped");
+#ifdef HAS_OLDER_ROW_CHECK
+    EXPECT(OlderRowBlocks(Get(), 7), "the listing is not left alone");
+    EXPECT(!OlderRowBlocks(Get(), 8), "a number with no older row is blocked");
+    gFail = "FROM `tortoise_bots_ahbot_buyout`";
+    EXPECT(OlderRowBlocks(Get(), 8), "an unanswered read lets the listing through");
+#endif
 }
+
+#ifdef HAS_HOLD_RETRY
+// Once one row has used up its retries the database is failing: the rest is held at once, untried.
+static void AfterOneExhaustedRowTheRestIsHeldUntried()
+{
+    Reset();
+    Journal(7, 10);
+    Journal(8, 11);
+    gDb.items[10] = SellersItem(false);
+    gDb.items[11] = SellersItem(false);
+    gDb.mail.insert("sold:7");
+    gDb.mail.insert("sold:8");
+    gFail = "evidence";
+    gFailTimes = 4;         // the first read and its three retries
+    Startup();
+    EXPECT(Stamp(7) == "2" && Stamp(8) == "2", "not both held");
+    EXPECT(gDb.items.count(11) == 1, "the second row was still tried");
+}
+#endif
 
 static void NoRowsCostOneRead()
 {
-    ResetWorld();
+    Reset();
     Startup();
     EXPECT(gQueries == 1, "an empty journal cost more than its one read");
 }
@@ -219,10 +277,13 @@ int main()
     AListedSaleNobodyPaidStaysListed();
     AMissingSoldMailIsSentThenFinished();
     ARowKeptOpenDeletesNothing();
-    AnUnreadJournalDecidesNothing();
+    AnUnreadJournalIsHeldAndBuysNothingUntilThen();
+#ifdef HAS_HOLD_RETRY
+    AfterOneExhaustedRowTheRestIsHeldUntried();
+#endif
     AnUnreadRowIsNeverPaidAutomatically();
     AReadThatAnswersOnTheRetryIsSettled();
-    ANewSaleReplacesAnOlderRowUnderItsNumber();
+    AnOlderRowUnderTheNumberIsNeverReplaced();
     NoRowsCostOneRead();
 #endif
     std::printf("auction scenarios: %d failed\n", gFailed);

@@ -337,14 +337,14 @@ inline void AppendBidRow(CharacterDatabaseTransaction trans, BuyoutRecord const&
         std::to_string(record.auctionId) + ", " + std::to_string(record.buyerGuid) + ")").c_str());
 }
 
-// The seller of another start's row under this auction number, if there is one (auction numbers are used again).
-inline std::optional<std::uint64_t> OlderBuyoutSeller(std::uint32_t auctionId)
+// Another start's rows under this auction number (auction numbers are used again); nothing when unanswered.
+inline std::optional<std::uint64_t> OlderBuyouts(std::uint32_t auctionId)
 {
-    QueryResult result = Query("SELECT COUNT(*), COALESCE(MAX(`seller_guid`), 0) FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " +
+    QueryResult result = Query("SELECT COUNT(*) FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " +
         std::to_string(auctionId) + " AND `stamp` <> " + std::to_string(ProcessStamp()));
-    if (!result || result->Fetch()[0].GetUInt64() == 0)
+    if (!result)
         return std::nullopt;
-    return result->Fetch()[1].GetUInt64();
+    return result->Fetch()[0].GetUInt64();
 }
 
 // Is this start's journal row there? The journal write is the settlement's durable memory, so the buyer checks it landed
@@ -363,9 +363,6 @@ inline std::optional<bool> BuyoutJournaled(std::uint32_t auctionId)
 // True only when the database answered and the row is there.
 inline bool RecordBuyout(BuyoutRecord const& record)
 {
-    // Another start's row under this auction number cannot stand for this sale: it goes (the caller logs it).
-    Execute("DELETE FROM `tortoise_bots_ahbot_buyout` WHERE `auction_id` = " + std::to_string(record.auctionId) +
-        " AND `stamp` <> " + std::to_string(ProcessStamp()));
     Execute("INSERT INTO `tortoise_bots_ahbot_buyout` (`auction_id`, `house_id`, `kind`, `seller_guid`, `buyer_guid`, "
         "`bidder_guid`, `refund`, `total`, `buyout_price`, `deposit`, `item_entry`, `item_count`, `pet_species`, "
         "`item_context`, `bonus_ids`, `item_guids`, `stamp`) VALUES (" +
@@ -399,6 +396,27 @@ inline void MarkBuyout(std::uint32_t auctionId, std::uint64_t mark)
 {
     Execute("UPDATE `tortoise_bots_ahbot_buyout` SET `stamp` = " + std::to_string(mark) + " WHERE `auction_id` = " +
         std::to_string(auctionId));
+}
+
+// Earlier starts' rows not yet held: that of one auction number, or all of them (0).
+inline std::string UnheldOlderRows(std::uint32_t auctionId)
+{
+    return "`stamp` <> " + std::to_string(ProcessStamp()) + " AND `stamp` <> " + std::to_string(kHeldRow) +
+        (auctionId ? " AND `auction_id` = " + std::to_string(auctionId) : std::string());
+}
+
+inline void HoldBuyouts(std::uint32_t auctionId)
+{
+    Execute("UPDATE `tortoise_bots_ahbot_buyout` SET `stamp` = " + std::to_string(kHeldRow) + " WHERE " + UnheldOlderRows(auctionId));
+}
+
+// How many of them are not held yet; nothing when unanswered.
+inline std::optional<std::uint64_t> UnheldBuyouts(std::uint32_t auctionId)
+{
+    QueryResult result = Query("SELECT COUNT(*) FROM `tortoise_bots_ahbot_buyout` WHERE " + UnheldOlderRows(auctionId));
+    if (!result)
+        return std::nullopt;
+    return result->Fetch()[0].GetUInt64();
 }
 
 // The auction row of a sale that already paid something: a split committed a payout while the delete rolled back.
