@@ -1990,7 +1990,8 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         it = dead.count(*it) ? std::next(it) : rec.killedByUnit.erase(it);   // alive again: its next death is a new one
     rec.seenAbsent = std::move(gone);
     // #809: a wipe is every member in the world dead at once, and at least one member in the world (TbRunObservePure.h).
-    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));
+    bool const playerAlive = std::any_of(f->players.begin(), f->players.end(), [](DungeonRun::PlayerFact const& p) { return p.alive; });
+    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);
     if (wipe && !rec.seenWipe)
     {
         ++rec.wipesSeen;

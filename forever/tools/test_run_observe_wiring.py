@@ -141,7 +141,7 @@ class RunObserveWiring(unittest.TestCase):
 
     def test_wipe_uses_the_party_rule(self):
         run = read("forever/src/host/run/TbRun.cpp")
-        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));", run)
+        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);", run)
         self.assertNotIn("bool const wipe = f->total > 0 && f->alive == 0;", run)
 
     def test_a_wipe_the_run_counted_reaches_the_report(self):
