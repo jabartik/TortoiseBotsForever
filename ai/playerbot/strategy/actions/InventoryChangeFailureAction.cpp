@@ -127,7 +127,7 @@ char const* MessageFor(InventoryResult result)
     case EQUIP_ERR_OBJECT_IS_BUSY:
         return "This object is busy";
     case EQUIP_ERR_NOT_IN_COMBAT:
-        return "I am not in combat";
+        return "I can't do that in combat";
     case EQUIP_ERR_NOT_WHILE_DISARMED:
         return "Cannot do while disarmed";
     case EQUIP_ERR_CANT_EQUIP_RANK:

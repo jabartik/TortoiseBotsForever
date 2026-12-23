@@ -143,6 +143,9 @@ namespace ai
             formationStation = other.formationStation;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
+            reachWalkSplineId = other.reachWalkSplineId;
+            reachWalkRange = other.reachWalkRange;
+            reachWalkTarget = other.reachWalkTarget;
             moveEvent = Event();
         }
 
@@ -174,6 +177,7 @@ namespace ai
             moveFailReason = 0;
             movePathType = 0;
             splineId = 0;
+            reachWalkSplineId = 0;
             splineTravel = false;
             splineWalk = false;
             travelDestSet = false;
@@ -271,6 +275,10 @@ namespace ai
         // Spline id launched by DispatchMovement's own MovebyPath, so a travel leg still in flight can be told
         // from another movement owning the spline (TravelLegChainDue). 0 = none / not our leg.
         uint32 splineId = 0;
+        // The spline a ranged reach launched at a hostile, the reach's range and its target (RangedReachWalkSupervise).
+        uint32 reachWalkSplineId = 0;
+        float reachWalkRange = 0.0f;
+        ObjectGuid reachWalkTarget;
         // True when the stamped spline was launched by an actual travel dispatch (MoveToTravelTargetAction):
         // only such a leg may be chained (TravelLegChainDue); other module legs keep splineId above for swim state.
         bool splineTravel = false;

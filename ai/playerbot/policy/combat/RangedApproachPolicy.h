@@ -315,6 +315,14 @@ namespace ai
         return distToTarget <= RangedApproachStopDistance(distance);
     }
 
+    // Whether a ranged reach's walk under way ends here (RangedReachWalkSupervise): in sight and in the stop band, not
+    // inside minRange (a hunter's Auto Shot dead zone, 0 for the others: his walk goes on to the spot beyond it), and
+    // never for a run's member (the dungeon runs were proven with the full walk). distToTarget is the edge distance.
+    inline bool RangedReachWalkStops(float distToTarget, float distance, float minRange, bool inLos, bool inRun)
+    {
+        return !inRun && distToTarget >= minRange && RangedApproachInPosition(distToTarget, distance, inLos);
+    }
+
     // An unpulled hostile the reach walk must respect: centre and aggro
     // radius (yards). The caller builds the list from its cached target
     // list; this header only owns the geometry.

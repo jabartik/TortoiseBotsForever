@@ -4,12 +4,16 @@
 Proven by reading the source (the equip itself needs the core):
 (1) EquipAction::EquipItem asks the room rule (ai/playerbot/policy/gear/BagSwapRoomPolicy.h) BEFORE it takes the
     first item out of the old bag, so a swap that cannot fit starts nothing;
-(2) no DestroyItem call remains in the function: an ammunition stack with no room stays where it was;
+(2) the only thing the swap ever destroys is a free ration of the module (RunGivenItems::IsRation): module-owned food
+    and water that is bound to the bot, is never moved between bags and is stocked again later. No item of the player
+    or of the bot's own is destroyed: an ammunition stack with no room stays where it was. The same holds for the
+    pool's bag upkeep, EvacuateBag in forever/src/host/TbPoolBags.cpp;
 (3) the refused swap tells the requester once, in words ('no room for what is in my <bag>').
 
 Run: python3 -m unittest forever/tools/test_1314_bag_swap_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -30,11 +34,38 @@ def body(text, signature):
 
 EQUIP = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text(encoding="utf-8")
 EQUIP_ITEM = body(EQUIP, "void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool silent)")
+POOL = (ROOT / "forever/src/host/TbPoolBags.cpp").read_text(encoding="utf-8")
+EVACUATE = body(POOL, "bool EvacuateBag(Player* bot, std::uint8_t slot, std::set<std::uint8_t> const& excluded)")
 
 
 class BagSwapNeverDestroys(unittest.TestCase):
+    def assert_only_a_ration_is_destroyed(self, function, stack):
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", function, flags=re.S)
+        # one destroying call in the whole function, whatever its name, and no other way to make an item vanish
+        self.assertEqual(re.findall(r"\b\w*Destroy\w*\s*\(", code), ["DestroyItem("])
+        self.assertNotIn("MoveItemFromInventory", code)
+        self.assertIsNone(re.search(r"\bdelete\b", code))
+        # it stands in the block of the ration condition, after the mark of that same stack is erased
+        guid = stack + r"->GetGUID\(\)\.GetCounter\(\)"
+        condition = re.findall(r"if \((?:TortoiseBots::)?RunGivenItems::IsRation\(" + guid + r"\)\)\s*\{", code)
+        self.assertEqual(len(condition), 1)
+        block = body(code[code.index(condition[0]):], condition[0])
+        erased = re.search(r"RunGivenItems::All\(\)\.erase\(" + guid + r"\);", block)
+        self.assertIsNotNone(erased)
+        self.assertIn("DestroyItem(", block[erased.end():])
+        # an item taken out of its slot is stored again: nothing leaves the path between the two
+        removals = list(re.finditer(r"->RemoveItem\(", code))
+        self.assertTrue(removals)
+        for removal in removals:
+            stored = code.find("->StoreItem(", removal.end())
+            self.assertNotEqual(stored, -1)
+            self.assertIsNone(re.search(r"\b(return|break|continue)\b", code[removal.end():stored]))
+
     def test_no_item_is_destroyed_for_a_swap(self):
-        self.assertNotIn("DestroyItem(", EQUIP_ITEM)
+        self.assert_only_a_ration_is_destroyed(EQUIP_ITEM, "content")
+
+    def test_the_pool_upkeep_destroys_only_a_ration_too(self):
+        self.assert_only_a_ration_is_destroyed(EVACUATE, "item")
 
     def test_room_is_checked_before_the_first_item_moves(self):
         self.assertIn("PlanBagSwap(", EQUIP_ITEM)

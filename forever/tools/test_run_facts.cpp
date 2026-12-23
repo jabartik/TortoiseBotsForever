@@ -15,6 +15,7 @@
 #include "forever/src/host/run/TbRunFactsPure.h"
 #include "runtime/DecisionCaptureFields.gen.h"
 
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -3511,6 +3512,64 @@ int main(int argc, char** argv)
         return 1;
     }
     std::printf("plan %s: %zu steps\n", name.c_str(), plan->steps.size());
+
+    // TortoiseBots.Run.PatrolGateDirection: the spot of a walk the gate reads. Lead at (0, 0), the patrol east of it.
+    {
+        using P = fx::PatrolPoint;
+        auto const read = [](float at, std::vector<P> const& ahead, bool loops)
+        { return fx::PatrolWalkPoint(P{at, 0.0f, 0.0f}, ahead, loops, 0.0f, 0.0f).x; };
+        auto const is = [](float got, float want) { return std::fabs(got - want) < 0.01f; };
+        // One straight leg past the party to a point farther out than the patrol stands: 20 yd of it come nearer.
+        if (!is(read(50.0f, {P{-60.0f, 0.0f, 0.0f}}, false), 30.0f))
+            fail("patrol walk spot: a straight leg past the party is coming nearer, not leaving");
+        if (!is(read(50.0f, {P{90.0f, 0.0f, 0.0f}}, false), 90.0f))
+            fail("patrol walk spot: a patrol really leaving reads as its end");
+        if (!is(read(50.0f, {}, false), 50.0f) || !is(read(50.0f, {P{50.0f, 0.0f, 0.0f}}, false), 50.0f))
+            fail("patrol walk spot: a patrol standing at a point reads as where it stands");
+        if (!is(read(45.0f, {P{35.0f, 0.0f, 0.0f}, P{60.0f, 10.0f, 0.0f}}, false), 35.0f))
+            fail("patrol walk spot: a bend toward the party is read, not the farther end");
+        if (!is(read(45.0f, {P{50.0f, 0.0f, 0.0f}, P{52.0f, 0.0f, 0.0f}, P{35.0f, 0.0f, 0.0f}}, false), 39.0f))
+            fail("patrol walk spot: a later leg of a merged path coming nearer is read, as far as 20 yd of walk");
+        if (!is(read(45.0f, {P{55.0f, 0.0f, 0.0f}, P{70.0f, 0.0f, 0.0f}, P{30.0f, 0.0f, 0.0f}, P{90.0f, 0.0f, 0.0f}}, false), 90.0f))
+            fail("patrol walk spot: a point past the approach band's walk does not count; the end does");
+        if (!is(read(45.0f, {P{44.5f, 3.0f, 0.0f}, P{70.0f, 3.0f, 0.0f}}, false), 70.0f))
+            fail("patrol walk spot: under a yard nearer is a path's wobble, not coming nearer");
+        if (!is(read(45.0f, {P{70.0f, 0.0f, 0.0f}, P{75.0f, 0.0f, 0.0f}, P{5.0f, 0.0f, 0.0f}}, true), 65.0f))
+            fail("patrol walk spot: a looping walk is never judged by its end");
+    }
+
+    // A boss fought before his own row (Lower Blackrock Spire's Gizrul, killed with Halycon): only then is the instance asked.
+    {
+        auto const row = [](ai::PlanStepKind kind, std::uint32_t entry)
+        {
+            ai::PlanStep s;
+            s.kind = kind;
+            s.entry = entry;
+            return s;
+        };
+        ai::DungeonPlan two;
+        two.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Boss, 10268),
+            row(ai::PlanStepKind::Pull, 10268), row(ai::PlanStepKind::Boss, 10220) };
+        TortoiseBots::DungeonRun::Run r;
+        r.plan = &two;
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[1]))
+            fail("boss fought early: a boss this run never fought is not asked about");
+        r.bossFoughtEarly = { 10220, 10268 };
+        if (!fx::BossFoughtBeforeHisRow(r, two.steps[1]) || !fx::BossFoughtBeforeHisRow(r, two.steps[0]))
+            fail("boss fought early: his own row asks the instance");
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[2]))
+            fail("boss fought early: a pull row is not a boss row");
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[3]))
+            fail("boss fought early: a second kill of one entry is not proven by the first");
+        ai::DungeonPlan looted;
+        looted.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Loot, 10220),
+            row(ai::PlanStepKind::Loot, 10268), row(ai::PlanStepKind::Boss, 10268) };
+        r.plan = &looted;
+        if (fx::BossFoughtBeforeHisRow(r, looted.steps[0]))
+            fail("boss fought early: a later loot row of his keeps the body search");
+        if (!fx::BossFoughtBeforeHisRow(r, looted.steps[3]))
+            fail("boss fought early: an earlier loot row wants no body of this kill");
+    }
 
     if (fx::LowKillFirstPct(35, false) != 35 || fx::LowKillFirstPct(35, true) != 0)
         fail("kill-first threshold: a five-man run takes the setting, a raid run none");

@@ -1,0 +1,388 @@
+"use strict";
+// The 3D view's debugging aids (issue #1274): why the run waits, what one bot is doing, and marks for what went wrong.
+// The first half is pure (no page, no three.js) so node can check it; createPanels draws the two HUD boxes.
+// Everything here reads only what the live feed already carries. History lives in the page and starts when it does.
+(function (root) {
+  const Core = root.View3DCore || (typeof require === "function" ? require("./core.js") : null);
+
+  const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
+  const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
+  const REST = { d: "drinking", e: "eating" };
+  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late", gap: "Gap" };
+  const EXPENDABLE = { late: true, switch: true }; // dropped first when the list is full
+
+  const clean = (s, max) => Core.cleanText(s == null ? "" : s, max || 96);
+  const isParty = (u) => !!u && (u.kind === "agent" || u.kind === "party");
+  const castName = (u) => (u && u.cast_info && u.cast_info.name) || (u && typeof u.cast === "string" ? u.cast : "") || "";
+
+  function clock(ms) {
+    const d = new Date(ms);
+    const two = (n) => String(n).padStart(2, "0");
+    return two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+  }
+
+  function nameOf(id, byId) {
+    if (!id) return "";
+    const u = byId.get(String(id));
+    return u ? clean(u.name, 48) : Core.safeUnitName(id, byId, null, true);
+  }
+
+  // The run in words: where it is, why it waits, and the three steps after the current one that the feed carries.
+  function runLines(run) {
+    if (!run) return null;
+    const where = [];
+    if (run.leg) where.push(typeof run.leg === "number" ? "leg " + run.leg : run.leg);
+    if (run.steps > 0) where.push("step " + run.step + "/" + run.steps);
+    if (run.kind) where.push(run.kind);
+    if (run.phase) where.push(run.phase);
+    const text = (s) => [s.i, s.k, s.n || s.c].filter((v) => v !== "" && v != null).join(" · ");
+    const steps = Array.isArray(run.plan_steps) ? run.plan_steps : [];
+    const cur = steps.find((s) => s.i === run.step);
+    return {
+      state: run.state,
+      where: where.join(" · "),
+      reason: run.note || "",
+      current: run.label || (cur ? cur.c || cur.n : "") || "",
+      next: steps.filter((s) => s.i > run.step && !s.sk).slice(0, 3).map(text),
+    };
+  }
+
+  // What one unit is doing right now, as the feed reports it: [label, value] pairs, empty values left out.
+  function unitFacts(u, byId) {
+    if (!u) return [];
+    const out = [];
+    const add = (k, v) => { if (v) out.push([k, v]); };
+    const action = clean(u.action, 48);
+    add("Doing", action && u.result && RESULTS[u.result] ? action + " (" + RESULTS[u.result] + ")" : action);
+    add("Target", nameOf(u.target, byId));
+    const spell = clean(castName(u), 48);
+    if (spell) {
+      const c = u.cast_info || {};
+      const at = c.target ? nameOf(c.target, byId) : "";
+      const left = c.left_ms > 0 ? " · " + (c.left_ms / 1000).toFixed(1) + "s" : "";
+      add("Casting", spell + (at ? " → " + at : "") + left);
+    }
+    add("Control", CC[u.cc]);
+    add("Resting", REST[u.rest]);
+    add("Movement", u.moving ? "moving" : "");
+    if (u.z_approx) add("Height", "guessed, put on the ground");
+    return out;
+  }
+
+  // The last few decisions of each party unit: one row per change of action, verdict, target or spell.
+  function createDecisionLog(keep) {
+    const max = keep || 8;
+    const byUnit = new Map();
+    return {
+      push(units, nowMs) {
+        const byId = new Map((units || []).map((u) => [String(u.id), u]));
+        for (const u of units || []) {
+          if (!isParty(u)) continue;
+          const action = clean(u.action, 48);
+          const spell = clean(castName(u), 48);
+          if (!action && !spell) continue;
+          const key = [action, u.result || "", u.target || "", spell].join("|");
+          let rows = byUnit.get(String(u.id));
+          if (!rows) byUnit.set(String(u.id), rows = []);
+          if (rows.length && rows[0].key === key) continue;
+          const target = nameOf(u.target, byId);
+          rows.unshift({
+            key, at: nowMs,
+            text: (action || "cast") + (RESULTS[u.result] ? " (" + RESULTS[u.result] + ")" : "") +
+              (spell && spell !== action ? " · " + spell : "") + (target ? " → " + target : ""),
+          });
+          if (rows.length > max) rows.length = max;
+          if (byUnit.size > 300) byUnit.delete(byUnit.keys().next().value);
+        }
+      },
+      get(id) { return byUnit.get(String(id)) || []; },
+      clear() { byUnit.clear(); },
+    };
+  }
+
+  const STALL_MS = 60000;    // a running run with no step change, fight or movement for this long
+  const STALL_YD = 3;
+  const PULL_MS = 5000;      // hostiles that join within this time of the first belong to the pull
+  const GAP_MS = 10000;      // a longer hole in the feed (hidden tab, pause, lost serve): only deaths are compared across it
+  const DEATH_WHY_MS = 10000;
+
+  // Watches consecutive frames and keeps a mark for each death, wipe, pause or stop, stall, tank loss, late join and hole.
+  function createWatcher(keep) {
+    const max = keep || 40;
+    let marks = [], version = 0, nextId = 1;
+    let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
+    let still = null, pull = null, switched = new Map();
+    let heard = new Map(); // a member's death event -> when the page first saw it
+    let gap = null; // the row of the hole the feed is still in
+
+    function reset() {
+      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map(); gap = null;
+    }
+    function add(kind, at, pos, title, reason) {
+      const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
+      marks.unshift(m);
+      if (marks.length > max) {
+        let drop = marks.length - 1;
+        while (drop >= 0 && !EXPENDABLE[marks[drop].kind]) drop--;
+        marks.splice(drop < 0 ? marks.length - 1 : drop, 1);
+      }
+      version++;
+      return m;
+    }
+    const posOf = (u) => ({ x: +u.x || 0, y: +u.y || 0, z: +u.z || 0 });
+    // Where the party is: its tank, else the middle of its living members (else of all of them).
+    function anchor(party) {
+      const alive = party.filter((u) => !u.dead);
+      const tank = alive.find((u) => u.role === "tank");
+      if (tank) return posOf(tank);
+      const list = alive.length ? alive : party;
+      const sum = list.reduce((s, u) => ({ x: s.x + (+u.x || 0), y: s.y + (+u.y || 0), z: s.z + (+u.z || 0) }), { x: 0, y: 0, z: 0 });
+      const n = list.length || 1;
+      return { x: sum.x / n, y: sum.y / n, z: sum.z / n };
+    }
+
+    // The feed was not read for a while. One row covers a run of slow polls; who was alive is kept, the rest starts afresh.
+    function missed(from, to) {
+      if (!gap) gap = Object.assign(add("gap", to, { x: 0, y: 0, z: 0 }, "", "Only deaths are compared across it"), { from });
+      if (marks.includes(gap)) {
+        gap.at = to;
+        gap.title = "Not watching from " + clock(gap.from) + " to " + clock(to);
+        version++;
+      }
+      prev = new Map([...prev].map(([id, was]) => [id, { dead: was.dead }]));
+      runState = fightState = "";
+      still = pull = null;
+      switched = new Map();
+    }
+
+    function push(frame, nowMs) {
+      const units = (frame && frame.units) || [];
+      const events = (frame && frame.events) || [];
+      const run = (frame && frame.run) || null;
+      const fight = (frame && frame.fight) || null;
+      if (lastAt && nowMs - lastAt > GAP_MS) missed(lastAt, nowMs);
+      else gap = null;
+      lastAt = nowMs;
+
+      const byId = new Map(units.map((u) => [String(u.id), u]));
+      const party = units.filter(isParty);
+      const fState = fight ? String(fight.state || "") : "";
+
+      for (const u of party) {
+        const was = prev.get(String(u.id));
+        if (was && !was.dead && u.dead) {
+          add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "").unit = String(u.id);
+        }
+      }
+      // The killer's name arrives as a combat event, a report before or after the death itself. The feed repeats old
+      // events, so only one first seen around the death may explain it (the newest of them).
+      const fresh = prev.size ? nowMs : -Infinity;
+      for (const e of events) {
+        if (!e || e.kind !== "death" || !e.text) continue;
+        const key = e.t + "|" + e.dst + "|" + e.text;
+        if (!heard.has(key)) heard.set(key, { e, at: fresh });
+      }
+      if (heard.size > 300) heard = new Map([...heard].slice(-200));
+      for (const m of marks) {
+        if (m.kind !== "death" || m.reason || nowMs - m.at > DEATH_WHY_MS) continue;
+        let why = null;
+        for (const h of heard.values()) {
+          if (h.at >= m.at - DEATH_WHY_MS && (m.unit === String(h.e.dst) || String(h.e.text).startsWith(m.title))) why = h.e;
+        }
+        if (why) { m.reason = clean(why.text, 180); version++; }
+      }
+
+      const allDead = party.length > 0 && party.every((u) => u.dead);
+      // One member among other characters says nothing about the rest of its group (the feed may not know its side).
+      const known = party.length > 1 || !units.some((u) => !isParty(u) && u.kind !== "pet" && (u.class || u.faction));
+      const anyAlive = party.some((u) => !u.dead);
+      if (!wiped && ((fState === "wipe" && fightState && fightState !== "wipe") || (allDead && known && party.some((u) => {
+        const was = prev.get(String(u.id));
+        return was && !was.dead;
+      })))) {
+        wiped = true;
+        add("wipe", nowMs, anchor(party), "Wipe" + (fight && fight.name ? ": " + fight.name : ""), run ? run.note : "");
+      } else if (wiped && anyAlive && fState !== "wipe") {
+        wiped = false;
+      }
+      fightState = fState;
+
+      const rState = run ? run.state : "";
+      if ((rState === "paused" || rState === "stopped") && runState === "running" && party.length) {
+        add("pause", nowMs, anchor(party), "Run " + rState + " at step " + run.step, run.note);
+      }
+      runState = rState;
+
+      // Creatures that fight the party now. A roster character (it has a class or a faction) is not one, even when the
+      // feed calls it hostile.
+      const engaged = [];
+      for (const u of units) {
+        if ((u.kind !== "hostile" && u.kind !== "neutral") || u.faction || u.class || u.dead || !u.target) continue;
+        const victim = Core.resolveTarget(u, units, byId);
+        if (victim && (isParty(victim) || victim.kind === "pet")) engaged.push([u, victim]);
+      }
+
+      const busy = !run || run.state !== "running" || !party.length || fState === "combat" || engaged.length > 0 || allDead || party.some((u) => u.rest);
+      if (busy) still = null;
+      else if (!still || still.step !== run.step || party.some((u) => {
+        const at = still.pos.get(String(u.id));
+        return !at || Math.hypot((+u.x || 0) - at.x, (+u.y || 0) - at.y) > STALL_YD;
+      })) {
+        still = { step: run.step, since: nowMs, marked: false, pos: new Map(party.map((u) => [String(u.id), posOf(u)])) };
+      } else if (!still.marked && nowMs - still.since >= STALL_MS) {
+        still.marked = true;
+        add("stall", nowMs, anchor(party), "No progress at step " + run.step,
+          "No movement or step change since " + clock(still.since) + (run.note ? ": " + run.note : ""));
+      }
+
+      if (engaged.length) {
+        // A page that opens in the middle of a fight takes everyone it sees as the pull.
+        if (!pull) pull = { start: prev.size ? nowMs : nowMs - PULL_MS - 1, ids: new Set(), quiet: 0, all: !prev.size };
+        pull.quiet = 0;
+        for (const [mob, victim] of engaged) {
+          const id = String(mob.id);
+          if (pull.ids.has(id)) continue;
+          if (!pull.all && nowMs - pull.start > PULL_MS) {
+            add("late", nowMs, posOf(mob), clean(mob.name, 48) + " joined late", "Went for " + clean(victim.name, 48) + " (may be a summon or the next pull)");
+          }
+          pull.ids.add(id);
+        }
+        pull.all = false;
+      } else if (pull) {
+        if (!pull.quiet) pull.quiet = nowMs;
+        else if (nowMs - pull.quiet >= PULL_MS) { pull = null; switched.clear(); }
+      }
+
+      // A mob that leaves a living tank for somebody else.
+      for (const [mob, victim] of engaged) {
+        const was = prev.get(String(mob.id));
+        if (!was || !was.target || victim.role === "tank" || !isParty(victim) || victim.dead) continue;
+        const old = byId.get(was.target);
+        if (!old || old === victim || old.dead || old.role !== "tank") continue;
+        if (nowMs - (switched.get(String(mob.id)) || -GAP_MS) < GAP_MS) continue;
+        switched.set(String(mob.id), nowMs);
+        add("switch", nowMs, posOf(victim), clean(mob.name, 48) + " left " + clean(old.name, 48), "Now on " + clean(victim.name, 48));
+      }
+
+      const next = new Map();
+      for (const u of units) {
+        const victim = u.target ? Core.resolveTarget(u, units, byId) : null;
+        next.set(String(u.id), { dead: !!u.dead, target: victim ? String(victim.id) : "" });
+      }
+      prev = next;
+    }
+
+    return {
+      push,
+      marks: () => marks,
+      version: () => version,
+      clear() { marks = []; version++; reset(); },
+    };
+  }
+
+  // What the picture lacks, in words, so a guess is not read as a fact.
+  function missingNotes(units, hasGround, artMissing) {
+    const out = [];
+    if (hasGround === false) out.push("No ground loaded for this map: heights and walls are not shown.");
+    const guessed = (units || []).filter((u) => u && u.z_approx && !u.dead).length;
+    if (guessed) out.push("Height guessed for " + guessed + (guessed === 1 ? " creature." : " creatures."));
+    if (artMissing) out.push("Some model files are missing: those units are plain figures.");
+    return out;
+  }
+
+  // ---- the two HUD boxes (run and marks) and the facts under the selected unit
+  function createPanels(doc, column, popover, handlers) {
+    const make = (tag, cls, parent) => {
+      const e = doc.createElement(tag);
+      if (cls) e.className = cls;
+      if (parent) parent.appendChild(e);
+      return e;
+    };
+    const line = (parent, cls, text) => {
+      const e = make("div", cls, parent);
+      e.textContent = text;
+      return e;
+    };
+    const runBox = make("section", "v3d-panel v3d-run-panel", column);
+    const marksBox = make("section", "v3d-panel v3d-marks-panel", column);
+    const facts = popover ? make("div", "v3d-facts", popover) : null;
+    runBox.hidden = marksBox.hidden = true;
+    let runSig = "", marksSig = "", factsSig = "", openMark = 0, last = null;
+
+    function renderRun(run, notes) {
+      const r = runLines(run);
+      const sig = JSON.stringify([r, notes]);
+      if (sig === runSig) return;
+      runSig = sig;
+      runBox.hidden = !r && !notes.length;
+      runBox.replaceChildren();
+      if (r) {
+        const head = make("div", "v3d-panel-head", runBox);
+        line(head, "v3d-panel-title", "Run");
+        line(head, "v3d-run-state is-" + r.state, r.state);
+        line(runBox, "v3d-run-where", r.where);
+        if (r.current) line(runBox, "v3d-run-where", r.current);
+        if (r.reason) line(runBox, "v3d-run-reason", r.reason);
+        for (const t of r.next) line(runBox, "v3d-run-next", "next " + t);
+        if (!r.next.length) line(runBox, "v3d-run-next", "next steps unknown");
+      }
+      for (const n of notes) line(runBox, "v3d-run-missing", n);
+    }
+
+    function renderMarks(marks, version) {
+      const sig = version + ":" + openMark;
+      if (sig === marksSig) return;
+      marksSig = sig;
+      marksBox.hidden = !marks.length;
+      marksBox.replaceChildren();
+      if (!marks.length) return;
+      const head = make("div", "v3d-panel-head", marksBox);
+      line(head, "v3d-panel-title", "Marks");
+      line(head, "v3d-run-next", String(marks.length));
+      for (const m of marks) {
+        const row = make("div", "v3d-mark is-" + m.kind, marksBox);
+        line(row, "", clock(m.at) + " · " + m.title);
+        if (m.id === openMark) line(row, "v3d-run-reason", MARK_KINDS[m.kind] + ": " + (m.reason || "no reason reported"));
+        row.addEventListener("click", () => open(openMark === m.id ? 0 : m.id));
+      }
+    }
+
+    function renderFacts(unit, byId, rows) {
+      if (!facts) return;
+      const pairs = unitFacts(unit, byId);
+      const sig = unit ? JSON.stringify([unit.id, pairs, rows.length && rows[0].at]) : "";
+      if (sig === factsSig) return;
+      factsSig = sig;
+      facts.replaceChildren();
+      for (const [k, v] of pairs) line(facts, "v3d-sel-sub", k + ": " + v);
+      if (rows.length) line(facts, "v3d-panel-title", "Recent");
+      for (const row of rows.slice(0, 5)) line(facts, "v3d-sel-sub", clock(row.at) + " " + row.text);
+      if (unit && isParty(unit) && !unit.player) line(facts, "v3d-sel-hint", "Why not something else: .tb why " + clean(unit.name, 48).split(" ")[0]);
+    }
+
+    function open(id) {
+      openMark = id;
+      if (!last) return;
+      renderMarks(last.marks, last.version);
+      if (handlers && handlers.onMark) handlers.onMark(id);
+    }
+
+    return {
+      // view: {run, units, popoverId, marks, version, history(id), hasGround, artMissing}
+      update(view) {
+        last = view;
+        const byId = new Map((view.units || []).map((u) => [String(u.id), u]));
+        renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing));
+        renderMarks(view.marks, view.version);
+        const unit = view.popoverId ? byId.get(String(view.popoverId)) || null : null;
+        renderFacts(unit, byId, unit ? view.history(unit.id) : []);
+      },
+      open,
+      openId: () => openMark,
+      runBox, marksBox, facts,
+    };
+  }
+
+  const api = { runLines, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
+})(typeof self !== "undefined" ? self : this);

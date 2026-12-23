@@ -9,6 +9,7 @@
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
 #include "host/TbFieldKit.h"
+#include "host/TbPoolBags.h"
 #include "host/TbHostGroupQuestPure.h"
 #include "host/TbRaidGroupsPure.h"
 #include "host/TbRaidLayout.h"
@@ -63,6 +64,7 @@
 #include "DB2Stores.h"
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
+#include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
@@ -781,7 +783,7 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         TC_LOG_INFO("tortoisebots", "BotMgr: {} is no longer a free bot (a master is bound)", me ? me->GetName() : bot.session->GetCharacterGuid().ToString());
     }
     if (bot.master != master)
-        bot.held = HeldMovement();      // the old master's word
+        bot.move = MovementOrder();     // the old master's word
     bot.master = master;
     bot.masterAway = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -912,12 +914,29 @@ std::vector<std::string> BotMgr::DescribeBrain(ObjectGuid characterGuid) const
 
 void BotMgr::DropBrain(Bot& bot)
 {
-    engine::ForgetMovedStay(bot.brain.get());
     if (bot.brain)
-        if (Player* me = bot.session->GetPlayer())
-            bot.held.Dropped(engine::HeldMovement(bot.brain.get()), me->GetMapId());
+        bot.onTrip = engine::HasPinnedTravelTarget(bot.session->GetPlayer());
     // The engine's registry entry and the AI go before the Player does (see PlayerbotAIAdapter::Shutdown).
     bot.brain.reset();
+}
+
+void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
+{
+    if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
+        itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+}
+
+// A new engine starts on the player's word, over what its saved settings say. In a bot-led run the run leads: a hold from before it waits.
+void BotMgr::GiveMovementBack(Bot& bot, Player* me)
+{
+    if (!bot.brain)
+        return;
+    MovementOrder order = bot.move;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (order.Holds() && !TortoiseBots::run::BotLedRunLead(me).IsEmpty())
+        order.word = "follow";
+#endif
+    engine::HoldMovement(me, order);
 }
 
 void BotMgr::DetachFromMaster(Bot& bot)
@@ -3287,11 +3306,10 @@ void BotMgr::TickQuestGroups(uint32 diff)
 bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // Told to stay or guard (an order, or a chat word only the engine knows) or walking somewhere of its own: it stays outside.
-    // After the first pass the engine is gone (Think drops it): what it held is kept in bot.held.
+    // Told to stay or guard, or walking somewhere of its own: it stays outside. After the first pass the engine is gone (Think drops it).
     h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
-    std::string const held = engine::ToldToStay(me) ? "stay" : bot.brain ? engine::HeldMovement(bot.brain.get()) : bot.held.movement;
-    bool const stays = StaysOutside(order.verb, order.result == "queued", held) || me->IsInFlight() ||
+    bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
+    bool const stays = StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId())) || onTrip || me->IsInFlight() ||
         tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
     bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
@@ -3342,6 +3360,13 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 
 void BotMgr::Think(Bot& bot, Player* me)
 {
+    // A level gained since the last turn (NoteLevelUp): the new tier's rations and the bag pass.
+    if (bot.levelSync)
+    {
+        bot.levelSync = false;
+        autofood::Sync(me, "level");
+        poolbags::Sync(me, "level");
+    }
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
@@ -3358,6 +3383,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // No master: the bot only does what the console tells it (WalkBy, AttackNearest).
     if (bot.master.IsEmpty())
         return;
+    bot.move.WentAlong(me->GetMapId(), me->IsAlive());
     // H4: while the host walks the bot into an area trigger, nothing else steers it (the engine is down and is not built again until the entry ends).
     if (bot.entry.active)
         return;
@@ -3619,7 +3645,7 @@ void BotMgr::Think(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                     rideHoldsMove = tbhost::ride::HoldsMovement(me);
 #endif
-                    kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove);
+                    kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());
                 }
                 if (!me->IsAlive() && IsCommandedHere(bot, me))
                 {
@@ -3627,7 +3653,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                     {
                         std::string error;
                         bot.brain.reset(engine::Create(me, master, error));
-                        engine::HoldMovement(bot.brain.get(), bot.held.Rebuilt(me->GetMapId()));
+                        GiveMovementBack(bot, me);
                         if (!bot.brain)
                         {
                             bot.deadEngineFailed = true;       // once per death
@@ -3664,7 +3690,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     {
         std::string error;
         bot.brain.reset(engine::Create(me, master, error));
-        engine::HoldMovement(bot.brain.get(), bot.held.Rebuilt(me->GetMapId()));
+        GiveMovementBack(bot, me);
         if (!bot.brain)
         {
             bot.engineFailed = true;
@@ -3792,6 +3818,13 @@ void BotMgr::NoteKill(ObjectGuid characterGuid)
     auto itr = _bots.find(characterGuid);
     if (itr != _bots.end() && itr->second.free)
         ++itr->second.kills;
+}
+
+void BotMgr::NoteLevelUp(ObjectGuid characterGuid)
+{
+    auto itr = _bots.find(characterGuid);
+    if (itr != _bots.end())
+        itr->second.levelSync = true;
 }
 
 void BotMgr::NoteReviveKind(ObjectGuid characterGuid, int kind)

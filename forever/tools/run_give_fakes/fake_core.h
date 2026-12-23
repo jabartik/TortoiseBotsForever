@@ -96,6 +96,7 @@ struct SpellInfo
 {
     uint32 Targets = 0;
     int32 Reagent[MAX_SPELL_REAGENTS] = {};
+    int32 ReagentCount[MAX_SPELL_REAGENTS] = {};
 };
 struct FakeSpellMgr
 {
@@ -114,6 +115,7 @@ struct QuestObjective
 {
     uint8 Type = 0;
     int32 ObjectID = 0;
+    int32 Amount = 0;
 };
 inline constexpr uint32 QUEST_ITEM_DROP_COUNT = 4;
 struct Quest

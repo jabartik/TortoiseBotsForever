@@ -60,8 +60,26 @@ static void TestALoginForgetsThatCharacterOnly()
     CHECK(!RunGivenItems::Has(10) && RunGivenItems::Has(11));
 }
 
+// The free food and water carry the mark, but no run owns them and they are never barred from their own bot.
+static void TestARationIsMarkedButNobodysLoan()
+{
+    RunGivenItems::All().clear();
+    RunGivenItems::Add(20, 1, 0, Kind::Ration);
+    RunGivenItems::Add(21, 1, 7, Kind::Potion);
+    CHECK(RunGivenItems::Has(20) && RunGivenItems::IsRation(20));
+    CHECK(!RunGivenItems::IsRation(21) && !RunGivenItems::IsRation(22));
+    CHECK(RunGivenItems::Bots(0).empty() && RunGivenItems::Holders(7, Kind::Potion).size() == 1);
+    RunGivenItems::TakeBack(7);
+    CHECK(!Marked(20) && Marked(21));
+    RunGivenItems::LoanLive() = [](std::uint32_t, std::uint64_t) { return false; };
+    CHECK(!RunGivenItems::Barred(20, 1));
+    CHECK(RunGivenItems::Barred(20, 2));
+    RunGivenItems::LoanLive() = nullptr;
+}
+
 int main()
 {
+    TestARationIsMarkedButNobodysLoan();
     TestRegistryKnowsTheGivenInstanceOnly();
     TestTakeBackMarksByRunBotAndKind();
     TestALoginForgetsThatCharacterOnly();

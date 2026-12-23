@@ -48,6 +48,14 @@ namespace ai
         return false;
     }
 
+    // Whether the sight-pull hold still speaks for the bot's movement. An owed hold's debt ends with the first movement
+    // edit after its stay went (`edits` moved on from `owedEpoch`): a snapshot must not write the replaced mode over the
+    // newer order, or a later load would undo it.
+    inline bool SightHoldDebtStands(bool installed, bool owed, unsigned owedEpoch, unsigned edits)
+    {
+        return installed || (owed && owedEpoch == edits);
+    }
+
     // #1248: what a stored strategy snapshot may keep of an engine's strategy list while a run's temporary sight-pull hold is on the bot (the hold is
     // an overlay on the live engines, never part of the bot's saved AI settings). `stayInstalled`: the hold's stay is in the engines now, so it is left
     // out; `holdOn`: the hold or its owed movement is on the bot, so the modes it took out of THIS engine are written in its place when the list has no

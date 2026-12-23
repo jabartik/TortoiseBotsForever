@@ -295,6 +295,7 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.moveHealerGather = TuneBool(tune, "moveHealerGather", tuning.moveHealerGather);
     tuning.holdUnreachableLead = TuneBool(tune, "holdUnreachableLead", tuning.holdUnreachableLead);
     tuning.patrolGateEndPull = TuneBool(tune, "patrolGateEndPull", tuning.patrolGateEndPull);
+    tuning.patrolGateDirection = TuneBool(tune, "patrolGateDirection", tuning.patrolGateDirection);
     tuning.stockPotions = TuneBool(tune, "stockPotions", tuning.stockPotions);
     tuning.pullShotStop = TuneBool(tune, "pullShotStop", tuning.pullShotStop);
     tuning.packMopUp = TuneBool(tune, "packMopUp", tuning.packMopUp);

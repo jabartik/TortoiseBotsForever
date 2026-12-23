@@ -457,6 +457,27 @@ void TestDrinkRefusedForACooldownWaits()
     CHECK(n.state == State::Paused && Has(n.note, "did not start"));
 }
 
+// #1265 (Stratholme 185): a member who cannot use the item yet (casting, stunned, global cooldown) is refused before anybody
+// drinks: the row asks again with everybody quiet, and pauses naming him once the busy cap is past.
+void TestDrinkRefusedBusyIsAskedAgain()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToDrink(r, w);
+    OrderRefused(r, kDrink, "busy: Hunty is casting.");
+    CHECK(r.state == State::Running && Has(r.note, "Hunty is casting"));
+    CHECK(T(r, w) == kDrink);                       // asked again, the bots still quiet
+    CHECK(r.sneakState.quiet);
+
+    for (std::uint32_t ms = 0; ms <= sneak::kBusyCapMs && r.state == State::Running; ms += kTickMs)
+    {
+        OrderRefused(r, kDrink, "busy: Hunty is casting.");
+        T(r, w);
+    }
+    CHECK(r.state == State::Paused && Has(r.note, "Hunty is casting"));
+}
+
 // ---- 6. a real player in the party: the bots do nothing; the row is done on a resume once the party stands there ----
 void TestRealPlayer()
 {
@@ -1056,6 +1077,7 @@ int main()
     RUN(TestPauseThenResumeStartsOver);
     RUN(TestRefusedOrderPauses);
     RUN(TestDrinkRefusedForACooldownWaits);
+    RUN(TestDrinkRefusedBusyIsAskedAgain);
     RUN(TestRealPlayer);
     RUN(TestOtherTeamSkipped);
     RUN(TestResumeWithThePartyThereWalksNobodyBack);

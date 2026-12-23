@@ -44,7 +44,7 @@ def region(text, start, end):
 
 def check_finish(run_cpp):
     body = region(run_cpp, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{", "uint32 Finish(RunRec& rec")
-    call = 'RestoreStartRoles(rec.roleChanges, "run end", true);'
+    call = 'RestoreStartRoles(rec.roleChanges, "run end");'
     if call not in body:
         raise AssertionError("Finish must put the start's roles back: " + call)
     if body.index(call) < body.index("h3::HoldRunLead(rec.leader, false);"):
@@ -94,7 +94,7 @@ def check_record_field(run_h):
 
 
 def check_restore_offline(orders):
-    if "bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMovement)" not in orders:
+    if "bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)" not in orders:
         raise AssertionError("RestoreBotRole in TbOrders.cpp")
     body = region(orders, "bool RestoreBotRole(ObjectGuid guid", "uint32 CancelRunOrders(")
 
@@ -109,6 +109,10 @@ def check_restore_offline(orders):
         if at(write) > stored:
             raise AssertionError("the offline path writes " + write + " before it answers how=stored")
     at('how = "engine";')
+    # A restored role never moves the bot: the rebuild does not send it to follow, and the player's last movement order goes back on it.
+    if at("SetBotRole(bot, role, code, detail, false)") > at("engine::HoldMovement(bot, back)"):
+        raise AssertionError("RestoreBotRole puts the player's movement order back after the kit rebuild")
+    at("BotMgr::Instance().MovementOrderOf(guid)")
     for db in ("sPlayerbotDbStore", "CharacterDatabase", "LoginDatabase", "WorldDatabase"):
         if db in body:
             raise AssertionError("RestoreBotRole touches no DB: " + db)
@@ -187,6 +191,7 @@ if __name__ == "__main__":
             ("remove-restore", lambda: check_remove(RUN_CPP.replace('RestoreStartRoles(it->second->roleChanges, "removal");', ""))),
             ("demotion-branch", lambda: check_pure(HEADER.replace("members[i].countsAsTank", "false"))),
             ("offline-path", lambda: check_restore_offline(ORDERS.replace('how = "stored";', 'how = "engine";'))),
+            ("restore-moves-bot", lambda: check_restore_offline(ORDERS.replace("SetBotRole(bot, role, code, detail, false)", "SetBotRole(bot, role, code, detail)"))),
         ]
         missed = 0
         for name, run in mutations:

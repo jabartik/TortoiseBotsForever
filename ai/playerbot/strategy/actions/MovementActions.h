@@ -107,6 +107,8 @@ namespace ai
     // another spline takes its place.
     void StandLeashRouteExempt(Player* bot);
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
+    // A ranged reach's walk ends once its target is in sight and in reach.
+    void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
     bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z);
     // Records the launched point move AND reads the spline the core launched against the live idle packs at once (stopped on the spot when

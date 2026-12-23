@@ -103,6 +103,11 @@ end note as a kill. This proof killed all six boss steps.
   No gate, door or key needs them, so the plan stays on the shore and climbs to Princess Theradras on the dry upper
   floor instead.
 
+## Rows for core 0.1.44
+
+Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still. Proven by one full run on core 0.1.44 at level 52: 869 of 869 steps, all six bosses, 0 deaths, 0 wipes and 0 pauses
+in 174 minutes.
+
 ## Known limits
 
 - **Two deaths, no wipe.** The proof lost the healer and the hunter at step 286; the run revived them and carried on.

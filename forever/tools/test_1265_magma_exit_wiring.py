@@ -35,7 +35,7 @@ class ExitWayIsJudgedByTheExitRule(unittest.TestCase):
     def test_the_move_and_the_walk_name_the_exit_order_by_the_run_state(self):
         text = ORDERS.read_text()
         self.assertEqual(text.count("DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order)"), 2)
-        self.assertIn("CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, false, exitOrder)", text)
+        self.assertIn("CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder)", text)
         self.assertIn("CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk, exitOrder)", text)
         # a player's order is never the exit order
         self.assertEqual(text.count("bool const exitOrder = ctx.fromRun &&"), 2)

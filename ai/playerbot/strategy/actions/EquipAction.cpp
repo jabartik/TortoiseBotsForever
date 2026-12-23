@@ -440,7 +440,8 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                 // The next attempt is the 300 s equipment audit's, or new loot's.
                 for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
                     if (Item* content = oldBagBag->GetItemByPos(i))
-                        if (TortoiseBots::RunGivenItems::Has(content->GetGUID().GetCounter()))
+                        if (TortoiseBots::RunGivenItems::Has(content->GetGUID().GetCounter()) &&
+                            !TortoiseBots::RunGivenItems::IsRation(content->GetGUID().GetCounter()))
                             return;
 
                 // The core's swap carries the old bag's content into an empty new bag taken from the inventory, so
@@ -452,6 +453,14 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     bot->SendEquipError(unequip, item, nullptr);
                     return;
                 }
+                // Free rations are never moved: thrown out here, stocked again later.
+                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                    if (Item* content = oldBagBag->GetItemByPos(i))
+                        if (TortoiseBots::RunGivenItems::IsRation(content->GetGUID().GetCounter()))
+                        {
+                            TortoiseBots::RunGivenItems::All().erase(content->GetGUID().GetCounter());
+                            bot->DestroyItem(newBagSlot, uint8(i), true);
+                        }
                 Bag* newBag = (Bag*)item;
                 uint32 const carrySlots =
                     (newBag->IsEmpty() && !Player::IsBagPos(item->GetPos())) ? newBag->GetBagSize() : 0;

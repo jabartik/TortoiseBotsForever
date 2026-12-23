@@ -70,7 +70,6 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
-#include "host/run/TbRun.h"      // ForgetOwnStay
 #include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
@@ -596,44 +595,22 @@ bool HasPinnedTravelTarget(Player* bot)
     return target && target->IsTbPinned();
 }
 
-bool ToldToStay(Player* bot)
+void HoldMovement(Player* bot, MovementOrder const& order)
 {
     PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
-    return pai && (pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT));
-}
-
-std::string HeldMovement(Brain* brain)
-{
-    PlayerbotAI* pai = brain ? brain->ai : nullptr;
     if (!pai || !pai->GetAiObjectContext())
-        return {};
-    ai::Value<ai::TravelTarget*>* travel = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
-    if (ai::TravelTarget* target = travel ? travel->Get() : nullptr; target && target->IsTbPinned())
-        return "travel";
-    ai::PositionMap& positions = pai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
-    auto const pullHold = positions.find("pull hold");
-    if (pai->RunHoldActive() || pai->SightHoldActive() || (pullHold != positions.end() && pullHold->second.isSet()))
-        return {};
-    for (char const* movement : { "stay", "guard" })
-        if (pai->HasStrategy(movement, BotState::BOT_STATE_NON_COMBAT))
-            return movement;
-    return {};
-}
-
-void ForgetMovedStay(Brain* brain)
-{
-    PlayerbotAI* pai = brain ? brain->ai : nullptr;
-    if (pai && pai->GetBot() && pai->PlayerMovedSinceStay())
-        run::ForgetOwnStay(pai->GetBot()->GetGUID());
-}
-
-void HoldMovement(Brain* brain, std::string const& movement)
-{
-    if (movement.empty() || !Usable(brain))
         return;
-    // Always here: the point the database gave back can be an old one from anywhere on this map.
-    brain->ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[movement].Set(ai::WorldPosition(brain->bot));
-    brain->ai->SetMovementStrategy(movement);
+    std::string const word = order.On(bot->GetMapId());
+    bool const holding = pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    if (word.empty() || (word == "follow" && !holding))
+        return;
+    pai->SetMovementStrategy(word);
+    pai->ChangeStrategy(word == "guard" ? "-stay" : "-guard", BotState::BOT_STATE_ALL);
+    // A guard goes back to its post when that is near; else both hold where the bot stands, never at a point an old save gave back.
+    if (word != "follow")
+        pai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[word].Set(
+            word == "guard" && bot->GetExactDist(order.x, order.y, order.z) <= kGuardReturnYd
+                ? ai::WorldPosition(order.map, order.x, order.y, order.z, bot->GetOrientation()) : ai::WorldPosition(bot));
 }
 
 TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, float z)
@@ -1578,10 +1555,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
-bool ToldToStay(Player*) { return false; }
-std::string HeldMovement(Brain*) { return {}; }
-void HoldMovement(Brain*, std::string const&) {}
-void ForgetMovedStay(Brain*) {}
+void HoldMovement(Player*, MovementOrder const&) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
     return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };

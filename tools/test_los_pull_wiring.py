@@ -540,14 +540,14 @@ class SightHoldOverlayTest(unittest.TestCase):
 
     def test_settings_save_leaves_the_hold_out_and_writes_the_replaced_mode(self):
         save = body(SLICE, "void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)")
-        collect = save[save.index("auto collect = [ai, ownStay](BotState state)"):]
+        collect = save[save.index("auto collect = [ai, move, lent](BotState state)"):]
         self.assertIn("ai->SightHoldSnapshot(state, out);", collect)
         self.assertLess(collect.index("ai->SightHoldSnapshot(state, out);"), collect.index("return FormatStrategies(out);"))
         snap = body(AI_CPP, "void PlayerbotAI::SightHoldSnapshot(BotState type, std::vector<std::string>& names) const")
         self.assertIn("BotState::BOT_STATE_NON_COMBAT", snap)
         self.assertIn("BotState::BOT_STATE_REACTION", snap)
         self.assertNotIn("BOT_STATE_COMBAT", snap.replace("BOT_STATE_NON_COMBAT", ""))   # the combat list never carried the stay
-        self.assertIn("ai::SightHoldPersistable(names, sightHold_ == SightHoldState::Installed, sightHold_ != SightHoldState::None,\n        sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);", snap)
+        self.assertIn("ai::SightHoldDebtStands(installed, sightHold_ == SightHoldState::Owed, sightHoldOwedEpoch_, sightHoldEdits_),\n        sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);", snap)
         policy = (ROOT / "ai/playerbot/MovementModePolicy.h").read_text()
         self.assertIn("inline void SightHoldPersistable(", policy)
 

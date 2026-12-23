@@ -129,12 +129,39 @@ static void TestCombatSkillsForClass()
     CHECK(c, S::CombatSkillsForClass(99).empty());
 }
 
+static void TestFeralCombat()
+{
+    char const* const c = "case 5 (Feral Combat, the druid's cat and bear skill)";
+    BeginCase(c);
+    std::uint8_t const druid = std::uint8_t(S::PlayerClass::Druid);
+    // A server-owned druid that knows the skill is owed the level's maximum, like a weapon skill.
+    CHECK(c, S::FeralCombatOwed(druid, true, 1, 200, 200));
+    CHECK(c, S::FeralCombatOwed(druid, true, 200, 250, 250));
+    CHECK(c, !S::FeralCombatOwed(druid, true, 250, 250, 250));
+    CHECK(c, !S::FeralCombatOwed(druid, true, 300, 200, 200));
+    // A player's own character trains it itself.
+    CHECK(c, !S::FeralCombatOwed(druid, false, 1, 200, 200));
+    // Without the skill the core fights at the level's maximum already.
+    CHECK(c, !S::FeralCombatOwed(druid, true, 0, 0, 200));
+    for (std::uint8_t cls : { 1, 2, 3, 4, 5, 7, 8, 9 })
+        CHECK(c, !S::FeralCombatOwed(cls, true, 1, 200, 200));
+    // Whose character it is: the ACCOUNT decides, not who logged it in.
+    CHECK(c, S::FeralCombatServerBot(false, true, false));    // a hired companion
+    CHECK(c, S::FeralCombatServerBot(false, false, true));    // a pool bot, or an account in TestAccounts
+    CHECK(c, !S::FeralCombatServerBot(false, false, false));  // a GM's `.tb login` of a player's druid
+    CHECK(c, !S::FeralCombatServerBot(true, false, false));   // `.bot add`
+    CHECK(c, !S::FeralCombatServerBot(true, false, true));    // `.bot add` on a test account
+    // The list every bot gets, own characters too, stays without it.
+    CHECK(c, !HasSkillId(S::CombatSkillsForClass(druid), S::kSkillFeralCombat));
+}
+
 int main()
 {
     TestClassLevels();
     TestOwedAtLevel();
     TestHunterRangedSkill();
     TestCombatSkillsForClass();
+    TestFeralCombat();
 
     int failed = 0;
     for (auto const& [name, ok] : g_cases)

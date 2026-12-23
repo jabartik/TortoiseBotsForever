@@ -41,7 +41,11 @@ class PoolBagWiring(unittest.TestCase):
 
     def test_level_hook_syncs(self):
         level = body(SCRIPTS, "void OnLevelChanged(Player* player, uint8 /*oldLevel*/) override", "void OnFreeTalentPointsChanged")
-        self.assertIn('TortoiseBots::poolbags::Sync(player, "level");', level)
+        # The hook can run on a map thread: it notes the level, the bot's next think syncs.
+        self.assertIn("BotMgr::Instance().NoteLevelUp(player->GetGUID());", level)
+        manager = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+        think = body(manager, "void BotMgr::Think(Bot& bot, Player* me)", "void BotMgr::FreeThink(")
+        self.assertIn('poolbags::Sync(me, "level");', think)
 
     def test_equipment_audit_syncs_out_of_combat(self):
         execute = body(EQUIP, "bool EquipUpgradesAction::Execute(Event& event)", "if (event.getSource() == \"trade status\")")

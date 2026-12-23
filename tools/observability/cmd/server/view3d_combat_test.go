@@ -417,3 +417,25 @@ func (noLive) LiveSince(string, uint64, string) (combat.LiveDelta, bool) {
 	return combat.LiveDelta{}, false
 }
 func (n noLive) LiveTotals(string) (combat.LiveTotals, bool) { return n.t, true }
+
+// What the fight view's selected-unit box reads: the verdict of the newest action, crowd control, rest and movement.
+func TestApplyView3DCommanderDataDecisionFacts(t *testing.T) {
+	frame := model.View3DFrame{State: "live", MapID: 33, Units: []model.View3DUnit{{ID: "11", Name: "Rogue"}}}
+	view := model.CommandersView{Commanders: []model.CommanderBinding{{
+		Commander: "Lead", Lead: "Rogue",
+		Bots: []model.CommanderBot{{GUID: 11, Name: "Rogue", MapID: 33, Action: "sinister strike", Result: "F",
+			CC: "r", Rest: "e", Moving: true}},
+		Mobs: []model.CommanderMob{{ID: "900001", Name: "Worm", Reaction: "h", CC: "c"}},
+	}}}
+	applyView3DCommanderData(&frame, view)
+	if len(frame.Units) != 2 {
+		t.Fatalf("want the bot and the mob: %+v", frame.Units)
+	}
+	bot := frame.Units[0]
+	if bot.Result != "F" || bot.CC != "r" || bot.Rest != "e" || !bot.Moving {
+		t.Fatalf("the bot's facts must reach the frame: %+v", bot)
+	}
+	if frame.Units[1].CC != "c" {
+		t.Fatalf("a controlled mob says so: %+v", frame.Units[1])
+	}
+}

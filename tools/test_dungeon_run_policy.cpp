@@ -11855,6 +11855,121 @@ static void TestHeldBodyIsReleasedInAPlayersParty()
     }
 }
 
+// #1265: the player dies behind the party and nobody fights. A bot that can resurrect is alive: the run reads the live units
+// round his body, and the party goes back when none holds it or the way and the way is short; else, or when a minute brought
+// no raise, one line says what he can do. A party with no player in it is as before.
+static void TestDeadPlayerIsGoneBackFor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 20)};
+    auto scene = [](float yd, bool ghost, std::string const& raiser)
+    {
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Prist", 3)};
+        f.maxMemberYd = 3;
+        f.raiserName = raiser;
+        PlayerFact p;
+        p.name = "Mage";
+        p.alive = false;
+        p.ghost = ghost;
+        p.yd = yd;
+        p.x = yd < 1000.0f ? yd : 75.0f;
+        f.players = {p};
+        return f;
+    };
+    auto regroup = [&plan]()
+    {
+        Run r = Start(&plan);
+        r.regroup = true;
+        return r;
+    };
+    // The glue's read of the live units round the body, when the run asks for it.
+    auto read = [](Run const& r, Facts& f, float packX)
+    {
+        f.corpseRead = r.corpseScanWanted;
+        f.corpseReach.clear();
+        if (packX >= 0.0f)
+        {
+            StandPackReach unit;
+            unit.guid = 0x51;
+            unit.entry = 7011;
+            unit.x = packX;
+            unit.reachYd = 15.0f;
+            f.corpseReach.push_back(unit);
+        }
+    };
+    std::string const back = MoveOrder(75.0f, 0.0f, 0.0f, false);
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        CHECK(Tick(r, f) != back); // the read is open: nobody walks blind
+        CHECK(r.corpseScanWanted && r.corpseScanX == 75.0f);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+        CHECK(r.playerLine.empty() && r.note.find("75.0 yd from the lead bot") != std::string::npos);
+        // The host refused the way (its real route passes a pack, or it is too long): the line says so, no more orders.
+        OrderRefused(r, back, "pack: the way passes a live, unpulled pack");
+        for (int i = 0; i < 10; ++i)
+        {
+            read(r, f, -1.0f);
+            CHECK(Tick(r, f) != back);
+        }
+        CHECK(r.playerLine.find("the way back to your body is not safe") != std::string::npos);
+    }
+    // A unit no plan row knows beside the body, or on the straight way: the line, and nobody walks into it.
+    for (float const packX : {80.0f, 40.0f})
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        Tick(r, f);
+        read(r, f, packX);
+        CHECK(Tick(r, f) != back);
+        CHECK(r.playerLine.find("a live pack") != std::string::npos);
+        CHECK(r.playerLine.find(".bot run pause, then .bot summon") != std::string::npos);
+    }
+    // Too far back to be walked to.
+    {
+        Run r = regroup();
+        Facts f = scene(200.0f, false, "Prist");
+        CHECK(Tick(r, f).rfind("move 200", 0) != 0);
+        CHECK(r.playerLine.find("too far") != std::string::npos);
+    }
+    // Within resurrection range the raiser's own AI does it: nothing is ordered; a minute without one says so, once.
+    {
+        Run r = regroup();
+        Facts f = scene(20.0f, false, "Prist");
+        for (std::uint32_t ms = 0; ms < kPlayerRaiseSayMs; ms += kTickMs)
+            CHECK(Tick(r, f).rfind("move 20", 0) != 0);
+        CHECK(r.playerLine.find("have not raised you yet") != std::string::npos);
+        r.playerLine.clear();
+        Tick(r, f);
+        CHECK(r.playerLine.empty());
+    }
+    // In another copy of the dungeon: no number, no promise that walking back helps.
+    {
+        Run r = regroup();
+        Facts f = scene(1000.0f, false, "Prist");
+        CHECK(Tick(r, f) != back);
+        CHECK(r.playerLine == "you are in another copy of the dungeon: walk out and in again.");
+    }
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "");
+        CHECK(Tick(r, f) != back && r.playerLine.find("no bot alive can resurrect") != std::string::npos);
+    }
+    // A released ghost runs back by himself; a party with no player is as before.
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, true, "Prist");
+        CHECK(Tick(r, f) != back && r.playerLine.empty());
+        Run bots = regroup();
+        Facts g = scene(75.0f, false, "Prist");
+        g.players.clear();
+        for (int i = 0; i < 70; ++i)
+            CHECK(Tick(bots, g) != back && bots.playerLine.empty() && !bots.corpseScanWanted);
+    }
+}
+
 static void TestReviveNeverOnABodyNextToALivePack()
 {
     DungeonPlan plan;
@@ -48332,11 +48447,9 @@ static void TestRegroupRevivesWhileAMemberWalks()
     CHECK(r.note.find("a death loop: Mage died 3 times at this step") == 0);
 }
 
-// O2 (owner decision 2026-10-26): the 5 min player-hold cap (kPlayerHoldCapMs)
-// also ended in a pause only a resume ended (run 1: the ghost was away 7.5
-// min). That pause resumes by itself once its cause is gone: the player alive
-// and back on the plan's map within kGatherYd. Same rules as the lead-back
-// pause: 5 s back in a row, once per step, never a player's own pause.
+// The 5 min player-hold pause ends by itself when its one reason was a player too far off or offline and he is back: up, online,
+// within kGatherYd on the lead bot's floor, nobody fighting, 5 s in a row, once per step. A dead or ghost player, a second reason and
+// a player's own pause wait for `.bot run resume`.
 static PlayerFact HoldPlayer(const std::string& name, bool alive, bool onMap, float yd)
 {
     PlayerFact p;
@@ -48351,69 +48464,98 @@ static void TestPlayerHoldPauseResumesByItself()
 {
     DungeonPlan plan;
     plan.steps = {PullStep(0, {1234}), Step(PlanStepKind::Move, 9)};
-    Run r = Start(&plan);
-    // A ghost out of the instance holds the pull; 5 min of it pauses.
     Facts away;
-    away.players = {HoldPlayer("Pipwren", false, false, 1000.0f)};
-    away.players.front().ghost = true;
-    std::string const hold = PlayerHoldNote(r, away, *Current(r));
-    CHECK(!hold.empty());
-    PausePlayerHold(r, hold);
-    CHECK(r.state == State::Paused && r.playerHoldPaused &&
-        r.note.find("Pipwren is a ghost") != std::string::npos);
-    // Still away (or not back long enough): still paused.
-    CHECK(!PlayerHoldBackWhilePaused(r, away, 10000) && r.state == State::Paused);
-    Facts back = away;
-    back.players = {HoldPlayer("Pipwren", true, true, 10.0f)};
-    CHECK(!PlayerHoldBackWhilePaused(r, back, 3000) && r.state == State::Paused);
-    CHECK(!PlayerHoldBackWhilePaused(r, away, 1000) && r.state == State::Paused && r.playerHoldBackMs == 0);
-    CHECK(!PlayerHoldBackWhilePaused(r, back, 4000) && r.state == State::Paused);
-    CHECK(!PlayerHoldBackWhilePaused(r, back, 1000) && r.state == State::Paused);
-    // Back past 5 s in a row: it goes on by itself, regrouping.
-    CHECK(PlayerHoldBackWhilePaused(r, back, 4000));
-    CHECK(r.state == State::Running && !r.playerHoldPaused);
-    CHECK(r.note.find("the player is back with the party") != std::string::npos);
-    CHECK(r.regroup);
-    // A second player-hold pause on the same step stays paused for good.
-    PausePlayerHold(r, hold);
-    Facts g = away;
-    g.players = {HoldPlayer("Pipwren", true, true, 10.0f)};
-    CHECK(!PlayerHoldBackWhilePaused(r, g, 10000) && r.state == State::Paused);
-    // A player's pause never self-resumes, and clears the hold mark.
-    Run h = Start(&plan);
-    PausePlayerHold(h, hold);
-    PausePlayer(h, "paused by .bot run pause");
-    CHECK(!h.playerHoldPaused);
-    CHECK(!PlayerHoldBackWhilePaused(h, g, 10000) && h.state == State::Paused);
-    // ... and the guard holds on its own even if the mark were left set.
-    h.playerHoldPaused = true;
-    CHECK(!PlayerHoldBackWhilePaused(h, g, 10000) && h.state == State::Paused);
-    // Any other pause after the hold one clears it.
-    Run o = Start(&plan);
-    PausePlayerHold(o, hold);
-    Pause(o, "other");
-    CHECK(!o.playerHoldPaused);
-    CHECK(!PlayerHoldBackWhilePaused(o, g, 10000) && o.state == State::Paused);
-    // A dead or far player is not "back".
-    Run d = Start(&plan);
-    PausePlayerHold(d, hold);
-    Facts dead;
-    dead.players = {HoldPlayer("Pipwren", false, true, 10.0f)};
-    Facts far;
-    far.players = {HoldPlayer("Pipwren", true, true, 1000.0f)};
-    CHECK(!PlayerHoldBackWhilePaused(d, dead, 10000) && d.state == State::Paused);
-    CHECK(!PlayerHoldBackWhilePaused(d, far, 10000) && d.state == State::Paused);
-    // A manual resume and a skip clear it as well.
-    Run m = Start(&plan);
-    PausePlayerHold(m, hold);
-    CHECK(Resume(m) && !m.playerHoldPaused);
-    CHECK(!PlayerHoldBackWhilePaused(m, g, 10000));
-    Run k = Start(&plan);
-    PausePlayerHold(k, hold);
-    CHECK(Skip(k) && !k.playerHoldPaused && k.step == 1);
-    // A running run is untouched.
-    Run u = Start(&plan);
-    CHECK(!PlayerHoldBackWhilePaused(u, g, 10000) && u.state == State::Running);
+    away.players = {HoldPlayer("Pipwren", true, true, 97.1f)};
+    Facts back;
+    back.players = {HoldPlayer("Pipwren", true, true, 5.0f)};
+    auto const held = [&plan](const Facts& f)
+    {
+        Run r = Start(&plan);
+        PausePlayerHold(r, "waited 5 min: " + PlayerHoldNote(r, f, *Current(r)), "; .bot run resume", true);
+        return r;
+    };
+    // He comes back: 5 s in a row, then it goes on by itself, regrouping.
+    {
+        Run r = held(away);
+        CHECK(r.state == State::Paused && r.playerHoldPaused);
+        CHECK(r.note.find("97.1 yd") != std::string::npos);
+        CHECK(r.note.find("goes on by itself once you are within 20 yd of the lead bot, on its floor") != std::string::npos);
+        CHECK(r.resumesByItself);
+        CHECK(r.note.find(".bot run resume") == std::string::npos);
+        CHECK(!PlayerHoldBackWhilePaused(r, away, 10000) && r.state == State::Paused);
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 3000) && r.state == State::Paused);
+        CHECK(!PlayerHoldBackWhilePaused(r, away, 1000) && r.playerHoldBackMs == 0);
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 5000) && r.state == State::Paused);
+        CHECK(PlayerHoldBackWhilePaused(r, back, 1000));
+        CHECK(r.state == State::Running && !r.playerHoldPaused && r.regroup);
+        CHECK(r.note.find("the player is back with the party") != std::string::npos);
+        // A second such pause on the same step waits for him to type it, and says so.
+        PausePlayerHold(r, "waited 5 min", "; .bot run resume", true);
+        CHECK(!r.playerHoldPaused && !r.resumesByItself && r.note == "waited 5 min; .bot run resume");
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 10000) && r.state == State::Paused);
+    }
+    // He comes back during a fight: the 5 s count only out of it.
+    {
+        Run r = held(away);
+        Facts fight = back;
+        fight.anyInCombat = true;
+        CHECK(!PlayerHoldBackWhilePaused(r, fight, 10000) && r.state == State::Paused);
+        fight.anyInCombat = false;
+        fight.players.front().inCombat = true;
+        CHECK(!PlayerHoldBackWhilePaused(r, fight, 10000) && r.state == State::Paused);
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 5000) && PlayerHoldBackWhilePaused(r, back, 1));
+    }
+    // Near but a floor below, offline, not up, a member slot unread, or nobody to read: not back.
+    {
+        Run r = held(away);
+        Facts below = back;
+        below.players.front().z = -9.0f;
+        Facts offline = back;
+        offline.players.front().online = false;
+        Facts dead = back;
+        dead.players.front().alive = false;
+        Facts unread = back;
+        unread.unreadMemberSlots = 1;
+        for (const Facts& f : {below, offline, dead, unread, Facts()})
+            CHECK(!PlayerHoldBackWhilePaused(r, f, 60000) && r.state == State::Paused);
+    }
+    // Two players, one still away.
+    {
+        Facts two = away;
+        two.players.push_back(HoldPlayer("Second", true, true, 4.0f));
+        Run r = held(two);
+        CHECK(!PlayerHoldBackWhilePaused(r, two, 60000) && r.state == State::Paused);
+        two.players.front().yd = 6.0f;
+        CHECK(!PlayerHoldBackWhilePaused(r, two, 5000) && PlayerHoldBackWhilePaused(r, two, 1));
+    }
+    // A pause for another reason at the same time: a dead or ghost player in the same hold, or any other pause after it.
+    {
+        Run r = Start(&plan);
+        PausePlayerHold(r, "waited 5 min: a ghost", "; .bot run resume", false);
+        CHECK(!r.playerHoldPaused && !r.resumesByItself && r.note == "waited 5 min: a ghost; .bot run resume");
+        CHECK(!PlayerHoldBackWhilePaused(r, back, 60000) && r.state == State::Paused);
+        Run other = held(away);
+        Pause(other, "a wipe loop");
+        CHECK(!other.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(other, back, 60000) && other.state == State::Paused);
+        Run own = held(away);
+        PausePlayer(own, "paused by .bot run pause");
+        CHECK(!own.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(own, back, 60000) && own.state == State::Paused);
+        // ... and his pause blocks it on its own, even if the mark were left set.
+        own.playerHoldPaused = true;
+        CHECK(!PlayerHoldBackWhilePaused(own, back, 60000) && own.state == State::Paused);
+    }
+    // A typed resume and a skip leave no mark; a running run is untouched.
+    {
+        Run typed = held(away);
+        CHECK(Resume(typed) && !typed.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(typed, back, 60000));
+        Run skipped = held(away);
+        CHECK(Skip(skipped) && !skipped.playerHoldPaused && skipped.step == 1);
+        Run going = Start(&plan);
+        CHECK(!PlayerHoldBackWhilePaused(going, back, 60000) && going.state == State::Running);
+    }
 }
 
 // Zul'Farrak r3-19z20 / r6-19z24 (PLAN-ZF-NOFIGHT): the island Shadowhunter 7246
@@ -99043,6 +99185,111 @@ static void TestPullManaGateHoldsThePull()
     }
 }
 
+// Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
+// holds the pull on the same line as a bot healer, for DungeonRunPullHealerWaitSec at most; then the pull goes out.
+static PlayerFact ManaPlayer(const char* name, std::uint32_t manaPct, bool healer = true)
+{
+    PlayerFact p;
+    p.name = name;
+    p.healer = healer;
+    p.manaPct = manaPct;
+    return p;
+}
+
+static void TestPullManaGateWaitsForAPlayerHealer()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(100, {5761})};
+    // The bots' healer covers the line, the player's does not: the hold names the player and tells once.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flpheal", 16)};
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.note == "pull held: healer Flpheal at 16% mana (line 40): resting");
+        CHECK(Has(r.playerManaTell, "waits for Flpheal's mana"));
+        r.playerManaTell.clear(); // the glue said it
+        for (int i = 0; i < 10; ++i)
+            CHECK(Tick(r, f) != "pullback 7");
+        CHECK(r.playerManaTell.empty());
+        f.players[0].manaPct = 40;
+        CHECK(FirstOrder(r, f) == "pullback 7");
+    }
+    // He never drinks (away from the keyboard): after the wait the pull goes out, and the run is never paused for him,
+    // not even under the floor that pauses it for a bot healer.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flpheal", 2)};
+        CHECK(Tick(r, f) == "rest");
+        std::uint32_t ms = 0;
+        std::string order;
+        while (order != "pullback 7" && r.state == State::Running && ms < 2 * f.pullHealerWaitMs)
+        {
+            order = Tick(r, f);
+            ms += kTickMs;
+        }
+        CHECK(order == "pullback 7");
+        CHECK(r.state == State::Running);
+        CHECK(ms + kTickMs >= f.pullHealerWaitMs && ms <= f.pullHealerWaitMs + 5 * kTickMs);
+    }
+    // A player who does not heal is not waited for; a raid keeps its own healer rules; a party without a player is as
+    // before (nothing to tell).
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flprog", 2, false)};
+        CHECK(FirstOrder(r, f) == "pullback 7");
+        CHECK(r.playerManaTell.empty());
+        Run raid = Start(&plan);
+        raid.restDue = false;
+        Facts g = ManaParty(90);
+        g.players = {ManaPlayer("Flpheal", 2)};
+        g.raid.on = true;
+        CHECK(FirstOrder(raid, g) == "pullback 7");
+        Run bots = Start(&plan);
+        bots.restDue = false;
+        CHECK(FirstOrder(bots, ManaParty(50)) == "pullback 7");
+        CHECK(bots.playerManaTell.empty() && bots.pullManaHoldMs == 0);
+    }
+    // The live case: the player is the only healer of the party.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.members[1].healer = false;
+        f.members[1].manaPct = 100;
+        f.minHealerManaPct = 100;
+        f.players = {ManaPlayer("Flpheal", 16)};
+        CHECK(Tick(r, f) == "rest");
+        CHECK(Has(r.note, "healer Flpheal at 16%"));
+    }
+    // Inside an event the run does not wait for him: a hold's pull cannot wait (Zul'Farrak's freed crew dies alone).
+    {
+        DungeonPlan event;
+        event.steps = {CrewHold(), Step(PlanStepKind::Move, 500)};
+        Run r = Start(&event);
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flpheal", 10)};
+        std::string order;
+        CHECK(!PlayerHealerManaShort(r, f));
+        CHECK(!PullManaGateHold(r, f, kTickMs, order));
+        CHECK(order.empty() && r.playerManaTell.empty() && r.phase != Phase::Rest);
+    }
+    // Several player healers: the lowest is the one named.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Healone", 30), ManaPlayer("Healtwo", 10)};
+        CHECK(Tick(r, f) == "rest");
+        CHECK(Has(r.note, "healer Healtwo at 10%"));
+    }
+}
+
 static void TestPullManaGateUsesTheAfterDeathLine()
 {
     DungeonPlan plan;
@@ -121462,6 +121709,7 @@ int main()
     TestRunTuningRestLinesText();
     TestRunTuningDeepUnit();
     TestPullManaGateHoldsThePull();
+    TestPullManaGateWaitsForAPlayerHealer();
     TestRestLetGoClearsThePullManaHold();
     TestPullManaGateUsesTheAfterDeathLine();
     TestRestSettleLeavesThePullManaHold();
@@ -122080,6 +122328,7 @@ int main()
     TestSkipOfALivingBossWithDeadTakesTheEntranceWay();
     TestSkipOfALivingBossMeasuresTheWay();
     TestFewDeadReviveBeforePull();
+    TestDeadPlayerIsGoneBackFor();
     TestReviveNeverOnABodyNextToALivePack();
     TestHeldBodyIsReleasedInAPlayersParty();
     TestRezHoldStaysThroughTheStandRowReturn();

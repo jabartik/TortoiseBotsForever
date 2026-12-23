@@ -29,7 +29,7 @@ For what the bots do, see [Dungeon & battleground queues](../../world/queues.md)
 | [`AiPlayerbot.BotLfgFillAfterMinutes`](#aiplayerbotbotlfgfillafterminutes) | `aiplayerbot.conf` | `10` | How long a crew waits for a player before a bot takes the open slot. |
 | [`AiPlayerbot.BotLfgGroupsPer100Bots`](#aiplayerbotbotlfggroupsper100bots) | `aiplayerbot.conf` | `1` | Crews at once per hundred bots online. |
 | [`AiPlayerbot.BotLfgMaxGroups`](#aiplayerbotbotlfgmaxgroups) | `aiplayerbot.conf` | `5` | The most crews at once. |
-| [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfggroupsonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
+| [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](#aiplayerbotbotlfgonlywithplayersonline) | `aiplayerbot.conf` | `1` | Only form crews while a real player is online. |
 | [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) | `aiplayerbot.conf` | `1` | Post a waiting crew in LookingForGroup and answer whispers. |
 | [`TortoiseBots.Bg.Enable`](#tortoisebotsbgenable) | `tortoisebots.conf` | `1` | Turns the battleground round on. |
 | [`TortoiseBots.Bg.Maps`](#tortoisebotsbgmaps) | `tortoisebots.conf` | `"wsg,ab"` | Which maps and queues the round plays (`wsg`, `ab`, `av`, `random`). |

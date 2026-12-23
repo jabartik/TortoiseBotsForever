@@ -572,6 +572,8 @@ inline void RollUpParty(Facts& f, std::vector<PartyEntry> const& party)
             ++f.eating;
         if (e.canResurrect && !e.inCombat)
             f.rezzer = true;
+        if (e.canResurrect && (f.raiserName.empty() || e.healer))
+            f.raiserName = e.name; // #1265
         if (e.canResurrect)
             f.rezzerAlive = true; // #968 r5: in combat or not
         f.minHealthPct = std::min(f.minHealthPct, e.healthPct);
@@ -2116,6 +2118,76 @@ struct StandPatrolObs
 // One full lap of a patrol's waypoint path by its handle (0: not read), asked by FillStandPatrols for the patrols it keeps.
 using StandPatrolLapFn = std::function<std::uint32_t(std::uint64_t handle)>;
 
+// TortoiseBots.Run.PatrolGateDirection: the spot of a patrol's walk the gate's direction test reads. A walk bends (a
+// found path), runs through several waypoints (a merged or looping path) or passes the party on one straight leg, so
+// its points alone say nothing of how near it comes. `at`: where the patrol stands; `ahead`: the points still to come,
+// the next one first. The answer: the spot nearest the lead bot on the next kPatrolGateApproachYd of the walk, legs
+// included, when it is kPatrolGateNearerYd nearer than the patrol stands (less is a found path's wobble). Else the
+// walk's end, or for a looping walk, whose end is where it began, the end of that stretch.
+struct PatrolPoint
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+constexpr float kPatrolGateNearerYd = 1.0f;
+
+inline PatrolPoint PatrolWalkPoint(const PatrolPoint& at, const std::vector<PatrolPoint>& ahead, bool loops, float leadX,
+    float leadY)
+{
+    PatrolPoint from = at, closest = at, stretch = at;
+    float closestLead = std::hypot(at.x - leadX, at.y - leadY) - kPatrolGateNearerYd;
+    float left = DungeonRun::kPatrolGateApproachYd;
+    bool nearer = false;
+    for (const PatrolPoint& p : ahead)
+    {
+        float const dx = p.x - from.x, dy = p.y - from.y, dz = p.z - from.z;
+        float const len = std::hypot(dx, dy);
+        float const reach = len > left ? left / len : 1.0f; // the share of this leg inside the stretch
+        float const along = len > 0.0f ? ((leadX - from.x) * dx + (leadY - from.y) * dy) / (len * len) : 0.0f;
+        float const t = std::max(0.0f, std::min(reach, along));
+        PatrolPoint const spot{from.x + dx * t, from.y + dy * t, from.z + dz * t};
+        float const spotLead = std::hypot(spot.x - leadX, spot.y - leadY);
+        if (spotLead <= closestLead)
+        {
+            closest = spot;
+            closestLead = spotLead;
+            nearer = true;
+        }
+        stretch = PatrolPoint{from.x + dx * reach, from.y + dy * reach, from.z + dz * reach};
+        left -= len;
+        from = p;
+        if (left <= 0.0f)
+            break;
+    }
+    if (nearer)
+        return closest;
+    return loops || ahead.empty() ? stretch : ahead.back();
+}
+
+// Whether boss step `s` (of the run's plan) names a boss this run already fought on an earlier row (Run::bossFoughtEarly).
+// The host then asks the instance: an encounter it holds as done is that boss down, body or no body. A script-summoned
+// boss leaves none by his own row (Lower Blackrock Spire's Gizrul, killed with Halycon 11 minutes before). Never for a
+// boss with an earlier boss row of the same entry: a second kill is not proven by the first. Nor when a later loot row
+// wants his body: the row's own reads and search find where it lies, and ending first would lose the place.
+inline bool BossFoughtBeforeHisRow(const DungeonRun::Run& r, const DungeonRun::PlanStep& s)
+{
+    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry || !r.bossFoughtEarly.count(s.entry))
+        return false;
+    bool later = false;
+    for (const DungeonRun::PlanStep& other : r.plan->steps)
+    {
+        if (&other == &s)
+        {
+            later = true;
+            continue;
+        }
+        if (other.entry == s.entry &&
+            other.kind == (later ? DungeonRun::PlanStepKind::Loot : DungeonRun::PlanStepKind::Boss))
+            return false;
+    }
+    return true;
+}
+
 // Whether the glue scans for Facts::standPatrols this tick: a stand-pull PULL row (the gate's row; boss rows never read
 // the list) with a shot (fx::LeadShotYd past the margin), the lead bot alive, nobody fighting (the gate returns at once).
 inline bool StandPatrolsWanted(const Facts& f, const DungeonRun::Run& r)
@@ -2132,6 +2204,10 @@ inline float StandPatrolScanYd(const Facts& f, const DungeonRun::Run& r)
     // step-off (kBodyPullStepOffYd, 10 yd farther than the plain one) is covered by the patrol list too.
     float range = std::max(DungeonRun::kStandPullClearMaxYd, f.leadShotYd + DungeonRun::kStandPullPathClearYd) +
         DungeonRun::StandPullStepOffAllowanceYd(r);
+    // TortoiseBots.Run.PatrolGateDirection judges a patrol out to the row's clearance plus the approach band.
+    if (DungeonRun::Tuning().patrolGateDirection)
+        if (const DungeonRun::PlanStep* const step = DungeonRun::Current(r))
+            range = std::max(range, DungeonRun::StandPullClearYd(*step) + DungeonRun::kPatrolGateApproachYd);
     // And the plain pull's own targets: the gate's release pulls a unit out of shot where it stands, so the way to its
     // target runs from that unit all the way to the lead bot, and the patrol that stands on it (30 yd clear of it) can
     // stand that far out too (a 25 yd shot released a unit 58 yd off and pulled into a patrol 74 yd off the lead bot,

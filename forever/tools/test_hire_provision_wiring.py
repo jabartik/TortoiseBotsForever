@@ -140,5 +140,11 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertNotIn("RoleTree", factory)
 
 
+class RecruiterTextTest(unittest.TestCase):
+    def test_the_refusal_says_to_talk_to_the_recruiter(self):
+        pure = (Path(__file__).resolve().parents[2] / "forever/src/host/hire/TbHireProvisionPure.h").read_text()
+        self.assertIn("talk to a <Mercenary Hire> recruiter (in inns) and choose your companion there.", pure)
+
+
 if __name__ == "__main__":
     unittest.main()

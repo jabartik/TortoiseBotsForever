@@ -144,6 +144,7 @@ int main()
         HireGateFacts noRecruiter = AllowedFacts();
         noRecruiter.hasRecruiter = false;
         CHECK(DecideHireGates(noRecruiter).verdict == HireVerdict::RecruiterRequired);
+        CHECK(DecideHireGates(noRecruiter).message.find("talk to a <Mercenary Hire> recruiter") != std::string::npos);
         noRecruiter.hireAnywhere = true;
         CHECK(DecideHireGates(noRecruiter).verdict == HireVerdict::Ok);
 

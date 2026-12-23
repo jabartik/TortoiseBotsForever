@@ -19,6 +19,7 @@ class WorldPacket;
 
 namespace TortoiseBots
 {
+struct MovementOrder;           // host/MovementOrderPure.h
 namespace engine
 {
 // Opaque: holds the PlayerbotAI of one bot.
@@ -225,19 +226,9 @@ bool HasActiveTravelTarget(Player* bot);
 // True while `.tb travel` holds a pinned travel destination on `bot`.
 bool HasPinnedTravelTarget(Player* bot);
 
-// True while the engine holds `bot` on `stay` or `guard` (an order or a chat word). False without a brain.
-bool ToldToStay(Player* bot);
-
-// What a dropped engine leaves for the next one (TbEngineMapPure.h HeldMovement): "stay" or "guard" the bot was told, "travel" for a pinned
-// destination, else empty. A stay the host's run or a pull put on it is not its player's and is left out.
-std::string HeldMovement(Brain* brain);
-
-// Puts "stay" or "guard" on a new engine, where the bot stands. Empty = no-op.
-void HoldMovement(Brain* brain, std::string const& movement);
-
-// The engine is going, and with it the word that the player moved the bot since a run noted the stay he had given
-// (PlayerbotAI::PlayerMovedSinceStay): the run forgets that stay first, so no later save brings it back.
-void ForgetMovedStay(Brain* brain);
+// Puts the bot's engine on the player's movement order. None: left as it is; `follow` only takes a stay or guard off. No-op without a brain.
+constexpr float kGuardReturnYd = 60.0f;
+void HoldMovement(Player* bot, MovementOrder const& order);
 
 struct TbTravelOutcome
 {

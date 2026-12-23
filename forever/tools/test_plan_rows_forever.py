@@ -4995,8 +4995,9 @@ def test_maraudon_orange_rotgrip_dry():
     if not os.path.exists(path):
         return [f'{MARAUDON_ROTGRIP_DRY_FIX} is missing']
     problems = []
-    rows, units = final_plan('maraudon_orange', skip='rest_rows')
-    old_rows, old_units = final_plan('maraudon_orange', skip=('rest_rows', 'rotgrip_dry'))
+    # up to the core 0.1.44 rows (2026_12_23_53), which change legs 3 and 4 and are proven by a full run
+    rows, units = final_plan('maraudon_orange', skip='rest_rows', upto='2026_12_23_52')
+    old_rows, old_units = final_plan('maraudon_orange', skip=('rest_rows', 'rotgrip_dry'), upto='2026_12_23_52')
 
     def row_key(s):
         return (int(s['leg']), int(s['seq']), s['kind'], int(s['entry']), round(float(s['x']), 3),
@@ -37951,6 +37952,8 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
     ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),
+    ('2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql', 'maraudon_orange', 869, 869, 397),
+    ('2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql', 'scarlet_library', 83, 91, 76),
 )
 
 

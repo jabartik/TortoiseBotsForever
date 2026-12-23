@@ -42,13 +42,13 @@ func TestView3DFrameFiltersAndFocus(t *testing.T) {
 	for _, u := range frame.Units {
 		byID[u.ID] = u
 	}
-	if byID["1"].Kind != "party" || byID["1"].Faction != "alliance" {
-		t.Errorf("alliance bot: %+v", byID["1"])
+	if byID["1"].Kind != "hostile" || byID["1"].Faction != "alliance" {
+		t.Errorf("an alliance bot outside the horde focus's group is its enemy: %+v", byID["1"])
 	}
 	if byID["2"].Kind != "agent" || byID["2"].Faction != "horde" {
 		t.Errorf("focus bot must be the agent, not its faction kind: %+v", byID["2"])
 	}
-	if byID["9"].Kind != "hostile" || byID["9"].Faction != "horde" {
+	if byID["9"].Kind != "party" || byID["9"].Faction != "horde" {
 		t.Errorf("undead bot: %+v", byID["9"])
 	}
 	if byID["1"].Target != "2" {
@@ -63,6 +63,35 @@ func TestView3DFrameFiltersAndFocus(t *testing.T) {
 	}
 	if byID["1"].Name != "Tank the Brave" || byID["1"].Level != 60 || byID["1"].Class != "warrior" {
 		t.Errorf("card fields: %+v", byID["1"])
+	}
+}
+
+// Who is party and who is an enemy is judged from the followed unit: its group whatever the faction, then its faction.
+func TestView3DFrameSidesFollowTheFocus(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	s.SetCharacterLook(map[uint32]uint8{1: 2, 2: 5, 3: 1, 4: 1}, map[uint32]uint8{})
+	focus := view3dBot(1, "Orc", 70, 5, 0, 0)
+	mate := view3dBot(2, "Undead", 70, 5, 1, 0)
+	mixed := view3dBot(3, "Human", 70, 5, 2, 0)
+	enemy := view3dBot(4, "Stranger", 70, 5, 3, 0)
+	focus.GroupID, mate.GroupID, mixed.GroupID, enemy.GroupID = 7, 7, 7, 8
+	publishRoster(s, 1, focus, mate, mixed, enemy)
+
+	kinds := func(id uint32) map[string]string {
+		out := map[string]string{}
+		for _, u := range s.View3DFrame(70, 5, id, MaxView3DUnits).Units {
+			out[u.ID] = u.Kind
+		}
+		return out
+	}
+	horde := kinds(1)
+	if horde["1"] != "agent" || horde["2"] != "party" || horde["3"] != "party" || horde["4"] != "hostile" {
+		t.Errorf("seen from the horde focus: %v", horde)
+	}
+	alliance := kinds(4)
+	if alliance["1"] != "hostile" || alliance["2"] != "hostile" || alliance["3"] != "party" {
+		t.Errorf("seen from an alliance focus in another group: %v", alliance)
 	}
 }
 

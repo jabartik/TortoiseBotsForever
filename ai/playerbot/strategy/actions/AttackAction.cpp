@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
+#include "TbBotMgr.h"
 #include "AttackAction.h"
 #include "FankrissFocusActions.h"
 #include "MovementActions.h"
@@ -125,7 +126,11 @@ bool AttackMyTargetAction::Execute(Event& event)
             // A whispered "attack" ends a stay like the .bot attack orders do
             // (those already ended it; a second call changes nothing).
             if (tgt)
+            {
                 ai->EndStayForOrder();
+                if (!TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
+                    TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, "attack");
+            }
             SC_LOG("attack-cmd target bot=%s tgt=%s tgtMap=%d botMap=%u",
                    (bot ? bot->GetName() : "(null)").c_str(),
                    (tgt ? tgt->GetName() : "(null-unit)").c_str(),

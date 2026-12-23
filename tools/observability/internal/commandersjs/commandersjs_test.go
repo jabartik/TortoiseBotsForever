@@ -26,6 +26,11 @@ func TestCommandersJS(t *testing.T) {
 	runCheck(t, "commanders_check.js", "../../web/static/js/commanders.js")
 }
 
+// TestView3DDebugJS runs scripts/view3d_debug.mjs: the 3D view's Run box, unit facts and marks, on the page's own code.
+func TestView3DDebugJS(t *testing.T) {
+	runCheck(t, "../../scripts/view3d_debug.mjs")
+}
+
 // TestCoreNoticeUIJS runs core_notice_ui_check.js: the Raids and Commanders tabs say so when GET /api/v1/core reports a core that
 // does not feed them (ForeverCore), and say nothing on the Turtle core or without the route.
 func TestCoreNoticeUIJS(t *testing.T) {

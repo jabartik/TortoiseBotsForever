@@ -11,6 +11,7 @@
 #include "host/TbText.h"
 
 #include "playerbot/BombRunoutPolicy.h"
+#include "playerbot/InstanceBoss.h"
 
 #include "ChatPackets.h"
 #include "Config.h"
@@ -584,7 +585,7 @@ public:
         std::int32_t const instanceId = static_cast<std::int32_t>(map->GetInstanceId());
         if (Creature* victim = victimUnit->ToCreature())
         {
-            if (!victim->IsDungeonBoss() && !victim->isWorldBoss())
+            if (!ai::IsInstanceBoss(victim))
                 return;
             // Kill credit belongs to every group on the tap list, not to the one that landed the last hit.
             for (ObjectGuid const& tapperGuid : victim->GetTapList())

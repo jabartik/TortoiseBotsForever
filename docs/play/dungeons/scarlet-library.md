@@ -84,6 +84,11 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 - **Proof run (2026-12-08):** 83 of 83 steps in about 35 minutes, 40 of 40 pulls, both bosses dead, 0 wipes counted, 0 pauses, 0 helps and 5 deaths. The run note does not repeat the party level; earlier Library runs were recorded at level 34.
 
+## Rows for core 0.1.44
+
+Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls. Proven by one full run on core 0.1.44 at level 35: 91 of 91 steps, both bosses, 0 deaths, 0 wipes and 0 pauses
+in 34 minutes. The run had `TortoiseBots.Run.LedgeHold = 1`; with 0 the two fences at the court do nothing.
+
 ## Known limits
 
 - **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.

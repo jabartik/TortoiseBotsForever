@@ -1,7 +1,14 @@
 #include "host/TbAutoSkillSpells.h"
 
 #include "host/TbAutoSkillSpellsPure.h"
+#include "TbBotMgr.h"
+#include "ai/playerbot/policy/world/PoolRegistryPolicy.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/hire/TbHireAccounts.h"
+#endif
 
+#include "AccountMgr.h"
+#include "Config.h"
 #include "DB2Stores.h"
 #include "DB2Structure.h"
 #include "Item.h"
@@ -10,8 +17,10 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "WorldSession.h"
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 namespace tbhost
@@ -110,6 +119,35 @@ std::uint32_t EnsureCombatSkillsToMaxForLevel(Player* bot, char const* why)
     return raised;
 }
 
+// An account that cannot be named is refused.
+bool OnServerAccount(Player* bot)
+{
+    WorldSession* const session = bot->GetSession();
+    std::uint32_t const accountId = session ? session->GetAccountId() : 0;
+    std::string accountName;
+    if (!accountId || !AccountMgr::GetName(accountId, accountName))
+        return false;
+    bool hireAccount = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    hireAccount = TortoiseBots::hire::IsHireAccount(accountId);
+#endif
+    return FeralCombatServerBot(TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID()), hireAccount,
+        TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")));
+}
+
+void EnsureFeralCombatSkill(Player* bot)
+{
+    std::uint16_t const curVal = bot->GetPureSkillValue(kSkillFeralCombat);
+    std::uint16_t const curMax = bot->GetPureMaxSkillValue(kSkillFeralCombat);
+    std::uint16_t const targetMax = CombatSkillMaxForLevel(bot->GetLevel());
+    // The account is read from the database: only for a druid that is owed the raise otherwise.
+    if (!FeralCombatOwed(bot->GetClass(), true, curVal, curMax, targetMax) || !OnServerAccount(bot))
+        return;
+    bot->SetSkill(kSkillFeralCombat, 0, std::max(curVal, targetMax), std::max(curMax, targetMax));
+    TC_LOG_INFO("tortoisebots", "skill spells: {} raised Feral Combat {} -> {} at level {}",
+        bot->GetName(), curVal, targetMax, std::uint32_t(bot->GetLevel()));
+}
+
 // A hunter that knows no bow, gun or crossbow skill gets the one its ranged weapon
 // needs, or Bows for the Worn Shortbow the starter path and the spawn kit equip.
 void EnsureHunterRangedSkill(Player* bot)
@@ -145,6 +183,7 @@ std::uint32_t Sync(Player* bot, char const* why)
     // Before the ability loop: maxed weapon/defense skills make the world's own
     // skill-rewarded rows (the weapon's shots, Block, Parry) reachable for this bot.
     EnsureCombatSkillsToMaxForLevel(bot, why);
+    EnsureFeralCombatSkill(bot);
     EnsureHunterRangedSkill(bot);
 
     for (SkillLineAbilityEntry const* ability : RewardedRows())

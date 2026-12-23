@@ -183,27 +183,6 @@ static void TestLeadDead()
 }
 
 // #1265: a player's run whose lead bot lies dead past the binding's grace pauses once; a bot-only party never does.
-// A role given back at a run's end follows only off the run's or a pull's hold, never over a stay the player gave.
-static void TestRoleRestoreFollows()
-{
-    struct Row { bool runHold, pullHold, playersStay, follows; };
-    Row const rows[] = {
-        { false, false, false, false }, // nothing holds: the movement the bot has is kept
-        { true, false, false, true },   // the run's own stay (a lead at the end): follow
-        { false, true, false, true },   // a pull's hold: follow
-        { true, true, false, true },
-        { false, false, true, false },  // the player's stay stays
-        { false, true, true, false },   // ... also with a pull window still running
-        { true, false, true, false },
-        { true, true, true, false },
-    };
-    for (Row const& row : rows)
-    {
-        CHECK(sp::RoleRestoreFollows(true, row.runHold, row.pullHold, row.playersStay) == row.follows);
-        CHECK(sp::RoleRestoreFollows(false, row.runHold, row.pullHold, row.playersStay)); // a start or a refusal: as before
-    }
-}
-
 static void TestResumeStartsTheLeadWatchOver()
 {
     sp::LeadWatch w;
@@ -287,22 +266,12 @@ static void TestPlayerPartyBackstop()
     CHECK(no([](th::PartyBackstopFacts& g) { g.raisePending = true; }));
 }
 
-// What a bot-led run's end gives a bot (after the run's own stays were lifted): it stays only on the player's stay.
-static void TestEndStay()
-{
-    CHECK(!sp::EndKeepsStay(false, false, false));      // stop, or pause then stop: the run's stay was lifted, the bot follows
-    CHECK(!sp::EndKeepsStay(false, true, true));        // a stay the run's pull still holds is not the player's
-    CHECK(sp::EndKeepsStay(true, false, false));        // the player's stay from before the run comes back
-    CHECK(sp::EndKeepsStay(false, true, false));        // a stay ordered by hand (during a pause) is kept
-}
-
-// Who a bot-led end sends after the commander: only a bot not on the player's stay, whose commander stands beside it, and never at `until`.
+// Who a bot-led end sends after the commander: only a bot whose commander stands beside it, and never at `until`.
 static void TestEndFollows()
 {
-    CHECK(sp::EndFollows(false, false, true));      // commander near: follow
-    CHECK(!sp::EndFollows(false, false, false));    // commander far or on another floor: the bot stays put
-    CHECK(!sp::EndFollows(false, true, true));      // an `until` end stands, commander near or not
-    CHECK(!sp::EndFollows(true, false, true));      // the player's own stay is kept
+    CHECK(sp::EndFollows(false, true));      // commander near: follow
+    CHECK(!sp::EndFollows(false, false));    // commander far or on another floor: the bot stays put
+    CHECK(!sp::EndFollows(true, true));      // an `until` end stands, commander near or not
 }
 
 // Whether an order leaves a run's stay the run's: one that edits no movement mode (`repair`, `sell`, a pull that failed before it moved anyone).
@@ -352,13 +321,11 @@ static void TestEndFightDeaths()
 int main()
 {
     TestResumeStartsTheLeadWatchOver();
-    TestRoleRestoreFollows();
     TestStop();
     TestEndInAFight();
     TestEndFightDeaths();
     TestRunStayMark();
     TestEndFollows();
-    TestEndStay();
     TestStopFights();
     TestOwnership();
     TestReleaseAndStart();

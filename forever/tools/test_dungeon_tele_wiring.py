@@ -137,6 +137,15 @@ class Wiring(unittest.TestCase):
                        "unknown-dungeon", "group-roles"):
             self.assertIn(needle, section)
 
+    def test_a_player_with_no_named_role_counts_by_his_talents(self):
+        role = function_body(self.dungeon_cpp, r"std::uint8_t MemberRole\(Player\* member, Group\* group\)\s*\{")
+        # the talents alone: the engine's group role would make a retribution paladin player the substitute tank
+        self.assertIn("return dtele::MemberRoleBit(named, h3::TalentRole(member));", role)
+        for named in ("lfgroles::LfgRole(", "group->GetLfgRoles(", "lfgroles::SoloRole("):
+            self.assertIn(named, role)
+        composition = function_body(self.dungeon_cpp, r"Composition CompositionOf\(Player\* player\)\s*\{")
+        self.assertIn("MemberRole(player, nullptr)", composition)
+
     def test_pure_rule_is_core_free(self):
         for line in self.pure.splitlines():
             if line.strip().startswith("#include"):
