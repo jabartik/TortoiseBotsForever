@@ -110,9 +110,10 @@
     let marks = [], version = 0, nextId = 1;
     let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
     let still = null, pull = null, switched = new Map();
+    let heard = new Map(); // a member's death event -> when the page first saw it
 
     function reset() {
-      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map();
+      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map();
     }
     function add(kind, at, pos, title, reason) {
       const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
@@ -151,12 +152,22 @@
           add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "").unit = String(u.id);
         }
       }
-      // The killer's name arrives as a combat event, sometimes a report after the death itself.
+      // The killer's name arrives as a combat event, a report before or after the death itself. The feed repeats old
+      // events, so only one first seen around the death may explain it (the newest of them).
+      const fresh = prev.size ? nowMs : -Infinity;
       for (const e of events) {
         if (!e || e.kind !== "death" || !e.text) continue;
-        const m = marks.find((k) => k.kind === "death" && !k.reason && nowMs - k.at <= DEATH_WHY_MS &&
-          (k.unit === String(e.dst) || String(e.text).startsWith(k.title)));
-        if (m) { m.reason = clean(e.text, 180); version++; }
+        const key = e.t + "|" + e.dst + "|" + e.text;
+        if (!heard.has(key)) heard.set(key, { e, at: fresh });
+      }
+      if (heard.size > 300) heard = new Map([...heard].slice(-200));
+      for (const m of marks) {
+        if (m.kind !== "death" || m.reason || nowMs - m.at > DEATH_WHY_MS) continue;
+        let why = null;
+        for (const h of heard.values()) {
+          if (h.at >= m.at - DEATH_WHY_MS && (m.unit === String(h.e.dst) || String(h.e.text).startsWith(m.title))) why = h.e;
+        }
+        if (why) { m.reason = clean(why.text, 180); version++; }
       }
 
       const allDead = party.length > 0 && party.every((u) => u.dead);
@@ -178,7 +189,16 @@
       }
       runState = rState;
 
-      const busy = !run || run.state !== "running" || !party.length || fState === "combat" || allDead || party.some((u) => u.rest);
+      // Creatures that fight the party now. A roster character (it has a class or a faction) is not one, even when the
+      // feed calls it hostile.
+      const engaged = [];
+      for (const u of units) {
+        if ((u.kind !== "hostile" && u.kind !== "neutral") || u.faction || u.class || u.dead || !u.target) continue;
+        const victim = Core.resolveTarget(u, units, byId);
+        if (victim && (isParty(victim) || victim.kind === "pet")) engaged.push([u, victim]);
+      }
+
+      const busy = !run || run.state !== "running" || !party.length || fState === "combat" || engaged.length > 0 || allDead || party.some((u) => u.rest);
       if (busy) still = null;
       else if (!still || still.step !== run.step || party.some((u) => {
         const at = still.pos.get(String(u.id));
@@ -190,13 +210,6 @@
         add("stall", still.since, anchor(party), "No progress at step " + run.step, run.note || "No movement or step change for a minute");
       }
 
-      // Hostiles that fight the party now.
-      const engaged = [];
-      for (const u of units) {
-        if (u.kind !== "hostile" || u.dead || !u.target) continue;
-        const victim = Core.resolveTarget(u, units, byId);
-        if (victim && (isParty(victim) || victim.kind === "pet")) engaged.push([u, victim]);
-      }
       if (engaged.length) {
         // A page that opens in the middle of a fight takes everyone it sees as the pull.
         if (!pull) pull = { start: prev.size ? nowMs : nowMs - PULL_MS - 1, ids: new Set(), quiet: 0, all: !prev.size };
@@ -268,6 +281,7 @@
     const runBox = make("section", "v3d-panel v3d-run-panel", column);
     const marksBox = make("section", "v3d-panel v3d-marks-panel", column);
     const facts = popover ? make("div", "v3d-facts", popover) : null;
+    runBox.hidden = marksBox.hidden = true;
     let runSig = "", marksSig = "", factsSig = "", openMark = 0, last = null;
 
     function renderRun(run, notes) {

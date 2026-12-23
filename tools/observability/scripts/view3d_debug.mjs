@@ -13,6 +13,9 @@ const boxText = (cls) => {
   return box && !box.hidden ? box.textContent : "";
 };
 
+const boxes = (e) => (/v3d-(run|marks)-panel/.test(e.className || "") ? [e] : e.children.flatMap(boxes));
+assert.deepEqual(boxes(view.ids.get("overlay")).map((b) => b.hidden), [true, true], "no empty boxes before the first answer");
+
 // ---- the run box: why the run waits and what comes next
 const run = {
   plan: "temple", state: "paused", step: 155, steps: 4357, leg: "entrance", kind: "move", phase: "pull",
@@ -111,6 +114,11 @@ const at = { button: 0, pointerId: 1, clientX: (spot.x * 0.5 + 0.5) * 1280, clie
 canvas.fire("pointerdown", at);
 canvas.fire("pointerup", at);
 assert.match(boxText("v3d-marks-panel"), /Death: no reason reported/);
+assert.equal(api.state.popoverUnitId, "", "the first click opens the mark");
+canvas.fire("pointerdown", at);
+canvas.fire("pointerup", at);
+assert.equal(api.state.popoverUnitId, "3", "the second one reaches the unit under it");
+api.state.popoverUnitId = "";
 console.log("PASS marks: death, wipe, pause, stall, reason on click");
 assert.deepEqual(view.errors, []);
 
@@ -175,4 +183,29 @@ now += 11000;
 api.applyAnswer(frame([unit()]));
 assert.match(boxText("v3d-run-panel"), /No ground loaded/);
 console.log("PASS missing context");
+assert.deepEqual(view.errors, []);
+
+// ---- claims the feed cannot carry
+const horde = { ...healer, id: "7", name: "Shaman", kind: "hostile", faction: "horde", class: "shaman", target: "1" };
+const roster = Debug.createWatcher(40);
+roster.push({ units: [unit(), healer] }, 1000);
+roster.push({ units: [unit(), healer, add("90", "Murk Worm", "1")] }, 2000);
+roster.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), horde] }, 9000);
+assert.equal(roster.marks().length, 0, "a character of the roster is not a mob that joined");
+const fighting = Debug.createWatcher(40);
+for (let t = 0; t <= 90000; t += 5000) fighting.push({ units: [unit(), healer, mob("1")], run: running }, 1000 + t);
+assert.equal(fighting.marks().length, 0, "a fight without fight data is not a stall");
+const old = { kind: "death", dst: "3", t: 1, text: "Priest died (Old Boss)" };
+const why = Debug.createWatcher(40);
+why.push({ units: [unit(), healer], events: [old] }, 1000);
+why.push({ units: [unit(), { ...healer, dead: true }], events: [old] }, 2000);
+assert.equal(why.marks()[0].reason, "", "an earlier death's killer is not this one's");
+why.push({ units: [unit(), { ...healer, dead: true }], events: [old, { ...old, t: 2, text: "Priest died (Ooze)" }] }, 3000);
+assert.equal(why.marks()[0].reason, "Priest died (Ooze)");
+const early = Debug.createWatcher(40);
+early.push({ units: [unit(), healer] }, 1000);
+early.push({ units: [unit(), healer], events: [old] }, 2000);
+early.push({ units: [unit(), { ...healer, dead: true }], events: [old] }, 3000);
+assert.equal(early.marks()[0].reason, old.text, "the event may come a report before the death");
+console.log("PASS no false marks or reasons");
 assert.deepEqual(view.errors, []);
