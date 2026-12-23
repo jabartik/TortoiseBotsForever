@@ -172,7 +172,7 @@ The plan's live runs stopped at the places below. Each fix is in the committed m
   hunter 12; no healing potion. Two earlier tries did not count: a bot walked out at the entrance.
 - **Earlier run (2026-12-21, level 60, older core):** reached the plan's end with all eight bosses dead, with one live fix
   at step 35 and one resume. The plan comment is live-checked in
-  `2026_12_23_37_tortoisebots_plan_city_of_dalaran_live_checked.sql`.
+  `2026_12_23_50_tortoisebots_plan_city_of_dalaran_live_checked.sql`.
 
 ## Known limits
 
