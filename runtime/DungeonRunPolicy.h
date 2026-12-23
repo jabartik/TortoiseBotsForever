@@ -190,6 +190,7 @@ constexpr float kApproachProgressYd = 5.0f;       // a hop that ends this much n
 constexpr std::uint32_t kMaxWalkBackHops = 40;    // a walk back straight to its last point: hops before the replay
 constexpr float kRouteSpotYd = 10.0f;             // a lead bot this close to where it died (or stood at a pause) is
                                                   // still on its route checkpoint's stretch (Run::routeKnown)
+constexpr float kPausedDeathYd = 15.0f;          // a death during a pause this close to the pause's spot is the route's own
 constexpr float kRouteTrackStepYd = 30.0f; // a paused fight's lead bot moved at most this far since the last tick (a Charge is 25 yd)
 constexpr float kRouteTrackDzYd = 6.0f;    // ... and at most this far up or down (a drop into a navmesh hole is more)
 constexpr float kDetourMaxYd = 15.0f;             // an unreachable move point may be stood in for by a
@@ -5999,6 +6000,9 @@ struct Run
     bool routeKnown = false;
     bool routeCheck = false;
     bool routeDied = false; // the lead bot died since the checkpoint was reached (WipeReturnDirectUncrossed)
+    // Since routeCheck was set, read by the paused ticks (PausedRouteTick): the lead bot last lived within kPausedDeathYd
+    // of the spot; the fight it is in, and whether that fight began that near.
+    bool pauseLeadNear = false, pauseFight = false, pauseFightNear = false;
     float routeSpotX = 0.0f, routeSpotY = 0.0f, routeSpotZ = 0.0f;
     std::uint32_t walkBackRefusals = 0; // passing refusals of that point
     // The current direct step's one no-los walk back (DirectLosWalkBack): the step it was started for, its launch
@@ -7524,6 +7528,8 @@ inline void SuspendRoute(Run& r)
         return;
     }
     r.routeCheck = true;
+    r.pauseLeadNear = true;
+    r.pauseFight = false;
     r.routeSpotX = r.leadLastX;
     r.routeSpotY = r.leadLastY;
     r.routeSpotZ = r.leadLastZ;
@@ -7536,6 +7542,33 @@ inline void NoteRouteDeath(Run& r)
     if (r.routeKnown)
         r.routeDied = true;
     SuspendRoute(r);
+}
+
+// A paused tick's route watch (#1265). A death during the pause is the route's own only where the pause left the lead bot:
+// within kPausedDeathYd of Run::routeSpot, or in a fight that began that near. Anywhere else a player moved it while it
+// lived (beyond a drop and back), and the route is lost as after any player's move.
+inline void PausedRouteTick(Run& r, const Facts& f)
+{
+    if (!r.routeKnown || !r.routeCheck)
+        return;
+    if (f.leadAlive)
+    {
+        r.pauseLeadNear =
+            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.routeSpotX, r.routeSpotY, r.routeSpotZ) <= kPausedDeathYd;
+        bool const fight = f.leadInCombat && !f.staleCombat;
+        if (fight && !r.pauseFight)
+            r.pauseFightNear = r.pauseLeadNear;
+        r.pauseFight = fight;
+        if (r.pauseLeadNear)
+            r.routeDied = false; // raised where it fell: a later death is judged again
+    }
+    else if (!r.routeDied) // one death judged: where a release or a revive puts it afterwards says nothing
+    {
+        if (r.pauseLeadNear || (r.pauseFight && r.pauseFightNear))
+            NoteRouteDeath(r);
+        else
+            r.routeKnown = r.routeCheck = false;
+    }
 }
 
 // Whether the route checkpoint tells where the lead bot is (Run::checkpoint):
@@ -55089,8 +55122,8 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             CountIncidentWipe(r, base); // a running tick counts it in NoteWipes, after the window's own count
         // A death while paused reaches no NoteLeadDeath (TickBody stops first), and SelfRecover raises the lead bot at
         // the entrance before it resumes (#1265).
-        if (r.state == State::Paused && !base.leadAlive)
-            NoteRouteDeath(r);
+        if (r.state == State::Paused)
+            PausedRouteTick(r, base);
         // The revive after a full wipe starts the fight's clocks over (#937): the party that comes back walks into the
         // fight the dead party left, and the ceiling must not judge it on the time the dead stood there.
         if (PartyAllDead(base) || WipePartyCollapsed(base))
