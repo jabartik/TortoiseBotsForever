@@ -33,6 +33,8 @@ class ExitFollowWiring(unittest.TestCase):
         self.assertIn('Trigger(ai, "exit follow", 1)', trigger)
         self.assertIn("FOLLOW_MOTION_TYPE", trigger)
         self.assertIn("ai::FollowNearExit(bot, target, bot->GetCombatReach() + target->GetCombatReach())", trigger)
+        # the hold skips a bot on a transport, so a stopped follow there would only start again
+        self.assertIn("bot->GetTransport() ||", trigger)
 
     def test_the_running_follow_is_not_judged_by_the_formations_moved_slot(self):
         # Near formation, follow started mid-room, leader stops with his back 3 yd from the exit: the formation's slot is
