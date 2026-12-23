@@ -88,7 +88,10 @@ class CorpseEntranceWiringTest(unittest.TestCase):
 
     def test_the_group_door_is_dropped_when_the_wipe_is_over_or_the_group_is_gone(self):
         watch = func(MGR, "void BotMgr::RepopDoorWatch(")
-        self.assertIn("ai::RepopDoorDropGroup(bot.doorGroup)", watch)
+        # A leaver ends nothing; only a disband does (played out in test_repop_door_leave.py).
+        self.assertNotIn("RepopDoorDropGroup", watch)
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        self.assertIn("ai::RepopDoorDropGroup(group->GetGUID().GetCounter());", func(scripts, "void OnDisband(Group* group) override"))
         self.assertIn("RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs)", watch)
         self.assertIn("ai::RepopDoorDrop(me->GetInstanceId(), key)", watch)
         self.assertLess(MGR.index("DeadBackstop(bot, me);\n            RepopDoorWatch(bot, me);"), MGR.index("Think(bot, me);\n        }"))

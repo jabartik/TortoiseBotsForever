@@ -2163,13 +2163,14 @@ bool BotMgr::ReleaseHasEntrance(Player* bot) const
 }
 
 // #1265: the group's fixed repop door belongs to one wipe. A bot alive and out of combat in its group's instance for 10 s says the wipe is over
-// (the group's door goes); a bot that has no group any more (disbanded or left) drops the door of the group it was in.
+// (the group's door goes). A bot that leaves takes only its own link: the door stays for the others (a disband drops it: GroupScript::OnDisband)
+// and its calm clock starts again, so time alive in the old group never ends the new group's door.
 void BotMgr::RepopDoorWatch(Bot& bot, Player* me)
 {
     Group* const group = me->GetGroup();
     uint64 const key = group ? group->GetGUID().GetCounter() : 0;
-    if (bot.doorGroup && bot.doorGroup != key)
-        ai::RepopDoorDropGroup(bot.doorGroup);
+    if (bot.doorGroup != key)
+        bot.calmMs = 0;
     bot.doorGroup = key;
     Map const* const map = me->IsInWorld() ? me->GetMap() : nullptr;
     bool const inGroupInstance = key && map && map->IsDungeon();
