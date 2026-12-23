@@ -24679,6 +24679,36 @@ static void TestWipeReturnPassesACrossedDirectStep_1265()
     CHECK(!refusedDirect(p));
     CHECK(p.state == State::Running && p.strandWipe && p.strandDue && p.strandIdx == 121);
 
+    // A pause beyond the direct step: a player takes the living lead bot back before it, and the party dies there. Its
+    // death is not where the pause left it, so the return does not set the party down across the step again. A fight that
+    // began at the pause's spot may carry the lead bot that far, and one raised where it fell is judged again.
+    enum class Pausing { Moved, Fought, RaisedThenMoved };
+    for (Pausing const how : {Pausing::Moved, Pausing::Fought, Pausing::RaisedThenMoved})
+    {
+        Run q = played(plan, 122);
+        float const spot = q.leadLastX;
+        Pause(q, "a back-off");
+        Facts alive = at(spot);
+        alive.leadInCombat = alive.anyInCombat = how == Pausing::Fought;
+        Tick(q, alive);
+        if (how == Pausing::RaisedThenMoved)
+        {
+            Tick(q, dead(spot));
+            Tick(q, alive);
+        }
+        alive.leadX = 200.0f; // before the direct step at x 420
+        Tick(q, alive);
+        Facts fallen = dead(200.0f);
+        Tick(q, fallen);
+        CHECK(Resume(q, ResumeKind::Automatic));
+        for (int i = 0; i < 3; ++i)
+            Tick(q, at(-500));
+        if (how == Pausing::Fought)
+            CHECK(!refusedDirect(q) && q.strandDue && q.strandIdx == 121);
+        else
+            CHECK(!q.strandWipe && refusedDirect(q));
+    }
+
     // A route lost without a death is not the return's to pass.
     Run m = played(plan, 122);
     SuspendRoute(m);
