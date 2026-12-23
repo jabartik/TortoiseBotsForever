@@ -122,28 +122,6 @@ inline bool CandidateFitsAutogearCaps(uint8_t candQuality, uint16_t candIlvl, ui
     return true;
 }
 
-// The stand pull's own shortest ranged opening (host/run/TbRunFactsPure.h kLeadShotMinYd): a shorter shot reads
-// as no ranged pull, so it does not hold a tank's ranged slot either.
-constexpr float kTankRangedPreserveMinYd = 20.0f;
-
-// Bot autogear keeps a warrior tank's working ranged pull weapon instead of swapping in a higher-scored piece the
-// bot cannot shoot; an empty, unusable or over-cap slot stays eligible so autogear can fill or replace it. Scoped
-// to bot autogear passes (ammoAwareRanged) outside the regear mode (variety.regear).
-inline bool ShouldPreserveTankRangedSlot(bool ammoAwareRanged,
-                                         bool regear,
-                                         bool isRangedSlot,
-                                         bool isWarriorTank,
-                                         bool wornWeapon,
-                                         bool withinCap,
-                                         float openingRangeYd)
-{
-    if (!ammoAwareRanged || regear)
-        return false;
-    if (!isRangedSlot || !isWarriorTank || !wornWeapon || !withinCap)
-        return false;
-    return openingRangeYd >= kTankRangedPreserveMinYd;
-}
-
 inline bool ShouldEquipAutogearUpgrade(bool slotOccupied,
                                        uint32_t currentScore,
                                        uint32_t candidateScore,

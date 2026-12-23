@@ -86,6 +86,10 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbHostMoved.h"
+#include "Bag.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "runtime/RemoteCommanderPolicy.h"
@@ -283,6 +287,49 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
             return FormationStealth::VisibleOrUnknown;
     }
     return any ? FormationStealth::AllStealthed : FormationStealth::NoneAlive;
+}
+
+// The lead's ranged opener is gone (a gun over the tank's bow, arrows only) although a weapon he can shoot lies in his
+// bags: out of combat he puts it back on, so the stand pull does not pause for want of one. The weapon he takes off is
+// marked as moved by hand, so the gear audit leaves it in the bags.
+void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
+{
+    if (lead->IsInCombat())
+        return;
+    Item* const worn = lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (worn && ai::ItemUsageValue::RangedShootsNow(lead, ai, worn->GetTemplate()))
+        return;
+    Item* best = nullptr;
+    auto consider = [lead, ai, &best](Item* item)
+    {
+        uint16 dest = 0;
+        if (item && !tbhost::hostmoved::Is(lead->GetGUID(), item->GetGUID()) &&
+            ai::ItemUsageValue::RangedShootsNow(lead, ai, item->GetTemplate()) &&
+            (!best || item->GetTemplate()->GetBaseItemLevel() > best->GetTemplate()->GetBaseItemLevel()) &&
+            lead->CanEquipItem(EQUIPMENT_SLOT_RANGED, dest, item, true) == EQUIP_ERR_OK)
+            best = item;
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(lead); ++slot)
+        consider(lead->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* container = lead->GetBagByPos(bag))
+            for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+                consider(container->GetItemByPos(slot));
+    if (!best)
+        return;
+    ObjectGuid const taken = worn ? worn->GetGUID() : ObjectGuid::Empty;
+    lead->SwapItem(best->GetPos(), std::uint16_t((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED));
+    if (lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) != best)
+        return;
+    tbhost::hostmoved::Note(lead->GetGUID(), taken);
+    // The selected ammunition may still be the other weapon's: take a stack of this one's (a thrown weapon has none).
+    uint32 const kind = best->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN ? ITEM_SUBCLASS_BULLET : ITEM_SUBCLASS_ARROW;
+    if (best->GetTemplate()->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
+        for (Item* ammo : ai->GetAiObjectContext()->GetValue<std::list<Item*>>("inventory items", "ammo")->Get())
+            if (ammo && ammo->GetTemplate()->GetSubClass() == kind && lead->SetAmmo(ammo->GetEntry()))
+                break;
+    TC_LOG_INFO("server.loading", "TortoiseBots: run: {} puts item {} back into the ranged slot (no shot with what was worn)",
+        lead->GetName(), best->GetEntry());
 }
 
 bool MemberInCombat(Player* bot)
@@ -5284,6 +5331,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     {
         PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(c.lead);
         ai::PullStrategy* const pull = leadAi ? ai::PullStrategy::Get(leadAi) : nullptr;
+        if (leadAi)
+            RestoreRangedOpener(c.lead, leadAi);
         // (GetRangedOpeningRange -> GetRangedBlocker may equip ammo on the lead bot here, as GetPullActionName already does.)
         f.leadShotYd = fx::LeadShotYd(true, pull ? pull->GetRangedOpeningRange() : 0.0f);
         // ... and, with a shot, what the gate judges each listed unit by (fx::FillStandPullUnits): the lead bot sees it
