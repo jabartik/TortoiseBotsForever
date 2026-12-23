@@ -16,7 +16,7 @@
 
 // "The player stands in a sanctuary." T: the PLAYER_FLAGS_SANCTUARY player flag (0x10000, T Player.h:399). F: that bit is now
 // LOW_LEVEL_RAID_ENABLED (Player.h:545, "pre-3.0.3 PLAYER_FLAGS_SANCTUARY"), so the unit's sanctuary pvp flag answers the question
-// (Unit.h:912). Different answer: the flag is set by the area in the one core and by the unit's pvp state in the other.
+// (Unit.h:915). Different answer: the flag is set by the area in the one core and by the unit's pvp state in the other.
 inline bool PlayerInSanctuaryCompat(Player const* player) { return player->IsInSanctuary(); }
 
 // The experience still needed for the next level. T update field PLAYER_NEXT_LEVEL_XP, F Player.h:1357.
@@ -45,7 +45,7 @@ inline TbMovementPos MovementPosCompat(MovementInfo const& info)
 // the cast ignores cost, cooldown, cast time and the other checks (the old core's "triggered" flag did the same).
 // ---------------------------------------------------------------------------------------------------------------
 
-// T Spell::SetCastItem (Spell.h:492) stores the pointer; F has the public member the cast reads in prepare (Spell.cpp:3512-3515).
+// T Spell::SetCastItem (Spell.h:492) stores the pointer; F has the public member the cast reads in prepare (Spell.cpp:3517-3520).
 inline void SpellSetCastItemCompat(Spell* spell, Item* item) { spell->m_CastItem = item; }
 
 // Different answers: T setUnitTarget also copies the unit's position into the destination (Spell.cpp:95-106), F does not; T
@@ -245,7 +245,7 @@ inline MovementGenerator* MotionMasterTopCompat(MotionMaster* master)
 }
 
 // The auras applied to a unit, as (spell id, aura) pairs. T Player::GetSpellAuraHolderMap is a map of SpellAuraHolder (the holder of one
-// spell); F keeps AuraApplication per applied aura (Unit.h:1343), whose GetBase() is the Aura (SpellAuras.h:82: GetBase() of the
+// spell); F keeps AuraApplication per applied aura (Unit.h:1346), whose GetBase() is the Aura (SpellAuras.h:82: GetBase() of the
 // application). The aura answers what the bot asks the holder (GetSpellProto, caster, stacks, duration).
 inline std::vector<std::pair<uint32, Aura*>> AuraHolderMapCompat(Unit const* unit)
 {
@@ -263,7 +263,7 @@ inline uint32 ZoneIdAtCompat(uint32 mapId, float x, float y, float z)
 
 // ---------------------------------------------------------------------------------------------------------------
 // The bot cheats (health, cooldown, repair; BotCheatMask). T Unit::SetHealthPercent (Unit.h:446), Unit::RemoveAllSpellCooldown
-// (Unit.h:1033), Player::DurabilityRepairAll(cost, discount) (Player.h:1446, returns the cost); F: health as a share of the maximum,
+// (Unit.h:1036), Player::DurabilityRepairAll(cost, discount) (Player.h:1446, returns the cost); F: health as a share of the maximum,
 // SpellHistory::ResetAllCooldowns (SpellHistory.h:170), Player::DurabilityRepairAll(takeCost, discountMod, guildBank)
 // (Player.h:2466, no result). The repair cheat does not use the cost.
 // ---------------------------------------------------------------------------------------------------------------

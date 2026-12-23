@@ -3,8 +3,8 @@
 //
 // The fill answers one question: how many more users a ritual object needs, and which of the initiator's bots walk to it. The
 // counts come from two worlds at once, because the same object type behaves differently: a plain type-18 ritual counts its users
-// in the core (`GameObject::GetUniqueUseCount`, GameObject.cpp:3220-3234), while a scripted altar (UBRS Blackrock Altar, 175706)
-// never reaches that counter (its GO AI returns true in OnGossipHello, GameObject.cpp:2745) and remembers its users itself, within
+// in the core (`GameObject::GetUniqueUseCount`, GameObject.cpp:3258-3272), while a scripted altar (UBRS Blackrock Altar, 175706)
+// never reaches that counter (its GO AI returns true in OnGossipHello, GameObject.cpp:2777) and remembers its users itself, within
 // 8 yd (classic_instance_blackrock_spire.cpp:1546-1593). The fill therefore believes the larger of the two counts.
 //
 // `ParseObjectWord`, `ParseVerbWord`, `NameMatches`, `JudgeRitual` and `JudgeSoulstone` are the chat rules of round 2; they live here
@@ -90,7 +90,7 @@ inline bool RemembersTarget(bool objectPresent, bool objectReady, std::uint64_t 
 // -------------------------------------------------------------------------------------------------------------------------------
 struct FillFacts
 {
-    bool ownedRitual = false;        // the object was summoned by a spell: its owner must channel it (GameObject.cpp:3205-3206)
+    bool ownedRitual = false;        // the object was summoned by a spell: its owner must channel it (GameObject.cpp:3243-3244)
     bool ownerChanneling = false;    // the owner's channel runs and owns this object
     std::uint32_t casters = 0;       // the template's ritual.casters (GameObjectData.h:379-385)
     std::uint32_t uniqueUses = 0;    // GameObject::GetUniqueUseCount (GameObject.h:345)
@@ -107,7 +107,7 @@ inline std::uint32_t Users(FillFacts const& facts)
 }
 
 // How many more users the object needs, the bots already walking not counted twice. An owned ritual whose owner stopped channeling
-// is not filled at all: every use would be refused until the channel is back (GameObject.cpp:3205-3206), and the fill is not the
+// is not filled at all: every use would be refused until the channel is back (GameObject.cpp:3243-3244), and the fill is not the
 // thing that restarts it.
 inline std::uint32_t MissingUsers(FillFacts const& facts)
 {

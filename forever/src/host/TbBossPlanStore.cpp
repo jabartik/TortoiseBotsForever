@@ -4,6 +4,7 @@
 
 #include "Config.h"
 #include "Log.h"
+#include "ObjectMgr.h"
 #include "StringFormat.h"
 
 #include <atomic>
@@ -117,6 +118,40 @@ bool Enabled()
     return g_enabled.load(std::memory_order_acquire);
 }
 
+namespace
+{
+// A boss the core renumbered keeps its stored plan and its place in a saved kill order (CarryOver, TbBossPlanPure.h).
+// Read from the core's own creatures, so an older core leaves its rows alone, and a second start moves nothing.
+void CarryOverRenumbered(std::map<Key, std::map<std::uint32_t, Plan>>& loaded, std::size_t& total)
+{
+    auto has = [](std::uint32_t entry) { return sObjectMgr->GetCreatureTemplate(entry) != nullptr; };
+    std::vector<std::string> statements;
+    for (auto& [owner, plans] : loaded)
+    {
+        Carried carried = CarryOver(owner.second, plans, has);
+        for (std::uint32_t const key : carried.write)
+        {
+            std::string text = PlanText(carried.plans[key]);
+            CharacterDatabase.EscapeString(text);
+            statements.push_back(Trinity::StringFormat(
+                "INSERT INTO `tortoise_bots_boss_plan` (`account`, `map`, `boss`, `plan`) VALUES ({}, {}, {}, '{}') "
+                "ON DUPLICATE KEY UPDATE `plan` = VALUES(`plan`)",
+                owner.first, owner.second, key, text));
+        }
+        for (std::uint32_t const key : carried.drop)
+            statements.push_back(Trinity::StringFormat(
+                "DELETE FROM `tortoise_bots_boss_plan` WHERE `account` = {} AND `map` = {} AND `boss` = {}",
+                owner.first, owner.second, key));
+        total -= plans.size() - carried.plans.size();
+        plans = std::move(carried.plans);
+    }
+    if (statements.empty())
+        return;
+    TbCharStore::Transaction(statements);
+    TC_LOG_INFO("tortoisebots", "TortoiseBots: stored boss plans moved to the core's new creature ids ({} statements)", statements.size());
+}
+} // namespace
+
 void LoadPlans()
 {
     std::map<Key, std::map<std::uint32_t, Plan>> loaded;
@@ -134,6 +169,7 @@ void LoadPlans()
                 loaded[{ fields[0].GetUInt32(), fields[1].GetUInt32() }][fields[2].GetUInt32()] = plan;
                 ++total;
             } while (result->NextRow());
+        CarryOverRenumbered(loaded, total);
     }
     {
         State& state = Plans();

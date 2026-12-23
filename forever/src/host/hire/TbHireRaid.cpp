@@ -8,6 +8,7 @@
 #include "host/hire/TbHireProvision.h"
 #include "host/hire/TbHireProvisionPure.h"
 #include "host/hire/TbHireRaidPure.h"
+#include "host/hire/TbHireAccessPure.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -28,6 +29,7 @@
 
 #include "playerbot/PlayerbotAIConfig.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -51,7 +53,7 @@ void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> messa
 constexpr uint32_t kRaidStepMs = 250;
 constexpr uint32_t kRaidHiresPerStep = 2;
 
-struct RaidJob
+struct RaidJob : RaidTally
 {
     ObjectGuid master;
     std::vector<HireRaidSlot> roster;
@@ -63,14 +65,11 @@ struct RaidJob
     bool capped = false;
     uint32_t requested = 0;
     uint32_t planned = 0;
-    uint32_t hired = 0;
-    uint32_t tanks = 0;
-    uint32_t healers = 0;
-    uint32_t dps = 0;
-    uint64_t fee = 0;
+    uint32_t map = 0;       // the raid the job is for (0: none named); its entry rule is judged before each fee
 };
 
 std::vector<RaidJob> g_raidJobs;
+uint32_t g_raidBatch = 0;   // the last job's batch id
 uint32_t g_raidElapsedMs = 0;
 
 bool IsGm(Player const* player)
@@ -170,6 +169,12 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
     }
     if (!master->IsInWorld() || master->IsBeingTeleportedFar())
         return;   // a loading screen pauses the sequence; the next tick resumes it
+    if (!job.stopWhy.empty())
+    {
+        stopped = job.stopWhy;
+        finished = true;
+        return;
+    }
 
     while (!finished && budget > 0 && job.cursor < job.roster.size())
     {
@@ -228,6 +233,8 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
         selection.gearTier = job.tier;
         selection.level = job.level;
         selection.raidSlot = true;
+        selection.raidMap = job.map;
+        selection.raidBatch = job.batch;
         // The same role-only rule `.bot hire <class> <role>` uses: a druid tank is the bear row, a druid DPS the cat row
         // (DefaultHireSpecIndex); any other slot spends its first talents on one of its role's trees, picked by its guid.
         selection.roleGiven = true;
@@ -274,6 +281,11 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
 
 } // namespace
 
+bool StopRaidBatch(uint32_t batch, std::string const& why, uint32_t tanks, uint32_t healers, uint32_t dps, uint64_t fee)
+{
+    return StopRaidBatchIn(g_raidJobs, batch, why, tanks, healers, dps, fee);
+}
+
 RaidOutcome Raid(Player* hirer, std::string_view args)
 {
     RaidOutcome out;
@@ -300,9 +312,11 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
     std::vector<HireRaidPreset> presets;
     if (!ParseHireRaidPresets(sPlayerbotAIConfig.hireRaidPresets, presets))
         ParseHireRaidPresets(kHireRaidPresetsDefault, presets);
+    std::string preset = tokens.front();   // the raid a preset names: its entry rule is checked below
     if (!ExpandHireRaidPreset(presets, tokens))
     {
         NormalizeRaidPresetAlias(tokens);
+        preset = tokens.front();
         ExpandHireRaidPreset(presets, tokens);
     }
 
@@ -377,6 +391,19 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
         return out;
     }
 
+    // Refused before the party is converted or anything queued: companions could not enter the raid with the hirer.
+    uint32_t const raidMap = RaidHireMap(hirer->GetMap()->IsRaid(), hirer->GetMapId(), preset);
+    if (raidMap)
+    {
+        std::string const refusal = AttunementRefusal(hirer, raidMap);
+        if (!refusal.empty())
+        {
+            out.code = "attunement";
+            out.message = refusal + " None was hired and no gold was taken.";
+            return out;
+        }
+    }
+
     if (plan.convertParty)
     {
         group->ConvertToRaid();
@@ -385,6 +412,8 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
 
     RaidJob job;
     job.master = hirer->GetGUID();
+    job.map = raidMap;
+    job.batch = ++g_raidBatch;
     job.roster = plan.roster;
     job.level = static_cast<uint8_t>(level);
     job.tier = plan.tier;

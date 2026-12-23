@@ -7028,6 +7028,12 @@ BRD_R3_LEG1 = {
 }
 
 
+def brd_without_0144_patrols(errors):
+    """The round 3 and 4 ceilings were measured before ForeverCore 0.1.44 stood four Anvilrage Patrols (222525) in the city:
+    no later row can change those snapshots. The patrols are checked on the final plan, in test_plan_clearance.py."""
+    return [e for e in errors if ' 222525 ' not in e]
+
+
 def brd_r3_same_row(a, b):
     """Two step rows equal in every column but `seq` (a row that moved to another seq keeps its own values)."""
     return a is not None and b is not None and {k: v for k, v in a.items() if k != 'seq'} == {k: v for k, v in b.items() if k != 'seq'}
@@ -7273,7 +7279,7 @@ def test_blackrock_depths_r3_1212():
         problems.append('leg 1 seq 237 has no walk-into-pull finding at the patrol spot any more: re-measure the exception')
     # liveness on the city and throne rows, then the whole-plan clearance total
     brd_r3_liveness(rows, units, problems)
-    errs = PC.clearance_errors(rows, units, 230)
+    errs = brd_without_0144_patrols(PC.clearance_errors(rows, units, 230))
     if len(errs) > 1001:
         problems.append(f'plan_clearance reports {len(errs)} errors, more than the 1001 measured after the fix')
     for e in errs:
@@ -7504,8 +7510,8 @@ def test_blackrock_depths_r4_1212():
         if prev is None or prev['kind'] != 'move':
             problems.append(f'leg {leg} seq {seq}: no plain move of the leg right before the stand pull')
     # clearance: the whole plan, then per leg against the plan before the fix
-    errs = PC.clearance_errors(rows, units, 230)
-    base_errs = PC.clearance_errors(before, before_units, 230)
+    errs = brd_without_0144_patrols(PC.clearance_errors(rows, units, 230))
+    base_errs = brd_without_0144_patrols(PC.clearance_errors(before, before_units, 230))
     print(f'  brd r4 plan_clearance: {len(errs)} errors (before the fix {len(base_errs)})')
     if len(errs) > 993:
         problems.append(f'plan_clearance reports {len(errs)} errors, more than the 993 measured after the fix')

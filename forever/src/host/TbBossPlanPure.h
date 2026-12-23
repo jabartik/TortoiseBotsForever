@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -213,8 +214,12 @@ inline constexpr MultiFight kMultiFights[] =
     { 531, "The Twin Emperors",       { 15276, 15275 } },
     { 533, "The Four Horsemen",       { 16064, 16065, 16062, 16063 } },
     { 3052, "Khalith and Arrax",      { 259902, 271308 } },
-    { 3052, "Ravus and Darlissa",     { 8387023, 8387024 } },
-    { 2981, "Council of Thorns",      { 8387011, 8387012, 8387013 } },
+    // Raid stand-ins got their live ids (ForeverCore 0.1.44): the old ids stay first, so a saved plan keeps its key and an
+    // older core is still matched.
+    { 3052, "Ravus and Darlissa",     { 8387023, 8387024, 259905, 259906 } },
+    { 2981, "Council of Thorns",      { 8387011, 8387012, 8387013, 250082, 250083, 250084, 250085 } },
+    { 2981, "Time-Lost Battalion",    { 263564, 250081, 250080, 261790 } },
+    { 2981, "Sylvestris and Stormwraith", { 257638, 8387004, 250071 } },
 };
 
 inline MultiFight const* MultiFightOf(std::uint32_t map, std::uint32_t entry)
@@ -266,6 +271,8 @@ inline constexpr MapBoss kMoreBosses[] =
     { 3001, 253201 }, { 3001, 261974 }, { 3001, 262081 }, { 3001, 262297 }, { 3001, 272561 },   // Titanosaur, Cinder, Bolt, Snowtalon, Vitrix
     { 3052, 259902 }, { 3052, 259904 }, { 3052, 271308 },               // Khalith the Dreadspinner, Elder Tangleclaw, Broodweaver Arrax
     { 3052, 8387023 }, { 3052, 8387024 }, { 3052, 8387025 }, { 3052, 8387026 },  // Ravus, Darlissa, Del'lynar Songwood, Sonya Darkhallow
+    { 3052, 259905 }, { 3052, 259906 }, { 3052, 259911 }, { 3052, 259912 },      // the same four on ForeverCore 0.1.44
+    { 2981, 250082 },                                                            // Elder Sendariel: the live council is only elite
 };
 
 // Units with the boss rank or flag nobody fights: the dragons that help or tell a story, and Nefarian's human shape.
@@ -279,6 +286,92 @@ inline std::uint32_t FightKey(std::uint32_t map, std::uint32_t entry)
 {
     MultiFight const* const fight = MultiFightOf(map, entry);
     return fight ? fight->entries[0] : entry;
+}
+
+// ---- plans stored before the core renumbered a boss ----
+// ForeverCore 0.1.44 gave these raid stand-ins their live ids. Which creatures make one fight is kMultiFights; a
+// creature's id is replaced by this table only on a core that has the new creature and not the old one.
+
+struct Renumbered
+{
+    std::uint32_t map;
+    std::uint32_t oldEntry;
+    std::uint32_t newEntry;
+};
+
+inline constexpr Renumbered kRenumbered[] =
+{
+    { 2981, 263564, 250081 },      // Vaelorian, of the Time-Lost Battalion
+    { 2981, 8387004, 250071 },     // Stormwraith
+    { 2981, 8387015, 250079 },     // the Wild King
+    { 3052, 8387023, 259905 },     // Ravus
+    { 3052, 8387024, 259906 },     // Darlissa
+    { 3052, 8387025, 259911 },     // Del'lynar Songwood
+    { 3052, 8387026, 259912 },     // Sonya Darkhallow
+    { 3052, 8387027, 259913 },     // Umbrinoth
+};
+
+// `has(entry)`: this core has that creature. The id itself when nothing renumbered it here.
+template <class Has>
+inline std::uint32_t CurrentEntry(std::uint32_t map, std::uint32_t entry, Has has)
+{
+    for (Renumbered const& row : kRenumbered)
+        if (row.map == map && row.oldEntry == entry && has(row.newEntry) && !has(row.oldEntry))
+            return row.newEntry;
+    return entry;
+}
+
+// The key a row stored under `stored` belongs under: the one the fight looks its plan up by (FightKey of today's
+// creature), so storage and combat agree on every core. A stored row of one member of a fight is folded into it.
+template <class Has>
+inline std::uint32_t CurrentKey(std::uint32_t map, std::uint32_t stored, Has has)
+{
+    return FightKey(map, CurrentEntry(map, stored, has));
+}
+
+struct Carried
+{
+    std::map<std::uint32_t, Plan> plans;   // as they are now, by key
+    std::vector<std::uint32_t> write;      // keys whose row has to be written
+    std::vector<std::uint32_t> drop;       // stored keys whose row has moved
+};
+
+// One account's plans on one map: rows move to today's key and saved custom orders name today's creatures. A row already
+// under that key is the newer plan and wins.
+template <class Has>
+inline Carried CarryOver(std::uint32_t map, std::map<std::uint32_t, Plan> const& stored, Has has)
+{
+    Carried out;
+    auto translated = [&](Plan const& plan, bool& changed)
+    {
+        Plan next = plan;
+        for (std::uint32_t& entry : next.order)
+        {
+            std::uint32_t const now = CurrentEntry(map, entry, has);
+            changed = changed || now != entry;
+            entry = now;
+        }
+        return next;
+    };
+    for (auto const& [key, plan] : stored)
+        if (CurrentKey(map, key, has) == key)
+        {
+            bool changed = false;
+            out.plans[key] = translated(plan, changed);
+            if (changed)
+                out.write.push_back(key);
+        }
+    for (auto const& [key, plan] : stored)
+    {
+        std::uint32_t const now = CurrentKey(map, key, has);
+        if (now == key)
+            continue;
+        out.drop.push_back(key);
+        bool changed = false;
+        if (out.plans.try_emplace(now, translated(plan, changed)).second)
+            out.write.push_back(now);
+    }
+    return out;
 }
 
 // ---- which order decides a damage dealer's target ----

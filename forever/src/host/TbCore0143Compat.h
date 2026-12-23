@@ -72,7 +72,7 @@ inline bool IsQuestTrivial(T const* bot, QuestT const* quest, Fallback&& fallbac
 }
 
 // Quests.LowLevelHideDiff = -1 is the config's "show all available marks" value. Player::IsQuestTrivial adds the
-// unsigned config to the quest level (Player.cpp:16174), so -1 wraps and marks every non-classic quest at or below
+// unsigned config to the quest level (Player.cpp:16175), so -1 wraps and marks every non-classic quest at or below
 // the bot's level trivial. Classic quests use the grey-line rule and ignore the config.
 inline bool ApplyLowLevelHideDiff(bool trivial, bool classicQuest, std::int32_t lowLevelHideDiff)
 {

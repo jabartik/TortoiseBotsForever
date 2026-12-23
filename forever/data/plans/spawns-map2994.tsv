@@ -2,6 +2,7 @@
 # Columns: guid entry x y z movetype kind path (path: waypoint_path id of a patroller, 0 none)
 # 48186004 255997 is restored by core 0.1.43 (sql/custom/world/2026_12_13_34_world_forever_alcaz_cazass_spawn.sql);
 # the 0.1.41.2 box world DB had removed her.
+# Core 0.1.44 (2026_12_13_35) sets her down onto the walkway: z 17.36 (was 18.7).
 48150000	255391	-8885.810	2921.250	14.597	0	creature	0
 48150001	255702	-8901.150	2971.520	5.800	0	creature	0
 48150002	256236	-8772.960	2854.230	13.191	2	creature	481500020
@@ -116,4 +117,4 @@
 48150111	256284	-8722.960	2931.070	6.194	0	creature	0
 48150112	260386	-8808.460	2979.090	5.860	0	creature	0
 48150113	264770	-8899.980	2938.780	5.836	0	creature	0
-48186004	255997	-8797.000	2965.600	18.700	0	creature	0
+48186004	255997	-8797.000	2965.600	17.360	0	creature	0

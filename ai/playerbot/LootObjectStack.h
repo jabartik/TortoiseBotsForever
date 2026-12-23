@@ -32,6 +32,11 @@ namespace ai
         // left in it (an item for it or gold) and no other player on the map has its window open.
         static bool ReopenableByOrder(Player* bot, GameObject* go, bool playerOrder);
 
+        // This bot needs something from the node: an objective on the object itself, the node's own quest, or a quest
+        // item in its loot. For a herb, GameObject::ActivateToQuest no longer answers that (true for everybody since
+        // ForeverCore 0.1.44).
+        static bool NeedsQuestFromNode(Player* bot, GameObject* go);
+
         // True when the bot stands inside the server's own loot range of this object (see the
         // implementation): creatures use the 3D Player::GetMaxLootDistance rule, game objects
         // INTERACTION_DISTANCE. One rule for "can loot", "far from loot target" and "open loot".

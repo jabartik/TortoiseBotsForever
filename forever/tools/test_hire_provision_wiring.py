@@ -84,7 +84,7 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
     def test_provision_gives_the_bags_first(self):
-        i = self.provision.index("void Provision(Player* bot, Pending const& pending)")
+        i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
         provision = self.provision[i:self.provision.index("void SendParty", i)]
         self.assertIn('poolbags::Sync(bot, "hire");', provision)
         self.assertIn("sPlayerbotAIConfig.hireBagsByLevel", provision)
@@ -97,7 +97,7 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertLess(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("fieldkit::Stock(bot);"))
 
     def test_provision_binds_everything_it_gave(self):
-        i = self.provision.index("void Provision(Player* bot, Pending const& pending)")
+        i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
         provision = self.provision[i:self.provision.index("void SendParty", i)]
         self.assertIn("poolbags::BindHireInventory(bot);", provision)
         # Whatever the bag key says: the call is not under the key.

@@ -2164,7 +2164,7 @@ public:
 
     // .tb power <character> mana|rage|energy <value> (the name left out: the sender's own character): sets that power to <value> percent of its
     // maximum (rage: percent of 100 = rage points, the unit `.tb rage` takes, which stays as the older spelling). The core stores rage times ten;
-    // SetPower takes core units (Unit.h:849). A module bot, or the sender's own character (TB-1); never another real player.
+    // SetPower takes core units (Unit.h:852). A module bot, or the sender's own character (TB-1); never another real player.
     static bool HandlePower(ChatHandler* handler, Tail args)
     {
         if (!RequireEngine(handler))
@@ -2266,8 +2266,8 @@ public:
     }
 
     // .tb use <bot> <item id> [self]: the bot uses an item from its bags through the core's own item cast (Player::CastItemUseSpell, Player.h:2722:
-    // the call a client's use-item packet ends in, Player.cpp:9996), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
-    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:10007-10012), then mana, current cast and auras.
+    // the call a client's use-item packet ends in, Player.cpp:9999), spike U1. Item id 0 only reports. Prints the item's facts first (legacy
+    // flag, effects, on-use spell: a legacy item's effect is ignored by the core, Player.cpp:10010-10015), then mana, current cast and auras.
     // With the word `self` the cast carries the bot as its unit target; without, an empty target list (what a client sends for a self spell).
     static bool HandleUse(ChatHandler* handler, std::string name, uint32 entry, Optional<std::string> mode)
     {

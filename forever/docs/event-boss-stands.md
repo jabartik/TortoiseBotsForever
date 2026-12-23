@@ -7,7 +7,7 @@ tactics, and retains Gandling as a visible gap. The additive migration is
 
 ## Coordinates and ordinary stand behavior
 
-Core pin: `982d1779149e9e6d83afc728d3f39c70d25bd1c2`. Core paths below are relative to
+Core pin: `a7675fb9b7c9a8e81bc8bae207fa5f3594aa244b`. Core paths below are relative to
 `src/server/scripts/Custom/Classic/instances/stratholme/`.
 
 | Boss | Contact anchor/seat | Source | Ranged/healer seat | Source |

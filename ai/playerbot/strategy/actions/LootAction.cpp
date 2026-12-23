@@ -332,7 +332,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         bool isForQuest = false;
         if (go && sObjectMgr->IsGameObjectForQuests(lootObject.guid.GetEntry()))
         {
-            if (go->ActivateToQuest(bot))
+            if (LootObject::NeedsQuestFromNode(bot, go))
             {
                 std::list<uint32> lootItems = GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", -1*int32(go->GetEntry()));
                 isForQuest = !lootItems.empty() || go->getLootState() != GO_READY;

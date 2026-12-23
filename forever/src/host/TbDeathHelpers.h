@@ -64,7 +64,7 @@ namespace TortoiseBots { namespace h3 { bool MemberKnowsOocResurrection(Player* 
 inline bool MemberKnowsOocResurrectionCompat(Player* member) { return TortoiseBots::h3::MemberKnowsOocResurrection(member); }
 
 // "Waiting to Resurrect" (spell 2584) on a bot that released inside a battleground. T: the original self cast with the old triggered flag.
-// F: the core puts the aura on a player itself when its spirit guide is chosen (Player::SetAreaSpiritHealer, Player.cpp:34503) and the bot
+// F: the core puts the aura on a player itself when its spirit guide is chosen (Player::SetAreaSpiritHealer, Player.cpp:34530) and the bot
 // cannot choose one: battlegrounds are out of the port (a later slice), counted and not cast: the bot does LESS.
 inline void WaitingForResurrectAuraCompat(Player* /*bot*/) { tbcompat::Unported(tbcompat::Feature::BattlegroundRelease); }
 
@@ -106,7 +106,7 @@ inline bool ResurrectOffererAcceptableCompat(AI* ai, ObjectGuid const& offerer)
 // field the handler reads, so `AcceptResurrectCompat` accepts on both cores.
 // What accepting does on F (the answer to "how does a session with no client accept"): the handler checks that a request FROM THIS offerer is
 // pending (:566), and if the offerer is in the world looks at its instance's combat-resurrection charges (:569-581: only when the config
-// asks for them AND an encounter is in progress; the RFC script has none), then ResurrectUsingRequestData (Player.cpp:28869): TeleportTo the
+// asks for them AND an encounter is in progress; the RFC script has none), then ResurrectUsingRequestData (Player.cpp:28875): TeleportTo the
 // caster's position at cast time, and when that is a near teleport (the same map) the resurrect is DELAYED to the teleport's acknowledgement
 // (DELAYED_RESURRECT_PLAYER, :28642-28644, run by ProcessDelayedOperations, Player.cpp:1625, which the teleport ack calls, MovementHandler.cpp:482): the host session acknowledges near teleports
 // by itself (TbBotSession.cpp AcknowledgeTeleports), so the bot is alive one tick later at the offerer's position. The return value says
@@ -143,7 +143,7 @@ inline bool DeclineResurrectCompat(Player* bot, ObjectGuid const& offerer)
 // ===============================================================================================================
 
 // T: PLAYER_SELF_RES_SPELL != 0 (soulstone, ankh) and the packet CMSG_SELF_RES. F: the core keeps the player's own list
-// (InitializeSelfResurrectionSpells on death, Player.cpp:28722: soulstone 3026, Twisting Nether 23700, Reincarnation 21169) and
+// (InitializeSelfResurrectionSpells on death, Player.cpp:28728: soulstone 3026, Twisting Nether 23700, Reincarnation 21169) and
 // HandleSelfResOpcode casts the id it carries and then removes it (SpellHandler.cpp:451); the questions here are whether a listed
 // id is a spell this core knows and which one to send. An id without a SpellInfo is skipped: the handler would return silently
 // and the dead engine would offer the action again on the next tick.
@@ -187,7 +187,7 @@ inline bool SelfResurrectCompat(Player* bot)
 inline void GroupRemoveMemberCompat(Group* group, ObjectGuid const& guid) { group->RemoveMember(guid, GROUP_REMOVEMETHOD_DEFAULT); }
 
 // The graveyard nearest the bot for its team. T `sObjectMgr.GetClosestGraveYard(x, y, z, map, team)` (zone-linked, not proximity-bounded: the
-// caller's own distance test stays). F `ObjectMgr::GetClosestGraveyard(location, team, conditionObject)` (ObjectMgr.cpp:7358: the same zone
+// caller's own distance test stays). F `ObjectMgr::GetClosestGraveyard(location, team, conditionObject)` (ObjectMgr.cpp:7364: the same zone
 // link, and the graveyard rows' conditions, e.g. the Horde-only Northern Durotar yard). A read; null when there is none, and null
 // where the lookup would assert a missing AreaTable row (TbGraveyardGuard.h).
 inline WorldSafeLocsEntry const* ClosestGraveyardCompat(Player* bot)

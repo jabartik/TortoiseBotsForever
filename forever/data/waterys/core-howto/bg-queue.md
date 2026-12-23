@@ -34,7 +34,7 @@ Client build **1.60.1.70938** (Interface **16001**), 2026-11-17. Core: TrinityCo
    both sides have enough players. A declined/expired invite is removed by
    `BattlegroundQueue::RemovePlayer` (`BattlegroundQueue.cpp:315`).
 5. **Status refresh**. `CMSG_REQUEST_BATTLEFIELD_STATUS` (`Opcodes.cpp:963`) →
-   `HandleRequestBattlefieldStatusOpcode` (`BattleGroundHandler.cpp:596`), which rebuilds
+   `HandleRequestBattlefieldStatusOpcode` (`BattleGroundHandler.cpp:605`), which rebuilds
    `SMSG_BATTLEFIELD_STATUS_QUEUED` / `_ACTIVE` / `_NONE` from the player's queue slots.
 6. **Leave / desert**. `CMSG_BATTLEFIELD_LEAVE` (`Opcodes.cpp:210`) → `HandleBattlefieldLeaveOpcode`
    (`BattleGroundHandler.cpp:564`) → `Player::LeaveBattleground`; the match side is cleaned up in
