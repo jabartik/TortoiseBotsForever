@@ -544,6 +544,24 @@ int main()
         std::cout << "  [PASS] the follow limit and its health, the chase limit, a wet end\n";
     }
 
+    // #1265 r6: a place rests (turned back at x 2), the route's longest stretch starts 12 yd off at x 14: the near one bars it all the same.
+    {
+        auto const pt = [](float x) { ai::MagmaPoint p; p.x = x; return p; };
+        auto const two = [](ai::MagmaPoint const& p) { return (p.x >= 2.0f && p.x < 6.0f) || (p.x >= 14.0f && p.x < 22.0f); };
+        ai::MagmaTurnBacks cap;
+        cap.Note(1000, 0, 2.0f, 0.0f);
+        cap.Note(2000, 0, 2.0f, 0.0f);
+        CHECK(cap.Note(3000, 0, 2.0f, 0.0f));
+        ai::MagmaStretches const route = ai::RouteMagmaStretches(pt(0), { pt(24) }, two);
+        CHECK(route.at.x >= 14.0f && route.edges.size() == 4);
+        CHECK(cap.Bars(4000, 0, route));
+        // Entered from the far end: the far edge of the pool he was turned back from bars it too.
+        ai::MagmaStretches const back = ai::RouteMagmaStretches(pt(24), { pt(0) }, two);
+        CHECK(cap.Bars(4000, 0, back));
+        CHECK(!cap.Bars(4000, 1, route) && !cap.Bars(40000, 0, route) && !cap.Bars(4000, 0, ai::MagmaStretches()));
+        std::cout << "  [PASS] a resting place bars a route by any of its wet stretches\n";
+    }
+
     std::cout << "All TortoiseBots runner-liquid tests passed.\n";
     return 0;
 }

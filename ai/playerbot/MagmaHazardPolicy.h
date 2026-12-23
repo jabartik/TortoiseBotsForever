@@ -552,6 +552,7 @@ namespace ai
         float sumYd = 0.0f;
         bool endsWet = false;   // the route's last sample is in it
         MagmaPoint at;      // the first sample of the longest stretch
+        std::vector<MagmaPoint> edges;  // the first and the last sample of every stretch
     };
 
     template <typename InMagma>
@@ -564,9 +565,11 @@ namespace ai
         float travelled = 0.0f;
         bool inStretch = inMagma(start);
         float begin = 0.0f, yd = 0.0f;
-        MagmaPoint first = start;
+        MagmaPoint first = start, last = start;
         auto const close = [&]()
         {
+            result.edges.push_back(first);
+            result.edges.push_back(last);
             result.sumYd += yd;
             if (!result.found || yd > result.longestYd)
             {
@@ -605,6 +608,7 @@ namespace ai
                         begin = at;
                         first = sample;
                     }
+                    last = sample;
                     yd = at - begin;
                 }
                 else if (inStretch)
@@ -684,6 +688,14 @@ namespace ai
         bool Resting(std::uint32_t nowMs) const { return resting && nowMs - restMs < kMagmaTurnBackRestMs; }
         // A walk whose magma is at (px, py) is not started while its place rests.
         bool Bars(std::uint32_t nowMs, std::uint32_t map, float px, float py) const { return Resting(nowMs) && Near(map, px, py); }
+        // A route is barred by any of its wet stretches, entered from either end, not only by the longest one.
+        bool Bars(std::uint32_t nowMs, std::uint32_t map, MagmaStretches const& route) const
+        {
+            for (MagmaPoint const& edge : route.edges)
+                if (Bars(nowMs, map, edge.x, edge.y))
+                    return true;
+            return false;
+        }
         // The leave-the-magma reaction took the bot back from (px, py): once per exit it starts. True when this one starts the rest.
         bool Note(std::uint32_t nowMs, std::uint32_t map, float px, float py)
         {

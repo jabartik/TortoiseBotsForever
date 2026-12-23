@@ -4765,8 +4765,7 @@ bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle
                 float const speed = ai::MagmaFollowSpeed(target->IsWalking(), bot->IsWalking(), bot->GetSpeed(MOVE_WALK),
                     bot->GetSpeed(MOVE_RUN));
                 refused = !ai::MagmaFollowAllowed(ahead, speed, bot->GetHealth(), bot->GetMaxHealth(), false) ||
-                    (ahead.found && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x,
-                        ahead.at.y));
+                    AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead);
                 if (ahead.found)
                     magmaFollowRouteMemo.hazard = WorldPosition(bot->GetMapId(), ahead.at.x, ahead.at.y, ahead.at.z);
             }
@@ -4823,7 +4822,7 @@ bool MovementAction::MagmaRouteResting(std::vector<ai::MagmaPoint> const& route)
     if (!terrain || LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
         return false;
     ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
-    return ahead.found && turnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x, ahead.at.y);
+    return turnBacks.Bars(nowMs, bot->GetMapId(), ahead);
 }
 
 bool MovementAction::HoldChaseOutOfMagma(WorldObject* target, float distance, float angle)
@@ -4972,8 +4971,7 @@ bool MovementAction::HoldMeleeChaseRoute(Unit* chased)
             if (!route.empty())
             {
                 ai::MagmaStretches const stretches = MagmaOnWalk(bot, route);
-                bool const barred = stretches.found &&
-                    chaseMove.magmaTurnBacks.Bars(nowMs, bot->GetMapId(), stretches.at.x, stretches.at.y);
+                bool const barred = chaseMove.magmaTurnBacks.Bars(nowMs, bot->GetMapId(), stretches);
                 if (barred || ai::MagmaChaseRouteHeld(keyOn || personal, true, stretches))
                 {
                     magmaChaseRouteMemo.held = true;

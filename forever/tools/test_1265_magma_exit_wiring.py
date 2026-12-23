@@ -166,7 +166,7 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("magmaTurnBacks.Bars(", chase)
         follow = self.body("bool MovementAction::HoldFollowAtMagma")
         self.assertIn("MagmaOnWalk(bot, route)", follow)
-        self.assertIn("magmaTurnBacks.Bars(", follow)
+        self.assertIn("magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead)", follow)
         outdoors = self.body("bool MovementAction::HoldFollowOutOfMagma")
         self.assertIn("if (HoldFollowAtMagma(target, distance, angle))", outdoors)
         execute = self.body("bool LeaveMagmaAction::Execute")
@@ -198,6 +198,12 @@ class RoundTwoPins(unittest.TestCase):
         under_way = self.body("static bool WalkUnderWayAllowed")
         self.assertNotIn("GetSpeed(MOVE_RUN)", under_way)
         self.assertIn("bot->movespline->Velocity()", under_way)
+
+    def test_every_wet_stretch_of_a_route_meets_the_resting_place(self):
+        for signature, call in (("bool MovementAction::HoldFollowAtMagma", "magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead)"),
+                                ("bool MovementAction::MagmaRouteResting", "turnBacks.Bars(nowMs, bot->GetMapId(), ahead)"),
+                                ("bool MovementAction::HoldMeleeChaseRoute", "magmaTurnBacks.Bars(nowMs, bot->GetMapId(), stretches)")):
+            self.assertIn(call, self.body(signature), signature)
 
     def test_no_route_is_calculated_before_the_rest_is_asked(self):
         for signature, route in (("bool MovementAction::HoldChaseOutOfMagma", "MagmaMeshRoute("),
