@@ -56950,6 +56950,24 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
     return HazardRestShortestOut(points);
 }
 
+// TortoiseBots.Run.LedgeHold: the scan's points keep to the row's line (ai::LedgeHoldExitAllowed). With none of the picks above, a member
+// standing IN the effect takes the walkable point farthest out of it, if that is farther out than where he stands (`hereClearYd`,
+// his distance past the edge, negative inside) by a yard or more; else -1 and the hold ends by its cap.
+TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd)
+{
+    int best = -1;
+    float farthest = hereClearYd + 1.0f;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const HazardRestCandidate& c = points[i];
+        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd < farthest)
+            continue;
+        farthest = c.cloudClearYd;
+        best = static_cast<int>(i);
+    }
+    return best;
+}
+
 // One tick's exit search over the points of a scan. Walks are read in their order until a clean one is known (`read(i)`: that point's walk,
 // false when the tick has no read left), one a tick for a member only near the effect. Then the LAST CHECK: a chosen point not read this
 // tick is looked at again (`recheck(i)`: its end's clearances now; then its walk), and if it is no longer clean the reading goes on. With

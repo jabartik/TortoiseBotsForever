@@ -185,6 +185,28 @@ namespace ai
         return !sentBefore || std::uint32_t(nowMs - lastMs) >= kLedgeHoldStayLineMs;
     }
 
+    // The hazard rest's walk-out (TortoiseBots.Run.HazardRest): neither an exit nor the way to it may cross the line (the step out's
+    // strict test, so who already stands past it may walk back).
+    inline bool LedgeHoldExitAllowed(LedgeHold const& l, LedgeHoldXY const& from, std::vector<LedgeHoldXY> const& way)
+    {
+        return !LedgeHoldStepOutCrosses(l, from, way);
+    }
+
+    // The row whose line still holds between rows: the nearest row before `current` with a `ledge`, rest rows passed over; a row
+    // of another kind without one has taken over (steps.size()).
+    template <class Steps, class IsRest>
+    std::size_t LedgeHoldRowBefore(Steps const& steps, std::size_t current, IsRest isRest)
+    {
+        for (std::size_t i = std::min(current, steps.size()); i > 0; --i)
+        {
+            if (!steps[i - 1].ledge.empty())
+                return i - 1;
+            if (!isRest(steps[i - 1]))
+                break;
+        }
+        return steps.size();
+    }
+
     // Whether a route read for a walk to (tx, ty) must have the target appended before the test: the mesh read seeds its result with
     // the start point (so it is never empty), and it can be partial. A read of fewer than two points, or one that ends
     // kLedgeHoldRouteEndSlackYd or more short of the target in the plane, states nothing about where the walk ends: the straight line

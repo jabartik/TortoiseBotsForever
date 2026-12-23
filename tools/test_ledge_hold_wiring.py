@@ -333,6 +333,32 @@ class HazardStepOut(unittest.TestCase):
             self.assertIn(needle, note)
 
 
+class HazardRestKeepsTheLine(unittest.TestCase):
+    """The hazard rest's walk-out (TortoiseBots.Run.HazardRest) keeps to the row's ledge line, between rows too (#1265)."""
+
+    def test_the_scan_drops_exits_and_walks_over_the_line(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        read = body(facts, r"void ReadMemberHazard\(")
+        self.assertIn("LedgeHoldHazardRowOfMember(bot, line)", read)
+        self.assertLess(read.index("ai::LedgeHoldExitAllowed(line,"), read.index("scan.points.push_back(c);"))
+        self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line);", read)
+        self.assertIn("!sameLine", read)
+        self.assertLess(read.index("DungeonRun::HazardRestScanTick("), read.index("DungeonRun::HazardRestFarthestPoint("))
+        walk = body(facts, r"void ReadHazardWalk\(")
+        self.assertIn("c.pathOk = ai::LedgeHoldExitAllowed(line,", walk)
+
+    def test_between_rows_the_row_just_fought_holds(self):
+        host = text("forever/src/host/run/TbRun.cpp")
+        row = body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)")
+        for needle in ("betweenRows &&", "DungeonRun::Phase::Begin", "DungeonRun::Phase::Rest", "DungeonRun::Phase::Gather",
+                       "ai::LedgeHoldRowBefore("):
+            self.assertIn(needle, row)
+        self.assertIn("return RowLedgeHold(member, out, false, true);",
+                      body(host, r"bool LedgeHoldHazardRowOfMember\("))
+        self.assertIn("bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& hold);",
+                      text("forever/src/host/run/TbRunPlan.h"))
+
+
 class V3NoReleaseEventPetAndPause(unittest.TestCase):
     """Ledge hold v3 (stage 1): no release on a ledge row, the pet, the `ledge-hold` event and the calm-fight pause."""
 
@@ -396,7 +422,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         for needle in ("ai::LedgeHoldRouteCrosses(hold, route)", 'NoteLedgeHold(bot, "route", 0, vertices.back().x'):
             self.assertIn(needle, verdict[:verdict.index("\n}\n")])
         self.assertNotIn("LedgeHoldOfMember(", refused)  # the combat-armed read is not this one
-        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)")
+        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)")
         self.assertLess(row.index("!tuning::LedgeHoldOn()"), row.index("Table()"))
         self.assertIn("ai::LedgeHoldRowActive(", row)
         for combat in ("IsInCombat", "LedgeHoldArmed("):
@@ -437,7 +463,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
     def test_r2_the_hold_stays_armed_while_the_run_is_paused_on_the_row(self):
         host = text("forever/src/host/run/TbRun.cpp")
         for name in (r"bool LedgeHoldOfMember\(Player\* member, ai::LedgeHold& out\)",
-                     r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)"):
+                     r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)"):
             read = body(host, name)
             self.assertIn("rec->run.state != State::Running && rec->run.state != State::Paused", read)
             self.assertNotIn("rec->run.state == State::Running", read)
@@ -591,7 +617,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("LedgeHoldPetRowOfMember(bot, petHold)", net)
         host = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("rec->run.ledgeHoldFightStep",
-                      body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)"))
+                      body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)"))
         calm = body(text("runtime/DungeonRunPolicy.h"), r"inline void LedgeHoldCalmTick\(Run& r, const Facts& f, std::uint32_t dt\)")
         self.assertIn("ai::LedgeHoldFightStepNext(", calm)
 
