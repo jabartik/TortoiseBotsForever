@@ -19,6 +19,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 ## Start Here
 
 - [Getting started](play/getting-started.md) — install the addon, log your own characters in as bots, and build your party.
+- [First questions](play/first-questions.md) — short answers for new players and server owners.
 - [What bots can do](play/features.md) — catalog of what the Forever build does, with its switches and defaults.
 - [Commands](play/commands/README.md) — the player command directory.
 - [Known limitations](play/known-limitations.md) — what is not built yet, deliberate gaps, and timers.
