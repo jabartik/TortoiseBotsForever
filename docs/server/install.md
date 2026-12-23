@@ -142,7 +142,7 @@ There is no release semver in the module itself: the build identifies itself as 
    cd src/modules/TortoiseBots
    git pull
    ```
-2. Re-run configure, build and install from the core root:
+2. The configure downloads the dashboard program only when the build folder has none yet. To get the new one, delete `build/tortoise-observability/` first. Then re-run configure, build and install from the core root:
    ```bash
    cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
    cmake --build build -j"$(nproc)"
