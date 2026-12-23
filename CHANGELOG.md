@@ -39,6 +39,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots no longer walk or follow out of an instance while you stand near its exit: a running follow is stopped there, and no path of theirs leads through it (#1265)
 - Run: on a sneak step a rogue in Stealth (or a druid in Prowl) leaves it first and walks with the others instead of standing still (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather` the tank waits for a healer that can reach him (same floor, in sight, not still walking back), and no teleport lands a bot on a lead bot that is falling, over an unread floor or in lava (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls; proven by a full run (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Razorfen Kraul: the way as it is walked, gaps crossed by direct steps; proven by a full run (#1265)
 - Run: a bot raised by a teleport (the lead bot dead, or its own body far off) is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - With `AiPlayerbot.AvoidAoeKeepLanding = 1` a bot no longer stands at the edge of a damaging cloud that still hits it: the effect is read with the bot's own reach (#1265)
