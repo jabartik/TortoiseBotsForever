@@ -105,6 +105,26 @@ inline bool KeepsDungeonLease(bool ended, bool releasePending)
     return RecordHoldsBots(ended, releasePending);
 }
 
+// A bot-led run's end gives no stay of its own. After the run's stays are lifted a bot stays only on the player's: the one it stood on
+// before the run, or one ordered since (not a pull hold's, which is the run's pull). Otherwise it follows again.
+inline bool EndKeepsStay(bool stayedBeforeRun, bool stayingNow, bool pullHold)
+{
+    return stayedBeforeRun || (stayingNow && !pullHold);
+}
+
+// A bot follows at a bot-led end only to a commander beside it: a follow from farther walks through whatever packs lie between.
+inline bool EndFollows(bool ownStay, bool untilEnd, bool masterNear)
+{
+    return !ownStay && !untilEnd && masterNear;
+}
+
+// An order that edited no movement mode (a sell, a repair, a pull that failed) leaves a run's stay the run's: without the mark the run's end
+// takes it for the player's, and it is saved.
+inline bool RunStayStays(bool wasRunStay, bool movementEdited, bool staying)
+{
+    return wasRunStay && !movementEdited && staying;
+}
+
 // The lead's watch, kept on the run record.
 struct LeadWatch
 {
