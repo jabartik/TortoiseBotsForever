@@ -47,11 +47,30 @@ static void AnotherKindUnderTheSameGuidIsLeft()
     EXPECT(gDb.ledger.count(102) == 0, "the stale ledger row stayed");
 }
 
+// A leftover row under the guid the core hands the next item (another bot's, after a crash): the new item's row is
+// the one that stays.
+static void ANewItemsRowReplacesALeftoverRow()
+{
+    ResetWorld();
+    Player* bot = AddPlayer(1);
+    Group group;
+    group.slots = { { bot->guid, bot->name } };
+    bot->group = &group;
+    RunRec rec;
+    rec.leader = bot->guid;
+    Item::NextGuid() = 500;
+    gDb.ledger[500] = LedgerRow{ 99, 929, 0 };
+    GiveNeeded(rec, bot, { { bot->name, 5397 } });
+    EXPECT(bot->GetItemCount(5397) == 1, "the bot got no item");
+    EXPECT(gDb.ledger[500].bot == 1 && gDb.ledger[500].item == 5397, "the new item has no ledger row of its own");
+}
+
 int main()
 {
     AnotherCharactersItemIsLeft();
     TheBotsOwnRunItemGoes();
     AnotherKindUnderTheSameGuidIsLeft();
+    ANewItemsRowReplacesALeftoverRow();
     std::printf("cleanup scenarios: %d failed\n", gFailed);
     return gFailed ? 1 : 0;
 }

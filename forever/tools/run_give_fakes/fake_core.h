@@ -107,15 +107,22 @@ inline std::vector<std::string> SqlList(std::string const& text)
     return out;
 }
 
+inline bool gStatementFailed = false;   // a statement the database refused: its transaction is rolled back
+
 inline QueryResult RunSql(std::string const& sql)
 {
     std::smatch m;
-    if (std::regex_match(sql, m, std::regex(R"(INSERT INTO `ai_run_given_item` \(([^)]*)\) VALUES \(([^)]*)\))")))
+    if (std::regex_match(sql, m, std::regex(R"((INSERT|REPLACE) INTO `ai_run_given_item` \(([^)]*)\) VALUES \(([^)]*)\))")))
     {
-        std::vector<std::string> const names = SqlList(m[1]), values = SqlList(m[2]);
+        std::vector<std::string> const names = SqlList(m[2]), values = SqlList(m[3]);
         std::map<std::string, uint32> row;
         for (std::size_t i = 0; i < names.size(); ++i)
             row[names[i]] = uint32(std::stoul(values[i]));
+        if (m[1] == "INSERT" && gDb.ledger.count(row["item_guid"]))
+        {
+            gStatementFailed = true;    // the primary key is taken
+            return nullptr;
+        }
         gDb.ledger[row["item_guid"]] = LedgerRow{ row["guid"], row["item"], row["left_count"] };
         return nullptr;
     }
@@ -161,8 +168,12 @@ struct FakeCharacterDatabase
     CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<Transaction>(); }
     void CommitTransaction(CharacterDatabaseTransaction const& trans)
     {
+        FakeDb const before = gDb;
+        gStatementFailed = false;
         for (auto const& op : trans->ops)
             op();
+        if (gStatementFailed)
+            gDb = before;
     }
     QueryResult Query(char const* sql) { return RunSql(sql); }
     void DirectExecute(char const* sql) { RunSql(sql); }

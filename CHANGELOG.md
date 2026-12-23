@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (default off; needs the characters migration `2026_12_23_00_tb_run_given_left.sql`; #1265)
 
+- Run leader: a needed item a run hands out always gets its own ledger row, replacing a leftover row of the same item guid (#1265)
 - Run leader: after a crash, a bot's login cleanup of run-given items deletes only an item that bot holds, of the ledger's kind; an item guid handed out again is left alone (#1265)
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 

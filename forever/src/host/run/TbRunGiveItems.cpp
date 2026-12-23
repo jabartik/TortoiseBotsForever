@@ -136,7 +136,8 @@ void RunGivenRowInsert(uint32 itemGuidLow, uint32 botGuidLow, uint32 item)
 {
     if (!RunGivenTableReady())
         return;
-    TbCharStore::Execute("INSERT INTO `ai_run_given_item` (`item_guid`, `guid`, `item`) VALUES (" +
+    // REPLACE: a row left under this guid belongs to an item that is gone, and the new item needs its own row.
+    TbCharStore::Execute("REPLACE INTO `ai_run_given_item` (`item_guid`, `guid`, `item`) VALUES (" +
         std::to_string(itemGuidLow) + ", " + std::to_string(botGuidLow) + ", " + std::to_string(item) + ")");
 }
 
