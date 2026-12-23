@@ -11927,6 +11927,17 @@ static void TestDeadPlayerIsGoneBackFor()
         read(r, f, -1.0f);
         CHECK(Tick(r, f) != back);
     }
+    // Two dead players: the read asked for one body judges no way to the other one's.
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        Tick(r, f);
+        read(r, f, -1.0f);
+        f.players.front().name = "Rogue"; // now the body the run goes for
+        CHECK(Tick(r, f) != back);
+        read(r, f, -1.0f); // the read asked for his
+        CHECK(Tick(r, f) == back);
+    }
     // A unit no plan row knows beside the body, or on the straight way: the line, and nobody walks into it.
     for (float const packX : {80.0f, 40.0f})
     {

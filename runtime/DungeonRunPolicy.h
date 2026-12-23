@@ -3868,6 +3868,7 @@ struct Run
     bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove); tried again later
     std::string playerRaiseOrder;         // ... that walk, the one DoMove checks against the read packs
     std::string playerLine;               // what the player is to be told now (the glue says and clears it)
+    std::string playerRaiseScanFor;       // the dead player the pack read was last asked for: only his read judges his way
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
     bool restDue = true;     // check the rest lines before the step
     std::size_t floorRestStep = static_cast<std::size_t>(-1); // the step whose walk-floor rest ran (once a step)
@@ -56013,6 +56014,15 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
     return std::string();
 }
 
+// #1265: nobody lies dead any more: the next death starts its wait, its line and its walk over.
+TB_RUN_FN void ForgetPlayerRaise(Run& r)
+{
+    r.playerRaiseMs = r.playerRaiseWalkMs = 0;
+    r.playerRaiseSaid = r.playerRaiseBlocked = false;
+    r.playerRaiseOrder.clear();
+    r.playerRaiseScanFor.clear();
+}
+
 // #1265: a dead player of the party, nobody fighting. A bot that can resurrect is alive: the run reads the live units round his
 // body (Run::corpseScanWanted, the dead lead's own read) and the party goes back when no pack holds the body or the straight
 // way and it is near enough; the host checks the path it really walks (DoMove, kPlayerRaiseWayYd). Within
@@ -56022,7 +56032,7 @@ constexpr float kPlayerRaiseReachYd = 30.0f;
 constexpr float kPlayerRaiseMaxYd = kCorpseScanYd - kLiveHostileMarginYd; // the read covers the way
 constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
 constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
-inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+TB_RUN_FN void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     const PlayerFact* dead = nullptr; // the nearest: one in another copy must not hide one the bots can reach
     for (const PlayerFact& p : f.players)
@@ -56030,9 +56040,7 @@ inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             dead = &p;
     if (!dead)
     {
-        r.playerRaiseMs = r.playerRaiseWalkMs = 0;
-        r.playerRaiseSaid = r.playerRaiseBlocked = false;
-        r.playerRaiseOrder.clear();
+        ForgetPlayerRaise(r);
         return;
     }
     bool const otherCopy = dead->yd >= kOtherCopyYd;
@@ -56045,11 +56053,14 @@ inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         why = "your body is too far for them to walk back";
     else if (dead->yd > kPlayerRaiseReachYd)
     {
+        // The read in these facts was asked for on the last tick: one made for another player's body says nothing here.
+        bool const scanned = r.playerRaiseScanFor == dead->name;
+        r.playerRaiseScanFor = dead->name;
         r.corpseScanWanted = true;
         r.corpseScanX = dead->x;
         r.corpseScanY = dead->y;
         r.corpseScanZ = dead->z;
-        if (f.corpseRead)
+        if (f.corpseRead && scanned)
         {
             r.corpseWayPacks.clear();
             for (const StandPackReach& pack : f.corpseReach)
