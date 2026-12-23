@@ -1276,6 +1276,14 @@ namespace ai
         return stand_detail::Dist2(botX, botY, slotX, slotY) <= kBossStandArrived * kBossStandArrived;
     }
 
+    // Whether a stand pull's leash takes the member's seat (#1265): from the pull order until the fight is over (the leash
+    // armed, StandPullLeash::on) a dungeon gives none, except while it has released its members (membersSuspended). A seat's walk is its own spline, which the leash does not judge, and
+    // the seats lie past its edge. Raids, and a fight no leash holds, keep their seats.
+    inline bool StandLeashTakesSeat(bool leashArmed, bool membersSuspended, bool raidMap)
+    {
+        return leashArmed && !membersSuspended && !raidMap;
+    }
+
     // A bot this close to its seat keeps the cast it is in the middle of; further out the walk stops it.
     constexpr float kBossStandKeepCastRange = 6.0f;
 

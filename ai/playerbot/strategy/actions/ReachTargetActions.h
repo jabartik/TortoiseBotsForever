@@ -50,14 +50,21 @@ namespace ai
     struct StandPullLeash;
     bool StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool standLeash,
         StandPullLeash const& leash, bool tankFighting, uint64_t tankTarget);
-    // #945 r5: the per-tick supervision of the same leash (StandPullLeashWalkBack): true when the member (never the tank) is past
-    // the leash's edge in the stand-pull fight and a point move to (wx, wy, wz) inside the edge is due, at most once per
+    // #945 r5: the per-tick supervision of the same leash (StandPullLeashWalkBack), for a member in combat or with the pull under
+    // way (StandPullSupervisesMember): true when the member
+    // (never the tank) is past the leash's edge and a point move to (wx, wy, wz) inside the edge is due, at most once per
     // kStandPullWalkBackMs a member. Called from the host's engine tick (TbOrders.cpp SuperviseStandLeash).
     bool StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz);
     // dmn-r9c: the stand-pull leash's read of the party's pull window (StandPullSafeDistanceWalkOff / StandPullHealerPassesWait):
     // false with no running run, no leash, or the leash not holding.
     bool StandPullSafeDistanceWalkOffFor(PlayerbotAI* ai, Player* bot);
     bool StandPullHealerPassesWaitFor(PlayerbotAI* ai, Player* bot);
+    // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
+    struct StandPullIdlePack;
+    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    struct FormationStationSpot;
+    bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
+    void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     // #1080/#1088 r4: whether the walk the party's leash or the fight tether is about to make goes into the ring of a live
     // hostile proximity mine (AvoidAoePolicy.h's table). The host's one walk-allowed point (TbOrders.cpp PartyWalkAllowed)
     // asks it for both party walks, so a leash point re-picked by its own sight fallback is checked before the move too.

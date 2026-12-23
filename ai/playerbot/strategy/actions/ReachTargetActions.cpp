@@ -7,6 +7,9 @@
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FormationStationPolicy.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
@@ -507,10 +510,12 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
 
 bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)
 {
-    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld() || !bot->IsInCombat())
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())
         return false;
     if (PlayerbotAI::IsTank(bot, true))
     {
+        if (!bot->IsInCombat())
+            return false;
         // The tank is never walked back, but a chase it already runs (a unit inside the chase edge that then moved off, the
         // tank staying in melee reach so its reach never asks again) ends once the unit stands past the edge (#949 review).
         MotionMaster& mm = *bot->GetMotionMaster();
@@ -539,6 +544,11 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
     StandPullSuperviseFacts facts;
     uint64_t tankTarget = 0;
     if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.reach.tankFighting, tankTarget))
+        return false;
+    // #1265: a member not in combat himself is read too while the party's pull is under way, unless he eats, drinks or loots.
+    bool const busy = ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false) || bot->HasUnitFlag(UNIT_FLAG_LOOTING) ||
+        !bot->GetLootGUID().IsEmpty();
+    if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting, busy))
         return false;
     leash.on = true;
     StandPullReachFacts& reach = facts.reach;
@@ -853,6 +863,42 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
         out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
     }
     return true;
+}
+
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
+// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
+void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
+{
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
+        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return;
+    StandLeashIdlePacksOf(ai, bot, out);
+}
+
+// Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
+bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
+{
+    return PointSeesPoint(bot, x, y, z, pack.x, pack.y, pack.z);
+}
+
+// The spots that replaced the refused slots of the other members on this map (the same map thread ticks them).
+void ai::FormationTakenSpotsRead(Player* bot, std::vector<ai::FormationStationSpot>& out)
+{
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
+            continue;
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        if (!memberAi || !memberAi->GetAiObjectContext())
+            continue;
+        FormationStationMemory const& station =
+            memberAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
+        if (station.slotRefused)
+            out.push_back(ai::FormationStationSpot{station.slotX, station.slotY});
+    }
 }
 
 // The plain keep-out check (no clear radius): the walks of a member no stand pull holds (the fight tether, any party walk outside a

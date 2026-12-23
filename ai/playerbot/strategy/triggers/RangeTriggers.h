@@ -20,6 +20,15 @@
 
 namespace ai
 {
+    // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies, server-led dungeon run
+    // only; the sight of one; the spots other members took).
+    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
+    void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
+}
+
+namespace ai
+{
     // dmn-r9c: defined in ReachTargetActions.cpp (the stand-pull leash glue).
     bool StandPullSafeDistanceWalkOffFor(PlayerbotAI* ai, Player* bot);
 
@@ -546,6 +555,7 @@ namespace ai
                 bot->IsFlying() || followTarget->IsFlying() || followTarget->IsInFlight())
             {
                 memory.walking = false;
+                memory.slotRefused = false;
                 return false;
             }
             // The follow action owns a dead target's corpse walk; a shape round
@@ -596,13 +606,32 @@ namespace ai
                     FormationStationDistance(loc.x, loc.y, leaderX, leaderY)))
             {
                 memory.walking = false;
+                memory.slotRefused = false; // a far follower walks its ordinary way until the station reads the slot again
                 return false;
             }
+            // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run only: nothing is read elsewhere).
+            std::vector<StandPullIdlePack> idle;
+            FormationIdlePacksRead(ai, bot, idle);
+            std::vector<FormationStationSpot> taken;
+            if (!idle.empty())
+                FormationTakenSpotsRead(bot, taken);
+            float const leaderZ = followTarget->GetPositionZ();
             FormationStationTick(memory, formation->GetSerial(), botX, botY, leaderX, leaderY,
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
-                sServerFacade.isMoving(bot), WorldTimer::getMSTime());
+                sServerFacade.isMoving(bot), WorldTimer::getMSTime(), [&](float& x, float& y, float& z) {
+                    return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
+                        taken.data(), taken.size(), [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                            return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
+                        });
+                });
             if (!memory.wantWalk)
                 return false;
+            if (memory.slotRefused)
+            {
+                loc.x = memory.slotX;
+                loc.y = memory.slotY;
+                loc.z = memory.slotZ;
+            }
 
             // A slot whose CORE move point sinks is no station: a point over
             // a thin floor above magma is dry at the navmesh z and liquid

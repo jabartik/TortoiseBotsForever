@@ -122,7 +122,12 @@ bool FollowAction::Execute(Event& event)
             WorldPosition loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
-                moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
+                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: at the leader.
+                FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+                if (station.slotRefused && station.formation == formation->GetSerial())
+                    moved = Follow(followTarget, 0, 0);
+                else
+                    moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }
         }
     }
@@ -304,6 +309,12 @@ bool FollowAction::isUseful()
     if (formation && followTarget && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
         FormationStationOwns(AI_VALUE(LastMovement&, "last movement").formationStation, formation->GetSerial()))
         return false;
+    // #1265: nor off the spot that replaced a refused slot, while the leader stands.
+    if (formation && followTarget && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        FormationStationKeepsRefusedSpot(AI_VALUE(LastMovement&, "last movement").formationStation, formation->GetSerial(),
+            bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), followTarget->GetPositionX(),
+            followTarget->GetPositionY(), followTarget->GetOrientation()))
+        return false;
 
     if (followTarget && followTarget->IsPlayer())
     {
@@ -435,7 +446,9 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
         WorldPosition loc = formation->GetLocation();
-        if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
+        FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+        bool const refused = station.slotRefused && station.formation == formation->GetSerial(); // #1265: to the leader
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
@@ -693,7 +706,9 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
         WorldPosition loc = formation->GetLocation();
-        if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
+        FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+        bool const refused = station.slotRefused && station.formation == formation->GetSerial(); // #1265: to the leader
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");

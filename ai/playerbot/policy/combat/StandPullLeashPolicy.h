@@ -1190,6 +1190,15 @@ namespace ai
         bool pointSees = true;       // the walk-back point sees the member's current target (the glue reads it from the point this returns)
     };
 
+    // Whether the per-tick supervision reads a member (never the tank): in combat, and out of combat too while the party's
+    // pull is under way (tankFighting, StandPullTankHolds). #1265: a ranged member walked past the edge before the fight
+    // reached him, and nothing walked him back until it did. busy: at his food or drink, or at a loot window; out of
+    // combat he is not walked off it.
+    inline bool StandPullSupervisesMember(bool inCombat, bool tankFighting, bool busy)
+    {
+        return inCombat || (tankFighting && !busy);
+    }
+
     // A member past its edge whose target is in range never calls its reach (nothing out of range to walk to): nobody
     // walks it back (DME 12-08 seq 25: the priest, mage, rogue and hunter 13-17 yd out for 35 s). True: the member is
     // walked to (wx, wy, wz), kStandPullEdgeMarginYd inside its edge on the line to the stand. False: it stays: no leash,
