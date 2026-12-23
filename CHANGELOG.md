@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Performance: bots test distance, type and the like before they cast a sight ray or build a loot entry, and look two things up once per scan instead of once per unit (same results).
+- Performance: bots test distance, type and the like before they cast a sight ray, and look two things up once per scan instead of once per unit (same results).
 - Performance: the bots' checks for ground clouds and rings now look only at those objects, not at every creature and object nearby (less server time, same results).
 - Performance: bots of one kind now share their fixed name tables instead of each keeping a copy (about 220 KB less memory per bot in a test harness, an estimate for the server).
 

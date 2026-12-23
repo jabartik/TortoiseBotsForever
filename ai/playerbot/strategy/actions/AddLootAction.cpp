@@ -118,51 +118,6 @@ bool AddAllLootAction::isUseful()
 
 bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
 {
-    float lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
-
-    Group* group = bot->GetGroup();
-
-    bool isInGroup = group ? true : false;
-
-    if (isInGroup)
-    {
-        // MASTER_LOOT and another member's loot turn are already handled centrally: the corpse
-        // only reaches this action when LootObjectStack::Refresh's entitlement check let it
-        // (MayLootCorpse), which covers the overworld too - the old dungeon-only check here left
-        // master-looted world bosses open to whichever bot arrived first.
-        if (ai->IsGroupLeader())
-        {
-            lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
-        }
-        else
-        {
-            if (ai->HasActivePlayerMaster())
-            {
-                // Alt bots: use the full loot distance. Downstream safety checks
-                // (the master safe range in LootObjectStack::OrderByDistance, free-move
-                // range expansion) already prevent the bot from straying too far from the master.
-                lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
-            }
-            else
-            {
-                lootDistanceToUse = sPlayerbotAIConfig.groupMemberLootDistance;
-            }
-        }
-    }
-    else
-    {
-        lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
-    }
-
-    // Out of range is refused below in any case: ask that first, before the loot object is built for something
-    // the bot cannot take. With "debug loot" on, the full path runs and names the first reason as before.
-    if (requester && !ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
-    {
-        WorldObject* const target = ai->GetWorldObject(guid);
-        if (target && sServerFacade.IsDistanceGreaterThan(sServerFacade.GetDistance2d(requester, target), lootDistanceToUse))
-            return false;
-    }
-
     // A player's "add all loot" run builds the target as the order it is; an automatic sweep
     // keeps the common-loot pickup filter.
     LootObject loot(bot, guid, playerOrder);
@@ -212,6 +167,42 @@ bool AddAllLootAction::AddLoot(Player* requester, ObjectGuid guid)
         sLog.outDebug("[BOT LOOT] %s: AddLoot reject guid=%llu (IsLootPossible=false)",
             (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
         return false;
+    }
+
+    float lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
+
+    Group* group = bot->GetGroup();
+
+    bool isInGroup = group ? true : false;
+
+    if (isInGroup)
+    {
+        // MASTER_LOOT and another member's loot turn are already handled centrally: the corpse
+        // only reaches this action when LootObjectStack::Refresh's entitlement check let it
+        // (MayLootCorpse), which covers the overworld too - the old dungeon-only check here left
+        // master-looted world bosses open to whichever bot arrived first.
+        if (ai->IsGroupLeader())
+        {
+            lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
+        }
+        else
+        {
+            if (ai->HasActivePlayerMaster())
+            {
+                // Alt bots: use the full loot distance. Downstream safety checks
+                // (the master safe range in LootObjectStack::OrderByDistance, free-move
+                // range expansion) already prevent the bot from straying too far from the master.
+                lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
+            }
+            else
+            {
+                lootDistanceToUse = sPlayerbotAIConfig.groupMemberLootDistance;
+            }
+        }
+    }
+    else
+    {
+        lootDistanceToUse = sPlayerbotAIConfig.lootDistance;
     }
 
     float botDist = sServerFacade.GetDistance2d(bot, wo);

@@ -76,13 +76,6 @@ class CheapTestFirst(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             print(run.stdout.strip())
 
-    def test_loot_out_of_range_is_refused_before_the_loot_object_is_built(self):
-        source = text("actions/AddLootAction.cpp")
-        body = source[source.index("bool AddAllLootAction::AddLoot("):]
-        early = body.index("IsDistanceGreaterThan(sServerFacade.GetDistance2d(requester, target), lootDistanceToUse)")
-        self.assertLess(early, body.index("LootObject loot(bot, guid, playerOrder);"))
-        self.assertIn('!ai->HasStrategy("debug loot"', body[:early])
-
     def test_dangerous_elite_is_read_once_per_scan(self):
         source = text("values/GrindTargetValue.cpp")
         self.assertEqual(source.count('dangerousElite = AI_VALUE(Unit*, "dangerous elite");'), 2)
