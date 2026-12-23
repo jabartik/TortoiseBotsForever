@@ -4995,8 +4995,9 @@ def test_maraudon_orange_rotgrip_dry():
     if not os.path.exists(path):
         return [f'{MARAUDON_ROTGRIP_DRY_FIX} is missing']
     problems = []
-    rows, units = final_plan('maraudon_orange', skip='rest_rows')
-    old_rows, old_units = final_plan('maraudon_orange', skip=('rest_rows', 'rotgrip_dry'))
+    # up to the core 0.1.44 rows (2026_12_23_53), which change legs 3 and 4 and are proven by a full run
+    rows, units = final_plan('maraudon_orange', skip='rest_rows', upto='2026_12_23_52')
+    old_rows, old_units = final_plan('maraudon_orange', skip=('rest_rows', 'rotgrip_dry'), upto='2026_12_23_52')
 
     def row_key(s):
         return (int(s['leg']), int(s['seq']), s['kind'], int(s['entry']), round(float(s['x']), 3),
