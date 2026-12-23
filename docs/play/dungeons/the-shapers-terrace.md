@@ -119,6 +119,13 @@ The full run paused three times. Each is quoted from the run notes.
 
 Fixes 1 and 2 changed no plan row; only fix 3 did.
 
+## The dry way before pull group 13
+
+Leg 1 now walks the two dry-way points and clears the packs at their end before pull group 13, and leg 5 takes pull
+group 11 before group 8. No count changes; the steps in between have new numbers. Run steps 90 to 101 and 178 to 190
+were played 2 times of 2 each at level 60 on core 0.1.43: 0 deaths, 0 wipes, 0 pauses. These are segment proofs; no full
+run has been played with these rows.
+
 ## Known limits
 
 - **Skipped packs join fights.** Pack 262684 joined the step-93 fight and pack 261779 joined the step-100 and step-118

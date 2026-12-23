@@ -31083,6 +31083,10 @@ def test_dire_maul_north_fengus_stand_in():
 DMN_FULL3_BAKE_FIX = '2026_12_18_01_tortoisebots_plan_dire_maul_north_full3_bake.sql'
 
 
+# the last file name before the group 0 stand of 2026-12-23, which moves every later step of leg 0 down
+BEFORE_1223_DMN_STAND = '2026_12_23_28'
+
+
 def test_dire_maul_north_full3_bake():
     """TBF #1265: the Dire Maul North full run 3 copy B live edits baked into the plan branch.
 
@@ -31097,8 +31101,8 @@ def test_dire_maul_north_full3_bake():
     if not os.path.exists(path):
         return [f'{DMN_FULL3_BAKE_FIX} is missing: the full run 3 copy B live edits are not baked into the plan']
     text = open(path, encoding='utf-8').read()
-    before_rows, before_units = final_plan('dire_maul_north', skip='full3_bake')
-    rows, units = final_plan('dire_maul_north')
+    before_rows, before_units = final_plan('dire_maul_north', skip='full3_bake', upto=BEFORE_1223_DMN_STAND)
+    rows, units = final_plan('dire_maul_north', upto=BEFORE_1223_DMN_STAND)
 
     def close(a, b):
         try:
@@ -37075,8 +37079,8 @@ def test_the_shapers_terrace_magma_dry_way_1222():
         return [f'{os.path.basename(ST_MAGMA_WAY)} is missing']
     name = os.path.basename(ST_MAGMA_WAY)
     text = open(ST_MAGMA_WAY, encoding='utf-8').read()
-    base, base_units = final_plan('the_shapers_terrace', skip=name)
-    rows, units = final_plan('the_shapers_terrace')
+    base, base_units = final_plan('the_shapers_terrace', skip=name, upto=name)
+    rows, units = final_plan('the_shapers_terrace', upto=name)
     if len(base) != 195 or len(rows) != 197 or len(units) != 341 or len(base_units) != 341:
         problems.append(f'counts: before {len(base)} steps {len(base_units)} units, after {len(rows)} steps {len(units)} units; want 195 -> 197 and 341')
     if sum(1 for x in rows.values() if x['kind'] == 'pull') != 172:
@@ -37914,6 +37918,9 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_26_tortoisebots_plan_shadowfang_keep_stair_bottom_up.sql', 'shadowfang_keep', 314, 319, 138),
     ('2026_12_23_27_tortoisebots_plan_maraudon_purple_diemetradon_stand.sql', 'maraudon_purple', 1513, 1514, 392),
     ('2026_12_23_28_tortoisebots_plan_blackrock_depths_braziers_magmus.sql', 'blackrock_depths', 973, 958, 917),
+    ('2026_12_23_29_tortoisebots_plan_dire_maul_north_group0_corner.sql', 'dire_maul_north', 194, 195, 236),
+    ('2026_12_23_30_tortoisebots_plan_the_shapers_terrace_dry_way_first.sql', 'the_shapers_terrace', 197, 197, 341),
+    ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
 )
 
 

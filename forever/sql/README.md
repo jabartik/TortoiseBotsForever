@@ -303,6 +303,9 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_26_tortoisebots_plan_shadowfang_keep_stair_bottom_up.sql` | Shadowfang Keep leg 7 (TBF #1265): the stair bottom up, group 8 fought inside its room; 314 -> 319 steps; full run at level 24. |
 | `world/2026_12_23_27_tortoisebots_plan_maraudon_purple_diemetradon_stand.sql` | Maraudon purple leg 3 (TBF #1265): a stand for the four Diemetradons; 1513 -> 1514 steps; played 3 of 3 as a segment. |
 | `world/2026_12_23_28_tortoisebots_plan_blackrock_depths_braziers_magmus.sql` | Blackrock Depths legs 1 and 8 (TBF #1265): group 14 and arena floors, the braziers with one torch; 973 -> 958 steps; proven in three tries; needs `TortoiseBots.Run.DeferredOpenAnyStep = 1`. |
+| `world/2026_12_23_29_tortoisebots_plan_dire_maul_north_group0_corner.sql` | Dire Maul North leg 0 (TBF #1265): pull group 0 shot from round the corner; 194 -> 195 steps; played 3 of 3 as a segment. |
+| `world/2026_12_23_30_tortoisebots_plan_the_shapers_terrace_dry_way_first.sql` | The Shaper's Terrace legs 1 and 5 (TBF #1265): the dry way before group 13, group 11 before 8; no count changes; played 4 of 4 as segments. |
+| `world/2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql` | Ruins of Lordaeron leg 2 (TBF #1265): two pulls wait 180 s for their patrol; no count changes; played 3 of 3 as a segment. |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 
