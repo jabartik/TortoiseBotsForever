@@ -60918,8 +60918,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // TortoiseBots.Run.RestSettleMs: a settling row (RestRowSettles) is met only once its lines have held that long
         // with nobody casting or drinking. The buffs a bot casts when it stands up again cost mana (Krol'dok: met at 94 %, 65-72 %
         // at the pull): under the lines again the rest goes on, and the drink goes out at once.
+        // (Never for the pull mana hold or the joiner rest: the wait's spent 30 s would end them on their first tick.)
         bool settled = rested;
-        if (settles)
+        if (settles && !r.restForPullMana && !r.restForJoiners)
         {
             if (r.restSettling)
                 r.restSettleSpentMs += dt;
