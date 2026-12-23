@@ -143,8 +143,17 @@ class SneakWiring(unittest.TestCase):
 
     def test_a_second_round_leaves_the_invisible_alone(self):
         drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
-        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId))', drink)
+        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId, itemEntry))', drink)
         self.assertLess(drink.index('NeedsDrink('), drink.index('"cooldown"'))
+
+    def test_the_cooldown_read_counts_the_items_category(self):
+        # #1265 Scholomance 171: a mana potion shares the invisibility potion's category, which the spell alone does not carry.
+        sneak = read('TbRunSneak.cpp')
+        left = function(sneak, 'uint32 CooldownLeftMs(')
+        self.assertIn('HasCooldown(info, itemEntry)', left)
+        self.assertIn('GetCooldownDurations(info, itemEntry, nullptr, &category, nullptr)', left)
+        self.assertIn('GetRemainingCategoryCooldown(category)', left)
+        self.assertNotIn('CooldownLeftMs(bot, spellId)', sneak)
 
     def test_drink_and_walk_leave_the_bots_at_the_end_alone(self):
         body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')

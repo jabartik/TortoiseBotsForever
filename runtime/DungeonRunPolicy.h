@@ -16561,6 +16561,16 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
         r.note = "sneak: the host could not give everything back (" + FirstSentence(answer) + ")";
         return;
     }
+    // #1265: a cooldown is no fault (Scholomance 171: a mana potion shares the invisibility potion's): the row goes back to
+    // waiting for it, whenever it started.
+    if (sent.compare(0, 12, "sneak drink ") == 0 && answer.compare(0, 9, "cooldown:") == 0)
+    {
+        r.sneakState.phase = sneak::Phase::Ready;
+        r.sneakState.phaseMs = 0;
+        r.sneakState.drinkSent = r.sneakState.resent = false;
+        r.note = "sneak: " + FirstSentence(answer) + ": waiting";
+        return;
+    }
     Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
 }
 
