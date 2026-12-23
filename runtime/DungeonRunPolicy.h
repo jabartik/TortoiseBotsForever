@@ -41312,7 +41312,7 @@ inline bool StandingUnitHoldsNothing(const Run& r, const Facts& f, const PlanSte
 inline bool OwnPackOnlyInMargin(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
 {
     return !f.anyInCombat && OwnPullUnit(f, pull, u) && !LiveHostileHoldsPointMargin(u, stand.x, stand.y, stand.z, 0.0f) &&
-        !UnitHoldsLeadWay(f, stand, u, 0.0f);
+        !UnitHoldsLeadWay(f, stand, u, kStandingUnitClearYd); // the walk bends, the party goes beside the lead
 }
 
 // kPlanFlagStandPullFightBack: when recovery (including a wipe rescue to a Rest or Move row before the stand) preserved
