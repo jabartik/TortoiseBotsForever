@@ -600,6 +600,15 @@ void TestMoveHealerGatherTuningRoundTrips()
     CHECK(tuned != DungeonRun::RunTuning{});
 }
 
+void TestHoldUnreachableLeadTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.holdUnreachableLead = true;
+    CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).holdUnreachableLead == true);
+    CHECK(DecodeTuning(ParseText("{}")).holdUnreachableLead == false);
+    CHECK(tuned != DungeonRun::RunTuning{});
+}
+
 // The run keys the policy reads that the tuning had not carried yet, the same round trip: a capture taken with them
 // replays with them. A record without them keeps the shipped values (pack mop-up on).
 void TestLaterRunKeysTuningRoundTrips()
@@ -1106,6 +1115,7 @@ int main()
     TestStandHoldOwnsTankTuningRoundTrips();
     TestLedgeLetGoTuningRoundTrips();
     TestMoveHealerGatherTuningRoundTrips();
+    TestHoldUnreachableLeadTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

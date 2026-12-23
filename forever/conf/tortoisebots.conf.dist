@@ -1982,6 +1982,21 @@ TortoiseBots.Run.RestSettleMs = 0
 TortoiseBots.Run.MoveHealerGather = 0
 
 #
+#    TortoiseBots.Run.HoldUnreachableLead
+#        Description: In a bot-led dungeon run, while the lead bot fights, a member's follow or "reach leader" walk is
+#                     not made when its route stops more than 10 yd short of its goal and leads more than 40 yd farther
+#                     from the lead bot than the member stands (a gallery or ledge with no walking way down). The
+#                     member stands there and fights what comes to it, and for 30 s after that fight, so that the run
+#                     can fetch it; then it walks as before. A route that reaches its goal is walked, however far round
+#                     it goes, and so is one that ends within spell distance of the lead bot on its floor. A player's
+#                     order is obeyed.
+#                     0 keeps the walk as before. Re-read on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldUnreachableLead = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
