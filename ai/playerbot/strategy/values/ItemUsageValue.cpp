@@ -878,14 +878,16 @@ RangedFacts ReadRangedFacts(Player* bot, PlayerbotAI* ai, ItemTemplate const* pr
 
 bool ItemUsageValue::ShootsAfterRangedSwap(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto)
 {
-    if (!bot || !proto || proto->GetClass() != ITEM_CLASS_WEAPON)
+    // Most usage queries are not about a pull weapon: answer those without reading the bags.
+    if (!bot || !proto || proto->GetClass() != ITEM_CLASS_WEAPON || !IsShotWeaponSub(proto->GetSubClass()))
         return true;
     return ai::ShootsAfterRangedSwap(ReadRangedFacts(bot, ai, proto));
 }
 
 bool ItemUsageValue::RangedShootsNow(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto)
 {
-    return bot && proto && proto->GetClass() == ITEM_CLASS_WEAPON && ai::RangedShootsNow(ReadRangedFacts(bot, ai, proto));
+    return bot && proto && proto->GetClass() == ITEM_CLASS_WEAPON && IsShotWeaponSub(proto->GetSubClass()) &&
+        ai::RangedShootsNow(ReadRangedFacts(bot, ai, proto));
 }
 
 ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
