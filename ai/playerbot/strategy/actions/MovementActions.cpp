@@ -8092,9 +8092,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         int const back = AoeTrailStep(trail, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() },
             [&](FollowTrailPoint const& point)
         {
+            // No sight test: the way back may bend round a corner, and it is ground the bot has walked.
             if (InsideAoeHazard(hazardCircle, point.x, point.y, point.z) ||
-                LandingInsideHazard(damagingHazards, point.x, point.y, point.z) ||
-                !bot->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight()))
+                LandingInsideHazard(damagingHazards, point.x, point.y, point.z))
                 return false;
             WorldPosition const to(bot->GetMapId(), point.x, point.y, point.z);
             std::vector<WorldPosition> const route = botPos.getPathTo(to, bot);
