@@ -1077,6 +1077,63 @@ static void TestPlayerDownOrAway()
     CHECK(PL::Tick(r, pl, f, ghost).empty());
 }
 
+// #1265: he dies far behind and does not release. The party walks back to his body as to any dead player's, a minute
+// without a raise is told to him, nothing else starts, and the bots follow him again once he is up.
+static void TestDeadLeaderIsGoneBackFor()
+{
+    DungeonPlan plan = Route();
+    auto dead = [](float yd)
+    {
+        Facts f = Seen({});
+        f.raiserName = "Prist";
+        f.players[0].alive = false;
+        f.players[0].yd = yd;
+        f.players[0].x = yd;
+        return f;
+    };
+    PL::Anchor body = Player(75);
+    body.alive = false;
+    std::string const back = MoveOrder(75.0f, 0.0f, 0.0f, false);
+    {
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        Facts f = dead(75);
+        CHECK(PL::Tick(r, pl, f, body).empty()); // the read is open: nobody walks blind
+        CHECK(r.corpseScanWanted && r.corpseScanX == 75.0f);
+        f.corpseRead = true;
+        CHECK(PL::Tick(r, pl, f, body) == back);
+        CHECK(pl.picked == PL::kNone && pl.held == PL::State::Held::None);
+        CHECK(PL::Tick(r, pl, Seen({}), Player(75)) == "follow");
+        CHECK(PL::Tick(r, pl, Seen({}), Player(75)).empty());
+        CHECK(r.playerRaiseOrder.empty() && r.playerRaiseMs == 0);
+    }
+    {
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        Facts const f = dead(20);
+        for (std::uint32_t ms = 0; ms < kPlayerRaiseSayMs; ms += kTickMs)
+            CHECK(PL::Tick(r, pl, f, body).empty());
+        CHECK(r.playerLine.find("have not raised you yet") != std::string::npos);
+        // Released: the party holds; the next body starts its wait and its line over.
+        PL::Anchor ghost = body;
+        ghost.ghost = true;
+        CHECK(PL::Tick(r, pl, f, ghost) == "stay");
+        CHECK(!r.playerRaiseSaid && r.playerRaiseMs == 0);
+    }
+    // A fight still on, or his own `stay`: nothing walks.
+    for (bool const fight : {true, false})
+    {
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        pl.stay = !fight;
+        Facts f = dead(75);
+        f.anyInCombat = fight;
+        f.corpseRead = true;
+        CHECK(PL::Tick(r, pl, f, body).empty());
+        CHECK(PL::Tick(r, pl, f, body).empty());
+    }
+}
+
 // The plan's last pack first: the bot-led end of plan does not end the run while packs are open; all down does.
 static void TestRunEndsWhenAllPacksAreDown()
 {
@@ -1885,6 +1942,7 @@ int main()
     TestIdleNoteNamesTheDoor();
     TestOtherTeamDoesNotHoldTheEnd();
     TestMovedSince();
+    TestDeadLeaderIsGoneBackFor();
     TestIdleNamesTheNextPack();
     TestIdleSaysTheFloor();
     TestPullWhenNearAndStill();
