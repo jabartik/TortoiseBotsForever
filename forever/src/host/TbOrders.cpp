@@ -1801,10 +1801,6 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
     // #1265: a player's explicit movement order (not the run's own) is not turned back by the leave-the-magma rule for ai::kLeaveMagmaPlayerOrderMs.
     if (!o.fromRun && (o.verb == "follow" || o.verb == "stay" || o.verb == "come" || o.verb == "move-direct"))
         ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().playerOrderMs = WorldTimer::getMSTime();
-    // A player's own order that moves the bot: a stay a run noted before it is not his any more.
-    if (!o.fromRun && (o.verb == "follow" || o.verb == "come" || o.verb == "move-direct" || o.verb == "flee" ||
-            o.verb == "guard" || o.verb == "freemove"))
-        ai->SetPlayerMovedSinceStay(true);
 
     // A sight pull's move that outlived its pull: reported as carried out (a late refusal would pause the run over an order only the sight
     // pull itself dropped), and it changes nothing.
@@ -2578,6 +2574,8 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (!untouched)
             ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::NewerMovementOrder);
     }
+    if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
+        BotMgr::Instance().NoteMovementOrder(bot, o.verb);
     return result;
 }
 
@@ -3792,7 +3790,7 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail,
 
 // Issue #331: see TbOrdersApi.h. A bot that is away (logged out, or no engine yet) keeps the stored role and the role map; BeforeEngineTick
 // applies the stored role to the kit before its first tick.
-bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMovement)
+bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
 {
     // A release (role 0) puts the bot's own role back, never "none" over its owner's order.
     role = run::roles::RoleAfterTemporary(role, PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid));
@@ -3801,14 +3799,13 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMove
     if (ai && ai->GetAiObjectContext())
     {
         std::string code, detail;
-        // Read before the kit rebuild, which writes the movement anew and so ends the run's mark and the pull's.
-        ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
-        auto const anchor = positions.find("pull hold");
-        bool const pullAnchor = anchor != positions.end() && anchor->second.isSet();
-        bool const runHold = ai->RunHoldActive() || ai->SightHoldInstalled();
-        bool const playersStay = !runHold && !pullAnchor && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
-        bool const follow = run::stoppolicy::RoleRestoreFollows(keepMovement, runHold, pullAnchor || ai->HasPullWindow(), playersStay);
-        bool const done = SetBotRole(bot, role, code, detail, follow);
+        bool const done = SetBotRole(bot, role, code, detail, false);
+        // The kit rebuild writes the movement anew: the player's word goes on it, and without one no hold is left over.
+        MovementOrder back = BotMgr::Instance().MovementOrderOf(guid);
+        if (back.word.empty())
+            back.word = "follow";
+        if (done)
+            engine::HoldMovement(bot, back);
         if (done)
             how = "engine";
         else

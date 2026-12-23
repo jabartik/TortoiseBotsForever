@@ -540,7 +540,7 @@ class SightHoldOverlayTest(unittest.TestCase):
 
     def test_settings_save_leaves_the_hold_out_and_writes_the_replaced_mode(self):
         save = body(SLICE, "void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)")
-        collect = save[save.index("auto collect = [ai, ownStay](BotState state)"):]
+        collect = save[save.index("auto collect = [ai, move, lent](BotState state)"):]
         self.assertIn("ai->SightHoldSnapshot(state, out);", collect)
         self.assertLess(collect.index("ai->SightHoldSnapshot(state, out);"), collect.index("return FormatStrategies(out);"))
         snap = body(AI_CPP, "void PlayerbotAI::SightHoldSnapshot(BotState type, std::vector<std::string>& names) const")

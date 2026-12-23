@@ -185,9 +185,8 @@ bool RoleHeldByFeature(Player* bot);
 // Issue #331: puts a role a run start set back, also when the bot is offline or has no engine. A bot in the world with an engine takes
 // the role now (SetBotRole: the stored role, the role map, the kit, `follow`), `how` = "engine"; without one the stored role and the role
 // map are written by guid and the kit follows at the bot's next engine tick (the BeforeEngineTick rule), `how` = "stored". No DB access.
-// `keepMovement`: the role only, no `follow` (a run's end: its own end order, or a newer order of the player's, says how the bot moves).
-// World thread only.
-bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMovement = false);
+// The bot moves on as the player last told it (BotMgr::MovementOrderOf), or follows.
+bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how);
 
 // R6 (review item 1): the run's cancel. `CancelRunOrders` removes the orders the run's executor queued for this bot (OrderSpec::fromRun) and have not run yet
 // (a hand-typed `.tb order` stays); the bot's last result becomes `fail:cancelled`. Returns how many. `EndRunPull` ends a pull the run started on this bot: the

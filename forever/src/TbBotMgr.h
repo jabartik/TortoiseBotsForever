@@ -9,7 +9,7 @@
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
 #include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
-#include "host/TbEngineMapPure.h"               // HeldMovement (core-free)
+#include "host/MovementOrderPure.h"             // the player's last movement order (core-free)
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
 #include "ai/playerbot/policy/world/PoolShareMobsPolicy.h"  // #24: pool bots leave camps to real players (core-free)
@@ -111,8 +111,10 @@ public:
     // online count and sessions is built from this; `IsFreeBot` tells a pool bot that is still playing free from one that got a
     // master (BindMaster clears `free`, so it leaves the count and is never logged out by the pool).
     bool IsPoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.pool; }
-    // Its next engine starts on follow, whatever the dropped one held (a placement whose row ended).
-    void ForgetHeld(ObjectGuid characterGuid) { if (auto itr = _bots.find(characterGuid); itr != _bots.end()) itr->second.held = HeldMovement(); }
+    // The player's last movement order to this bot (host/MovementOrderPure.h says who may write it). None for a character that is no bot.
+    MovementOrder MovementOrderOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() ? itr->second.move : MovementOrder(); }
+    void SetMovementOrder(ObjectGuid characterGuid, MovementOrder const& order) { if (auto itr = _bots.find(characterGuid); itr != _bots.end()) itr->second.move = order; }
+    void NoteMovementOrder(Player* bot, std::string const& verb);
     // D-3: an owner's alt (`.bot add`). #24 never applies to one (BotFacts::owned), and once it plays on its own it is free
     // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }
@@ -380,7 +382,8 @@ private:
         uint32 followBlockedMap = 0;
         uint32 followBlockedInstance = 0;
         uint32 followRetryMs = 0;
-        HeldMovement held;              // what its engine was told to hold when it was dropped (DropBrain)
+        MovementOrder move;             // the player's last movement order
+        bool onTrip = false;            // its engine went while a pinned trip was on: it follows nobody through a door
         uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
@@ -466,6 +469,7 @@ private:
     void DeadBackstop(Bot& bot, Player* me);
     void RepopDoorWatch(Bot& bot, Player* me);
     void DropBrain(Bot& bot);
+    void GiveMovementBack(Bot& bot, Player* me);
     // R10 (S2): the master is gone: take the brain down and wait out the grace (or log the bot out at once when the grace is 0).
     void DetachFromMaster(Bot& bot);
     // R10 (S2): one update of a bot whose master is away. True when the master is back in the world and the bot has been re-bound.

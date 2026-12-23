@@ -31,6 +31,7 @@ namespace
 struct Memory
 {
     std::vector<ObjectGuid> bots;
+    std::map<ObjectGuid, MovementOrder> moves;      // what he last told each: it stands when they are back
     uint32 lostMs = 0;
     bool added = false;             // he is back and the bots were asked for
 };
@@ -67,7 +68,10 @@ void NoteLogout(Player* player)
             if (mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId() &&
                 (master == guid || mgr.MasterOf(master) == guid) &&
                 std::find(memory.bots.begin(), memory.bots.end(), slot.guid) == memory.bots.end())
+            {
                 memory.bots.push_back(slot.guid);
+                memory.moves[slot.guid] = mgr.MovementOrderOf(slot.guid);
+            }
         }
     if (!Remembers(Minutes(), false, session->PlayerDisconnected(), memory.bots.size()))
         return;                     // a `/logout` forgets what was remembered
@@ -111,6 +115,7 @@ void NoteLogin(Player* player)
             continue;
         }
         asked.push_back(bot);
+        BotMgr::Instance().SetMovementOrder(bot, itr->second.moves[bot]);
         names += (names.empty() ? "" : ", ") + name;
     }
     if (!asked.empty())
