@@ -217,6 +217,7 @@ restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/d
 restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:523
 balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
+balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
 balance	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
 balance	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
@@ -247,6 +248,7 @@ balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strat
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:392
 bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
+bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
 bear	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
 bear	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
@@ -277,6 +279,7 @@ bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:392
 feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
+feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
 feral	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
 feral	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
@@ -307,6 +310,7 @@ feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strateg
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:392
 restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
+restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
 restoration	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
 restoration	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536

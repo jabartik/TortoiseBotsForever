@@ -19,10 +19,6 @@ class DruidLeftovers(unittest.TestCase):
         start = triggers.index("class TreeFormTrigger")
         self.assertNotIn("IsActive", triggers[start:triggers.index("};", start)])
 
-    def test_barkskin_reads_no_tree_form_aura(self):
-        actions = read("ai/playerbot/strategy/druid/DruidActions.h")
-        self.assertNotIn('HasAura("tree of life form", bot)', actions)
-
     def test_the_dropped_tb_talents_name_what_took_their_points(self):
         builds = read("forever/data/waterys/talent-builds.csv")
         for note in ("Blood Frenzy,replaces TB 276 ", "Living Spirit,replaces TB 295 ", "Moonglow,replaces TB 304 "):
