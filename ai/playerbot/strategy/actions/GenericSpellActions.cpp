@@ -145,8 +145,10 @@ bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, 
         return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
 
     WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    // A chain jumps from its target: the core measures it in 3D with both units' combat reach.
+    float const chainSourceReach = IsChainSpell(info) ? spellTarget->GetCombatReach() : -1.0f;
     return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
-        spareNeutral, cone, faceX, faceY);
+        spareNeutral, cone, faceX, faceY, chainSourceReach);
 }
 
 // The spell on a live cast bar (preparing or channeling), 0 when none. A

@@ -101,6 +101,23 @@ namespace ai
         return area;
     }
 
+    // Whether the spell spreads by jumping from its target (Chain Lightning, Multi-Shot, Cleave) and names no enemy area.
+    inline bool IsChainSpell(SpellInfo const* spellInfo)
+    {
+        bool chain = false;
+        if (spellInfo)
+            for (auto const& effect : spellInfo->GetEffects())
+            {
+                for (uint32 const target : { effect.TargetA.GetTarget(), effect.TargetB.GetTarget() })
+                    if (target == TARGET_UNIT_SRC_AREA_ENEMY || target == TARGET_UNIT_DEST_AREA_ENEMY ||
+                        target == TARGET_UNIT_CONE_ENEMY_24 || target == TARGET_DEST_DYNOBJ_ENEMY ||
+                        target == TARGET_DEST_CASTER_UNK_36)
+                        return false;
+                chain = chain || (effect.TargetA.GetTarget() == TARGET_UNIT_TARGET_ENEMY && effect.ChainTargets > 1);
+            }
+        return chain;
+    }
+
     // The angle in degrees of a spell whose area is a cone before the caster (Cone of Cold: 60), 0 for any other.
     inline float ConeDegreesOf(SpellInfo const* spellInfo)
     {

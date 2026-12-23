@@ -55,6 +55,22 @@ namespace ai
             combatReach);
     }
 
+    // The core's hit test for a unit `horizontalDistance` / `heightDifference` from the area's centre. An area (cones too) is
+    // a cylinder: 2D under radius + the unit's combat reach, the height within the radius (WorldObject::IsInRange2d). A chain
+    // jump (`chainSourceReach` >= 0, the combat reach of the unit jumped from) is 3D with both reaches (IsWithinDist).
+    inline bool SpellHitsUnit(float horizontalDistance, float heightDifference, float radius, float combatReach,
+        float chainSourceReach = -1.0f)
+    {
+        if (radius <= 0.0f)
+            return false;
+        if (chainSourceReach >= 0.0f)
+        {
+            float const max = radius + chainSourceReach + combatReach;
+            return horizontalDistance * horizontalDistance + heightDifference * heightDifference < max * max;
+        }
+        return horizontalDistance < radius + combatReach && std::fabs(heightDifference) <= radius;
+    }
+
     // What the bot reads of one creature near the blast.
     struct AreaEnemyFacts
     {
@@ -72,6 +88,8 @@ namespace ai
         bool fightsGroup = false;     // in combat with the caster's group (victim or threat on a member or a member's pet)
         float horizontalDistance = 0.0f;  // 2D distance from the aim point
         float heightDifference = 0.0f;    // z of the unit minus z of the aim point
+        float combatReach = 0.0f;         // the unit's own, which the core adds to every area's radius
+        float chainSourceReach = -1.0f;   // a chain jump: the combat reach of the unit it jumps from; -1 for an area
     };
 
     // Whether the unit is an enemy the blast could pull: a living, attackable creature that is not a critter, totem,
@@ -85,14 +103,15 @@ namespace ai
         return !f.fightsGroup;
     }
 
-    // The reach around the aim point inside which an uninvolved enemy vetoes the cast: the spell's real radius plus 2 yd,
-    // measured from the unit's position (the margin covers its body). `reachRadius` is AreaGuardReach.
+    // The reach around the aim point inside which an uninvolved enemy vetoes the cast: the core's hit test at the spell's
+    // real radius plus 2 yd. `reachRadius` is AreaGuardReach.
     // `spareNeutral` (an emergency spell, see IsEmergencyAreaSpell): a neutral creature does not veto.
     inline bool UninvolvedEnemyInReach(AreaEnemyFacts const& f, float reachRadius, bool spareNeutral = false)
     {
         if (spareNeutral && f.neutral)
             return false;
-        return IsUninvolvedEnemy(f) && CcAreaCylinderContains(f.horizontalDistance, f.heightDifference, reachRadius, 0.0f);
+        return IsUninvolvedEnemy(f) && SpellHitsUnit(f.horizontalDistance, f.heightDifference, reachRadius, f.combatReach,
+            f.chainSourceReach);
     }
 
     // True when any candidate `facts(guid, out)` fills is an uninvolved enemy inside the reach. `facts` returns false for

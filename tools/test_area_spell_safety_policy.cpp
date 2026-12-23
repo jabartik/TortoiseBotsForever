@@ -391,6 +391,28 @@ int main()
         CHECK(ai::AreaEffectAtDest(16, 87) && ai::AreaEffectAtDest(16, 16) && ai::AreaEffectAtDest(28, 0));
     }
 
+    // 14. THE UNIT'S COMBAT REACH --------------------------------------------------------------------------------------
+    {
+        // The core hits a unit inside radius + its combat reach (2D): an idle mob with 4 yd reach 11 yd from an 8 yd
+        // Blizzard is hit, so it vetoes; past radius + margin + reach it does not.
+        Unit big = Idle(11.0f);
+        big.facts.combatReach = 4.0f;
+        CHECK(UninvolvedVeto(OneUnit(big), Reach()));
+        big.distance = 14.5f;
+        CHECK(!UninvolvedVeto(OneUnit(big), Reach()));
+        // The reach does not stretch the height limit of the cylinder.
+        big.distance = 2.0f;
+        big.height = 11.0f;
+        CHECK(!UninvolvedVeto(OneUnit(big), Reach()));
+        // A chain jump is measured in 3D, with the reach of both ends (jump 10 yd + margin 2).
+        Unit jumped = Idle(13.0f);
+        jumped.facts.combatReach = 1.5f;
+        jumped.facts.chainSourceReach = 1.5f;
+        CHECK(UninvolvedVeto(OneUnit(jumped), 12.0f));
+        jumped.height = 9.0f;                              // 15.8 yd in 3D
+        CHECK(!UninvolvedVeto(OneUnit(jumped), 12.0f));
+    }
+
     if (g_failed)
     {
         std::fprintf(stderr, "%d check(s) failed\n", g_failed);

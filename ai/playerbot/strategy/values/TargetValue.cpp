@@ -601,7 +601,7 @@ bool CcGuard::FightsGroup(Unit* unit)
 }
 
 bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell, bool spareNeutral,
-    float coneDegrees, float faceX, float faceY)
+    float coneDegrees, float faceX, float faceY, float chainSourceReach)
 {
     Player* const bot = ai->GetBot();
     if (!bot || !bot->IsInWorld() || reach <= 0.0f)
@@ -610,7 +610,7 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
         ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
     uint32 const mapId = bot->GetMapId();
     return ai::AnyUninvolvedEnemyInArea(possible,
-        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
+        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY, chainSourceReach](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
         {
             Unit* const unit = ai->GetUnit(guid);
             if (!unit || unit->GetMapId() != mapId)
@@ -618,7 +618,9 @@ bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellI
             // Cheap tests first: the area, then the unit's kind, then the group's fight, then the attack test.
             f.horizontalDistance = unit->GetExactDist2d(x, y);
             f.heightDifference = unit->GetPositionZ() - z;
-            if (!ai::CcAreaCylinderContains(f.horizontalDistance, f.heightDifference, reach, 0.0f) ||
+            f.combatReach = unit->GetCombatReach();
+            f.chainSourceReach = chainSourceReach;
+            if (!ai::SpellHitsUnit(f.horizontalDistance, f.heightDifference, reach, f.combatReach, chainSourceReach) ||
                 !ai::InCone(faceX, faceY, unit->GetPositionX() - x, unit->GetPositionY() - y, coneDegrees,
                     unit->GetCombatReach()))
                 return false;
@@ -649,8 +651,9 @@ bool CcGuard::UninvolvedEnemyInSwingReach()
     Player* const bot = ai->GetBot();
     if (!bot || !ai::UninvolvedVetoApplies(true, ai->IsTank(bot)))
         return false;
+    // The copied swing is a melee chain from the caster.
     return UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-        float(ATTACK_DISTANCE) + ai::kAreaUninvolvedMarginYd);
+        float(ATTACK_DISTANCE) + ai::kAreaUninvolvedMarginYd, nullptr, false, 0.0f, 0.0f, 0.0f, bot->GetCombatReach());
 }
 
 bool CcGuard::AreaChannelStop(Spell const* spell)
@@ -687,8 +690,7 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
             Unit* const unit = ai->GetUnit(guid);
             if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
                 continue;
-            if (!ai::CcAreaCylinderContains(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius,
-                    unit->GetCombatReach()))
+            if (!ai::SpellHitsUnit(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius, unit->GetCombatReach()))
                 continue;
             bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
             if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
