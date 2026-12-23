@@ -21542,6 +21542,9 @@ static void TestFellThroughMemberIsBroughtOutsideARegroup()
         Outcome out;
         for (int i = 0; i < 400 && !out.brought && !out.paused; ++i)
         {
+            // It keeps moving and gets no nearer: not the member stuck where it stands, which the gather's own teleport
+            // takes (TestMemberStuckSinceItsSummonIsBroughtBeforeThePause).
+            f.members[1].x += 0.2f;
             std::string const o = Tick(r, f);
             if (o == "bring Rogue")
             {
@@ -30490,6 +30493,78 @@ static void TestEmptyPlan()
 // scorpid pit's navmesh hole (-163.5 298.7). The regroup's ceiling skipped
 // her and paused. A bot that stands still now is summoned, once per regroup;
 // then one more gather window, then the pause.
+// #1265, Shaper's Terrace step 3 (core 0.1.43): the hunter stood on the cliff's drop, 96 yd from the tank; the path walk and
+// two summons did not move it and the run paused. The teleport that brought it after the resume now comes before the pause:
+// once a member a step, only for a member that has not moved 2 yd since its summon, only out of combat, bots only.
+static void TestMemberStuckSinceItsSummonIsBroughtBeforeThePause()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    auto run = [&plan](bool bringKey, float stepEveryTick, bool playerLed, std::string& orders)
+    {
+        Run r = Start(&plan);
+        r.playerLed = playerLed;
+        Facts f = Party(0);
+        f.reviveRouteReturn = bringKey;
+        f.maxMemberYd = 96;
+        f.members = {Mem("Tanky", 0), Mem("Hunty", 96)};
+        f.units = {Unit(7, 1, 20)};
+        for (std::uint32_t i = 0; i < 600 && r.state == State::Running; ++i)
+        {
+            f.members[1].x += (i % 2 ? stepEveryTick : 0.0f);
+            std::string const order = Tick(r, f);
+            orders += order + "|";
+        }
+        return r;
+    };
+    std::string orders;
+    Run r = run(true, 0.0f, false, orders);
+    CHECK(r.state == State::Paused && r.note.find("did not gather") != std::string::npos);
+    size_t const bring = orders.find("bring Hunty|");
+    CHECK(bring != std::string::npos);
+    CHECK(orders.find("summon Hunty|") < bring);
+    CHECK(orders.find("bring Hunty|", bring + 1) == std::string::npos); // once a row
+    // It moved 3 yd since its summon: no teleport, the pause as before.
+    orders.clear();
+    CHECK(run(true, 3.0f, false, orders).state == State::Paused && orders.find("bring ") == std::string::npos);
+    // The teleport key off, and a player-led run: none.
+    orders.clear();
+    run(false, 0.0f, false, orders);
+    CHECK(orders.find("bring ") == std::string::npos);
+
+    // The ceiling itself: in a fight, or with a real player in the party, no teleport.
+    Run c = Start(&plan);
+    Facts f = Party(0);
+    f.reviveRouteReturn = true;
+    f.maxMemberYd = 96;
+    f.members = {Mem("Tanky", 0), Mem("Hunty", 96)};
+    MarkSummoned(c, "Hunty");
+    NoteSummonSpots(c, f);
+    auto ceiling = [](Run run, const Facts& facts)
+    {
+        run.straggle["Hunty"] = {kStragglerWalkMs, 2, kStragglerSettleMs};
+        std::string order;
+        GatherCeiling(run, facts, order, "the party did not gather");
+        return order;
+    };
+    CHECK(ceiling(c, f) == "bring Hunty");
+    Facts fight = f;
+    fight.anyInCombat = true;
+    CHECK(ceiling(c, fight).empty());
+    Facts own = f;
+    own.members[1].inCombat = true;
+    CHECK(ceiling(c, own).find("bring") == std::string::npos);
+    Facts floor = f;
+    floor.leadOffFloor = true;
+    CHECK(ceiling(c, floor).empty());
+    Facts player = f;
+    player.players.resize(1);
+    CHECK(ceiling(c, player).empty());
+    Run led = c;
+    led.playerLed = true;
+    CHECK(ceiling(led, f).empty());
+}
+
 static void TestStuckStragglerThatMovedIsSummoned()
 {
     DungeonPlan plan;
@@ -108207,6 +108282,7 @@ int main()
     TestEngageReplayUldamanStep85();
     TestEmptyPlan();
     TestStuckStragglerThatMovedIsSummoned();
+    TestMemberStuckSinceItsSummonIsBroughtBeforeThePause();
     TestApproachHopSummonsBeforePause();
     TestLeadOnlyDeathRecovers();
     TestDeathWhileWalkingBlocksTheStep();
