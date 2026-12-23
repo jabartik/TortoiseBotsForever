@@ -11855,6 +11855,121 @@ static void TestHeldBodyIsReleasedInAPlayersParty()
     }
 }
 
+// #1265: the player dies behind the party and nobody fights. A bot that can resurrect is alive: the run reads the live units
+// round his body, and the party goes back when none holds it or the way and the way is short; else, or when a minute brought
+// no raise, one line says what he can do. A party with no player in it is as before.
+static void TestDeadPlayerIsGoneBackFor()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 20)};
+    auto scene = [](float yd, bool ghost, std::string const& raiser)
+    {
+        Facts f = Party(0);
+        f.members = {Mem("Tanky", 0), Mem("Prist", 3)};
+        f.maxMemberYd = 3;
+        f.raiserName = raiser;
+        PlayerFact p;
+        p.name = "Mage";
+        p.alive = false;
+        p.ghost = ghost;
+        p.yd = yd;
+        p.x = yd < 1000.0f ? yd : 75.0f;
+        f.players = {p};
+        return f;
+    };
+    auto regroup = [&plan]()
+    {
+        Run r = Start(&plan);
+        r.regroup = true;
+        return r;
+    };
+    // The glue's read of the live units round the body, when the run asks for it.
+    auto read = [](Run const& r, Facts& f, float packX)
+    {
+        f.corpseRead = r.corpseScanWanted;
+        f.corpseReach.clear();
+        if (packX >= 0.0f)
+        {
+            StandPackReach unit;
+            unit.guid = 0x51;
+            unit.entry = 7011;
+            unit.x = packX;
+            unit.reachYd = 15.0f;
+            f.corpseReach.push_back(unit);
+        }
+    };
+    std::string const back = MoveOrder(75.0f, 0.0f, 0.0f, false);
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        CHECK(Tick(r, f) != back); // the read is open: nobody walks blind
+        CHECK(r.corpseScanWanted && r.corpseScanX == 75.0f);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+        CHECK(r.playerLine.empty() && r.note.find("75.0 yd from the lead bot") != std::string::npos);
+        // The host refused the way (its real route passes a pack, or it is too long): the line says so, no more orders.
+        OrderRefused(r, back, "pack: the way passes a live, unpulled pack");
+        for (int i = 0; i < 10; ++i)
+        {
+            read(r, f, -1.0f);
+            CHECK(Tick(r, f) != back);
+        }
+        CHECK(r.playerLine.find("the way back to your body is not safe") != std::string::npos);
+    }
+    // A unit no plan row knows beside the body, or on the straight way: the line, and nobody walks into it.
+    for (float const packX : {80.0f, 40.0f})
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        Tick(r, f);
+        read(r, f, packX);
+        CHECK(Tick(r, f) != back);
+        CHECK(r.playerLine.find("a live pack") != std::string::npos);
+        CHECK(r.playerLine.find(".bot run pause, then .bot summon") != std::string::npos);
+    }
+    // Too far back to be walked to.
+    {
+        Run r = regroup();
+        Facts f = scene(200.0f, false, "Prist");
+        CHECK(Tick(r, f).rfind("move 200", 0) != 0);
+        CHECK(r.playerLine.find("too far") != std::string::npos);
+    }
+    // Within resurrection range the raiser's own AI does it: nothing is ordered; a minute without one says so, once.
+    {
+        Run r = regroup();
+        Facts f = scene(20.0f, false, "Prist");
+        for (std::uint32_t ms = 0; ms < kPlayerRaiseSayMs; ms += kTickMs)
+            CHECK(Tick(r, f).rfind("move 20", 0) != 0);
+        CHECK(r.playerLine.find("have not raised you yet") != std::string::npos);
+        r.playerLine.clear();
+        Tick(r, f);
+        CHECK(r.playerLine.empty());
+    }
+    // In another copy of the dungeon: no number, no promise that walking back helps.
+    {
+        Run r = regroup();
+        Facts f = scene(1000.0f, false, "Prist");
+        CHECK(Tick(r, f) != back);
+        CHECK(r.playerLine == "you are in another copy of the dungeon: walk out and in again.");
+    }
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "");
+        CHECK(Tick(r, f) != back && r.playerLine.find("no bot alive can resurrect") != std::string::npos);
+    }
+    // A released ghost runs back by himself; a party with no player is as before.
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, true, "Prist");
+        CHECK(Tick(r, f) != back && r.playerLine.empty());
+        Run bots = regroup();
+        Facts g = scene(75.0f, false, "Prist");
+        g.players.clear();
+        for (int i = 0; i < 70; ++i)
+            CHECK(Tick(bots, g) != back && bots.playerLine.empty() && !bots.corpseScanWanted);
+    }
+}
+
 static void TestReviveNeverOnABodyNextToALivePack()
 {
     DungeonPlan plan;
@@ -122107,6 +122222,7 @@ int main()
     TestSkipOfALivingBossWithDeadTakesTheEntranceWay();
     TestSkipOfALivingBossMeasuresTheWay();
     TestFewDeadReviveBeforePull();
+    TestDeadPlayerIsGoneBackFor();
     TestReviveNeverOnABodyNextToALivePack();
     TestHeldBodyIsReleasedInAPlayersParty();
     TestRezHoldStaysThroughTheStandRowReturn();

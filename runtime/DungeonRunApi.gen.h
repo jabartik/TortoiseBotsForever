@@ -134,6 +134,8 @@ bool RenamePauseToLeadOffMap(Run& r, bool present, bool inWorld, bool teleportin
 
 bool LeadBackWhilePaused(Run& r, bool leadBack, std::uint32_t dt);
 
+bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt);
+
 void PausePlayer(Run& r, const std::string& why);
 
 const ai::PlanLegNeed* LegDoorNeed(const Run& r);
