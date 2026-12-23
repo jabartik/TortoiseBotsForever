@@ -115041,9 +115041,10 @@ static void TestHazardRestMemberInsideWalksOnTheFirstTick()
         std::string const order = Tick(r, in);
         CHECK(order != HazardWalk(in.members[1]));
     }
-    // ... one standing INSIDE it (350 a second) walks on the first tick.
+    // ... one standing INSIDE it (350 a second), still for a second, walks at once, whatever order it just had.
     {
         Run r = Start(&plan);
+        HazardIdle(r);
         r.hazardOrderAge["Mage"] = 1000;
         Facts in = HazardRestFacts(true);
         in.members[1].hazardInside = true;
@@ -115258,6 +115259,7 @@ static void TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick()
     int const pick = HazardRestChoosePoint(c, true);
     CHECK(pick == 0);
     Run r = Start(&plan);
+    HazardIdle(r);
     Facts in = HazardRestFacts(true, pick == 0);
     in.members[1].hazardInside = true;
     in.members[1].healthPct = 100;
@@ -115352,6 +115354,51 @@ static void TestHazardRestNoWalkOutAndInAndOut()
         CHECK(Tick(r, in) != HazardWalk(in.members[1])); // the same effect, no health lost: not walked again
     in.members[1].healthPct = 60;
     CHECK(Tick(r, in) == HazardWalk(in.members[1])); // it hurts: out again
+    SetTuning(saved);
+}
+
+// #1265 round 9: a member crossing an effect on the run's own walk is not turned back at its edge; it is walked out once it stands in it.
+static void TestHazardRestAWalkingMemberIsNotTurnedBack()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    Facts in = HazardRestFacts(true);
+    in.members[1].hazardInside = true;
+    for (int i = 0; i < 4; ++i)
+    {
+        in.members[1].x = 3.0f + 5.0f * static_cast<float>(i); // it walks on, 5 yd a second
+        CHECK(Tick(r, in) != HazardWalk(in.members[1]));
+    }
+    CHECK(Tick(r, in) == HazardWalk(in.members[1])); // it has stood a second: out
+    SetTuning(saved);
+}
+
+// The health that counts for "it hurts" is the one at the re-entry, not the one at the exit.
+static void TestHazardRestHealedMemberSentBackIsWalkedOutWhenItHurts()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    Run r = Start(&plan);
+    HazardIdle(r);
+    Facts in = HazardRestFacts(true);
+    in.members[1].hazardInside = true;
+    in.members[1].healthPct = 30;
+    CHECK(Tick(r, in) == HazardWalk(in.members[1]));
+    Facts clear = HazardRestFacts(false);
+    clear.members[1].healthPct = 30;
+    Tick(r, clear);
+    clear.members[1].healthPct = 90; // healed outside
+    Tick(r, clear);
+    in.members[1].healthPct = 90;
+    CHECK(Tick(r, in) != HazardWalk(in.members[1])); // back in, nothing lost yet
+    in.members[1].healthPct = 80;
+    bool walked = false;
+    for (int i = 0; i < 2 && !walked; ++i)
+        walked = Tick(r, in) == HazardWalk(in.members[1]);
+    CHECK(walked); // it lost health since it came back: out again, long before 30 %
     SetTuning(saved);
 }
 
@@ -117786,6 +117833,8 @@ int main()
     TestHazardRestMoveIntoACloudGoesOutAndTheRunGoesOn();
     TestHazardRestPullWaitsForACoveredStandOnly();
     TestHazardRestNoWalkOutAndInAndOut();
+    TestHazardRestAWalkingMemberIsNotTurnedBack();
+    TestHazardRestHealedMemberSentBackIsWalkedOutWhenItHurts();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();

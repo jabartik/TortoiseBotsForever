@@ -1997,19 +1997,19 @@ TortoiseBots.Run.PackMopUp = 1
 #    TortoiseBots.Run.HazardRest
 #        Description: A member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging
 #                     ground effect (a creature's poison cloud or ring on the floor, or a creature's periodic ground
-#                     aura; a friend's or player's effect never counts) is walked out of it. One INSIDE goes at once,
-#                     in every phase, to a point clear of every effect outside every idle pack's aggro reach, or with
-#                     no such point the shortest way out. One only near waits to stand idle, and only while the run
-#                     waits or rests. Meanwhile no rest starts and a running one is suspended, to go on to its end
-#                     lines. No walk out for a member in the air, on a hop or ledge row, part of a pull that is out,
-#                     casting, looting or carrying out a click or loot order; he does not stop the others resting. No
-#                     order of the run is held back or changed for an effect, but a pull whose stand lies in one
-#                     waits, 30 s for each effect at most. A member walked out of an effect is not walked out of the
-#                     same one again for 10 s unless he loses health there. The walks stop after 25 s per step; a
-#                     member stuck inside keeps the rest waiting 25 s more, then the run pauses. Both clocks start
-#                     over once nobody stood in an effect for 3 s. Events "hazard-rest", "hazard-wait". A player-led
-#                     run is neither held nor helped. Re-read by .reload config; a running run uses the new value on
-#                     its next tick.
+#                     aura; a friend's or player's effect never counts) is walked out of it. One INSIDE goes once it
+#                     has stood for a second (one crossing on the run's walk is not turned back), in every phase, to a
+#                     point clear of every effect outside every idle pack's aggro reach, or with no such point the
+#                     shortest way out. One only near waits to stand idle, and only while the run waits or rests.
+#                     Meanwhile no rest starts and a running one is suspended, to go on to its end lines. No walk out
+#                     for a member in the air, on a hop or ledge row, part of a pull that is out, casting, looting or
+#                     carrying out a click or loot order; he does not stop the others resting. No order of the run is
+#                     held back or changed for an effect, but a pull whose stand lies in one waits, 30 s for each
+#                     effect at most. A member walked out of an effect is not walked out of the same one again for 10
+#                     s unless he loses health after coming back. The walks stop after 25 s per step; a member stuck
+#                     inside keeps the rest waiting 25 s more, then the run pauses. Both clocks start over once nobody
+#                     stood in an effect for 3 s. Events "hazard-rest", "hazard-wait". A player-led run is neither
+#                     held nor helped. Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 

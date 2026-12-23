@@ -4462,12 +4462,12 @@ struct Run
     std::uint32_t hazardRestMs = 0;
     bool hazardRestGaveUp = false;
     std::unordered_map<std::string, std::uint32_t> hazardRestSent;
-    // The effect each member was last walked out of (kHazardRewalkMs): its spell and centre, his health when he got out, and the time since.
+    // The effect each member was last walked out of (kHazardRewalkMs): its spell and centre, the time since, his health at re-entry.
     struct HazardLeft
     {
         std::uint32_t spell = 0, healthPct = 100, ageMs = 0;
         float cx = 0.0f, cy = 0.0f;
-        bool out = false;
+        bool out = false, back = false; // got out; came back into the same effect (healthPct: at that re-entry)
     };
     std::unordered_map<std::string, HazardLeft> hazardWalked;
     std::uint32_t hazardSendWaitMs = 0; // ms the pull has waited for the effect over its stand (HazardPullBlocked)
@@ -55662,20 +55662,21 @@ inline bool HazardWalkExempt(const Run& r, const Facts& f, const MemberFact& m)
     return m.airborne || HazardRowUnderWay(r) || HazardPullOut(r) || HazardMemberBusy(r, f, m);
 }
 
-// TortoiseBots.Run.HazardRest: the member got out of this very effect under kHazardRewalkMs ago and has lost no health since: sent back
-// in by the run, it is not walked out again yet (no walking out and in and out).
+// TortoiseBots.Run.HazardRest: the member got out of this very effect under kHazardRewalkMs ago and, sent back in by the run, has lost no
+// health since it came back: it is not walked out again yet (no walking out and in and out).
 inline bool HazardJustLeft(const Run& r, const MemberFact& m)
 {
     auto const it = r.hazardWalked.find(m.name);
     return it != r.hazardWalked.end() && it->second.out && it->second.ageMs < kHazardRewalkMs && it->second.spell == m.hazardSpell &&
         std::fabs(it->second.cx - m.hazardCx) < 1.0f && std::fabs(it->second.cy - m.hazardCy) < 1.0f &&
-        m.healthPct >= it->second.healthPct;
+        (!it->second.back || m.healthPct >= it->second.healthPct);
 }
 
-// TortoiseBots.Run.HazardRest, who holds the run this tick: 0 nobody ("not mine": the normal rules go on); 1 a member is being walked out
-// of the effect (a walk is under way or ordered); 2 a member stands INSIDE an effect with no walk out of it (the 25 s spent or no way
-// found): the one exception, the rest waits for the effect to end (HazardRestTick, 25 s at most). A member INSIDE an effect holds in every
-// phase (a walk back, a hop, a pull too); one only near it only while the run waits or rests (HazardWalkPhaseOk); never in a player-led run.
+// TortoiseBots.Run.HazardRest, who holds the run this tick: 0 nobody (the normal rules go on); 1 a member is being walked out of an
+// effect (a walk is under way or coming); 2 a member stands INSIDE an effect with no walk out of it (the 25 s spent or no way found): the
+// rest waits for the effect to end (HazardRestTick, 25 s at most). A member INSIDE an effect counts in every phase; one only near it only
+// while the run waits or rests (HazardWalkPhaseOk). Never an exempt member (HazardWalkExempt) and never in a player-led run. It holds the
+// rest only: no order of the run is held back or changed.
 inline int HazardRestHolder(const Run& r, const Facts& f)
 {
     if (!Tuning().hazardRest || r.state != State::Running || r.playerLed)
@@ -55724,13 +55725,13 @@ inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, st
             r.hazardOrderAge[m.name] = 0;
 }
 
-// TortoiseBots.Run.HazardRest, the walk: a member that stands in (or within kHazardRestEdgeYd of) a hostile damaging ground effect and is
-// not itself in combat is walked to the point the glue read for it while the run waits or rests (HazardWalkPhaseOk), whoever else
-// fights, when it stands idle (HazardRestIdleMs) and no run order of its own is younger than kHazardRestQuietMs. One order a tick, to
-// the flagged member whose last walk-out order is the oldest (a member without one first: none is starved), again every
-// kHazardRestOrderMs. The 25 s (kHazardRestCapMs) count walk-out time per plan STEP and a clear does not reset them
-// (hazardRestGaveUp). A member the glue found no point for gets one event and no walk. A player-led run keeps its own walk (the player
-// moves the party): not held, not helped. True when an order went.
+// TortoiseBots.Run.HazardRest, the walk out: a member that stands in an effect and is not itself in combat or exempt is walked to the
+// point the glue read for it, once it has not moved for kHazardRestIdleMs (one crossing an effect on the run's own walk is not turned
+// back at its edge). One only near it (within kHazardRestEdgeYd) also waits kHazardRestQuietMs after its last run order, and is walked
+// only while the run waits or rests. One order a tick, to the member whose last walk-out order is the oldest, again every
+// kHazardRestOrderMs. The 25 s (kHazardRestCapMs) count per plan step and start over after 3 s with nobody in an effect. A member just
+// out of an effect is not walked out of it again for kHazardRewalkMs unless it loses health after coming back (HazardJustLeft). A member
+// with no point gets one event and no walk. A player-led run keeps its own walk. True when an order went.
 inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     if (r.hazardRestStep != r.step)
@@ -55751,12 +55752,18 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
         if (left == r.hazardWalked.end())
             continue;
         if (left->second.out)
-            left->second.ageMs = std::min(kHazardRewalkMs, left->second.ageMs + dt);
-        else if (!m.hazard)
         {
-            left->second.out = true; // he got out
-            left->second.healthPct = m.healthPct;
+            left->second.ageMs = std::min(kHazardRewalkMs, left->second.ageMs + dt);
+            if (!m.hazard)
+                left->second.back = false;
+            else if (!left->second.back)
+            {
+                left->second.back = true; // sent back in: what he loses from here on is this effect's
+                left->second.healthPct = m.healthPct;
+            }
         }
+        else if (!m.hazard)
+            left->second.out = true; // he got out
     }
     bool anyPoint = false;
     bool anyFlag = false;
@@ -55820,14 +55827,15 @@ inline bool HazardWalkOutTick(Run& r, const Facts& f, std::uint32_t dt, std::str
     {
         if (!m.hazard || m.inCombat || !m.hazardOutKnown || HazardWalkExempt(r, f, m) || HazardJustLeft(r, m))
             continue;
+        // The watch is fed later in the tick (UpdateStill), so this tick counts when the member has not left its watch spot.
+        auto const still = r.still.find(m.name);
+        if (still == r.still.end() || still->second.ms + dt < kHazardRestIdleMs ||
+            ai::PlanDistance(m.x, m.y, m.z, still->second.x, still->second.y, still->second.z) >= kStillYd)
+            continue; // it is moving (on the run's walk, or its way out): no turning back at an effect's edge
         if (!m.hazardInside)
         {
             if (!HazardWalkPhaseOk(r))
                 continue; // near it, not in it: only while the run waits or rests (a member INSIDE walks in every phase)
-            // Only a member that is NOT inside the effect waits for idleness and quiet (350 a second leaves no time to wait).
-            auto const still = r.still.find(m.name);
-            if (still == r.still.end() || still->second.ms < kHazardRestIdleMs)
-                continue; // it is moving: the walk is the run's, or its own way out
             auto const quiet = r.hazardOrderAge.find(m.name);
             if (quiet != r.hazardOrderAge.end() && quiet->second < kHazardRestQuietMs)
                 continue;
