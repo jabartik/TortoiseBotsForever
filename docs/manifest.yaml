@@ -196,7 +196,7 @@ nodes:
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
-    summary: The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 65 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results.
+    summary: The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 60 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results.
   - id: play-dungeons-the-shapers-terrace
     path: play/dungeons/the-shapers-terrace.md
     category: play

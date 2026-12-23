@@ -1,6 +1,4 @@
 # the_drowned_city clearance pins (forever/tools/plan_clearance.py load_pins): a pin holds only while the distance stays at
-# floor_yd or more, and a pin no finding needs fails the plan test. Core 0.1.43 (2026_12_12_39 and 2026_12_13_32) moved the
-# six Undying Offerings 263899 and the 18 flooded-quarter spawns 35-63 yd down, so the old deck-landing (48100079) and
-# ramp-offering walk pins no longer meet a living unit and were removed. One join pin remains:
+# floor_yd or more, and a pin no finding needs fails the plan test. No pin is needed: the flooded quarter is left out
+# (2026_12_23_01) and the other creatures core 0.1.43 moved stand far below the walk.
 leg	seq	kind	id	floor_yd	class	reason
-1	42	join	48100072	15.5	joiner	the off-mesh 258804 48100072 dropped by the 2026-12-20 review (39 yd from the nearest main-mesh point) stands 15.6 yd from group 25's 48100067 after core 0.1.43 moved group 25 down (z -57.4 vs -46.3); it is never pulled; design, not live-proved

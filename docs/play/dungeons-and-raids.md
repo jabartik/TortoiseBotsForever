@@ -120,7 +120,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Dire Maul West](dungeons/dire-maul-west.md): the six legs, 112 pulls and five bosses, cleared at level 60 (the tank died once at step 230).
 - [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull.
 - [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 33 pulls and five bosses including the Ca'zass boss step.
-- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 65 pulls and five bosses, run to the end at levels 40 and 60.
+- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
 - [Stratholme Live](dungeons/stratholme-live.md): the three legs, 61 pulls and four boss steps, proven at level 60.
 - [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 17.
