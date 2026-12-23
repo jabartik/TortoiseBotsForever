@@ -40,6 +40,7 @@ DEFAULTS = {
     "StandHoldRecallSec": "0",
     "StandHoldRangedHitKeep": "0",
     "StandHoldOwnsTank": "0",
+    "LedgeLetGo": "0",
     "StandPullAdoptArrival": "0",
     "PostClearTetherYd": "0",
     "RefusedTeleportRetry": "0",

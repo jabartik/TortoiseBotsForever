@@ -21,6 +21,7 @@ SEAM = (ROOT / "runtime/RunReleaseHold.h").read_text()
 REVIVE = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
 BOTMGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
 RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+ATTACKERS = (ROOT / "ai/playerbot/strategy/values/AttackersValue.cpp").read_text()
 
 
 def body(text, start, end):
@@ -101,6 +102,12 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         self.assertIn("&& !TortoiseBots::RunReleaseHold::HeldByRun(bot);", stale)
         # a player's own order is no auto release: nothing before the auto action asks the hold
         self.assertNotIn("HeldByRun", ACTION[:ACTION.index("class AutoReleaseSpiritAction")])
+
+    def test_the_ledge_rule_asks_for_the_run_not_the_dead_bots_hold(self):
+        # #1265: the hold's query answers for dead bots only; the ledge let-go is a living bot's question, behind its own key.
+        ledge = body(ATTACKERS, "bool AttackersValue::RunnerLetGoAtLedge(", "\n}\n")
+        self.assertIn("!TortoiseBots::DungeonRun::Tuning().ledgeLetGo || !TortoiseBots::run::BotInLiveRun(bot))", ledge)
+        self.assertNotIn("HeldByRun", ledge)
 
     def test_a_paused_or_stopped_run_releases_as_before(self):
         live = body(RUN, "bool LiveRunMember(ObjectGuid bot, bool entranceHeld)", "\n}\n")
