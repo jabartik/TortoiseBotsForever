@@ -1834,6 +1834,18 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     DungeonRun::Run const& run = rec.run;
     ai::DungeonPlan const* plan = run.plan;
     size_t const steps = plan ? plan->steps.size() : 0;
+    // A pull waits for a player healer's mana: the players of the party read whom it waits for, not at every pull.
+    if (!rec.run.playerManaTell.empty())
+    {
+        Player* const lead = playerwait::TellDue(rec.told, playerwait::Told::Mana, nowMs) ? InWorld(rec.leader) : nullptr;
+        if (lead)
+            if (Group* const group = lead->GetGroup())
+                for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                    if (!BotMgr::Instance().IsBot(slot.guid))
+                        if (Player* const player = InWorld(slot.guid))
+                            ChatHandler(player->GetSession()).SendSysMessage(rec.run.playerManaTell.c_str());
+        rec.run.playerManaTell.clear();
+    }
     if (!rec.seenInit)
     {
         rec.seenInit = true;

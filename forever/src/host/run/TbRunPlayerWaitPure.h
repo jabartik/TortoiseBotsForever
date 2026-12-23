@@ -72,15 +72,17 @@ inline bool SayDue(Wait& wait, std::string const& subject, std::uint32_t dtMs)
 }
 
 // #1265: what a player hears about his run without asking: the lead bot died, the party wiped, the run paused or ended by
-// itself. One line per kind in kTellAgainMs; the wipe line stands for the death line that follows it.
-enum class Told : std::uint8_t { Death, Wipe, Pause, End, Raise, Back };
+// itself, a pull waits for a player healer's mana. One line per kind in kTellAgainMs (the mana line, which a healer low
+// at every pull would repeat: kManaTellAgainMs); the wipe line stands for the death line that follows it.
+enum class Told : std::uint8_t { Death, Wipe, Pause, End, Raise, Back, Mana };
 constexpr std::uint32_t kTellAgainMs = 30000;
+constexpr std::uint32_t kManaTellAgainMs = 300000;
 constexpr std::uint32_t kWipeCoversDeathMs = 60000; // the death line is due 30 s into a death (kLeadDeadNoteMs)
 
 struct Tell
 {
-    std::uint32_t atMs[6] = {};
-    bool said[6] = {};
+    std::uint32_t atMs[7] = {};
+    bool said[7] = {};
 };
 
 inline bool TellDue(Tell& t, Told kind, std::uint32_t nowMs)
@@ -89,7 +91,7 @@ inline bool TellDue(Tell& t, Told kind, std::uint32_t nowMs)
     std::size_t const wipe = static_cast<std::size_t>(Told::Wipe);
     if (kind == Told::Death && t.said[wipe] && nowMs - t.atMs[wipe] < kWipeCoversDeathMs)
         return false;
-    if (t.said[i] && nowMs - t.atMs[i] < kTellAgainMs)
+    if (t.said[i] && nowMs - t.atMs[i] < (kind == Told::Mana ? kManaTellAgainMs : kTellAgainMs))
         return false;
     t.said[i] = true;
     t.atMs[i] = nowMs;

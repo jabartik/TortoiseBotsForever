@@ -199,6 +199,21 @@ struct LeadCandidate
     bool online = true;        // a bot of the party out of the world is never bound, and naming it says so
 };
 
+// `.bot run start` on a party no bot of which can tank, or with `tank <own name>` (live 12-23: a player tank was told to
+// name the tank, named himself and was told he is not a bot): a player cannot be the tank of a run yet, and what to type.
+constexpr char const* kRunNeedsBotTank =
+    "This run needs a bot as tank (a player cannot be its tank yet). Make a warrior, druid or paladin bot of your party the "
+    "tank with .bot run start [<plan>] tank <Bot>, or hire one at a companion recruiter with .bot hire warrior tank "
+    "(a full party needs a free place first: /uninvite <Bot>).";
+
+inline bool NamesSelfAsTank(std::vector<std::string> const& words, std::string const& self)
+{
+    for (std::size_t i = 0; i + 1 < words.size(); ++i)
+        if (LowerWord(words[i]) == "tank" && LowerWord(words[i + 1]) == LowerWord(self))
+            return true;
+    return false;
+}
+
 struct LeadPick
 {
     std::size_t index = 0;     // into the candidates, when code is empty

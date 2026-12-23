@@ -2419,6 +2419,8 @@ struct PlayerFact
     float yd = 0.0f;             // from the lead bot (1000 off its map)
     float x = 0.0f, y = 0.0f, z = 0.0f; // where he stands (a `sneak` row's arrival check; unread on another map)
     std::uint32_t healthPct = 100;
+    bool healer = false;         // he plays a healer (the glue: PlayerbotAI::IsHeal): a pull waits for his mana
+    std::uint32_t manaPct = 100; // ... unread, or no mana user: 100
     std::uint64_t portalGuid = 0;
     bool portalPending = false; // connected player awaiting teleport acknowledgement
     bool portalAtSource = false;
@@ -4988,6 +4990,10 @@ struct Run
     bool restForPullMana = false;
     bool pullManaGateSpent = false;
     bool pullManaPaused = false;
+    // A hold for a player healer's mana: the chat line for the players of the party, said once a hold (the glue sends it
+    // and clears it).
+    bool playerManaTold = false;
+    std::string playerManaTell;
     // Run-wide (kept across steps).
     std::unordered_set<std::uint64_t> unreachable;   // units given up on: never pulled again this run
     // Units that never came (PLAN-ZF-NOFIGHT; Zul'Farrak r3/r6, the island
@@ -8333,6 +8339,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullDeathLatch = false;
     r.pullManaGateSpent = false;
     r.pullManaPaused = false;
+    r.playerManaTold = false;
     r.healerSightWalkMs = 0;
     r.healerSightWalks = 0;
     r.healerLeashHold = false;
@@ -26014,14 +26021,37 @@ inline bool HealerManaShort(const Run& r, const Facts& f, std::string& who, std:
     return true;
 }
 
-// The healer mana gate (HealerManaShort): a healer under the line holds the pull (or body walk) and rests to it,
-// bounded by AiPlayerbot.DungeonRunPullHealerWaitSec. True: held or paused this tick.
+// The same line for a real player who heals (live 12-23: the tank bot pulled on a player healer at 16 %): the lowest of
+// the party's player healers under it, or null. A dead or absent one is PlayerHoldNote's; a raid's own healer rules
+// answer for a raid. Never inside an event: a hold's pull cannot wait (Zul'Farrak's freed crew dies alone). A party
+// without a real player has no PlayerFact, so nothing changes for it.
+inline const PlayerFact* PlayerHealerManaShort(const Run& r, const Facts& f)
+{
+    const PlayerFact* lowest = nullptr;
+    if (!f.raid.on && !InEvent(r))
+        for (const PlayerFact& p : f.players)
+            if (p.healer && p.alive && p.onMap && p.online && p.manaPct < PullHealerManaLine(r, f) &&
+                (!lowest || p.manaPct < lowest->manaPct))
+                lowest = &p;
+    return lowest;
+}
+
+// The healer mana gate (HealerManaShort, PlayerHealerManaShort): a healer under the line holds the pull (or body walk)
+// and rests to it, bounded by AiPlayerbot.DungeonRunPullHealerWaitSec. After that wait the run pauses for a bot healer
+// under the floor, and never for a player (he drinks on his own, and may be away). True: held or paused this tick.
 inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order, std::string* outNote)
 {
     std::string manaWho;
     std::uint32_t manaPct = 0;
-    if (!r.pullManaGateSpent && HealerManaShort(r, f, manaWho, &manaPct))
+    bool const botShort = !r.pullManaGateSpent && HealerManaShort(r, f, manaWho, &manaPct);
+    const PlayerFact* const player = PlayerHealerManaShort(r, f);
+    if (botShort || player)
     {
+        if (!botShort)
+        {
+            manaWho = player->name;
+            manaPct = player->manaPct;
+        }
         bool const spent = r.pullManaHoldMs >= f.pullHealerWaitMs;
         if (!spent)
         {
@@ -26041,9 +26071,16 @@ inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::stri
                 order = "rest";
             }
             r.note = note;
+            if (player && !r.playerManaTold)
+            {
+                r.playerManaTold = true;
+                r.playerManaTell = "TortoiseBots: the run waits for " + player->name + "'s mana (" +
+                    std::to_string(player->manaPct) + "%): it pulls at " + std::to_string(PullHealerManaLine(r, f)) +
+                    "%, or after " + std::to_string(f.pullHealerWaitMs / 1000u) + " s.";
+            }
             return true;
         }
-        if (manaPct < f.pullHealerFloor)
+        if (botShort && manaPct < f.pullHealerFloor)
         {
             r.pullManaPaused = true;
             Pause(r, "healer " + manaWho + " at " + std::to_string(manaPct) + "% mana after " +
@@ -26058,6 +26095,7 @@ inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::stri
     {
         r.pullManaHoldMs = 0; // the healer covers the line: the next short healer starts a fresh hold
         r.pullManaPaused = false;
+        r.playerManaTold = false;
     }
     return false;
 }
@@ -26486,6 +26524,7 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
     r.healerSightWalkMs = 0;
     r.healerSightWalks = 0;
     r.pullManaHoldMs = 0;
+    r.playerManaTold = false;
     r.pullDeathLatch = false;  // the next pull after a death has gone out: the ordinary line is back
     r.pullManaGateSpent = false;
     r.pullManaPaused = false;
@@ -27340,6 +27379,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         ++r.pulls;
         NotePullCapStart(r);
         r.pullManaHoldMs = 0;
+        r.playerManaTold = false;
         r.pullDeathLatch = false;
         r.pullManaGateSpent = false;
         r.pullManaPaused = false;
@@ -55816,7 +55856,8 @@ inline bool OnlyGmFightOverDeadBots(const Facts& f)
 }
 
 // The players as party members in the facts the run judges (the glue calls it after reading them): a living player's
-// health counts for the rest gate (his mana does not: a player drinks on his own), and a living player in a fight
+// health counts for the rest gate (his mana does not: a player drinks on his own; only a player healer's holds a pull,
+// PlayerHealerManaShort), and a living player in a fight
 // puts the party in it (no walk, gather, regroup or revive while he fights; review round 1), except a GameMaster's
 // fight once every bot is dead (OnlyGmFightOverDeadBots).
 TB_RUN_FN void ApplyPlayerFacts(Facts& f)
@@ -61406,7 +61447,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         bool const eventHolds = EventRestHolds(r, f);
         // The pull's healer mana gate rests only until its line, not to the full rest lines: the next pull needs that much.
         // Its own clock ending the wait leaves the rest too, so the gate (not the rest phase) decides the pull or pause.
-        bool const pullManaDone = r.restForPullMana && f.minHealerManaPct >= PullHealerManaLine(r, f);
+        bool const pullManaDone = r.restForPullMana && f.minHealerManaPct >= PullHealerManaLine(r, f) &&
+            !PlayerHealerManaShort(r, f);
         bool const pullManaWaitDone = r.restForPullMana && r.pullManaHoldMs >= f.pullHealerWaitMs;
         // The hold's rest ends on its own line (or its clock), never on the ordinary rest lines: a pull line set above
         // them would end and restart the rest every tick, sending `rest` at every tick instead of the resend cadence.

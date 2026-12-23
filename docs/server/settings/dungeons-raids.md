@@ -568,6 +568,11 @@ line. The rest is the gate's own: it ends at the line, not at the full rest line
 The pull also waits for a healer within 30 yards of the tank in its line of sight. A healer in reach with no sight of the tank is walked to it by its own path
 4 seconds after the gather starts, again every 8 seconds, at most three times a pull.
 
+A real player of the party who plays a healer is waited for on the same line, in bot-led and player-led runs (not inside a scripted event), and every player
+of the party reads in chat whom the run waits for, at most once in 5 minutes. He drinks on his own and may be away, so after
+[`AiPlayerbot.DungeonRunPullHealerWaitSec`](#aiplayerbotdungeonrunpullhealerwaitsec) the pull goes out whatever his mana reads: the floor never pauses the run
+for a player.
+
 A raid run keeps its own healer rules and is never held by this gate; a body pull is a fight already on and never waits.
 
 </details>
@@ -596,7 +601,7 @@ How long the pull's healer mana hold may rest the party before it decides.
 When the wait runs out, the pull goes out anyway if the healer reached
 [`AiPlayerbot.DungeonRunPullHealerFloor`](#aiplayerbotdungeonrunpullhealerfloor); the note says the gate was spent and names the healer and its mana. Below
 the floor the run stops and names the healer instead, since a pull on that little mana is what the gate exists to prevent. Rest or revive the healer, then
-`.bot run resume`.
+`.bot run resume`. This pause is for a bot healer: for a healer who is a real player the wait ends with the pull, never with a pause.
 
 </details>
 
