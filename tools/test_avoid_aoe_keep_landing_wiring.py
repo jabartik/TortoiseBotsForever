@@ -31,7 +31,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
         self.assertIn("SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);", execute)
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
         for needle in ("bot->movespline->GetId() == keptStep.splineId", "!bot->movespline->Finalized()",
-                       "!bot->IsBeingTeleported()", "ai->QueuedChatCommandCount()", "AoeKeptJudge(keptStep, walking,",
+                       "!bot->IsBeingTeleported()", "}, ai->QueuedChatCommandCount() > 0);", "AoeKeptJudge(keptStep, walking,",
                        "CollectDamagingTrapHazards(ai, bot,", "CollectDamagingDynObjHazards(ai, bot,"):
             self.assertIn(needle, ends)
 

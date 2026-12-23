@@ -473,13 +473,15 @@ namespace ai
     // is stopped. Release: the bot is clear of every effect, the walk goes on as any other. Keep: hold on.
     enum class AoeKeptVerdict { Keep, Release, Stop, Over };
 
-    // `walking`: that very spline is under way. `wakes(way, margin)`: the pack guard, over what is still ahead.
+    // `walking`: that very spline is under way. `wakes(way, margin)`: the pack guard, over what is still ahead. A command
+    // waiting for the engine (`commandWaits`) ends the hold only after an unsafe walk is stopped.
     template <class Wakes>
     inline AoeKeptVerdict AoeKeptJudge(AoeKeptStep& step, bool walking, AoePoint const& bot, std::uint32_t nowMs,
-        std::vector<AoeHazardCircle> const& hazards, Wakes wakes)
+        std::vector<AoeHazardCircle> const& hazards, Wakes wakes, bool commandWaits = false)
     {
         if (!walking)
             return AoeKeptVerdict::Over;
+
         float const dx = bot.x - step.last.x, dy = bot.y - step.last.y;
         if (dx * dx + dy * dy > 0.25f)
         {
@@ -489,6 +491,8 @@ namespace ai
         if (LandingInsideHazard(hazards, step.landing.x, step.landing.y, step.landing.z) ||
             std::uint32_t(nowMs - step.movedMs) >= kAoeKeepStallMs || wakes(AoeRemainingWay(step.way, bot), step.marginYd))
             return AoeKeptVerdict::Stop;
+        if (commandWaits)
+            return AoeKeptVerdict::Release;
         for (AoeHazardCircle circle : hazards)
         {
             circle.radius += kTrapHazardMarginYd; // the usual margin

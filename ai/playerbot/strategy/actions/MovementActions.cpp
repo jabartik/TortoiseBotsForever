@@ -7316,8 +7316,6 @@ bool AvoidAoeAction::ReactionEndsEarly() const
     // Still our walk: not arrived, no other movement (a player's order, a run hold, a teleport).
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
         bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->GetId() == keptStep.splineId;
-    if (walking && ai->QueuedChatCommandCount())
-        return true; // a command waiting for the engine takes over
     std::vector<AoeHazardCircle> hazards, clouds;
     std::vector<AoeSleeper> sleepers;
     std::vector<Creature*> units;
@@ -7337,7 +7335,7 @@ bool AvoidAoeAction::ReactionEndsEarly() const
             {
                 return IsWithinLOSCompat(units[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
             }, marginYd);
-        });
+        }, ai->QueuedChatCommandCount() > 0);
     if (verdict == AoeKeptVerdict::Stop)
         bot->StopMoving(); // our own walk, and unsafe now: the next pick searches again
     return verdict != AoeKeptVerdict::Keep;

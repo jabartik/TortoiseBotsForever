@@ -528,6 +528,10 @@ static void TestKeepLanding()
     ai::AoeKeptStep covered = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
     std::vector<AoeHazardCircle> const late{under, {12.0f, 0.0f, 0.0f, 3.0f}};
     CHECK(ai::AoeKeptJudge(covered, true, {6.0f, 0.0f, 0.0f}, 1100, late, NoPack) == ai::AoeKeptVerdict::Stop);
+    // A command waiting for the engine ends the hold, but an unsafe walk of ours is stopped first.
+    ai::AoeKeptStep queued = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(ai::AoeKeptJudge(queued, true, {3.0f, 0.0f, 0.0f}, 1100, late, NoPack, true) == ai::AoeKeptVerdict::Stop);
+    CHECK(ai::AoeKeptJudge(queued, true, {3.0f, 0.0f, 0.0f}, 1200, {under}, NoPack, true) == ai::AoeKeptVerdict::Release);
     // Clear of every cloud by the margin: the hold ends, the walk goes on by itself.
     ai::AoeKeptStep out = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
     CHECK(ai::AoeKeptJudge(out, true, {6.0f, 0.0f, 0.0f}, 1100, {under}, NoPack) == ai::AoeKeptVerdict::Keep);
