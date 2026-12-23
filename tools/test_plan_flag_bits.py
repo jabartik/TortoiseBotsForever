@@ -15,8 +15,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "ai", "playerbot", "DungeonPlanPolicy.h")
 FLAG = re.compile(r"constexpr\s+std::uint32_t\s+(kPlanFlag\w+)\s*=\s*(\d+)\s*;")
 
-# Bits two names may share, each name read on its own step kind. None today.
-SHARED_BY_KIND = {}
+# Bits two names may share, each name read on its own step kind. DeadGossipOk is a `hold` row's flag, KillOrder a `pull` or
+# `boss` row's (no free bit was left). A third name on such a bit, or any other pair, fails.
+SHARED_BY_KIND = {
+    frozenset(("kPlanFlagDeadGossipOk", "kPlanFlagKillOrder")): ("Hold", "Pull or Boss"),
+}
 
 
 class PlanFlagBits(unittest.TestCase):

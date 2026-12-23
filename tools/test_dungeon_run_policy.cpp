@@ -117478,6 +117478,411 @@ static void TestHazardRestOwedReadsAreServedInOrder()
 
 // ROUND6-TESTS-END
 
+// The plan flag `kill order` (32768 on a pull or boss row, ai::kPlanFlagKillOrder).
+constexpr std::uint32_t kKillOrderRowFlag = 32768;
+
+static ai::BossTacticRow KillRow(std::uint32_t boss, std::uint32_t target, std::uint8_t priority)
+{
+    ai::BossTacticRow row;
+    row.map = 429;
+    row.bossEntry = boss;
+    row.kind = ai::BossTacticKind::KillFirst;
+    row.targetEntry = target;
+    row.priority = priority;
+    return row;
+}
+
+// Dire Maul North step 182: Gordok Reavers 11450 and the Gordok Warlock 11448. A flagged pull row's order is its own
+// `entries` list: the Reaver first.
+static DungeonPlan DmnPackPlan(std::uint32_t flags)
+{
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {PullStep(10, {11450, 11448}, flags)};
+    return plan;
+}
+
+// The map's one row about them as committed: the Warlock kill_first, keyed on himself.
+static void DmnPackTable(ai::BossTacticTable& table)
+{
+    CHECK(table.Add(KillRow(11448, 11448, 1)));
+    table.Seal();
+}
+
+// The Warlock (guid 1, a caster, the nearest) and two Reavers (2 at 6 yd, 3 at 9 yd).
+static Facts DmnPackFight()
+{
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedUnits = {Engaged(Unit(1, 11448, 3)), Engaged(Unit(2, 11450, 6)), Engaged(Unit(3, 11450, 9))};
+    f.engagedUnits[0].caster = true;
+    f.units = f.engagedUnits; // the step's own read
+    return f;
+}
+
+static std::uint64_t PackFocusGuid(const Run& r, const Facts& f)
+{
+    const UnitFact* const u = PickPackFocus(r, f);
+    return u ? u->guid : 0;
+}
+
+static void TestKillOrderPicksAReaverOverTheWarlock()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    DungeonPlan bare = DmnPackPlan(0);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts const f = DmnPackFight();
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Run off = Start(&bare);
+    off.liveTactics = &table;
+    CHECK(PackFocusGuid(off, f) == 1); // without the flag: the mana user, as before
+    CHECK(PackFocusGuid(r, f) == 2);
+    // Reavers dead: the Warlock.
+    Facts alone = f;
+    alone.engagedUnits.resize(1);
+    CHECK(PackFocusGuid(r, alone) == 1);
+}
+
+static void TestKillOrderNeverPicksTheSheepedReaver()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = DmnPackFight();
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    f.engagedUnits[1].polymorphed = true;
+    CHECK(PackFocusGuid(r, f) == 3);
+    r.ccSent.insert(3); // an order out for the other one
+    CHECK(PackFocusGuid(r, f) == 1);
+}
+
+// A held skull moves to a strictly lower priority number only, never for distance.
+static void TestKillOrderHeldSkull()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    DungeonPlan bare = DmnPackPlan(0);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = DmnPackFight();
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    r.focusGuid = 3;
+    CHECK(PackFocusGuid(r, f) == 3); // Reaver 2 is nearer: the held one stays
+    f.engagedUnits[2].distLead = 30.0f;
+    CHECK(PackFocusGuid(r, f) == 3);
+    // The skull on the Warlock (priority 2) moves to a free Reaver (priority 1); without the flag the rows' unit keeps it.
+    r.focusGuid = 1;
+    CHECK(PackFocusGuid(r, f) == 2);
+    Run off = Start(&bare);
+    off.liveTactics = &table;
+    off.focusGuid = 1;
+    CHECK(PackFocusGuid(off, f) == 0);
+    // The plan's own kill_first skull stays first.
+    plan.killFirst = {11448};
+    CHECK(PackFocusGuid(r, f) == 0);
+}
+
+// Dire Maul North step 184: Kromcrush 14325 (priority 1), then the Reavers he calls (2).
+static void TestKillOrderBossBeforeHisReavers()
+{
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 14325;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    DungeonPlan bare = plan;
+    bare.steps[0].flags = 0;
+    ai::BossTacticTable table;
+    CHECK(table.Add(KillRow(14325, 14325, 1)));
+    CHECK(table.Add(KillRow(14325, 11450, 2)));
+    table.Seal();
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedUnits = {Engaged(Unit(1, 14325, 8)), Engaged(Unit(2, 11450, 3)), Engaged(Unit(3, 11450, 5))};
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Run off = Start(&bare);
+    off.liveTactics = &table;
+    CHECK(PackFocusGuid(off, f) == 0); // without the flag: never the boss, never a row's add
+    CHECK(PackFocusGuid(r, f) == 1);
+    f.engagedUnits.erase(f.engagedUnits.begin());
+    CHECK(PackFocusGuid(r, f) == 2); // the boss dead: the rows keyed on him still name the Reavers
+}
+
+// A boss row reads the open tactic rows only.
+static void TestKillOrderIgnoresGatedRows()
+{
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 14325;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedUnits = {Engaged(Unit(1, 14325, 8)), Engaged(Unit(2, 11450, 3))};
+    for (int gate = 0; gate < 2; ++gate)
+    {
+        ai::BossTacticTable table;
+        ai::BossTacticRow gated = KillRow(14325, 11450, 1);
+        if (gate == 0)
+            gated.botAura = 24320;
+        else
+            gated.hpMax = 50;
+        CHECK(table.Add(gated));
+        CHECK(table.Add(KillRow(14325, 14325, 2)));
+        table.Seal();
+        Run r = Start(&plan);
+        r.liveTactics = &table;
+        CHECK(PackFocusGuid(r, f) == 1); // only Kromcrush's row is open
+    }
+}
+
+static void TestKillOrderIsFiveManOnly()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = DmnPackFight();
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    CHECK(PackFocusGuid(r, f) == 2);
+    Facts raid = f;
+    raid.raid.on = true;
+    CHECK(PackFocusGuid(r, raid) == 1);
+    Facts ten = f;
+    ten.total = 10;
+    ten.alive = 10;
+    CHECK(PackFocusGuid(r, ten) == 1);
+}
+
+// The tick sends the kill order's focus and says so once; without the flag there is no such line.
+static void TestKillOrderTickAndEventLine()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = Party(0);
+    f.units = {Unit(1, 11448, 3), Unit(2, 11450, 6), Unit(3, 11450, 9)};
+    f.units[0].caster = true;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Tick(r, f); // the pull
+    Facts const units = f;
+    f = DmnPackFight();
+    f.units = units.units;
+    f.engagedUnits[1].spawnId = 4290240;
+    CHECK(Tick(r, f) == "focus 2");
+    CHECK(Tick(r, f).empty());
+    CHECK(CountEvents(r, "kill-order") == 1);
+    bool said = false;
+    for (Run::EventNote const& e : r.runEvents)
+        said = said || (e.name == "kill-order" &&
+                           e.why == "kill order: step 1: focus 11450 spawn 4290240 priority 1");
+    CHECK(said);
+}
+
+// The real tick: the Reavers still beyond 15 yd leave the skull on the Warlock, and it moves when one arrives.
+static void TestKillOrderTickMovesTheSkullToTheArrivingReaver()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = Party(0);
+    f.units = {Unit(1, 11448, 3), Unit(2, 11450, 6), Unit(3, 11450, 9)};
+    f.units[0].caster = true;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Tick(r, f); // the pull
+    f = DmnPackFight();
+    f.engagedUnits[1].distLead = 30.0f;
+    f.engagedUnits[2].distLead = 32.0f;
+    f.units = f.engagedUnits;
+    CHECK(Tick(r, f) == "focus 1");
+    f.engagedUnits[2].distLead = 10.0f;
+    f.units = f.engagedUnits;
+    CHECK(Tick(r, f) == "focus 3");
+    CHECK(r.focusGuid == 3 && r.focusIconGuid == 3);
+}
+
+// The other leg 3 pulls with a Warlock and Reavers (run steps 163, 173, 176; seq 3, 13, 16) carry no flag and get no new
+// tactic row: a Reaver skulled first still loses the skull to the Warlock when he comes in. A map row naming the
+// Reaver would have kept it on the Reaver.
+static void TestKillOrderLeavesTheUnflaggedWarlockPulls()
+{
+    ai::BossTacticTable committed;
+    DmnPackTable(committed);
+    ai::BossTacticTable named;
+    CHECK(named.Add(KillRow(11448, 11450, 1)));
+    CHECK(named.Add(KillRow(11448, 11448, 2)));
+    named.Seal();
+    for (std::uint32_t const flags : {83894272u, 0u, 8192u})
+    {
+        DungeonPlan plan;
+        plan.map = 429;
+        plan.steps = {PullStep(10, {11448, 11450}, flags)};
+        Facts f = DmnPackFight();
+        f.engagedUnits.pop_back();
+        f.engagedUnits[0].distLead = 10.0f;
+        f.units = f.engagedUnits;
+        Run r = Start(&plan);
+        r.liveTactics = &committed;
+        r.focusGuid = 2; // skulled before the Warlock came within 15 yd
+        CHECK(PackFocusGuid(r, f) == 1);
+        r.liveTactics = &named;
+        CHECK(PackFocusGuid(r, f) == 0);
+    }
+}
+
+// A held unit that leaves the engaged list for a moment, alive and attackable, keeps the skull against a higher priority
+// number; it is given up when it evades home.
+static void TestKillOrderTickKeepsTheHeldBossThroughAGap()
+{
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 14325;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    ai::BossTacticTable table;
+    CHECK(table.Add(KillRow(14325, 14325, 1)));
+    CHECK(table.Add(KillRow(14325, 11450, 2)));
+    table.Seal();
+    Facts both = Party(0);
+    both.anyInCombat = true;
+    both.engagedUnits = {Engaged(Unit(1, 14325, 8)), Engaged(Unit(2, 11450, 3))};
+    both.units = both.engagedUnits;
+    Facts gap = both;
+    gap.engagedUnits.erase(gap.engagedUnits.begin());
+    gap.units[0].engaged = false;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    CHECK(Tick(r, both) == "focus 1");
+    CHECK(Tick(r, gap).empty());
+    CHECK(r.focusGuid == 1 && r.focusIconGuid == 1);
+    CHECK(Tick(r, both).empty());
+    CHECK(r.focusGuid == 1);
+    Facts home = gap;
+    home.units[0].evading = true;
+    CHECK(Tick(r, home) == "focus 2");
+}
+
+// The same for a Reaver held on a pull row, and a unit out of the fight for longer than the grace is given up.
+static void TestKillOrderTickKeepsTheHeldReaverThroughAGap()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts units = Party(0);
+    units.units = {Unit(1, 11448, 3), Unit(2, 11450, 6)};
+    units.units[0].caster = true;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Tick(r, units); // the pull
+    Facts both = DmnPackFight();
+    both.engagedUnits.pop_back();
+    both.units = both.engagedUnits;
+    Facts gap = both;
+    gap.engagedUnits.pop_back();
+    gap.units[1].engaged = false;
+    CHECK(Tick(r, both) == "focus 2");
+    CHECK(Tick(r, gap).empty());
+    CHECK(r.focusGuid == 2);
+    CHECK(Tick(r, both).empty());
+    std::string order;
+    std::uint64_t const left = r.runMs;
+    while (order.empty() && r.runMs < left + 3 * kFightKillGraceMs)
+        order = Tick(r, gap);
+    CHECK(order == "focus 1");
+    CHECK(r.runMs - left > kFightKillGraceMs);
+}
+
+// The automatic crowd control's boss-tactics exclusion on a flagged step: an entry the kill order names keeps the ones
+// that are not needed for the focus holdable, so one Reaver is still sheeped.
+static Facts DmnCcFacts()
+{
+    Facts f = AutoParty(2);
+    f.members = {AutoCcMem("Magey", CcFamily::Polymorph)};
+    f.units = {Typed(1, 11448, 10, kCreatureHumanoid), Typed(2, 11450, 12, kCreatureHumanoid),
+        Typed(3, 11450, 14, kCreatureHumanoid)};
+    f.bossTacticNoCc = {11448, 11450};
+    return f;
+}
+
+static void TestKillOrderKeepsOneReaverForTheSheep()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    DungeonPlan bare = DmnPackPlan(0);
+    plan.ccPriority = bare.ccPriority = {11450, 11448};
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts const f = DmnCcFacts();
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Run off = Start(&bare);
+    off.liveTactics = &table;
+    CHECK(PickCc(off, f, 1) == nullptr); // today: every entry a kill_first row names is killed, never held
+    const UnitFact* const held = PickCc(r, f, 1);
+    CHECK(held != nullptr && held->entry == 11450);
+    // The last living Reaver is the focus: never held. The Warlock, alone of his entry, stays excluded.
+    Facts one = f;
+    one.units.pop_back();
+    CHECK(PickCc(r, one, 0) == nullptr);
+    // A raid run keeps the exclusion.
+    Facts raid = f;
+    raid.raid.on = true;
+    CHECK(PickCc(r, raid, 1) == nullptr);
+}
+
+static void TestKillOrderSheepInTheFight()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    DungeonPlan bare = DmnPackPlan(0);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = DmnCcFacts();
+    f.anyInCombat = true;
+    for (UnitFact u : f.units)
+    {
+        u.engaged = true;
+        f.partyAttackers.push_back(u);
+        f.engagedUnits.push_back(u);
+    }
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    r.focusGuid = 2;
+    std::string order;
+    CHECK(RunAutoCcFightTick(r, f, plan.steps[0], 1000, order));
+    CHECK(order == "cc moon 3 Magey polymorph"); // never the focused Reaver
+    Run off = Start(&bare);
+    off.liveTactics = &table;
+    off.focusGuid = 2;
+    order.clear();
+    CHECK(!RunAutoCcFightTick(off, f, bare.steps[0], 1000, order));
+    // In a fight the free one must be engaged: a Reaver still standing in the step's read is no focus.
+    Facts idle = f;
+    idle.partyAttackers.pop_back();
+    idle.engagedUnits.pop_back();
+    idle.partyAttackers.pop_back();
+    idle.engagedUnits.pop_back();
+    idle.partyAttackers.push_back(f.partyAttackers.back());
+    idle.engagedUnits.push_back(f.engagedUnits.back());
+    // A third body on the tank: the pack is over the threshold, and no candidate itself.
+    UnitFact onTank = Typed(4, 999, 6, kCreatureHumanoid);
+    onTank.engaged = true;
+    onTank.victimTank = true;
+    idle.partyAttackers.push_back(onTank);
+    idle.engagedUnits.push_back(onTank);
+    Run one = Start(&plan);
+    one.liveTactics = &table;
+    order.clear();
+    CHECK(!RunAutoCcFightTick(one, idle, plan.steps[0], 1000, order));
+}
+
 int main()
 {
     TestFinalBossWithFallenMember();
@@ -119961,6 +120366,19 @@ int main()
     TestBrdR3SpentBrazierDoesNotBlockTheNext();
     TestBrdR3LootedAheadRowIsDone();
     TestBrdR3LootedAheadRowNeedsItsOwnTorch();
+    TestKillOrderPicksAReaverOverTheWarlock();
+    TestKillOrderNeverPicksTheSheepedReaver();
+    TestKillOrderHeldSkull();
+    TestKillOrderBossBeforeHisReavers();
+    TestKillOrderIgnoresGatedRows();
+    TestKillOrderIsFiveManOnly();
+    TestKillOrderTickAndEventLine();
+    TestKillOrderTickMovesTheSkullToTheArrivingReaver();
+    TestKillOrderLeavesTheUnflaggedWarlockPulls();
+    TestKillOrderTickKeepsTheHeldBossThroughAGap();
+    TestKillOrderTickKeepsTheHeldReaverThroughAGap();
+    TestKillOrderKeepsOneReaverForTheSheep();
+    TestKillOrderSheepInTheFight();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
