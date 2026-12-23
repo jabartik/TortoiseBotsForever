@@ -206,12 +206,16 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn('event.name = "stand-pull-member-recall";', POLICY)
         commit = body(POLICY, "inline void StandHoldRecallCommit(Run& r, std::string& order)")
         self.assertIn("if (!order.empty() || r.state != State::Running || !StandTankHoldKeeps(r))", commit)
-        tick = POLICY[POLICY.index("inline std::string TickBody("):]
-        self.assertLess(tick.index("StandHoldWalkCommit(r, order);"), POLICY.index("StandHoldRecallCommit(r, order);"))
+        # the recall takes the tick's one order first; it gives way only when it is the tank's turn
+        self.assertLess(POLICY.index("StandHoldRecallCommit(r, order);"), POLICY.index("StandHoldWalkCommit(r, order);"))
+        self.assertIn("r.standHoldRecallWentLast && !r.standHoldWalkOrder.empty() && r.standHoldWalkOrderAwayYd > kHoldReturnYd", commit)
+        members = body(POLICY, "inline bool StandPullFightBackMembersTick(Run& r, const Facts& f, std::string& order)")
+        self.assertIn("!r.standHoldRecallOrder.empty() && StandTankHoldKeeps(r)", members)
 
     def test_every_recall_field_is_cleared_on_hold_clear_and_step_reset(self):
         fields = ("standHoldRecallMs", "standHoldRecallName", "standHoldRecallWalkMs", "standHoldRecallAwayYd",
-            "standHoldRecallCount", "standHoldRecallOrder", "standHoldRecallWhy", "standHoldRecallSentWalk")
+            "standHoldRecallCount", "standHoldRecallOrder", "standHoldRecallWhy", "standHoldRecallSentWalk",
+            "standHoldRecallWentLast")
         cleared = body(POLICY, "inline void ClearStandTankHold(Run& r)\n{")
         step_reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
         for f in fields:

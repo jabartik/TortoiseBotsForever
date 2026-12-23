@@ -72221,7 +72221,8 @@ static void TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint()
         fight.members.push_back(mage);
         Tick(r, fight);
         Tick(r, fight);
-        CHECK(Tick(r, fight) == WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ));
+        CHECK(Tick(r, fight) == WithStayRange(WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ),
+            StandFightBackArriveYd(plan.steps[1], plan.steps[0])));
         CHECK(!r.standHoldReleased && StandTankHoldKeeps(r) && CountEvents(r, "stand-pull-member-recall") == 1);
         bool textOk = false;
         for (const Run::EventNote& e : r.runEvents)
@@ -72248,12 +72249,12 @@ static void TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint()
     }
 }
 
-// 1a2. Fight-back row with step_off_yd set: step_off_yd is the TANK's allowance at its stand. A hit member is "back at the fight
-// point" only inside the live line's 8 yd (kHoldReturnYd), whatever the row's step_off_yd: a melee member knocked back to the
-// firing stand 12 yd off the fight point is recalled although the tank may stand 25 yd off; one 6 yd off is back.
+// 1a2. Fight-back row with step_off_yd set: step_off_yd is the TANK's allowance at its stand. The Dire Maul edge stand is 4 yd
+// from its fight point, so a hit member is "back" only within half that (2 yd), whatever the row's step_off_yd: one 12 yd or
+// 6 yd off is recalled, one 1.5 yd off is back.
 static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
 {
-    for (float const offYd : {12.0f, 6.0f})
+    for (float const offYd : {12.0f, 6.0f, 1.5f})
     {
         RecallTuningGuard guard;
         SetStandHoldRecallSec(6);
@@ -72273,11 +72274,134 @@ static void TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd()
         Tick(r, fight);
         Tick(r, fight);
         std::string const order = Tick(r, fight);
-        if (offYd > 8.0f)
-            CHECK(order == WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 1);
+        std::string const walk = WithStayRange(WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ),
+            StandFightBackArriveYd(plan.steps[1], plan.steps[0]));
+        if (offYd > 2.0f)
+            CHECK(order == walk && CountEvents(r, "stand-pull-member-recall") == 1);
         else
-            CHECK(order != WalkOrder("Magee", kDmnS2bX, kDmnS2bY, kDmnS2bZ) && CountEvents(r, "stand-pull-member-recall") == 0);
+            CHECK(order != walk && CountEvents(r, "stand-pull-member-recall") == 0);
     }
+}
+
+// 1a4. Stand 4 yd from the fight point, the mage hit ON the firing stand (within 8 yd of the fight point): it is recalled, stays
+// recalled 3 yd from the point, and is back 1.5 yd from it.
+static void TestStandHoldRecallOnAStandFourYardsFromTheFightPoint()
+{
+    RecallTuningGuard guard;
+    SetStandHoldRecallSec(6);
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    Run r = Start(&plan, 2);
+    Facts calm = DmnEdgeFacts();
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts fight = DmnEdgeFightFacts(kDmnS2bX, kDmnS2bY);
+    fight.members[1] = DmnMember("Prist", kDmnS2bX - 1.0f, kDmnS2bY);
+    fight.members[1].healer = true;
+    fight.members[1].inCombat = true;
+    MemberFact mage = DmnMember("Magee", kDmnTX, kDmnTY);
+    mage.inCombat = true;
+    mage.attackers = 1;
+    fight.members.push_back(mage);
+    Tick(r, fight);
+    Tick(r, fight);
+    Tick(r, fight);
+    CHECK(CountEvents(r, "stand-pull-member-recall") == 1);
+    CHECK(!r.standHoldReleased && StandTankHoldKeeps(r));
+    Facts near = fight;
+    near.members[2].y = kDmnS2bY - 3.0f;
+    Tick(r, near);
+    CHECK(r.standHoldRecallName == "Magee" && !r.standHoldReleased);
+    near.members[2].y = kDmnS2bY - 1.5f;
+    Tick(r, near);
+    CHECK(r.standHoldRecallName.empty() && !r.standHoldReleased);
+}
+
+// 1a5. Blackrock Depths pull group 2, third live try: stand 640.5 136.0, fight point 636.7 122.3, the mage hit at 639.9 133.7 while
+// the party is still walking back and the tank stands 12.1 yd out. The party's walks and the tank's own took every tick's one order,
+// so no recall ever went out. The hit member's recall has the order first, and no plain walk replaces it.
+static constexpr float kBrdSX = 640.5f, kBrdSY = 136.0f, kBrdFX = 636.7f, kBrdFY = 122.3f, kBrdZ = -73.8f;
+
+static MemberFact BrdMember(const std::string& name, float x, float y)
+{
+    MemberFact m = Mem(name, 0.0f);
+    m.x = x;
+    m.y = y;
+    m.z = kBrdZ;
+    m.inCombat = true;
+    return m;
+}
+
+static void TestStandHoldRecallNumbersOfTheStarvedLiveTry()
+{
+    RecallTuningGuard guard;
+    SetStandHoldRecallSec(6);
+    DungeonPlan plan;
+    plan.killFirst = {8894};
+    PlanStep point = Step(PlanStepKind::Move, kBrdFX, kBrdFY, kBrdZ);
+    point.leg = 0;
+    PlanStep stand = Step(PlanStepKind::Move, kBrdSX, kBrdSY, kBrdZ);
+    stand.leg = 0;
+    PlanStep pull = PullStep(669.12f, {8894},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.leg = 0;
+    pull.y = 136.16f;
+    pull.z = kBrdZ;
+    pull.radius = 10.0f;
+    plan.steps = {point, stand, pull};
+    Run r = Start(&plan, 2);
+    Facts calm = Party(0);
+    calm.carrier = "Tanky";
+    calm.leadX = kBrdSX;
+    calm.leadY = kBrdSY;
+    calm.leadZ = kBrdZ;
+    calm.seen = true;
+    calm.leadShotYd = 30.0f;
+    calm.standPullLeash = true;
+    UnitFact u = Unit(9, 8894, 28.0f);
+    u.hostile = true;
+    u.attackable = true;
+    u.losLead = true;
+    u.z = kBrdZ;
+    calm.units = {u};
+    calm.members = {BrdMember("Tanky", kBrdSX, kBrdSY), BrdMember("Prist", kBrdSX, kBrdSY)};
+    for (MemberFact& m : calm.members)
+        m.inCombat = false;
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts fight = calm;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    u.hitsParty = true;
+    u.maxHealth = 100;
+    u.health = 100;
+    fight.engagedUnits = {u};
+    fight.leadPullRead = true;
+    fight.leadPullActive = false;
+    fight.leadX = 641.2f;
+    fight.leadY = 133.9f;
+    fight.members = {BrdMember("Tanky", 641.2f, 133.9f), BrdMember("Prist", 640.5f, 135.0f), BrdMember("Magee", 639.9f, 133.7f),
+        BrdMember("Rogue", 646.1f, 134.1f), BrdMember("Hunty", 638.0f, 135.0f)};
+    fight.members[1].healer = true;
+    fight.members[2].attackers = 1;
+    std::uint32_t recalledAt = 0, releasedAt = 0, plainAfterRecall = 0;
+    std::string lifted;
+    for (std::uint32_t i = 1; i <= 16; ++i)
+    {
+        std::string const order = Tick(r, fight);
+        if (!recalledAt && CountEvents(r, "stand-pull-member-recall") > 0)
+            recalledAt = i;
+        else if (recalledAt && !releasedAt && !r.standHoldReleased && order.compare(0, 10, "walk Magee") == 0 &&
+            CountEvents(r, "stand-pull-member-recall") == 1)
+            ++plainAfterRecall;
+        if (!releasedAt && r.standHoldReleased)
+            releasedAt = i;
+    }
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-tank-hold-lifted")
+            lifted = e.why;
+    CHECK(recalledAt == 3);
+    CHECK(plainAfterRecall == 0);
+    CHECK(releasedAt == 9);
+    CHECK(lifted == "stand pull: the tank is let go of the stand: Magee has had attackers for 9 s off the stand "
+        "(recalled, did not come back)");
 }
 
 // 1a3. A non-body stand pull with step_off_yd = 2: the tank stands 2.5 yd off the stand, out of combat, the party gathered, one
@@ -72455,28 +72579,34 @@ static void TestStandHoldRecallIsNotDeferredForHealerOutOfRange()
     CHECK(textOk);
 }
 
-// 7. The tank needs its own walk back the same tick (9.0 yd off the stand): the tank's walk takes the slot and the recall goes
-// the next tick.
-static void TestStandHoldRecallYieldsSlotToTheTankWalk()
+// 7. The tank and the mage are due a walk the same tick. The mage goes first; a tank more than 8 yd out takes turns with it (the
+// next collision is the tank's), a tank within 8 yd waits behind the mage every time.
+static void TestStandHoldRecallGoesBeforeTheTankWalk()
 {
-    RecallTuningGuard guard;
-    SetStandHoldRecallSec(6);
-    DungeonPlan plan = ScholoStandPlan();
-    Run r = Start(&plan, 1);
-    Facts calm = ScholoStandCalm();
-    CHECK(Tick(r, calm) == "pullback 9");
-    Facts fight = ScholoStandFight();
-    fight.members[2].attackers = 1;
-    Tick(r, fight);
-    Tick(r, fight);
-    Facts away = fight;
-    away.leadX = kScholoStandX + 9.0f;
-    away.members[0].x = away.leadX;
-    away.members[0].yd = 9.0f;
-    CHECK(Tick(r, away) == "walk Gapri 214.3 53.5 125.8");
-    CHECK(r.standHoldWalkCount == 1 && r.standHoldRecallCount == 0);
-    CHECK(Tick(r, away) == "walk Gamag 214.3 53.5 125.8");
-    CHECK(r.standHoldRecallCount == 1 && CountEvents(r, "stand-pull-member-recall") == 1);
+    for (float const tankYd : {20.0f, 5.0f})
+    {
+        RecallTuningGuard guard;
+        SetStandHoldRecallSec(20);
+        DungeonPlan plan = ScholoStandPlan();
+        plan.steps[1].stepOffYd = 2.0f;
+        Run r = Start(&plan, 1);
+        Facts calm = ScholoStandCalm();
+        CHECK(Tick(r, calm) == "pullback 9");
+        Facts fight = ScholoStandFight();
+        fight.members[2].attackers = 1;
+        Tick(r, fight);
+        Tick(r, fight);
+        Facts away = fight;
+        away.leadX = kScholoStandX + tankYd;
+        away.members[0].x = away.leadX;
+        away.members[0].yd = tankYd;
+        std::string const mage = "walk Gamag 214.3 53.5 125.8";
+        std::string const tank = "walk Gapri 214.3 53.5 125.8";
+        CHECK(Tick(r, away) == mage);
+        CHECK(Tick(r, away, 5000) == (tankYd > 8.0f ? tank : mage));
+        CHECK(Tick(r, away) == (tankYd > 8.0f ? mage : tank));
+        CHECK(!r.standHoldReleased);
+    }
 }
 
 // 8. Reset: every recall field is cleared on a step change, fight end, run stop, lead death and resume, and a stale recall order
@@ -72715,9 +72845,69 @@ static void TestStandHoldRangedHitKeepHoldsOnFarCaster()
     }
 }
 
-// 10. The order slot is occupied every tick (another rule keeps sending its own order): no recall walk goes out, but the
-// deferral clock runs from the first deferral, so the recall still gives up and releases the tank after the key's timer.
+// 10. The order slot is occupied every tick (another rule keeps sending its own order): no recall walk goes out, the deferral
+// clock does not start, and the tank is let go 12 s after the first hit with "never recalled".
+static std::string StandHoldLiftedWhy(const Run& r)
+{
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "stand-pull-tank-hold-lifted")
+            return e.why;
+    return std::string();
+}
+
 static void TestStandHoldRecallGivesUpWhenTheSlotStaysOccupied()
+{
+    RecallTuningGuard guard;
+    SetStandHoldRecallSec(6);
+    DungeonPlan plan = ScholoStandPlan();
+    Run r = Start(&plan, 1);
+    Facts calm = ScholoStandCalm();
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts fight = ScholoStandFight();
+    fight.members[2].attackers = 1;
+    for (int i = 1; i <= 11; ++i)
+    {
+        StandTankHoldTick(r, fight, kTickMs);
+        std::string order = "rest";
+        StandHoldRecallCommit(r, order);
+        CHECK(r.standHoldRecallCount == 0 && order == "rest");
+        CHECK(!r.standHoldReleased);
+    }
+    StandTankHoldTick(r, fight, kTickMs);
+    CHECK(r.standHoldReleased && r.standHoldEmergency && !StandTankHoldKeeps(r));
+    CHECK(r.standHoldRecallCount == 0 && CountEvents(r, "stand-pull-member-recall") == 0);
+    CHECK(StandHoldLiftedWhy(r) == "stand pull: the tank is let go of the stand: Gamag has had attackers for 12 s off the stand "
+        "(never recalled: other orders took the order slot)");
+}
+
+// 10a. The slot is free only on the fifth hit tick: the recall clock starts with that order, so the release comes 6 s after it
+// (11 s after the first hit), not 6 s after the first deferral.
+static void TestStandHoldRecallClockStartsWithTheOrder()
+{
+    RecallTuningGuard guard;
+    SetStandHoldRecallSec(6);
+    DungeonPlan plan = ScholoStandPlan();
+    Run r = Start(&plan, 1);
+    Facts calm = ScholoStandCalm();
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts fight = ScholoStandFight();
+    fight.members[2].attackers = 1;
+    for (int i = 1; i <= 10; ++i)
+    {
+        StandTankHoldTick(r, fight, kTickMs);
+        std::string order = i < 5 ? "rest" : "";
+        StandHoldRecallCommit(r, order);
+        CHECK(!r.standHoldReleased);
+    }
+    CHECK(CountEvents(r, "stand-pull-member-recall") >= 1);
+    StandTankHoldTick(r, fight, kTickMs);
+    CHECK(r.standHoldReleased);
+    CHECK(StandHoldLiftedWhy(r) == "stand pull: the tank is let go of the stand: Gamag has had attackers for 11 s off the stand "
+        "(recalled, did not come back)");
+}
+
+// 10b. The fight's recall walks are spent before this member got one: it is said so, never "recalled".
+static void TestStandHoldRecallSaysNeverRecalledWhenTheWalksAreSpent()
 {
     RecallTuningGuard guard;
     SetStandHoldRecallSec(6);
@@ -72729,25 +72919,11 @@ static void TestStandHoldRecallGivesUpWhenTheSlotStaysOccupied()
     fight.members[2].attackers = 1;
     Tick(r, fight);
     Tick(r, fight);
-    // the first deferral is the third tick; the clock starts there, so the release comes six ticks later (the key's 6 s)
-    for (int i = 0; i < 6; ++i)
-    {
-        StandTankHoldTick(r, fight, kTickMs);
-        std::string order = "rest";
-        StandHoldRecallCommit(r, order);
-        CHECK(r.standHoldRecallCount == 0 && order == "rest");
-        CHECK(!r.standHoldReleased);
-    }
-    StandTankHoldTick(r, fight, kTickMs);
-    CHECK(r.standHoldReleased && r.standHoldEmergency && !StandTankHoldKeeps(r));
-    CHECK(r.standHoldRecallCount == 0 && CountEvents(r, "stand-pull-member-recall") == 0);
-    bool textOk = false;
-    for (const Run::EventNote& e : r.runEvents)
-        if (e.name == "stand-pull-tank-hold-lifted")
-            textOk = e.why.find("Gamag has had attackers for") != std::string::npos &&
-                e.why.find("off the stand") != std::string::npos &&
-                e.why.find("(recalled, did not come back)") != std::string::npos;
-    CHECK(textOk);
+    r.standHoldRecallCount = kStandHoldWalkMax;
+    Tick(r, fight);
+    CHECK(r.standHoldReleased);
+    CHECK(StandHoldLiftedWhy(r) == "stand pull: the tank is let go of the stand: Gamag has had attackers for 3 s off the stand "
+        "(never recalled: the recall walks of this fight are spent)");
 }
 
 // #1016 round 3 (adversarial review), MEDIUM: the stand-pull gate picks a unit the TANK sees (losLead, up to kHoldReturnYd from the
@@ -117021,6 +117197,8 @@ int main()
     TestStandHoldRecallDefersForAMageOffTheStand();
     TestStandHoldRecallOnAFightBackRowWalksToTheFightPoint();
     TestStandHoldRecallFightBackRowMemberIgnoresTheRowStepOffYd();
+    TestStandHoldRecallOnAStandFourYardsFromTheFightPoint();
+    TestStandHoldRecallNumbersOfTheStarvedLiveTry();
     TestStandPullGateGoesOnWhenTheReturnWalkIsArrived();
     TestStandHoldRecallWalkStaysLiveUntilRecallEnds();
     TestStandHoldRecallReleasesWhenTheDeferralRunsOut();
@@ -117028,10 +117206,12 @@ int main()
     TestStandHoldRecallOnStandReleasesAsDev();
     TestStandHoldRecallIsNotDeferredForHurtMember();
     TestStandHoldRecallIsNotDeferredForHealerOutOfRange();
-    TestStandHoldRecallYieldsSlotToTheTankWalk();
+    TestStandHoldRecallGoesBeforeTheTankWalk();
     TestStandHoldRecallFieldsResetAndPauseResume();
     TestStandHoldRecallSkipsHumanParty();
     TestStandHoldRecallGivesUpWhenTheSlotStaysOccupied();
+    TestStandHoldRecallClockStartsWithTheOrder();
+    TestStandHoldRecallSaysNeverRecalledWhenTheWalksAreSpent();
     TestStandHoldRangedHitKeepHoldsOnFarCaster();
     TestStandPullNoLineOfSightChecksTheGatePicksToo();
     TestStandPullOnTheStandIsTheStandPoint();
