@@ -44,6 +44,7 @@ inline constexpr std::uint32_t kSkillCrossbows     = 226;
 inline constexpr std::uint32_t kSkillWands         = 228;
 inline constexpr std::uint32_t kSkillPolearms      = 229;
 inline constexpr std::uint32_t kSkillFistWeapons   = 473;
+inline constexpr std::uint32_t kSkillFeralCombat   = 3014; // the core's SKILL_FERAL_COMBAT_CLASSIC
 
 inline constexpr std::uint16_t kMaxClassicCombatSkill = 300;
 
@@ -56,6 +57,16 @@ inline std::uint16_t CombatSkillMaxForLevel(std::uint32_t level)
 inline bool ShouldRaiseCombatSkill(std::uint16_t currentValue, std::uint16_t currentMax, std::uint16_t targetMax)
 {
     return currentValue < targetMax || currentMax < targetMax;
+}
+
+// Cat and bear swings use Feral Combat instead of a weapon skill. A druid starts it at 1, so a server-owned bot is
+// raised to the level's maximum like its weapon skills; a player's own character (`.bot add`) trains it by fighting.
+// Without the skill (value 0) the core already uses the level's maximum.
+inline bool FeralCombatOwed(std::uint8_t playerClass, bool ownCharacter, std::uint16_t currentValue,
+    std::uint16_t currentMax, std::uint16_t targetMax)
+{
+    return playerClass == std::uint8_t(PlayerClass::Druid) && !ownCharacter && currentValue != 0 &&
+        ShouldRaiseCombatSkill(currentValue, currentMax, targetMax);
 }
 
 // Defense, Unarmed, and every Classic weapon skill the class can use (matches TB PlayerbotFactory::InitSkills).

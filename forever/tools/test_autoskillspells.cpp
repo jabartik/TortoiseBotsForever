@@ -129,12 +129,33 @@ static void TestCombatSkillsForClass()
     CHECK(c, S::CombatSkillsForClass(99).empty());
 }
 
+static void TestFeralCombat()
+{
+    char const* const c = "case 5 (Feral Combat, the druid's cat and bear skill)";
+    BeginCase(c);
+    std::uint8_t const druid = std::uint8_t(S::PlayerClass::Druid);
+    // A server-owned druid that knows the skill is owed the level's maximum, like a weapon skill.
+    CHECK(c, S::FeralCombatOwed(druid, false, 1, 200, 200));
+    CHECK(c, S::FeralCombatOwed(druid, false, 200, 250, 250));
+    CHECK(c, !S::FeralCombatOwed(druid, false, 250, 250, 250));
+    CHECK(c, !S::FeralCombatOwed(druid, false, 300, 200, 200));
+    // A player's own character trains it itself.
+    CHECK(c, !S::FeralCombatOwed(druid, true, 1, 200, 200));
+    // Without the skill the core fights at the level's maximum already.
+    CHECK(c, !S::FeralCombatOwed(druid, false, 0, 0, 200));
+    for (std::uint8_t cls : { 1, 2, 3, 4, 5, 7, 8, 9 })
+        CHECK(c, !S::FeralCombatOwed(cls, false, 1, 200, 200));
+    // The list every bot gets, own characters too, stays without it.
+    CHECK(c, !HasSkillId(S::CombatSkillsForClass(druid), S::kSkillFeralCombat));
+}
+
 int main()
 {
     TestClassLevels();
     TestOwedAtLevel();
     TestHunterRangedSkill();
     TestCombatSkillsForClass();
+    TestFeralCombat();
 
     int failed = 0;
     for (auto const& [name, ok] : g_cases)

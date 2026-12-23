@@ -1,6 +1,7 @@
 #include "host/TbAutoSkillSpells.h"
 
 #include "host/TbAutoSkillSpellsPure.h"
+#include "TbBotMgr.h"
 
 #include "DB2Stores.h"
 #include "DB2Structure.h"
@@ -110,6 +111,19 @@ std::uint32_t EnsureCombatSkillsToMaxForLevel(Player* bot, char const* why)
     return raised;
 }
 
+void EnsureFeralCombatSkill(Player* bot)
+{
+    std::uint16_t const curVal = bot->GetPureSkillValue(kSkillFeralCombat);
+    std::uint16_t const curMax = bot->GetPureMaxSkillValue(kSkillFeralCombat);
+    std::uint16_t const targetMax = CombatSkillMaxForLevel(bot->GetLevel());
+    bool const ownCharacter = TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID());
+    if (!FeralCombatOwed(bot->GetClass(), ownCharacter, curVal, curMax, targetMax))
+        return;
+    bot->SetSkill(kSkillFeralCombat, 0, std::max(curVal, targetMax), std::max(curMax, targetMax));
+    TC_LOG_INFO("tortoisebots", "skill spells: {} raised Feral Combat {} -> {} at level {}",
+        bot->GetName(), curVal, targetMax, std::uint32_t(bot->GetLevel()));
+}
+
 // A hunter that knows no bow, gun or crossbow skill gets the one its ranged weapon
 // needs, or Bows for the Worn Shortbow the starter path and the spawn kit equip.
 void EnsureHunterRangedSkill(Player* bot)
@@ -145,6 +159,7 @@ std::uint32_t Sync(Player* bot, char const* why)
     // Before the ability loop: maxed weapon/defense skills make the world's own
     // skill-rewarded rows (the weapon's shots, Block, Parry) reachable for this bot.
     EnsureCombatSkillsToMaxForLevel(bot, why);
+    EnsureFeralCombatSkill(bot);
     EnsureHunterRangedSkill(bot);
 
     for (SkillLineAbilityEntry const* ability : RewardedRows())
