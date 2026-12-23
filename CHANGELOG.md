@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- `.bot hire` where chat hiring is off now says what to do: talk to a `<Mercenary Hire>` recruiter and choose there
 - `.bot summon` no longer answers `no-spot` in low places such as a dungeon entrance: the sight check beside you asked for twice your height of headroom
 - A bot left in the open world while you are on another map (inside a dungeon) now fights back when something attacks it, instead of standing in an endless fight that also blocked `.bot summon`
 - `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)

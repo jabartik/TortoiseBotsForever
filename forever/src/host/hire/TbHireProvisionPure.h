@@ -98,7 +98,7 @@ inline HireGateResult DecideHireGates(HireGateFacts const& facts)
     if (!facts.hasRecruiter && !facts.hireAnywhere)
     {
         out.verdict = HireVerdict::RecruiterRequired;
-        out.message = "Companions are hired at a <Mercenary Hire> recruiter. Look for one in an inn.";
+        out.message = "Not by chat command on this server: talk to a <Mercenary Hire> recruiter (in inns) and choose your companion there.";
         return out;
     }
     if (facts.activeHires >= facts.maxHires)
