@@ -411,6 +411,8 @@ bool ReachAggroCounts(float ydFromPullTarget);
 
 void RevivePartySent(Run& r, const Facts& f);
 
+void DeadLeadRaiseRefused(Run& r, std::string const& why);
+
 bool CannotDieNow(const Run& r, std::uint64_t guid);
 
 bool CombatLetGo(const Run& r);

@@ -29,15 +29,20 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         self.assertIn("ReadRaiseLandings(c, f);", facts)
         tasks = text("forever/src/host/run/TbRunTasks.cpp")
         at = tasks[tasks.index("std::string LandingHostileAt("):]
-        self.assertIn("return LandingHostile(bots, map, spot);", at[:at.index("\n}\n")])
+        self.assertIn("return LandingHostile(bots, map, spot, /*waitForEvader=*/true);", at[:at.index("\n}\n")])
+        # a unit running home is judged nowhere until it is home: the raise waits (the portal bring is unchanged)
+        read = tasks[tasks.index("static std::string LandingHostile("):tasks.index("std::string LandingHostileAt(")]
+        self.assertLess(read.index("if (waitForEvader && pack.evading)"), read.index("if (pack.inert ||"))
+        self.assertIn("LandingHostile(bots, map, gate);", tasks)
 
     def test_the_glue_raises_beside_the_anchor_by_the_one_teleport(self):
         glue = text("forever/src/host/run/TbRun.cpp")
         body = glue[glue.index("void ApplyGhostRescues("):]
         raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
         self.assertIn("GhostOwnedByRun(rec, lead, guid)", raise_)
-        self.assertIn("h4::TeleportBotNextTo(bot, anchor, true, line, spot.atPoint ? &point : nullptr,", raise_)
-        self.assertIn("rec.run.raiseWhy =", raise_)  # a refused teleport is named by the 240 s pause
+        # onto the coordinates that were read, never onto wherever the anchor stands by now
+        self.assertIn("h4::TeleportBotNextTo(bot, anchor, true, line, &point,", raise_)
+        self.assertEqual(raise_.count("DungeonRun::DeadLeadRaiseRefused(rec.run,"), 2)  # a raise that did not go out
 
 
 class BossSkipWiring(unittest.TestCase):

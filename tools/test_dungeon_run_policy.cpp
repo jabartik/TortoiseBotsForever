@@ -13845,6 +13845,109 @@ static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
     CHECK(r.state == State::Running && !r.wipeReturnOwed && !r.regroup && r.step == 2);
 }
 
+// The raise lands where the landing was read: a member 2 yd on since is read again, 0.5 yd changes nothing.
+static void TestDeadLeadRaiseLandsWhereTheLandingWasRead()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    Run r = DeadLeadRun(plan, {"Ann"});
+    Facts f = DeadLeadFacts();
+    for (std::uint32_t ms = 0; ms <= 60000 && r.raiseSpots.empty(); ms += kTickMs)
+        RaiseTick(r, f, RaiseClear);
+    CHECK(!r.raiseSpots.empty() && r.raiseSpots[0].x == 82.0f && r.ghostRescues.empty());
+    f.members[0].x = 80.0f;
+    RaiseTick(r, f, RaiseClear); // read at 82, he stands at 80 now
+    CHECK(r.ghostRescues.empty());
+    CHECK(!r.raiseSpots.empty() && r.raiseSpots[0].x == 80.0f);
+    f.members[0].x = 79.5f;
+    RaiseTick(r, f, RaiseClear); // read at 80, he stands 0.5 yd off
+    CHECK(!r.ghostRescues.empty());
+    CHECK(r.ghostRescueAt.anchor == "Ann" && r.ghostRescueAt.x == 80.0f);
+}
+
+// No clear spot is no raise: the owed wipe return keeps its own right to the ghosts once their run back timed out.
+static void TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    Run r = DeadLeadRun(plan, {"Ann"});
+    r.wipeReturnOwed = true;
+    Facts f = DeadLeadFacts();
+    f.ghosts = 2;
+    f.ghostNames = {"Tanky", "Cy"};
+    bool returned = false;
+    for (std::uint32_t ms = 0; ms <= kWipeGhostRunBackMs + 60000 && r.state == State::Running && !returned; ms += kTickMs)
+    {
+        RaiseTick(r, f, [](RaiseSpot const&) { return "a hostile (entry 5)"; });
+        returned = !r.ghostRescues.empty();
+    }
+    CHECK(returned); // no "still dead" pause at 240 s came first
+    CHECK(r.regroupMs >= kWipeGhostRunBackMs);
+    CHECK(r.ghostRescueAt.anchor.empty()); // the return's own raise, not one beside a member
+}
+
+// A fight restarts the raise's clock on whatever rule ends the tick: here a member walks out of a hazard (an early return
+// of the tick) while another fights, after 25 quiet seconds. The 30 s, or the owed return's 45 s, count from there.
+static void TestDeadLeadClockRestartsOnAFightTickThatEndsEarly()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.hazardRest = true;
+    SetTuning(tuned);
+    for (bool const owed : {false, true})
+    {
+        Run r = DeadLeadRun(plan, {"Ann"});
+        r.wipeReturnOwed = owed;
+        Facts f = DeadLeadFacts();
+        for (std::uint32_t ms = 0; ms < 25000; ms += kTickMs)
+        {
+            RaiseTick(r, f, RaiseClear);
+            CHECK(r.ghostRescues.empty());
+        }
+        Facts fight = f;
+        fight.anyInCombat = true;
+        fight.members[1].inCombat = true;
+        fight.members[2].hazard = true;
+        fight.members[2].hazardSpell = 17742;
+        fight.members[2].hazardInside = true;
+        fight.members[2].hazardOutKnown = true;
+        fight.members[2].hazardOutX = 95.0f;
+        Run::StillState idle;
+        idle.x = fight.members[2].x;
+        idle.ms = 5000;
+        r.still["Di"] = idle;
+        CHECK(Tick(r, fight) == WalkOrder("Di", 95.0f, 0.0f, 0.0f)); // the tick ends at the walk out of the hazard
+        std::uint32_t const wait = owed ? kOwedReturnRaiseMs : kDeadLeadRaiseMs;
+        std::uint32_t const at = UntilRaise(r, f, RaiseClear, 90000);
+        CHECK(!r.ghostRescues.empty());
+        CHECK(at >= wait && at <= wait + 3 * kTickMs);
+    }
+    SetTuning(saved);
+}
+
+// A refused raise is no raise: two ghosts, the lead among them, the one attempt refused and every later spot blocked. The
+// owed wipe return's ghost raise still gets its turn once their run back timed out, with no "still dead" pause first.
+static void TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    Run r = DeadLeadRun(plan, {"Ann"});
+    r.wipeReturnOwed = true;
+    Facts f = DeadLeadFacts();
+    f.ghosts = 2;
+    f.ghostNames = {"Tanky", "Cy"};
+    UntilRaise(r, f, RaiseClear, 90000);
+    CHECK(!r.ghostRescues.empty() && r.ghostRescueAt.anchor == "Ann");
+    DeadLeadRaiseRefused(r, "the teleport of Tanky beside Ann was refused (in-combat)");
+    bool returned = false;
+    for (std::uint32_t ms = 0; ms <= kWipeGhostRunBackMs + 60000 && r.state == State::Running && !returned; ms += kTickMs)
+    {
+        RaiseTick(r, f, [](RaiseSpot const&) { return "a hostile (entry 5)"; });
+        returned = !r.ghostRescues.empty();
+    }
+    CHECK(returned);
+    CHECK(r.regroupMs >= kWipeGhostRunBackMs);
+    CHECK(r.ghostRescueAt.anchor.empty());
+}
+
 static void TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone()
 {
     DungeonPlan const plan = DeadLeadPlan();
@@ -119916,6 +120019,10 @@ int main()
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
     TestDeadLeadIsRaisedDuringAStandRowReturn();
     TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart();
+    TestDeadLeadRaiseLandsWhereTheLandingWasRead();
+    TestDeadLeadClockRestartsOnAFightTickThatEndsEarly();
+    TestDeadLeadRefusedRaiseLeavesTheGhostsToTheWipeReturn();
+    TestDeadLeadWithNoClearSpotLeavesTheGhostsToTheWipeReturn();
     TestSkipOfALivingBossReturnsFirst();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
