@@ -115671,8 +115671,8 @@ static void TestHazardRestCachedPickIsReadAgainFromWhereHeStands()
     at = ai::LedgeHoldXY{0.0f, 1.0f};
     CHECK(HazardRestScanTick(points, next, readMs, 11500, true, 2500, read, recheck, pending, checkOwed, &here) == -1);
     CHECK(reads == 2 && !pending);
-    // A clean cached pick is no different with a line: with no read left it waits, however long he has been inside. Without a line
-    // the end's clearances decide after a second, as before.
+    // A clean cached pick is no different: with no read left it waits, with a line or without, however long he has been inside
+    // (a last check without a read never orders).
     for (bool held : {true, false})
     {
         std::vector<HazardRestCandidate> clean = {LedgeExit(6.0f, 5.0f)};
@@ -115681,10 +115681,7 @@ static void TestHazardRestCachedPickIsReadAgainFromWhereHeStands()
         auto const none = [](std::size_t) { return false; };
         int const pick = HazardRestScanTick(clean, cursor, old, 11500, true, 2500, none, recheck, pending, checkOwed,
             held ? &here : nullptr);
-        if (held)
-            CHECK(pick == -1 && pending && checkOwed);
-        else
-            CHECK(pick == 0 && !checkOwed);
+        CHECK(pick == -1 && pending && checkOwed);
     }
 }
 

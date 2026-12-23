@@ -354,7 +354,9 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         tick = body(policy, r"TB_RUN_FN int HazardRestScanTick\(")
         near = tick.index("pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);")
         self.assertLess(near, tick.index("recheck(at);"))              # the near-edge pick takes the same last check
-        self.assertIn("else if (insideMs < kHazardRestFallbackWaitMs || lineHereClearYd)", tick)
+        # A last check without a read never orders, with a line or without: the unread pick is owed a read instead.
+        self.assertLess(tick.index("if (!read(at))"), tick.index("checkOwed = true;"))
+        self.assertNotIn("kHazardRestFallbackWaitMs", tick)
         walk = body(text("forever/src/host/run/TbRunFacts.cpp"), r"void ReadHazardWalk\(")
         self.assertIn("ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way)", walk)
 
