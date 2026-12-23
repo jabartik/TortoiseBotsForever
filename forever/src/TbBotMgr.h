@@ -164,6 +164,9 @@ public:
     };
     LifeInfo GetLifeInfo(ObjectGuid characterGuid) const;
     void NoteKill(ObjectGuid characterGuid);
+    // A level gained (OnLevelChanged, which a kill runs on a map thread): only a flag is set here. Think does the food and
+    // bag syncs, on the world thread: they write the item marks, which take no lock.
+    void NoteLevelUp(ObjectGuid characterGuid);
     // The engine's revive paths call this through TbCompat_W1.h: kind 0 = reclaimed at the body, 1 = the spirit healer.
     void NoteReviveKind(ObjectGuid characterGuid, int kind);
     // `.tb tele` counts in `tele=`: every teleport the bot took, any cause.
@@ -424,6 +427,7 @@ private:
         bool wasGhost = false;            // the release teleport was already counted for this death
         time_t diedAt = 0;
         int reviveHow = -1;
+        bool levelSync = false;      // NoteLevelUp, taken by the next Think
         float ghostYd = -1.0f;
         TortoiseBots::GhostRescueProgress ghostRescue;
         bool deadEngineFailed = false;  // N2: the dead engine could not be built while the commander is away (logged once per death)

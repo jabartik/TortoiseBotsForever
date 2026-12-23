@@ -88,7 +88,7 @@ static void StaleRationsGoButNeverALentStack()
     Player* bot = Bot();
     uint64 const lentGuid = GiveRunItem(bot, kOldWater, 3, 1, RunGivenItems::Kind::Needed);
     bot->Loot(kOldWater, 4);
-    StockItem(bot, kWater, { kOldWater });
+    StockItem(bot, kWater, { kOldWater }, false);
     Item* lent = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lentGuid));
     EXPECT(lent && lent->count == 3, "the lent water was thrown out with the stale rations");
     EXPECT(bot->GetItemCount(kOldWater) == 3, "the bot's own stale water stayed");

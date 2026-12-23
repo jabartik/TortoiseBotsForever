@@ -29,7 +29,8 @@ class UpkeepLeavesLentItems(unittest.TestCase):
         defines = ("HAS_RUN_LENT",) if (HOST / "TbRunLent.h").exists() else ()
         code, output = run_give_world.run_scenarios("upkeep_scenarios.cpp", ["TbRunGiveItems.cpp"], defines,
                                                     generated={"find_disenchant.inc": chooser,
-                                                               "stock_item.inc": body(AUTOFOOD.read_text(), "uint32_t StockItem(Player* bot")})
+                                                               "stock_item.inc": body(AUTOFOOD.read_text(), "std::uint32_t GiveRation(Player* bot")
+                                                               + body(AUTOFOOD.read_text(), "uint32_t StockItem(Player* bot")})
         self.assertEqual(code, 0, output)
 
     def test_every_cast_the_module_sends_asks_first(self):

@@ -36601,14 +36601,10 @@ inline bool StandPullStealthedPass(Run& r, const Facts& f)
 }
 
 // The clearance of a stand-pull pull row: its `patrol_clear_yd` when set, else its `param` in yd, else 40.
-inline float StandPullClearYd(const PlanStep& s)
+TB_RUN_FN float StandPullClearYd(const PlanStep& s)
 {
     return RowPatrolClearYd(s);
 }
-
-// TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet this near beyond it may be turning back
-// toward the stand; it holds the pull until it is seen walking away (Scholomance step 48, Blackrock Depths step 480).
-constexpr float kPatrolGateApproachYd = 20.0f;
 
 // How far (2D) a point lies from the way `pull` runs to the lead bot; -1: the pull's position not read, or the point on
 // another floor of the way. (The body of StandPullOtherPatrol's pathYd lambda, moved here unchanged.)
