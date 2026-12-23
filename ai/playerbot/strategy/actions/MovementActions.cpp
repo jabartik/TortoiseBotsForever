@@ -7365,12 +7365,15 @@ bool AvoidAoeAction::PackGuardOn() const
 
 bool AvoidAoeAction::PackSearchBackedOff() const
 {
-    return packNoWayMs && PackGuardOn() && WorldTimer::getMSTimeDiff(packNoWayMs, WorldTimer::getMSTime()) < kAoePackRetryMs;
+    // On a row with a ledge line too: a step that found no way is tried again after a second, not after the reaction
+    // engine's 5 s stand-down, for a cloud kills in seconds (#1265).
+    return packNoWayMs && WorldTimer::getMSTimeDiff(packNoWayMs, WorldTimer::getMSTime()) < kAoePackRetryMs &&
+        (PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot));
 }
 
 bool AvoidAoeAction::ReactionExemptFromStandDown() const
 {
-    return PackGuardOn();
+    return PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot);
 }
 
 bool AvoidAoeAction::ReactionDefersCastBreak() const
@@ -7471,6 +7474,11 @@ bool AvoidAoeAction::Execute(Event& event)
         LogMineStep(outcome, moved);
     if (!moved && outcome == AoeStepOutcome::LedgeHeld)
         LogLedgeStay();
+    if (!moved && ai::LedgeHoldStepOutArmed(ai, bot))
+    {
+        std::uint32_t const failedMs = WorldTimer::getMSTime();
+        packNoWayMs = failedMs ? failedMs : 1; // PackSearchBackedOff: again in a second
+    }
     return moved;
 }
 

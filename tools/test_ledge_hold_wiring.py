@@ -673,6 +673,22 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         gap = text("ai/playerbot/strategy/warrior/WarriorGapCloser.cpp")
         self.assertIn('LedgeHoldBeyondFor(ai, bot, unit, "gapclose")', gap)
 
+    def test_a_step_that_failed_on_a_ledge_row_is_tried_again_after_a_second(self):
+        move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+
+        def part(signature):
+            start = move.index(signature)
+            return move[start:move.index("\n}\n", start)]
+
+        self.assertIn("return PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot);",
+                      part("bool AvoidAoeAction::ReactionExemptFromStandDown() const"))
+        backoff = part("bool AvoidAoeAction::PackSearchBackedOff() const")
+        self.assertIn("kAoePackRetryMs", backoff)
+        self.assertIn("(PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot))", backoff)
+        execute = part("bool AvoidAoeAction::Execute(Event& event)")
+        self.assertIn("if (!moved && ai::LedgeHoldStepOutArmed(ai, bot))", execute)
+        self.assertIn("packNoWayMs = failedMs ? failedMs : 1;", execute)
+
 
 if __name__ == "__main__":
     unittest.main()

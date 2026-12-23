@@ -229,6 +229,46 @@ static void TestLedgeStepOutNextPick()
     CHECK(dispatched.size() == 1 && !leftOut);
 }
 
+// h-test9-q step 203 (#1265): a member 3.5 yd from a ghoul's cloud on a row with a ledge line. The move refused the first landing
+// for a reason that was not the line, the search ended there, and he stood in the cloud until he died.
+static void TestLedgeStepOutNextSide()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const cloud{200.0f, 121.5f, 0.0f, 5.0f};
+    float const steps[3] = {6.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    std::vector<AoeHazardCircle> const none;
+    bool leftOut = false;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        for (int i = 0; i < kAoeFallbackHeadings; ++i)
+        {
+            float const x = 200.0f + stepYd * std::cos(headings[i]), y = 125.0f + stepYd * std::sin(headings[i]);
+            if (StepCrosses(line, 200.0f, 125.0f, x, y))
+                leftOut = true;
+            else
+                out.push_back({x, y, 0.0f});
+        }
+    };
+    std::vector<AoeLanding> dispatched;
+    auto eastRefused = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l);
+        return l.x > 200.5f ? ai::AoeDispatch::Refused : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, eastRefused));
+    CHECK(leftOut && dispatched.size() == 3 && dispatched[0].x > 205.0f && dispatched.back().x < 200.0f);
+    // Each refused landing takes its neighbours with it, and the search gives up after kAoeLineRefusedTries.
+    dispatched.clear();
+    leftOut = false;
+    auto never = [&](AoeLanding const& l) { dispatched.push_back(l); return ai::AoeDispatch::Refused; };
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, collect, never));
+    CHECK(int(dispatched.size()) == ai::kAoeLineRefusedTries);
+    for (std::size_t i = 1; i < dispatched.size(); ++i)
+        CHECK(std::hypot(dispatched[i].x - dispatched[i - 1].x, dispatched[i].y - dispatched[i - 1].y) > ai::kAoeLineRefusedApartYd);
+}
+
 // A landing whose launch the core dropped (duration 0): the next one, and the line left nothing out.
 static void TestLedgeStepOutNextAfterNoLaunch()
 {
@@ -655,6 +695,7 @@ int main()
     TestLedgeStepOutSearch();
     TestLedgeStepOutShortRing();
     TestLedgeStepOutNextPick();
+    TestLedgeStepOutNextSide();
     TestLedgeStepOutNextAfterNoLaunch();
     TestLedgeStepOutShortRingForAMine();
     TestLedgeStepOutDefersCastCut();

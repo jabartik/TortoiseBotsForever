@@ -189,16 +189,21 @@ namespace ai
     enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched };
     constexpr float kAoeLineShortStepsYd[2] = { 3.0f, 6.0f };
     constexpr int kAoeLineDispatchTries = 3;            // picks of one ring refused over the line before it is given up
+    constexpr int kAoeLineRefusedTries = 5;             // with a line: picks the move refused outright before the search gives up
+    constexpr float kAoeLineRefusedApartYd = 5.0f;      // ... and landings this near a refused one are left out with it
 
     // The widened search: `collect(stepYd, landings)` adds one ring, `dispatch(landing)` walks a pick (ChooseClearAoeLanding).
     // Without a ledge line (`lineLeftOut` false and no OverLine) it is one ring of the three steps and one pick. A pick refused over
     // the line gives way to the next, at most kAoeLineDispatchTries a ring. When the line left landings out and none was walked, the
     // ring is searched again at the short steps (a mine's too: `collect` puts them through the same exit checks).
+    // A pick the move refuses for another reason ends a search without a line. With one, the next pick is taken on another side
+    // (at most kAoeLineRefusedTries): the refusal says nothing of the other sides, and staying in the effect kills (#1265).
     template <class Collect, class Dispatch>
     inline bool AoeRingSearch(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current, const float (&steps)[3],
         bool& lineLeftOut, Collect collect, Dispatch dispatch)
     {
         std::vector<AoeLanding> landings;
+        int refused = 0;
         for (int ring = 0; ring < 2; ++ring)
         {
             if (ring == 1 && !lineLeftOut)
@@ -210,7 +215,7 @@ namespace ai
             else
                 for (float stepYd : kAoeLineShortStepsYd)
                     collect(stepYd, landings);
-            for (int tries = 0; tries < kAoeLineDispatchTries; ++tries)
+            for (int tries = 0; tries < kAoeLineDispatchTries;)
             {
                 int const pick = ChooseClearAoeLanding(hazards, current, landings.data(), int(landings.size()));
                 if (pick < 0)
@@ -219,10 +224,22 @@ namespace ai
                 if (result == AoeDispatch::Moved)
                     return true;
                 if (result == AoeDispatch::Refused)
-                    return false;
+                {
+                    if (!lineLeftOut || ++refused >= kAoeLineRefusedTries)
+                        return false;
+                    AoeLanding const no = landings[pick];
+                    for (std::size_t i = landings.size(); i > 0; --i)
+                    {
+                        float const dx = landings[i - 1].x - no.x, dy = landings[i - 1].y - no.y;
+                        if (dx * dx + dy * dy <= kAoeLineRefusedApartYd * kAoeLineRefusedApartYd)
+                            landings.erase(landings.begin() + (i - 1));
+                    }
+                    continue;
+                }
                 if (result == AoeDispatch::OverLine)
                     lineLeftOut = true;
                 landings.erase(landings.begin() + pick);
+                ++tries;
             }
         }
         return false;
