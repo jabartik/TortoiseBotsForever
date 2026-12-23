@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A lone server bot that leaves its starting map through a portal no longer picks the capital of the other side. Short freezes are also gone on a server where a route is checked across a continent nobody is on (#1265)
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
 - Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still; proven by a full run (#1265)

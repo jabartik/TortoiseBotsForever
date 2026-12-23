@@ -130,7 +130,7 @@ The order store needs the character-database table `tortoise_bots_guild_order`; 
 | `.tb plan list` | List the dungeon plans loaded from the world database. |
 | `.tb plan <plan> info` | Show one plan's map, legs and steps. |
 | `.tb plan <plan> check <character>` | Check every unit of the plan against a fresh instance. |
-| `.tb plan reload` | Re-read the plan tables (waits while a run holds a plan). |
+| `.tb plan reload` | Re-read the plan tables, also while a run is going: a run keeps its plan rows but reads the new unit rows, so change a running plan with `.tb run replan`. After `reload all` the plans are read again only when no run holds one. |
 | `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [lead=player]` | Start a bot-led run (or the opt-in player-led one). The start sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends. The party must be bound. |
 | `.tb run status <leader\|all>` / `.tb run pause\|resume\|stop <leader>` / `.tb run events <leader> [since=<seq>]` | Follow and control the run. |
 | `.tb trace start <run_id> [party [<leader>]\|bot <Name>] [driver=<...>]` / `stop [<run_id>]` / `status` | Record a run trace. Off until `AiPlayerbot.RunTrace.Enabled = 1`. |
