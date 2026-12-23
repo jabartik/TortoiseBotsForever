@@ -217,7 +217,7 @@ The database commands read the user, password and host from your MySQL option fi
        exit 1
      fi
      git checkout "${pin:?}"
-     if [ "${SRC:?}" != "${CORE:?}" ]; then
+     if ! [ "${SRC:?}/sql" -ef "${CORE:?}/sql" ]; then
        cp -a "${CORE:?}/sql/." "${SRC:?}/sql/"
      fi
      echo "Step 5 done"
