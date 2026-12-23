@@ -106917,6 +106917,61 @@ static void TestMidBindReadRules()
         MB::MarkNeededItems(loot, plan);
         CHECK(loot[0].state == S::Live);
     }
+    {
+        // Uldaman's staff: two ingredients (entry and param). An open door or a made staff ends the demand for both,
+        // even with a corpse still lying there.
+        ai::DungeonPlan plan;
+        plan.steps.resize(5);
+        plan.steps[0].kind = PlanStepKind::Loot; plan.steps[0].item = 7740;
+        plan.steps[1].kind = PlanStepKind::Loot; plan.steps[1].item = 7741;
+        plan.steps[2].kind = PlanStepKind::UseItem; plan.steps[2].entry = 7740; plan.steps[2].param = 7741;
+        plan.steps[2].item = 7733;
+        plan.steps[3].kind = PlanStepKind::Open; plan.steps[3].item = 7733;
+        plan.steps[4].kind = PlanStepKind::Pull;
+        std::vector<MB::StepObs> door(5);
+        door[0].state = S::Done; door[1].state = S::Live; door[3].state = S::Done; door[4].state = S::Live;
+        MB::MarkNeededItems(door, plan);
+        CHECK(MB::ChooseStart(door, true, 0, 0, 0).start == 4);
+        std::vector<MB::StepObs> made(5);
+        made[0].state = S::Live; made[1].state = S::Live; made[2].state = S::Done; made[3].state = S::Live;
+        MB::MarkNeededItems(made, plan);
+        CHECK(made[0].state == S::Done);
+        CHECK(made[1].state == S::Done);
+    }
+    {
+        // Two braziers, a torch each: a demand is met by the nearest producer before its use and stops there.
+        ai::DungeonPlan plan;
+        plan.steps.resize(4);
+        plan.steps[0].kind = PlanStepKind::Loot; plan.steps[0].item = 11885;
+        plan.steps[1].kind = PlanStepKind::Open; plan.steps[1].item = 11885;
+        plan.steps[2].kind = PlanStepKind::Loot; plan.steps[2].item = 11885;
+        plan.steps[3].kind = PlanStepKind::Open; plan.steps[3].item = 11885;
+        std::vector<MB::StepObs> lit(4);
+        lit[0].state = S::Live; lit[1].state = S::Done; lit[2].state = S::Live; lit[3].state = S::Live;
+        MB::MarkNeededItems(lit, plan);
+        CHECK(MB::ChooseStart(lit, true, 0, 0, 0).start == 2);
+        // Both unlit: one producer each.
+        std::vector<MB::StepObs> both(4);
+        both[0].state = S::Live; both[1].state = S::Live; both[2].state = S::Live; both[3].state = S::Live;
+        MB::MarkNeededItems(both, plan);
+        CHECK(both[0].state == S::Live && both[2].state == S::Live);
+    }
+    {
+        // One use that needs two pieces takes them from the two nearest producers; an earlier third one is spare.
+        ai::DungeonPlan plan;
+        plan.steps.resize(4);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            plan.steps[i].kind = PlanStepKind::Loot;
+            plan.steps[i].item = 5;
+        }
+        plan.steps[3].kind = PlanStepKind::Open; plan.steps[3].item = 5; plan.steps[3].param = 5;
+        std::vector<MB::StepObs> v(4);
+        v[0].state = S::Live; v[1].state = S::Live; v[2].state = S::Live; v[3].state = S::Live;
+        MB::MarkNeededItems(v, plan);
+        CHECK(v[1].state == S::Live && v[2].state == S::Live);
+        CHECK(v[0].state == S::Done);
+    }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 

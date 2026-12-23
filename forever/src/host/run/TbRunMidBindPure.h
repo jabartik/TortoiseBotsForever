@@ -3,11 +3,13 @@
 #pragma once
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
+#include "../../../../runtime/DungeonRunPolicy.h"   // StepNeedsItem
 #include "TbPlanMatch.h"
 
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -96,10 +98,23 @@ inline std::size_t LastReached(std::vector<StepObs> const& steps)
     return last;
 }
 
-// Item chains, read from the end back (A makes what B uses, B makes what a lock needs). A use_item or item loot row
-// whose later users are all finished is spent: done. A use_item row with an unfinished user is undone (live; the party
-// carrying its item already reads done). A row no later row uses keeps its own reading, as do open rows (their own
-// object) and scripted holds (their rows name no later step).
+// How many pieces of `item` step `s` takes, by the run's own StepNeedsItem: two when its second ingredient is the same.
+inline int PiecesNeeded(ai::PlanStep const& s, std::uint32_t item)
+{
+    if (!DungeonRun::StepNeedsItem(s, item))
+        return 0;
+    if (s.param != item)
+        return 1;
+    ai::PlanStep first = s;
+    first.param = 0;
+    return DungeonRun::StepNeedsItem(first, item) ? 2 : 1;
+}
+
+// Item chains, read from the end back (A makes what B uses, B makes what a lock needs). Each unfinished use asks for
+// its pieces, and the nearest use_item or item loot row before it gives one each. A giver that nothing asks, while a
+// later row does use its item, is spent: done. A use_item row that is asked is undone (live; the party carrying its item
+// already reads done). A row no later row uses keeps its own reading, as do open rows (their own object) and scripted
+// holds (their rows name no later step).
 inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& plan)
 {
     std::size_t const count = steps.size() < plan.steps.size() ? steps.size() : plan.steps.size();
@@ -107,32 +122,38 @@ inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& 
     for (std::size_t i = 0; i < steps.size(); ++i)
         if (steps[i].state == StepState::Done || steps[i].state == StepState::Ignored)
             lastDone = i;
+    std::map<std::uint32_t, int> asked;   // a key = some later row uses the item; the value = pieces still asked for
     for (std::size_t i = count; i-- > 0;)
     {
-        ai::PlanStep const& made = plan.steps[i];
-        if ((made.kind != ai::PlanStepKind::UseItem && made.kind != ai::PlanStepKind::Loot) || !made.item ||
-            steps[i].state == StepState::Ignored)
+        ai::PlanStep const& step = plan.steps[i];
+        if (steps[i].state == StepState::Ignored)
             continue;
-        bool used = false, unfinished = false;
-        for (std::size_t j = i + 1; j < count && !unfinished; ++j)
+        if ((step.kind == ai::PlanStepKind::UseItem || step.kind == ai::PlanStepKind::Loot) && step.item)
         {
-            ai::PlanStep const& later = plan.steps[j];
-            bool const needs = ((later.kind == ai::PlanStepKind::UseOn || later.kind == ai::PlanStepKind::Open) &&
-                                   later.item == made.item) ||
-                (later.kind == ai::PlanStepKind::UseItem && later.entry == made.item);
-            if (!needs)
-                continue;
-            used = true;
-            // Unread counts as ChooseStart reads it: cleared before the last done step, live after it.
-            unfinished = steps[j].state == StepState::Live || (steps[j].state == StepState::Unknown &&
-                (lastDone == static_cast<std::size_t>(-1) || j > lastDone));
+            auto const it = asked.find(step.item);
+            if (it != asked.end())
+            {
+                if (it->second <= 0)
+                    steps[i].state = StepState::Done;
+                else
+                {
+                    --it->second;
+                    if (steps[i].state == StepState::Unknown)
+                        steps[i].state = StepState::Live;
+                }
+            }
         }
-        if (!used)
-            continue;
-        if (!unfinished)
-            steps[i].state = StepState::Done;
-        else if (steps[i].state == StepState::Unknown)
-            steps[i].state = StepState::Live;
+        // Unread counts as ChooseStart reads it: cleared before the last done step, live after it.
+        bool const unfinished = steps[i].state == StepState::Live || (steps[i].state == StepState::Unknown &&
+            (lastDone == static_cast<std::size_t>(-1) || i > lastDone));
+        std::uint32_t const inputs[] = {step.item, step.entry, step.param};
+        for (std::size_t k = 0; k < 3; ++k)
+        {
+            if ((k > 0 && inputs[k] == inputs[0]) || (k > 1 && inputs[k] == inputs[1]))
+                continue;
+            if (int const pieces = PiecesNeeded(step, inputs[k]))
+                asked[inputs[k]] += unfinished ? pieces : 0;
+        }
     }
 }
 
