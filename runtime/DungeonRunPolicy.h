@@ -1582,6 +1582,8 @@ constexpr std::uint32_t kReviveBringTries = 2;
 // The lead bot dead with a member waiting for its bring, out of combat, this long: the dead are raised beside that member
 // (DeadLeadRaiseTick).
 constexpr std::uint32_t kDeadLeadRaiseMs = 30000;
+// A full wipe's return still owed keeps the dead this long out of combat before the dead-lead raise takes them.
+constexpr std::uint32_t kOwedReturnRaiseMs = 45000;
 // A step this far outside a living, skipped boss's waking reach is still too near him (BossSkipSettle).
 constexpr float kBossSkipMarginYd = 5.0f;
 // A dead member's body this close to a live, unpulled pack (or the unit's own aggro reach plus kLiveHostileMarginYd when
@@ -49893,27 +49895,40 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
 // for its bring for kDeadLeadRaiseMs, the dead bots are raised beside that member by the far-body rescue's
 // raise-and-teleport (Run::ghostRescues, Run::ghostRescueAt), with its tries and spacing. The landing is read by the
 // party landing's own check (Run::raiseSpots, Facts::raiseLandings): the first waiting member that stands clear, else
-// the last clear point; neither: no raise, and the 240 s pause names why (Run::raiseWhy). Bot-only, never a raid; a
-// full wipe's return owns its own dead (a near wipe's return to the stand does not). A real player is never teleported.
+// the last clear point; neither: no raise, and the 240 s pause names why (Run::raiseWhy). Bot-only, never a raid. A real
+// player is never teleported.
+// A full wipe's return owns its own dead, but only for kOwedReturnRaiseMs out of combat (the real night: the party up
+// again where it fell, the tank and hunter dead once more, the priest held for a bring, and the return, which needs
+// everybody alive, never able to start). After that any living member is a spot to raise beside, bring owed or not. The
+// return stays owed and goes on once everybody lives.
 inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (f.leadAlive || f.dead == 0)
         r.raiseWhy.clear();
+    bool const owed = WipeReturnRaisesAtEntrance(r);
     bool quiet = f.reviveRouteReturn && f.players.empty() && f.unreadMemberSlots == 0 && !f.raid.on &&
-        r.state == State::Running && r.plan && !f.leadAlive && !f.anyInCombat && !f.leadInCombat &&
-        !WipeReturnRaisesAtEntrance(r) && !r.reviveBring.empty() && !EngagedPlanBoss(r, f);
+        r.state == State::Running && r.plan && !f.leadAlive && !f.anyInCombat && !f.leadInCombat && !EngagedPlanBoss(r, f);
     for (MemberFact const& m : f.members)
         if (m.inCombat || m.attackers > 0)
             quiet = false;
-    // The waiting members a raise can land beside: alive, in the lead bot's copy, on dry ground.
+    // The members a raise can land beside: alive, in the lead bot's copy, on dry ground. Those waiting for their bring
+    // first; with a wipe's return owed, every other living member too.
     std::vector<RaiseSpot> spots;
+    auto beside = [&](std::string const& name)
+    {
+        const MemberFact* m = MemberNamed(f, name);
+        if (m && !m->offPlanMap && !m->otherCopy && !m->airborne && !m->frozen && !m->inWater && !MemberInWater(f, *m))
+            spots.push_back({name, false, m->x, m->y, m->z});
+    };
     if (quiet)
+    {
         for (auto const& entry : r.reviveBring)
-        {
-            const MemberFact* m = MemberNamed(f, entry.first);
-            if (m && !m->offPlanMap && !m->otherCopy && !m->airborne && !m->frozen && !m->inWater && !MemberInWater(f, *m))
-                spots.push_back({entry.first, false, m->x, m->y, m->z});
-        }
+            beside(entry.first);
+        if (owed)
+            for (MemberFact const& m : f.members)
+                if (!r.reviveBring.count(m.name))
+                    beside(m.name);
+    }
     if (spots.empty())
     {
         r.deadLeadMs = 0;
@@ -49932,7 +49947,7 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
             (last == r.ghostRescuedAt.end() || r.runMs >= last->second + kReviveSummonWaitMs))
             due.push_back(name);
     }
-    if (r.deadLeadMs < kDeadLeadRaiseMs || r.runMs < r.raiseAskAtMs || due.empty())
+    if (r.deadLeadMs < (owed ? kOwedReturnRaiseMs : kDeadLeadRaiseMs) || r.runMs < r.raiseAskAtMs || due.empty())
     {
         r.raiseSpots.clear();
         return;
@@ -49976,7 +49991,7 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
         r.ghostRescueAt = s;
         r.raiseSpots.clear();
         r.raiseWhy = "the raise " + where(s) + " did not bring " + names + " up";
-        r.note = "the lead bot lies dead and " + s.anchor + " waits for its bring: raising " + names + " " + where(s);
+        r.note = "the lead bot lies dead: raising " + names + " " + where(s);
         return;
     }
     r.raiseSpots.clear();
@@ -58186,9 +58201,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     (!r.ghostRescueTries.empty() ||
                         (f.ghosts > 0 && (f.ghosts == f.dead ||
                             r.regroupMs > kRegroupReviveMs + r.reviveBaseMs)));
-                // #1265: while the dead-lead raise has the dead (deadLeadMs), this return's ghost raise, to a lead bot
-                // that lies dead, stands aside: the two never act together.
-                if ((wipeReturnReleases || ghostOnly) && !r.deadLeadMs && WipeGhostReturn(r, f))
+                // #1265: once the dead-lead raise has taken the dead (raiseWhy), this return's ghost raise, to a lead
+                // bot that lies dead, stands aside: the two never act together. The return itself stays owed.
+                if ((wipeReturnReleases || ghostOnly) && (f.leadAlive || r.raiseWhy.empty()) && WipeGhostReturn(r, f))
                 {
                     // A member lying as a body still releases (the group revive); a ghost is left to its own run back.
                     if (f.dead > f.ghosts && !f.rezInProgress && (!r.reviveSent || r.regroupMs % 60000 < dt))

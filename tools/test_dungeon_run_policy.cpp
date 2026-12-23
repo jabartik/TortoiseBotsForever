@@ -13771,6 +13771,80 @@ static void TestDeadLeadIsRaisedDuringAStandRowReturn()
     }
 }
 
+// The real night (live Dire Maul North, step 184, 2026-12-23 02:37-02:51): a full wipe on Captain Kromcrush owes its
+// return; the party is up again where it fell and the tank and the hunter die once more beside him. The priest, revived
+// away, waits for a bring to a lead bot that lies dead, and the return waits for everybody: nobody ever moved. The
+// return keeps its first right for 45 s out of combat, then the dead are raised beside a living member; it stays owed.
+static void TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 130.0f);
+    boss.entry = 14325;
+    boss.radius = 5.0f;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 50.0f), Step(PlanStepKind::Move, 90.0f), boss,
+        Step(PlanStepKind::Move, 170.0f)};
+    auto facts = [](float leadX, std::vector<std::string> dead, std::vector<MemberFact> members)
+    {
+        Facts f = Party(leadX);
+        f.reviveRouteReturn = true;
+        f.leadAlive = std::find(dead.begin(), dead.end(), "Tanky") == dead.end();
+        f.dead = static_cast<std::uint32_t>(dead.size());
+        f.alive = 5 - f.dead;
+        f.deadNames = std::move(dead);
+        f.members = std::move(members);
+        for (MemberFact const& m : f.members)
+            f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+        f.seen = false;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        return f;
+    };
+    Run r = Start(&plan, 3);
+    Facts fight = facts(130.0f, {}, {Mem("Ann", 3.0f), Mem("Bo", 4.0f), Mem("Hun", 5.0f), Mem("Di", 5.0f)});
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    Tick(r, fight);
+    Facts all = facts(130.0f, {"Tanky", "Ann", "Bo", "Hun", "Di"}, {});
+    Tick(r, all);
+    Tick(r, all);
+    CHECK(r.wipeReturnOwed && !r.wipeReturnStandRow);
+    // Up again in part: the priest (Ann), the mage and the rogue 80 yd off, the tank and the hunter dead by the boss.
+    Facts part = facts(130.0f, {"Tanky", "Hun"},
+        {MemberAt("Ann", 48.0f, 0.0f, 0.0f, 82.0f), MemberAt("Bo", 46.0f, 0.0f, 0.0f, 84.0f), MemberAt("Di", 44.0f, 0.0f, 0.0f, 86.0f)});
+    Pause(r, "a back-off: paused by the test");
+    CHECK(Resume(r));
+    std::uint32_t at = 0;
+    for (; at <= 120000 && r.state == State::Running && r.ghostRescues.empty(); at += kTickMs)
+    {
+        std::string const order = RaiseTick(r, part, RaiseClear);
+        CHECK(order.compare(0, 7, "rescue ") != 0);
+    }
+    CHECK(at >= kOwedReturnRaiseMs && at <= kOwedReturnRaiseMs + 4 * kTickMs);
+    CHECK((r.ghostRescues == std::vector<std::string>{"Tanky", "Hun"}));
+    CHECK(r.ghostRescueAt.anchor == "Ann");
+    CHECK(r.wipeReturnOwed);
+    // Half raised: the tank is up beside the priest, the hunter still down: no teleport of the return yet.
+    Facts half = facts(48.0f, {"Hun"}, {Mem("Ann", 2.0f), Mem("Bo", 3.0f), Mem("Di", 4.0f)});
+    for (int i = 0; i < 6; ++i)
+        CHECK(RaiseTick(r, half, RaiseClear).compare(0, 7, "rescue ") != 0);
+    CHECK(r.wipeReturnOwed && r.state == State::Running);
+    // Everybody alive: the owed return takes the party to its point and is settled.
+    Facts up = facts(48.0f, {}, {Mem("Ann", 2.0f), Mem("Bo", 3.0f), Mem("Di", 4.0f), Mem("Hun", 5.0f)});
+    bool rescued = false;
+    for (int i = 0; i < 300 && r.state == State::Running && (r.regroup || r.wipeReturnOwed || r.strandOn || r.strandDue); ++i)
+    {
+        if (r.rescueScanWanted)
+            RescueReadAt(up, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
+        std::string const order = RaiseTick(r, up, RaiseClear);
+        rescued = rescued || order.compare(0, 7, "rescue ") == 0;
+        if (order.compare(0, 12, "rescue from ") == 0)
+            up.leadX = 90.0f;
+        CHECK(r.ghostRescues.empty());
+    }
+    CHECK(rescued);
+    CHECK(r.state == State::Running && !r.wipeReturnOwed && !r.regroup && r.step == 2);
+}
+
 static void TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone()
 {
     DungeonPlan const plan = DeadLeadPlan();
@@ -13792,12 +13866,12 @@ static void TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone()
             CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
         }
     }
-    // A full wipe's return owns its own dead.
+    // A full wipe's return owns its own dead for its first 45 s out of combat.
     {
         Run r = DeadLeadRun(plan, {"Ann"});
         Facts f = DeadLeadFacts();
         r.wipeReturnOwed = true;
-        for (int i = 0; i < 90 && r.state == State::Running; ++i)
+        for (std::uint32_t ms = 0; ms + kTickMs < kOwedReturnRaiseMs && r.state == State::Running; ms += kTickMs)
         {
             RaiseTick(r, f, RaiseClear);
             CHECK(r.ghostRescueAt.anchor.empty() && r.raiseSpots.empty());
@@ -119027,6 +119101,7 @@ int main()
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
     TestDeadLeadIsRaisedDuringAStandRowReturn();
+    TestDeadLeadIsRaisedWhenTheOwedWipeReturnCannotStart();
     TestSkipOfALivingBossReturnsFirst();
     TestFewDeadReviveBeforePull();
     TestReviveNeverOnABodyNextToALivePack();
