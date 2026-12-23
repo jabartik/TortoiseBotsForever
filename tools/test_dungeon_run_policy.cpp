@@ -118001,8 +118001,10 @@ static void TestBrdLyceumTorchHeldIsCurrent()
     PlanStep w = BrdRow(PlanStepKind::Move, 39, 1330.0f, -480.0f, -91.94f);
     PlanStep b = BrdRow(PlanStepKind::Loot, 46, 1331.28f, -462.23f, -91.935f, 9956, 11885);
     PlanStep t = BrdRow(PlanStepKind::Move, 47, 1900.0f, -400.0f, -90.0f);
+    // The brazier the torch is for: with nothing left that needs it the torch row is passed, not handed over.
+    PlanStep o = BrdRow(PlanStepKind::Open, 48, 1431.13f, -508.938f, -88.871f, 174745, 11885);
     DungeonPlan plan;
-    plan.steps = {a, w, b, t};
+    plan.steps = {a, w, b, t, o};
     auto facts = [&]()
     {
         Facts f = Party(a.x);
@@ -118988,7 +118990,7 @@ static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
     struct Case { bool brazierB; std::uint64_t litWith; bool seenOpen; bool skipped; };
     Case const cases[] = {
         {true, 9, false, false},  // a torch from an added keeper lights A, B still needs one: the row is played
-        {false, 10, false, false}, // another torch lit A: the row is played
+        {false, 10, false, false}, // another torch lit A: not "looted here", and with no brazier left the row is passed
         {false, 9, true, true},   // A reads open while the open order is out
     };
     for (Case const& c : cases)
@@ -119066,14 +119068,13 @@ static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
         h.leadY = -462.23f; h.leadZ = -91.935f;
         h.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
         std::string const atRow = Tick(r, h);
-        if (c.skipped)
+        if (c.skipped || !c.brazierB)
         {
             CHECK(r.state == State::Running && r.step == 4 && atRow.empty());
+            CHECK((r.note.find("torch already looted here") != std::string::npos) == c.skipped);
             continue;
         }
         CHECK(r.step == 3 && atRow.compare(0, 5, "loot ") == 0);
-        if (!c.brazierB)
-            continue;
         // The row's own keeper gives B its torch.
         h.carrier = "Healy";
         h.partyHasItem = true;
@@ -119092,6 +119093,173 @@ static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
         b.partyHasItem = true;
         std::string const second = Tick(r, b);
         CHECK(second.compare(0, 5, "open ") == 0 && second.find("174745") != std::string::npos);
+    }
+}
+
+// #1265: the torch burns out while the carrier walks to the brazier and the open answers "no-item": the order is worth one
+// more try, so the run reads the bags again and defers the brazier to the later keeper's loot row instead of pausing.
+static void TestTorchBurnsOutOnTheWayToTheBrazier()
+{
+    TuningGuard guard;
+    DungeonPlan plan;
+    plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+        BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+        BrdRow(PlanStepKind::Loot, 3, 1331.28f, -462.23f, -91.935f, 9956, 11885),
+        BrdRow(PlanStepKind::Move, 4, 1900.0f, -400.0f, -90.0f)};
+    for (bool keyOn : {false, true})
+    {
+        BrdKeys k; k.deferred = keyOn; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1330.14f);
+        f.leadY = -508.858f; f.leadZ = -88.871f;
+        f.members = {MemberAt("Tanky", 1330.14f, -508.858f, -88.871f, 0.0f)};
+        f.taskBagsRow = 1;
+        f.taskBagsComplete = true;
+        f.carrier = "Healy";
+        f.carrierHasItem = true;
+        f.partyHasItem = true;
+        f.taskItemHolders = {TorchHolder("Healy", 2, 0x9, 5)};
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "open ") == 0);
+        // Burnt out on the way: the answer says so and the complete read shows nobody carries a torch.
+        f.carrierHasItem = false;
+        f.partyHasItem = false;
+        f.taskItemHolders.clear();
+        f.taskReply = 2;
+        f.taskText = "no-item: The bot does not carry the key or item that opens this lock.";
+        Tick(r, f);
+        CHECK(r.state == State::Running);
+        f.taskReply = 0;
+        f.taskText.clear();
+        for (int i = 0; i < 3 && r.step == 1; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.deferredOpen.active && r.deferredOpen.openStep == 1 && r.deferredOpen.item == 11885);
+    }
+}
+
+// #1265: every other task that can answer "no-item" while its facts still read the item held (a key another bot lacks, a
+// legacy item, a chest) is sent again only up to its own cap and then pauses with the same text as before.
+static void TestNoItemAnswerStillPausesAfterTheResends()
+{
+    TuningGuard guard;
+    BrdSet(BrdKeys());
+    struct Case { PlanStepKind kind; std::uint32_t entry; std::uint32_t item; char const* order; char const* pause;
+        std::uint32_t resends; };
+    Case const cases[] = {
+        {PlanStepKind::Open, 174744, 11885, "open ", "open failed: no-item", kTaskResends},
+        {PlanStepKind::Open, 170000, 0, "open ", "open failed: no-item", kTaskResends},
+        {PlanStepKind::Loot, 181083, 12345, "loot ", "loot failed: no-item", kTaskResends},
+        {PlanStepKind::UseItem, 12345, 0, "use ", "use_item failed: no-item", kTaskResends},
+        {PlanStepKind::UseOn, 170000, 12345, "use ", "failed: no-item", kUseOnResends},
+    };
+    for (Case const& c : cases)
+    {
+        DungeonPlan plan;
+        plan.steps = {BrdRow(c.kind, 1, 100.0f, 0.0f, 0.0f, c.entry, c.item),
+            BrdRow(PlanStepKind::Move, 2, 400.0f, 0.0f, 0.0f)};
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(100.0f);
+        f.members = {MemberAt("Tanky", 100.0f, 0.0f, 0.0f, 0.0f)};
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.carrier = "Tanky";
+        // A loot row is done once the item is in a bag: its facts do not show it.
+        bool const held = c.kind != PlanStepKind::Loot;
+        f.carrierHasItem = held && c.item != 0;
+        f.partyHasItem = f.carrierHasItem;
+        f.carrierHasEntryItem = true;
+        if (f.carrierHasItem)
+            f.taskItemHolders = {TorchHolder("Tanky", 1, 0x9, 200)};
+        std::uint32_t orders = 0;
+        for (int i = 0; i < 20 && r.state == State::Running; ++i)
+        {
+            r.restDue = false;
+            f.taskReply = 0;
+            f.taskText.clear();
+            std::string const order = Tick(r, f);
+            if (order.empty())
+                continue;
+            CHECK(order.compare(0, std::string(c.order).size(), c.order) == 0);
+            ++orders;
+            f.taskReply = 2;
+            f.taskText = "no-item: The bot does not carry the key or item that opens this lock.";
+            Tick(r, f);
+        }
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(orders == 1 + c.resends);
+        CHECK(r.note.find(c.pause) != std::string::npos);
+    }
+}
+
+// #1265: both braziers lit and the last torch row finds no body: nothing needs the torch any more, so the row is passed with no
+// order. A later or a deferred brazier, another item's row, an order already out and the key off leave the row as it was.
+static void TestLastTorchRowPassedWhenNoBrazierNeedsIt()
+{
+    TuningGuard guard;
+    struct Case { bool keyOn; std::uint32_t entry; std::uint32_t item; bool laterOpen; int deferred; bool orderOut; bool passed; };
+    Case const cases[] = {
+        {true, 9956, 11885, false, 0, false, true},   // nothing needs it
+        {true, 9956, 11885, true, 0, false, false},   // a later brazier
+        {true, 9956, 11885, false, 1, false, false},  // the deferred brazier
+        {true, 9956, 11885, false, 2, false, false},  // a second deferred brazier
+        {true, 9956, 12345, false, 0, false, false},  // another item
+        {true, 9999, 11885, false, 0, false, false},  // another body
+        {true, 9956, 11885, false, 0, true, false},   // the row's order is out: its answer decides
+        {false, 9956, 11885, false, 0, false, false}, // the key off
+    };
+    for (Case const& c : cases)
+    {
+        DungeonPlan plan;
+        plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+            BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+            BrdRow(PlanStepKind::Loot, 7, 1331.28f, -462.23f, -91.935f, c.entry, c.item),
+            BrdRow(PlanStepKind::Move, 8, 1900.0f, -400.0f, -90.0f)};
+        if (c.laterOpen)
+            plan.steps.push_back(BrdRow(PlanStepKind::Open, 9, 1360.14f, -528.858f, -88.871f, 174745, 11885));
+        BrdKeys k; k.deferred = c.keyOn; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 2;
+        ResetStep(r);
+        if (c.deferred)
+        {
+            DeferOpenPair(r, 1, c.deferred == 1 ? 11885u : 999u, "A");
+            if (c.deferred == 2)
+            {
+                Run::DeferredOpen d = r.deferredOpen;
+                d.openStep = 0;
+                d.item = 11885;
+                r.deferredMore.push_back(d);
+            }
+        }
+        r.restDue = false;
+        if (c.orderOut)
+        {
+            r.orderSent = true;
+            EnterPhase(r, Phase::AwaitTask);
+        }
+        Facts f = Party(1331.28f);
+        f.leadY = -462.23f; f.leadZ = -91.935f;
+        f.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+        f.taskBagsRow = 2;
+        f.taskBagsComplete = true;
+        f.carrier = "Tanky";
+        f.carrierBusy = c.orderOut;
+        std::string const order = Tick(r, f);
+        if (c.passed)
+        {
+            CHECK(order.empty() && r.state == State::Running && r.step == 3);
+            CHECK(r.note.find("no brazier still needs it") != std::string::npos);
+        }
+        else
+        {
+            CHECK(r.state == State::Running && r.step == 2);
+            CHECK(c.orderOut ? order.empty() : order.compare(0, 5, "loot ") == 0);
+        }
     }
 }
 
@@ -123183,6 +123351,9 @@ int main()
     TestBrdR3SpentBrazierDoesNotBlockTheNext();
     TestBrdR3LootedAheadRowIsDone();
     TestBrdR3LootedAheadRowNeedsItsOwnTorch();
+    TestTorchBurnsOutOnTheWayToTheBrazier();
+    TestNoItemAnswerStillPausesAfterTheResends();
+    TestLastTorchRowPassedWhenNoBrazierNeedsIt();
     TestKillOrderPicksAReaverOverTheWarlock();
     TestKillOrderNeverPicksTheSheepedReaver();
     TestKillOrderHeldSkull();

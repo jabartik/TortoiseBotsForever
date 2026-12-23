@@ -42425,12 +42425,13 @@ inline bool LootFfaRestoreTick(Run& r, const Facts& f, std::string& order)
 }
 
 // A task answer that is worth one more try: the cast was cut (an interrupted opening or item use, the party's
-// fight), or the bot or the object was busy. The fight is handled first by the run (it holds the tick), then the
-// same order goes out.
+// fight), the bot or the object was busy, or the bot did not carry the item any more (a torch burnt out on the walk:
+// the next tick reads the bags again and the step's own rules decide). The fight is handled first by the run (it
+// holds the tick), then the same order goes out.
 inline bool TaskResendable(const std::string& text)
 {
     auto starts = [&](const std::string& prefix) { return text.compare(0, prefix.size(), prefix) == 0; };
-    return starts("in-combat:") || starts("busy:") || starts("failed: The opening cast was interrupted") ||
+    return starts("in-combat:") || starts("busy:") || starts("no-item:") || starts("failed: The opening cast was interrupted") ||
         starts("failed: The item's cast did not start") || starts("failed: The item's cast was interrupted");
 }
 
@@ -44626,6 +44627,16 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     if (!r.orderSent && LootRowUsedAhead(r, s))
     {
         NextStep(r, "loot " + std::to_string(s.entry) + ": torch already looted here and used at the brazier");
+        return;
+    }
+    // TortoiseBots.Run.DeferredOpenAnyStep: the last torch row, with no later and no deferred brazier: nothing needs the
+    // torch, so a missing body is no reason to pause.
+    if (!r.orderSent && Tuning().deferredOpenAnyStep && TorchChainRow(s) && !LaterStepNeedsItem(r, s.item) &&
+        !(r.deferredOpen.active && r.deferredOpen.item == s.item) &&
+        std::none_of(r.deferredMore.begin(), r.deferredMore.end(),
+            [&](Run::DeferredOpen const& d) { return d.item == s.item; }))
+    {
+        NextStep(r, "loot " + std::to_string(s.entry) + ": no brazier still needs it");
         return;
     }
     UpdateItemSighting(r, f, s);
