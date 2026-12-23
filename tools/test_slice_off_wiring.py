@@ -2,11 +2,14 @@
 
 No compiler. CMakeLists.txt says which forever/src files are compiled in BOTH builds (every .cpp that no
 'list(FILTER PRIVATE_SOURCES EXCLUDE REGEX ...)' removes) and which include folders each build has. Every file is read
-twice, once per build, with the other build's '#if' regions blanked. Three faults:
+twice, once per build, with the other build's '#if' regions blanked. Four faults:
 
   1. a module header reached in one build only, while a name it declares is used in code of the other build;
   2. a function declared in a header for both builds, defined in one of the two only and called in the other;
-  3. a quoted include, in code of the build without the engine, that its include folders do not resolve.
+  3. a quoted include, in code of the build without the engine, that its include folders do not resolve;
+  4. a name only the body of runtime/DungeonRunPolicy.h declares, used by a module file: the split build
+     (TB_RUN_POLICY_SPLIT) shows every file but host/run/TbRunPolicyBody.cpp the types, runtime/DungeonRunApi.h and
+     the generated declarations, not the body. tools/gen_run_policy_api.py --check does not see such a use.
 
 What it cannot see: anything about types, arguments or overloads (a signature that differs between the halves); a
 class's members and methods declared inside it; a name that some other reached header also declares; a name used only
@@ -31,6 +34,13 @@ DEFINED = {
     OFF: {SWITCH: 0, "MANGOSBOT_ZERO": 0, "CMANGOS": 0, "TB_RUN_POLICY_SPLIT": 1},
     ON: {SWITCH: 1, "MANGOSBOT_ZERO": 1, "CMANGOS": 1, "TB_RUN_POLICY_SPLIT": 1},
 }
+
+# The split build's two ways to read a file: as every module file sees the run leader, and as its one body file does.
+SPLIT, BODY = "split", "body"
+DEFINED[SPLIT] = dict(DEFINED[ON], TB_RUN_POLICY_BODY_TU=0)
+DEFINED[BODY] = dict(DEFINED[ON], TB_RUN_POLICY_BODY_TU=1)
+POLICY = "runtime/DungeonRunPolicy.h"
+BODY_FILE = "forever/src/host/run/TbRunPolicyBody.cpp"
 
 # (fault as printed): reason
 ALLOWED = {
@@ -84,8 +94,7 @@ def value(condition, build):
         d = re.match(r"defined\W+(\w+)", t)
         if d:
             name = d.group(1)
-            out.append(str(name in DEFINED[build] and (name != SWITCH or build == ON)
-                           and DEFINED[build][name] == 1) if name in DEFINED[build] else "None")
+            out.append(str(bool(DEFINED[build][name])) if name in DEFINED[build] else "None")
         elif t in ("&&", "||", "!", "(", ")"):
             out.append({"&&": "&", "||": "|", "!": "~"}.get(t, t))
         elif re.fullmatch(r"\d+[uUlL]*", t):
@@ -150,7 +159,7 @@ def preprocess(path, build):
 
 
 def resolve(includer, name, build):
-    for folder in [os.path.dirname(includer)] + cmake()[2][build]:
+    for folder in [os.path.dirname(includer)] + cmake()[2][ON if build in (SPLIT, BODY) else build]:
         path = os.path.normpath(os.path.join(folder, name))
         if os.path.isfile(os.path.join(ROOT, path)):
             return path
@@ -362,6 +371,33 @@ def unresolved_includes():
                 yield "%s: \"%s\" does not resolve %s" % (path, name, BUILD[OFF])
 
 
+def body_only_names():
+    """Module files that use a name the split build does not show them."""
+    visible = set()
+    for header in reached(POLICY, SPLIT):
+        provided, forward, _, _ = symbols(header, SPLIT)
+        visible.update(provided, forward)
+    hidden = {name: space for name, space in symbols(POLICY, BODY)[0].items() if name not in visible}
+    assert hidden, POLICY + " shows its whole body to every file: update body_only_names()"
+    both, one, _ = cmake()
+    files = set()
+    for path in both + one[OFF] + one[ON]:
+        if path != BODY_FILE:
+            files |= reached(path, SPLIT)
+    for path in sorted(f for f in files if f.startswith("forever/") and POLICY in reached(f, SPLIT)):
+        known = set()
+        for own in reached(path, SPLIT):
+            if own != POLICY:
+                provided, forward, _, _ = symbols(own, SPLIT)
+                known.update(provided, forward)
+        used, opened = uses(path, SPLIT), namespaces(path, SPLIT)
+        for name in sorted((set(hidden) & set(used)) - known):
+            space = hidden[name]
+            unqualified = "" in used[name] and set(re.findall(r"\w+", space)) <= opened
+            if unqualified or (space and space.split("::")[-1] in used[name]):
+                yield "%s: '%s' is used, but only the body of %s declares it (split build)" % (path, name, POLICY)
+
+
 @functools.lru_cache(None)
 def faults(kind):
     return tuple(kind())
@@ -371,7 +407,9 @@ class SliceOff(unittest.TestCase):
     def check(self, found_faults):
         found = [f for f in found_faults if f not in ALLOWED]
         self.assertFalse(found, "\n" + "\n".join(found) + "\nBoth builds must compile and link: move the include or the "
-                         "definition out of the #if, or put the use inside it. A false alarm goes into ALLOWED.")
+                         "definition out of the #if, or put the use inside it. A name of the run leader's body moves to "
+                         "runtime/DungeonRunApi.h (a function: TB_RUN_FN, then tools/gen_run_policy_api.py). A false alarm "
+                         "goes into ALLOWED.")
 
     def test_no_header_of_one_build_only_is_used_by_the_other(self):
         self.check(faults(missing_names))
@@ -382,15 +420,20 @@ class SliceOff(unittest.TestCase):
     def test_every_include_resolves_without_the_engine(self):
         self.check(faults(unresolved_includes))
 
+    def test_no_module_file_uses_what_only_the_run_leaders_body_declares(self):
+        self.check(faults(body_only_names))
+
     def test_the_conditions(self):
         both_forms = "defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1"
         self.assertEqual((False, True), (value(both_forms, OFF), value(both_forms, ON)))
         self.assertEqual((True, False), tuple(value("!defined(TORTOISEBOTS_SLICE1)", b) for b in (OFF, ON)))
         self.assertIsNone(value("defined(SOMETHING_ELSE)", OFF))
         self.assertIs(False, value(both_forms + " && defined(SOMETHING_ELSE)", OFF))
+        hidden = "defined(TB_RUN_POLICY_SPLIT) && !defined(TB_RUN_POLICY_BODY_TU)"
+        self.assertEqual((True, False), (value(hidden, SPLIT), value(hidden, BODY)))
 
     def test_no_stale_allowance(self):
-        found = set(faults(missing_names) + faults(half_defined) + faults(unresolved_includes))
+        found = set(faults(missing_names) + faults(half_defined) + faults(unresolved_includes) + faults(body_only_names))
         self.assertEqual([], sorted(set(ALLOWED) - found))
 
 
