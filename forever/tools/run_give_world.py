@@ -17,9 +17,12 @@ STUBS = (
 )
 
 
-def run_scenarios(scenarios, host_files, defines=()):
-    """Compile `scenarios` (a file of run_give_fakes) with the named host files and run it: (exit code, output)."""
+def run_scenarios(scenarios, host_files, defines=(), generated=None):
+    """Compile `scenarios` (a file of run_give_fakes) with the named host files and run it: (exit code, output).
+    `generated` (name -> text) are files written beside the stubs, for code cut out of a module file."""
     with tempfile.TemporaryDirectory() as tmp:
+        for name, text in (generated or {}).items():
+            (Path(tmp) / name).write_text(text)
         for name in STUBS:
             stub = Path(tmp) / name
             stub.parent.mkdir(parents=True, exist_ok=True)

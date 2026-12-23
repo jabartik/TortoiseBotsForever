@@ -50,7 +50,7 @@ enum : uint8 { NULL_BAG = 0, NULL_SLOT = 255 };
 enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_BAG_FULL = 1 };
 enum class ItemContext { NONE };
 enum ItemUpdateState { ITEM_UNCHANGED = 0, ITEM_CHANGED = 1, ITEM_NEW = 2, ITEM_REMOVED = 3 };
-enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_QUIVER = 11 };
+enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_PROJECTILE = 6, ITEM_CLASS_QUIVER = 11 };
 enum { INVTYPE_NON_EQUIP = 0, INVTYPE_BAG = 18 };
 enum { ITEM_FLAG_HAS_LOOT = 4 };
 enum Powers { POWER_MANA = 0 };
@@ -115,6 +115,7 @@ public:
     uint32 count = 1;
     bool bound = false;
     bool m_lootGenerated = false;
+    bool inWorld = false;                    // a stored item is in the world until it is destroyed
     ItemUpdateState uState = ITEM_NEW;
     Player* queued = nullptr;                // the owner whose save queue it stands in
     uint16 pos = 0;                          // bag << 8 | slot
@@ -127,6 +128,7 @@ public:
     uint8 GetBagSlot() const { return uint8(pos >> 8); }
     uint8 GetSlot() const { return uint8(pos & 255); }
     ItemUpdateState GetState() const { return uState; }
+    ItemTemplate const* GetTemplate() const;
     void FSetState(ItemUpdateState state) { uState = state; }
     void SetState(ItemUpdateState state, Player* forPlayer = nullptr);
     bool CanBeMergedPartlyWith(uint32 other, uint32 max) const { return !m_lootGenerated && entry == other && count < max; }
@@ -143,6 +145,12 @@ public:
     static void DeleteFromDB(std::shared_ptr<Transaction> const& trans, uint64 guidLow);
     static void DeleteFromInventoryDB(std::shared_ptr<Transaction> const& trans, uint64 guidLow);
 };
+
+inline ItemTemplate const* Item::GetTemplate() const { return gObjectMgr.GetItemTemplate(entry); }
+
+// Set by a save that finds an item in the world standing in no slot: the core deletes it there and then and the server
+// stops.
+inline bool gItemInNoSlot = false;
 
 // ---------------------------------------------------------------------------------- what the module's old code sends
 struct Transaction
@@ -230,10 +238,19 @@ struct ItemPosCount
 };
 using ItemPosCountVec = std::vector<ItemPosCount>;
 
+class Player;
 struct Bag
 {
     uint32 size = 0;
+    uint32 klass = ITEM_CLASS_CONTAINER;
+    Player* owner = nullptr;                 // set by GetBagByPos
+    uint8 at = 0;
+    ItemTemplate proto;
     uint32 GetBagSize() const { return size; }
+    uint8 GetSlot() const { return at; }
+    ItemTemplate const* GetTemplate() { proto.klass = klass; return &proto; }
+    Item* GetItemByPos(uint8 slot) const;
+    bool IsEmpty() const;
 };
 
 struct GameObject
@@ -293,7 +310,15 @@ public:
     uint8 GetInventorySlotCount() const { return backpack; }
     float GetDistance(GameObject*) const { return 0.0f; }
     void GetGameObjectListWithEntryInGrid(std::list<GameObject*>&, uint32, float) const {}
-    Bag* GetBagByPos(uint8 bag) { auto const it = bags.find(bag); return it == bags.end() ? nullptr : &it->second; }
+    Bag* GetBagByPos(uint8 bag)
+    {
+        auto const it = bags.find(bag);
+        if (it == bags.end())
+            return nullptr;
+        it->second.owner = this;
+        it->second.at = bag;
+        return &it->second;
+    }
 
     Item* GetItemByPos(uint8 bag, uint8 slot) const
     {
@@ -367,11 +392,13 @@ public:
         if (there != slots.end())
         {
             there->second->count += item->count;
+            item->inWorld = false;
             item->SetState(ITEM_REMOVED, this);
             there->second->SetState(ITEM_CHANGED, this);
             return there->second;
         }
         item->pos = pos;
+        item->inWorld = true;
         slots[pos] = item;
         item->SetState(ITEM_CHANGED, this);
         return item;
@@ -381,8 +408,33 @@ public:
         if (Item* item = GetItemByPos(bag, slot))
         {
             slots.erase(uint16((bag << 8) | slot));
+            item->inWorld = false;
             item->SetState(ITEM_REMOVED, this);
         }
+    }
+    // Takes the item out of its slot for a move: it stays in the world and, if it was there, in the save queue.
+    void RemoveItem(uint8 bag, uint8 slot, bool)
+    {
+        if (Item* item = GetItemByPos(bag, slot))
+        {
+            slots.erase(uint16((bag << 8) | slot));
+            item->pos = uint16((INVENTORY_SLOT_BAG_0 << 8) | NULL_SLOT);
+        }
+    }
+    // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
+    InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
+    {
+        dest.clear();
+        if (item->m_lootGenerated)
+            return EQUIP_ERR_BAG_FULL;
+        for (uint16 pos : Positions())
+        {
+            if (slots.count(pos) || (bag != NULL_BAG && uint8(pos >> 8) != bag) || (slot != NULL_SLOT && uint8(pos & 255) != slot))
+                continue;
+            dest.push_back({ pos, item->count });
+            return EQUIP_ERR_OK;
+        }
+        return EQUIP_ERR_BAG_FULL;
     }
     // A potion drunk (Spell::TakeCastItem), or an item consumed.
     void DestroyItemCount(Item* item, uint32& count, bool update)
@@ -407,6 +459,11 @@ public:
                 continue;
             item->queued = nullptr;
             uint64 const id = item->guid.GetCounter();
+            if (item->uState != ITEM_REMOVED && GetItemByPos(item->GetBagSlot(), item->GetSlot()) != item)
+            {
+                gItemInNoSlot = gItemInNoSlot || item->inWorld;
+                item->uState = ITEM_REMOVED;
+            }
             if (item->uState == ITEM_REMOVED)
             {
                 gDb.inventory.erase(id);
@@ -440,6 +497,7 @@ public:
                 item->count = gDb.items[id].count;
                 item->pos = row.pos;
                 item->uState = ITEM_UNCHANGED;
+                item->inWorld = true;
                 slots[row.pos] = item;
             }
     }
@@ -500,6 +558,15 @@ inline void Item::SetState(ItemUpdateState state, Player* forPlayer)
         queued = nullptr;
         uState = ITEM_UNCHANGED;
     }
+}
+
+inline Item* Bag::GetItemByPos(uint8 slot) const { return owner->GetItemByPos(at, slot); }
+inline bool Bag::IsEmpty() const
+{
+    for (uint32 slot = 0; slot < size; ++slot)
+        if (GetItemByPos(uint8(slot)))
+            return false;
+    return true;
 }
 
 inline std::map<uint64, Player*>& Players()
@@ -689,6 +756,7 @@ inline void CoreStart()
 inline void ResetWorld()
 {
     gDb = FakeDb();
+    gItemInNoSlot = false;
     Item::NextGuid() = 1000;
     Players().clear();
     gObjectMgr.special.clear();

@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Run: the items a dungeon run gives its bots (keys and other plan items, potions) live in memory only: never saved, never merged with the bot's own, gone by themselves after a crash or a logout. The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`) and no longer read (#1385)
+- Run: the items a dungeon run gives its bots (keys and other plan items, potions) live in memory only: never saved, never merged with the bot's own, gone by themselves after a crash or a logout. The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`) and no longer read. A bag upgrade leaves lent items where they are (#1385)
 - Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (default off; #1265)
 - Dungeon plans: The Drowned City leaves the flooded quarter out. On ForeverCore 0.1.43 its creatures stand deep under water; the plan now has 159 steps and 60 pulls (#1265)
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)

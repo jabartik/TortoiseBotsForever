@@ -22,6 +22,7 @@
 #include "../../../runtime/policy/hire/HireSourceGuardPolicy.h"
 #include "../../../runtime/policy/hire/HireBagPolicy.h"
 #include "../../../runtime/policy/hire/HireGearPolicy.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
 #include "host/TbCommandedEquipHost.h"
 #include "host/TbHostMoved.h"
 #include "host/TbPoolBags.h"
@@ -402,36 +403,39 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     return false;
                 };
 
-                bool contentsMoved = true;
+                // A dungeon run's lent item is moved by nobody (the core refuses the move): a bag holding one is left
+                // alone as a whole and waits for the run to take the item back.
+                bool lent = false;
                 for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                    if (Item* content = oldBagBag->GetItemByPos(i))
+                        lent = lent || TortoiseBots::RunGivenItems::Has(content->GetGUID().GetCounter());
+
+                bool contentsMoved = !lent;
+                for (uint32 i = 0; contentsMoved && i < oldBagBag->GetBagSize(); ++i)
                 {
                     Item* content = oldBagBag->GetItemByPos(i);
                     if (!content)
                         continue;
-                    // Player::RemoveItem, not Bag::RemoveItem: StoreItem
-                    // re-registers a timed item (quest items with a
-                    // duration), so the bag-only removal left it twice in
-                    // the player's duration list and the copy dangled once
-                    // the item expired (SIGSEGV in Item::UpdateDuration).
-                    bot->RemoveItem(oldBagBag->GetSlot(), i, true);
+                    // The destination first: a stack is only taken out when it has somewhere to go.
                     ItemPosCountVec dest;
                     if (tryStoreElsewhere(content, dest))
                     {
+                        // Player::RemoveItem, not Bag::RemoveItem: StoreItem
+                        // re-registers a timed item (quest items with a
+                        // duration), so the bag-only removal left it twice in
+                        // the player's duration list and the copy dangled once
+                        // the item expired (SIGSEGV in Item::UpdateDuration).
+                        bot->RemoveItem(oldBagBag->GetSlot(), i, true);
                         bot->StoreItem(dest, content, true);
+                    }
+                    else if (oldBagBag->GetTemplate() && oldBagBag->GetTemplate()->GetClass() == ITEM_CLASS_QUIVER &&
+                        content->GetTemplate() && content->GetTemplate()->GetClass() == ITEM_CLASS_PROJECTILE)
+                    {
+                        bot->DestroyItem(oldBagBag->GetSlot(), i, true);
                     }
                     else
                     {
-                        ItemPosCountVec back;
-                        if (bot->CanStoreItem(oldBagBag->GetSlot(), i, back, content, false) == EQUIP_ERR_OK)
-                            bot->StoreItem(back, content, true);
-                        if (oldBagBag->GetTemplate() && oldBagBag->GetTemplate()->GetClass() == ITEM_CLASS_QUIVER &&
-                            content->GetTemplate() && content->GetTemplate()->GetClass() == ITEM_CLASS_PROJECTILE)
-                        {
-                            bot->DestroyItem(oldBagBag->GetSlot(), i, true);
-                            continue;
-                        }
                         contentsMoved = false;
-                        break;
                     }
                 }
                 if (!contentsMoved || !oldBagBag->IsEmpty())
@@ -439,7 +443,10 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     // No room for the ammo/shards, or a quiver with no free
                     // slot (GetSmallestBagSlot returned 0): fail loudly so
                     // the owner sees it once per attempt, not silently.
-                    bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
+                    // A lent item is no fault to report: the next attempt
+                    // (the 300 s equipment audit, or new loot) finds it gone.
+                    if (!lent)
+                        bot->SendEquipError(EQUIP_ERR_INV_FULL, item, nullptr);
                     RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(item).GetQualifier());
                     if (oldItem)
                         RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oldItem).GetQualifier());

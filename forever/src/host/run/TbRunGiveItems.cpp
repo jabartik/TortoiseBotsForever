@@ -155,8 +155,9 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     given->SetBinding(true);
     // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
     // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it and
-    // it out of every split, move, trade, mail and auction. A position row a later change may still write has no item row
-    // and the core drops it: the login joins item_instance, and the start deletes rows above the next item guid.
+    // it out of every split, move, trade, mail and auction. A position row a later change may still write has no item row,
+    // so it is never read (the login joins item_instance); the start deletes it when its guid is at or above the next item
+    // guid, else it stays, unused.
     given->FSetState(ITEM_UNCHANGED);
     given->m_lootGenerated = true;
     Item* stored = bot->StoreItem(dest, given, true);
