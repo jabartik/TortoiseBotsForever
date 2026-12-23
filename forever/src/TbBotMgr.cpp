@@ -912,6 +912,7 @@ std::vector<std::string> BotMgr::DescribeBrain(ObjectGuid characterGuid) const
 
 void BotMgr::DropBrain(Bot& bot)
 {
+    engine::ForgetMovedStay(bot.brain.get());
     if (bot.brain)
         if (Player* me = bot.session->GetPlayer())
             bot.held.Dropped(engine::HeldMovement(bot.brain.get()), me->GetMapId());

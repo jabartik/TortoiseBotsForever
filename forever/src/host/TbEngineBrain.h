@@ -235,6 +235,10 @@ std::string HeldMovement(Brain* brain);
 // Puts "stay" or "guard" on a new engine, where the bot stands. Empty = no-op.
 void HoldMovement(Brain* brain, std::string const& movement);
 
+// The engine is going, and with it the word that the player moved the bot since a run noted the stay he had given
+// (PlayerbotAI::PlayerMovedSinceStay): the run forgets that stay first, so no later save brings it back.
+void ForgetMovedStay(Brain* brain);
+
 struct TbTravelOutcome
 {
     bool ok = false;

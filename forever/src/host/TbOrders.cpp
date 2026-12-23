@@ -3780,7 +3780,14 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMove
     if (ai && ai->GetAiObjectContext())
     {
         std::string code, detail;
-        bool const done = SetBotRole(bot, role, code, detail, !keepMovement);
+        // Read before the kit rebuild, which writes the movement anew and so ends the run's mark and the pull's.
+        ai::PositionMap& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+        auto const anchor = positions.find("pull hold");
+        bool const pullAnchor = anchor != positions.end() && anchor->second.isSet();
+        bool const runHold = ai->RunHoldActive() || ai->SightHoldInstalled();
+        bool const playersStay = !runHold && !pullAnchor && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
+        bool const follow = run::stoppolicy::RoleRestoreFollows(keepMovement, runHold, pullAnchor || ai->HasPullWindow(), playersStay);
+        bool const done = SetBotRole(bot, role, code, detail, follow);
         if (done)
             how = "engine";
         else

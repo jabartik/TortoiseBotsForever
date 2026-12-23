@@ -3758,6 +3758,12 @@ void OnBotLogout(ObjectGuid leader)
         Remove(leader);
 }
 
+void ForgetOwnStay(ObjectGuid bot)
+{
+    for (RunRec* rec : All())
+        rec->ownStay.erase(bot);
+}
+
 bool KeepsOwnStay(ObjectGuid bot)
 {
     Player* const player = ObjectAccessor::FindConnectedPlayer(bot);

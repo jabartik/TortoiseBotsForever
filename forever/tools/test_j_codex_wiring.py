@@ -21,7 +21,8 @@ class Review(unittest.TestCase):
         run = text("forever/src/host/run/TbRun.cpp")
         self.assertIn('RestoreStartRoles(rec.roleChanges, "run end", true);', run)
         orders = text("forever/src/host/TbOrders.cpp")
-        self.assertIn("SetBotRole(bot, role, code, detail, !keepMovement);", orders)
+        judged = orders.index("run::stoppolicy::RoleRestoreFollows(keepMovement, runHold,")
+        self.assertLess(judged, orders.index("SetBotRole(bot, role, code, detail, follow);"))   # before the rebuild ends the marks
         self.assertIn('if (follow)\n        ai->SetMovementStrategy("follow");', orders)
 
     def test_a_newer_move_order_drops_the_noted_stay(self):
@@ -43,6 +44,11 @@ class Review(unittest.TestCase):
         facts = text("forever/src/host/run/TbRunFacts.cpp")
         self.assertIn("f.lowKillFirstPct = fx::LowKillFirstPct(f.lowKillFirstPct, rec.raid);", facts)
         self.assertLess(facts.index("fx::ApplyConfig(f, cfg);"), facts.index("fx::LowKillFirstPct(f.lowKillFirstPct"))
+
+    def test_a_dropped_engine_takes_the_moved_word_to_the_run(self):
+        mgr = text("forever/src/TbBotMgr.cpp")
+        self.assertIn("engine::ForgetMovedStay(bot.brain.get());", mgr[mgr.index("void BotMgr::DropBrain(Bot& bot)"):][:200])
+        self.assertIn("run::ForgetOwnStay(pai->GetBot()->GetGUID());", text("forever/src/host/TbEngineBrain.cpp"))
 
 
 if __name__ == "__main__":

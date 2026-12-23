@@ -183,6 +183,27 @@ static void TestLeadDead()
 }
 
 // #1265: a player's run whose lead bot lies dead past the binding's grace pauses once; a bot-only party never does.
+// A role given back at a run's end follows only off the run's or a pull's hold, never over a stay the player gave.
+static void TestRoleRestoreFollows()
+{
+    struct Row { bool runHold, pullHold, playersStay, follows; };
+    Row const rows[] = {
+        { false, false, false, false }, // nothing holds: the movement the bot has is kept
+        { true, false, false, true },   // the run's own stay (a lead at the end): follow
+        { false, true, false, true },   // a pull's hold: follow
+        { true, true, false, true },
+        { false, false, true, false },  // the player's stay stays
+        { false, true, true, false },   // ... also with a pull window still running
+        { true, false, true, false },
+        { true, true, true, false },
+    };
+    for (Row const& row : rows)
+    {
+        CHECK(sp::RoleRestoreFollows(true, row.runHold, row.pullHold, row.playersStay) == row.follows);
+        CHECK(sp::RoleRestoreFollows(false, row.runHold, row.pullHold, row.playersStay)); // a start or a refusal: as before
+    }
+}
+
 static void TestResumeStartsTheLeadWatchOver()
 {
     sp::LeadWatch w;
@@ -331,6 +352,7 @@ static void TestEndFightDeaths()
 int main()
 {
     TestResumeStartsTheLeadWatchOver();
+    TestRoleRestoreFollows();
     TestStop();
     TestEndInAFight();
     TestEndFightDeaths();
