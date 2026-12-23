@@ -44,6 +44,11 @@ ai::DungeonPlan const* PlanOfMember(Player* member);
 // started a fight yet.
 bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
+// TortoiseBots.Run.RunnerGuard: the key is on and `member` is in a running dungeon run (bot-led or player-led).
+bool RunnerGuardOfMember(Player* member);
+// Whether the data says this creature runs for help at low health (a smart_scripts flee-for-assist row).
+bool UnitCanFlee(Unit* unit);
+
 // Whether a unit runs from the fight (the same read as UnitFact::fleeing: the core's flee state, or the low-hp flee for help).
 bool UnitIsFleeing(Unit* unit);
 

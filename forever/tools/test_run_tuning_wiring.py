@@ -65,6 +65,7 @@ DEFAULTS = {
     "RestSettleMs": "4000",
     "MoveHealerGather": "0",
     "HoldUnreachableLead": "0",
+    "RunnerGuard": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",

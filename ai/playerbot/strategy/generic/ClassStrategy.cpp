@@ -105,6 +105,11 @@ void ClassStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "self defence needed",
         NextAction::array(0, new NextAction("defend self", ACTION_EMERGENCY + 2), NULL)));
 
+    // TortoiseBots.Run.RunnerGuard (the trigger is false with the key off).
+    triggers.push_back(new TriggerNode(
+        "runner to slow",
+        NextAction::array(0, new NextAction("slow runner", ACTION_HIGH + 2), NULL)));
+
     triggers.push_back(new TriggerNode(
         "invalid target",
         NextAction::array(0, new NextAction("select new target", ACTION_EMERGENCY),
