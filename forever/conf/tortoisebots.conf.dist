@@ -1546,6 +1546,39 @@ TortoiseBots.Run.StandPullShotAbortYd = 0
 TortoiseBots.Run.RefusedTeleportRetry = 0
 
 #
+#    TortoiseBots.Run.FleeFinishJoinerPct
+#        Description: An enemy of another pack that joined a pull or boss row's fight and flees is finished at this health
+#                     percent or less, inside the same leash and pack checks as the row's own. 0 keeps 10. Range 0-30.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FleeFinishJoinerPct = 0
+
+#
+#    TortoiseBots.Run.RescueArrivalCancel
+#        Description: A pending rescue of a move step's point is dropped unspent when the lead bot already stands within
+#                     the arrival radius of that point (in water: at the walk's swim-adjusted height). Off keeps the
+#                     teleport even after the lead bot got there.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RescueArrivalCancel = 0
+
+#
+#    TortoiseBots.Run.ReplanWalkToStand
+#        Description: A run placed on a pull step (`.tb run replan <leader> from step N`, or `start ... from step N`) whose stand
+#                     is the move row right before it in the same leg walks the party to that stand row's point before its first
+#                     pull. Off skips the stand row and pulls from where the party stands.
+#                     The walk looks for no enemies on the way: use it only where the way to the stand is cleared.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReplanWalkToStand = 0
+
+#
 #    TortoiseBots.Run.StealthPassedDeadClear
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row

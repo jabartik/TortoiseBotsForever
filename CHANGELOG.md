@@ -16,6 +16,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)
 - A gap with the bots' free food and water is closed: these rations cannot be sold or traded.
 - A lone server bot that leaves its starting map through a portal no longer picks the capital of the other side. Short freezes are also gone on a server where a route is checked across a continent nobody is on (#1265)
+- `TortoiseBots.Run.ReplanWalkToStand` (default 0): after `.tb run replan ... from step N` on a pull, the party walks to the pull's stand first
+- `TortoiseBots.Run.RescueArrivalCancel` (default 0): a rescue still pending when the lead bot has reached its point is dropped instead of teleporting
+- `TortoiseBots.Run.FleeFinishJoinerPct` (default 0): a fleeing enemy that joined a fight from another pack can be finished above 10 % health
+- Dungeon runs: after a wipe, a boss the run already killed is no longer waited for and skipped (or paused on) when he left no body by his step
+- Dungeon runs: a boss is no longer counted as down because another spawn of his lies dead while one was not looked at; a pool spawn that is not in this instance no longer counts as not looked at
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
 - Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still; proven by a full run (#1265)

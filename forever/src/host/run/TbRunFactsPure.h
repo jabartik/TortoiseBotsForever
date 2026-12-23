@@ -68,6 +68,20 @@ inline bool StepFightRecordOfStep(DungeonRun::Run const& run)
     return run.stepFoughtStep == run.step;
 }
 
+// A rescue switches the run to Phase::Begin while the lead bot may still be walking to its point, and the glue's liquid probe
+// runs only during Phase::Walk: keep the walk's recorded goal height for that same point.
+inline bool KeepWalkSwimGoal(DungeonRun::Run const& run, Facts& f)
+{
+    if (!DungeonRun::Tuning().rescueArrivalCancel || !f.swim || !run.strandDue || run.walkGoalZ == run.walkZ)
+        return false;
+    f.walkSwim = true;
+    f.walkSwimX = run.walkX;
+    f.walkSwimY = run.walkY;
+    f.walkSwimPointZ = run.walkZ;
+    f.walkSwimZ = run.walkGoalZ;
+    return true;
+}
+
 // #351: the fight read's own budget. `engagedUnits` keeps kMaxListed units, and the glue visits at most this many candidates (an attacker set entry,
 // a victim, a PvE combat reference) to find them: four a kept unit, enough to meet a pack's units more than once. Without it a raid in a dense pull
 // visits every reference of every bot, so the tick grows with the pack instead of the group.
@@ -1249,6 +1263,7 @@ struct BossSpawnObs
     bool isOwn = false;             // the step's own spawn
     bool loaded = false;
     bool gridLoaded = true;         // the spawn's grid is loaded
+    bool inactive = false;          // a pool row this instance did not spawn: never the boss here
     bool alive = false;
     bool respawnPending = false;    // not loaded and a future respawn time: dead, body gone
     std::uint32_t entry = 0;
@@ -1263,7 +1278,8 @@ inline void ReadBossSearch(Facts& f, ai::PlanStep const& step, std::vector<BossS
     {
         if (!s.loaded && !s.respawnPending)
         {
-            if (!s.gridLoaded)
+            // A pool row the instance did not spawn is not a spot the search missed, whatever its grid.
+            if (!s.gridLoaded && !s.inactive)
                 f.bossSearchUnloaded = true;
             continue;
         }
@@ -2171,7 +2187,13 @@ inline PatrolPoint PatrolWalkPoint(const PatrolPoint& at, const std::vector<Patr
 // wants his body: the row's own reads and search find where it lies, and ending first would lose the place.
 inline bool BossFoughtBeforeHisRow(const DungeonRun::Run& r, const DungeonRun::PlanStep& s)
 {
-    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry || !r.bossFoughtEarly.count(s.entry))
+    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry)
+        return false;
+    // A replayed row this run already ended down: the instance is asked as for a boss fought early (its corpse is marked).
+    for (std::size_t const down : r.bossStepsDown)
+        if (down < r.plan->steps.size() && &r.plan->steps[down] == &s)
+            return true;
+    if (!r.bossFoughtEarly.count(s.entry))
         return false;
     bool later = false;
     for (const DungeonRun::PlanStep& other : r.plan->steps)

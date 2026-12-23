@@ -1480,6 +1480,7 @@ constexpr std::uint32_t kWaitWalkerTryMs = 120000;
 // #946 (Maraudon run 13): a pull row finishes only its own pack's runners, but the Spewed Larva 13533 joined five pull fights
 // of the first leg as a runner at 2-14 % and was never killed. A joiner (an engaged unit of no row of this step) running at this
 // health or under is finished as well, on the same terms as the row's own (the leash, the pack read, the liquid veto).
+// TortoiseBots.Run.FleeFinishJoinerPct raises it (Maraudon orange: larvae flee at 12-22 %).
 constexpr float kFleeFinishJoinerPct = 10.0f;
 // ... and the chase line's pack check (FleeChaseIntoPack) starts this far off the lead bot's own spot.
 constexpr float kGuardChaseLineSkipYd = 8.0f;
@@ -1615,6 +1616,9 @@ static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines 
 static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.StandPullAdoptArrival default is on");
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
+static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
+static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
+static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
@@ -4501,6 +4505,8 @@ struct Run
     // read never saw him alive (the r1 walk fought Thekal on the move step before his boss step). Never
     // cleared by ResetStep (the same step across pauses) or a resume; a new run starts it over.
     std::set<std::uint32_t> bossFoughtEarly;
+    std::set<std::size_t> bossStepsDown; // boss rows this run ended "boss down": a wipe or route return replays them
+    bool replanStandWalked = false;      // TortoiseBots.Run.ReplanWalkToStand: a placed pull row has been at its stand row
     // A boss step past BossAwayWaitMs with the boss neither alive nor dead in sight asked the glue for the
     // instance-wide search (Facts::bossSearchRead, next tick); one per window (ResetStep clears it).
     bool bossSearchWanted = false;
@@ -32944,6 +32950,24 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             ": the partial skip is dropped unspent";
         return true;
     }
+    // TortoiseBots.Run.RescueArrivalCancel: any other pending rescue whose lead bot reached its point (at the walk's goal height,
+    // WalkGoalZ: the glue keeps the swim-adjusted height through the rescue's Phase::Begin) is dropped unspent.
+    if (Tuning().rescueArrivalCancel && !r.strandOffFloor && !r.skipApproved && r.skipMembersSent == 0 && !r.strandStand &&
+        !WipeSkip(r) &&
+        p.kind == PlanStepKind::Move && !IsExactPoint(r.plan, r.strandIdx) &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, WalkGoalZ(f, p.x, p.y, p.z)) <= kArriveYd)
+    {
+        r.strandDue = false;
+        r.strandApproach = false;
+        r.strandPartial = false;
+        r.rescueScanWanted = false;
+        r.rescueHoldMs = 0;
+        r.strandReplay = false;
+        r.strandBotOnly = false;
+        r.strandFromOtherPart = false;
+        r.note = "the lead bot reached the point of step " + std::to_string(r.strandIdx + 1) + ": the pending rescue is dropped unspent";
+        return false;
+    }
     // The off-floor rescue sends only a lead bot still proven off its floor (OffFloorTeleportAuthorized: not in water, not
     // falling, not aboard a transport, standing still): any other state before the send calls it off. "Not off its floor"
     // is only a verdict when the floor was read: with no navmesh, or a height query that failed, leadOffFloor is false
@@ -33918,6 +33942,49 @@ inline bool StandArrivalPending(const Run& r, const Facts& f)
 inline bool StandPullGuard(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     return StandRefusalGate(r, f, dt) || StandArrivalGate(r, f, dt, order);
+}
+
+// The walk to the stand reads no packs (WalkTo alone): meant for ground the run has cleared, as after a `.tb run replan`.
+// TortoiseBots.Run.ReplanWalkToStand: a run placed on a pull row (`.tb run replan ... from step N`, or `start ... from step N`)
+// whose stand is the move row right before it in the same leg never walked that row. On, the party walks to the stand row's
+// point before the first pull; off, the pull goes out from where it stands. Run::replanStandWalked: that walk is made.
+inline bool ReplanStandWalkOwed(const Run& r)
+{
+    if (!Tuning().replanWalkToStand || r.replanStandWalked || r.phase == Phase::AwaitPull ||
+        r.step != r.startStep || r.step == 0 || !r.plan)
+        return false;
+    const PlanStep& s = r.plan->steps[r.step];
+    if (s.kind != PlanStepKind::Pull)
+        return false;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    return stand.kind == PlanStepKind::Move && stand.leg == s.leg && IsStandPointStep(stand);
+}
+
+inline bool ReplanStandWalkPending(const Run& r, const Facts& f)
+{
+    if (!ReplanStandWalkOwed(r) || !f.leadAlive)
+        return false;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    return ai::PlanDistance(f.leadX, f.leadY, f.leadZ, stand.x, stand.y, stand.z) > kArriveYd;
+}
+
+inline bool ReplanStandWalk(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    if (!ReplanStandWalkOwed(r) || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return false;
+    const PlanStep& stand = r.plan->steps[r.step - 1];
+    if (ReplanStandWalkPending(r, f) && !WalkTo(r, f, stand.x, stand.y, stand.z, false, dt, order))
+    {
+        if (r.state == State::Running)
+            r.note = "walking to the stand of step " + std::to_string(r.step) + " before the pull";
+        return true;
+    }
+    r.replanStandWalked = true;
+    if (r.phase == Phase::Begin)
+        return false;
+    // Arrived from the walk: this tick ends here, so the rest gate is asked before the pull goes out.
+    EnterPhase(r, Phase::Begin);
+    return true;
 }
 
 inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
@@ -39818,6 +39885,7 @@ inline void BossSearchDown(Run& r, const Facts& f, const PlanStep& s, std::uint3
 {
     ClearDeathRoundArea(r);
     r.stealthPassed.erase(r.step);
+    r.bossStepsDown.insert(r.step);
     std::string const after = " (an instance search after " + std::to_string(awayMs / 1000) + " s)";
     if (!f.bossSearchCorpseGuid)
     {
@@ -40011,6 +40079,7 @@ inline void FinishBossRow(Run& r, const Facts& f, const PlanStep& s)
     bool const fought = r.pulls > 0;
     ClearDeathRoundAreaWon(r);
     r.stealthPassed.erase(r.step);
+    r.bossStepsDown.insert(r.step);
     NextStep(r, "boss down" + diedAs);
     r.fightForwardDue = fought; // FightForwardTick
 }
@@ -40930,7 +40999,9 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
                 : ": skipped, not cleared (he stays alive elsewhere after his wait)"));
             return;
         }
-        if (f.bossSearchRead && f.bossSearchDead)
+        // A dead spawn other than the step's own proves the kill only from a complete search: the spawn in the unread grid
+        // may be him, alive. (The step's own spawn dead is judged above and needs no such thing.)
+        if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded)
         {
             BossSearchDown(r, f, s, awayMs);
             return;
@@ -40941,6 +41012,12 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         if (f.bossSearchRead && f.bossSearchEventOff)
         {
             NextStep(r, BossEventOffNote(f.bossSearchEventId, f.bossSearchEventName));
+            return;
+        }
+        // A replayed row of a script-summoned boss this run saw die: there is no spawn to find, and nothing to skip.
+        if (r.bossStepsDown.count(r.step) && f.bossSearchRead && f.bossSearchNoSpawn)
+        {
+            NextStep(r, "boss " + std::to_string(s.entry) + " already down in this run: a script summons him and the run saw his kill");
             return;
         }
         // Searched with a spawn in an unloaded grid: the note says only the loaded parts were looked at.
@@ -55081,7 +55158,8 @@ inline const UnitFact* FleeFinishTarget(const Run& r, const Facts& f)
         // A joiner of the row's fight (#946): only at kFleeFinishJoinerPct or under, and only a unit engaged with the party.
         bool const joiner = ownRow && engagedWithParty &&
             static_cast<std::uint64_t>(u.health) * 100u <=
-                static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(kFleeFinishJoinerPct);
+                static_cast<std::uint64_t>(u.maxHealth) *
+                    static_cast<std::uint64_t>(Tuning().fleeFinishJoinerPct ? Tuning().fleeFinishJoinerPct : kFleeFinishJoinerPct);
         if (ownRow ? !(StepOwnEngagedUnit(r, f, u) || joiner) : !engagedWithParty)
             return;
         if (FleeRunnerInLiquid(f, u))
@@ -61571,7 +61649,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // under 60 s, which a rest to the full lines at the entrance does not fit. A return that settled on an earlier safe
     // point the party has not reached yet is the same: the retreat comes before the rest (the settle above).
     // #1248: so is a stand arrival still owed by a walk back that fell short of the stand (StandArrivalGate sends the party).
-    bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f);
+    bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f) ||
+        ReplanStandWalkPending(r, f);
     // The walk floor: a walk step never starts with a member under kWalkFloorHealthPct. The rest gate above this is owed
     // once a step (restDue) and judged on the light lines before a small pull; a rest it let go (a fight the run let go,
     // an escort's stand) or one that ended on its cap left the party to walk on at 22 % into the wall (Gnomeregan, 12-06).
@@ -61839,6 +61918,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // clear: lift). A pull already out or a fight on is the fight's own.
     if ((s->kind == PlanStepKind::Pull || s->kind == PlanStepKind::Boss) && r.phase != Phase::AwaitPull &&
         !f.anyInCombat && !f.leadInCombat && StandPullGuard(r, f, dt, order))
+        return order;
+    // TortoiseBots.Run.ReplanWalkToStand: a placed pull row walks to its stand row first, once per placed start.
+    if (s->kind == PlanStepKind::Pull && ReplanStandWalk(r, f, dt, order))
         return order;
     switch (s->kind)
     {
