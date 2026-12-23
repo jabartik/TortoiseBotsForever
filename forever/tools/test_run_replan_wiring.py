@@ -242,6 +242,8 @@ class RunReplanWiring(unittest.TestCase):
         self.assertLess(start.index("seats.push_back({ bot->GetGUID()"), start.index("for (Seat const& slot : seats)"))
         self.assertLess(start.index("for (Seat const& slot : seats)"), start.index("CheckStartBags(bagParty, bagFacts)"))
         self.assertNotIn("GroupWith(", start)
+        # The rejoin sets the master only: a joiner whose stored commander is not this leader would be refused 'not-commanded' after the stop.
+        self.assertIn("if (slot.joining ? h3::StoredCommander(slot.guid) != leader->GetGUID() : h3::CommanderGuid(slot.guid).IsEmpty())", start)
 
     def test_the_dry_run_does_not_count_what_the_replaced_run_handed_out(self):
         # The stop takes the handed-out items back, so a need only they meet is no need met: read the party without the ledger's instances.

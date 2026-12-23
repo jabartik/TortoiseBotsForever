@@ -4100,7 +4100,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     std::vector<Player*> others;
     std::vector<Player*> bagParty;
     std::vector<std::vector<ai::RunBagPick>> bagPicks;    // the exact stacks each member's cleanup may throw out, selected before the roles move
-    // The members the start will have: the party's slots and, in a dry run, the bots it will put back (the join itself commands them).
+    // The members the start will have: the party's slots and, in a dry run, the bots it will put back (the join sets their master only, not their commander).
     struct Seat
     {
         ObjectGuid guid;
@@ -4141,7 +4141,8 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         if (slot.guid == leader->GetGUID())
             continue;
         // A member that is not commanded yet would need its engine kit rebuilt when the run binds it (`.tb master` queues that); a run does not do it: bind the party first.
-        if (!slot.joining && h3::CommanderGuid(slot.guid).IsEmpty())
+        // A joiner has no valid binding until it is in the party: ask the stored one, which the join to this leader makes valid only when it names him.
+        if (slot.joining ? h3::StoredCommander(slot.guid) != leader->GetGUID() : h3::CommanderGuid(slot.guid).IsEmpty())
             return refuse("not-commanded", slot.name + " has no commander yet: bind the party first (.tb master party " + name + " <commander>)");
         others.push_back(member);
     }
