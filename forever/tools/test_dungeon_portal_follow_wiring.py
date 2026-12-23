@@ -22,12 +22,25 @@ class PortalFollow(unittest.TestCase):
     def test_the_entry_is_the_core_checked_one(self):
         body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
         self.assertIn("FollowsThroughPortal(", body)
-        self.assertIn("StartEntry(me->GetGUID(), triggerId, ObjectGuid::Empty, false)", body)
+        # The player is the entry's leader: only into his copy of the dungeon, and only for a bot in his party.
+        self.assertIn("StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false)", body)
+        self.assertIn("me->GetGroup()->IsMember(master->GetGUID())", body)
+        # Of the doors in reach, the one whose far side is by him.
+        self.assertIn("BetterPortal(", body)
+        self.assertIn("master->GetExactDist(target->Loc", body)
         # A bot told to stay (a `.bot` order or a chat one), guarding, or walking a destination of its own is not taken in.
         self.assertIn('verb == "stay"', body)
         self.assertIn("engine::ToldToStay(me)", body)
         self.assertIn("engine::HasPinnedTravelTarget(me)", body)
         self.assertNotIn("TeleportTo", body)
+
+    def test_the_player_reads_why_a_bot_stayed_outside(self):
+        fail = MGR[MGR.index("void BotMgr::FailEntry("):MGR.index("void BotMgr::UndoEntryLanding(")]
+        self.assertIn("bot.entry.portal", fail)
+        self.assertIn("TellStaysOutside(", fail)
+        body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
+        self.assertIn("TellStaysOutside(master, me, started.text)", body)
+        self.assertIn("bot.entry.portal = true;", body)
 
 
 if __name__ == "__main__":

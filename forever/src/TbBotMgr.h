@@ -335,6 +335,7 @@ private:
         float sourceZ = 0.0f;
         float sourceO = 0.0f;
         bool direct = false;
+        bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
         uint32 stepMs = 0;
