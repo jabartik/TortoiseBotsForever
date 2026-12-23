@@ -458,6 +458,8 @@ struct StandPackReach
     float reachYd = 0.0f;                // its aggro reach (the aggro estimate's rule, the party's level)
     bool reachable = true;               // a direct sight line or navmesh route reaches it from the tank (TortoiseBots.Run.BodyPullFloorFilter's floor read)    std::uint32_t spawnId = 0;           // its DB spawn id (the body scan's expected-patroller wait); 0: not read
     std::uint32_t spawnId = 0;           // its DB spawn id (the body scan's expected-patroller wait); 0: not read
+    // #1265: it only stands: idle (no fight, no victim, not evading), not moving, on no walking or wandering path. False: not read.
+    bool standing = false;
 };
 
 // A dead member's body and the live units the glue read around it (Facts::rezBodies): no revive and no resurrection
@@ -3715,6 +3717,11 @@ struct Run
     // How many times the run entered the current step (ResetStep counts one): a walk back that
     // revisits a row is a new pass, and the reads cached for the old one are stale.
     std::uint32_t stepPass = 0;
+    // #1265: what the run's queued orders were sent for (NoteOrderWindow): the step pass, the crossing row and the first
+    // order number of theirs. A late answer of an older order is dropped (OrderStillOpen).
+    std::uint32_t orderPass = 0;
+    std::size_t orderRow = static_cast<std::size_t>(-1);
+    std::uint32_t orderFirstNo = 0;
     // Area triggers the plan's move steps name (ArmReachedTriggers): armed from the step on until one
     // fired for the run (NoteTriggerFired), then never again. triggerScan: the next step index to look at.
     std::size_t triggerScan = 0;
@@ -3755,7 +3762,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | late-answer-dropped
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -16388,7 +16395,27 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
     Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
 }
 
-TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)
+// #1265: a queued order answers late. Each order has a number (the executor's own order sequence); the glue calls this after
+// every tick, before it sends that tick's order, with the next number: the orders from there on belong to the open step pass
+// and crossing row, until either changes.
+TB_RUN_FN void NoteOrderWindow(Run& r, std::uint32_t nextNo)
+{
+    std::size_t const row = CrossingRow(r);
+    if (r.orderPass == r.stepPass && r.orderRow == row)
+        return;
+    r.orderPass = r.stepPass;
+    r.orderRow = row;
+    r.orderFirstNo = nextNo;
+}
+
+// Whether order `orderNo` was sent for what is open now. 0: the answer given at once to the order just sent.
+inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
+{
+    return orderNo == 0 || (r.orderPass == r.stepPass && r.orderRow == CrossingRow(r) && orderNo >= r.orderFirstNo);
+}
+
+TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
+    std::uint32_t orderNo = 0)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
@@ -16456,7 +16483,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     }
     // A portal refusal means no click was sent. A partially dispatched
     // order is accepted and keeps waiting for the original party instead.
-    if (order == "portal-gather")
+    if (order == "portal-gather" && OrderStillOpen(r, orderNo))
     {
         Pause(r, "portal gather: " + answer);
         return;
@@ -17152,6 +17179,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             return;
         }
         r.note = "back to the stand point refused (" + answer + "): going on from here";
+        return;
+    }
+    // #1265: every rule below answers for what is open now (the not-landed record, a direct step's straggler, the step's
+    // pull, loot or use, the pause). The late answer of an order sent for an earlier step, pass or crossing row is logged and
+    // dropped: a late "not landed" of one jump reset the next one.
+    if (!OrderStillOpen(r, orderNo))
+    {
+        r.note = "late answer to an earlier order dropped: " + order + " (" + answer + ")";
+        r.runEvents.push_back(Run::EventNote{"late-answer-dropped", r.note});
         return;
     }
     const PlanStep* s = Current(r);
@@ -40282,6 +40318,54 @@ inline bool StandRefusedWalkTick(Run& r, const Facts& f, std::uint32_t dt)
 inline bool PackOnTheWay(const Run& r, const Facts& f, const std::vector<StandPackReach>& reach, float fromX,
     float fromY, float fromZ, float toX, float toY, float toZ);
 
+// #1265 (Stratholme 179): how far beyond its waking reach a unit that only stands must be from the party, the firing stand
+// and the way to it before the fight-back return leaves it out.
+constexpr float kStandingUnitClearYd = 3.0f;
+// The stand's own ring: the walk ends inside it, so the smaller margin judges it at the stand point. Outside it the walk may
+// bend from the straight line (it follows the navmesh, the party beside the lead), and the old margin stays.
+constexpr float kStandOwnRingYd = kLiveHostileMarginYd;
+
+// Whether `u` holds the straight way from the lead bot to the point of `to` by `marginYd` over its reach; the last
+// `ringYd` before the point are not judged.
+inline bool UnitHoldsLeadWay(const Facts& f, const PlanStep& to, const StandPackReach& u, float marginYd, float ringYd = 0.0f)
+{
+    float const dx = to.x - f.leadX, dy = to.y - f.leadY, dz = to.z - f.leadZ;
+    float const len2 = dx * dx + dy * dy + dz * dz;
+    float const len = std::sqrt(len2);
+    if (ringYd > 0.0f && len <= ringYd)
+        return false;
+    float const last = len > 0.0f ? 1.0f - ringYd / len : 0.0f;
+    float t = len2 > 0.0f ? ((u.x - f.leadX) * dx + (u.y - f.leadY) * dy + (u.z - f.leadZ) * dz) / len2 : 0.0f;
+    t = t < 0.0f ? 0.0f : (t > last ? last : t);
+    return LiveHostileHoldsPointMargin(u, f.leadX + dx * t, f.leadY + dy * t, f.leadZ + dz * t, marginYd);
+}
+
+// A unit the fight-back return does not count: it only stands (StandPackReach::standing), fights nobody of the party, is
+// neither listed by the pull row nor one of its own units, is farther than its reach + kStandingUnitClearYd from the lead
+// bot, every member on this map and the firing stand, and farther than its reach + kLiveHostileMarginYd from the way there
+// outside the stand's own ring. Nearer, it holds the stand or the way as before.
+inline bool StandingUnitHoldsNothing(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
+{
+    if (!u.standing || IsStepTarget(pull, u.entry) || OwnPullUnit(f, pull, u))
+        return false;
+    auto const fights = [&u](const std::vector<UnitFact>& units)
+    {
+        for (const UnitFact& e : units)
+            if (e.guid == u.guid)
+                return true;
+        return false;
+    };
+    if (fights(f.engagedUnits) || LiveHostileHoldsPointMargin(u, stand.x, stand.y, stand.z, kStandingUnitClearYd) ||
+        LiveHostileHoldsPointMargin(u, f.leadX, f.leadY, f.leadZ, kStandingUnitClearYd) ||
+        UnitHoldsLeadWay(f, stand, u, kLiveHostileMarginYd, kStandOwnRingYd))
+        return false;
+    for (const MemberFact& m : f.members)
+        if (fights(m.engaged) || (!m.offPlanMap && !m.otherCopy &&
+                LiveHostileHoldsPointMargin(u, m.x, m.y, m.z, kStandingUnitClearYd)))
+            return false;
+    return true;
+}
+
 // kPlanFlagStandPullFightBack: when recovery (including a wipe rescue to a Rest or Move row before the stand) preserved
 // `standFightBackStandStep`, the firing-stand Move row right before it must still read clear on the stand and its
 // approach before walking forward onto it.
@@ -40315,8 +40399,8 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
         r.rescueScanWanted = false;
         return true;
     }
-    const std::vector<StandPackReach>* const read = RescueLiveReachFull(f, s.x, s.y, s.z);
-    bool const centeredRead = read && ai::PlanDistance(s.x, s.y, s.z, f.rescueReadX, f.rescueReadY, f.rescueReadZ) <= arriveYd;
+    const std::vector<StandPackReach>* const full = RescueLiveReachFull(f, s.x, s.y, s.z);
+    bool const centeredRead = full && ai::PlanDistance(s.x, s.y, s.z, f.rescueReadX, f.rescueReadY, f.rescueReadZ) <= arriveYd;
     if (!centeredRead)
     {
         if (!r.rescueScanWanted ||
@@ -40335,6 +40419,17 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
             " for live hostiles before walking to it";
         return true;
     }
+    // #1265: the read without the units that only stand far enough away (StandingUnitHoldsNothing).
+    std::vector<StandPackReach> counted;
+    const StandPackReach* leftOut = nullptr; // one of them the margin below would have counted: the note names it
+    for (const StandPackReach& u : *full)
+    {
+        if (!StandingUnitHoldsNothing(f, pull, s, u))
+            counted.push_back(u);
+        else if (!leftOut && (LiveHostileHoldsPoint(u, s.x, s.y, s.z) || UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd)))
+            leftOut = &u;
+    }
+    const std::vector<StandPackReach>* const read = &counted;
     float returnPathYd = -1.0f;
     bool returnNearPath = false;
     bool const exempt = WipeOwnStandExempt(r, f, r.standFightBackStandStep);
@@ -40344,7 +40439,7 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
             if (!OwnPullUnit(f, pull, u))
                 standOthers.push_back(u);
     std::vector<StandPackReach> const& standRead = exempt ? standOthers : *read;
-    if (exempt ? OwnStandStillHeld(f, pull, s, *read) : StandPointRefused(f, s))
+    if (exempt ? OwnStandStillHeld(f, pull, s, *read) : LiveHostileNearPoint(*read, s.x, s.y, s.z))
     {
         const StandPackReach* blocker = nullptr;
         const StandPackReach* directBlocker = nullptr;
@@ -40394,8 +40489,16 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     r.rescueScanWanted = false;
     if (PackOnTheWay(r, f, standRead, f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z))
     {
+        std::string standing;
+        for (const StandPackReach& u : standRead)
+            if (u.standing && UnitHoldsLeadWay(f, s, u, kLiveHostileMarginYd))
+            {
+                standing = ": entry " + std::to_string(u.entry) + " (handle " + GuidArg(u.guid) + ") stands at " + Num(u.x) +
+                    " " + Num(u.y) + " " + Num(u.z) + " beside it";
+                break;
+            }
         Pause(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
-            " (the party does not walk back into it)");
+            " (the party does not walk back into it)" + standing);
         return true;
     }
     if (StandPullReturnPatrol(r, f, s, StandPullClearYd(pull), returnPathYd, returnNearPath) != nullptr)
@@ -40420,6 +40523,11 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
                 " is held only by its own pack (entries " + entries + "): the party walks back to it";
         }
     }
+    if (leftOut)
+        r.note = "fight-back move clear: entry " + std::to_string(leftOut->entry) + " (handle " + GuidArg(leftOut->guid) +
+            ") only stands " + Num(ai::PlanDistance(s.x, s.y, s.z, leftOut->x, leftOut->y, leftOut->z)) +
+            " yd from the firing stand of step " + std::to_string(r.step + 1) + " (reach " + Num(leftOut->reachYd) + " + " +
+            Num(kStandingUnitClearYd) + " yd): it is not counted";
     r.standFightBackStandStep = static_cast<std::size_t>(-1);
     if (r.resumeGateOn)
     {

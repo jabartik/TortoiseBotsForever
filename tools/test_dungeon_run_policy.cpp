@@ -71621,6 +71621,266 @@ static void TestStandFightBackMoveClearGateNamesItsBlocker()
         "(the party does not walk back into it)");
 }
 
+// #1265: the late refusal of an order answers for the step, pass and crossing row the order was sent in, never for the one
+// that is open now (a late "not landed" of one jump reset the next one).
+static void TestLateRefusalOfAnEarlierOrderIsDropped()
+{
+    std::string const lost =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    plan.steps.insert(plan.steps.begin() + 2, DirectExact(28, 1, 5)); // the next jump
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    std::string const first = Tick(r, f);
+    CHECK(first == "move 14.0 1.0 5.0 direct");
+    NoteOrderWindow(r, 10);
+
+    // The open jump's own answer counts, by its number and as the answer given at once (no number).
+    for (std::uint32_t const no : {10u, 0u})
+    {
+        Run open = r;
+        OrderRefused(open, first, lost, &f, no);
+        CHECK(open.phase != Phase::Walk && open.note.find("re-reading") != std::string::npos);
+    }
+
+    // The next jump is open: the first one's late answers are logged and dropped, a "not landed" and a plain refusal.
+    Run next = r;
+    NextStep(next, "arrived");
+    CHECK(next.step == 2);
+    NoteOrderWindow(next, 20);
+    Run const before = next;
+    OrderRefused(next, first, lost, &f, 10);
+    CHECK(next.walkInterrupted == before.walkInterrupted);
+    CHECK(next.phase == before.phase && next.notLandedRow == static_cast<std::size_t>(-1));
+    CHECK(Has(next.note, "late answer"));
+    CHECK(CountEvents(next, "late-answer-dropped") == 1);
+    OrderRefused(next, "move 14.0 1.0 5.0", "unreachable: no path", &f, 11);
+    CHECK(next.state == State::Running);
+    CHECK(CountEvents(next, "late-answer-dropped") == 2);
+    OrderRefused(next, first, "too-far: Roguey is not with the lead bot", &f, 10);
+    CHECK(next.state == State::Running && next.summonDue.empty() && next.directWaitFor.empty());
+
+    // The same step entered again (a resume, a skip back): the old orders are not this pass's, before and after its first order.
+    Run again = r;
+    ResetStep(again);
+    OrderRefused(again, first, lost, &f, 10);
+    CHECK(!again.walkInterrupted);
+    NoteOrderWindow(again, 30);
+    OrderRefused(again, first, lost, &f, 10);
+    CHECK(!again.walkInterrupted);
+    OrderRefused(again, first, lost, &f, 30);
+    CHECK(again.walkInterrupted);
+
+    // A walk back's crossing row is its own: its order's answer counts while it replays that row, not after.
+    DungeonPlan const hop = HopPlan(14, 1, 5);
+    Facts g;
+    Run back = WalkBackAtHop(hop, g);
+    NoteOrderWindow(back, 40);
+    Run replay = back;
+    OrderRefused(replay, "move 14.0 1.0 5.0 direct", lost, &g, 40);
+    CHECK(Has(replay.note, "direct step: not-landed"));
+    back.walkBack = false;
+    OrderRefused(back, "move 14.0 1.0 5.0 direct", lost, &g, 40);
+    CHECK(back.state == State::Running && CountEvents(back, "late-answer-dropped") == 1);
+}
+
+// #1265 (Stratholme 179, second half): an enemy that only stands near the fight-back return (idle, in no fight with the party,
+// no unit the pull row lists) holds nothing when it is farther than its waking reach + 3 yd from every member, the lead bot,
+// the firing stand and the way to it. Nearer, it holds as any unit does, and the pause names it.
+static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
+{
+    DungeonPlan plan;
+    plan.killFirst = {20134821};
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+
+    auto makeFacts = [&](float leadY, float dx, float dy)
+    {
+        Facts f = DmnEdgeFacts();
+        f.leadX = kDmnS2bX;
+        f.leadY = leadY;
+        f.leadZ = kDmnS2bZ;
+        f.members = {DmnMember("Tanky", kDmnS2bX, leadY), DmnMember("Prist", kDmnS2bX - 1.0f, leadY)};
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.rescueRead = true;
+        f.rescueReadX = kDmnTX;
+        f.rescueReadY = kDmnTY;
+        f.rescueReadZ = kDmnTZ;
+        StandPackReach u;
+        u.entry = 11368;
+        u.guid = 22;
+        u.x = kDmnTX + dx;
+        u.y = kDmnTY + dy;
+        u.z = kDmnTZ;
+        u.reachYd = 17.0f;
+        u.standing = true;
+        f.rescueReach = {u};
+        return f;
+    };
+    auto play = [&](const Facts& f)
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        std::string order;
+        for (int i = 0; i < 8 && r.state == State::Running && order.empty(); ++i)
+            order = Tick(r, f);
+        return std::make_pair(r, order);
+    };
+    auto const paused = [&](const Facts& f, const std::string& why)
+    {
+        auto const [r, order] = play(f);
+        return r.state == State::Paused && order.empty() && Has(r.note, why) && Has(r.note, "entry 11368");
+    };
+
+    // 21.8 yd behind the stand (reach 17 + 3 = 20): the walk goes out on the first tick, and the note names the unit.
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        CHECK(Tick(r, makeFacts(kDmnS2bY, 0.0f, -21.8f)).rfind("move 393.3 320.0 9.9", 0) == 0);
+        CHECK(r.state == State::Running && !r.rescueScanWanted);
+        CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+        CHECK(Has(r.note, "entry 11368") && Has(r.note, "only stands"));
+    }
+    // Nearer the stand than reach + 3: it holds as before.
+    CHECK(paused(makeFacts(kDmnS2bY, 0.0f, -19.0f), "is held by"));
+    // Within reach + 3 of a member: it holds.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.members[1] = DmnMember("Prist", kDmnTX, kDmnTY - 4.0f);
+        CHECK(paused(f, "is held by"));
+    }
+    // A unit that is not only standing (moving, fighting, a patrol) keeps the old margin.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.rescueReach[0].standing = false;
+        CHECK(paused(f, "is held by"));
+    }
+    // In a fight with the party: never left out.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        UnitFact u = Unit(22, 11368, 0.0f);
+        f.engagedRead = true;
+        f.engagedUnits = {u};
+        auto const [r, order] = play(f);
+        CHECK(order.empty() && !Has(r.note, "only stands"));
+    }
+    // A unit the pull row lists is never left out.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.rescueReach[0].entry = 20134821;
+        f.rescueReach[0].guid = 23;
+        auto const [r, order] = play(f);
+        CHECK(r.state == State::Paused && Has(r.note, "entry 20134821"));
+    }
+    // The way, the party 34 yd from the stand: outside the stand's own ring (8 yd) the walk may bend, so the old margin of 8 yd
+    // stays (reach 17 + 8 = 25). Beside the way it holds and is named, at 19 yd and at 21.8 yd.
+    CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 19.0f, 25.0f), "a pack holds the way"));
+    CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 21.8f, 17.0f), "a pack holds the way"));
+    CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 21.8f, 0.0f), "is held by"));
+    // 21.8 yd beyond the stand it is farther than 25 yd from all of the way outside the ring: left out.
+    {
+        auto const [r, order] = play(makeFacts(kDmnS2bY + 30.0f, 0.0f, -21.8f));
+        CHECK(r.state == State::Running && order.rfind("move 393.3 320.0 9.9", 0) == 0);
+    }
+}
+
+// #1265: a unit only stands when nothing moves it now: neither its default movement nor the generator it runs (a script walks
+// a path under a default of idle and pauses at its turning point), and the same for the formation leader it follows. A leader
+// that cannot be read holds it back.
+static void TestRescueUnitStandsOnlyWhenNothingMovesIt()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::StandObs idle;
+    idle.currentIdle = true;
+    CHECK(fx::StandsOnly(idle));
+    for (bool fx::StandObs::* const moving : {&fx::StandObs::inCombat, &fx::StandObs::hasVictim, &fx::StandObs::evading,
+             &fx::StandObs::moving, &fx::StandObs::walksOrWanders})
+    {
+        fx::StandObs o = idle;
+        o.*moving = true;
+        CHECK(!fx::StandsOnly(o));
+    }
+    fx::StandObs scripted = idle;
+    scripted.currentIdle = false;
+    CHECK(!fx::StandsOnly(scripted));
+    fx::StandObs follower = idle;
+    follower.followsLeader = true;
+    CHECK(!fx::StandsOnly(follower)); // the leader was not read
+    follower.leaderRead = true;
+    follower.leaderCurrentIdle = true;
+    CHECK(fx::StandsOnly(follower));
+    for (bool fx::StandObs::* const moving : {&fx::StandObs::leaderMoving, &fx::StandObs::leaderWalksOrWanders})
+    {
+        fx::StandObs o = follower;
+        o.*moving = true;
+        CHECK(!fx::StandsOnly(o));
+    }
+    follower.leaderCurrentIdle = false;
+    CHECK(!fx::StandsOnly(follower));
+}
+
+// #1265: the same over the run's own ticks, with the glue's numbering: after each tick the window opens at the next number,
+// then the tick's order takes it. The first jump's late "not landed" arrives while the second jump is under way.
+static void TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone()
+{
+    std::string const lost =
+        "not-landed: a follower is no longer on the landing the direct step's order held it on (fail:not-landed)";
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {ExactStep(0, 1, 5), DirectExact(14, 1, 5), ExactStep(14, 1, 5), DirectExact(28, 1, 5),
+        Step(PlanStepKind::Rest)};
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2;
+    std::uint32_t counter = 100;
+    std::uint32_t firstNo = 0, secondNo = 0;
+    std::string first, second;
+    for (int i = 0; i < 60 && second.empty() && r.state == State::Running; ++i)
+    {
+        std::string const order = Tick(r, f);
+        NoteOrderWindow(r, counter + 1);
+        if (order.empty())
+            continue;
+        ++counter;
+        if (order == "move 14.0 1.0 5.0 direct" && first.empty())
+        {
+            first = order;
+            firstNo = counter;
+            // The party lands.
+            f.leadX = 14.0f;
+            f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 13, 1, 5, 1)};
+            f.maxMemberYd = 1;
+        }
+        else if (order == "move 28.0 1.0 5.0 direct")
+        {
+            second = order;
+            secondNo = counter;
+        }
+    }
+    CHECK(!first.empty() && !second.empty() && r.step == 3 && r.phase == Phase::Walk);
+    OrderRefused(r, first, lost, &f, firstNo);
+    CHECK(r.step == 3 && r.phase == Phase::Walk && !r.walkInterrupted);
+    CHECK(r.notLandedRow == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "late-answer-dropped") == 1);
+    NoteOrderWindow(r, counter + 1); // a later tick without an order keeps the window
+    OrderRefused(r, second, lost, &f, secondNo);
+    CHECK(r.walkInterrupted && r.phase != Phase::Walk);
+}
+
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
 // WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
 // probe nothing.
@@ -119091,6 +119351,10 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
+    TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
+    TestRescueUnitStandsOnlyWhenNothingMovesIt();
+    TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone();
+    TestLateRefusalOfAnEarlierOrderIsDropped();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
     TestStandPullFightBackDefersToLeashAfterArrival();
     TestStandPullTankHoldReleases();

@@ -2901,7 +2901,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     {
         // A revived member's run-back refused `unreachable`: beside the lead now, not after the policy's stall budget.
         TeleportRevivedRefused(rec, lead, failure.order, failure.text, nowMs);
-        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts);
+        DungeonRun::OrderRefused(run, failure.order, failure.text, &facts, failure.orderNo);
     }
     // A revived member a teleport is still bringing in is no straggler for this tick's gather (and a water rescue's teleport
     // started above counts too): the policy decides on facts that do not count it, and no resume is needed to undo a pause.
@@ -3001,6 +3001,9 @@ void TickRun(RunRec& rec, uint32 nowMs)
         perfguard::ScopedWork perfCaptureAfter("pass", "run", "capture-after");
         DecisionCaptureService::Instance().AfterTick(captureKey, run, order);
     }
+    // #1265: before anything this tick sends: the orders from the next number on are the open step's and crossing row's. After
+    // the capture has taken the tick's result: these fields are the glue's, and a replay runs the tick alone.
+    DungeonRun::NoteOrderWindow(run, h3::LatestOrderSeq() + 1);
     // Drop the departure stays before dispatch, including a manual landing or a timeout.
     if (!run.portalGatherMs || run.state != DungeonRun::State::Running)
         tasks::ReleasePortalWalks(rec.leader);

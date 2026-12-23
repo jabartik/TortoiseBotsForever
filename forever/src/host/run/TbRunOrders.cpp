@@ -2049,7 +2049,7 @@ void TakeLateFailures(RunRec& rec, uint32 nowMs, std::vector<LateFailure>& out)
         if (od::Settle(*it, nowMs, lookup, failure))
         {
             if (!failure.empty())
-                out.push_back(LateFailure{ it->order, failure });
+                out.push_back(LateFailure{ it->order, failure, it->slots.empty() ? 0u : it->slots.front().seq });
             it = list.erase(it);
         }
         else

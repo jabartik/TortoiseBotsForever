@@ -100,6 +100,29 @@ inline HoldSpot RescueHoldSpot(bool evading, HoldSpot const& now, HoldSpot const
     return evading ? home : now;
 }
 
+// #1265: what the rescue read saw of one creature, for "it only stands" (StandPackReach::standing).
+struct StandObs
+{
+    bool inCombat = false;
+    bool hasVictim = false;
+    bool evading = false;
+    bool moving = false;
+    bool walksOrWanders = false;       // its default movement: a walked waypoint path or a wander
+    bool currentIdle = false;          // the movement generator it runs now is idle
+    bool followsLeader = false;        // it is in a formation another creature leads
+    bool leaderRead = false;
+    bool leaderMoving = false;
+    bool leaderWalksOrWanders = false;
+    bool leaderCurrentIdle = false;
+};
+
+inline bool StandsOnly(StandObs const& o)
+{
+    if (o.inCombat || o.hasVictim || o.evading || o.moving || o.walksOrWanders || !o.currentIdle)
+        return false;
+    return !o.followsLeader || (o.leaderRead && !o.leaderMoving && !o.leaderWalksOrWanders && o.leaderCurrentIdle);
+}
+
 // #1013 (live Stratholme: a lone Plagued Insect stalled every resume): a creature the rescue read leaves out because it cannot threaten the
 // party. A critter or one-hp ambient creature, a passive or unattackable one, a civilian or trigger creature never wakes on a point
 // (RescueUnitIgnored). A non-elite unit no plan row lists, at or below the party's lowest level, is lone trash (RescueUnitTrash) and left out
