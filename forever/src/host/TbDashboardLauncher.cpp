@@ -6,6 +6,7 @@
 // Winsock must precede windows.h to avoid the winsock1/winsock2 header collision.
 #ifdef _WIN32
 #include <winsock2.h>
+#include "host/TbLiveKeys.h"
 #include <ws2tcpip.h>
 #include <windows.h>
 #pragma comment(lib, "ws2_32.lib")
@@ -158,9 +159,9 @@ void* g_childReadyRead = nullptr;
 // ForeverCore's config spells the same setting two ways; either name works.
 std::string ReadConfigPair(char const* dottedKey, char const* plainKey)
 {
-    std::string val = sConfigMgr->GetStringDefault(dottedKey, "");
+    std::string val = sConfigMgr->GetStringDefault(dottedKey, "", true);
     if (val.empty() && plainKey)
-        val = sConfigMgr->GetStringDefault(plainKey, "");
+        val = sConfigMgr->GetStringDefault(plainKey, "", true);
     return val;
 }
 
@@ -170,13 +171,13 @@ std::string ReadConfigPair(char const* dottedKey, char const* plainKey)
 dashboard_autostart::ServerPorts ServerTcpPorts()
 {
     return dashboard_autostart::ServerPortsFromConfig(int32_t(sWorld->getIntConfig(CONFIG_PORT_WORLD)),
-        sConfigMgr->GetIntDefault("Ra.Port", 3443), sConfigMgr->GetIntDefault("SOAP.Port", 7878),
-        sConfigMgr->GetIntDefault("StatusServer.Port", 8087));
+        sConfigMgr->GetIntDefault("Ra.Port", 3443, true), sConfigMgr->GetIntDefault("SOAP.Port", 7878, true),
+        sConfigMgr->GetIntDefault("StatusServer.Port", 8087, true));
 }
 
 uint16_t ConfiguredHttpPort()
 {
-    int port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.HttpPort", kDefaultHttpPort);
+    int port = tbhost::livekeys::Get().dashboardHttpPort;
     if (port <= 0 || port > 65535)
         port = kDefaultHttpPort;
     return uint16_t(port);
@@ -568,7 +569,7 @@ uint16_t HttpPort()
 
 bool Enabled()
 {
-    return BotMgr::Instance().Enabled() && sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true);
+    return BotMgr::Instance().Enabled() && tbhost::livekeys::Get().dashboardEnable;
 }
 
 bool Running()
@@ -580,32 +581,32 @@ void Start()
 {
     if (!Enabled())
         return;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.AutoStart", true))
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.AutoStart", true, true))
         return;
 
     if (g_started.exchange(true))
         return;
 
     LaunchConfig cfg;
-    cfg.bin = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Bin", "");
-    cfg.httpHost = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.HttpHost", "");
+    cfg.bin = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Bin", "", true);
+    cfg.httpHost = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.HttpHost", "", true);
     cfg.httpPort = ConfiguredHttpPort();
     // Read here, on the thread that runs the server's startup: the worker only reads the copy.
     cfg.serverPorts = ServerTcpPorts();
-    cfg.artDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ArtDir", "");
-    cfg.ui3d = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Ui3D", true);
-    int udpPort = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", kDefaultUdpPort);
+    cfg.artDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ArtDir", "", true);
+    cfg.ui3d = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Ui3D", true, true);
+    int udpPort = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", kDefaultUdpPort, true);
     cfg.udpPort = uint16_t(std::clamp(udpPort, 1, 65535));
     cfg.loginDbRaw = ReadConfigPair("LoginDatabase.Info", "LoginDatabaseInfo");
     cfg.charDbRaw = ReadConfigPair("CharacterDatabase.Info", "CharacterDatabaseInfo");
     cfg.worldDbRaw = ReadConfigPair("WorldDatabase.Info", "WorldDatabaseInfo");
 
-    std::string const logsDir = dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", ""));
+    std::string const logsDir = dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", "", true));
     dashboard_autostart::DashPaths const paths = dashboard_autostart::ResolveDashPaths(logsDir,
-        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", ""),
-        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", ""),
-        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.DataDir", ""),
-        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", ""), kIsWindows);
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "", true),
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "", true),
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.DataDir", "", true),
+        sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", "", true), kIsWindows);
     cfg.dataDir = paths.dataDir;
     cfg.itemsFile = paths.itemsFile;
     cfg.uimapsFile = paths.uimapsFile;

@@ -42,7 +42,7 @@ std::unordered_set<std::string>& LoggedUnknownKeys()
 
 void LoadConfig()
 {
-    s_localize = sConfigMgr->GetBoolDefault("TortoiseBots.Texts.Localize", false);
+    s_localize = sConfigMgr->GetBoolDefault("TortoiseBots.Texts.Localize", false, true);
 }
 
 bool Enabled()

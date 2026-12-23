@@ -161,7 +161,7 @@ int main()
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "Config.h").write_text(
-                "struct Config { int GetIntDefault(const char*, int v) { return v; } } cfg;\n"
+                "struct Config { int GetIntDefault(const char*, int v, bool = false) { return v; } } cfg;\n"
                 "#define sConfigMgr (&cfg)\n")
             (root / "Log.h").write_text("#define TC_LOG_INFO(...)\n#define TC_LOG_WARN(...)\n")
             binary = root / "scopes"
@@ -196,7 +196,7 @@ int main()
 
     def test_keys_read_and_shipped(self):
         cpp = read(GUARD_CPP)
-        self.assertIn('sConfigMgr->GetIntDefault(key, fallback)', cpp)
+        self.assertIn('sConfigMgr->GetIntDefault(key, fallback, true)', cpp)
         load = body(cpp, "void LoadConfig()")
         self.assertIn('ConfigMs("AiPlayerbot.PerfSlowStepMs", 250)', load)
         self.assertIn('ConfigMs("AiPlayerbot.PerfWatchdogMs", 5000)', load)

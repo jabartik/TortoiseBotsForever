@@ -123,7 +123,7 @@ def check_bot_mgr(src):
     assert "_shareMobs = world::ClampShareMobsConfig(shareMobs);" in load
     for key, default in KEYS:
         assert '"%s"' % key in load, key
-    assert 'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false)' in load, "the switch defaults to off"
+    assert 'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false, true)' in load, "the switch defaults to off"
     # The tick sits beside TickQuestGroups, in the slice-only block (the host cpp is compiled there only).
     update = func(mgr, "void BotMgr::Update(")
     i = update.index("TickQuestGroups(diff);")
@@ -484,7 +484,7 @@ class ShareMobsMutations(unittest.TestCase):
             CONF: (ROOT / CONF).read_text().replace(
                 "\nTortoiseBots.World.PoolShareMobs = 0\n", "\nTortoiseBots.World.PoolShareMobs = 1\n"),
             MGR: (ROOT / MGR).read_text().replace(
-                'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false)',
+                'GetBoolDefault("TortoiseBots.World.PoolShareMobs", false, true)',
                 'GetBoolDefault("TortoiseBots.World.PoolShareMobs", true)'),
         }
         self.assertFails(check_conf, sources(overrides))

@@ -103,9 +103,9 @@ class TestFishingWiring(unittest.TestCase):
     def test_idle_fishing_key_defaults_on(self):
         mgr = read("forever/src/TbBotMgr.cpp")
         if MUTATE:
-            mgr = mgr.replace('GetBoolDefault("TortoiseBots.World.Fishing", true)',
+            mgr = mgr.replace('GetBoolDefault("TortoiseBots.World.Fishing", true, true)',
                               'GetBoolDefault("TortoiseBots.World.Fishing", false)')
-        self.assertIn('GetBoolDefault("TortoiseBots.World.Fishing", true)', mgr)
+        self.assertIn('GetBoolDefault("TortoiseBots.World.Fishing", true, true)', mgr)
         conf = read("forever/conf/tortoisebots.conf.dist")
         self.assertIn("TortoiseBots.World.Fishing = 1", conf)
         docs = read("docs/server/configuration.md")

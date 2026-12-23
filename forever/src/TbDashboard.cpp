@@ -3,6 +3,7 @@
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardAppearancePure.h"
 #include "dash/TbDashboardStatePure.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbBehaviourStats.h"
 #include "host/TbDashboardAutostartPure.h"
 #include "host/TbEngineBrain.h"
@@ -517,7 +518,7 @@ void SendServerInfo()
         ss << ",\"bot_xp_mult\":" << TortoiseBots::engine::BotXpRate();
     ss << "}"
        << ",\"bots\":{\"enabled\":\"" << (mgr.Enabled() ? 1 : 0) << "\",\"online\":" << mgr.Count()
-       << ",\"engine_by_default\":\"" << (sConfigMgr->GetBoolDefault("TortoiseBots.Slice.EngineByDefault", false) ? 1 : 0)
+       << ",\"engine_by_default\":\"" << (tbhost::livekeys::Get().engineByDefault ? 1 : 0)
        << "\",\"master_grace_s\":" << mgr.MasterGraceSeconds() << ",\"dashboard_interval_ms\":" << s.intervalMs;
     std::string const engineBots = TortoiseBots::engine::ServerBotsJson();
     if (!engineBots.empty())
@@ -1461,33 +1462,33 @@ namespace
 // build the module's own files from the folder "" means, never from an empty string (which yields "/<name>").
 std::string LogsDirPath(char const* name)
 {
-    return dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", "")) + "/" + name;
+    return dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", "", true)) + "/" + name;
 }
 }
 
 void LoadConfig()
 {
     Sender& s = Get();
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true);
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true, true);
     // Counting has its own key and does not need the feed on; the block and the hourly log line ride SERVER_INFO,
     // so those appear only while the feed is enabled. Every event hook is engine-only, so without the engine the
     // store would be enabled and never fed: a zero block and, after an hour, a use check naming potions nobody
     // could have counted.
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    TortoiseBots::behaviour::SetEnabled(sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Behaviour", true));
+    TortoiseBots::behaviour::SetEnabled(sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Behaviour", true, true));
 #else
     TortoiseBots::behaviour::SetEnabled(false);
 #endif
-    s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000)));
-    std::string const host = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Host", "127.0.0.1");
-    int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195);
-    s.itemsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "");
+    s.intervalMs = uint32(std::max(500, sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.IntervalMs", 2000, true)));
+    std::string const host = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Host", "127.0.0.1", true);
+    int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195, true);
+    s.itemsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.ItemsFile", "", true);
     if (s.itemsFile.empty())
         s.itemsFile = LogsDirPath("tortoisebots-items.json");
-    s.uiMapsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "");
+    s.uiMapsFile = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.UiMapsFile", "", true);
     if (s.uiMapsFile.empty())
         s.uiMapsFile = LogsDirPath("tortoisebots-uimaps.json");
-    s.traceDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", "");
+    s.traceDir = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.TraceDir", "", true);
     if (s.traceDir.empty())
         s.traceDir = LogsDirPath("runs");
     s.socket.reset();
@@ -1617,7 +1618,7 @@ uint32 IconOf(uint32 itemId)
 
 std::string DataFilePath(char const* key, char const* name)
 {
-    std::string path = sConfigMgr->GetStringDefault(key, "");
+    std::string path = sConfigMgr->GetStringDefault(key, "", true);
     return path.empty() ? LogsDirPath(name) : path;
 }
 

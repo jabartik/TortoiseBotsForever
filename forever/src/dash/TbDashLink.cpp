@@ -41,12 +41,12 @@ Shim& Get()
 void Load()
 {
     Shim& s = Get();
-    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true);
+    s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.Enable", true, true);
     s.socket.reset();
     if (!s.enabled)
         return;
-    std::string const host = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Host", "127.0.0.1");
-    int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195);
+    std::string const host = sConfigMgr->GetStringDefault("TortoiseBots.Dashboard.Host", "127.0.0.1", true);
+    int32 const port = sConfigMgr->GetIntDefault("TortoiseBots.Dashboard.Port", 9195, true);
     std::string resolveError;
     if (!dash::ResolveEndpoint(host, uint16(port), s.target, resolveError))
     {

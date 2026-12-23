@@ -266,9 +266,9 @@ def check_conf_defaults():
                 "bool g_enabled = false",
                 'kKeyDelay = "TortoiseBots.Player.AddonHintDelay"',
                 'kKeyUrl = "TortoiseBots.Player.AddonHintUrl"',
-                "GetBoolDefault(kKeyEnabled, false)",
-                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds)",
-                "GetStringDefault(kKeyUrl, kDefaultUrl)",
+                "GetBoolDefault(kKeyEnabled, false, true)",
+                "GetIntDefault(kKeyDelay, kDefaultDelaySeconds, true)",
+                "GetStringDefault(kKeyUrl, kDefaultUrl, true)",
                 "kDefaultDelaySeconds = 45",
                 'kDefaultUrl = "https://gitlab.com/tortoisebots/TortoiseBotsForeverManager/-/releases"'):
         if pin not in host:

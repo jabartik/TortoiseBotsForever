@@ -83,12 +83,12 @@ class Wiring(unittest.TestCase):
 
     def test_load_config_reads_the_four_keys_with_their_fallbacks(self):
         load = function_body(self.dungeon_cpp, r"void LoadConfig\(\)\s*\{")
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true)', load)
-        self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60)', load)
-        self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5)', load)
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true)', load)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleport", true, true)', load)
+        self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportCooldown", 60, true)', load)
+        self.assertIn('GetIntDefault("TortoiseBots.Player.DungeonTeleportMinGroup", 5, true)', load)
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.DungeonTeleportRequireRoles", true, true)', load)
         self.assertIn("dtele::kCooldownCapS", load)
-        self.assertIn("GetIntDefault(\"TortoiseBots.Player.DungeonTeleportMinGroup\", 5), 0, 40", load)
+        self.assertIn("GetIntDefault(\"TortoiseBots.Player.DungeonTeleportMinGroup\", 5, true), 0, 40", load)
         self.assertIn("inline constexpr std::uint32_t kCooldownCapS = 3600;", self.pure)
 
     def test_addon_verb_registered_and_passthrough(self):

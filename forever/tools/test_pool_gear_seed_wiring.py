@@ -91,7 +91,7 @@ def check_spawn_host(src):
         "bool ApplyingStartLevel()",
         "gear::SeedGearForTarget(bot, level)",
         "SpawnSeedReady(level)",
-        "sConfigMgr->GetBoolDefault(kKeySeed, true)",
+        "sConfigMgr->GetBoolDefault(kKeySeed, true, true)",
         "NeedsStartingPurse(bot->GetMoney())",
         "StartingPurseCurveFromText(",
         "StartingPurseBounds(",

@@ -920,35 +920,35 @@ void LoadConfig()
 {
     State& s = Get();
     s.configured = true;
-    s.baseTarget = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.TargetOnline", 20), 0, std::int32_t(world::kPoolTargetMax)));
-    s.settings.populationLow = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationLow", 10), 0, std::int32_t(world::kPoolTargetMax)));
-    s.settings.populationHigh = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50), 0, std::int32_t(world::kPoolTargetMax)));
-    s.settings.loginsPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.LoginsPerMinute", 1800), 0, 1800));
-    s.settings.sessionMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Min", 30));
-    s.settings.sessionMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Max", 90));
+    s.baseTarget = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.TargetOnline", 20, true), 0, std::int32_t(world::kPoolTargetMax)));
+    s.settings.populationLow = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationLow", 10, true), 0, std::int32_t(world::kPoolTargetMax)));
+    s.settings.populationHigh = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.PopulationHigh", 50, true), 0, std::int32_t(world::kPoolTargetMax)));
+    s.settings.loginsPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Pool.LoginsPerMinute", 1800, true), 0, 1800));
+    s.settings.sessionMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Min", 30, true));
+    s.settings.sessionMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.SessionMinutes.Max", 90, true));
     if (s.settings.sessionMaxMs < s.settings.sessionMinMs)
         s.settings.sessionMaxMs = s.settings.sessionMinMs;
-    s.settings.offlineMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Min", 5));
-    s.settings.offlineMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Max", 20));
+    s.settings.offlineMinMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Min", 5, true));
+    s.settings.offlineMaxMs = MinutesMs(sConfigMgr->GetIntDefault("TortoiseBots.Pool.OfflineMinutes.Max", 20, true));
     if (s.settings.offlineMaxMs < s.settings.offlineMinMs)
         s.settings.offlineMaxMs = s.settings.offlineMinMs;
     // The day rhythm: the curve is a ceiling under the target, the ramp paces the change, and the departure knobs bound the
     // walks. A curve string that is not 24 values in 0..100 is refused whole, with the default kept and one line naming the key.
     world::DayRhythmSettings rhythm;
-    rhythm.on = sConfigMgr->GetBoolDefault("AiPlayerbot.WorldDayRhythm", false);
+    rhythm.on = sConfigMgr->GetBoolDefault("AiPlayerbot.WorldDayRhythm", false, true);
     std::string const curve = sConfigMgr->GetStringDefault("AiPlayerbot.WorldDayRhythm.Curve",
-        "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70");
+        "55,45,35,30,30,30,35,45,55,60,65,70,75,75,75,80,85,90,95,100,100,100,90,70", true);
     if (!world::ParseDayRhythmCurve(curve, rhythm.curve))
     {
         rhythm.curve = world::kDayRhythmDefaultCurve;
         Log::instance()->OutMessage("tortoisebots", LOG_LEVEL_ERROR, "TortoiseBots: AiPlayerbot.WorldDayRhythm.Curve is not 24 values in 0..100: the default day curve is used");
     }
-    rhythm.minOnline = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MinOnline", 5), 1, std::int32_t(world::kPoolTargetMax)));
-    rhythm.rampPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.RampPerMinute", 3), 1, 60));
-    rhythm.walkMs = std::int64_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WalkSeconds", 90), 10, 300)) * 1000;
-    rhythm.maxWalking = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MaxWalking", 10), 1, 50));
-    rhythm.watchYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WatchYards", 100), 30, 200));
-    rhythm.innYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.InnYards", 200), 50, 500));
+    rhythm.minOnline = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MinOnline", 5, true), 1, std::int32_t(world::kPoolTargetMax)));
+    rhythm.rampPerMinute = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.RampPerMinute", 3, true), 1, 60));
+    rhythm.walkMs = std::int64_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WalkSeconds", 90, true), 10, 300)) * 1000;
+    rhythm.maxWalking = std::uint32_t(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.MaxWalking", 10, true), 1, 50));
+    rhythm.watchYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.WatchYards", 100, true), 30, 200));
+    rhythm.innYd = float(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.WorldDayRhythm.InnYards", 200, true), 50, 500));
     dayrhythm::Configure(rhythm);
     s.settings.dayRhythm = rhythm.on;
     s.rhythmLastPassMs = 0;

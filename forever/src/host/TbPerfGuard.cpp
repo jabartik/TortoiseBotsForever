@@ -113,7 +113,7 @@ void ClearMark()
 
 std::uint32_t ConfigMs(char const* key, std::int32_t fallback)
 {
-    return static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault(key, fallback), 0, 600000));
+    return static_cast<std::uint32_t>(std::clamp<std::int32_t>(sConfigMgr->GetIntDefault(key, fallback, true), 0, 600000));
 }
 
 // The mark is about to be replaced, so the work it names has ended. The line (at most one per bot per

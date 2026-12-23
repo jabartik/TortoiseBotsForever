@@ -34,7 +34,7 @@ class PlanFlagIsValidated(unittest.TestCase):
 class KeysAreReadAndDefaultOff(unittest.TestCase):
     def test_loader_reads_both_keys(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn('tuning.standPullAssistClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAssistClear", defaults.standPullAssistClear);', loader)
+        self.assertIn('tuning.standPullAssistClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAssistClear", defaults.standPullAssistClear, true);', loader)
         self.assertIn('BoundedFloat("TortoiseBots.Run.StandPullAssistMarginYd",', loader)
         self.assertIn("0.0f, 5.0f,", loader)
 
