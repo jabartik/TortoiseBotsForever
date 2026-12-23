@@ -1262,7 +1262,7 @@ namespace ai
                 // The target itself stands covered: walking in anyway is
                 // walking back in. The walk resumes when the ring is gone.
                 if (Unit* reachTarget = GetTarget())
-                    if (InsideAoeHazard(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),
+                    if (InsideAoeEffect(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),
                         reachTarget->GetPositionZ()))
                         return false;
             }

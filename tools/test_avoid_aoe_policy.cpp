@@ -563,6 +563,14 @@ static void TestBodyReach()
     ai::AoeKeptStep step{1, {12.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};
     CHECK(ai::AoeKeptJudge(step, true, {7.5f, 0.0f, 0.0f}, 1100, {cloud}, NoPack) == ai::AoeKeptVerdict::Keep);
     CHECK(ai::AoeKeptJudge(step, true, {8.6f, 0.0f, 0.0f}, 1200, {cloud}, NoPack) == ai::AoeKeptVerdict::Release);
+    // The target is no part of this bot's body: a boss 6 yd from the centre of a 5 yd cloud is clear of it, and a melee on
+    // the clear side walks in. Only the bot's own stand carries its reach.
+    AoeHazardCircle grown = cloud;
+    grown.effectRadius = 5.0f;
+    CHECK(!ai::InsideAoeEffect(grown, 6.0f, 0.0f, 0.0f));
+    CHECK(ai::InsideAoeHazard(grown, 6.0f, 0.0f, 0.0f));
+    CHECK(ai::InsideAoeEffect(grown, 4.9f, 0.0f, 0.0f));
+    CHECK(ai::InsideAoeEffect(AoeHazardCircle{0.0f, 0.0f, 0.0f, 7.0f}, 6.0f, 0.0f, 0.0f)); // a trap's circle is its own
     // Without the key: the effect's radius alone, as every dungeon passed so far.
     CHECK(ai::AoeCircleRadius(5.0f, 1.5f, false) == 5.0f);
     std::cout << "  [PASS] the circle carries the bot's combat reach under the key\n";

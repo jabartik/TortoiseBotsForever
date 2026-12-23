@@ -71,6 +71,8 @@ namespace ai
         // Its caster is a friend of the reader (a dynamic object or ring a friendly creature or player laid). Only the run's hazard rest
         // reads it (an own side's effect never holds a rest); no circle test does.
         bool friendlyCaster = false;
+        // The effect's own radius, without this bot's reach (InsideAoeEffect); 0: `radius` is that already.
+        float effectRadius = 0.0f;
     };
 
     // Implicit target pair of an effect that hits enemies around its source
@@ -91,6 +93,14 @@ namespace ai
         float const dy = hazard.y - y;
         float const dz = hazard.z - z;
         return hazard.radius > 0.0f && std::sqrt(dx * dx + dy * dy + dz * dz) < hazard.radius;
+    }
+
+    // The effect's own circle: whether a unit that is not this bot (his target) stands in it. `radius` carries this bot's reach.
+    inline bool InsideAoeEffect(AoeHazardCircle hazard, float x, float y, float z)
+    {
+        if (hazard.effectRadius > 0.0f)
+            hazard.radius = hazard.effectRadius;
+        return InsideAoeHazard(hazard, x, y, z);
     }
 
     // Where a move towards a unit stops: the unit's centre moved toward the
