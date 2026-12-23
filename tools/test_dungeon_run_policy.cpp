@@ -72604,6 +72604,109 @@ static void TestLateRefusalOfAnEarlierOrderIsDropped()
     CHECK(back.state == State::Running && CountEvents(back, "late-answer-dropped") == 1);
 }
 
+// #1265 (Stratholme 179, second half): an enemy that only stands near the fight-back return (idle, in no fight with the party,
+// no unit the pull row lists) holds nothing when it is farther than its waking reach + 3 yd from every member, the lead bot,
+// the firing stand and the way to it. Nearer, it holds as any unit does, and the pause names it.
+static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
+{
+    DungeonPlan plan;
+    plan.killFirst = {20134821};
+    PlanStep entryMove = Step(PlanStepKind::Move, kDmnS2bX, kDmnS2bY + 30.0f, kDmnS2bZ);
+    PlanStep rest = Step(PlanStepKind::Rest, kDmnS2bX, kDmnS2bY, kDmnS2bZ);
+    rest.flags = ai::kPlanFlagRestFull;
+    PlanStep stand = Step(PlanStepKind::Move, kDmnTX, kDmnTY, kDmnTZ);
+    PlanStep pull = PullStep(kDmnTX + 3.0f, {20134821},
+        ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    pull.radius = 10.0f;
+    plan.steps = {entryMove, rest, stand, pull};
+
+    auto makeFacts = [&](float leadY, float dx, float dy)
+    {
+        Facts f = DmnEdgeFacts();
+        f.leadX = kDmnS2bX;
+        f.leadY = leadY;
+        f.leadZ = kDmnS2bZ;
+        f.members = {DmnMember("Tanky", kDmnS2bX, leadY), DmnMember("Prist", kDmnS2bX - 1.0f, leadY)};
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.rescueRead = true;
+        f.rescueReadX = kDmnTX;
+        f.rescueReadY = kDmnTY;
+        f.rescueReadZ = kDmnTZ;
+        StandPackReach u;
+        u.entry = 11368;
+        u.guid = 22;
+        u.x = kDmnTX + dx;
+        u.y = kDmnTY + dy;
+        u.z = kDmnTZ;
+        u.reachYd = 17.0f;
+        u.standing = true;
+        f.rescueReach = {u};
+        return f;
+    };
+    auto play = [&](const Facts& f)
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        std::string order;
+        for (int i = 0; i < 8 && r.state == State::Running && order.empty(); ++i)
+            order = Tick(r, f);
+        return std::make_pair(r, order);
+    };
+    auto const paused = [&](const Facts& f, const std::string& why)
+    {
+        auto const [r, order] = play(f);
+        return r.state == State::Paused && order.empty() && Has(r.note, why) && Has(r.note, "entry 11368");
+    };
+
+    // 21.8 yd behind the stand (reach 17 + 3 = 20): the walk goes out on the first tick, and the note names the unit.
+    {
+        Run r = Start(&plan, 2);
+        r.standFightBackStandStep = 3;
+        CHECK(Tick(r, makeFacts(kDmnS2bY, 0.0f, -21.8f)).rfind("move 393.3 320.0 9.9", 0) == 0);
+        CHECK(r.state == State::Running && !r.rescueScanWanted);
+        CHECK(r.standFightBackStandStep == static_cast<std::size_t>(-1));
+        CHECK(Has(r.note, "entry 11368") && Has(r.note, "only stands"));
+    }
+    // Nearer the stand than reach + 3: it holds as before.
+    CHECK(paused(makeFacts(kDmnS2bY, 0.0f, -19.0f), "is held by"));
+    // Within reach + 3 of a member: it holds.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.members[1] = DmnMember("Prist", kDmnTX, kDmnTY - 4.0f);
+        CHECK(paused(f, "is held by"));
+    }
+    // A unit that is not only standing (moving, fighting, a patrol) keeps the old margin.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.rescueReach[0].standing = false;
+        CHECK(paused(f, "is held by"));
+    }
+    // In a fight with the party: never left out.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        UnitFact u = Unit(22, 11368, 0.0f);
+        f.engagedRead = true;
+        f.engagedUnits = {u};
+        auto const [r, order] = play(f);
+        CHECK(order.empty() && !Has(r.note, "only stands"));
+    }
+    // A unit the pull row lists is never left out.
+    {
+        Facts f = makeFacts(kDmnS2bY, 0.0f, -21.8f);
+        f.rescueReach[0].entry = 20134821;
+        f.rescueReach[0].guid = 23;
+        auto const [r, order] = play(f);
+        CHECK(r.state == State::Paused && Has(r.note, "entry 20134821"));
+    }
+    // The way: the party 34 yd from the stand. 19 yd beside the way (31 yd from the stand) holds and is named; 21.8 yd does not.
+    CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 19.0f, 25.0f), "a pack holds the way"));
+    {
+        auto const [r, order] = play(makeFacts(kDmnS2bY + 30.0f, 21.8f, 17.0f));
+        CHECK(r.state == State::Running && order.rfind("move 393.3 320.0 9.9", 0) == 0);
+    }
+}
+
 // A coordinate-bearing Rest fight point beyond 60 yd still receives navmesh approach and hop-hostile probing during
 // WalkBack so recovery approaches instead of treating missing approachRead as unwalkable, while forward Rest steps
 // probe nothing.
@@ -119745,6 +119848,7 @@ int main()
     TestStandPullFightBackEmergencyReleaseReleasesOutOfCombatMemberHold();
     TestStandPullFightBackRescuePreservesFiringStandCheckAcrossRest();
     TestStandFightBackMoveClearGateNamesItsBlocker();
+    TestStandFightBackStandingEnemyHoldsOnlyWhenNear();
     TestLateRefusalOfAnEarlierOrderIsDropped();
     TestStandPullFightBackDistantRestPointProbedForWalkBack();
     TestStandPullFightBackDefersToLeashAfterArrival();

@@ -349,6 +349,9 @@ fx::HoldSpot CreatureHoldSpot(Creature const* creature)
     return fx::RescueHoldSpot(creature->IsInEvadeMode(), now, home);
 }
 
+// Defined beside WalksWaypointPath.
+bool StandsStill(Creature* creature);
+
 // The rescue teleport's read of a plan point (Run::rescueScanWanted, DungeonRunPolicy.h StrandedTeleportTick): the living creatures
 // hostile to the lead bot within kRescueScanYd of the point (a creature running home in evade mode counts at its home, #1013), with their
 // aggro reach at the party's lowest level. A rescue never sends the lead bot onto a point nobody read, so the policy refuses the teleport
@@ -448,6 +451,7 @@ void ReadRescueFacts(Ctx& c, float x, float y, float z, DungeonRun::Facts& f, bo
         reach.y = at.y;
         reach.z = at.z;
         reach.reachYd = ai::AggroRadius(mob, lowest, rate);
+        reach.standing = StandsStill(creature);
         f.rescueReach.push_back(reach);
     }
     f.rescueRead = true;
@@ -1356,6 +1360,21 @@ float ReadCreatureHomeYd(Unit const* unit)
     float rx = 0.0f, ry = 0.0f, rz = 0.0f;
     GetRespawnCoordCompat(creature, rx, ry, rz);
     return fx::HomeYd2d(creature->GetPositionX(), creature->GetPositionY(), rx, ry);
+}
+
+// #1265: whether a creature only stands where it is: out of combat with no victim, not evading, not moving, its default
+// movement neither a walked waypoint path nor a wander, and following no formation leader that walks or wanders (a patrol's
+// member stands only until the patrol goes on).
+bool StandsStill(Creature* creature)
+{
+    if (creature->IsInCombat() || creature->GetVictim() || creature->IsInEvadeMode() || creature->isMoving() ||
+        creature->GetDefaultMovementType() == RANDOM_MOTION_TYPE || WalksWaypointPath(creature))
+        return false;
+    if (CreatureGroup* group = creature->GetFormation())
+        if (Creature* leader = group->GetLeader())
+            if (leader != creature && leader->IsAlive())
+                return !leader->isMoving() && leader->GetDefaultMovementType() != RANDOM_MOTION_TYPE && !WalksWaypointPath(leader);
+    return true;
 }
 
 // Whether a creature's default movement is random (RANDOM_MOTION_TYPE): the stand-pull wander wait only waits for such a unit
