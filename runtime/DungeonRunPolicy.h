@@ -25992,11 +25992,12 @@ inline bool HealerManaShort(const Run& r, const Facts& f, std::string& who, std:
 
 // The same line for a real player who heals (live 12-23: the tank bot pulled on a player healer at 16 %): the lowest of
 // the party's player healers under it, or null. A dead or absent one is PlayerHoldNote's; a raid's own healer rules
-// answer for a raid. A party without a real player has no PlayerFact, so nothing changes for it.
+// answer for a raid. Never inside an event: a hold's pull cannot wait (Zul'Farrak's freed crew dies alone). A party
+// without a real player has no PlayerFact, so nothing changes for it.
 inline const PlayerFact* PlayerHealerManaShort(const Run& r, const Facts& f)
 {
     const PlayerFact* lowest = nullptr;
-    if (!f.raid.on)
+    if (!f.raid.on && !InEvent(r))
         for (const PlayerFact& p : f.players)
             if (p.healer && p.alive && p.onMap && p.online && p.manaPct < PullHealerManaLine(r, f) &&
                 (!lowest || p.manaPct < lowest->manaPct))

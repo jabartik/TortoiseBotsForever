@@ -99113,6 +99113,30 @@ static void TestPullManaGateWaitsForAPlayerHealer()
         CHECK(FirstOrder(bots, ManaParty(50)) == "pullback 7");
         CHECK(bots.playerManaTell.empty() && bots.pullManaHoldMs == 0);
     }
+    // The live case: the player is the only healer of the party.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.members[1].healer = false;
+        f.members[1].manaPct = 100;
+        f.minHealerManaPct = 100;
+        f.players = {ManaPlayer("Flpheal", 16)};
+        CHECK(Tick(r, f) == "rest");
+        CHECK(Has(r.note, "healer Flpheal at 16%"));
+    }
+    // Inside an event the run does not wait for him: a hold's pull cannot wait (Zul'Farrak's freed crew dies alone).
+    {
+        DungeonPlan event;
+        event.steps = {CrewHold(), Step(PlanStepKind::Move, 500)};
+        Run r = Start(&event);
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flpheal", 10)};
+        std::string order;
+        CHECK(!PlayerHealerManaShort(r, f));
+        CHECK(!PullManaGateHold(r, f, kTickMs, order));
+        CHECK(order.empty() && r.playerManaTell.empty() && r.phase != Phase::Rest);
+    }
     // Several player healers: the lowest is the one named.
     {
         Run r = Start(&plan);

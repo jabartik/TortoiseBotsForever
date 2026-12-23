@@ -1452,6 +1452,13 @@ int main()
         CHECK(!w::SayDue(wait, "", 500));                   // a break starts the 20 s over
         CHECK(!w::SayDue(wait, "another pack", 15000));
         CHECK(w::SayDue(wait, "another pack", 5000));
+
+        // The wait for a player healer's mana: not at every pull, and apart from the other lines.
+        w::Tell tell;
+        CHECK(w::TellDue(tell, w::Told::Mana, 1000));
+        CHECK(!w::TellDue(tell, w::Told::Mana, 1000 + w::kManaTellAgainMs - 1));
+        CHECK(w::TellDue(tell, w::Told::End, 2000));
+        CHECK(w::TellDue(tell, w::Told::Mana, 1000 + w::kManaTellAgainMs));
     }
 
     // case: stale_binding_at_a_start -- after a relog the old binding names a lead that leads no party: the start binds the party anew.

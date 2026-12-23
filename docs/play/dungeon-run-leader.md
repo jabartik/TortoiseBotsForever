@@ -711,9 +711,11 @@ A bot-led run of a player's own binding may carry real players in its party: sta
 
 **A player who heals** is waited for before a pull like a bot healer (`AiPlayerbot.DungeonRunPullHealerMana`, 40 % mana), for
 `AiPlayerbot.DungeonRunPullHealerWaitSec` (90 s) at most: the bots rest, the status says `pull held: healer <name> at N% mana`,
-and the players of the party read in chat once whom the run waits for. Then the pull goes out, whatever his mana reads. The
-run takes him for a healer by his role or talents, as the bots do. This holds in player-led runs too; raids keep their own
-healer rules, and a party without a real player is not changed.
+and the players of the party read in chat whom the run waits for (at most once in 5 minutes). Then the pull goes out,
+whatever his mana reads. The run takes him for a healer by his role or talents, as the bots do: a holy priest or holy
+paladin who deals damage counts as a healer too, until he types `.bot role self dps` (a druid who heals on another tree
+types `.bot role self healer`). Inside a scripted event (a hold, a ritual) the run does not wait for him. This holds in
+player-led runs too; raids keep their own healer rules, and a party without a real player is not changed.
 
 **A player cannot be the tank of a run yet.** The run pulls through its tank, so the tank is a bot. `.bot run start` on a
 party with no bot that can tank says so and what to type: make a warrior, druid or paladin bot of your party the tank
