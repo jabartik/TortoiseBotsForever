@@ -232,7 +232,7 @@ bool ToldToStay(Player* bot);
 // destination, else empty. A stay the host's run or a pull put on it is not its player's and is left out.
 std::string HeldMovement(Brain* brain);
 
-// Puts "stay" or "guard" on a new engine, at the point it was told (saved with the engine's values) or where the bot stands. Empty = no-op.
+// Puts "stay" or "guard" on a new engine, where the bot stands. Empty = no-op.
 void HoldMovement(Brain* brain, std::string const& movement);
 
 struct TbTravelOutcome

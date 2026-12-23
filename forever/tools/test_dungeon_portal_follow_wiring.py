@@ -44,6 +44,19 @@ class PortalFollow(unittest.TestCase):
         bind = MGR[MGR.index("void BotMgr::BindMaster(Bot& bot, ObjectGuid master)"):MGR.index("std::string BotMgr::GroupWith(")]
         self.assertIn("if (bot.master != master)\n        bot.held = HeldMovement();", bind)
 
+    def test_the_new_engine_holds_where_the_bot_stands(self):
+        # A saved "stay"/"guard" point can be an old one from anywhere on the map: the bot would walk to it.
+        brain = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
+        hold = brain[brain.index("void HoldMovement(Brain* brain, std::string const& movement)\n{"):]
+        hold = hold[:hold.index("\n}\n")]
+        self.assertIn('->Get()[movement].Set(ai::WorldPosition(brain->bot));', hold)
+        self.assertNotIn("isSet()", hold)
+
+    def test_a_placement_that_ends_takes_its_stay_along(self):
+        place = (ROOT / "forever/src/host/cmd/TbPlace.cpp").read_text()
+        release = place[place.index("void ReleaseRow(HoldRow const& row, Release how)"):place.index("void ReleaseDropped(")]
+        self.assertIn("if (!NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))\n        BotMgr::Instance().ForgetHeld(bot->GetGUID());", release)
+
     def test_both_builds_have_the_engine_calls(self):
         brain = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
         self.assertIn("std::string HeldMovement(Brain*) { return {}; }", brain)

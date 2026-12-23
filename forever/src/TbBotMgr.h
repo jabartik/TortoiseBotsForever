@@ -111,6 +111,8 @@ public:
     // online count and sessions is built from this; `IsFreeBot` tells a pool bot that is still playing free from one that got a
     // master (BindMaster clears `free`, so it leaves the count and is never logged out by the pool).
     bool IsPoolBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.pool; }
+    // Its next engine starts on follow, whatever the dropped one held (a placement whose row ended).
+    void ForgetHeld(ObjectGuid characterGuid) { if (auto itr = _bots.find(characterGuid); itr != _bots.end()) itr->second.held = HeldMovement(); }
     // D-3: an owner's alt (`.bot add`). #24 never applies to one (BotFacts::owned), and once it plays on its own it is free
     // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }

@@ -623,10 +623,8 @@ void HoldMovement(Brain* brain, std::string const& movement)
 {
     if (movement.empty() || !Usable(brain))
         return;
-    ai::PositionMap& positions = brain->ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
-    ai::PositionEntry& point = positions[movement];
-    if (!point.isSet() || point.mapId != brain->bot->GetMapId())
-        point.Set(ai::WorldPosition(brain->bot));
+    // Always here: the point the database gave back can be an old one from anywhere on this map.
+    brain->ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[movement].Set(ai::WorldPosition(brain->bot));
     brain->ai->SetMovementStrategy(movement);
 }
 
