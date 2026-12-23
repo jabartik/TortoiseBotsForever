@@ -343,6 +343,8 @@ const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t forma
 
 bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
+BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t seenStep);
+
 bool StepFightUnitHolds(Run const& r, OwnUnitFact const& u);
 
 bool StepFightUnitRan(Run const& r, std::uint64_t guid);

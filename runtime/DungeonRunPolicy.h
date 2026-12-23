@@ -37720,8 +37720,7 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
 // are read before the tick runs: after a tick that ended a row they are the left row's, so the corpse of the boss just
 // killed would read as the next row's boss dead. `seenStep` is the step the glue saw at its last look; a step that moved
 // since records nothing until the next tick's own read, and neither does a walk back (its facts are the replayed row's).
-enum class BossReading : std::uint8_t { None, Dead, Alive };
-inline BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t seenStep)
+TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t seenStep)
 {
     if (!r.plan || r.step >= r.plan->steps.size() || r.step != seenStep)
         return BossReading::None;
