@@ -12,6 +12,7 @@ using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
+using TortoiseBots::GoesBackToHold;
 using TortoiseBots::MovementEdits;
 using TortoiseBots::PlayersMovementOrder;
 using TortoiseBots::SavedMovement;
@@ -194,6 +195,21 @@ void TestThePlayersMovementOrder()
         h.Tell("follow", false);
         Check(h.order.word == "stay", "a failed follow changes nothing");
     }
+    // An attack on a friendly unit: the stay was taken off the engine before the attack was refused.
+    for (char const* verb : { "attack", "assist", "focus", "pull", "pullback" })
+    {
+        Host h;
+        h.Tell("stay");
+        h.Tell(verb, false);
+        Check(h.order.word == "stay" && h.Outside() && h.Rebuild() == "stay", "a failed attack is no order to follow");
+        h.Tell(verb);
+        Check(h.order.word == "follow", "one that worked ends the stay");
+    }
+    Check(GoesBackToHold(false, true, false, true), "refused, and the stay is off the engine: it goes back on");
+    Check(!GoesBackToHold(false, true, false, false), "the attack worked: the stay is over");
+    Check(!GoesBackToHold(false, true, true, true), "a failed repair took nothing off");
+    Check(!GoesBackToHold(false, false, false, true), "it stood on no hold before");
+    Check(!GoesBackToHold(true, true, false, true), "a run's order is the run's to mend");
     // Orders that end a stay in the engine end it here; what moves nobody changes nothing.
     for (char const* verb : { "attack", "pull", "pullback", "assist", "focus", "-stay", "flee", "free", "+follow" })
     {
