@@ -166,13 +166,22 @@ class RoundTwoPins(unittest.TestCase):
         self.assertIn("magmaTurnBacks.Bars(", chase)
         follow = self.body("bool MovementAction::HoldFollowAtMagma")
         self.assertIn("MagmaOnWalk(bot, route)", follow)
-        self.assertIn("turnBacks.Bars(", follow)
+        self.assertIn("magmaTurnBacks.Bars(", follow)
         outdoors = self.body("bool MovementAction::HoldFollowOutOfMagma")
         self.assertIn("if (HoldFollowAtMagma(target, distance, angle))", outdoors)
         execute = self.body("bool LeaveMagmaAction::Execute")
         self.assertIn("bool const turnedBack = !latch.started;", execute)
         self.assertLess(execute.index("bool const turnedBack"), execute.index("latch.Start(nowMs)"))
         self.assertIn("magmaTurnBacks.Note(", execute)
+
+    def test_a_re_pointed_follow_is_not_ordered_back_to_a_wet_slot(self):
+        follow = self.body("bool MovementAction::HoldFollowAtMagma")
+        # contact alone no longer hands the follow back (which ordered the wet slot again)
+        self.assertNotIn("if (!terrain || LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))", follow)
+        self.assertIn("if (wet && engaged)\n        return true;", follow)
+        self.assertIn("ai::FindDryBesideLeader(", follow)
+        self.assertIn("ai::PlanFollowAtMagma(wet, engaged, slotWet, beside, refused)", follow)
+        self.assertNotIn("MoveFollow(target, 0.0f", follow)              # the leader's own spot is not the goal: dry floor beside him is
 
     def test_a_rejected_exit_is_asked_again_once_a_search_runs_out(self):
         execute = self.body("bool LeaveMagmaAction::Execute")

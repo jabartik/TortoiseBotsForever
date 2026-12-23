@@ -700,6 +700,49 @@ namespace ai
         }
     };
 
+    // The follow outside the instance guard, by what lies at the follow slot and on the way (the follow action reads both):
+    enum class MagmaFollowStep
+    {
+        Native,     // the core follow as before
+        Keep,       // in the magma on a walk the follow already re-pointed: that walk goes on
+        Beside,     // the slot is in it: walk to the dry point beside the leader instead
+        Wait,       // no way the rule takes: stand on dry ground until there is one
+    };
+
+    // `refused`: the walk rule (or a resting place) refuses the way to the goal, the slot or the point beside the leader.
+    inline MagmaFollowStep PlanFollowAtMagma(bool botWet, bool engaged, bool slotWet, bool besideFound, bool refused)
+    {
+        if (botWet && engaged)
+            return MagmaFollowStep::Keep;
+        if ((slotWet && !besideFound) || (!botWet && refused))
+            return botWet ? MagmaFollowStep::Native : MagmaFollowStep::Wait;
+        return slotWet ? MagmaFollowStep::Beside : MagmaFollowStep::Native;
+    }
+
+    // The nearest dry floor beside the leader, for a follow slot that is in the magma: rings of 1 to 4 yd, eight bearings, the slot's side first.
+    // `floorAt(x, y, z)` answers whether there is floor on the leader's level there (and its height), `wetAt(x, y, z)` whether it is in magma.
+    template <typename FloorAt, typename WetAt>
+    bool FindDryBesideLeader(float leaderX, float leaderY, float leaderZ, float slotBearing, FloorAt floorAt, WetAt wetAt, float& x, float& y,
+        float& z)
+    {
+        static constexpr int kTurns[8] = { 0, 1, -1, 2, -2, 3, -3, 4 };
+        for (float radius = 1.0f; radius <= 4.0f; radius += 1.0f)
+            for (int turn : kTurns)
+            {
+                float const angle = slotBearing + static_cast<float>(turn) * (kTwoPi / 8.0f);
+                float const px = leaderX + radius * std::cos(angle);
+                float const py = leaderY + radius * std::sin(angle);
+                float pz = leaderZ;
+                if (!floorAt(px, py, pz) || wetAt(px, py, pz))
+                    continue;
+                x = px;
+                y = py;
+                z = pz;
+                return true;
+            }
+        return false;
+    }
+
     // The melee chase holds when the key is on, the bot stands dry and the walk rule refuses the chase's route (more than
     // kMagmaChaseCrossYd of magma, or an end in it). Key off: never (the chase decides as before).
     inline bool MagmaChaseRouteHeld(bool keyOn, bool botDry, MagmaStretches const& magma)

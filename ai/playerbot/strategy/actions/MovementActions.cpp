@@ -4699,56 +4699,84 @@ bool MovementAction::HoldFollowOutOfMagma(Unit* target, float distance, float an
 }
 
 // #1265: the follow's half of the walk rule where the instance guard does not run (the open world): a dry follower does not set out through more
-// magma than the rule lets him finish. He waits on dry ground and is judged again each second (or when his slot moves), so he follows once he
-// is healed or the leader can be reached. True when it handled the follow.
+// magma than the rule lets him finish, and a follow slot in the magma is replaced by the nearest dry point beside the leader. He waits on dry
+// ground and is judged again each second (or when his slot moves). True when it handled the follow.
 bool MovementAction::HoldFollowAtMagma(Unit* target, float distance, float angle)
 {
     if (!ai::MagmaRouteCheckAllowed(ai::MagmaMapLiquidListed(bot->GetMapId()), MagmaSeenOnMap(bot->GetMapId())) || bot->GetTransport() ||
         !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
         return false;
     TerrainInfo const* const terrain = bot->GetMap()->GetTerrain();
-    // In it already: the walk under way is judged by LeaveMagmaWantedNow.
-    if (!terrain || LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+    if (!terrain)
         return false;
+    bool const wet = LeaveContactAt(terrain, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    bool const engaged = magmaFollowEngaged == target->GetGUID();
+    // In it on a walk this follow re-pointed: the walk goes on (the slot is not ordered again in the middle).
+    if (wet && engaged)
+        return true;
     float slotX = 0.0f, slotY = 0.0f, slotZ = 0.0f;
     StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ);
     uint32 const nowMs = WorldTimer::getMSTime();
-    if (ai::MagmaRecheckDue(magmaFollowRouteMemo.valid, slotX, slotY, magmaFollowRouteMemo.x, magmaFollowRouteMemo.y, nowMs,
-            magmaFollowRouteMemo.atMs))
+    if (magmaFollowRouteWet != wet || ai::MagmaRecheckDue(magmaFollowRouteMemo.valid, slotX, slotY, magmaFollowRouteMemo.x,
+            magmaFollowRouteMemo.y, nowMs, magmaFollowRouteMemo.atMs))
     {
-        ai::MagmaTurnBacks const& turnBacks = AI_VALUE(LastMovement&, "last movement").magmaTurnBacks;
-        auto const refused = [this, nowMs, &turnBacks](float x, float y, float z, WorldPosition* at)
+        bool const slotWet = LeaveLiquidNearAt(terrain, slotX, slotY, slotZ);
+        float goalX = slotX, goalY = slotY, goalZ = slotZ;
+        bool beside = false;
+        if (slotWet)
         {
-            std::vector<ai::MagmaPoint> const route = MagmaMeshRoute(bot, x, y, z);
-            if (route.empty())
-                return false;
-            ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
-            if (at && ahead.found)
-                *at = WorldPosition(bot->GetMapId(), ahead.at.x, ahead.at.y, ahead.at.z);
-            return !ai::MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN), bot->GetHealth(), bot->GetMaxHealth(), false) ||
-                (ahead.found && turnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x, ahead.at.y));
-        };
+            Map* const map = bot->GetMap();
+            beside = ai::FindDryBesideLeader(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+                std::atan2(slotY - target->GetPositionY(), slotX - target->GetPositionX()),
+                [map](float x, float y, float& z) { return SameLevelFloorHeight(map, x, y, z, z); },
+                [terrain](float x, float y, float z) { return LeaveLiquidNearAt(terrain, x, y, z); }, goalX, goalY, goalZ);
+        }
+        bool refused = false;
+        if (!wet)
+        {
+            std::vector<ai::MagmaPoint> const route = MagmaMeshRoute(bot, goalX, goalY, goalZ);
+            if (!route.empty())
+            {
+                ai::MagmaStretches const ahead = MagmaOnWalk(bot, route);
+                refused = !ai::MagmaFollowAllowed(ahead, bot->GetSpeed(MOVE_RUN), bot->GetHealth(), bot->GetMaxHealth(), false) ||
+                    (ahead.found && AI_VALUE(LastMovement&, "last movement").magmaTurnBacks.Bars(nowMs, bot->GetMapId(), ahead.at.x,
+                        ahead.at.y));
+                if (ahead.found)
+                    magmaFollowRouteMemo.hazard = WorldPosition(bot->GetMapId(), ahead.at.x, ahead.at.y, ahead.at.z);
+            }
+        }
+        magmaFollowRouteWet = wet;
+        magmaFollowRouteStep = ai::PlanFollowAtMagma(wet, engaged, slotWet, beside, refused);
         magmaFollowRouteMemo.valid = true;
         magmaFollowRouteMemo.x = slotX;
         magmaFollowRouteMemo.y = slotY;
         magmaFollowRouteMemo.atMs = nowMs;
-        magmaFollowRouteMemo.held = refused(slotX, slotY, slotZ, &magmaFollowRouteMemo.hazard);
-        // The slot is over the magma, the leader's own spot may not be: then he is followed to it.
-        magmaFollowRouteMemo.targetHeld = magmaFollowRouteMemo.held &&
-            refused(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), nullptr);
+        magmaFollowRouteMemo.escapeX = goalX;
+        magmaFollowRouteMemo.escapeY = goalY;
+        magmaFollowRouteMemo.escapeZ = goalZ;
     }
-    if (!magmaFollowRouteMemo.held)
-        return false;
-    if (!magmaFollowRouteMemo.targetHeld)
+    switch (magmaFollowRouteStep)
     {
-        if (magmaFollowEngaged != target->GetGUID() ||
-            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+        case ai::MagmaFollowStep::Native:
+        case ai::MagmaFollowStep::Keep:
+            return false;
+        case ai::MagmaFollowStep::Beside:
         {
             magmaFollowEngaged = target->GetGUID();
-            bot->GetMotionMaster()->Clear();
-            bot->GetMotionMaster()->MoveFollow(target, 0.0f, ChaseAngle(0.0f));
+            float const gx = magmaFollowRouteMemo.escapeX, gy = magmaFollowRouteMemo.escapeY;
+            float const dx = gx - bot->GetPositionX(), dy = gy - bot->GetPositionY();
+            bool walking = false;
+            if (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
+            {
+                G3D::Vector3 const fin = bot->movespline->FinalDestination();
+                walking = (fin.x - gx) * (fin.x - gx) + (fin.y - gy) * (fin.y - gy) <= 1.0f;
+            }
+            if (!walking && dx * dx + dy * dy > 1.0f)
+                MoveTo(bot->GetMapId(), gx, gy, magmaFollowRouteMemo.escapeZ);
+            return true;
         }
-        return true;
+        case ai::MagmaFollowStep::Wait:
+            break;
     }
     magmaFollowEngaged = ObjectGuid();
     ai->StopMoving();

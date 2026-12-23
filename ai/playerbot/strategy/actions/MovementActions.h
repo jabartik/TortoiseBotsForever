@@ -490,6 +490,8 @@ namespace ai
         MagmaSlotMemo magmaChaseMemo;
         MagmaSlotMemo magmaChaseRouteMemo; // HoldMeleeChaseRoute
         MagmaSlotMemo magmaFollowRouteMemo; // HoldFollowAtMagma
+        ai::MagmaFollowStep magmaFollowRouteStep = ai::MagmaFollowStep::Native;
+        bool magmaFollowRouteWet = false;
         // The melee ring's last sampled verdicts (HoldMeleeChaseOutOfMagma):
         // reused while the target, its radius and the ring centre are inside
         // the re-check window, so a held melee chase costs no ring queries.

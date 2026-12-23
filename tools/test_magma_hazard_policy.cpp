@@ -661,6 +661,29 @@ int main()
         std::cout << "  [PASS] the personal chase wait applies on every map with magma\n";
     }
 
+    // #1265 r5: the follow outside instances. A slot past a stream that lies in it (the leader 1 yd beyond) is replaced by dry floor beside him.
+    {
+        using ai::MagmaFollowStep;
+        CHECK(ai::PlanFollowAtMagma(false, false, false, false, false) == MagmaFollowStep::Native);
+        CHECK(ai::PlanFollowAtMagma(false, false, true, true, false) == MagmaFollowStep::Beside);    // the slot is wet: beside the leader
+        CHECK(ai::PlanFollowAtMagma(true, true, true, true, false) == MagmaFollowStep::Keep);        // in it on that walk: it goes on
+        CHECK(ai::PlanFollowAtMagma(true, true, false, false, true) == MagmaFollowStep::Keep);
+        CHECK(ai::PlanFollowAtMagma(true, false, true, true, false) == MagmaFollowStep::Beside);     // in it, the slot moved into it
+        CHECK(ai::PlanFollowAtMagma(false, false, false, false, true) == MagmaFollowStep::Wait);
+        CHECK(ai::PlanFollowAtMagma(false, false, true, true, true) == MagmaFollowStep::Wait);
+        CHECK(ai::PlanFollowAtMagma(false, false, true, false, false) == MagmaFollowStep::Wait);     // no dry floor beside him
+        CHECK(ai::PlanFollowAtMagma(true, false, true, false, false) == MagmaFollowStep::Native);    // ... and in it: the reaction's own exit
+        auto const floorAt = [](float, float, float&) { return true; };
+        auto const stream = [](float x, float, float) { return x >= 5.0f && x < 11.0f; };
+        float x = 0, y = 0, z = 0;
+        // The leader at x 12, his slot 1.5 yd behind him at 10.5, in the stream.
+        CHECK(stream(10.5f, 0, 0));
+        CHECK(ai::FindDryBesideLeader(12.0f, 0.0f, 0.0f, ai::kTwoPi / 2.0f, floorAt, stream, x, y, z));
+        CHECK(!stream(x, y, z) && std::sqrt((x - 12.0f) * (x - 12.0f) + y * y) <= 1.01f);
+        CHECK(!ai::FindDryBesideLeader(12.0f, 0.0f, 0.0f, 0.0f, floorAt, [](float, float, float) { return true; }, x, y, z));
+        std::cout << "  [PASS] a wet follow slot is replaced by dry floor beside the leader, a re-pointed walk goes on\n";
+    }
+
     std::cout << "All magma hazard policy tests passed.\n";
     return 0;
 }
