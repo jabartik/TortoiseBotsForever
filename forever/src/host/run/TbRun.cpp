@@ -1864,8 +1864,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));
     if (wipe && !rec.seenWipe)
     {
-        ++rec.wipes;
-        Note(rec, nowMs, "wipe", current);
+        ++rec.wipesSeen;
         // The spot is the centroid of the party's dead, and the role of the first one in the run's own order.
         float x = 0.0f, y = 0.0f, z = 0.0f;
         uint32 fallen = 0;
@@ -1885,6 +1884,11 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             NoteSpot(rec.wipeSpots, rec, nowMs, x / fallen, y / fallen, z / fallen, firstRole);
     }
     rec.seenWipe = wipe;
+    if (uint32 const wipes = run::ReportedWipes(rec.wipesSeen, run.wipes); wipes > rec.wipes)
+    {
+        rec.wipes = wipes;
+        Note(rec, nowMs, "wipe", current);
+    }
     // An escort event's NPC health, every kEscortHpEventMs: the run's own fights are what protect him (a healer cannot
     // heal him), so a live run's events show the damage curve. The event's first read logs at once.
     if (f->eventNpcRead && f->eventNpcAlive && f->eventNpcHealthPct >= 0.0f && plan)

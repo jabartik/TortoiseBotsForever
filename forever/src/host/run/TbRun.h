@@ -112,6 +112,7 @@ struct RunRec
                                 // same clock and the new run's events looked old.
     uint32 endedMs = 0;         // the same clock when the run stopped or finished; 0 while it goes on (elapsed= stops there)
     uint32 pauses = 0, deaths = 0, wipes = 0;
+    uint32 wipesSeen = 0;                       // the host's own all-dead reads (wipes is ReportedWipes of this and the run's count)
     uint32 eventSeq = 0;        // the seq of the newest event (0: none yet)
     bool stopped = false;       // `.tb run stop` took effect (the run's own state stays what it was)
     bool corrupt = false;       // the death containers failed their bounded walk (CheckRunRecord, 1215): stopped, never ticked again
