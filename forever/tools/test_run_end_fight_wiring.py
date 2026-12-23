@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 RUN = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
 
 
 def func(signature, end_signature):
@@ -27,7 +28,8 @@ class RunEndInAFight(unittest.TestCase):
 
     def test_attacked_means_something_attacks_a_living_member_of_the_party(self):
         body = func("bool PartyAttacked(RunRec const& rec)", "\n}\n")
-        self.assertIn("group->GetMemberSlots()", body)
+        self.assertIn("PartyAsItStands(rec)", body)
+        self.assertIn("group->GetMemberSlots()", func("std::set<ObjectGuid> PartyAsItStands(RunRec const& rec)", "\n}\n"))
         self.assertIn("member->IsAlive() && UnderAttack(member)", body)
 
     def test_the_end_drops_nothing_while_the_fight_is_on_and_lets_go_at_the_release(self):
@@ -41,6 +43,25 @@ class RunEndInAFight(unittest.TestCase):
         update = RUN[RUN.index("void Update(uint32 diffMs)"):]
         self.assertIn("stoppolicy::DecideEndRelease(inCombat, rec->endQuietSinceMs, rec->releasePendingSinceMs, nowMs, handOrder)", update)
         self.assertIn("endFight ? PartyAttacked(*rec) : PartyInCombat(*rec)", update)
+
+    def test_a_held_bot_reads_the_end_fight_as_a_live_run(self):
+        lift = ORDERS[ORDERS.index("void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)"):]
+        lift = lift[:lift.index("\n}\n")]
+        retry = ORDERS[ORDERS.index("void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)"):]
+        retry = retry[:retry.index("\n}\n")]
+        for body in (lift, retry):
+            self.assertIn("run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,", body)
+            self.assertIn("runRec->endFight)", body)
+
+    def test_deaths_and_a_wipe_in_the_end_fight_are_counted(self):
+        look = func("void CountEndFight(RunRec& rec, uint32 nowMs)", "\n}\n")
+        self.assertIn("stoppolicy::LookAtEndFight(rec.seenDead, inWorld)", look)
+        self.assertIn("++rec.deaths;", look)
+        self.assertIn("NoteDeath(rec, nowMs, current, name);", look)
+        self.assertIn('Note(rec, nowMs, "wipe", current', look)
+        update = RUN[RUN.index("void Update(uint32 diffMs)"):]
+        self.assertLess(update.index("CountEndFight(*rec, nowMs);"), update.index("stoppolicy::DecideEndRelease("))
+        self.assertIn("the party wiped in the fight after the end", update)
 
 
 if __name__ == "__main__":

@@ -1116,16 +1116,22 @@ bool UnderAttack(Player* bot)
     return !bot->getAttackers().empty() || (petLive && !pet->getAttackers().empty());
 }
 
-// Whether anything attacks a living member of the run's party or its pet, the group as it stands (a player led along is read, never
-// written).
-bool PartyAttacked(RunRec const& rec)
+// The run's party as the group stands, each member once (a player led along is read, never written).
+std::set<ObjectGuid> PartyAsItStands(RunRec const& rec)
 {
-    std::vector<ObjectGuid> party = PartyGuids(rec);
+    std::vector<ObjectGuid> const bound = PartyGuids(rec);
+    std::set<ObjectGuid> party(bound.begin(), bound.end());
     if (Player* lead = InWorld(rec.leader))
         if (Group* group = lead->GetGroup())
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                party.push_back(slot.guid);
-    for (ObjectGuid guid : party)
+                party.insert(slot.guid);
+    return party;
+}
+
+// Whether anything attacks a living member of the party or its pet.
+bool PartyAttacked(RunRec const& rec)
+{
+    for (ObjectGuid guid : PartyAsItStands(rec))
         if (Player* member = InWorld(guid))
             if (member->IsAlive() && UnderAttack(member))
                 return true;
@@ -1462,6 +1468,31 @@ void NoteDeath(RunRec& rec, uint32 nowMs, int32 step, std::string const& member)
     NoteWithUnit(rec, nowMs, "death", step, unit,
         run::DescribeDeath(member, cause, fallen != nullptr,
             fallen ? fallen->GetPositionX() : 0.0f, fallen ? fallen->GetPositionY() : 0.0f, fallen ? fallen->GetPositionZ() : 0.0f));
+}
+
+// #1265: the end's fight is still the run's, so a death or a wipe in it counts in the run (an ended run is not ticked: Observe never
+// reads it, and a try that wiped here would read as cleared).
+void CountEndFight(RunRec& rec, uint32 nowMs)
+{
+    std::vector<std::pair<std::string, bool>> inWorld;
+    for (ObjectGuid guid : PartyAsItStands(rec))
+        if (Player* member = InWorld(guid))
+            inWorld.emplace_back(member->GetName(), member->IsAlive());
+    stoppolicy::EndFightLook const look = stoppolicy::LookAtEndFight(rec.seenDead, inWorld);
+    ai::DungeonPlan const* plan = rec.run.plan;
+    int32 const current = plan && rec.run.step < plan->steps.size() ? int32(rec.run.step) : -1;
+    for (std::string const& name : look.newlyDead)
+    {
+        ++rec.deaths;
+        NoteDeath(rec, nowMs, current, name);
+    }
+    if (look.wiped && !rec.seenWipe)
+    {
+        ++rec.wipesSeen;
+        ++rec.wipes;
+        Note(rec, nowMs, "wipe", current);
+    }
+    rec.seenWipe = look.wiped;
 }
 
 // #1265: a stay a bot stands on as the run takes it up, not one a run gave, is the player's: the run's end keeps it.
@@ -3959,6 +3990,8 @@ void Update(uint32 diffMs)
         std::string who, verb;
         bool const handOrder = OutsideOrder(*rec, who, verb);
         bool const endFight = rec->endFight;   // ReleaseParty clears it
+        if (endFight)
+            CountEndFight(*rec, nowMs);
         bool const inCombat = endFight ? PartyAttacked(*rec) : PartyInCombat(*rec);
         stoppolicy::ReleaseAction const action = endFight
             ? stoppolicy::DecideEndRelease(inCombat, rec->endQuietSinceMs, rec->releasePendingSinceMs, nowMs, handOrder)
@@ -3966,7 +3999,8 @@ void Update(uint32 diffMs)
         if (action == stoppolicy::ReleaseAction::Wait)
             return;
         uint32 const stayed = ReleaseParty(*rec, nowMs, action == stoppolicy::ReleaseAction::ReleaseSkipStay);
-        std::string const how = action == stoppolicy::ReleaseAction::ReleaseSkipStay ? "released early: hand order (" + verb + " to " + who + "), no stay"
+        std::string const how = endFight && rec->seenWipe ? std::string("the party wiped in the fight after the end, released")
+            : action == stoppolicy::ReleaseAction::ReleaseSkipStay ? "released early: hand order (" + verb + " to " + who + "), no stay"
             : inCombat ? "the party was released after " +
                   std::to_string((endFight ? stoppolicy::kEndFightMaxMs : kReleasePendingMaxMs) / 1000) + " s in combat"
                        : "the fight is over, the party was released";

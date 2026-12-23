@@ -4,6 +4,9 @@
 #include "forever/src/host/run/TbRunStopPure.h"
 
 #include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
 
 namespace sp = TortoiseBots::run::stoppolicy;
 
@@ -223,10 +226,27 @@ static void TestEndInAFight()
     CHECK(sp::kEndFightMaxMs == 60000);
 }
 
+// The end's fight is still the run's: a death in it counts once, a raised member counts again if it dies again, and all dead is a wipe.
+static void TestEndFightDeaths()
+{
+    std::set<std::string> seen{ "Early" };          // died before the end: counted then
+    sp::EndFightLook look = sp::LookAtEndFight(seen, { { "Early", false }, { "Priest", false }, { "Tank", true } });
+    CHECK(look.newlyDead == std::vector<std::string>{ "Priest" });
+    CHECK(!look.wiped);
+    CHECK(sp::LookAtEndFight(seen, { { "Early", false }, { "Priest", false }, { "Tank", true } }).newlyDead.empty());
+    CHECK(sp::LookAtEndFight(seen, { { "Priest", true }, { "Tank", true } }).newlyDead.empty());
+    CHECK(sp::LookAtEndFight(seen, { { "Priest", false }, { "Tank", true } }).newlyDead.size() == 1);
+    look = sp::LookAtEndFight(seen, { { "Early", false }, { "Priest", false }, { "Tank", false } });
+    CHECK(look.wiped);
+    CHECK(look.newlyDead == std::vector<std::string>{ "Tank" });
+    CHECK(!sp::LookAtEndFight(seen, {}).wiped);     // nobody in the world is no wipe
+}
+
 int main()
 {
     TestStop();
     TestEndInAFight();
+    TestEndFightDeaths();
     TestRunStayMark();
     TestEndFollows();
     TestEndStay();

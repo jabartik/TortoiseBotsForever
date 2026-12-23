@@ -13,7 +13,10 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -101,6 +104,30 @@ inline ReleaseAction DecideEndRelease(bool attacked, uint32_t& quietSinceMs, uin
         quietSinceMs = nowMs ? nowMs : 1;
     bool const quiet = quietSinceMs && nowMs - quietSinceMs >= kEndQuietMs;
     return quiet || nowMs - sinceMs >= kEndFightMaxMs ? ReleaseAction::Release : ReleaseAction::Wait;
+}
+
+// The end's fight is still the run's: who of the party in the world (name, alive) died since the last look (`seenDead` keeps each
+// death once; a raised member's mark goes), and whether every one of them is dead.
+struct EndFightLook
+{
+    std::vector<std::string> newlyDead;
+    bool wiped = false;
+};
+
+inline EndFightLook LookAtEndFight(std::set<std::string>& seenDead, std::vector<std::pair<std::string, bool>> const& inWorld)
+{
+    EndFightLook look;
+    bool anyAlive = false;
+    for (auto const& [name, alive] : inWorld)
+        if (alive)
+        {
+            anyAlive = true;
+            seenDead.erase(name);
+        }
+        else if (seenDead.insert(name).second)
+            look.newlyDead.push_back(name);
+    look.wiped = !inWorld.empty() && !anyAlive;
+    return look;
 }
 
 // A start over a party whose stopped run still waits for its release: the new run wins, and the old release runs BEFORE the start changes anything (it must

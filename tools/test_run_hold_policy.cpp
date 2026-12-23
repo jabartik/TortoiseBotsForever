@@ -20,6 +20,7 @@ using TortoiseBots::run::RunHoldLiftedInFight;
 using TortoiseBots::run::RunHoldLiftedInFightForLead;
 using TortoiseBots::run::RunHoldKeptForRetreat;
 using TortoiseBots::run::RunHoldRestoresDefault;
+using TortoiseBots::run::RunHoldRunLive;
 using TortoiseBots::run::RunHoldRetreatExcluded;
 using TortoiseBots::run::RunLeadEngageLiftMatches;
 using TortoiseBots::run::RunLeadEngageRetryAllowed;
@@ -117,6 +118,15 @@ int main()
     CHECK(RunHoldRestoresDefault(false, true));
     // Out of a fight the default is safe.
     CHECK(RunHoldRestoresDefault(true, false));
+
+    // A run that ended while something still attacks the party (its end-fight) still owns that fight: a held tank is freed for it and
+    // gets no `follow` to a far commander. Args: ended, stopped, done, endFight.
+    CHECK(RunHoldRunLive(false, false, false, false));
+    CHECK(!RunHoldRunLive(true, false, true, false));
+    CHECK(!RunHoldRunLive(true, true, false, false));
+    CHECK(!RunHoldRunLive(false, false, true, false));
+    CHECK(RunHoldRunLive(true, false, true, true));
+    CHECK(!RunHoldRestoresDefault(RunHoldRunLive(true, false, true, true), true));
 
     // A lifted hold goes back only while the same run is still running on the step that placed it.
     CHECK(RunHoldFate(true, 7, 7, true, 3, 3) == HoldFate::PutBack);
