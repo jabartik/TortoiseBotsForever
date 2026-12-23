@@ -276,7 +276,7 @@ void BuildServerAtIndex()
     g_serverExits.clear();
     for (enterpure::AtCandidate const& candidate : candidates)
         if (AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(candidate.spawnId))
-            if (spawn->mapId != candidate.targetMap)
+            if (spawn->mapId != candidate.safeLocMap)
                 g_serverExits[spawn->mapId].push_back(candidate.spawnId);
     g_serverAtIndexBuilt = true;
 }
