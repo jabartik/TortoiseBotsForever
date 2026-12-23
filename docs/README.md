@@ -115,7 +115,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The drafted route, its four legs, 33 pulls, five bosses including the Ca'zass boss step, and its known limits. |
 | [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 65 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
-| [Stratholme Live guide](play/dungeons/stratholme-live.md) | The proven route, three legs, 61 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
+| [Stratholme Live guide](play/dungeons/stratholme-live.md) | The route, three legs, 62 pulls and four boss steps at level 60, the run keys, the known stops and their fixes. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-17 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
 | [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |
