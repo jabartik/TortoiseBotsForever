@@ -132,15 +132,15 @@ inline float SegmentYd(const LinePoint& a, const LinePoint& b, const LinePack& p
 // How many of the hostiles stand within their waking reach plus the margin of any point of the walk.
 inline std::uint32_t LineNear(const std::vector<LinePoint>& way, const std::vector<LinePack>& packs, float marginYd = kLineMarginYd)
 {
-    std::uint32_t near = 0;
+    std::uint32_t inReach = 0;
     for (const LinePack& p : packs)
         for (std::size_t i = 1; i < way.size(); ++i)
             if (SegmentYd(way[i - 1], way[i], p) <= p.reachYd + marginYd)
             {
-                ++near;
+                ++inReach;
                 break;
             }
-    return near;
+    return inReach;
 }
 
 // ---- what the row lent a bot, and what is still to be given back ----
@@ -556,10 +556,10 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             }
             bool const partly = AnyAtEnd(in);
             float const atStart = partly ? 0.0f : Dist3(in.leadX, in.leadY, in.leadZ, in.startX, in.startY, in.startZ);
-            const Member* far = nullptr;
+            const Member* farthest = nullptr;
             for (const Member& m : in.members)
-                if (!partly && !m.player && m.yd > kGatherYd && (!far || m.yd > far->yd))
-                    far = &m;
+                if (!partly && !m.player && m.yd > kGatherYd && (!farthest || m.yd > farthest->yd))
+                    farthest = &m;
             if (atStart > kStartYd)
             {
                 if (s.phase != Phase::Gather)
@@ -578,7 +578,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 o.note = "sneak: walking to the start of the line (" + Num1(atStart) + " yd)";
                 return o;
             }
-            if (far)
+            if (farthest)
             {
                 if (s.phase != Phase::Gather)
                 {
@@ -588,11 +588,11 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 if (s.phaseMs > kGatherCapMs)
                 {
                     o.pause = true;
-                    o.text = "sneak: the party did not gather within " + Num1(kGatherYd) + " yd of the lead bot: " + far->name + " is " +
-                        Num1(far->yd) + " yd away; gather it, then .bot run resume";
+                    o.text = "sneak: the party did not gather within " + Num1(kGatherYd) + " yd of the lead bot: " + farthest->name + " is " +
+                        Num1(farthest->yd) + " yd away; gather it, then .bot run resume";
                     return o;
                 }
-                o.note = "sneak: gathering: " + far->name + " is " + Num1(far->yd) + " yd from the lead bot";
+                o.note = "sneak: gathering: " + farthest->name + " is " + Num1(farthest->yd) + " yd from the lead bot";
                 return o;
             }
             if (s.phase == Phase::Gather)
