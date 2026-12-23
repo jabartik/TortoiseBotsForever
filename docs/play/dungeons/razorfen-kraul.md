@@ -18,7 +18,7 @@ level: 30
 proof: full run
 proof_date: 2026-12-10
 players_blurb: "The proven route, six bosses and the level-30 proof's limits."
-guide_blurb: "the nine legs, 107 pulls and six bosses, proven at level 30"
+guide_blurb: "the nine legs, 108 pulls and six bosses, proven at level 30"
 ---
 
 # Razorfen Kraul Guide
@@ -30,7 +30,7 @@ server logged no ASSERT.
 
 - **Recommended level:** 30 (25-35 range, the band the plan's own LFG row uses). The proof ran a level-30 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `razorfen_kraul` (9 legs, 449 steps, 107 pulls).
+- **Plan:** `razorfen_kraul` (9 legs, 486 steps, 108 pulls).
 
 Every row of the plan is a walk, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
@@ -82,6 +82,11 @@ pulled with.
 | Overlord Ramtusk (4420) | 3 | Pulled with 4438 first. | The adds; the boss's own damage is the party's AI to handle. |
 | Agathelos the Raging (4422) | 5 | A plain boss step at the end of the pen floor's packs. | The pen floor's packs are dense; the run pulls them one at a time. |
 | Charlga Razorflank (4421) | 8 | Pulled with 4517 first; it is the plan's last step. | The last fight: the run ends when she dies, so a member left dead afterwards stays dead. |
+
+## Rows for core 0.1.44
+
+Razorfen Kraul: the way as it is walked, gaps crossed by direct steps. Proven by one full run on core 0.1.44 at level 30: 486 of 486 steps, all six bosses, 0 deaths, 0 wipes and
+0 pauses in 101 minutes. Step numbers in the older runs on this page are those of the earlier rows.
 
 ## Known limits
 
