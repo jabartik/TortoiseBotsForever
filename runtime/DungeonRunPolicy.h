@@ -188,6 +188,8 @@ constexpr float kHopGatherLeadYd = 1.5f;               // the lead bot stands wi
 constexpr float kLaunchSideDzYd = 3.0f;                // a member within this of the launch point's height is on the launch floor
 constexpr float kLandingSideDzYd = 1.5f;               // ... and standing on a floor within this of the landing point's floor height, on the landing side, he is on the landing
 constexpr float kCrossedWalkablePathYd = 25.0f;        // a member not yet noted on the far side with a walkable path of at most this to the lead bot counts as across
+constexpr float kLandReadKeepDzYd = 1.0f;              // the glue keeps a way read to the landing only while the bot is within this of the height it was read at
+constexpr float kLandReadKeepYd = 1.5f;                // ... and this of the place, in the plane
 constexpr float kNotedHeightYd = 1.2f;                 // a noted member standing more than this off the landing's height needs a fresh walkable path to it to stay noted
 constexpr float kCrossedFellBelowYd = 3.0f;            // a noted crossing ends when he stands this far below the landing's floor (he fell)
 constexpr float kCrossedTeleportedYd = 40.0f;          // ... or this far from the landing point (he was teleported)
@@ -3996,6 +3998,7 @@ struct Run
     std::uint32_t landingLeadMs = 0;
     std::uint64_t landingLeadWalkMs = 0;
     std::set<std::string> hopStayWho;
+    bool hopFreshDue = false; // everybody is noted across but a deciding way read is not of this tick: the glue reads them anew
     std::set<std::string> hopStayLift; // stays of a finished row (or a wiped party) the host lifts after this tick, then clears
     std::uint32_t landingRound = 0;
     std::set<std::string> landingWalked;
@@ -18408,18 +18411,31 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     return HopSide::Neither;
 }
 
+// Whether a bot standing at height `z` passes the landing test NOW: on the landing's height, or by a way to the landing read on THIS
+// tick (`way`: its own row in the facts). A kept read never declares a row done: he may have dropped since.
+inline bool HopPassesNow(float z, const MemberFact& way, const ExactHopLanding& hop)
+{
+    return std::fabs(z - hop.groundZ) <= kNotedHeightYd ||
+        (way.landPathAgeMs == 0 && HopLandPathOk(way, kCrossedWalkablePathYd));
+}
+
+// Whether the glue's kept way read to the landing is out of date for a bot now at (x,y,z), read at (rx,ry,rz).
+TB_RUN_FN bool HopLandReadStale(float rx, float ry, float rz, float x, float y, float z)
+{
+    return std::fabs(z - rz) > kLandReadKeepDzYd || ai::PlanDistance(x, y, 0.0f, rx, ry, 0.0f) > kLandReadKeepYd;
+}
+
 // The lead bot passes the landing test NOW, the same as everybody: noted across, and on the landing's height or with a fresh
 // walkable path to it (its own row in the facts). Not noted, or below the landing with no way up: the row is not done.
 inline bool HopLeadPasses(const Run& r, const Facts& f, std::size_t row, const ExactHopLanding& hop)
 {
     if (!HopLeadNoted(r, f, row) || f.leadFalling)
         return false;
-    if (std::fabs(f.leadZ - hop.groundZ) <= kNotedHeightYd)
-        return true;
+    MemberFact way;
     for (const MemberFact& m : f.members)
         if (m.name == f.carrier)
-            return HopLandPathOk(m, kCrossedWalkablePathYd);
-    return false;
+            way = m;
+    return HopPassesNow(f.leadZ, way, hop);
 }
 
 // Stays the exact hop's walks left (Run::hopStayWho) are due to be lifted: the host lifts Run::hopStayLift after the tick.
@@ -18439,6 +18455,7 @@ inline void HopStaysLift(Run& r)
 inline void HopCrossingTick(Run& r, const Facts& f)
 {
     r.hopCrossedAll = false;
+    r.hopFreshDue = false;
     r.hopRaidSeen = f.raid.on;
     // Every end of a row lifts the stays it left: the row moved on (NextStep lifts too), or the party wiped.
     if (!r.hopStayWho.empty() && (CrossingRow(r) != r.hopCrossedRow || !f.leadAlive))
@@ -18535,7 +18552,13 @@ inline void HopCrossingTick(Run& r, const Facts& f)
     for (const MemberFact& m : f.members)
         if (!m.name.empty() && m.name != f.carrier && !r.hopCrossed.count(m.name))
             all = false;
-    r.hopCrossedAll = all && HopLeadPasses(r, f, row, hop);
+    // Before the row is declared done every way read that decides is one of this tick (HopPassesNow).
+    bool passes = all && HopLeadPasses(r, f, row, hop);
+    for (const MemberFact& m : f.members)
+        if (!m.name.empty() && m.name != f.carrier && !HopPassesNow(m.z, m, hop))
+            passes = false;
+    r.hopFreshDue = all && !passes;
+    r.hopCrossedAll = passes;
 }
 
 // The crossing order of the exact hop `CrossingRow` went out (a party `move ... direct` or one bot's own `walk <bot> ... direct`):
@@ -18556,8 +18579,9 @@ inline void HopNoteJumpOrder(Run& r, const std::string& out)
 
 // The glue's cue (Issue #1265 round 6): while an exact hop's row is under way, which member's walk to the landing point it reads
 // (MemberFact::landPath*, at most once per 2 s a member): every member not noted across, or noted but off the landing's height.
-TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, float& x, float& y, float& z)
+TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, float& x, float& y, float& z, bool& fresh)
 {
+    fresh = r.hopFreshDue;
     if (!r.plan || r.state != State::Running || r.hopRaidSeen)
         return false;
     std::size_t const row = CrossingRow(r);
@@ -18611,9 +18635,11 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
         if (m.name.empty() || m.name == f.carrier)
             continue;
         HopSide const side = HopSideOf(r, f, row, m, hop);
-        if (hop.groundValid && !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing))
+        // Off the landing's height only a way read on this tick lets him through, noted or not (HopPassesNow).
+        bool const passes = !s.exactLaunch || f.raid.on || !hop.groundValid || HopPassesNow(m.z, m, hop);
+        if (passes && hop.groundValid && !m.airborne && (ExactHopMemberLanded(m, hop) || side == HopSide::Landing))
             continue;
-        if (r.hopCrossedRow == row && r.hopCrossed.count(m.name))
+        if (passes && r.hopCrossedRow == row && r.hopCrossed.count(m.name))
             continue; // he crossed (noted): never judged again
         if (side == HopSide::Launch)
             launchSide.push_back(&m);

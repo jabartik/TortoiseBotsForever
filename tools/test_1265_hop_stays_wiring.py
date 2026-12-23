@@ -28,6 +28,7 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         self.assertIn("void ReleaseHopStays(RunRec& rec)", RUN)
         self.assertIn("rec.run.hopStayWho", body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot"))
         self.assertIn("h3::ReleaseHopStay(bot, owner)", RUN)
+        self.assertIn("guid != rec.leader && who.count(bot->GetName())", RUN)  # no follow for the lead bot
         # The observed pause, the pause command, the skip and the end of the run.
         self.assertEqual(RUN.count("ReleaseHopStays(rec);"), 5)
         observe = body(RUN, "if (run.state == State::Paused)\n        {\n            ++rec.pauses;", "Note(rec, nowMs, \"pause\"")
@@ -57,13 +58,15 @@ class HopStayReleaseWiringTest(unittest.TestCase):
 
 class LandingPathReadWiringTest(unittest.TestCase):
     def test_the_glue_reads_the_landing_path_where_the_policy_asks(self):
-        self.assertIn("DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ)", FACTS)
-        self.assertIn("ReadMemberLandPath(c, bot, landX, landY, landZ, m);", FACTS)
+        self.assertIn("DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ, fresh)", FACTS)
+        self.assertIn("ReadMemberLandPath(c, bot, landX, landY, landZ, fresh, m);", FACTS)
         self.assertNotIn("!e.isLead && DungeonRun::HopLandingPathWanted", FACTS)  # the lead bot is read like a member
         read = body(FACTS, "void ReadMemberLandPath(", "// ---- creature -> plain observation ----")
         self.assertIn("kLandPathReadMs", read)                  # at most once per 2 s a member
         self.assertIn("QueryPath(c, bot, tx, ty, tz)", read)    # the path to the landing point, not to the lead bot
         self.assertIn("m.landPathReaches = read.reaches;", read)
+        self.assertIn("bool const stale = fresh ||", read)     # the policy's ask reads anew
+        self.assertIn("DungeonRun::HopLandReadStale(", read)    # a kept read goes with the place it was read from
 
     def test_the_policy_keeps_notes_only_with_a_fresh_path(self):
         self.assertIn("TB_RUN_FN bool HopLandingPathWanted(", POLICY)

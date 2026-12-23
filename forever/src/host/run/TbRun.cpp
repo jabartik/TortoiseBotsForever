@@ -997,7 +997,7 @@ void ReleaseHopStaysOf(RunRec& rec, std::set<std::string>& who)
     Player* const owner = InWorld(rec.leader);
     for (ObjectGuid guid : PartyGuids(rec))
         if (Player* bot = InWorld(guid))
-            if (who.count(bot->GetName()))
+            if (guid != rec.leader && who.count(bot->GetName())) // never a `follow` for the lead bot itself
                 h3::ReleaseHopStay(bot, owner);
     who.clear();
 }
