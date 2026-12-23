@@ -68,6 +68,16 @@ static void TestPlacedStartNamesItsStep()
     CHECK(v.detail.find(" yd from step 148 of razorfen_kraul") != std::string::npos);
 }
 
+static void TestAnotherMapIsSaidNotMeasured()
+{
+    sc::PointObs o = ArmorySlip();
+    o.otherMap = true;
+    sc::Verdict const v = sc::CheckStartDistance(o, "Lkwar", "scarlet_armory", 0);
+    CHECK(v.refuse);
+    CHECK(v.detail.find("Lkwar is not inside the dungeon of scarlet_armory") == 0);
+    CHECK(v.detail.find(" yd ") == std::string::npos);
+}
+
 static void TestNoPointAndNoLimitPass()
 {
     sc::PointObs o = ArmorySlip();
@@ -86,6 +96,7 @@ int main()
     TestNearStartPasses();
     TestTheLimitIsTheRunMoveReach();
     TestPlacedStartNamesItsStep();
+    TestAnotherMapIsSaidNotMeasured();
     TestNoPointAndNoLimitPass();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

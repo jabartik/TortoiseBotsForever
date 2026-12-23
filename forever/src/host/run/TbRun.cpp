@@ -4426,6 +4426,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
         place.y = step.y;
         place.z = step.z;
         place.maxYd = sPlayerbotAIConfig.reactDistance;
+        place.otherMap = leader->GetMapId() != plan->map;
         startcheck::Verdict const far = startcheck::CheckStartDistance(place, leader->GetName(),
             plan->name, fromStep + (playerSteps ? 1 : 0));
         if (far.refuse)

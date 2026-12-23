@@ -27,6 +27,7 @@ class RunStartDistance(unittest.TestCase):
         self.assertIn("plan->name, fromStep + (playerSteps ? 1 : 0));", start)
         self.assertIn('return refuse("too-far", far.detail);', start)
         self.assertIn("place.maxYd = sPlayerbotAIConfig.reactDistance;", start)
+        self.assertIn("place.otherMap = leader->GetMapId() != plan->map;", start)
 
     def test_the_refusal_comes_before_the_start_changes_anything(self):
         run = text("forever/src/host/run/TbRun.cpp")
