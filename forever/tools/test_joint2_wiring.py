@@ -52,10 +52,10 @@ class Joint2(unittest.TestCase):
         # The rule reads the entry as the table stores it (StoredCommander), because an entry that lapsed under a moved host master is exactly the
         # state it repairs; CommanderGuid's "the host master agrees" check would hide it.
         self.assertIn("BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader)", sync)
-        # The repair writes BOTH tables: the host master (BindBotMaster, the engine's pointer with it) and the commander entry h3::SetCommander,
+        # The repair writes BOTH tables: the host master (BindForRun, the engine's pointer with it) and the commander entry h3::SetCommander,
         # which the bind-only repair never wrote, so the condition stayed true and the branch ran every tick.
         self.assertIn("RepairBinding(", sync)
-        self.assertLess(sync.index("BindBotMaster(slot.guid, rec.leader)"), sync.index("h3::SetCommander(slot.guid, rec.leader)"))
+        self.assertLess(sync.index("BindForRun(slot.guid, rec.leader)"), sync.index("h3::SetCommander(slot.guid, rec.leader)"))
         self.assertLess(sync.index("SyncBindingAction(boundByRun,"), sync.index("BindMember(rec, bot, lead);"))
 
     def test_a_lapsed_entry_is_told_apart(self):
