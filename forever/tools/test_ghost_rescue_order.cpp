@@ -63,6 +63,22 @@ int main()
         t.atEntrance = true;
         CHECK(gr::DecideArrival(t) == gr::Arrival::Resurrect);
     }
+    // #1265: the far body's raise goes to the lead bot's own place, hostiles near or not (as when it rose with the teleport);
+    // held there it would lie by a pack, where no revive takes it. Still nothing before it has landed.
+    {
+        gr::TargetFacts t = PartyGhost();
+        t.ghost = false;
+        t.bodyAllowed = true;
+        t.anyLanding = true;
+        t.entranceClear = false;
+        t.atEntrance = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Resurrect);
+        t.teleporting = true;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Wait);
+        t.teleporting = false;
+        t.atEntrance = false;
+        CHECK(gr::DecideArrival(t) == gr::Arrival::Drop);
+    }
     // Departed / not-owned / alive / not-released ghosts are dropped and never teleported.
     {
         gr::TargetFacts t = PartyGhost();

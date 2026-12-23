@@ -41,7 +41,7 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
         self.assertIn("GhostOwnedByRun(rec, lead, guid)", raise_)
         # onto the coordinates that were read, never onto wherever the anchor stands by now
-        self.assertIn("bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId)", raise_)
+        self.assertIn("if (!SendDeadRaise(rec, bot, anchor, point, where, nowMs))", raise_)
         self.assertEqual(raise_.count("DungeonRun::DeadLeadRaiseRefused(rec.run,"), 2)  # a raise that did not go out
 
     def test_an_anchor_on_a_moving_platform_is_refused(self):
@@ -62,7 +62,11 @@ class DeadLeadRaiseWiring(unittest.TestCase):
         raise_ = body[body.index("if (!spot.anchor.empty())"):body.index("bool const farBody =")]
         self.assertNotIn("TeleportBotNextTo", raise_)
         self.assertNotIn("ResurrectPlayer", raise_)
-        self.assertIn("rec.ghostRescuePending[guid] = pending;", raise_)
+        send = glue[glue.index("bool SendDeadRaise("):glue.index("void ApplyGhostRescueArrivals(")]
+        self.assertIn("!bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId)", send)
+        self.assertIn("rec.ghostRescuePending[bot->GetGUID()] = pending;", send)
+        self.assertIn("beside->IsInCombat() && !CombatLetGoFor(beside->GetGUID())", send)
+        self.assertNotIn("ResurrectPlayer", send)
         arrivals = glue[glue.index("void ApplyGhostRescueArrivals("):glue.index("void ApplyGhostRescues(")]
         # it outlives a run with no return owed, takes a body, and a raise that never lands is told to the policy
         self.assertIn("std::erase_if(rec.ghostRescuePending, [](auto const& p) { return p.second.raise.empty(); });", arrivals)
