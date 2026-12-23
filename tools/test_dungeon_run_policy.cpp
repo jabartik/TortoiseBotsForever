@@ -73746,6 +73746,8 @@ static void TestStandFightBackOwnPackHoldsOnlyWithinItsReach()
     // Any other unit on that spot holds as before, and so does the same entry of another pack (far from the row's point).
     CHECK(held(play(10420, 3622.8f, -3092.9f, 17.0f)));
     CHECK(held(play(10418, 3665.3f, -3079.1f, 17.0f)));
+    // 18.5 yd beside the straight way (reach 17): a bend of the walk or a member 3 yd aside would wake it on the way.
+    CHECK(held(play(10418, 3629.89f, -3105.88f, 17.0f)));
     // The row's own unit inside its reach of the stand holds: the walk would bring the pack at once.
     CHECK(held(play(10418, 3622.8f, -3092.9f, 23.0f)));
     // Nothing held today (farther than reach + margin): the same walk and the same note, own or not.
