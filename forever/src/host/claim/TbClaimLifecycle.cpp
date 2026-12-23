@@ -91,7 +91,7 @@ void ClaimLifecycle::Initialize()
         else if (!toldMissingColumns)
         {
             toldMissingColumns = true;
-            TC_LOG_ERROR("tortoisebots", "TortoiseBots: table `{}` lacks the column(s) {}: guild bots are off, no bot's items are sold or destroyed and no pool reset or purge runs. "
+            TC_LOG_ERROR("tortoisebots", "TortoiseBots: table `{}` lacks the column(s) {}: guild bots are off, no bot's items are sold or destroyed, no pool reset or purge runs and no bot is logged out on the schedule. "
                 "Add them as forever/sql/characters/2026_11_28_01_tb_guild_bots.sql defines them (running that file does not change an existing table), then restart the server.", kTable, missing);
         }
         return;
