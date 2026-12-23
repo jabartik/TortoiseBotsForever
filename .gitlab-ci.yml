@@ -10,10 +10,15 @@ include:
 variables:
   RELEASE_NAME: TortoiseBotsForever
   # The project's own changelog generator writes the notes and CHANGELOG.md.
-  NOTES_COMMAND: python3 tools/generate_changelog.py --write --out-notes "$$NOTES_FILE" --tag "$$TAG" --date "$$TAG ($$RELEASE_DATE)" && echo "$$VERSION" > VERSION.txt
+  # The notes end with the ForeverCore commit the release was built against (tools/ci/core_ref.sh).
+  NOTES_COMMAND: >-
+    python3 tools/generate_changelog.py --write --out-notes "$$NOTES_FILE" --tag "$$TAG" --date "$$TAG ($$RELEASE_DATE)" &&
+    echo "$$VERSION" > VERSION.txt &&
+    core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore commit $$core" >> "$$NOTES_FILE"
   COMMIT_FILES: CHANGELOG.md VERSION.txt
-  # The observability dashboard program, attached to every release.
+  # The core commit and the observability dashboard program, attached to every release.
   ASSETS_COMMAND: |
+    core=$$(sh tools/ci/core_ref.sh) && echo "ForeverCore $$core" > "$$ASSETS_DIR/core-commit.txt" || exit 1
     apk add --no-cache go >/dev/null
     cd tools/observability
     go vet ./...
@@ -22,11 +27,23 @@ variables:
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o "$$ASSETS_DIR/tortoise-observability-windows-amd64.exe" ./cmd/server
     cd "$$ASSETS_DIR" && sha256sum tortoise-observability-linux-amd64 tortoise-observability-windows-amd64.exe > tortoise-observability-sha256.txt
 
-# A dev -> main MR builds on Linux and Windows on GitHub (tortoisebots-ci/build-runner).
+# A dev -> main MR builds on Linux and Windows on GitHub (tortoisebots-ci/build-runner), against the ForeverCore commit
+# in forever/PINNED_CORE. The shared trigger sends no core ref and the workflow would then build the head of the core's
+# branch, so this job sends it itself. To try another core, set the CI variable BUILD_CORE_REF.
 build-on-github:
   extends: .tortoisebots-github-build
   variables:
     BUILD_WORKFLOW: tbf.yml
+  script:
+    - apk add --no-cache curl git >/dev/null
+    - |
+      core=$(sh tools/ci/core_ref.sh) || exit 1
+      echo "ForeverCore commit: $core"
+      curl -sS --fail-with-body -X POST \
+        -H "Authorization: Bearer $GITHUB_BUILD_TOKEN" -H "Accept: application/vnd.github+json" \
+        "https://api.github.com/repos/tortoisebots-ci/build-runner/actions/workflows/$BUILD_WORKFLOW/dispatches" \
+        -d "{\"ref\":\"main\",\"inputs\":{\"sha\":\"$CI_COMMIT_SHA\",\"ref\":\"$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME\",\"core_ref\":\"$core\"}}"
+    - echo "Build started on https://github.com/tortoisebots-ci/build-runner/actions (the result comes back as a github-build-result pipeline on $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME)"
 
 github-build-result:
   extends: .tortoisebots-github-build-result
