@@ -14087,6 +14087,14 @@ inline bool LootQuestOnlyText(const std::string& text)
     return false;
 }
 
+// The host's refusal of a quest-only row's loot order when no living member can use the chest (TbRunTasks.cpp): no bot is
+// asked and the row is done at once (Zul'Farrak's 31 graves cost five asks each, 360 s of one run).
+constexpr const char* kLootNobodyText = "(refused: nobody-has-quest)";
+inline bool LootNobodyHasQuest(const PlanStep& s, const std::string& text)
+{
+    return s.kind == PlanStepKind::Loot && (s.flags & ai::kPlanFlagQuestOnlyOk) && !s.item &&
+        text.find(kLootNobodyText) != std::string::npos;
+}
 // A quest-only refusal the row attests: the bot asked next, the step done when all answered so (LootQuestOnlyAllAnswered).
 inline bool LootQuestOnlyRefusal(const PlanStep& s, const std::string& text)
 {
@@ -17615,6 +17623,11 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (s && s->kind == PlanStepKind::Loot && r.lootOrderCorpseGuid && LootCorpseUnusableText(answer))
     {
         LootCorpseRejected(r, *s, answer, !LootCorpseGoneText(answer));
+        return;
+    }
+    if (s && order.compare(0, 5, "loot ") == 0 && LootNobodyHasQuest(*s, answer))
+    {
+        NextStep(r, "loot " + std::to_string(s->entry) + ": nobody has the quest");
         return;
     }
     if ((order.compare(0, 5, "loot ") == 0 || order.compare(0, 5, "open ") == 0) && GoneIsDone(s, answer))

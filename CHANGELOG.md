@@ -17,6 +17,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run: with `TortoiseBots.Run.LedgeLetGo = 1` a dungeon run's bots stop chasing a fleeing enemy that dropped off a ledge; off by default (#1265)
 - Run: after a paused stand pull the party walks back to the firing stand when only the pack it is about to shoot is near it, outside that pack's own reach (#1265)
 - Dungeon runs: a torch that burns out on the walk to a brazier no longer pauses the run; with `TortoiseBots.Run.DeferredOpenAnyStep = 1` a Flame Keeper torch row is passed once no brazier still needs a torch (#1265)
+- Run: a quest-only chest that nobody in the party has the quest for is left at once, without asking every bot in turn (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather = 1` the tank no longer walks on while the bot healer is more than 40 yd behind, and the step's time cap waits for a member walking the run's route back, at most 10 min (default off); the pause after a step that took too long now names who is far behind (#1265)
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)

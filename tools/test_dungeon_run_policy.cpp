@@ -9787,6 +9787,34 @@ static void TestLootAlreadyOpenAfterTheFightItStartedIsDone()
     CHECK(v.state == State::Running && v.step == 1);
 }
 
+// #1265 (Zul'Farrak full run, 155 refused asks over 31 graves): the host answers the first order for all of them when no
+// living member can use the chest: the row is done at once. On a row the plan does not mark quest-only the answer pauses.
+static void TestLootQuestChestNobodyCanUseIsDoneAtOnce()
+{
+    char const* nobody = "failed: No living member has the quest this chest needs (refused: nobody-has-quest).";
+    DungeonPlan plan;
+    PlanStep chest = Step(PlanStepKind::Loot, 1, 2, 3);
+    chest.entry = 128403;
+    chest.flags = ai::kPlanFlagQuestOnlyOk;
+    plan.steps = {chest, Step(PlanStepKind::Move, 9)};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.members = {Mem("Tanky", 0), Mem("Healy", 5)};
+    std::string const order = Tick(r, f);
+    CHECK(order.compare(0, 5, "loot ") == 0);
+    OrderRefused(r, order, nobody);
+    CHECK(r.state == State::Running && r.step == 1);
+    CHECK(r.note.find("nobody has the quest") != std::string::npos);
+
+    plan.steps[0].flags = 0;
+    Run n = Start(&plan);
+    std::string const plain = Tick(n, f);
+    CHECK(plain.compare(0, 5, "loot ") == 0);
+    OrderRefused(n, plain, nobody);
+    Tick(n, f);
+    CHECK(n.step == 0);
+}
+
 // #1008 (zf-13, Zul'Farrak leg 11): a loot step whose container holds only quest items is done ("nothing for us") only when EVERY
 // living party bot has answered quest-only (ActivateToQuest is per bot: another bot that holds the quest may take them), both when
 // the order is refused and when the task fails; a bot that can loot does, and the step is not done on the carrier's answer. The
@@ -121750,6 +121778,7 @@ int main()
     TestLootEmptyWindowAsksNextBot();
     TestLootAlreadyOpenAfterTheFightItStartedIsDone();
     TestLootQuestOnlyChestIsDoneNotAPause();
+    TestLootQuestChestNobodyCanUseIsDoneAtOnce();
     TestLootQuestOnlyUnreachableBotIsSkipped();
     TestLootQuestOnlyTooFarBotIsSkipped();
     TestLootFightCutSurvivesResumeAndWipe();
