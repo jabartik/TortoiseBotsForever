@@ -73,6 +73,16 @@ inline bool WarlockCurseSwapsRunning(bool castPlayerOrdered, bool runningPlayerO
     return castPlayerOrdered && !runningPlayerOrdered;
 }
 
+// Does this running curse of our own hold back an automatic or ordered cast?
+// Only one in the slot the cast lands in: the other slot's aura stays beside it.
+inline bool WarlockCurseRunningBlocks(std::string const& running, std::string const& castCurse,
+                                      bool castPlayerOrdered, bool runningPlayerOrdered)
+{
+    if (running == castCurse || WarlockCurseIsBane(running) != WarlockCurseIsBane(castCurse))
+        return false;
+    return !WarlockCurseSwapsRunning(castPlayerOrdered, runningPlayerOrdered);
+}
+
 // May a curse spread row cast on a secondary target? With no order at all the
 // automatic row may (today's behaviour); with an order set, only the curse
 // that order makes effective: a stale manual row must not overwrite the saved
