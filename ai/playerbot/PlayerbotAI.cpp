@@ -591,6 +591,18 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
 
+    // One line when a creature takes this bot (Possess 17244, any creature charm) and one when it lets it go. Logging only.
+    ObjectGuid const takenBy = bot->GetCharmerGUID();
+    if ((!takenBy.IsEmpty() && !takenBy.IsPlayer()) != creatureCharmed)
+    {
+        creatureCharmed = !creatureCharmed;
+        if (creatureCharmed)
+            sLog.outString("TortoiseBots: %s is possessed by creature %u (health %u%%)", bot->GetName().c_str(),
+                takenBy.GetEntry(), uint32(bot->GetHealthPct()));
+        else
+            sLog.outString("TortoiseBots: %s is released (health %u%%)", bot->GetName().c_str(), uint32(bot->GetHealthPct()));
+    }
+
     // The mage area-spell clock runs on the group's fight, on every update (at most every 250 ms): not tied to action
     // selection (a long channel skips the decision turns) and not to attack or pull orders (OnCombatStarted runs on
     // those before any fight, while the bot is still walking up).
