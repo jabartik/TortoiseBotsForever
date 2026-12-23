@@ -7,7 +7,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Performance: bots test distance, type and the like before they cast a sight ray, and look two things up once per scan instead of once per unit (same results).
 - Performance: the bots' checks for ground clouds and rings now look only at those objects, not at every creature and object nearby (less server time, same results).
 - Performance: bots of one kind now share their fixed name tables instead of each keeping a copy (about 220 KB less memory per bot in a test harness, an estimate for the server).
-
 - Travel: a bot on a running trip no longer works out most of the needs for a new errand, which it would refuse anyway; the same errands start as before, and the server does less work (#1307)
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
 - Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows; a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
