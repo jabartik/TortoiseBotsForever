@@ -30,7 +30,16 @@ class ExitFollowWiring(unittest.TestCase):
         trigger = TRIGGERS[start:TRIGGERS.index("class StopFollowTrigger", start)]
         self.assertIn('Trigger(ai, "exit follow", 1)', trigger)
         self.assertIn("FOLLOW_MOTION_TYPE", trigger)
-        self.assertIn("ai::FollowTouchesExit(bot, target, formation->getOffset(), formation->GetAngle())", trigger)
+        self.assertIn("ai::FollowNearExit(bot, target, bot->GetCombatReach() + target->GetCombatReach())", trigger)
+
+    def test_the_running_follow_is_not_judged_by_the_formations_moved_slot(self):
+        # Near formation, follow started mid-room, leader stops with his back 3 yd from the exit: the formation's slot is
+        # already moved clear of it, the core follow keeps its own angle and walks into it.
+        start = TRIGGERS.index("class ExitFollowTrigger")
+        trigger = TRIGGERS[start:TRIGGERS.index("class StopFollowTrigger", start)]
+        for slot in ("\"formation\"", "getOffset", "GetAngle", "GetLocation"):
+            self.assertNotIn(slot, trigger)
+        self.assertNotIn("FollowTouchesExit", FORMATIONS)
 
     def test_both_launches_judge_the_final_path_before_the_bot_moves(self):
         self.assertEqual(MOVES.count("ai::PathCrossesExit(bot, "), 2)

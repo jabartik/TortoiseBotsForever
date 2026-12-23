@@ -706,12 +706,13 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            Unit* target = AI_VALUE(Unit*, "follow target");
-            if (!target || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE ||
-                sServerFacade.GetChaseTarget(bot) != target)
+            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
                 return false;
-            Formation* formation = AI_VALUE(Formation*, "formation");
-            return formation && ai::FollowTouchesExit(bot, target, formation->getOffset(), formation->GetAngle());
+            Unit* target = AI_VALUE(Unit*, "follow target");
+            // No spot is judged: the running follow keeps the angle it was started with, not the formation's moved slot. The
+            // reach is the two bodies', never wider than HoldFollowOutOfExit's, so a stopped follow is not started again.
+            return target && sServerFacade.GetChaseTarget(bot) == target &&
+                ai::FollowNearExit(bot, target, bot->GetCombatReach() + target->GetCombatReach());
         }
     };
 

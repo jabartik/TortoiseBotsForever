@@ -184,18 +184,6 @@ bool ai::FollowNearExit(Player* bot, WorldObject* target, float radius)
         bot->GetCombatReach());
 }
 
-bool ai::FollowTouchesExit(Player* bot, Unit* leader, float distance, float angle)
-{
-    if (!ai::FollowNearExit(bot, leader, distance))
-        return false;
-    auto const inExit = [&](float px, float py, float pz) { return InExitShape(bot, bot->GetMap(), px, py, pz); };
-    float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    leader->GetNearPoint(bot, x, y, z, distance, leader->ToAbsoluteAngle(angle));
-    return ai::ExitSpotHit(x, y, z, inExit) || ai::ExitLineCrosses(bx, by, bz, x, y, z, inExit) ||
-        ai::ExitLineCrosses(bx, by, bz, leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ(), inExit);
-}
-
 bool ai::PathCrossesExit(Player* bot, std::vector<G3D::Vector3> const& path)
 {
     PlayerbotAI* const botAi = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
