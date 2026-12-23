@@ -49,6 +49,9 @@ Answer End(ObjectGuid leader);
 void Restore(ObjectGuid leader);
 void RestoreBot(ObjectGuid leader, ObjectGuid bot);
 
+// A bot is logging out: whatever any run lent it goes back now, while it is still in the world.
+void RestoreLeaving(ObjectGuid bot);
+
 // The run module's pass: tries again whatever is due back, for every run, ended ones too.
 void Retry();
 

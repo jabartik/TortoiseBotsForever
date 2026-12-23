@@ -1282,7 +1282,8 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
     std::vector<Player*> living;
     std::vector<Player*> left;      // living and not at the end of the walk yet: the ones that drink and walk
     for (Player* bot : party.bots)
-        if (bot && bot->IsAlive())
+        // A member somebody else commands now (a player took it over) is no longer the run's to order.
+        if (bot && bot->IsAlive() && (bot == party.lead || h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander))
         {
             living.push_back(bot);
             if (!bot->IsInWorld() || !DungeonRun::sneak::AtPoint(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y,
@@ -1305,6 +1306,13 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return answered(sneakrow::End(leader));
     if (p.sneakSub != "walk")
         return Refuse("invalid", "That sneak order is not carried out.");
+    if (!p.bot.empty())
+    {
+        Player* const one = FindBotNamed(party, p.bot);
+        if (!one || std::find(living.begin(), living.end(), one) == living.end())
+            return Refuse("no-bot", "That bot is not in your commanded group.");
+        left.assign(1, one);
+    }
     if (living.empty())
         return Refuse("no-bot", "No bot of the party is alive.");
     if (left.empty())

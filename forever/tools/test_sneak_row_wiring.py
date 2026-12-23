@@ -104,6 +104,18 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('for (Player* bot : left)', walk)
         self.assertNotIn('for (Player* bot : living)', walk)
 
+    def test_every_way_a_member_leaves_restores_first(self):
+        run = read('TbRun.cpp')
+        release = function(run, 'void ReleaseMember(')
+        self.assertLess(release.index('sneakrow::RestoreBot(rec.leader, guid)'), release.index('rec.bound.find(guid)'))   # kick, leave
+        self.assertIn('sneakrow::RestoreLeaving(leader);', function(run, 'void OnBotLogout('))                           # logout
+        sync = function(run, 'void SyncBinding(')
+        self.assertRegex(sync, r'== BindingEntry::Other\)\s*\n\s*sneakrow::RestoreBot\(rec\.leader, slot\.guid\);')     # taken over
+        self.assertIn('RestoreBot(leader->first, bot)', function(read('TbRunSneak.cpp'), 'void RestoreLeaving('))
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
+        self.assertIn('h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander', walk)
+        self.assertIn('left.assign(1, one)', walk)
+
     def test_what_is_due_back_is_retried(self):
         self.assertIn('sneakrow::Retry();', function(read('TbRun.cpp'), 'void Update('))
         sneak = read('TbRunSneak.cpp')

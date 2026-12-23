@@ -54,7 +54,7 @@ constexpr std::uint32_t kAuraWaitMs = 2500;     // every member shows the aura w
 constexpr std::uint32_t kAuraResendMs = 1200;   // ... and the use order is sent once more here
 constexpr std::uint32_t kFailuresBeforePause = 2; // failed drinks in a row that pause the row
 constexpr float kWalkYdPerSec = 7.0f;           // the walking pace the needed aura time is estimated at
-constexpr std::uint32_t kWalkMarginMs = 1500;   // ... plus this
+constexpr std::uint32_t kWalkMarginMs = 1000;   // ... the use order goes out only when every walker's invisibility lasts this much longer
 
 constexpr std::uint32_t kAuraKeepMs = 15000;      // a second round of drinking leaves a member with this much invisibility alone
 constexpr std::uint32_t kItemGraceMs = 2000;      // a missing item pauses after this: the give of the row comes one tick after the wait begins
@@ -198,7 +198,7 @@ struct State
     bool walkSent = false;
     bool quiet = false;
     bool petsAway = false;
-    bool auraLogged = false;
+    std::vector<std::string> turnedBack;            // walkers sent back to the start after they lost the invisibility on the way
     std::uint32_t seenCount = 0;
     std::string who;                                // the member the last wait or failure names
 
@@ -249,7 +249,7 @@ struct In
     bool realPlayer = false;            // a real player is in the party
 };
 
-enum class Act : std::uint8_t { None, GoEnd, GoStart, PetsAway, Drink, Walk, End, QuietOff };
+enum class Act : std::uint8_t { None, GoEnd, GoStart, PetsAway, Drink, Walk, End, QuietOff, Back };
 
 struct Out
 {
@@ -258,6 +258,7 @@ struct Out
     bool pause = false;
     std::string text;      // the pause reason, or the done note
     std::string note;      // the status note of a waiting tick
+    std::string who;                // Back: the walker who goes back to the start
 };
 
 inline float Flat(float ax, float ay, float bx, float by)
@@ -320,15 +321,15 @@ inline float LineYd(const In& in)
     return Dist3(in.startX, in.startY, in.startZ, in.endX, in.endY, in.endZ);
 }
 
-// The aura seconds a walk of the line needs (an estimate at the walking pace, plus a margin): shorter is only a log line.
-inline std::uint32_t NeededAuraMs(const In& in)
-{
-    return static_cast<std::uint32_t>(LineYd(in) / kWalkYdPerSec * 1000.0f) + kWalkMarginMs;
-}
-
 inline std::uint32_t WalkTimeMs(const In& in)
 {
     return static_cast<std::uint32_t>(LineYd(in) / kWalkYdPerSec * 1000.0f);
+}
+
+// The invisibility a walker needs before the walk starts: the walk from where he stands, at the walking pace, plus a margin.
+inline std::uint32_t NeedAuraMs(const In& in, const Member& m)
+{
+    return static_cast<std::uint32_t>(Dist3(m.x, m.y, m.z, in.endX, in.endY, in.endZ) / kWalkYdPerSec * 1000.0f) + kWalkMarginMs;
 }
 
 inline std::string Place(const Member& m)
@@ -371,7 +372,17 @@ inline Out SeenOut(State& s, const In& in)
             who = m.name;
             break;
         }
-    o.note = "sneak: " + (who.empty() ? std::string("a member") : who) + " is in combat: quiet and pets back, the fight rules take over";
+    std::string why = (who.empty() ? std::string("a member") : who) + " is in combat";
+    if (in.dead > 0 || !in.leadAlive)
+        why = (in.deadNames.empty() ? std::string("a member") : in.deadNames.front()) + " is dead";
+    else
+        for (const Member& m : in.members)
+            if (!m.onMap)
+            {
+                why = m.name + " is on another map";
+                break;
+            }
+    o.note = "sneak: " + why + ": quiet and pets back, the fight rules take over";
     return o;
 }
 
@@ -389,7 +400,11 @@ inline bool Guard(State& s, const In& in, bool rowIsCurrent, Out& out)
         out.note = "sneak: the row is left: quiet and pets back";
         return true;
     }
-    if (AnyCombat(in))
+    bool gone = in.dead > 0 || !in.leadAlive;
+    for (const Member& m : in.members)
+        if (!m.onMap)
+            gone = true;
+    if (gone || AnyCombat(in))
     {
         out = SeenOut(s, in);
         return true;
@@ -558,7 +573,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                         continue;
                     // Invisible with time to spare for the whole walk: neither the item nor the cooldown matters. Anybody with less
                     // waits out the cooldown, so a second round goes out only when everybody still has enough.
-                    if (m.auraLeftMs >= KeepAuraMs(WalkTimeMs(in)))
+                    if (m.auraLeftMs >= std::max(KeepAuraMs(WalkTimeMs(in)), NeedAuraMs(in, m)))
                         continue;
                     if (!m.hasItem)
                     {
@@ -630,7 +645,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             {
                 if (m.player || AtEnd(in, m))
                     continue;
-                if (m.auraLeftMs == 0)
+                if (m.auraLeftMs < NeedAuraMs(in, m))
                 {
                     all = false;
                     missing += (missing.empty() ? "" : ", ") + m.name;
@@ -643,18 +658,9 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 s.walkMs = 0;
                 s.walkSent = true;
                 s.failures = 0;
+                s.turnedBack.clear();
                 o.act = Act::Walk;
-                std::uint32_t const needed = NeededAuraMs(in);
-                std::string shortAura;
-                for (const Member& m : in.members)
-                    if (!m.player && !AtEnd(in, m) && m.auraLeftMs < needed)
-                        shortAura += (shortAura.empty() ? "" : ", ") + m.name + " " + Secs(m.auraLeftMs) + " s";
                 o.note = "sneak: walking to " + Num1(in.endX) + " " + Num1(in.endY) + " " + Num1(in.endZ);
-                if (!shortAura.empty() && !s.auraLogged)
-                {
-                    s.auraLogged = true;
-                    o.note += " (aura left " + shortAura + " against about " + Secs(needed) + " s needed)";
-                }
                 return o;
             }
             if (s.drinkMs >= kAuraWaitMs)
@@ -668,7 +674,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 if (s.failures >= kFailuresBeforePause)
                 {
                     o.pause = true;
-                    o.text = "sneak: " + missing + " showed no invisibility after " + in.itemName + " was used, " + std::to_string(s.failures) +
+                    o.text = "sneak: " + missing + " showed no invisibility (or too little for the walk) after " + in.itemName + " was used, " + std::to_string(s.failures) +
                         " times in a row; check the item and the bots, then .bot run resume";
                     return o;
                 }
@@ -700,6 +706,19 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 o.pause = true;
                 o.text = "sneak: the walk took more than " + std::to_string(WalkLimitMs(in) / 1000) + " s: " + (who.empty() ? std::string("somebody is missing") : who) +
                     " is not at " + Num1(in.endX) + " " + Num1(in.endY) + " " + Num1(in.endZ) + "; then .bot run resume";
+                return o;
+            }
+            // A walker whose invisibility ran out on the way, with nobody in combat (no hostile noticed him), goes on to the nearer end: to
+            // the landing is the walk he already has, else he goes back to the start. One order a tick, once each.
+            for (const Member& m : in.members)
+            {
+                if (m.player || m.auraLeftMs != 0 || AtEnd(in, m) || EndSide(in, m) ||
+                    std::find(s.turnedBack.begin(), s.turnedBack.end(), m.name) != s.turnedBack.end())
+                    continue;
+                s.turnedBack.push_back(m.name);
+                o.act = Act::Back;
+                o.who = m.name;
+                o.note = "sneak: " + m.name + " lost the invisibility on the way: back to the start";
                 return o;
             }
             o.note = "sneak: walking (" + Num1(static_cast<float>(s.walkMs) / 1000.0f) + " s)";

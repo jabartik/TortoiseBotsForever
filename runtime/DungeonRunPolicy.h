@@ -16241,7 +16241,7 @@ TB_RUN_FN bool IsLiquidExitOrder(const Run& r, const std::string& order)
 }
 
 // #1265: the orders of the `sneak` row, all aggregate (one order, the host carries it out for every member; DungeonRun::Tick sends at most one a tick):
-//   sneak pets away | sneak drink <item> <x> <y> <z> <radius> | sneak walk <x> <y> <z> <radius> | sneak quiet off | sneak end
+//   sneak pets away | sneak drink <item> <x> <y> <z> <radius> | sneak walk <x> <y> <z> <radius> [<bot>] | sneak quiet off | sneak end
 inline bool IsSneakOrder(const std::string& order)
 {
     return order.compare(0, 6, "sneak ") == 0;
@@ -54904,7 +54904,9 @@ inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t d
         }
         return;
     }
-    if (out.act != sneak::Act::None)
+    if (out.act == sneak::Act::Back)
+        order = "sneak walk " + Num(in.startX) + " " + Num(in.startY) + " " + Num(in.startZ) + " " + Num(sneak::kArriveYd) + " " + out.who;
+    else if (out.act != sneak::Act::None)
         order = SneakOrderText(out.act, s);
     if (!out.note.empty())
         r.note = out.note;
@@ -55044,6 +55046,14 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             r.fightMs = 0;
             r.fightWalkerMs = 0;
         }
+    }
+    // #1265: a `sneak` row's quiet and pets come back on the very tick that finds a member in combat, dead or on another map, or the
+    // row left: before any other rule, on the party as read (the wipe above is latched first).
+    if (r.state == State::Running)
+    {
+        std::string sneakOrder;
+        if (SneakGuardTick(r, base, sneakOrder))
+            return sneakOrder;
     }
     // A bot outside the instance is no part of the party's fight (PlanMapFightView: Dire Maul West r38 slot B).
     Facts view;
@@ -56840,9 +56850,6 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // order.
     RunnerCcClearTick(r, order);
     if (!order.empty())
-        return order;
-    // #1265: a `sneak` row's quiet and pets come back the tick a member is in combat (or the row is left), before any fight rule.
-    if (SneakGuardTick(r, f, order))
         return order;
     // What holds this step (the run's `hold` events start and end on its changes).
     r.holdText = StepHoldText(r, f);
