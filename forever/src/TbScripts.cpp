@@ -79,6 +79,7 @@
 #include "host/TbHostCosmetic.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostAbandoned.h"
+#include "host/TbPartyCopy.h"
 #include "host/TbHostMimic.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
@@ -840,6 +841,9 @@ public:
 
     void OnAddMember(Group* group, ObjectGuid guid) override
     {
+        // A party formed inside a dungeon names no copy: record the leader's, or a member who walks out gets a new one.
+        if (TortoiseBots::BotMgr::Instance().Enabled())
+            TortoiseBots::RememberPartyCopy(group, ObjectAccessor::FindPlayer(group->GetLeaderGUID()));
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::abandoned::NoteGroupAdd(group, guid);
 #endif
