@@ -735,6 +735,24 @@ void TestWayLongerThanThePotion()
     CHECK(r.state == State::Paused && Has(r.note, "plan fault") && Has(r.note, "Hunty"));
 }
 
+// One tick of the potion is gone before the walk can start: 112 to 119 yd is one pause at once, not two potions and a pause.
+void TestWayOneTickUnderThePotion()
+{
+    DungeonPlan plan = Plan();
+    for (float const yd : { 112.0f, 119.0f })
+    {
+        Run r = Start(&plan, 1);
+        World w;
+        w.way[4] = yd;
+        CHECK(!IsSneakOrder(T(r, w)));
+        CHECK(r.state == State::Paused && Has(r.note, "plan fault"));
+    }
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[4] = 111.0f;
+    CHECK(T(r, w) == "sneak pets away");
+}
+
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
 void TestClearIsTheWholeLine()
 {
@@ -899,6 +917,7 @@ int main()
     RUN(TestWalkedWayNotTheStraightLine);
     RUN(TestNoRouteNoStart);
     RUN(TestWayLongerThanThePotion);
+    RUN(TestWayOneTickUnderThePotion);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);

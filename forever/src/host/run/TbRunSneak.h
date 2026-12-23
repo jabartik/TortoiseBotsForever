@@ -52,6 +52,9 @@ void RestoreBot(ObjectGuid leader, ObjectGuid bot);
 // A bot is logging out: whatever any run lent it goes back now, while it is still in the world.
 void RestoreLeaving(ObjectGuid bot);
 
+// The plan rows were swapped (`.tb run replan`): every way read so far is read again.
+void ForgetWays();
+
 // The run module's pass: tries again whatever is due back, for every run, ended ones too.
 void Retry();
 

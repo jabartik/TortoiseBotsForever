@@ -189,6 +189,7 @@ struct Way
 {
     std::size_t row = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f, yd = -1.0f;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;    // the row's end point the way was read to: a changed row is read again
 };
 
 std::map<ObjectGuid, Way>& Ways()
@@ -202,8 +203,9 @@ float WayOf(Player* bot, ai::PlanStep const& end, std::size_t row, bool again)
     Way& way = Ways()[bot->GetGUID()];
     float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
     float const dx = x - way.x, dy = y - way.y, dz = z - way.z;
-    if (again || way.row != row || way.yd < 0.0f || dx * dx + dy * dy + dz * dz > 4.0f)
-        way = Way{ row, x, y, z, WayYd(bot, end) };
+    float const ex = end.x - way.endX, ey = end.y - way.endY, ez = end.z - way.endZ;
+    if (again || way.row != row || way.yd < 0.0f || dx * dx + dy * dy + dz * dz > 4.0f || ex * ex + ey * ey + ez * ez > 0.25f)
+        way = Way{ row, x, y, z, WayYd(bot, end), end.x, end.y, end.z };
     return way.yd;
 }
 
@@ -374,6 +376,11 @@ void RestoreLeaving(ObjectGuid bot)
     }
 }
 
+void ForgetWays()
+{
+    Ways().clear();
+}
+
 void Retry()
 {
     for (auto it = Ledger().begin(); it != Ledger().end();)
@@ -424,7 +431,8 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
                 }
         if (!Ready(bot))
             continue;
-        m.sneakWayYd = WayOf(bot, row, rec.run.step, starting);
+        if (rec.run.sneakState.phase != DungeonRun::sneak::Phase::Walk)   // nothing asks for a way once they walk
+            m.sneakWayYd = WayOf(bot, row, rec.run.step, starting);
         m.sneakHasItem = bot->GetItemByEntry(row.item, ItemSearchLocation::Inventory) != nullptr;
         if (!m.sneakHasItem)
         {
@@ -456,6 +464,7 @@ Answer QuietOff(ObjectGuid) { return Answer(); }
 Answer End(ObjectGuid) { return Answer(); }
 void Restore(ObjectGuid) {}
 void Retry() {}
+void ForgetWays() {}
 void RestoreLeaving(ObjectGuid) {}
 void RestoreBot(ObjectGuid, ObjectGuid) {}
 void ReadFacts(RunRec&, Player*, DungeonRun::Facts&) {}

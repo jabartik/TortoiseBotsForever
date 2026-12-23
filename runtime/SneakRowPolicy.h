@@ -57,6 +57,7 @@ constexpr float kWalkYdPerSec = 7.0f;           // the walking pace the needed a
 constexpr std::uint32_t kWalkMarginMs = 1000;   // ... the use order goes out only when every walker's invisibility lasts this much longer
 
 constexpr std::uint32_t kAuraKeepMs = 15000;      // a second round of drinking leaves a member with this much invisibility alone
+constexpr std::uint32_t kPotionTickMs = 1000;     // a fresh invisibility has lost one tick by the time the walk can start
 constexpr std::uint32_t kItemGraceMs = 2000;      // a missing item pauses after this: the give of the row comes one tick after the wait begins
 constexpr float kLineMarginYd = 5.0f;             // "clear": no living hostile within its waking reach plus this of any point of the walk
 constexpr float kLineStepYd = 10.0f;              // the hostile read is made every this many yards of the walk
@@ -615,7 +616,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                         o.note = "sneak: waiting for " + m.name + ": no way to the other side";
                         return o;
                     }
-                    if (in.auraMaxMs && NeedAuraMs(m) > in.auraMaxMs)
+                    if (in.auraMaxMs && NeedAuraMs(m) + kPotionTickMs >= in.auraMaxMs)
                     {
                         o.pause = true;
                         o.text = "sneak: plan fault: the way of " + m.name + " to the other side is " + Num1(m.wayYd) + " yd (" +

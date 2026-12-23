@@ -17,6 +17,7 @@
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunPlayerLedPure.h"
 #include "host/run/TbRunReplanPure.h"
+#include "host/run/TbRunSneak.h"
 #include "host/run/TbRunStands.h"
 #include "runtime/DecisionCapture.h"
 
@@ -959,6 +960,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             handler->SetSentErrorMessage(true);
             return true;
         }
+        sneakrow::ForgetWays();     // #1265: a sneak row's walked ways were read for the old rows
         // The swap stands from here on: a refused start leaves the run stopped on the new rows and names why.
         auto const notRestarted = [&](char const* startCode, std::string const& why, RunRec const& shown)
         {

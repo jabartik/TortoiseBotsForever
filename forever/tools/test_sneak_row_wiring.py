@@ -116,6 +116,16 @@ class SneakWiring(unittest.TestCase):
         self.assertIn('h3::CommanderGuid(bot->GetGUID()) == party.expectedCommander', walk)
         self.assertIn('left.assign(1, one)', walk)
 
+    def test_a_way_is_read_again_for_a_changed_row_and_never_on_the_walk(self):
+        sneak = read('TbRunSneak.cpp')
+        way = function(sneak, 'float WayOf(')
+        self.assertIn('ex * ex + ey * ey + ez * ez > 0.25f', way)                  # the end point, 0.5 yd
+        self.assertIn('WayYd(bot, end), end.x, end.y, end.z', way)
+        self.assertIn('Ways().clear();', function(sneak, 'void ForgetWays('))
+        self.assertRegex(read('TbRunCommands.cpp'), r'sneakrow::ForgetWays\(\);')   # replan
+        facts = function(sneak, 'void ReadFacts(')
+        self.assertLess(facts.index('phase != DungeonRun::sneak::Phase::Walk'), facts.index('WayOf(bot'))
+
     def test_what_is_due_back_is_retried(self):
         self.assertIn('sneakrow::Retry();', function(read('TbRun.cpp'), 'void Update('))
         sneak = read('TbRunSneak.cpp')
