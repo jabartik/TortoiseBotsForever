@@ -44,13 +44,16 @@ namespace ai
 
     // The strict test (ai::LedgeHoldStepOutCrosses) of a step out of a ground effect or a mine, on the row's line: `path` is a
     // walk from the member's own spot (its first vertex is that spot and is not judged). False with the key off, outside a bot-only
-    // run, on a row with no line, and for a member ai::LedgeHoldStepOutExempt names. A true verdict is named in the `ledge-hold`
-    // event (source "hazard", the last vertex as the end point).
-    bool LedgeHoldStepOutRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path);
+    // run, on a row with no line, and for a member ai::LedgeHoldStepOutExempt names. With `note` (a refused dispatch) a true verdict
+    // is named in the `ledge-hold` event (LedgeHoldStepOutNote); a search's left-out candidates are not.
+    bool LedgeHoldStepOutRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path, bool note = false);
 
     // The same test for a step to one point: the point itself first (no path read for a landing over the line), then the navmesh
     // route there, the straight line when the mesh has none.
-    bool LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+    bool LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z, bool note = false);
+
+    // The `ledge-hold` event with source "hazard" and the refused step's end point: a refused dispatch, or a member who stays.
+    void LedgeHoldStepOutNote(Player* bot, float x, float y, float z);
 
     // Whether the member has no floor within a few yards below him (he stands on the link over the pit): his walk is never stopped.
     bool LedgeHoldMemberOnNoFloor(Player* bot);

@@ -237,7 +237,7 @@ class HazardStepOut(unittest.TestCase):
         lone = dispatch.index("ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX()")
         self.assertLess(lone, dispatch.index("mm.MovePoint("))
         self.assertLess(lone, dispatch.index("WalkChecked(movePosition"))
-        spline = dispatch.index("ai::LedgeHoldStepOutRefused(ai, bot, pointPath)")
+        spline = dispatch.index("ai::LedgeHoldStepOutRefused(ai, bot, pointPath, true)")
         self.assertLess(spline, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
         for hook in (lone, spline):
             self.assertIn("ledgeGate == ai::LedgeHoldGate::StepOut", dispatch[:hook][-80:])
@@ -259,7 +259,9 @@ class HazardStepOut(unittest.TestCase):
         self.assertLess(wide.index("routeOverLedge(route)"), wide.index("rememberMineExit(route, cand, exitYd)"))
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
-        self.assertLess(wide.index("landings.push_back("), wide.index("ChooseClearAoeLanding("))
+        self.assertLess(wide.index("landings.push_back("),
+                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, hazardIsMine, ledgeLeftOut, collect, dispatch)"))
+        self.assertIn("refusedOverLedge(out.x, out.y, out.z) ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Refused", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)
 
     def test_the_glue_reads_the_row_and_its_exemptions(self):
@@ -269,8 +271,14 @@ class HazardStepOut(unittest.TestCase):
                        "UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED", "ai::LedgeHoldMemberInPit(", "ai::LedgeHoldMemberOnNoFloor(bot)"):
             self.assertIn(needle, read)
         verdict = body(impl, r"bool LedgeHoldStepOutVerdict\(")
-        for needle in ("ai::LedgeHoldStepOutCrosses(", 'NoteLedgeHold(bot, "hazard", 0, '):
-            self.assertIn(needle, verdict)
+        self.assertIn("ai::LedgeHoldStepOutCrosses(", verdict)
+        self.assertNotIn("NoteLedgeHold", verdict)          # candidates the search leaves out are not events
+        self.assertIn('NoteLedgeHold(bot, "hazard", 0, ', body(impl, r"void ai::LedgeHoldStepOutNote\("))
+        moves = text(self.MOVES)
+        self.assertIn("ai::LedgeHoldStepOutNote(bot, ledgeStayX", body(moves, r"void AvoidAoeAction::LogLedgeStay\(\)"))
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        for needle in ("ledgeStepRefused |= stepOverLine;", "ledgeStepRefused |= stepRouteOverLine;"):
+            self.assertIn(needle, dispatch)
         for sig in (r"bool ai::LedgeHoldStepOutRefused\(", r"bool ai::LedgeHoldStepOutWalkRefused\("):
             self.assertIn("LedgeHoldStepOutRead(bot, hold)", body(impl, sig))
 

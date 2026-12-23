@@ -310,6 +310,8 @@ namespace ai
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false, bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false);
         // Whether this action's walks are the way out of a damaging liquid: the ledge hold never refuses them.
         virtual bool LeavesDamagingLiquid() const { return false; }
+        // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
+        bool ledgeStepRefused = false;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -587,6 +589,7 @@ namespace ai
         void LogLedgeStay();
         bool ledgeStayLogged = false;
         uint32 ledgeStayLogMs = 0;
+        float ledgeStayX = 0.0f, ledgeStayY = 0.0f, ledgeStayZ = 0.0f; // the last step the line left out or refused
         void LogMineHold(ObjectGuid const& mine, float dist, float ringYd);
 
         // Creature aura keep-out (AiPlayerbot.AvoidCreatureAuras): the listed

@@ -2036,10 +2036,7 @@ bool LedgeHoldStepOutVerdict(Player* bot, ai::LedgeHold const& hold, std::vector
     route.reserve(vertices.size());
     for (std::size_t i = vertices.size() > 1 ? 1 : 0; i < vertices.size(); ++i)
         route.push_back(ai::LedgeHoldXY{vertices[i].x, vertices[i].y});
-    if (!ai::LedgeHoldStepOutCrosses(hold, ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()}, route))
-        return false;
-    TortoiseBots::run::NoteLedgeHold(bot, "hazard", 0, vertices.back().x, vertices.back().y, vertices.back().z);
-    return true;
+    return ai::LedgeHoldStepOutCrosses(hold, ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()}, route);
 }
 }
 
@@ -2157,22 +2154,33 @@ bool ai::LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, fl
     return LedgeHoldRouteVerdict(bot, hold, vertices);
 }
 
-bool ai::LedgeHoldStepOutRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)
+void ai::LedgeHoldStepOutNote(Player* bot, float x, float y, float z)
 {
-    ai::LedgeHold hold;
-    if (!ai || !LedgeHoldStepOutRead(bot, hold))
-        return false;
-    return LedgeHoldStepOutVerdict(bot, hold, path);
+    if (bot)
+        TortoiseBots::run::NoteLedgeHold(bot, "hazard", 0, x, y, z);
 }
 
-bool ai::LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+bool ai::LedgeHoldStepOutRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path, bool note)
+{
+    ai::LedgeHold hold;
+    if (!ai || !LedgeHoldStepOutRead(bot, hold) || !LedgeHoldStepOutVerdict(bot, hold, path))
+        return false;
+    if (note)
+        ai::LedgeHoldStepOutNote(bot, path.back().x, path.back().y, path.back().z);
+    return true;
+}
+
+bool ai::LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z, bool note)
 {
     ai::LedgeHold hold;
     if (!ai || !LedgeHoldStepOutRead(bot, hold))
         return false;
-    if (LedgeHoldStepOutVerdict(bot, hold, {G3D::Vector3(x, y, z)}))
-        return true;
-    return LedgeHoldStepOutVerdict(bot, hold, LedgeHoldWalkVertices(bot, x, y, z));
+    if (!LedgeHoldStepOutVerdict(bot, hold, {G3D::Vector3(x, y, z)}) &&
+        !LedgeHoldStepOutVerdict(bot, hold, LedgeHoldWalkVertices(bot, x, y, z)))
+        return false;
+    if (note)
+        ai::LedgeHoldStepOutNote(bot, x, y, z);
+    return true;
 }
 
 bool ai::LedgeHoldPetOnNoFloor(PlayerbotAI* ai, Player* bot, Unit* pet)
