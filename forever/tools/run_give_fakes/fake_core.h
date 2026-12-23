@@ -115,9 +115,11 @@ struct QuestObjective
     uint8 Type = 0;
     int32 ObjectID = 0;
 };
+inline constexpr uint32 QUEST_ITEM_DROP_COUNT = 4;
 struct Quest
 {
     std::vector<QuestObjective> Objectives;
+    uint32 ItemDrop[QUEST_ITEM_DROP_COUNT] = {};
     uint32 sourceItem = 0;
     uint32 GetSrcItemId() const { return sourceItem; }
     std::vector<QuestObjective> const& GetObjectives() const { return Objectives; }

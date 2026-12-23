@@ -100,11 +100,13 @@ class NothingTakesALentStackByEntry(unittest.TestCase):
 
     def test_a_plan_quest_step_keeps_a_lent_item(self):
         act = body((HOST / "run" / "TbRunTasks.cpp").read_text(), "ActResult BeginQuestAct(")
-        self.assertLess(act.index("HandsInLent(bot, quest)"), act.index("RewardDirect("))
+        self.assertLess(act.index("HandsInLent(bot, quest)"), act.index("AcceptDirect("))
 
     def test_a_kept_quest_is_not_reported_removed(self):
         drop = body((ROOT / "ai" / "playerbot" / "PlayerbotAIQuests.cpp").read_text(), "bool PlayerbotAI::DropQuest(")
         self.assertIn("return false;", drop[drop.index("HandsInLent(bot, "):drop.index("RemoveQuestFromLogCompat(")])
+        after = drop[drop.index("RemoveQuestFromLogCompat("):]
+        self.assertLess(after.index("FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE"), after.index("return true;"))
         orders = (ACTIONS / "DropQuestAction.cpp").read_text()
         self.assertEqual(orders.count("DropQuest(questId)") + orders.count("DropQuest(candidate.second)"),
                          orders.count("if (ai->DropQuest(questId))") + orders.count("if (!ai->DropQuest("))

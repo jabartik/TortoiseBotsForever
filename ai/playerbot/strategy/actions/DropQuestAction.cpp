@@ -50,8 +50,7 @@ bool DropQuestAction::Execute(Event& event)
             removed = true;
         }
         else
-            ai->TellPlayer(requester, "I cannot drop that quest right now: it uses an item lent for the dungeon run.",
-                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            ai->TellPlayer(requester, ai->WhyQuestKept(questId), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     }
 
     return removed;

@@ -368,9 +368,8 @@ bool QuestUpdateFailedTimerAction::Execute(Event& event)
     }
 
     //drop quest
-    if (!PlayerbotAIStorage::Instance().GetAI(bot)->DropQuest(questId))
-        ai->TellPlayer(requester, "That quest stays in my log for now: it uses an item lent for the dungeon run.",
-            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    if (!ai->DropQuest(questId) && bot->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE)
+        ai->TellPlayer(requester, ai->WhyQuestKept(questId), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 
     sPlayerbotAIConfig.logEvent(ai, "QuestUpdateFailedTimerAction", std::to_string(questId), "FailedTimer");
     return false;

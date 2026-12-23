@@ -781,6 +781,9 @@ ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
     if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE) && !npc->hasInvolvedQuest(questId))
         return ActFailed("not-ender", "The NPC does not end quest " + std::to_string(questId) +
             " (it is not the quest's turn-in NPC).");
+    // A lent item is not handed in, as on the other hand-in paths. Before the accept: a quest can complete with it.
+    if (TortoiseBots::HandsInLent(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
     bool accepted = false;
     if (status == QUEST_STATUS_NONE)
     {
@@ -839,9 +842,6 @@ ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
     else if (!tbhost::quest::CanStoreReward(bot, quest, 0, false))
         return ActFailed("bags-full", "The bot cannot store quest " + std::to_string(questId) +
             "'s reward (a full bag or a unique-item limit).");
-    // A lent item is not handed in, as on the other hand-in paths.
-    if (TortoiseBots::HandsInLent(bot, quest))
-        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
     if (!tbhost::quest::RewardDirect(bot, quest, choice, npc, true))
         return ActFailed("currency-reward", "Quest " + std::to_string(questId) +
             "'s reward choice is not an item reward (skipped instead of handing out as an item).");
