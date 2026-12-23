@@ -274,6 +274,8 @@ bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun = true);
 bool CombatLetGoFor(ObjectGuid bot);
 // #1265: a member of a run (live, or its release waiting) that stood on the player's stay when the run took it up: that stay is what is saved.
 bool KeepsOwnStay(ObjectGuid bot);
+// Every run drops the stay it noted for this bot: a newer movement order of the player's replaced it.
+void ForgetOwnStay(ObjectGuid bot);
 RunRec* Create(ObjectGuid leader, std::string const& leaderName, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0,
     bool captureTicks = true);
 bool Remove(ObjectGuid leader);

@@ -44,13 +44,13 @@ def region(text, start, end):
 
 def check_finish(run_cpp):
     body = region(run_cpp, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{", "uint32 Finish(RunRec& rec")
-    call = 'RestoreStartRoles(rec.roleChanges, "run end");'
+    call = 'RestoreStartRoles(rec.roleChanges, "run end", true);'
     if call not in body:
         raise AssertionError("Finish must put the start's roles back: " + call)
     if body.index(call) < body.index("h3::HoldRunLead(rec.leader, false);"):
         raise AssertionError("the restore comes after the lead is released")
     if body.index(call) > body.index("StayParty(rec, skipStay)"):
-        raise AssertionError("the restore comes before the stay: SetBotRole sets follow, the stay that follows must win")
+        raise AssertionError("the restore comes before the stay: the end's own order must win")
 
 
 def check_remove(run_cpp):
@@ -94,7 +94,7 @@ def check_record_field(run_h):
 
 
 def check_restore_offline(orders):
-    if "bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)" not in orders:
+    if "bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMovement)" not in orders:
         raise AssertionError("RestoreBotRole in TbOrders.cpp")
     body = region(orders, "bool RestoreBotRole(ObjectGuid guid", "uint32 CancelRunOrders(")
 

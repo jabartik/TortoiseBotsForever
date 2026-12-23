@@ -228,6 +228,17 @@ bool HasPinnedTravelTarget(Player* bot);
 // True while the engine holds `bot` on `stay` or `guard` (an order or a chat word). False without a brain.
 bool ToldToStay(Player* bot);
 
+// What a dropped engine leaves for the next one (TbEngineMapPure.h HeldMovement): "stay" or "guard" the bot was told, "travel" for a pinned
+// destination, else empty. A stay the host's run or a pull put on it is not its player's and is left out.
+std::string HeldMovement(Brain* brain);
+
+// Puts "stay" or "guard" on a new engine, where the bot stands. Empty = no-op.
+void HoldMovement(Brain* brain, std::string const& movement);
+
+// The engine is going, and with it the word that the player moved the bot since a run noted the stay he had given
+// (PlayerbotAI::PlayerMovedSinceStay): the run forgets that stay first, so no later save brings it back.
+void ForgetMovedStay(Brain* brain);
+
 struct TbTravelOutcome
 {
     bool ok = false;

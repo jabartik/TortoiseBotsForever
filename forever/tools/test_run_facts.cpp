@@ -3512,6 +3512,9 @@ int main(int argc, char** argv)
     }
     std::printf("plan %s: %zu steps\n", name.c_str(), plan->steps.size());
 
+    if (fx::LowKillFirstPct(35, false) != 35 || fx::LowKillFirstPct(35, true) != 0)
+        fail("kill-first threshold: a five-man run takes the setting, a raid run none");
+
     // ---- the scenarios ----
     for (char const* scn : { "happy", "rest", "death", "wipe", "pack", "hop", "critter" })
     {
