@@ -15,6 +15,7 @@
 #include "playerbot/policy/combat/SpellReflectPolicy.h"
 #include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/WandPolicy.h"
+#include "playerbot/HunterHawkPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/LastSpellCastValue.h"
@@ -588,6 +589,11 @@ uint32 ReflectSchoolMaskOf(Unit const* unit)
 }
 } // namespace
 
+bool ai::HunterHawkHeldByConfig(std::uint32_t spellId)
+{
+    return ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk);
+}
+
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
     if (CcPermissionsApply(this) && CcKindDenied(this, CcPermissions::KindFromSpellName(name), target, checkResult))
@@ -597,6 +603,14 @@ bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask,
 
 bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    // Held back, not a failed check: the last real reason of a failed cast stays noted.
+    if (ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+
     if (checkResult)
         return CheckCanCastSpell(spellid, target, effectMask, checkHasSpell, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
 
@@ -1030,7 +1044,7 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) ||
+    if (FankrissBlocksAoe(this, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
@@ -1163,7 +1177,7 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) ||
+    if (FankrissBlocksAoe(this, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
@@ -1315,6 +1329,9 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
+    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
         return false;
 
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
@@ -1648,6 +1665,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 
+    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+        return false;
+
     if (FankrissBlocksAoe(this, spellId) ||
         TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksSpell(this, spellId, nullptr))
@@ -1805,6 +1825,9 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
+    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
         return false;
 
     if (FankrissBlocksAoe(this, spellId) ||

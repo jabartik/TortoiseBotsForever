@@ -5,6 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Docs: the hire guide says when a hire leaving disbands the party: the game does it as for any member, whichever of the owner and a friend is offline (#1314)
+- Hunter bots do not use Summon Hawk for now: a fault in the server core could stop the server.
 - Hire: `.bot logout` on a hire with no ledger row no longer asks to try again for ever; it says there is no hire record, keeps the character and logs it out like any bot (#1314)
 - Pool: a startup reset no longer drops the lineage history of the bots it leaves in place, and the server log says when a `once:` token is already used and that the next reset needs a new one (#1314)
 - Mage: a direct `do blizzard` order is no longer answered `useless` in the first 10 seconds of a fight or outside one (Part of #1265)
