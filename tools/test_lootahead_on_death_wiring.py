@@ -48,13 +48,13 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
         self.assertIn("bool lootAheadOnDeath = false;", pure)
         self.assertIn("f.lootAheadOnDeath = c.lootAheadOnDeath;", pure)
 
-    def test_shipped_conf_default_is_one(self):
+    def test_shipped_conf_default_is_zero(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
 
     def test_docs_row_present(self):
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `1` |", docs)
+        self.assertIn(f"| `{KEY}` | `0` |", docs)
 
     def test_in_combat_key_is_read_copied_shipped_and_documented(self):
         glue = text("forever/src/host/run/TbRunFacts.cpp")
@@ -63,9 +63,9 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
         self.assertIn("bool lootAheadInCombat = false;", pure)
         self.assertIn("f.lootAheadInCombat = c.lootAheadInCombat;", pure)
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY_IN_COMBAT)} = 1$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY_IN_COMBAT)} = 0$")
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY_IN_COMBAT}` | `1` |", docs)
+        self.assertIn(f"| `{KEY_IN_COMBAT}` | `0` |", docs)
 
 
 class GlueOverride(unittest.TestCase):

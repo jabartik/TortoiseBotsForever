@@ -128,7 +128,7 @@ struct RunTuning
     bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
     bool bodyPullFloorFilter = false;                    // TortoiseBots.Run.BodyPullFloorFilter (off: every scanned unit vetoes; on: another floor's unreached unit is not counted)
     bool bodyPullAfterLap = false;                       // TortoiseBots.Run.StandPullBodyAfterLap (off: a body pull only arms inside the no-LOS band)
-    bool packMopUp = true;                               // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
+    bool packMopUp = false;                              // TortoiseBots.Run.PackMopUp (off: a far living pack unit the wait gave up on pauses the step)
     bool crewSweepInsideRadius = false;                  // TortoiseBots.Run.CrewSweepInsideRadius (off: a crew-guard row's 120 s reach tier pulls to radius + 8)
     bool gossipWaitCountsFight = false;                  // TortoiseBots.Run.GossipWaitCountsFight (off: fight ticks spend none of the wait-for-NPC timeout)
     bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)

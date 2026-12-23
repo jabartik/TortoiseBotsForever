@@ -191,8 +191,8 @@ lootAheadBodyRemainSec	2773	yes	filled	1	the marked loot-ahead dead body's Corps
 lootAheadPackUnits	2767	yes	filled	0	the plan unit rows near a point for the loot-ahead pack veto (TbRunFacts.cpp ReadLead): UnitsOfPlan + CheckPlanOnMap matched spawns + SpawnAliveOnMap, read while a loot-ahead death is pending or active
 lootAheadPackRowsRead	2803	yes	filled	1	true when serializable nearby plan unit rows (lootAheadPackRows) were read for the active loot-ahead corpse or loot step target
 lootAheadPackRows	2804	yes	filled	1	serializable plan unit rows near the active loot-ahead corpse or loot step target for decision capture and replay
-lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
-lootAheadInCombat	2878	A	config	6	TortoiseBots.Run.LootAheadInCombat (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the key that lets a death record near decay be looted during a fight by one DPS bot
+lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
+lootAheadInCombat	2878	A	config	6	TortoiseBots.Run.LootAheadInCombat (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that lets a death record near decay be looted during a fight by one DPS bot
 lootAheadDeadRead	2868	yes	filled	3	the dead bodies of the wanted entries within 80 yd of the lead read (StepWorld::LootAheadBodies, TbRunFacts.cpp CoreStepWorld) while a fight, its grace or a death record needs them (ReadLootAheadDeadFacts)
 lootAheadInCombatRead	2888	A	filled	5	TaskBags of the probe or ordered in-combat loot row (ReadLootAheadInCombatFacts)
 lootAheadInCombatItemHeld	2889	A	filled	3	the in-combat loot item is in a party bag

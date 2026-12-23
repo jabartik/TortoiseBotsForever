@@ -195,11 +195,11 @@ struct Config
     float followYd = 4.0f;                  // AiPlayerbot.RaidFollowDistance: the executor's stay deadband in a dungeon
     // TortoiseBots.Run.QuestSteps: the run's `quest` rows run (default 1). Off, a quest row pauses with its reason.
     bool questSteps = false;
-    // TortoiseBots.Run.LootAheadOnDeath (default 1): a wanted add that dies near the lead is looted before its corpse goes.
+    // TortoiseBots.Run.LootAheadOnDeath (default 0): a wanted add that dies near the lead is looted before its corpse goes.
     bool lootAheadOnDeath = false;
     // TortoiseBots.Run.WipeReturnOwnStand (default 0): after a wipe, a pull's own firing stand is no refusal for its own pack.
     bool wipeReturnOwnStand = false;
-    // TortoiseBots.Run.LootAheadInCombat (default 1): during a fight a death record near decay is looted by one DPS bot.
+    // TortoiseBots.Run.LootAheadInCombat (default 0): during a fight a death record near decay is looted by one DPS bot.
     bool lootAheadInCombat = false;
     std::uint32_t routeReturnFightCeilingSec = 120;
     bool walkBackAfterWonFight = false;

@@ -62,7 +62,7 @@ DEFAULTS = {
     "StandPullAwayLocate": "0",
     "BodyPullFloorFilter": "0",
     "StandPullBodyAfterLap": "0",
-    "PackMopUp": "1",
+    "PackMopUp": "0",
     "HazardRest": "0",
     "CrewSweepInsideRadius": "0",
     "GossipWaitCountsFight": "0",

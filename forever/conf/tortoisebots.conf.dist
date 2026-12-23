@@ -1693,10 +1693,10 @@ TortoiseBots.Run.QuestSteps = 1
 #                     entries within 80 yd of the lead; a mark is acted on only within 60 yd of the lead, and the unpulled-pack
 #                     and live-hostile vetoes still hold. If the fight outlasts the body, nothing changes: the loot rows hand over
 #                     or pause as they do without this key.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Run.LootAheadOnDeath = 1
+TortoiseBots.Run.LootAheadOnDeath = 0
 
 #
 #    TortoiseBots.Run.HunterLoneWolf
@@ -1741,10 +1741,10 @@ TortoiseBots.Run.WipeReturnOwnStand = 0
 #                     25 s left before it decays (or is unread and at least 35 s old), lies within 30 yd of the lead and has
 #                     no live hostile within 8 yd of it is looted by one DPS bot with no attacker on it (never the tank or
 #                     a healer). One order per fight per body; the order is capped at 15 s, then the fight goes on.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Run.LootAheadInCombat = 1
+TortoiseBots.Run.LootAheadInCombat = 0
 
 #
 #    TortoiseBots.Run.TetherIdleGuard
@@ -2017,10 +2017,10 @@ TortoiseBots.Run.StandPullBodyAfterLap = 0
 #                     with "pack not cleared". At most one mop-up pull per unit per step; a boss, a flier and a unit
 #                     farther out keep the pause. Re-read by .reload config; a running run uses the new value on its
 #                     next tick.
-#        Default:     1
+#        Default:     0
 #
 
-TortoiseBots.Run.PackMopUp = 1
+TortoiseBots.Run.PackMopUp = 0
 
 #
 #    TortoiseBots.Run.HazardRest
