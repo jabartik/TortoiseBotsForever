@@ -35471,6 +35471,8 @@ TB_RUN_FN void ScopeStandPullFacts(Run& r, Facts& f)
 {
     if (!StandPullPullRow(r))
         return;
+    if (!Tuning().patrolGateEndPull)
+        r.standPullCounted.clear(); // the key switched off mid-step: a counted patrol is another patrol again
     if (r.standPullOwnStep != r.step)
     {
         r.standPullOwn.clear();
@@ -36794,6 +36796,12 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         StandPullDecision const decision = DecideStandPull(sf);
                         if (decision.capMs > StandPullCapMs(r))
                             r.standPullCapMs = decision.capMs;
+                        // TortoiseBots.Run.PatrolGateEndPull: the first end narrows the clearance instead of pausing, and
+                        // the wait below goes on (it takes back a return in flight). The second end pauses: nothing is
+                        // being pulled here.
+                        bool const narrowed = hold.bounded && !r.standPullEndStage &&
+                            PatrolGateEndDue(r, decision.verdict) &&
+                            PatrolGateHoldEnd(r, f, s, {}, *blocker, clearYd, clearYd, dt);
                         if (decision.verdict == StandPullVerdict::PlainPull)
                         {
                             MarkStandPullSpent(r);
@@ -36804,7 +36812,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                                 " s: plain pull";
                             return nullptr;
                         }
-                        if (decision.verdict == StandPullVerdict::Pause)
+                        if (decision.verdict == StandPullVerdict::Pause && !narrowed)
                         {
                             std::uint32_t const rowMs = r.standPullMs;
                             MarkStandPullSpent(r);
@@ -38064,6 +38072,15 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
         return false;
     if (u.evading || u.fleeing || StepFightUnitRan(r, u.guid) || u.summon)
         return false;
+    auto const later = [&](float x, float y, float z)
+    {
+        return r.plan && !ai::StepOwnsUnit(*s, u.entry, x, y, z) &&
+            ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team);
+    };
+    // A patrol the gate counted into this pull that a later row owns is that row's again once it is out of the fight:
+    // pulled again from its home it would bring that row's pack.
+    if (r.standPullCounted.count(u.guid) && (u.spawnOfLaterRow || (u.homeRead && later(u.homeX, u.homeY, u.homeZ))))
+        return true;
     if (StepFightProtectedOwn(r, f, u))
         return false;
     // R1: another formation's, on a stand-pull pull row.
@@ -38080,13 +38097,8 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
     bool const seen = firstSeen != r.stepFightFirstSeen.end();
     float const hx = u.homeRead ? u.homeX : u.x, hy = u.homeRead ? u.homeY : u.y, hz = u.homeRead ? u.homeZ : u.z;
-    if (r.plan)
-    {
-        auto const later = [&](float x, float y, float z)
-        { return !ai::StepOwnsUnit(*s, u.entry, x, y, z) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team); };
-        if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
-            return true;
-    }
+    if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
+        return true;
     // R3: read in no formation, both its home and the place it was first read beyond the assist radius of every own spawn's home.
     // A row with no matched enemy of its own has no spawn to measure against: a stranger of an entry the row does not list is
     // released there.

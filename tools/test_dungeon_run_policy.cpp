@@ -64471,6 +64471,47 @@ static void TestPatrolGateEndWaitsForTheTargetInTheSecondHold()
     CHECK(Tick(r, f) == "pullback 9");
 }
 
+// The counted pull's fight: the pack's two (9, 10) and the patrol's two (20, 21) engaged with the party.
+static Facts GateEndCountedFight(Run& r, const Facts& f)
+{
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    fight.stepFightRead = true;
+    fight.standPatrols.clear();
+    fight.standPullOwnRead = {100};
+    for (std::uint64_t guid : {9, 10, 20, 21})
+    {
+        UnitFact u = guid < 20 ? PatrolUnit(guid, 11368, 5.0f, 100) : GatePatrol(guid, -5.0f);
+        u.engaged = u.hitsParty = true;
+        fight.engagedUnits.push_back(u);
+    }
+    Tick(r, fight);
+    Tick(r, fight);
+    return fight;
+}
+
+// ... and after it: only patrol unit 20 lives, 12 yd from the stand.
+static Facts GateEndSurvivor(const Facts& fight)
+{
+    Facts after = fight;
+    after.anyInCombat = false;
+    after.units.clear();
+    after.engagedUnits.clear();
+    after.packClearRepulls = 3; // a survivor is pulled again before the row pauses on it
+    for (std::uint64_t guid : {9, 10, 20, 21})
+    {
+        OwnUnitFact u = Held(guid, guid < 20 ? 11368 : 10471, 50, guid == 20 ? OwnUnitState::Alive : OwnUnitState::Dead);
+        u.x = -12262.0f;
+        u.y = -1497.5f;
+        u.z = 132.8f;
+        u.formation = guid < 20 ? 100 : 200;
+        u.formationRead = true;
+        after.stepFightUnits.push_back(u);
+    }
+    return after;
+}
+
 // The patrol stays 15 yd away through both holds: its two units count into the pull (2 of the pack + 2 = the limit
 // of 4), and the shot goes out.
 static void TestPatrolGateEndCountsThePatrolIn()
@@ -64497,39 +64538,12 @@ static void TestPatrolGateEndCountsThePatrolIn()
     CHECK(r.joinerPack.count(20) && r.joinerPack.count(21));
 
     // The fight: the counted units are this pull's, no joiners.
-    Facts fight = f;
-    fight.anyInCombat = true;
-    fight.engagedRead = true;
-    fight.stepFightRead = true;
-    fight.standPatrols.clear();
-    fight.standPullOwnRead = {100};
-    for (std::uint64_t guid : {9, 10, 20, 21})
-    {
-        UnitFact u = guid < 20 ? PatrolUnit(guid, 11368, 5.0f, 100) : GatePatrol(guid, -5.0f);
-        u.engaged = u.hitsParty = true;
-        fight.engagedUnits.push_back(u);
-    }
-    Tick(r, fight);
-    Tick(r, fight);
+    Facts const fight = GateEndCountedFight(r, f);
     CHECK(r.joinerAdds.empty());
     CHECK(r.stepOwnFought.count(20) && r.stepOwnFought.count(21));
 
     // The pack is dead, one patrol unit walked home alive: the row is not done.
-    Facts after = fight;
-    after.anyInCombat = false;
-    after.units.clear();
-    after.engagedUnits.clear();
-    after.packClearRepulls = 3; // a survivor is pulled again before the row pauses on it
-    for (std::uint64_t guid : {9, 10, 20, 21})
-    {
-        OwnUnitFact u = Held(guid, guid < 20 ? 11368 : 10471, 50, guid == 20 ? OwnUnitState::Alive : OwnUnitState::Dead);
-        u.x = -12262.0f;
-        u.y = -1497.5f;
-        u.z = 132.8f;
-        u.formation = guid < 20 ? 100 : 200;
-        u.formationRead = true;
-        after.stepFightUnits.push_back(u);
-    }
+    Facts after = GateEndSurvivor(fight);
     for (std::uint32_t i = 0; i < 5; ++i)
         Tick(r, after);
     CHECK(r.state == State::Running && r.step == 1);
@@ -64542,6 +64556,59 @@ static void TestPatrolGateEndCountsThePatrolIn()
     for (std::uint32_t i = 0; i < 5 && r.step == 1; ++i)
         Tick(r, after);
     CHECK(r.step == 2);
+}
+
+// A counted patrol that a later row owns (by the plan's spawn, or its home in that row's area) is that row's again once
+// it is out of the fight: the row is done and nothing pulls it from there. While it still fights it holds the row.
+static void TestPatrolGateEndReleasesALaterRowsPatrol()
+{
+    for (bool const bySpawn : {true, false})
+    {
+        PatrolGateEndKeys const keys(true);
+        DungeonPlan plan = PatrolPullPlan();
+        PlanStep later = PullStep(-12100.0f, {10471});
+        later.y = -1497.5f;
+        later.z = 132.8f;
+        later.radius = 10.0f;
+        plan.steps.push_back(later);
+        Run r = Start(&plan, 1);
+        Facts f = GateEndFacts();
+        f.units.push_back(PatrolUnit(10, 11368, 23.0f, 100));
+        f.units.front().packGuids = {10};
+        f.standPatrols = {GatePatrol(20, -15.0f), GatePatrol(21, -27.0f)};
+        GateEndFirstHold(r, f);
+        for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(Tick(r, f) == "pullback 9");
+        Facts fight = GateEndCountedFight(r, f);
+        auto const laterRows = [&](std::vector<OwnUnitFact>& units)
+        {
+            for (OwnUnitFact& u : units)
+                if (u.guid == 20)
+                {
+                    u.spawnOfLaterRow = bySpawn;
+                    u.homeRead = true;
+                    u.homeX = bySpawn ? -12262.0f : -12100.0f;
+                    u.homeY = -1497.5f;
+                    u.homeZ = 132.8f;
+                }
+        };
+        // Still fighting us: the row is not done.
+        Facts fighting = GateEndSurvivor(fight);
+        laterRows(fighting.stepFightUnits);
+        fighting.anyInCombat = true;
+        fighting.engagedUnits = {fight.engagedUnits[2]};
+        for (std::uint32_t i = 0; i < 5; ++i)
+            Tick(r, fighting);
+        CHECK(r.state == State::Running && r.step == 1);
+        Facts after = GateEndSurvivor(fight);
+        laterRows(after.stepFightUnits);
+        std::string orders;
+        for (std::uint32_t i = 0; i < 5 && r.step == 1; ++i)
+            orders += Tick(r, after);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(!Has(orders, "pullback 20"));
+    }
 }
 
 // Four patrol units with the pack's two: 6 units, over the row's 4: the pause names the sum and the units.
@@ -71340,6 +71407,50 @@ static void TestStandPullFightBackReturnHoldsForPatrolAtFiringStand()
         CHECK(Tick(r, approach).empty());
         CHECK(r.state == State::Running && r.pulls == 0);
         CHECK(Has(r.note, "waiting at the fight point for patrol"));
+    }
+}
+
+// TortoiseBots.Run.PatrolGateEndPull (#1265): the fight-back row's walk back to its firing stand waits for the same
+// patrols. The first end of that hold narrows the clearance too: past 20 yd the tank walks to the stand, inside it the
+// second hold ends in the pause.
+static void TestPatrolGateEndNarrowsTheFightBackReturn()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    for (float const away : {25.0f, 15.0f})
+    {
+        PatrolGateEndKeys const keys(true);
+        UnitFact blocker = Unit(20, 10471, away);
+        blocker.hostile = true;
+        blocker.patrols = true;
+        blocker.formation = 200;
+        blocker.cycleMs = 40000;
+        blocker.level = 60;
+        blocker.x = kDmnTX + away;
+        blocker.y = kDmnTY;
+        blocker.z = kDmnTZ;
+        Run r = Start(&plan, 2);
+        Facts f = DmnEdgeFacts();
+        f.standPartyLevel = 60;
+        f.leadX = kDmnS2bX;
+        f.leadY = kDmnS2bY;
+        f.leadZ = kDmnS2bZ;
+        f.units[0].patrols = true;
+        f.units[0].formation = 100;
+        f.units[0].losLead = false;
+        f.standPatrols = {f.units[0], blocker};
+        f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
+        for (int i = 0; i < 400 && r.state == State::Running && !CountEvents(r, "patrol-gate-narrow"); ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Running && CountEvents(r, "patrol-gate-narrow") == 1);
+        if (away > 20.0f)
+        {
+            CHECK(Tick(r, f) == "move 393.3 320.0 9.9" + FightRange(plan));
+            CHECK(r.state == State::Running);
+            continue;
+        }
+        for (int i = 0; i < 400 && r.state == State::Running; ++i)
+            CHECK(Tick(r, f).find("move 393.3 320.0") == std::string::npos);
+        CHECK(r.state == State::Paused && r.pulls == 0);
     }
 }
 
@@ -119729,6 +119840,8 @@ int main()
     TestPatrolGateEndReleasesThePlainPull();
     TestPatrolGateEndWithoutAPatrol();
     TestPatrolGateEndKeyOffPausesAsBefore();
+    TestPatrolGateEndReleasesALaterRowsPatrol();
+    TestPatrolGateEndNarrowsTheFightBackReturn();
     TestPatrolWalksAwayReadsTheWay();
     TestPatrolStandPullWaitsForAPatrolNearThePullsWay();
     TestPatrolStandPullIgnoresAnotherFloor();
