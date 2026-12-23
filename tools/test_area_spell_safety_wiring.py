@@ -85,12 +85,31 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertIn('Event event("do", "", &fromPlayer);', CHAT)
         self.assertIn("engine->ExecuteAction(name, event)", CHAT)
         run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
-        self.assertLess(run.index("action->SetPlayerOrder(ai::IsPlayerOrder("), run.index("action->isUseful()"))
+        self.assertIn("bool const ordered = ai::IsPlayerOrder(", run)
+        self.assertLess(run.index("action->SetPlayerOrder(ordered)"), run.index("action->isUseful()"))
         self.assertIn("action->SetPlayerOrder(false);", run)
         useful = body(GENERIC, "bool CastSpellAction::isUseful()")
         self.assertIn("!playerOrder && ai::AreaSafetyVetoes(playerOrder,", useful)
         for path in ("rogue/RogueActions.h", "warrior/WarriorActions.h"):
             self.assertIn("!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach()", (AI / "strategy" / path).read_text())
+
+    def test_a_players_order_skips_the_fight_clock_of_blizzard(self):
+        # The bot's own Blizzard waits ten seconds into a fight; `do blizzard` outside one or right at its start does not.
+        useful = body((AI / "strategy/mage/MageActions.h").read_text(), "class CastBlizzardAction", "\n\t};")
+        self.assertRegex(useful, r"CastSpellAction::isUseful\(\) &&\s*\(playerOrder \|\|",
+                         "a player's direct order is still held by the fight clock")
+
+    def test_a_players_channel_outlives_the_target_count_at_its_start(self):
+        # An ordered Volley or Blizzard on an idle pack has pulled nothing yet: the count of targets does not stop it.
+        run = body(ENGINE, "ActionResult Engine::ExecuteAction(")
+        self.assertIn("ai->NoteOrderedChannel(channelBefore)", run, "an ordered channel is not told from the bot's own")
+        self.assertIn("ai->NoteOrderedChannel(channelBefore)", CUSTOM)
+        stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
+        self.assertIn("ai->OrderedChannelSpared(spell)", stop)
+        for name, trigger in (("mage", "Blizzard"), ("hunter", "Volley"), ("warlock", "RainOfFire")):
+            check = body(CHANNELS[name], "bool %sChannelCheckTrigger::IsActive()" % trigger)
+            self.assertRegex(check, r"return !ai->OrderedChannelSpared\(spell\) &&[^;]*< 2;",
+                             trigger + ": the '< 2 targets' rule stops a player's channel at once")
 
     def test_the_fight_counts_master_and_controlled_units(self):
         fights = body(TARGET, "bool CcGuard::FightsGroup(")

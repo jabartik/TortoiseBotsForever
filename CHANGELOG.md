@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Hire: `.bot logout` on a hire with no ledger row no longer asks to try again for ever; it says there is no hire record, keeps the character and logs it out like any bot (#1314)
+- Pool: a startup reset no longer drops the lineage history of the bots it leaves in place, and the server log says when a `once:` token is already used and that the next reset needs a new one (#1314)
+- Mage: a direct `do blizzard` order is no longer answered `useless` in the first 10 seconds of a fight or outside one (Part of #1265)
+- Area channels: a Blizzard, Volley, Rain of Fire or Hurricane a player ordered is no longer stopped for having too few targets in its first 3 seconds, so it can pull an idle pack; crowd control in the blast still stops it (Part of #1265)
+- Travel: with `AiPlayerbot.AsyncTravelPartitions = 1`, quest searches now stay on the world thread, so reloading quests can no longer free quest data a background search is reading (#1301)
 - Warrior: the Protection tank casts Battle Shout on itself for threat, only with 3 or more enemies within 10 yards, 40 or more rage and 10 seconds apart (it was aimed at the enemy and always refused)
 - Hunter: Flare is thrown at the ground where a stealthed or invisible enemy was last seen, only when such an enemy fights the group or was seen in the last 10 seconds within 30 yards, and never without one
 - Bots: replacing an equipped bag, quiver or pouch that still holds items is refused when its contents have no room in the new one or elsewhere; nothing is destroyed any more and the bot says it once (#1314)

@@ -32,6 +32,9 @@ namespace ai
     constexpr std::uint32_t kAreaChannelEmptyMs = 1000;
     // A watch whose last look is older than this belongs to an earlier channel.
     constexpr std::uint32_t kAreaChannelStaleMs = 3000;
+    // A channel a player ordered (`do blizzard`) may stand on an idle pack that its damage has not pulled yet: for this
+    // long after its start, too few targets do not stop it. Crowd control in reach still does.
+    constexpr std::uint32_t kOrderedChannelGraceMs = 3000;
 
     // Whether a crowd-controlled unit moves about while held: polymorph (the core's IsPolymorphed) or any other confuse
     // aura.
@@ -288,6 +291,18 @@ namespace ai
         bool fightingEnemyInside = false; // a living enemy that fights the group inside the radius
     };
 
+    // The last channel a player's order started on this bot (spellId 0: none).
+    struct OrderedChannel
+    {
+        std::uint32_t spellId = 0;
+        std::uint32_t startMs = 0;
+    };
+
+    inline bool TargetCountSpared(OrderedChannel const& ordered, std::uint32_t spellId, std::uint32_t nowMs)
+    {
+        return ordered.spellId != 0 && ordered.spellId == spellId && nowMs - ordered.startMs < kOrderedChannelGraceMs;
+    }
+
     // The state of one bot's running channel between looks.
     struct AreaChannelWatch
     {
@@ -303,7 +318,8 @@ namespace ai
     // kAreaChannelEmptyMs. A new uninvolved creature walking in never stops it (the damage is done). A stop clears the
     // watch, so the next cast starts a fresh one.
     template <typename Look>
-    inline bool AreaChannelShouldStop(AreaChannelWatch& watch, std::uint32_t spellId, std::uint32_t nowMs, Look look)
+    inline bool AreaChannelShouldStop(AreaChannelWatch& watch, std::uint32_t spellId, std::uint32_t nowMs, Look look,
+        bool countSpared = false)
     {
         if (!watch.started || watch.spellId != spellId || nowMs - watch.lastLookMs > kAreaChannelStaleMs)
         {
@@ -322,7 +338,7 @@ namespace ai
         {
             stop = true;
         }
-        else if (seen.fightingEnemyInside)
+        else if (seen.fightingEnemyInside || countSpared)
         {
             watch.emptyOpen = false;
         }

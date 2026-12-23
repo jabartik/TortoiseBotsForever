@@ -112,8 +112,14 @@ int main()
     CHECK(store::LineageSize(200) == 4);
     CharacterDatabase.failLineageInserts = false;
 
+    // An empty keep list is not "keep nobody": a caller whose read failed hands one over, and nothing may go.
+    std::size_t const rowsBefore = CharacterDatabase.lineageRows.size();
+    store::Reset({});
+    CHECK(CharacterDatabase.lineageRows.size() == rowsBefore && rowsBefore != 0);
+    CHECK(store::IsAlt(201));
+
     // The pool reset clears the rows and the memory.
-    store::Reset();
+    store::Reset({}, store::kPoolIsEmpty);
     CHECK(CharacterDatabase.lineageRows.empty());
     CHECK(!store::IsAlt(201) && !store::IsAlt(203));
     CHECK(store::LineageSize(200) == 1);

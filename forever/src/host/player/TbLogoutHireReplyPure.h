@@ -15,6 +15,7 @@ enum class HireLogoutOutcome
     QueuedBeforeJoin,// the same, for a hire that had not joined its master's group yet
     NotQueuedStays,  // the hire's ledger row could not be read: nothing changed, the hire stays and may be dismissed again
     NotQueuedEnded,  // the hire ended but the deletion mark could not be written: the next server start finishes it
+    NoRecord,        // the hire has no ledger row: it is no hire any more, and the ordinary logout follows
 };
 
 inline std::string HireLogoutReply(std::string const& botName, HireLogoutOutcome outcome)
@@ -34,6 +35,8 @@ inline std::string HireLogoutReply(std::string const& botName, HireLogoutOutcome
         case HireLogoutOutcome::NotQueuedEnded:
             return head + "the hire is over, but its deletion could not be recorded yet; "
                 "the server finishes it at its next start";
+        case HireLogoutOutcome::NoRecord:
+            return head + "it has no hire record any more, so it is logged out like any bot and its character is kept";
     }
     return head + "not dismissed";
 }

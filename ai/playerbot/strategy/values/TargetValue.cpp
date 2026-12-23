@@ -785,7 +785,7 @@ bool CcGuard::AreaChannelStop(Spell const* spell)
             }
         }
         return look;
-    });
+    }, ai->OrderedChannelSpared(spell));
     {
         std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
         AreaChannelWatches()[key] = watch;

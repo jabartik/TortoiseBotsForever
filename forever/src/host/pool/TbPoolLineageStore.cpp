@@ -140,15 +140,33 @@ void Load()
     } while (result->NextRow());
 }
 
-void Reset()
+void Reset(std::vector<std::uint32_t> const& keep, bool poolIsEmpty)
 {
+    if (keep.empty() && !poolIsEmpty)
+    {
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: no lineage row deleted: nobody is named to stay and the pool was not said to be empty");
+        return;
+    }
     State& s = Get();
     s.records.clear();
     s.lines.clear();
     s.lastCreatedAt = 0;
     s.pending.clear();
-    if (TbCharStore::HasColumns(kTableName, {}))
+    if (!TbCharStore::HasColumns(kTableName, {}))
+        return;
+    if (keep.empty())
+    {
         TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}`", kTableName));
+        return;
+    }
+    // A table without `guid` cannot say whose row is whose: it is left as it is.
+    if (!TbCharStore::HasColumns(kTableName, { "guid" }))
+        return;
+    std::string list;
+    for (std::uint32_t const guid : keep)
+        list += (list.empty() ? "" : ",") + std::to_string(guid);
+    TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `guid` NOT IN ({})", kTableName, list));
+    Load();
 }
 
 bool Ready()

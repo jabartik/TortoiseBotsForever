@@ -43,7 +43,7 @@ def main():
 
     # Every method of the contract has a definition here (the pure decisions are not methods).
     methods = [
-        "Claim", "DismissNow", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
+        "Claim", "DismissNow", "DropUnrecorded", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
         "IsBoundByHirer", "MarkGrouped", "SetGearTier", "GearTier", "BeginCommand", "ConfirmCommand",
         "CancelCommand", "EndCommand", "CommandedHireCount", "KeepInstanceAfterPartyMove", "OnGroupMemberRemoved",
         "OnGroupDisband", "OnMasterLogin", "OnMasterLogout", "Update", "HireEnded", "IsDismissalPending",

@@ -624,6 +624,9 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
     }
     // A hire is not a bot that may be parked: logging it out ends the hire and deletes its character,
     // and no fee is returned (the fee is for the hire that ran).
+    // A hire with no ledger row is no hire any more and is logged out like any bot.
+    if (HireLifecycle::Instance().DropUnrecorded(bot->GetGUID()))
+        Say(player, playercmd::HireLogoutReply(bot->GetName(), playercmd::HireLogoutOutcome::NoRecord));
     if (HireLifecycle::Instance().IsHired(bot->GetGUID()))
     {
         ObjectGuid const hireGuid = bot->GetGUID();

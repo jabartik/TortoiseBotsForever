@@ -326,6 +326,20 @@ bool HireLifecycle::DismissNow(ObjectGuid botGuid, char const* reason)
     return Dismiss(record, reason ? reason : "released", false);
 }
 
+bool HireLifecycle::DropUnrecorded(ObjectGuid botGuid)
+{
+    uint32_t const low = static_cast<uint32_t>(botGuid.GetCounter());
+    if (m_hired.find(low) == m_hired.end())
+        return false;
+    // COUNT(*) answers one row, so a null answer is a read failure and only a 0 is a missing row.
+    QueryResult const count = HireQuery("SELECT COUNT(*) FROM `tb_hire` WHERE `character_guid` = " + std::to_string(low));
+    if (!count || count->Fetch()[0].GetUInt64() != 0)
+        return false;
+    TC_LOG_WARN("tortoisebots", "TortoiseBots: hired bot {} has no hire ledger row; it is no longer a hire and its character is left in place", low);
+    Forget(botGuid);
+    return true;
+}
+
 bool HireLifecycle::DismissForRefund(ObjectGuid botGuid, char const* reason)
 {
     auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));

@@ -45,6 +45,10 @@ public:
     // deletion is recorded. False for a bot that is not a hire, and for a hire whose ledger row could not be read:
     // that hire is left as it was, so the caller can say so and the owner can try again.
     bool DismissNow(ObjectGuid botGuid, char const* reason);
+    // A live hire whose ledger row is counted missing (the table answered and holds none) is no hire any more: nothing
+    // could ever queue its deletion. Its record is dropped, the character is left alone and true is returned. False for
+    // a bot that is not a hire, for one that has its row, and when the read did not answer.
+    bool DropUnrecorded(ObjectGuid botGuid);
     // C6, a cancelled hire that refunds its fee: DismissNow, and true only when the character's deletion is
     // recorded: its ledger row found and marked 'dismissed', the deletion queued (a restart's ledger recovery
     // deletes any row left). False for a bot that is not a hire. The caller refunds only on true

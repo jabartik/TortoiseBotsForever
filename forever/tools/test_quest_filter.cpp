@@ -141,6 +141,14 @@ int main()
     assert(ai::ShouldDropUnresolvableQuest(10u, 10u));
     assert(ai::ShouldDropUnresolvableQuest(15u, 10u));
 
+    // #1301: a search whose purposes include a quest one, or all of them, never runs on a worker.
+    assert(!ai::TravelSearchMayUseWorker(true, 0u));
+    for (unsigned bit = 0; bit < 6; ++bit)
+        assert(!ai::TravelSearchMayUseWorker(true, 1u << bit));
+    assert(!ai::TravelSearchMayUseWorker(true, (1u << 5) | (1u << 6)));
+    assert(ai::TravelSearchMayUseWorker(true, 1u << 6));
+    assert(!ai::TravelSearchMayUseWorker(false, 1u << 6));
+
     std::cout << "test_quest_filter: PASS\n";
     return 0;
 }

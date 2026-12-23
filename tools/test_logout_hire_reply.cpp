@@ -50,6 +50,13 @@ int main()
     CHECK(!Has(ended, "try again"));
     CHECK(Has(ended, "next start"));
 
+    // No ledger row: no claim of a deletion, no invitation to retry, and the player is told the character stays.
+    std::string const none = HireLogoutReply("Aria", HireLogoutOutcome::NoRecord);
+    CHECK(Has(none, "no hire record"));
+    CHECK(Has(none, "character is kept"));
+    CHECK(!Has(none, "is deleted"));
+    CHECK(!Has(none, "try again"));
+
     std::printf("test_logout_hire_reply: %d checks passed\n", checks);
     return 0;
 }
