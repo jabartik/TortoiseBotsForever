@@ -80,6 +80,7 @@
 #include "host/TbPoolHelpers.h"
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
+#include "playerbot/CorpseEntrancePolicy.h"
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
