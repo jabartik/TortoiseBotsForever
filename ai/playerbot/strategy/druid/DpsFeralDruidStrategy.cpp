@@ -110,8 +110,8 @@ void DpsFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
         NextAction::array(0, new NextAction("shifting power", ACTION_HIGH - 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "faerie fire (feral)",
-        NextAction::array(0, new NextAction("faerie fire (feral)", ACTION_NORMAL + 5), NULL)));
+        "faerie fire",
+        NextAction::array(0, new NextAction("faerie fire", ACTION_NORMAL + 5), NULL)));
 
     // mod-playerbots parity (DRU-5): execute-bite outranks everything
     // below (a dying target dies now); strictly above the faerie-fire row

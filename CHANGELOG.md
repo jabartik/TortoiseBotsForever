@@ -27,6 +27,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Arms warrior bots now use Slam between Mortal Strikes while standing still; before, they never cast it.
 - Warrior tank bots now use Last Stand at low health and keep Shield Wall for critical health; only a tank without Last Stand uses the Wall at low health.
 - Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, down to 20 % mana (40 % inside dungeons and raids).
+- Bear and cat druid bots now put Faerie Fire on their target in a fight; before, they only did it on the pull.
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
@@ -53,10 +54,23 @@ All notable changes to TortoiseBotsForever are documented here.
 - Rogue bots can use Shank with a weapon in the off hand (`TortoiseBots.Run.RogueShank = 1`, off by default).
 - Elemental shaman bots cast Chain Lightning on a single enemy while above half mana.
 - Enhancement shaman bots use Rage of the Farseer on bosses, enemy players and fights where they are badly outnumbered.
+- Bear druid bots now use Barkskin at medium health.
+- Run leader: a pause because a pack holds a resume (`would walk into a live pack`, `a pack holds the way to the firing stand`) now says `resume again to go on anyway`; a second resume lifts that gate once for the step, a stand pull then going as a plain pull (#1265)
+- Run: in dungeon runs the tank now finishes the walk back to the fight point before attacking again (a mob on a healer is still taken at once); off by default, `TortoiseBots.Run.StandHoldOwnsTank = 1` turns it on (#1265)
+- Dungeon runs: with `TortoiseBots.Run.RestSettleMs` a full rest waits until the healer's buffs are cast and his mana is back (default off) (#1265)
+- Bear druid bots now keep Demoralizing Roar on a single elite or boss too, not only on groups of three.
+- Dungeon runs: a plain weapon-shot pull (not a pull spell) can stop the walking tank for his shot instead of walking on into the pack, on plan `pull` rows with flag `1048576`, or on every such pull that is not a player's own with `TortoiseBots.Run.PullShotStop = 1` (default off) (#1265)
+- Run: a fish that joined a fight and hurts nobody is no longer chased into the water, waited for or a reason to refuse the wipe return (#1265)
+- Run: a loot step walks the looter into the loot code's own range of a chest before opening it, and a chest refused as too far is walked to once more before the run pauses (#1265)
+- Balance druid bots now cast Starfire when Eclipse has stored a faster one, and Wrath otherwise, instead of Starfire every five seconds.
+- Run leader: a plan `pull` or `boss` row can set a kill order (flag `32768`, five-man parties): the skull then follows the pull row's own `entries` order, or on a boss row the `kill_first` boss-tactic priorities, instead of going to a mana user first, and crowd control may still hold one mob of such a type while another stays free. Rows without the flag play as before (#1265)
+- Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows (where the server refills its ammunition, outside a dungeon run, it still changes kinds); a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
+- Cat druid bots now use Ferocious Bite at five points while Rip still has four seconds and energy is 60 or more.
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)
 - Run: a resting run's host bots with fewer than 8 free bag slots throw out grey junk, cheapest first, with the run start's keep-list, behind `TortoiseBots.Run.JunkAtRests` (default off; #1265)
+- Cat druid bots now use Shifting Power at 50 energy or less, not only below 30.
 - Run: a member standing in, or within 3 yd of, a hostile damaging ground effect (a dead ghoul's poison cloud) is walked 4 yd clear of it while the run waits or rests, and no rest starts or runs meanwhile, behind `TortoiseBots.Run.HazardRest` (default off; events `hazard-rest`, `hazard-rest-end`)
 - Run leader: after a full wipe the return no longer refuses with `a direct step has not been crossed` for a direct step the lead bot had already crossed before it died; the party is teleported to the last reached point beyond it. A direct step never crossed still refuses (#1265)
 - Reloading quests while the module is switched off no longer leaves bots holding freed quest data, which could crash the server after it is switched on again (codeofthelich).

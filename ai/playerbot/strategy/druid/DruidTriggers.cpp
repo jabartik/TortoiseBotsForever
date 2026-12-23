@@ -7,6 +7,8 @@
 #include "playerbot/policy/heal/OocRebirthPolicy.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
 #include "playerbot/policy/class/DruidRootsKitePolicy.h"
+#include "playerbot/policy/class/DruidRotationPolicy.h"
+#include "SpellAuraEffects.h"
 #include "DruidTriggers.h"
 #include "DruidActions.h"
 
@@ -113,11 +115,11 @@ bool FerociousBiteTimeTrigger::IsActive()
     if (AI_VALUE2(uint8, "combo", "current target") < 5)
         return false;
 
-    // At 5 CP bite only when Rip is absent or healthy (>10 s left), so
-    // bite never clips a Rip refresh. (Donor also checks savage roar —
-    // no such spell in 1.18.1.)
+    // At 5 CP bite when Rip is absent, or has 4 s or more left and the energy
+    // is there: the points are back before Rip needs them again. Rip lasts
+    // 12 s, so a longer wait meant the bite practically never came.
     Aura* rip = ai->GetAura("rip", target, true);
-    return !rip || rip->GetDuration() > 10000;
+    return ShouldTimedBite(rip != nullptr, rip ? rip->GetDuration() : 0, AI_VALUE2(uint8, "energy", "self target"));
 }
 
 bool OocRebirthTrigger::IsTargetValid(Unit* target)
@@ -205,6 +207,25 @@ bool LacerateTrigger::IsActive()
     return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs);
 }
 
+bool DemoralizingRoarOnEliteTrigger::IsActive()
+{
+    if (!DebuffTrigger::IsActive())
+        return false;
+
+    Unit* target = GetTarget();
+    Creature* creature = target ? target->ToCreature() : nullptr;
+    if (!creature || !creature->IsElite())
+        return false;
+
+    // A warrior's shout at least as strong would keep the roar off, to be cast again every global cooldown.
+    Aura* shout = ai->GetAura("demoralizing shout", target);
+    AuraEffect const* reduction = shout ? shout->GetEffect(EFFECT_0) : nullptr;
+    uint32 const roarId = AI_VALUE2(uint32, "spell id", "demoralizing roar");
+    SpellInfo const* roar = roarId ? sSpellMgr->GetSpellInfo(roarId, DIFFICULTY_NONE) : nullptr;
+    return roar && !ShoutCoversRoar(reduction ? reduction->GetAmountAsInt() : 0,
+        int32(roar->GetEffect(EFFECT_0).CalcValue(bot, nullptr, target)));
+}
+
 bool HurricaneChannelCheckTrigger::IsActive()
 {
     Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
@@ -223,7 +244,7 @@ bool ShiftingPowerTrigger::IsActive()
     if (!ai->HasAura("cat form", bot))
         return false;
 
-    if (AI_VALUE2(uint8, "energy", "self target") >= 30)
+    if (!ShouldShiftForEnergy(AI_VALUE2(uint8, "energy", "self target")))
         return false;
 
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;

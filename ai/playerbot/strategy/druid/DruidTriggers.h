@@ -177,6 +177,15 @@ namespace ai
         bool IsActive() override;
     };
 
+    // One elite or boss without the roar: the case the bear's three-mob pack row does not reach.
+    class DemoralizingRoarOnEliteTrigger : public DebuffTrigger
+    {
+    public:
+        DemoralizingRoarOnEliteTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "demoralizing roar") {}
+        std::string getName() override { return "demoralizing roar on elite"; }
+        bool IsActive() override;
+    };
+
     class FaerieFireFeralTrigger : public DebuffTrigger
     {
     public:
@@ -280,25 +289,13 @@ namespace ai
         bool IsActive() override;
     };
 
-    // Tortoise Balance redesign: Eclipse capstone (talent 320, spell 51444).
-    // Wrath crit → "Arcane Eclipse" buff (spell 51443) → boosts Arcane damage
-    //   → bot pivots to spam Starfire during the ~10 sec window.
-    // Starfire crit → "Nature Eclipse" buff (spell 51442) → boosts Nature damage
-    //   → bot pivots to spam Wrath during the ~10 sec window.
-    // Each Eclipse has a 30-sec internal cooldown; only one active at a time.
-    // Spell names in spell_template:
-    //   51442 "Nature Eclipse"  (school 3 Nature, durationIndex 8 ~30 sec)
-    //   51443 "Arcane Eclipse"  (school 6 Arcane, durationIndex 8 ~30 sec)
-    class HasArcaneEclipseTrigger : public HasAuraTrigger
+    // Forever's Eclipse: Wrath stores charges (408255), each makes one Starfire faster. By id: the talent passive
+    // carries the same name.
+    class EclipseChargesTrigger : public Trigger
     {
     public:
-        HasArcaneEclipseTrigger(PlayerbotAI* ai) : HasAuraTrigger(ai, "arcane eclipse") {}
-    };
-
-    class HasNatureEclipseTrigger : public HasAuraTrigger
-    {
-    public:
-        HasNatureEclipseTrigger(PlayerbotAI* ai) : HasAuraTrigger(ai, "nature eclipse") {}
+        EclipseChargesTrigger(PlayerbotAI* ai) : Trigger(ai, "eclipse charges") {}
+        bool IsActive() override { return bot->HasAura(408255); }
     };
 
     class BashInterruptEnemyHealerSpellTrigger : public InterruptEnemyHealerTrigger
