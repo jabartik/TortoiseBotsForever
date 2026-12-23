@@ -3861,7 +3861,8 @@ struct Run
     std::uint32_t restQuietMs = 0;
     bool restMet = false;
     bool restSettling = false;
-    std::uint32_t restSettleSpentMs = 0;
+    std::uint32_t restSettleSpentMs = 0;    // the row's whole wait, across its fights
+    std::uint32_t restSettleStintMs = 0;    // ... and the part since its last fight, not yet given back to restRowMs
     // The rest cap extension (TortoiseBots.Run.RestCapExtend): the party's minimum readings one window ago, so a
     // full-flag rest row at its cap can tell a party still drinking or regenerating from one that stalled.
     std::uint32_t restWindowMs = 0; // how long ago the sample was taken
@@ -8290,6 +8291,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.restRowMs = 0;
     r.restSettling = false;
     r.restSettleSpentMs = 0;
+    r.restSettleStintMs = 0;
     ResetRestCapExtend(r);
     r.fullRestCapShort = false;
     r.wipeFullRestKeepStep = static_cast<std::size_t>(-1); // a step entered again (a skip, a resume that used it) keeps no full-rest owed from a cap pause
@@ -60596,9 +60598,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.restDue = !fleeLive && (!skirmishEnd || r.skirmishRestMs < kRestCapMs || f.minHealthPct < kWalkFloorHealthPct);
         r.eatWaitMs = 0;
         r.restForPullMana = false; // a fight ended the hold's rest: the rest due now is an ordinary rest, not the mana line's
-        r.restRowMs -= std::min(r.restRowMs, r.restSettleSpentMs);
+        // The wait so far does not eat the rest's cap after the fight (each stretch given back once); the 30 s stay
+        // spent for the row, so fight after fight cannot hold a full party.
+        r.restRowMs -= std::min(r.restRowMs, r.restSettleStintMs);
+        r.restSettleStintMs = 0;
         r.restSettling = false;
-        r.restSettleSpentMs = 0;
         // A full-flag row the fight interrupted is due again, its lines met or not: it waits its own quiet stretch (a
         // buff may be on the way).
         if (const PlanStep* const due = Current(r); due && due->kind == PlanStepKind::Rest && RestRowSettles(*due, false))
@@ -60943,7 +60947,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         if (settles && !r.restForPullMana && !r.restForJoiners)
         {
             if (r.restSettling)
+            {
                 r.restSettleSpentMs += dt;
+                r.restSettleStintMs += dt;
+            }
             r.restSettling = r.restSettling || rested;
             bool const quiet = rested && RestPartyQuiet(f);
             r.restQuietMs = quiet && r.restQuiet ? r.restQuietMs + dt : 0;
@@ -60952,7 +60959,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 r.restRepeatMs = kRestRepeatMs;
             r.restMet = rested;
             // Past the most it may add, the row ends as it would have without the key, whatever the readings say now.
-            settled = (quiet && r.restQuietMs >= Tuning().restSettleMs) || r.restSettleSpentMs >= kRestSettleMaxMs;
+            // Spent, with the lines met since the last fight: the row goes on. A party a fight left under them rests on by
+            // the ordinary rule.
+            settled = (quiet && r.restQuietMs >= Tuning().restSettleMs) ||
+                (r.restSettling && r.restSettleSpentMs >= kRestSettleMaxMs);
         }
         if (combatLetGo)
         {

@@ -1970,6 +1970,52 @@ static void TestRestSettle()
             Tick(r, f);
         CHECK(r.step == 1);
     }
+    // The 30 s are the row's, across its fights: attackers that keep breaking the quiet stretch cannot hold a full party
+    // past them. Once they are spent the row is judged by its ordinary rule, so a party a fight left low still rests.
+    for (int depleted = 0; depleted < 2; ++depleted)
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        auto fight = [&r, &f]()
+        {
+            UnitFact u = Unit(0x9001, 6234, 12.0f);
+            u.hostile = true;
+            u.attackable = true;
+            f.anyInCombat = true;
+            f.engagedUnits = {u};
+            Tick(r, f);
+            f.anyInCombat = false;
+            f.engagedUnits.clear();
+            Tick(r, f);
+        };
+        readings(f, 96);
+        if (depleted)
+        {
+            // Met, then a fight takes the party to 10 %, with the row's 30 s already spent: it rests like any full
+            // row, and caps and pauses as without the key.
+            Tick(r, f);
+            readings(f, 10);
+            fight();
+            r.restSettleSpentMs = kRestSettleMaxMs;
+            for (int i = 0; i < 10; ++i)
+                Tick(r, f);
+            CHECK(r.phase == Phase::Rest && r.step == 0);
+            Tick(r, f, kRestCapMs);
+            CHECK(r.state == State::Paused);
+            continue;
+        }
+        f.members[1].casting = true;
+        for (int wave = 0; wave < 6 && r.step == 0; ++wave)
+        {
+            for (int i = 0; i < 7; ++i)
+                Tick(r, f);
+            fight();
+        }
+        for (int i = 0; i < 2 && r.step == 0; ++i)
+            Tick(r, f);
+        CHECK(r.step == 1);
+    }
     // A demand row entered already met: the entry tick counts, so a buff before the next tick is drunk back at once.
     {
         setSettle(4000);
