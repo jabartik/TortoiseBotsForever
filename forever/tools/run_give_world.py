@@ -1,0 +1,35 @@
+"""Builds a scenario file against the real run give host files and the in-memory world of run_give_fakes/ (not a test
+itself). Calls g++: run the tests that use it on a build machine only."""
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+FAKES = ROOT / "forever" / "tools" / "run_give_fakes"
+RUN = ROOT / "forever" / "src" / "host" / "run"
+
+STUBS = (
+    "Bag.h", "DatabaseEnv.h", "GameObject.h", "Group.h", "Item.h", "ItemTemplate.h", "Log.h", "ObjectAccessor.h",
+    "ObjectGuid.h", "ObjectMgr.h", "Player.h", "SharedDefines.h", "TbBotMgr.h", "host/TbBackpackSlots.h",
+    "host/TbCharStore.h", "host/run/TbRun.h", "playerbot/PlayerbotAI.h", "playerbot/PlayerbotAIConfig.h",
+    "playerbot/strategy/actions/LootRollAction.h", "runtime/DungeonRunPolicy.h", "runtime/DungeonRunTuning.h",
+    "runtime/HireLifecycle.h", "runtime/RunItemNeedFacts.h",
+)
+
+
+def run_scenarios(scenarios, host_files, defines=()):
+    """Compile `scenarios` (a file of run_give_fakes) with the named host files and run it: (exit code, output)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in STUBS:
+            stub = Path(tmp) / name
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text('#pragma once\n#include "fake_core.h"\n')
+        exe = Path(tmp) / "scenarios"
+        command = ["g++", "-std=c++20", "-O0", "-DTORTOISEBOTS_SLICE1=1", *[f"-D{d}" for d in defines],
+                   "-I", tmp, "-I", str(FAKES), "-I", str(ROOT), "-I", str(ROOT / "forever" / "src"),
+                   str(FAKES / scenarios), *[str(RUN / f) for f in host_files], "-o", str(exe)]
+        built = subprocess.run(command, capture_output=True, text=True, timeout=140)
+        if built.returncode:
+            return built.returncode, built.stderr[-6000:]
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+        return ran.returncode, ran.stdout + ran.stderr

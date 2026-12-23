@@ -3277,6 +3277,8 @@ void Update(uint32 diffMs)
         DrainInterruptNotes();
         DrainStandPullHoldNotes();
     }
+    // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
+    SweepRunItems();
     static uint32 accumulatedMs = 0;
     accumulatedMs += diffMs;
     bool const tick = accumulatedMs >= DungeonRun::kTickMs;

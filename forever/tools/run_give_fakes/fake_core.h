@@ -1,0 +1,699 @@
+// The world the run's item hand-out runs in, in memory: players with bags, items with the core's update state and save
+// queue, a characters database that only changes when a player is saved, and a restart that keeps the database and drops
+// the memory. The test compiles the real host files (TbRunGiveItems.cpp, TbRunPotions.cpp) against it: every core, host
+// and engine header they include is a stub that includes this file (run_give_world.py writes the stubs).
+// What is copied from the core at forever/PINNED_CORE, and pinned by test_run_memory_items_core.py: Item::SetState,
+// the CHANGED item's UPDATE (only a NEW one inserts), m_lootGenerated refusing a merge, the inventory save, the login
+// JOIN and the start's delete of inventory rows above the next item guid.
+#pragma once
+
+#include "ai/playerbot/DungeonPlanPolicy.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <list>
+#include <map>
+#include <memory>
+#include <regex>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+using uint8 = std::uint8_t;
+using uint16 = std::uint16_t;
+using uint32 = std::uint32_t;
+using uint64 = std::uint64_t;
+using int32 = std::int32_t;
+
+enum class HighGuid { Player, Item };
+
+struct ObjectGuid
+{
+    using LowType = uint64;
+    uint64 low = 0;
+    int high = 0;
+    static ObjectGuid const Empty;
+    template <HighGuid H> static ObjectGuid Create(uint64 counter) { ObjectGuid g; g.low = counter; g.high = int(H) + 1; return g; }
+    uint64 GetCounter() const { return low; }
+    bool IsEmpty() const { return !low; }
+    bool operator==(ObjectGuid const& o) const { return low == o.low && high == o.high; }
+    bool operator!=(ObjectGuid const& o) const { return !(*this == o); }
+    bool operator<(ObjectGuid const& o) const { return std::pair(high, low) < std::pair(o.high, o.low); }
+};
+inline ObjectGuid const ObjectGuid::Empty{};
+
+enum : uint8 { INVENTORY_SLOT_BAG_START = 19, INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_START = 23, INVENTORY_SLOT_BAG_0 = 255 };
+enum : uint8 { NULL_BAG = 0, NULL_SLOT = 255 };
+enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_BAG_FULL = 1 };
+enum class ItemContext { NONE };
+enum ItemUpdateState { ITEM_UNCHANGED = 0, ITEM_CHANGED = 1, ITEM_NEW = 2, ITEM_REMOVED = 3 };
+enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_QUIVER = 11 };
+enum { INVTYPE_NON_EQUIP = 0, INVTYPE_BAG = 18 };
+enum { ITEM_FLAG_HAS_LOOT = 4 };
+enum Powers { POWER_MANA = 0 };
+enum { SKILL_LOCKPICKING = 633 };
+enum GOState { GO_STATE_ACTIVE = 0, GO_STATE_READY = 1 };
+
+// ---------------------------------------------------------------------------------------------------- the database
+struct DbItem
+{
+    uint64 owner = 0;
+    uint32 entry = 0;
+    uint32 count = 1;
+};
+struct DbPos
+{
+    uint64 owner = 0;
+    uint16 pos = 0;
+};
+struct FakeDb
+{
+    std::map<uint64, DbItem> items;          // item_instance, by item guid
+    std::map<uint64, DbPos> inventory;       // character_inventory, by item guid
+    std::map<uint64, uint64> ledger;         // ai_run_given_item of the old module: item guid -> bot
+};
+inline FakeDb gDb;
+
+// ---------------------------------------------------------------------------------------------------- items
+class Player;
+
+struct ItemTemplate
+{
+    uint32 maxStack = 20;
+    uint32 klass = ITEM_CLASS_CONSUMABLE;
+    uint32 inventoryType = INVTYPE_NON_EQUIP;
+    uint32 flags = 0;
+    uint32 GetMaxStackSize() const { return maxStack; }
+    uint32 GetClass() const { return klass; }
+    uint32 GetInventoryType() const { return inventoryType; }
+    bool HasFlag(int flag) const { return (flags & flag) != 0; }
+};
+
+struct FakeObjectMgr
+{
+    std::map<uint32, ItemTemplate> special;   // entries that are not a plain stacking consumable
+    ItemTemplate plain;
+    ItemTemplate const* GetItemTemplate(uint32 id) const
+    {
+        auto const it = special.find(id);
+        return it != special.end() ? &it->second : id ? &plain : nullptr;
+    }
+};
+inline FakeObjectMgr gObjectMgr;
+inline FakeObjectMgr* const sObjectMgr = &gObjectMgr;
+
+struct Transaction;
+
+class Item
+{
+public:
+    ObjectGuid guid;
+    uint32 entry = 0;
+    uint32 count = 1;
+    bool bound = false;
+    bool m_lootGenerated = false;
+    ItemUpdateState uState = ITEM_NEW;
+    Player* queued = nullptr;                // the owner whose save queue it stands in
+    uint16 pos = 0;                          // bag << 8 | slot
+
+    ObjectGuid GetGUID() const { return guid; }
+    uint32 GetEntry() const { return entry; }
+    uint32 GetCount() const { return count; }
+    void SetCount(uint32 value) { count = value; }
+    void SetBinding(bool value) { bound = value; }
+    uint8 GetBagSlot() const { return uint8(pos >> 8); }
+    uint8 GetSlot() const { return uint8(pos & 255); }
+    ItemUpdateState GetState() const { return uState; }
+    void FSetState(ItemUpdateState state) { uState = state; }
+    void SetState(ItemUpdateState state, Player* forPlayer = nullptr);
+    bool CanBeMergedPartlyWith(uint32 other, uint32 max) const { return !m_lootGenerated && entry == other && count < max; }
+
+    static uint64& NextGuid() { static uint64 next = 1000; return next; }
+    static Item* CreateItem(uint32 entry, uint32 count, ItemContext, Player*)
+    {
+        Item* item = new Item;      // the test process is short lived: nothing is freed
+        item->guid = ObjectGuid::Create<HighGuid::Item>(NextGuid()++);
+        item->entry = entry;
+        item->count = count;
+        return item;
+    }
+    static void DeleteFromDB(std::shared_ptr<Transaction> const& trans, uint64 guidLow);
+    static void DeleteFromInventoryDB(std::shared_ptr<Transaction> const& trans, uint64 guidLow);
+};
+
+// ---------------------------------------------------------------------------------- what the module's old code sends
+struct Transaction
+{
+    std::vector<std::pair<int, std::pair<uint64, std::string>>> ops;   // 0 = item row, 1 = inventory row, 2 = statement
+    void Append(char const* sql) { ops.push_back({ 2, { 0, sql } }); }
+};
+using CharacterDatabaseTransaction = std::shared_ptr<Transaction>;
+inline void Item::DeleteFromDB(CharacterDatabaseTransaction const& trans, uint64 guidLow) { trans->ops.push_back({ 0, { guidLow, "" } }); }
+inline void Item::DeleteFromInventoryDB(CharacterDatabaseTransaction const& trans, uint64 guidLow) { trans->ops.push_back({ 1, { guidLow, "" } }); }
+
+struct Field
+{
+    uint64 value = 0;
+    uint32 GetUInt32() const { return uint32(value); }
+    uint64 GetUInt64() const { return value; }
+};
+struct ResultSet
+{
+    std::vector<std::vector<Field>> rows;
+    std::size_t at = 0;
+    Field* Fetch() { return rows[at].data(); }
+    bool NextRow() { return ++at < rows.size(); }
+};
+using QueryResult = std::shared_ptr<ResultSet>;
+
+inline QueryResult RunSql(std::string const& sql)
+{
+    std::smatch m;
+    if (std::regex_match(sql, m, std::regex(R"(INSERT INTO `ai_run_given_item` \([^)]*\) VALUES \((\d+), (\d+), \d+\))")))
+    {
+        gDb.ledger[std::stoull(m[1])] = std::stoull(m[2]);
+        return nullptr;
+    }
+    if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `ai_run_given_item` WHERE `item_guid` = (\d+))")))
+    {
+        gDb.ledger.erase(std::stoull(m[1]));
+        return nullptr;
+    }
+    if (std::regex_match(sql, m, std::regex(R"(SELECT `item_guid` FROM `ai_run_given_item` WHERE `guid` = (\d+))")))
+    {
+        auto result = std::make_shared<ResultSet>();
+        for (auto const& [item, bot] : gDb.ledger)
+            if (bot == std::stoull(m[1]))
+                result->rows.push_back({ Field{ item } });
+        return result->rows.empty() ? nullptr : result;
+    }
+    std::printf("FAIL unknown statement: %s\n", sql.c_str());
+    return nullptr;
+}
+
+struct FakeCharacterDatabase
+{
+    CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<Transaction>(); }
+    void CommitTransaction(CharacterDatabaseTransaction const& trans)
+    {
+        for (auto const& [kind, op] : trans->ops)
+            if (kind == 0)
+                gDb.items.erase(op.first);
+            else if (kind == 1)
+                gDb.inventory.erase(op.first);
+            else
+                RunSql(op.second);
+    }
+};
+inline FakeCharacterDatabase CharacterDatabase;
+
+namespace TbCharStore
+{
+inline bool HasColumns(char const*, std::initializer_list<char const*>, bool* answered = nullptr)
+{
+    if (answered)
+        *answered = true;
+    return true;
+}
+inline void Execute(std::string const& sql) { RunSql(sql); }
+inline QueryResult Query(std::string const& sql) { return RunSql(sql); }
+}
+
+// ---------------------------------------------------------------------------------------------------- players
+struct ItemPosCount
+{
+    uint16 pos = 0;
+    uint32 count = 0;
+};
+using ItemPosCountVec = std::vector<ItemPosCount>;
+
+struct Bag
+{
+    uint32 size = 0;
+    uint32 GetBagSize() const { return size; }
+};
+
+struct GameObject
+{
+    bool IsInWorld() const { return true; }
+    GOState GetGoState() const { return GO_STATE_READY; }
+    float GetPositionX() const { return 0.0f; }
+    float GetPositionY() const { return 0.0f; }
+    float GetPositionZ() const { return 0.0f; }
+};
+
+class Group
+{
+public:
+    struct MemberSlot
+    {
+        ObjectGuid guid;
+        std::string name;
+    };
+    std::vector<MemberSlot> slots;
+    std::vector<MemberSlot> const& GetMemberSlots() const { return slots; }
+    bool IsMember(ObjectGuid guid) const
+    {
+        for (MemberSlot const& s : slots)
+            if (s.guid == guid)
+                return true;
+        return false;
+    }
+};
+
+class Player
+{
+public:
+    ObjectGuid guid;
+    std::string name;
+    bool connected = true;
+    bool inWorld = true;
+    bool teleporting = false;
+    uint8 level = 60;
+    uint32 mana = 1000;
+    bool tank = false;
+    uint8 backpack = 16;
+    Group* group = nullptr;
+    std::map<uint16, Item*> slots;           // bag << 8 | slot -> item
+    std::map<uint8, Bag> bags;               // the equipped bags, by bag slot
+    std::vector<Item*> queue;                // the items the next save writes
+
+    ObjectGuid GetGUID() const { return guid; }
+    std::string const& GetName() const { return name; }
+    bool IsInWorld() const { return connected && inWorld; }
+    bool IsBeingTeleported() const { return teleporting; }
+    bool FindMap() const { return IsInWorld(); }
+    Group* GetGroup() const { return group; }
+    uint8 GetLevel() const { return level; }
+    uint32 GetMaxPower(Powers) const { return mana; }
+    uint32 GetSkillValue(int) const { return 0; }
+    uint8 GetInventorySlotCount() const { return backpack; }
+    float GetDistance(GameObject*) const { return 0.0f; }
+    void GetGameObjectListWithEntryInGrid(std::list<GameObject*>&, uint32, float) const {}
+    Bag* GetBagByPos(uint8 bag) { auto const it = bags.find(bag); return it == bags.end() ? nullptr : &it->second; }
+
+    Item* GetItemByPos(uint8 bag, uint8 slot) const
+    {
+        auto const it = slots.find(uint16((bag << 8) | slot));
+        return it == slots.end() ? nullptr : it->second;
+    }
+    Item* GetItemByGuid(ObjectGuid id) const
+    {
+        for (auto const& [pos, item] : slots)
+            if (item->guid == id)
+                return item;
+        return nullptr;
+    }
+    uint32 GetItemCount(uint32 entry, bool /*bank*/ = false) const
+    {
+        uint32 n = 0;
+        for (auto const& [pos, item] : slots)
+            if (item->entry == entry)
+                n += item->count;
+        return n;
+    }
+    bool HasItemCount(uint32 entry, uint32 count, bool bank) const { return GetItemCount(entry, bank) >= count; }
+
+    std::vector<uint16> Positions() const
+    {
+        std::vector<uint16> out;
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_START + backpack; ++slot)
+            out.push_back(uint16((INVENTORY_SLOT_BAG_0 << 8) | slot));
+        for (auto const& [bag, data] : bags)
+            for (uint32 slot = 0; slot < data.size; ++slot)
+                out.push_back(uint16((bag << 8) | slot));
+        return out;
+    }
+    uint32 FreeSlots() const
+    {
+        uint32 n = 0;
+        for (uint16 pos : Positions())
+            n += slots.count(pos) ? 0 : 1;
+        return n;
+    }
+
+    InventoryResult CanStoreNewItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, uint32 entry, uint32 count) const
+    {
+        uint32 const max = gObjectMgr.GetItemTemplate(entry)->maxStack;
+        if (bag == NULL_BAG && slot == NULL_SLOT)
+        {
+            for (auto const& [pos, item] : slots)
+                if (item->CanBeMergedPartlyWith(entry, max) && item->count + count <= max)
+                {
+                    dest.push_back({ pos, count });
+                    return EQUIP_ERR_OK;
+                }
+            for (uint16 pos : Positions())
+                if (!slots.count(pos))
+                {
+                    dest.push_back({ pos, count });
+                    return EQUIP_ERR_OK;
+                }
+            return EQUIP_ERR_BAG_FULL;
+        }
+        Item* there = GetItemByPos(bag, slot);
+        if (there && (!there->CanBeMergedPartlyWith(entry, max) || there->count + count > max))
+            return EQUIP_ERR_BAG_FULL;
+        dest.push_back({ uint16((bag << 8) | slot), count });
+        return EQUIP_ERR_OK;
+    }
+    Item* StoreItem(ItemPosCountVec const& dest, Item* item, bool)
+    {
+        uint16 const pos = dest.front().pos;
+        auto const there = slots.find(pos);
+        if (there != slots.end())
+        {
+            there->second->count += item->count;
+            item->SetState(ITEM_REMOVED, this);
+            there->second->SetState(ITEM_CHANGED, this);
+            return there->second;
+        }
+        item->pos = pos;
+        slots[pos] = item;
+        item->SetState(ITEM_CHANGED, this);
+        return item;
+    }
+    void DestroyItem(uint8 bag, uint8 slot, bool)
+    {
+        if (Item* item = GetItemByPos(bag, slot))
+        {
+            slots.erase(uint16((bag << 8) | slot));
+            item->SetState(ITEM_REMOVED, this);
+        }
+    }
+    // A potion drunk (Spell::TakeCastItem), or an item consumed.
+    void DestroyItemCount(Item* item, uint32& count, bool update)
+    {
+        if (item->count <= count)
+        {
+            count -= item->count;
+            DestroyItem(item->GetBagSlot(), item->GetSlot(), update);
+            return;
+        }
+        item->count -= count;
+        count = 0;
+        item->SetState(ITEM_CHANGED, this);
+    }
+
+    // The core's Player::_SaveInventory with Item::SaveToDB.
+    void Save()
+    {
+        for (Item* item : queue)
+        {
+            if (!item)
+                continue;
+            item->queued = nullptr;
+            uint64 const id = item->guid.GetCounter();
+            if (item->uState == ITEM_REMOVED)
+            {
+                gDb.inventory.erase(id);
+                gDb.items.erase(id);
+            }
+            else if (item->uState != ITEM_UNCHANGED)
+            {
+                std::erase_if(gDb.inventory, [&](auto const& row) { return row.second.owner == guid.GetCounter() && row.second.pos == item->pos; });
+                gDb.inventory[id] = DbPos{ guid.GetCounter(), item->pos };
+                DbItem const row{ guid.GetCounter(), item->entry, item->count };
+                if (item->uState == ITEM_NEW)
+                    gDb.items[id] = row;                 // REPLACE
+                else if (gDb.items.count(id))
+                    gDb.items[id] = row;                 // UPDATE ... WHERE guid
+            }
+            item->uState = ITEM_UNCHANGED;
+        }
+        queue.clear();
+    }
+    // The login's inventory read: character_inventory JOIN item_instance.
+    void Load()
+    {
+        slots.clear();
+        queue.clear();
+        for (auto const& [id, row] : gDb.inventory)
+            if (row.owner == guid.GetCounter() && gDb.items.count(id))
+            {
+                Item* item = new Item;
+                item->guid = ObjectGuid::Create<HighGuid::Item>(id);
+                item->entry = gDb.items[id].entry;
+                item->count = gDb.items[id].count;
+                item->pos = row.pos;
+                item->uState = ITEM_UNCHANGED;
+                slots[row.pos] = item;
+            }
+    }
+
+    // What the game does to the bags: a potion drunk from one stack, loot that joins a stack of its kind.
+    void Drink(uint64 itemGuid, uint32 n = 1)
+    {
+        if (Item* item = GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuid)))
+            DestroyItemCount(item, n, true);
+    }
+    Item* Loot(uint32 entry, uint32 n)
+    {
+        ItemPosCountVec dest;
+        if (CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, n) != EQUIP_ERR_OK)
+            return nullptr;
+        auto const there = slots.find(dest.front().pos);
+        if (there != slots.end())
+        {
+            there->second->count += n;
+            there->second->SetState(ITEM_CHANGED, this);
+            return there->second;
+        }
+        Item* item = Item::CreateItem(entry, n, ItemContext::NONE, this);
+        return StoreItem(dest, item, true);
+    }
+    Item* First(uint32 entry) const
+    {
+        for (auto const& [pos, item] : slots)
+            if (item->entry == entry)
+                return item;
+        return nullptr;
+    }
+};
+
+inline void Item::SetState(ItemUpdateState state, Player* forPlayer)
+{
+    if (uState == ITEM_NEW && state == ITEM_REMOVED)
+    {
+        if (queued)
+            std::replace(queued->queue.begin(), queued->queue.end(), this, static_cast<Item*>(nullptr));
+        queued = nullptr;
+        return;
+    }
+    if (state != ITEM_UNCHANGED)
+    {
+        if (uState != ITEM_NEW)
+            uState = state;
+        if (forPlayer && !queued)
+        {
+            queued = forPlayer;
+            forPlayer->queue.push_back(this);
+        }
+    }
+    else
+    {
+        if (queued)
+            std::replace(queued->queue.begin(), queued->queue.end(), this, static_cast<Item*>(nullptr));
+        queued = nullptr;
+        uState = ITEM_UNCHANGED;
+    }
+}
+
+inline std::map<uint64, Player*>& Players()
+{
+    static std::map<uint64, Player*> players;
+    return players;
+}
+
+namespace ObjectAccessor
+{
+inline Player* FindConnectedPlayer(ObjectGuid guid)
+{
+    auto const it = Players().find(guid.GetCounter());
+    return it != Players().end() && it->second->connected ? it->second : nullptr;
+}
+inline Player* FindPlayer(ObjectGuid guid)
+{
+    Player* player = FindConnectedPlayer(guid);
+    return player && player->inWorld ? player : nullptr;
+}
+}
+
+struct FakeLog
+{
+    template <typename... A> void outString(char const* format, A const&...) { std::printf("  log: %s\n", format); }
+};
+inline FakeLog sLog;
+
+// ---------------------------------------------------------------------------------------------------- module side
+struct FakeConfig
+{
+    bool dungeonRunGiveItems = true;
+    bool dungeonRunBotKeysForPlayers = false;
+};
+inline FakeConfig sPlayerbotAIConfig;
+
+struct PlayerbotAI
+{
+    static bool IsTank(Player* player, bool /*inGroup*/ = true) { return player->tank; }
+};
+
+namespace ai
+{
+inline uint32 FreePlainBagSlots(Player* bot) { return bot->FreeSlots(); }
+}
+
+namespace TortoiseBots
+{
+inline uint8 BackpackSlotEnd(Player const* player) { return uint8(INVENTORY_SLOT_ITEM_START + player->GetInventorySlotCount()); }
+
+class BotMgr
+{
+public:
+    std::set<uint64> bots, owned;
+    static BotMgr& Instance() { static BotMgr mgr; return mgr; }
+    bool IsBot(ObjectGuid guid) const { return bots.count(guid.GetCounter()) != 0; }
+    bool IsOwnedBot(ObjectGuid guid) const { return owned.count(guid.GetCounter()) != 0; }
+};
+
+class HireLifecycle
+{
+public:
+    std::set<uint64> hired;
+    static HireLifecycle& Instance() { static HireLifecycle life; return life; }
+    bool IsHired(ObjectGuid guid) const { return hired.count(guid.GetCounter()) != 0; }
+};
+
+namespace DungeonRun
+{
+enum class State { Running, Paused, Done };
+struct Run
+{
+    State state = State::Running;
+    ai::DungeonPlan const* plan = nullptr;
+    std::size_t step = 0;
+    std::string note;
+};
+struct Facts
+{
+    bool botKeysForPlayers = false;
+    bool doorNeedRead = false;
+    int doorNeedState = 0;
+    float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
+};
+inline constexpr float kDoorNearYd = 30.0f;
+inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return nullptr; }
+struct RunTuning
+{
+    bool stockPotions = false;
+};
+inline RunTuning& MutableTuning() { static RunTuning tuning; return tuning; }
+inline RunTuning const& Tuning() { return MutableTuning(); }
+}
+
+namespace run
+{
+struct RunRec
+{
+    struct Binding
+    {
+        ObjectGuid master;
+        bool commanded = true;
+    };
+    struct GivenItem
+    {
+        uint32 item = 0;
+        uint32 itemGuid = 0;
+    };
+    uint32 runId = 1;
+    ObjectGuid leader;
+    std::string leaderName = "lead";
+    std::map<ObjectGuid, Binding> bound;
+    DungeonRun::Run run;
+    uint32 endedMs = 0;
+    bool stopped = false;
+    bool giveRun = false;
+    std::map<ObjectGuid, std::vector<GivenItem>> given;     // the old ledger's record (RunRec carried it before)
+    std::set<ObjectGuid> bagsFullLogged;
+    std::set<ObjectGuid> potionsRefusedLogged;
+};
+
+inline std::vector<RunRec*>& Records()
+{
+    static std::vector<RunRec*> records;
+    return records;
+}
+inline std::vector<RunRec*> All() { return Records(); }
+inline bool Ended(RunRec const& rec) { return rec.endedMs != 0; }
+}
+}
+
+#include "runtime/RunItemNeedPolicy.h"
+
+namespace TortoiseBots
+{
+namespace RunItemNeed
+{
+inline std::vector<uint32> LegNeedItems(DungeonRun::Run const&) { return {}; }
+inline void FillLegNeedFacts(DungeonRun::Run const&, std::vector<Member> const&, DungeonRun::Facts&) {}
+}
+}
+
+// ---------------------------------------------------------------------------------------------------- the checks
+inline int gFailed = 0;
+#define EXPECT(cond, what) do { \
+    if (!(cond)) { \
+        ++gFailed; \
+        std::printf("FAIL %s: %s (%s)\n", __func__, what, #cond); \
+    } \
+} while (0)
+
+// A character in the world: id is its guid counter.
+inline Player* AddPlayer(uint64 id, bool bot = true)
+{
+    Player* player = new Player;
+    player->guid = ObjectGuid::Create<HighGuid::Player>(id);
+    player->name = "p" + std::to_string(id);
+    Players()[id] = player;
+    if (bot)
+        TortoiseBots::BotMgr::Instance().bots.insert(id);
+    return player;
+}
+
+// A new Player object of the same character, read from the database (a login).
+inline Player* Relog(Player* old)
+{
+    Player* player = new Player;
+    player->guid = old->guid;
+    player->name = old->name;
+    player->group = old->group;
+    player->bags = old->bags;
+    Players()[old->guid.GetCounter()] = player;
+    player->Load();
+    return player;
+}
+
+// The core's start: item guids go on from MAX(guid) of item_instance, and inventory rows at or above that are deleted.
+inline void CoreStart()
+{
+    uint64 next = 1;
+    for (auto const& [id, row] : gDb.items)
+        next = std::max(next, id + 1);
+    Item::NextGuid() = next;
+    std::erase_if(gDb.inventory, [next](auto const& row) { return row.first >= next; });
+}
+
+inline void ResetWorld()
+{
+    gDb = FakeDb();
+    Item::NextGuid() = 1000;
+    Players().clear();
+    gObjectMgr.special.clear();
+    TortoiseBots::BotMgr::Instance().bots.clear();
+    TortoiseBots::BotMgr::Instance().owned.clear();
+    TortoiseBots::HireLifecycle::Instance().hired.clear();
+    TortoiseBots::run::Records().clear();
+}

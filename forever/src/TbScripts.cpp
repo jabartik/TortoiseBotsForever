@@ -993,9 +993,8 @@ public:
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // The item-leg skip's crash ledger: an instance a run gave this bot before the server stopped is destroyed before the
-            // bot can use it (a live run that still owns it keeps it).
-            TortoiseBots::run::CleanupGivenOnLogin(player);
+            // What a run gave this character's earlier Player object is gone with it (memory only).
+            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             // #815: a bot that logged out of a bot-led run's party goes back into it (once, at this login).
             TortoiseBots::run::RestoreRelogOnLogin(player);
 #endif

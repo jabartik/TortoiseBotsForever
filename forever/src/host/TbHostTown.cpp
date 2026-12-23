@@ -1,5 +1,6 @@
 #include "host/TbHostTown.h"
 #include "host/TbPoolBags.h"
+#include "runtime/RunGivenItemRegistry.h"
 #include "runtime/policy/hire/HireBagPolicy.h"
 #include "host/TbAutoProfs.h"
 #include "host/TbBackpackSlots.h"
@@ -87,6 +88,14 @@ bool SellItem(Player* bot, Creature* vendor, Item* item, uint32_t count, std::st
     {
         if (failReason)
             *failReason = "kit-item";
+        return false;
+    }
+
+    // A dungeon run's given item is never sold: a buyback would make it a saved item.
+    if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
+    {
+        if (failReason)
+            *failReason = "run-item";
         return false;
     }
 
