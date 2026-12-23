@@ -107014,7 +107014,7 @@ static void TestMidBindReadRules()
         MB::MarkNeededItems(shut, plan);
         CHECK(shut[0].state == S::Live && shut[1].state == S::Live);
         shut[0].state = S::Done; shut[1].state = S::Unknown;
-        MB::MarkNeededItems(shut, plan);
+        MB::MarkNeededItems(shut, plan, {{2, 1}});
         CHECK(MB::ChooseStart(shut, true, 0, 0, 0).start == 1);
         // A loot row whose item is already spent is done, one still needed keeps its own reading.
         plan.steps[0].kind = PlanStepKind::Loot;
@@ -107043,7 +107043,7 @@ static void TestMidBindReadRules()
         CHECK(MB::ChooseStart(door, true, 0, 0, 0).start == 4);
         std::vector<MB::StepObs> made(5);
         made[0].state = S::Live; made[1].state = S::Live; made[2].state = S::Done; made[3].state = S::Live;
-        MB::MarkNeededItems(made, plan);
+        MB::MarkNeededItems(made, plan, {{7733, 1}});
         CHECK(made[0].state == S::Done);
         CHECK(made[1].state == S::Done);
     }
@@ -107064,6 +107064,15 @@ static void TestMidBindReadRules()
         both[0].state = S::Live; both[1].state = S::Live; both[2].state = S::Live; both[3].state = S::Live;
         MB::MarkNeededItems(both, plan);
         CHECK(both[0].state == S::Live && both[2].state == S::Live);
+        // One torch carried (both loot rows read done), one brazier lit: the torch covers the second.
+        std::vector<MB::StepObs> torch(4);
+        torch[0].state = S::Done; torch[1].state = S::Done; torch[2].state = S::Done; torch[3].state = S::Live;
+        MB::MarkNeededItems(torch, plan, {{11885, 1}});
+        CHECK(MB::ChooseStart(torch, true, 0, 0, 0).start == 3);
+        // One torch carried, both unlit: it covers the last loot row; the earlier one is undone.
+        torch[0].state = S::Done; torch[1].state = S::Live; torch[2].state = S::Done; torch[3].state = S::Live;
+        MB::MarkNeededItems(torch, plan, {{11885, 1}});
+        CHECK(torch[0].state == S::Live && torch[2].state == S::Done);
     }
     {
         // One use that needs two pieces takes them from the two nearest producers; an earlier third one is spare.
@@ -107080,6 +107089,15 @@ static void TestMidBindReadRules()
         MB::MarkNeededItems(v, plan);
         CHECK(v[1].state == S::Live && v[2].state == S::Live);
         CHECK(v[0].state == S::Done);
+        // One piece carried reads both loot rows done: the lock needs two, so the earlier row is undone.
+        std::vector<MB::StepObs> one(4);
+        one[0].state = S::Done; one[1].state = S::Done; one[2].state = S::Done; one[3].state = S::Live;
+        MB::MarkNeededItems(one, plan, {{5, 1}});
+        CHECK(one[1].state == S::Live && one[2].state == S::Done);
+        // Two carried: both rows done.
+        one[1].state = S::Done; one[2].state = S::Done;
+        MB::MarkNeededItems(one, plan, {{5, 2}});
+        CHECK(one[1].state == S::Done && one[2].state == S::Done);
     }
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
