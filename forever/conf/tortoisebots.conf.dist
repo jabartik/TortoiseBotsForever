@@ -1160,7 +1160,8 @@ TortoiseBots.Free.MaxPerMap.Raid40 = 40
 #        Description: Accounts besides the pool's own (TBPOOL<nnnn>) that `.tb create <account> <name> <race> <class>` may put a
 #                     character on, comma separated. Any other account is refused. `.tb create` needs the account-create right.
 #                     The same accounts (and the pool) are the only ones whose bots a `.tb run start` may free bag room on by throwing out
-#                     spare green/blue gear; a real player's own alt keeps its gear.
+#                     spare green/blue gear; a real player's own alt keeps its gear. A druid that `.tb login` brings in gets its
+#                     Feral Combat skill raised to its level only on these accounts (and the pool's).
 #        Default:     "" (pool accounts only)
 #
 

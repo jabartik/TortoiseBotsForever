@@ -59,13 +59,20 @@ inline bool ShouldRaiseCombatSkill(std::uint16_t currentValue, std::uint16_t cur
     return currentValue < targetMax || currentMax < targetMax;
 }
 
-// Cat and bear swings use Feral Combat instead of a weapon skill. A druid starts it at 1, so a server-owned bot is
-// raised to the level's maximum like its weapon skills; a player's own character (`.bot add`) trains it by fighting.
+// Whose druid the module may raise: one on a hire account, a pool account or an account TortoiseBots.Create.TestAccounts
+// names. `.tb login` takes a character from ANY account, so a player's own druid stays out whoever logs it in.
+inline bool FeralCombatServerBot(bool ownedBot, bool hireAccount, bool poolOrTestAccount)
+{
+    return !ownedBot && (hireAccount || poolOrTestAccount);
+}
+
+// Cat and bear swings use Feral Combat instead of a weapon skill. A druid starts it at 1, so a server bot
+// (FeralCombatServerBot) is raised to the level's maximum; a player's own character trains it by fighting.
 // Without the skill (value 0) the core already uses the level's maximum.
-inline bool FeralCombatOwed(std::uint8_t playerClass, bool ownCharacter, std::uint16_t currentValue,
+inline bool FeralCombatOwed(std::uint8_t playerClass, bool serverBot, std::uint16_t currentValue,
     std::uint16_t currentMax, std::uint16_t targetMax)
 {
-    return playerClass == std::uint8_t(PlayerClass::Druid) && !ownCharacter && currentValue != 0 &&
+    return playerClass == std::uint8_t(PlayerClass::Druid) && serverBot && currentValue != 0 &&
         ShouldRaiseCombatSkill(currentValue, currentMax, targetMax);
 }
 
