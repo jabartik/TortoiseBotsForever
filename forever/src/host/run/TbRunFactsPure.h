@@ -647,6 +647,7 @@ struct CreatureObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     std::uint32_t spawnId = 0;      // Creature::GetSpawnId (0: none or dynamic); UnitFact::spawnId
     std::uint32_t respawnSec = 0;   // Creature::GetRespawnDelay in seconds (0: none or not read); UnitFact::respawnSec (TortoiseBots.Run.RespawnedPackClears)
     std::uint32_t formOf = 0;       // the entry a script changed it away from: ForeverCore has no such record, so always 0 (not known)
@@ -937,6 +938,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.distLead = c.distLead;
         u.distSpot = fromPoint;
@@ -1067,6 +1069,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
@@ -1173,6 +1176,7 @@ struct HopObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float distLead = 0.0f;
     bool inCombat = false;
@@ -1215,6 +1219,7 @@ inline void ReadHopUnits(Facts& f, DungeonRun::Run const& run, float cx, float c
         UnitFact u;
         u.guid = h.handle;
         u.entry = h.entry;
+        u.aquatic = h.aquatic;
         u.distLead = h.distLead;
         u.x = h.x;   // where it stands: HopUnitsAtReach leaves out the ones deep under the lead bot (bfd-978)
         u.y = h.y;
@@ -2626,6 +2631,7 @@ struct EngagedObs
 {
     std::uint64_t handle = 0;
     std::uint32_t entry = 0;
+    bool aquatic = false;           // Creature::IsAquatic (UnitFact::aquatic)
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float distLead = 0.0f;
     float distSpot = -1.0f;         // distance from the hold spot during a hold (-1: not read; UnitFact::distSpot)
@@ -2666,6 +2672,7 @@ inline UnitFact EngagedFact(EngagedObs const& e)
     UnitFact u;
     u.guid = e.handle;
     u.entry = e.entry;
+    u.aquatic = e.aquatic;
     u.distLead = e.distLead;
     u.x = e.x;
     u.y = e.y;
@@ -3326,6 +3333,7 @@ inline void ReadHoldUnits(Facts& f, ai::PlanStep const& step, std::vector<Creatu
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;
@@ -3573,6 +3581,7 @@ inline void ReadEscortAttackers(Facts& f, StepWorld& w)
         UnitFact u;
         u.guid = c.handle;
         u.entry = c.entry;
+        u.aquatic = c.aquatic;
         u.spawnId = c.spawnId;
         u.spawnRespawnSec = c.respawnSec;
         u.formOf = c.formOf;

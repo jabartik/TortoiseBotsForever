@@ -512,6 +512,7 @@ void ReadRescueFacts(Ctx& c, float x, float y, float z, DungeonRun::Facts& f, bo
         reach.z = at.z;
         reach.reachYd = ai::AggroRadius(mob, lowest, rate);
         reach.standing = StandsStill(creature);
+        reach.aquatic = creature->IsAquatic();
         f.rescueReach.push_back(reach);
     }
     f.rescueRead = true;
@@ -1488,6 +1489,7 @@ fx::CreatureObs ObserveCreature(Ctx& c, Creature* creature)
     fx::CreatureObs o;
     o.handle = c.H(creature->GetGUID());
     o.entry = creature->GetEntry();
+    o.aquatic = creature->IsAquatic();
     o.spawnId = creature->GetSpawnId();
     o.respawnSec = DungeonRun::Tuning().respawnedPackClears ? creature->GetRespawnDelay() : 0; // read only for TortoiseBots.Run.RespawnedPackClears
     o.alive = creature->IsAlive();
@@ -2043,6 +2045,7 @@ void AddEngaged(Ctx& c, Unit* other, std::unordered_set<ObjectGuid>& seen, std::
     fx::EngagedObs e;
     e.handle = c.H(other->GetGUID());
     e.entry = other->GetEntry();
+    e.aquatic = other->IsCreature() && static_cast<Creature const*>(other)->IsAquatic();
     e.x = other->GetPositionX();
     e.y = other->GetPositionY();
     e.z = other->GetPositionZ();
@@ -2180,6 +2183,7 @@ bool ReadOwnFightUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& ownFight)
             if (unit)
             {
                 fact.entry = unit->GetEntry();
+                fact.aquatic = unit->IsCreature() && static_cast<Creature const*>(unit)->IsAquatic();
                 fact.x = unit->GetPositionX();
                 fact.y = unit->GetPositionY();
                 fact.z = unit->GetPositionZ();
@@ -4147,6 +4151,7 @@ public:
             fx::HopObs h;
             h.handle = _c.H(unit->GetGUID());
             h.entry = unit->GetEntry();
+            h.aquatic = unit->IsCreature() && static_cast<Creature const*>(unit)->IsAquatic();
             h.x = unit->GetPositionX();
             h.y = unit->GetPositionY();
             h.z = unit->GetPositionZ();
@@ -4705,6 +4710,7 @@ void ReadStep(Ctx& c, Facts& f)
                     if (unit)
                     {
                         fact.entry = unit->GetEntry();
+                        fact.aquatic = unit->IsCreature() && static_cast<Creature const*>(unit)->IsAquatic();
                         fact.x = unit->GetPositionX();
                         fact.y = unit->GetPositionY();
                         fact.z = unit->GetPositionZ();
