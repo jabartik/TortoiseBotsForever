@@ -1206,6 +1206,28 @@ static void TestDeadGossipFlagOnlyOnUnitsHold()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
 }
 
+// The `kill order` flag (32768) on a pull or boss row. The bit is kPlanFlagDeadGossipOk's: no free bit is left, and the
+// row's kind says which of the two it is.
+static void TestKillOrderFlagOnPullAndBossRows()
+{
+    PlanStep pull = Step(0, 36, PlanStepKind::Pull);
+    pull.entries = {11450};
+    pull.flags = 32768;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None && pull.flags == 32768);
+    pull.flags = 32768 | kPlanFlagStandPull;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+    PlanStep boss = Step(0, 37, PlanStepKind::Boss);
+    boss.entry = 14325;
+    boss.flags = 32768;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::None && boss.flags == 32768);
+    PlanStep move = Step(0, 38, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = 32768;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+    PlanStep rest = Step(0, 39, PlanStepKind::Rest);
+    rest.flags = 32768;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::BadParam);
+}
+
 static void TestPlainOpenUnchanged()
 {
     // A plain open with a radius, extra entries and no param still loads: none
@@ -1730,6 +1752,7 @@ int main()
     TestSwimFlagOnRowKinds();
     TestResetToGossipFlagOnlyOnUnitsHold();
     TestDeadGossipFlagOnlyOnUnitsHold();
+    TestKillOrderFlagOnPullAndBossRows();
     TestHoldTimeoutCeiling();
     TestBossStepsJoinTheirTacticSubjects();
     TestPlanUnits();
