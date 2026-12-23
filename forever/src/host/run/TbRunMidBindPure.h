@@ -51,16 +51,20 @@ inline std::uint32_t ReadableSpawn(UnitCheck const& check)
     return check.result != UnitResult::Missing ? check.spawnId : 0u;
 }
 
-// A pack or boss step from its own unit rows. A unit that cannot be seen (its part of the map is not loaded and the
-// instance holds no respawn time for it) counts as living. A boss step's encounter decides over the rows: done is
-// cleared, not done is living, with or without a spawn.
-inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen, BossRecord boss = BossRecord::None)
+// A pack step from its own unit rows. A unit that cannot be seen (its part of the map is not loaded and the instance
+// holds no respawn time for it) counts as living.
+inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen)
 {
-    if (boss == BossRecord::Done)
-        return StepState::Done;
-    if (boss == BossRecord::NotDone || anyAlive || anyUnseen)
+    if (anyAlive || anyUnseen)
         return StepState::Live;
     return anyDead ? StepState::Done : StepState::Unknown;
+}
+
+// A boss step goes by the boss alone, never its adds. Its own spawn proven dead is done whatever the instance reads (a
+// save older than the boss states reads not done); else a done encounter is done; anything else is living.
+inline StepState BossStepState(bool bossDead, BossRecord record)
+{
+    return bossDead || record == BossRecord::Done ? StepState::Done : StepState::Live;
 }
 
 // A step with nothing of its own to read. A plain move or rest row is route; a move into an area trigger (`entry`)

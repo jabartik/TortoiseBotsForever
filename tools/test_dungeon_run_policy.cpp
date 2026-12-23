@@ -106808,7 +106808,6 @@ static void TestMidBindReadRules()
     CHECK(MB::PackState(false, false, false) == S::Unknown);
     CHECK(MB::PackState(false, true, true) == S::Live);
     CHECK(MB::PackState(false, false, true) == S::Live);
-    CHECK(MB::PackState(true, false, true, MB::BossRecord::Done) == S::Done);
     CHECK(MB::EncounterNamed("Lady Sarevess", "lady sarevess"));
     CHECK(!MB::EncounterNamed("Lady Sarevess", "Gelihast"));
     CHECK(!MB::EncounterNamed("", ""));
@@ -106853,9 +106852,14 @@ static void TestMidBindReadRules()
         near.result = TortoiseBots::run::UnitResult::Missing;
         CHECK(MB::ReadableSpawn(near) == 0u);
     }
-    // A boss encounter the instance reads not done is living, dead rows or no spawn at all.
-    CHECK(MB::PackState(false, false, false, MB::BossRecord::NotDone) == S::Live);
-    CHECK(MB::PackState(false, true, false, MB::BossRecord::NotDone) == S::Live);
+    // A boss step goes by the boss alone: its own spawn dead is done even under a not-done state; otherwise only a done
+    // encounter clears it, so dead adds never hide a living summoned boss.
+    CHECK(MB::BossStepState(true, MB::BossRecord::NotDone) == S::Done);
+    CHECK(MB::BossStepState(true, MB::BossRecord::None) == S::Done);
+    CHECK(MB::BossStepState(false, MB::BossRecord::Done) == S::Done);
+    CHECK(MB::BossStepState(false, MB::BossRecord::NotDone) == S::Live);
+    // Only adds dead (the boss's own rows read nothing), nothing recorded.
+    CHECK(MB::BossStepState(false, MB::BossRecord::None) == S::Live);
     {
         // A move point out of reach is not walked to: straight as before. One within reach, before the start, is.
         std::vector<MB::StepObs> v(4);

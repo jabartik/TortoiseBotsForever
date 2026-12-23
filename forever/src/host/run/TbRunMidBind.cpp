@@ -237,6 +237,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
             case PlanStepKind::Boss:
             {
                 bool anyAlive = false, anyDead = false, anyUnseen = false;
+                bool bossAlive = false, bossDead = false;
                 for (StepUnit const& row : rows)
                     if (row.leg == step.leg && row.seq == step.seq)
                     {
@@ -244,11 +245,17 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                         anyAlive = anyAlive || read.alive;
                         anyDead = anyDead || read.dead;
                         anyUnseen = anyUnseen || read.unseen;
+                        if (row.entry == step.entry)
+                        {
+                            bossAlive = bossAlive || read.alive;
+                            bossDead = bossDead || read.dead;
+                        }
                     }
-                midbind::BossRecord const record = step.kind == PlanStepKind::Boss ? BossRecordOf(map, step.entry) :
-                    midbind::BossRecord::None;
-                o.state = midbind::PackState(anyAlive, anyDead, anyUnseen, record);
-                o.reached = anyDead || record == midbind::BossRecord::Done;
+                if (step.kind == PlanStepKind::Boss)
+                    o.state = midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry));
+                else
+                    o.state = midbind::PackState(anyAlive, anyDead, anyUnseen);
+                o.reached = anyDead || o.state == midbind::StepState::Done;
                 break;
             }
             case PlanStepKind::Open:
