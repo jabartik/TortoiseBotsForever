@@ -16,6 +16,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <regex>
 #include <set>
 #include <string>
@@ -81,6 +82,30 @@ inline FakeDb gDb;
 class Player;
 struct WorldSession;
 
+template <typename T> using Optional = std::optional<T>;
+enum class ItemSearchLocation { Inventory };
+enum class ItemSearchCallbackResult { Stop, Continue };
+enum { SKILL_ENCHANTING = 333 };
+enum { TARGET_FLAG_ITEM = 16 };
+enum { DIFFICULTY_NONE = 0 };
+inline constexpr uint32 MAX_SPELL_REAGENTS = 8;
+struct SpellInfo
+{
+    uint32 Targets = 0;
+    int32 Reagent[MAX_SPELL_REAGENTS] = {};
+};
+struct FakeSpellMgr
+{
+    std::map<uint32, SpellInfo> spells;
+    SpellInfo const* GetSpellInfo(uint32 id, int) const
+    {
+        auto const it = spells.find(id);
+        return it == spells.end() ? nullptr : &it->second;
+    }
+};
+inline FakeSpellMgr gSpellMgr;
+inline FakeSpellMgr* const sSpellMgr = &gSpellMgr;
+
 struct ItemTemplate
 {
     uint32 maxStack = 20;
@@ -91,6 +116,9 @@ struct ItemTemplate
     uint32 GetClass() const { return klass; }
     uint32 GetInventoryType() const { return inventoryType; }
     bool HasFlag(int flag) const { return (flags & flag) != 0; }
+    uint32 quality = 1, bonding = 0;
+    uint32 GetQuality() const { return quality; }
+    uint32 GetBonding() const { return bonding; }
 };
 
 struct FakeObjectMgr
@@ -128,6 +156,9 @@ public:
     void SetBinding(bool value) { bound = value; }
     uint8 GetBagSlot() const { return uint8(pos >> 8); }
     uint8 GetSlot() const { return uint8(pos & 255); }
+    bool IsInTrade() const { return false; }
+    std::optional<uint32> GetDisenchantLootId() const;
+    std::optional<uint16> GetDisenchantSkillRequired() const { return uint16(0); }
     ItemUpdateState GetState() const { return uState; }
     ItemTemplate const* GetTemplate() const;
     void FSetState(ItemUpdateState state) { uState = state; }
@@ -148,6 +179,11 @@ public:
 };
 
 inline ItemTemplate const* Item::GetTemplate() const { return gObjectMgr.GetItemTemplate(entry); }
+// The core has a disenchant loot for uncommon and better gear.
+inline std::optional<uint32> Item::GetDisenchantLootId() const
+{
+    return GetTemplate()->quality >= 2 ? std::optional<uint32>(1) : std::nullopt;
+}
 
 // Set by a save that finds an item in the world standing in no slot: the core deletes it there and then and the server
 // stops.
@@ -452,6 +488,12 @@ public:
             slots.erase(uint16((bag << 8) | slot));
             item->pos = uint16((INVENTORY_SLOT_BAG_0 << 8) | NULL_SLOT);
         }
+    }
+    template <typename F> void ForEachItem(ItemSearchLocation, F&& visit) const
+    {
+        for (auto const& [pos, item] : slots)
+            if (visit(item) == ItemSearchCallbackResult::Stop)
+                return;
     }
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
     {
