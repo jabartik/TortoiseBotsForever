@@ -16,6 +16,7 @@ def read(path):
 STRATEGY = read("ai/playerbot/strategy/generic/FollowMasterStrategy.cpp")
 TRIGGERS = read("ai/playerbot/strategy/triggers/RangeTriggers.h")
 CONTEXT = read("ai/playerbot/strategy/triggers/TriggerContext.h")
+SLICE = read("forever/src/slice/SliceAiObjectContext.cpp")  # the registry the module builds from
 MOVES = read("ai/playerbot/strategy/actions/MovementActions.cpp")
 FORMATIONS = read("ai/playerbot/strategy/values/Formations.cpp")
 
@@ -26,6 +27,7 @@ class ExitFollowWiring(unittest.TestCase):
         reactions = STRATEGY[start:STRATEGY.index("\n}\n", start)]
         self.assertIn('"exit follow",\n        NextAction::array(0, new NextAction("stop follow"', reactions)
         self.assertIn('creators["exit follow"] = [](PlayerbotAI* ai) { return new ExitFollowTrigger(ai); };', CONTEXT)
+        self.assertIn('creators["exit follow"] = [](PlayerbotAI* ai) { return new ExitFollowTrigger(ai); };', SLICE)
         start = TRIGGERS.index("class ExitFollowTrigger")
         trigger = TRIGGERS[start:TRIGGERS.index("class StopFollowTrigger", start)]
         self.assertIn('Trigger(ai, "exit follow", 1)', trigger)
