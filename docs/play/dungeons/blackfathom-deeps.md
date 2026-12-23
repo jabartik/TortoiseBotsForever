@@ -32,6 +32,8 @@ alone, not killed. The run needs the swimmer-bring run fix (it ships with this r
   a priest, a mage, a rogue and a hunter.
 - **Plan:** `blackfathom_deeps` (7 legs, 388 steps, 142 pulls).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause, with plan rows that are not in this version yet.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:

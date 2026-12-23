@@ -32,6 +32,8 @@ The tank never died.
   a mage, a rogue and a hunter.
 - **Plan:** `hall_of_thanes` (5 legs, 78 steps, 59 pulls, 117 unit rows, 4 bosses).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:

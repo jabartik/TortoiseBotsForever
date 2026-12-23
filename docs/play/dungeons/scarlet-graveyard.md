@@ -29,6 +29,8 @@ The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_grav
 - **Plan:** `scarlet_graveyard` (3 legs, 80 steps, 37 pulls, 2 boss steps).
 - **Time:** about 34.4 min in the run.
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:

@@ -29,6 +29,8 @@ The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan h
 - **Plan:** `deadmines` (15 legs, 184 steps, 122 pulls, 6 boss steps).
 - **Time:** about 57.9 min in the run.
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:

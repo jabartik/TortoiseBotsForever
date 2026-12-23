@@ -31,6 +31,8 @@ self-driven run of the 488-step plan finished all 488 steps, cleared 59 of 59 pu
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_downs` (3 legs, 489 steps, 59 pulls).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
@@ -78,8 +80,8 @@ The proof run above is older than ForeverCore 0.1.43. On that core a move row be
 pack while Glutton was on his lap, and the party wiped. The rows now pull group 19 and Glutton together on their lane
 first (run step 122), then walk to a stand and pull group 20 (step 124), resting before both. Run steps 113 to 131
 were played 3 times of 3 at level 40 with these rows: 0 deaths, 0 wipes, 0 pauses. In two of the three tries Glutton
-walked into the party before step 122 and died there; the lowest health was 41 %. This is a segment proof; no full run
-has been played with these rows.
+walked into the party before step 122 and died there; the lowest health was 41 %. That was a segment proof; the run on
+ForeverCore 0.1.44 is the first full run with these rows.
 
 ## Known limits
 

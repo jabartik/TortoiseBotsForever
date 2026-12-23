@@ -38,6 +38,8 @@ live-checked)`; the plan row's own `comment` changes only when the plan is expor
 - **Group:** dungeon, a five-man party: one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `alcaz_prison` (4 legs, 80 steps, 34 pulls, 5 boss steps, 81 unit rows).
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause, with one plan row that is not in this version yet.
+
 ## Before you start
 
 The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:

@@ -311,6 +311,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql` | Blackrock Depths leg 0 (TBF #1265): the four Anvilrage Patrols of core 0.1.44 join the rows they stand in. Needs ForeverCore 0.1.44; played live on it: steps 0-60 once. |
 | `world/2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql` | The Drowned City (TBF #1265): the seven Drowned Spirits core 0.1.44 removes leave the plan; group 13 becomes a move. Needs ForeverCore 0.1.44; played live on it: hard parts. |
 | `world/2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql` | The Drowned City leg 1 seq 29 (TBF #1265): the walk out of the pool carries the swim flag 524288 again; not yet played with the flag. |
+| `world/2026_12_23_37_tortoisebots_plan_city_of_dalaran_live_checked.sql` | City of Dalaran plan comment after its full runs: `plan v1, live-checked`. Metadata only: an UPDATE of `ai_dungeon_plan`, no step, leg or unit row changes | plan comment only |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 

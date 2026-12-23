@@ -30,6 +30,8 @@ Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan 
 - **Plan:** `shadowfang_keep` (10 legs, 319 steps, 64 pulls, 8 boss steps).
 - **Time:** about 61 min in the 2026-12-23 run.
 
+Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+
 ## Before you start
 
 The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:

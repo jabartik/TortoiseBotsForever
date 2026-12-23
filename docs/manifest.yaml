@@ -201,6 +201,10 @@ nodes:
     path: play/dungeons/the-shapers-terrace.md
     category: play
     summary: The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops.
+  - id: play-dungeons-city-of-dalaran-sewers
+    path: play/dungeons/city-of-dalaran-sewers.md
+    category: play
+    summary: The proven City of Dalaran route for the run leader on map 2959, with its level-33 party, eight legs, 34 pulls, eight boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run proof.
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
