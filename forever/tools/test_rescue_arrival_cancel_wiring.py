@@ -15,7 +15,7 @@ def text(rel):
 class RescueArrivalCancelWiringTest(unittest.TestCase):
     def test_the_policy_drops_the_rescue_of_a_reached_point(self):
         policy = text("runtime/DungeonRunPolicy.h")
-        self.assertIn("if (Tuning().rescueArrivalCancel && !r.skipApproved && r.skipMembersSent == 0", policy)
+        self.assertIn("if (Tuning().rescueArrivalCancel && !r.strandOffFloor && !r.skipApproved && r.skipMembersSent == 0", policy)
         self.assertIn("WalkGoalZ(f, p.x, p.y, p.z)) <= kArriveYd)", policy)
 
     def test_the_glue_keeps_the_swim_height_through_the_rescue(self):
