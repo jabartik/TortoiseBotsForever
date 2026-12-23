@@ -707,6 +707,12 @@ type View3DUnit struct {
 	PowerType string  `json:"power_type,omitempty"`
 	Target    string  `json:"target,omitempty"`
 	Dead      bool    `json:"dead,omitempty"`
+	// From the commander report (absent from an older module): the verdict letter of the newest action, the
+	// crowd control the unit is under (s c f r), drinking or eating (d e), and whether it moves.
+	Result    string  `json:"result,omitempty"`
+	CC        string  `json:"cc,omitempty"`
+	Rest      string  `json:"rest,omitempty"`
+	Moving    bool    `json:"moving,omitempty"`
 }
 
 // View3DCast is the spell a unit has in hand: the id and name when known, the

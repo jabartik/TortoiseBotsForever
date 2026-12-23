@@ -1,0 +1,254 @@
+// Offline checks of the 3D view's debugging aids (issue #1274): node scripts/view3d_debug.mjs
+import assert from "node:assert/strict";
+import Debug from "../web/static/view3d/debug.js";
+import * as THREE from "../web/static/view3d/three.module.min.js";
+import { mountView } from "./view3d_headless.mjs";
+
+let now = 100;
+const view = mountView({ now: () => now, epoch: () => 100000 + now, step: () => 1 / 60 });
+const { api } = view;
+const boxText = (cls) => {
+  const find = (e) => (String(e.className || "").includes(cls) ? e : e.children.map(find).find(Boolean));
+  const box = find(view.ids.get("overlay"));
+  return box && !box.hidden ? box.textContent : "";
+};
+
+const boxes = (e) => (/v3d-(run|marks)-panel/.test(e.className || "") ? [e] : e.children.flatMap(boxes));
+assert.deepEqual(boxes(view.ids.get("overlay")).map((b) => b.hidden), [true, true], "no empty boxes before the first answer");
+
+// ---- the run box: why the run waits and what comes next
+const run = {
+  plan: "temple", state: "paused", step: 155, steps: 4357, leg: "entrance", kind: "move", phase: "pull",
+  note: "waiting for the healer's mana", label: "up the stairs",
+  plan_steps: [
+    { i: 154, k: "move" }, { i: 155, k: "move", c: "up the stairs" }, { i: 156, k: "pull", n: "Murk Worm" },
+    { i: 157, k: "move", sk: true }, { i: 158, k: "boss", n: "Jade" }, { i: 159, k: "loot", c: "chest" }, { i: 160, k: "move" },
+  ],
+};
+const lines = Debug.runLines(api.Core.normalizeRun(run));
+assert.equal(lines.where, "entrance · step 155/4357 · move · pull");
+assert.equal(lines.reason, run.note);
+assert.deepEqual([...lines.next], ["156 · pull · Murk Worm", "158 · boss · Jade", "159 · loot · chest"]);
+assert.equal(Debug.runLines(null), null);
+
+const unit = (over) => ({ id: "1", name: "Tank", role: "tank", kind: "agent", x: 0, y: 0, z: 0, hp: 100, max_hp: 100, ...over });
+const frame = (units, over) => ({ mode: "live", state: "live", map: 109, units, ...over });
+api.applyAnswer(frame([unit()], { run }));
+assert.match(boxText("v3d-run-panel"), /paused.*waiting for the healer's mana.*next 156 · pull · Murk Worm/s);
+api.applyAnswer(frame([unit()]));
+assert.equal(boxText("v3d-run-panel"), "", "no run, no box");
+console.log("PASS run box: state, reason and next steps");
+
+// ---- the selected unit: what it does, on whom, and the decisions before
+const bot = unit({ id: "2", name: "Mage Frost", role: "dps", kind: "party", action: "frostbolt", result: "F", target: "90",
+  cc: "r", rest: "d", moving: true, cast_info: { name: "Frostbolt", left_ms: 1200, total_ms: 2500, target: "90" } });
+const worm = { id: "90", name: "Murk Worm", kind: "hostile", x: 5, y: 0, z: 0, hp: 50, max_hp: 100 };
+const facts = Debug.unitFacts(bot, new Map([["90", worm]])).map((f) => [...f].join(": "));
+assert.deepEqual([...facts], ["Doing: frostbolt (failed)", "Target: Murk Worm", "Casting: Frostbolt → Murk Worm · 1.2s",
+  "Control: rooted", "Resting: drinking", "Movement: moving"]);
+const log = Debug.createDecisionLog(2);
+log.push([bot, worm], 1000);
+log.push([bot, worm], 2000);
+assert.equal(log.get("2").length, 1, "an unchanged decision is one row");
+log.push([{ ...bot, action: "blink" }, worm], 3000);
+log.push([{ ...bot, action: "drink" }, worm], 4000);
+assert.deepEqual([...log.get("2")].map((r) => r.at), [4000, 3000], "newest first, capped");
+assert.equal(log.get("90").length, 0, "only the party is remembered");
+api.applyAnswer(frame([unit(), bot, worm]));
+api.state.popoverUnitId = "2";
+now += 1000;
+api.applyAnswer(frame([unit(), bot, worm]));
+assert.match(boxText("v3d-facts"), /Doing: frostbolt \(failed\).*Recent.*frostbolt \(failed\) · Frostbolt → Murk Worm.*\.tb why Mage/s);
+console.log("PASS selected unit: facts and recent decisions");
+assert.deepEqual(view.errors, []);
+
+// ---- marks: deaths, wipes, pauses and stalls, with the time and the reason
+const healer = unit({ id: "3", name: "Priest", role: "heal", kind: "party", x: 4 });
+const running = api.Core.normalizeRun({ ...run, state: "running", note: "" });
+const paused = api.Core.normalizeRun(run);
+const kinds = (w) => [...w.marks()].map((m) => m.kind).reverse();
+const w = Debug.createWatcher(40);
+w.push({ units: [unit(), healer], run: running }, 1000);
+w.push({ units: [unit(), { ...healer, dead: true }], run: running }, 2000);
+assert.deepEqual(kinds(w), ["death"]);
+w.push({ units: [unit(), { ...healer, dead: true }], run: paused,
+  events: [{ kind: "death", dst: "3", text: "Priest died (Murk Worm)" }] }, 3000);
+assert.deepEqual(kinds(w), ["death", "pause"]);
+assert.equal(w.marks()[1].reason, "Priest died (Murk Worm)", "the killer arrives a report later");
+assert.equal(w.marks()[0].reason, run.note);
+w.push({ units: [unit({ dead: true }), { ...healer, dead: true }], run: paused }, 4000);
+assert.deepEqual(kinds(w), ["death", "pause", "death", "wipe"]);
+w.push({ units: [unit({ dead: true }), { ...healer, dead: true }], run: paused }, 5000);
+assert.equal(w.marks().length, 4, "a dead party is one wipe");
+
+const s = Debug.createWatcher(40);
+for (let t = 0; t <= 55000; t += 5000) s.push({ units: [unit(), healer], run: running }, 1000 + t);
+assert.equal(s.marks().length, 0);
+for (let t = 60000; t <= 90000; t += 5000) s.push({ units: [unit(), healer], run: running }, 1000 + t);
+assert.deepEqual(kinds(s), ["stall"], "one stall for one standstill");
+assert.equal(s.marks()[0].at, 61000, "listed in the order it was noticed");
+assert.ok(s.marks()[0].reason.includes("since " + Debug.clock(1000)), s.marks()[0].reason);
+const moving = Debug.createWatcher(40);
+for (let t = 0; t <= 120000; t += 5000) moving.push({ units: [unit({ x: t / 1000 }), healer], run: running }, 1000 + t);
+for (let t = 0; t <= 120000; t += 20000) moving.push({ units: [unit(), healer], run: running }, 200000 + t);
+assert.deepEqual(kinds(moving), ["gap"], "a walking party and a feed with holes are not stalls");
+
+api.setMode("demo");
+api.setMode("live");
+api.applyAnswer(frame([unit(), healer]));
+now += 1000;
+api.applyAnswer(frame([unit(), { ...healer, dead: true }]));
+assert.match(boxText("v3d-marks-panel"), /Priest died/);
+const find = (e, cls) => (String(e.className || "").startsWith(cls) ? e : e.children.map((c) => find(c, cls)).find(Boolean));
+find(view.ids.get("overlay"), "v3d-mark is-death").fire("click");
+assert.match(boxText("v3d-marks-panel"), /Death: no reason reported/);
+// a click on the glyph on the map opens the same reason
+find(view.ids.get("overlay"), "v3d-mark is-death").fire("click");
+assert.doesNotMatch(boxText("v3d-marks-panel"), /Death:/);
+api.tick();
+const spot = new THREE.Vector3(4, 2.6, 0);
+api.camera.updateMatrixWorld();
+spot.project(api.camera);
+const canvas = view.ids.get("view");
+canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
+const at = { button: 0, pointerId: 1, clientX: (spot.x * 0.5 + 0.5) * 1280, clientY: (-spot.y * 0.5 + 0.5) * 720 };
+canvas.fire("pointerdown", at);
+canvas.fire("pointerup", at);
+assert.match(boxText("v3d-marks-panel"), /Death: no reason reported/);
+assert.equal(api.state.popoverUnitId, "", "the first click opens the mark");
+canvas.fire("pointerdown", at);
+canvas.fire("pointerup", at);
+assert.equal(api.state.popoverUnitId, "3", "the second one reaches the unit under it");
+api.state.popoverUnitId = "";
+console.log("PASS marks: death, wipe, pause, stall, reason on click");
+assert.deepEqual(view.errors, []);
+
+// ---- aggro leaving the tank, the spell's own target, crowd control
+const mob = (target, over) => ({ ...worm, target, ...over });
+const sw = Debug.createWatcher(40);
+sw.push({ units: [unit(), healer, mob("1")] }, 1000);
+sw.push({ units: [unit(), healer, mob("3")] }, 2000);
+assert.deepEqual(kinds(sw), ["switch"]);
+assert.equal(sw.marks()[0].title, "Murk Worm left Tank");
+assert.equal(sw.marks()[0].reason, "Now on Priest");
+sw.push({ units: [unit(), healer, mob("1")] }, 3000);
+sw.push({ units: [unit(), healer, mob("3")] }, 4000);
+assert.equal(sw.marks().length, 1, "one mark while it flickers");
+const dps = Debug.createWatcher(40);
+dps.push({ units: [unit({ role: "" }), healer, mob("1")] }, 1000);
+dps.push({ units: [unit({ role: "" }), healer, mob("3")] }, 2000);
+assert.equal(dps.marks().length, 0, "no tank named, no claim");
+
+const caster = { ...healer, target: "90", cast_info: { name: "Heal", left_ms: 900, total_ms: 2000, target: "1" } };
+api.state.popoverUnitId = "3";
+api.applyAnswer(frame([unit(), caster, mob("1", { cc: "r" })]));
+assert.equal(api.spellLine.visible, true, "a heal on somebody other than the target");
+assert.equal(api.targetLine.visible, true);
+assert.equal(api.ccGroup.children.filter((c) => c.visible).length, 1);
+api.applyAnswer(frame([unit(), { ...caster, cast_info: null }, mob("1")]));
+assert.equal(api.spellLine.visible, false);
+assert.equal(api.ccGroup.children.filter((c) => c.visible).length, 0);
+console.log("PASS targets: tank loss, spell target line, crowd control");
+assert.deepEqual(view.errors, []);
+
+// ---- mobs that join a fight after it started
+const add = (id, name, target) => ({ ...worm, id, name, target });
+const late = Debug.createWatcher(40);
+late.push({ units: [unit(), healer] }, 1000);
+late.push({ units: [unit(), healer, add("90", "Murk Worm", "1")] }, 2000);
+late.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("91", "Ooze", "1")] }, 4000);
+assert.equal(late.marks().length, 0, "mobs of the first five seconds are the pull");
+late.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("92", "Patrol", "3")] }, 9000);
+late.push({ units: [unit(), healer, add("92", "Patrol", "1")] }, 10000);
+assert.deepEqual(kinds(late), ["late"]);
+assert.equal(late.marks()[0].title, "Patrol joined late");
+assert.equal(late.marks()[0].reason, "Went for Priest (may be a summon or the next pull)");
+for (let t = 12000; t <= 18000; t += 2000) late.push({ units: [unit(), healer] }, t);
+late.push({ units: [unit(), healer, add("93", "Next Pack", "1")] }, 20000);
+assert.equal(late.marks().length, 1, "a quiet spell starts a new pull");
+const opened = Debug.createWatcher(40);
+opened.push({ units: [unit(), healer, add("90", "Murk Worm", "1")] }, 1000);
+opened.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("91", "Ooze", "1")] }, 2000);
+assert.deepEqual(kinds(opened), ["late"], "opened mid-fight: whoever is there is the pull, a newcomer is late");
+console.log("PASS late joins");
+assert.deepEqual(view.errors, []);
+
+// ---- what the picture lacks
+assert.deepEqual([...Debug.missingNotes([unit()], true, false)], []);
+assert.deepEqual([...Debug.missingNotes([{ ...worm, z_approx: true }, unit()], false, true)], [
+  "No ground loaded for this map: heights and walls are not shown.", "Height guessed for 1 creature.",
+  "Some model files are missing: those units are plain figures."]);
+api.applyAnswer(frame([unit()]));
+assert.equal(boxText("v3d-run-panel"), "", "a map that is still loading is not called empty");
+now += 11000;
+api.applyAnswer(frame([unit()]));
+assert.match(boxText("v3d-run-panel"), /No ground loaded/);
+console.log("PASS missing context");
+assert.deepEqual(view.errors, []);
+
+// ---- claims the feed cannot carry
+const horde = { ...healer, id: "7", name: "Shaman", kind: "hostile", faction: "horde", class: "shaman", target: "1" };
+const roster = Debug.createWatcher(40);
+roster.push({ units: [unit(), healer] }, 1000);
+roster.push({ units: [unit(), healer, add("90", "Murk Worm", "1")] }, 2000);
+roster.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), horde] }, 9000);
+assert.equal(roster.marks().length, 0, "a character of the roster is not a mob that joined");
+const fighting = Debug.createWatcher(40);
+for (let t = 0; t <= 90000; t += 5000) fighting.push({ units: [unit(), healer, mob("1")], run: running }, 1000 + t);
+assert.equal(fighting.marks().length, 0, "a fight without fight data is not a stall");
+const old = { kind: "death", dst: "3", t: 1, text: "Priest died (Old Boss)" };
+const why = Debug.createWatcher(40);
+why.push({ units: [unit(), healer], events: [old] }, 1000);
+why.push({ units: [unit(), { ...healer, dead: true }], events: [old] }, 2000);
+assert.equal(why.marks()[0].reason, "", "an earlier death's killer is not this one's");
+why.push({ units: [unit(), { ...healer, dead: true }], events: [old, { ...old, t: 2, text: "Priest died (Ooze)" }] }, 3000);
+assert.equal(why.marks()[0].reason, "Priest died (Ooze)");
+const early = Debug.createWatcher(40);
+early.push({ units: [unit(), healer] }, 1000);
+early.push({ units: [unit(), healer], events: [old] }, 2000);
+early.push({ units: [unit(), { ...healer, dead: true }], events: [old] }, 3000);
+assert.equal(early.marks()[0].reason, old.text, "the event may come a report before the death");
+console.log("PASS no false marks or reasons");
+assert.deepEqual(view.errors, []);
+
+// ---- review round: one "party" member among other characters, a full list, a hidden tab
+const other = { ...horde, id: "8", name: "Rogue", class: "rogue", target: "" };
+const lone = Debug.createWatcher(40);
+lone.push({ units: [unit({ faction: "horde", class: "warrior" }), other] }, 1000);
+lone.push({ units: [unit({ faction: "horde", class: "warrior", dead: true }), other] }, 2000);
+assert.deepEqual(kinds(lone), ["death"], "one death among other characters is not a wipe");
+const solo = Debug.createWatcher(40);
+solo.push({ units: [unit(), mob("1")] }, 1000);
+solo.push({ units: [unit({ dead: true }), mob("")] }, 2000);
+assert.deepEqual(kinds(solo), ["death", "wipe"], "a party of one that is alone can wipe");
+
+const full = Debug.createWatcher(5);
+full.push({ units: [unit(), healer] }, 1000);
+full.push({ units: [unit(), { ...healer, dead: true }] }, 2000);
+full.push({ units: [unit(), healer] }, 3000);
+full.push({ units: [unit(), healer, add("a0", "Add", "1")] }, 4000);
+const adds = [add("a0", "Add", "1")];
+for (let i = 1; i <= 12; i++) {
+  adds.push(add("a" + i, "Add " + i, "1"));
+  full.push({ units: [unit(), healer, ...adds] }, 9000 + i * 1000);
+}
+assert.equal(full.marks().length, 5);
+assert.ok(full.marks().some((m) => m.kind === "death"), "late joins never push a death out");
+assert.equal(full.marks()[0].title, "Add 12 joined late", "the newest of them are kept");
+assert.match(full.marks()[0].reason, /may be a summon or the next pull/);
+
+const hidden = Debug.createWatcher(40);
+hidden.push({ units: [unit(), healer], run: running }, 1000);
+hidden.push({ units: [unit(), healer], run: running }, 61000);
+hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 121000);
+assert.deepEqual(kinds(hidden), ["gap", "death"], "one row for a run of slow polls, and the death across it");
+assert.equal(hidden.marks()[1].title, "Not watching from " + Debug.clock(1000) + " to " + Debug.clock(121000));
+hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 122000);
+hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 200000);
+assert.equal(hidden.marks().filter((m) => m.kind === "gap").length, 2, "a later hole gets its own row");
+const stopped = Debug.createWatcher(40);
+stopped.push({ units: [unit()], run: running }, 1000);
+stopped.push({ units: [unit()], run: { ...running, state: "stopped" } }, 2000);
+assert.equal(stopped.marks()[0].title, "Run stopped at step 155");
+console.log("PASS review round");
+assert.deepEqual(view.errors, []);
