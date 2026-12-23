@@ -5,6 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Level-60 bots now cast the highest ranks they know: Frostbolt, Fireball, Serpent Sting, Greater Heal, Renew, Holy Light, Healing Touch, Shadow Bolt and the other book ranks were learnt but never used. The same for Cone of Cold rank 5 (mages from 58), Mark of the Wild rank 4 (druids 30 to 39), Swipe (druids 34 to 43) and Counterattack rank 2 (hunters 30 to 41)
+- A bot low on mana in a fight now casts the highest lower rank it can still pay (heals over time, shields, cleanses and damage spells alike) instead of skipping the spell
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards

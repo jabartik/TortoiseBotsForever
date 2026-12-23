@@ -16,6 +16,7 @@
 #include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/HunterHawkPolicy.h"
+#include "playerbot/SpellPickPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/LastSpellCastValue.h"
@@ -594,11 +595,33 @@ bool ai::HunterHawkHeldByConfig(std::uint32_t spellId)
     return ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk);
 }
 
+// A cast by name takes the highest rank, and at the last mana that one is refused although a lower rank still fits: walk
+// down the chain to the highest rank the bot knows and can pay. In combat only: out of combat it drinks first, and a
+// long buff cast at a low rank would stay that way for its whole time.
+uint32 PlayerbotAI::PayableRank(uint32 spellId) const
+{
+    if (!spellId || !bot->IsInCombat())
+        return spellId;
+    uint32 const mana = bot->GetPower(POWER_MANA);
+    std::vector<ai::RankCost> downwards;
+    for (uint32 id = spellId; id; id = TortoiseBots::spells::PrevRank(id))
+    {
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
+        if (!info || TbSpellHelpers::PowerType(info) != POWER_MANA || (id != spellId && !bot->HasSpell(id)))
+            continue;
+        downwards.push_back({ id, TbSpellHelpers::PowerCost(info, bot) });
+        if (downwards.back().mana <= mana)
+            break;
+    }
+    uint32 const picked = ai::PickPayableSpellId(downwards, mana);
+    return picked ? picked : spellId;
+}
+
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
     if (CcPermissionsApply(this) && CcKindDenied(this, CcPermissions::KindFromSpellName(name), target, checkResult))
         return false;
-    return CanCastSpell(aiObjectContext->GetValue<uint32>("spell id", name)->Get(), target, 0, true, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
+    return CanCastSpell(PayableRank(aiObjectContext->GetValue<uint32>("spell id", name)->Get()), target, 0, true, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
 }
 
 bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
@@ -1317,7 +1340,7 @@ uint8 PlayerbotAI::GetManaPercent() const
 
 bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    bool result = CastSpell(aiObjectContext->GetValue<uint32>("spell id", name)->Get(), target, itemTarget, waitForSpell, outSpellDuration);
+    bool result = CastSpell(PayableRank(aiObjectContext->GetValue<uint32>("spell id", name)->Get()), target, itemTarget, waitForSpell, outSpellDuration);
     if (result)
     {
         aiObjectContext->GetValue<time_t>("last spell cast time", name)->Set(time(0));

@@ -60,4 +60,21 @@ inline uint32_t PickCastSpellId(std::vector<KnownSpellRank> const& known)
     return ranked ? ranked : unranked;
 }
 
+// One rank of a chain with the mana a cast of it takes now.
+struct RankCost
+{
+    uint32_t id = 0;
+    uint32_t mana = 0;
+};
+
+// The rank a cast by name uses at the last mana. `downwards` starts with the resolved rank and goes down the chain
+// through the ranks the bot knows: the first one `mana` pays for. None payable: the resolved rank, refused as before.
+inline uint32_t PickPayableSpellId(std::vector<RankCost> const& downwards, uint32_t mana)
+{
+    for (RankCost const& rank : downwards)
+        if (rank.mana <= mana)
+            return rank.id;
+    return downwards.empty() ? 0 : downwards.front().id;
+}
+
 } // namespace ai
