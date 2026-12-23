@@ -242,6 +242,16 @@
     };
   }
 
+  // What the picture lacks, in words, so a guess is not read as a fact.
+  function missingNotes(units, hasGround, artMissing) {
+    const out = [];
+    if (hasGround === false) out.push("No ground loaded for this map: heights and walls are not shown.");
+    const guessed = (units || []).filter((u) => u && u.z_approx && !u.dead).length;
+    if (guessed) out.push("Height guessed for " + guessed + (guessed === 1 ? " creature." : " creatures."));
+    if (artMissing) out.push("Some model files are missing: those units are plain figures.");
+    return out;
+  }
+
   // ---- the two HUD boxes (run and marks) and the facts under the selected unit
   function createPanels(doc, column, popover, handlers) {
     const make = (tag, cls, parent) => {
@@ -260,12 +270,12 @@
     const facts = popover ? make("div", "v3d-facts", popover) : null;
     let runSig = "", marksSig = "", factsSig = "", openMark = 0, last = null;
 
-    function renderRun(run) {
+    function renderRun(run, notes) {
       const r = runLines(run);
-      const sig = JSON.stringify(r);
+      const sig = JSON.stringify([r, notes]);
       if (sig === runSig) return;
       runSig = sig;
-      runBox.hidden = !r;
+      runBox.hidden = !r && !notes.length;
       runBox.replaceChildren();
       if (r) {
         const head = make("div", "v3d-panel-head", runBox);
@@ -277,6 +287,7 @@
         for (const t of r.next) line(runBox, "v3d-run-next", "next " + t);
         if (!r.next.length) line(runBox, "v3d-run-next", "next steps unknown");
       }
+      for (const n of notes) line(runBox, "v3d-run-missing", n);
     }
 
     function renderMarks(marks, version) {
@@ -318,11 +329,11 @@
     }
 
     return {
-      // view: {run, units, popoverId, marks, version, history(id)}
+      // view: {run, units, popoverId, marks, version, history(id), hasGround, artMissing}
       update(view) {
         last = view;
         const byId = new Map((view.units || []).map((u) => [String(u.id), u]));
-        renderRun(view.run);
+        renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing));
         renderMarks(view.marks, view.version);
         const unit = view.popoverId ? byId.get(String(view.popoverId)) || null : null;
         renderFacts(unit, byId, unit ? view.history(unit.id) : []);
@@ -333,6 +344,6 @@
     };
   }
 
-  const api = { runLines, unitFacts, createDecisionLog, createWatcher, createPanels, clock, MARK_KINDS };
+  const api = { runLines, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);

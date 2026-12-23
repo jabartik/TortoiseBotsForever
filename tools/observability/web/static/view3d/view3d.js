@@ -72,7 +72,7 @@ const state = {
   hover: "", index: null, indexMap: null, navTiles: new Map(), navWalls: [], modelFloorMeshes: [], modelFloorEdges: null, terrain: new Map(), terrainLoading: new Set(), terrainMissing: new Set(),
   placements: new Map(), placementLoading: new Set(), placementMissing: new Set(), placed: new Map(), models: new Map(),
   cutGroups: [],
-  keys: new Set(), navmeshGone: false, assetsGone: false, vmapGone: false, vmapMap: null, vmapMeshes: [], vmapEdges: [], vmapEdgesBuilt: false, vmapKey: "",
+  mapSince: 0, keys: new Set(), navmeshGone: false, assetsGone: false, vmapGone: false, vmapMap: null, vmapMeshes: [], vmapEdges: [], vmapEdgesBuilt: false, vmapKey: "",
   vmapIsCave: false, caveCutHeight: 11.5, autoCutHeight: null, cutHeightManual: false,
   elevMode: initElevMode, elevY: initElevY, elevInfo: { minY: -10, maxY: 20, levels: [] }, vmapElev: null, navElev: null, navSceneRef: null, elevLocalX: NaN, elevLocalZ: NaN, lastElevText: "",
   faded: new Map(), culled: new Set(), lastZoom: 0,
@@ -6998,9 +6998,18 @@ function updateDebugPanels(units) {
     popoverId: state.popoverUnitId,
     history: decisionLog.get,
     marks: watcher.marks(),
+    hasGround: groundState(),
+    artMissing: miniMissing.size > 0,
     version: watcher.version(),
   });
   syncMarkSprites();
+}
+
+// False once a map has had time to load and no ground of any kind came; the demo draws its own floor.
+const GROUND_WAIT_MS = 10000;
+function groundState() {
+  if (state.mode === "demo" || !state.mapSince || Date.now() - state.mapSince < GROUND_WAIT_MS) return true;
+  return !!(state.navTiles.size || state.vmapMeshes.length || state.terrain.size || state.modelFloorMeshes.length);
 }
 
 // The marks on the map: one glyph above each spot, rebuilt only when the list or the opened mark changes.
@@ -7106,6 +7115,7 @@ function applyAnswer(raw) {
   const map = Core.answerMap(state.map, ans);
   if (!isDemo && map != null && map !== state.map) {
     state.map = map;
+    state.mapSince = epochNow;
     state.sceneKey = "";
     state.scene = null;
     state.navmeshGone = false;

@@ -286,6 +286,7 @@ main { position: relative; flex: 1; min-height: 0; }
 .v3d-run-where { color: var(--fg); }
 .v3d-run-reason { color: var(--accent); margin: 3px 0; }
 .v3d-run-next { font-variant-numeric: tabular-nums; }
+.v3d-run-missing { color: var(--muted); font-style: italic; margin-top: 3px; }
 .v3d-run-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--fg); }
 .v3d-facts { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; }
 .v3d-sel-hint { font-size: 10px; color: var(--muted); }

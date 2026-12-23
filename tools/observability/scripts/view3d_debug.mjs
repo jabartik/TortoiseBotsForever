@@ -163,3 +163,16 @@ opened.push({ units: [unit(), healer, add("90", "Murk Worm", "1"), add("91", "Oo
 assert.deepEqual(kinds(opened), ["late"], "opened mid-fight: whoever is there is the pull, a newcomer is late");
 console.log("PASS late joins");
 assert.deepEqual(view.errors, []);
+
+// ---- what the picture lacks
+assert.deepEqual([...Debug.missingNotes([unit()], true, false)], []);
+assert.deepEqual([...Debug.missingNotes([{ ...worm, z_approx: true }, unit()], false, true)], [
+  "No ground loaded for this map: heights and walls are not shown.", "Height guessed for 1 creature.",
+  "Some model files are missing: those units are plain figures."]);
+api.applyAnswer(frame([unit()]));
+assert.equal(boxText("v3d-run-panel"), "", "a map that is still loading is not called empty");
+now += 11000;
+api.applyAnswer(frame([unit()]));
+assert.match(boxText("v3d-run-panel"), /No ground loaded/);
+console.log("PASS missing context");
+assert.deepEqual(view.errors, []);
