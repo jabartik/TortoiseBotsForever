@@ -90,9 +90,10 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 - **Bids.** `EvaluateAhBotBuyerCandidate` answering `Bid` is acted on when
   `Buyer.BidAgainstPlayers` is on (default off): the outbid bidder is mailed his money back, the seller character
   becomes the bidder at the rule's amount (the minimum bid or next increment, or the whole fair value with
-  `Buyer.AlwaysBidMaxCalculatedPrice`), and an online poster gets the core's owner-bid notification at once. A listing with only a minimum bid is a candidate under the same
+  `Buyer.AlwaysBidMaxCalculatedPrice`), and an online poster gets the core's owner-bid notification at once. The buyer bids where a player may bid (`ListingTakesBids`: a minimum bid and not a commodity; else
+  `SkippedBid=`, a buyout is not affected). A listing with only a minimum bid is a candidate under the same
   switch and is counted `SkippedBid=` only while it is off; a bid verdict on a buyout listing that the price
-  refuses is counted `SkippedPrice=`, so `SkippedBid=` counts configuration exclusions only. The core has no
+  refuses is counted `SkippedPrice=`, so `SkippedBid=` counts only listings excluded from bidding. The core has no
   public offline `PlaceBid`, so the module writes the auctionhouse row and the bidder-history row itself (the
   columns the core's own `CHAR_UPD_AUCTION_BID` writes, plus `INSERT IGNORE` into `auction_bidders`). A listing a seller
   character already bids on is never bid on again (`bidderIsSeller`).
@@ -157,6 +158,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 - `g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_ahbot_buyer_purchase.cpp` → PASS.
 - `python3 -m unittest forever/tools/test_ahbot_seller_wiring.py` → OK; `--mutate` exits 1.
 - `python3 -m unittest forever/tools/test_ahbot_buyer_wiring.py` → OK; `--mutate` exits 1.
+- `python3 -m unittest forever/tools/test_ahbot_buyer_purchase.py` (builds and runs the purchase test) → OK.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` → matches (707 keys, 528 wired; house targets 300).
 - `python3 tools/verify_config_defaults.py` and `tools/verify_command_docs.py` → OK (`.bot ah`/`ahbot` documented).
 - `cd tools/observability && go test ./internal/armory/` → ok.

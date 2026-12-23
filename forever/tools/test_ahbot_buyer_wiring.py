@@ -80,6 +80,16 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
     for forbidden in ("BeginTransaction(", "CommitTransaction(", "RemoveAuction(", "SendAuction"):
         if forbidden in code(step):
             raise AssertionError(f"StepBuyOne must leave the writing to the purchase: it uses {forbidden}")
+    # The buyer bids where a player may bid: the pure rule is asked in the bid branch only, and a listing it
+    # excludes is a configuration skip.
+    gate = step.find("if (!tbhost::ahbot::ListingTakesBids(posting->IsCommodity(), posting->MinBid))")
+    bid_branch = step.find("if (act == tbhost::ahbot::BuyerAct::Bid)\n    {")
+    if not (0 <= bid_branch < gate < step.find("state.purchase.Bid(")):
+        raise AssertionError("StepBuyOne must ask ListingTakesBids before it bids")
+    if "++state.skippedBid;" not in step[gate:step.find("return true;", gate)]:
+        raise AssertionError("a listing that takes no bid is counted in SkippedBid")
+    if step.count("ListingTakesBids(") != 1:
+        raise AssertionError("a buyout must not depend on whether the listing takes bids")
     if step.count("ForgetScanPosition(state, auctionId);") != 2:
         raise AssertionError("a listing taken out must drop the scan's resume point, for a bid and for a buyout")
     require(forget, "ForgetScanPosition", "scan.indexNextKey == auctionId", "scan.indexResume = false")

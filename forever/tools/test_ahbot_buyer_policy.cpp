@@ -500,6 +500,20 @@ int main()
         CHECK(NextBuyScanAction(one.indexed, one.doneThisCycle, 1) == BuyScanAction::Examine);
     }
 
+    // The buyer bids where a player may bid: not on a stackable listing, and not on one without a minimum bid.
+    {
+        CHECK(!ListingTakesBids(/*commodity*/ true, /*minBid*/ 0));
+        CHECK(!ListingTakesBids(true, 100));
+        CHECK(!ListingTakesBids(false, 0));  // a single item posted with a buyout only, no bidder
+        CHECK(ListingTakesBids(false, 100));
+
+        // A buyout verdict is untouched, whatever the listing takes.
+        ai::AhBotBuyEval const buyout = ai::EvaluateAhBotBuyerCandidate(
+            /*buyout*/ 500, /*currentBid*/ 0, /*startbid*/ 0, 0, 1000, 1, 0, /*alwaysBidMax*/ true, true);
+        CHECK(buyout.action == ai::AhBotBuyDecision::Buyout && buyout.amount == 500);
+        CHECK(BuyerActFor(buyout, false) == BuyerAct::Buyout && BuyerActFor(buyout, true) == BuyerAct::Buyout);
+    }
+
     // The buyer runs only where a purchase is one transaction that commits in order (#1385): a core that runs a
     // transaction whole after a lost connection, and one characters database worker.
     {

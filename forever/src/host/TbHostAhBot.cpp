@@ -661,6 +661,11 @@ bool StepBuyOne(State& state)
 
     if (act == tbhost::ahbot::BuyerAct::Bid)
     {
+        if (!tbhost::ahbot::ListingTakesBids(posting->IsCommodity(), posting->MinBid))
+        {
+            ++state.skippedBid;  // the buyer bids where a player may
+            return true;
+        }
         if (!tbhost::ahbot::BidStateBiddable(posting->BidAmount, posting->MinBid, !posting->Bidder.IsEmpty()))
             return true;
         // A bidder without a character cache entry can never be paid back: the listing waits instead.

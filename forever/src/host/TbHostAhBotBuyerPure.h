@@ -275,6 +275,13 @@ inline bool BidRefusedByConfig(ai::AhBotBuyEval const& eval, bool bidAgainstPlay
     return eval.action == ai::AhBotBuyDecision::Bid && !bidAgainstPlayers;
 }
 
+// Whether a listing takes bids at all, as for a player: the core's place-bid handler takes a bid only on a listing
+// with a minimum bid, and a stackable listing (a commodity) is only bought. A buyout does not ask this.
+inline bool ListingTakesBids(bool commodity, std::uint64_t minBid)
+{
+    return !commodity && minBid != 0;
+}
+
 // Whether a bid may target the listing's current bid state. The core posts a player listing with its amount already
 // set to the minimum bid and no bidder; that is a fresh listing, and the first bid goes on top of it. An amount
 // without a bidder that differs from the minimum has nobody to refund, so it is left alone.
