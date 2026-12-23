@@ -37970,9 +37970,9 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
                 return false;
         for (PackSpawnFact const& p : f.stepPackSpawns)
         {
-            auto const near = [&](float x, float y, float z)
+            auto const within = [&](float x, float y, float z)
             { float const dx = x - p.homeX, dy = y - p.homeY, dz = z - p.homeZ; return std::sqrt(dx * dx + dy * dy + dz * dz) <= reach; };
-            if (near(u.homeX, u.homeY, u.homeZ) || (seen && near(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
+            if (within(u.homeX, u.homeY, u.homeZ) || (seen && within(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
                 return false;
         }
         return true;
