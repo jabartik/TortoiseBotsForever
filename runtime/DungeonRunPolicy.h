@@ -40870,24 +40870,46 @@ inline bool EscortClearAheadTick(Run& r, const Facts& f)
 
 // #1265: a gate's hold of a resume (Run::gateHold: 1 the walk's live-pack gate, 2 the fight-back gate; 3 and 4: the player has
 // resumed it; 5: that one point passes) names the way on. The player's second resume lifts it only for the same gate, plan step
-// and point, with the tank within kGateHoldSpotYd of where it was held, nobody dead (a player's ghost too) and no fight; anything
-// else holds as a first time. Any other pause, a step done and a wipe's landing start over.
+// and point, and the pass holds only while GateHoldSafe says so; anything else holds as a first time. Any other pause, a step
+// done, a wipe and a wipe's landing start over.
 constexpr float kGateHoldSpotYd = 10.0f;
+// The point a hold is for: a direct move and its exact launch are one point, the move's row.
+inline std::size_t GateHoldKey(const Run& r, std::size_t point)
+{
+    return r.plan && ExactLaunch(r.plan, point + 1) == point ? point + 1 : point;
+}
+// What a lifted hold needs, when it is lifted and each time it is used: nobody dead (a player's ghost too), no fight, and the
+// tank within kGateHoldSpotYd of where it was held, or on the way from there to an end of the point its walk was sent to.
+inline bool GateHoldSafe(const Run& r, const Facts& f)
+{
+    if (PartyDead(f) > 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return false;
+    if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.gateHoldX, r.gateHoldY, r.gateHoldZ) <= kGateHoldSpotYd)
+        return true;
+    for (std::size_t const end : { r.gateHoldPoint, ExactLaunch(r.plan, r.gateHoldPoint) })
+    {
+        if (!r.plan || end >= r.plan->steps.size())
+            continue;
+        const PlanStep& p = r.plan->steps[end];
+        if (r.walkX == p.x && r.walkY == p.y && r.walkZ == p.z && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) <=
+                ai::PlanDistance(r.gateHoldX, r.gateHoldY, r.gateHoldZ, p.x, p.y, p.z) + kGateHoldSpotYd)
+            return true;
+    }
+    return false;
+}
 inline void PauseGateHold(Run& r, const Facts& f, const std::string& why, std::uint8_t gate, std::size_t point)
 {
     Pause(r, why + "; resume again to go on anyway");
     r.gateHold = gate;
     r.gateHoldStep = r.step;
-    r.gateHoldPoint = point;
+    r.gateHoldPoint = GateHoldKey(r, point);
     r.gateHoldX = f.leadX;
     r.gateHoldY = f.leadY;
     r.gateHoldZ = f.leadZ;
 }
 inline bool GateHoldLifted(Run& r, const Facts& f, std::uint8_t gate, std::size_t point)
 {
-    if (r.gateHold != gate + 2 || r.gateHoldStep != r.step || r.gateHoldPoint != point || PartyDead(f) > 0 || !f.leadAlive ||
-        f.anyInCombat || f.leadInCombat ||
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.gateHoldX, r.gateHoldY, r.gateHoldZ) > kGateHoldSpotYd)
+    if (r.gateHold != gate + 2 || r.gateHoldStep != r.step || r.gateHoldPoint != GateHoldKey(r, point) || !GateHoldSafe(r, f))
         return false;
     r.gateHold = 5;
     return true;
@@ -40939,12 +40961,18 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
         r.resumeGateIdx = idx;
         r.ResumeGateClear();
     }
-    bool const lifted = r.gateHold == 5 && r.gateHoldStep == r.step && r.gateHoldPoint == idx; // #1265: GateHoldLifted
+    std::size_t const key = GateHoldKey(r, idx);
+    bool lifted = r.gateHold == 5 && r.gateHoldStep == r.step && r.gateHoldPoint == key; // #1265: GateHoldLifted
+    if (lifted && !GateHoldSafe(r, f))
+    {
+        r.gateHold = 0; // the pass is over: the point is judged as usual
+        lifted = false;
+    }
     if (r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z)
     {
         r.rescueScanWanted = false;
-        if (lifted)
-            r.gateHold = 0; // the point is passed
+        if (lifted && idx == key)
+            r.gateHold = 0; // the point is passed (a direct move: its own walk, not the launch's)
         // The test speed's leash holds the walk where it stands (no move of the party's): its point is still read, and a pack that
         // reaches it pauses the run before the leash lets the walk go.
         if (!r.speedLeash)
@@ -40965,7 +40993,7 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
     if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= arrive)
     {
         r.resumeGateStandOn = true;
-        if (lifted)
+        if (lifted && idx == key)
             r.gateHold = 0;
         return false;
     }
@@ -56462,6 +56490,8 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
     HopCrossingTick(r, raw); // issue #1265: the crossings noted per member (a fight on the landing never undoes them)
+    if (raw.dead >= kWipeDead)
+        r.gateHold = 0; // #1265: a wipe starts over
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
     // starts without one, so a refused or superseded bring never labels another.
     r.bringWhy.clear();

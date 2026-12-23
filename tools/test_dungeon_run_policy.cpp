@@ -73355,7 +73355,7 @@ static void TestLateRefusalOverSeveralTicksLeavesTheNextJumpAlone()
 }
 
 // #1265: a gate's hold of a resume names the way on: the player's second resume at the same step lifts that gate once. A player's
-// own pause or a step done starts the count over (the point, the place and the party: test_run_resume_live_gate_policy).
+// own pause, a wipe or a step done starts the count over (the point, the place and the party: test_run_resume_live_gate_policy).
 static void TestSecondResumeLiftsTheResumeGate()
 {
     DungeonPlan plan;
@@ -73395,6 +73395,13 @@ static void TestSecondResumeLiftsTheResumeGate()
     PausePlayer(own, "a player's own pause");
     CHECK(Resume(own));
     CHECK(!play(own) && own.state == State::Paused);
+    Run wiped = r;
+    CHECK(Resume(wiped));
+    Facts dead = f;
+    dead.dead = 3;
+    dead.alive = 2;
+    Tick(wiped, dead);
+    CHECK(wiped.gateHold == 0);
     CHECK(Resume(r));
     CHECK(play(r) && r.state == State::Running);
     Tick(r, f); // the walk is under way: the point is passed, and the step's own point ends the gate

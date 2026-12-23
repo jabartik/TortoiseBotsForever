@@ -251,6 +251,57 @@ static void TestTheSecondResumeIsForThatPointAndPlace()
     }
 }
 
+// #1265: the pass is checked each time it is used: a player who dies between the pass and the walk's order holds it again.
+static void TestAPassIsCheckedEachTimeItIsUsed()
+{
+    DungeonPlan plan;
+    Run r = HeldOnceAndResumed(plan);
+    Facts f = Far();
+    CHECK(GateLets(r, f, plan, 1) && r.state == State::Running);
+    PlayerFact p;
+    p.name = "Player";
+    p.commander = true;
+    p.alive = false;
+    p.ghost = true;
+    f.players = {p};
+    CHECK(!GateLets(r, f, plan, 1) && r.state == State::Paused);
+}
+
+// ... a wipe seen after the resume starts over, though the party comes back to the same spot.
+static void TestAWipeDuringThePauseStartsOver()
+{
+    DungeonPlan plan;
+    Run r = HeldOnceAndResumed(plan);
+    Facts dead = Far();
+    dead.dead = 3;
+    dead.alive = 2;
+    Tick(r, dead);
+    CHECK(r.gateHold == 0);
+}
+
+// ... and a direct move is one point: one second resume passes its landing and its exact launch, both held.
+static void TestOneResumePassesBothEndsOfADirectMove()
+{
+    DungeonPlan plan;
+    plan.steps = {ExactAt(30.0f), DirectAt(60.0f), PullAt(90.0f, 10419)};
+    Run r = Start(&plan, 1);
+    r.state = State::Paused;
+    CHECK(ResumeInPlace(r));
+    Facts f = Far();
+    CHECK(!GateLets(r, f, plan, 1) && r.state == State::Paused);
+    CHECK(ResumeInPlace(r));
+    CHECK(GateLets(r, f, plan, 1) && GateLets(r, f, plan, 0) && r.state == State::Running);
+    // The walk to the launch arrives, 30 yd from where it was held; the landing is read again before the hop and still passes.
+    EnterPhase(r, Phase::Walk);
+    r.walkX = plan.steps[0].x;
+    r.walkY = plan.steps[0].y;
+    r.walkZ = plan.steps[0].z;
+    CHECK(!ResumeLiveGateTick(r, f, plan.steps[0], 0, kTickMs));
+    r.phase = Phase::Begin;
+    f.leadX = 30.0f;
+    CHECK(GateLets(r, f, plan, 1) && r.state == State::Running);
+}
+
 static void TestClearPointWalksAndOnlyTheFirstMoveIsGated()
 {
     DungeonPlan plan;
@@ -1433,6 +1484,9 @@ int main()
     TestHeldPointPausesAfterResume();
     TestTheSecondResumePassesOnlyTheAskedPoint();
     TestTheSecondResumeIsForThatPointAndPlace();
+    TestAPassIsCheckedEachTimeItIsUsed();
+    TestAWipeDuringThePauseStartsOver();
+    TestOneResumePassesBothEndsOfADirectMove();
     TestClearPointWalksAndOnlyTheFirstMoveIsGated();
     TestATransientUnitClearsOnTheReread();
     TestOneClearReadDoesNotLetTheMoveWalk();
