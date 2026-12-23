@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Performance: a bot checks only its own race's racial rows, reads its bags into a list only when they changed, formats its action text only when something reads it, and skips the failure lookup while nothing has failed (`.bot action` on a solo bot shows lines from the second ask)
 - Performance: the slow-step and hang watch marks each checked trigger once instead of two or three times and no longer marks the ones whose turn it is not (BOTHANG and BOTSLOW still name the trigger)
 - Server log: a conf from before an update no longer fills the log with a warning at every read of a missing setting; one line at load says how many settings are missing (their names at debug level)
 - Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows; a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)

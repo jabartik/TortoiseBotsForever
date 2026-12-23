@@ -29,6 +29,7 @@
 #include "WorldSession.h"
 
 #include "host/TbLootInspect.h"
+#include "host/TbBagSignaturePure.h"
 #include "host/TbHostMoved.h"
 #include "host/TbLootViewCompat.h"
 #include "host/TbBackpackSlots.h"
@@ -51,6 +52,8 @@ struct BotLootMemo
     std::set<std::pair<ObjectGuid, uint32>> rolls;         // (loot owner, loot list id) of the rolls announced
     bool bagInit = false;
     std::set<ObjectGuid> bagItems;                         // item guids already seen in bags (item push result poll)
+    BagSignature bagSignature;                             // the bags of the last full read
+    bool bagSettled = false;                               // that read left no new item waiting for its event
 };
 
 inline std::map<ObjectGuid, BotLootMemo>& Memo()
@@ -111,9 +114,31 @@ inline void NoteBagItem(Player* bot, ObjectGuid const& item)
 template <class TriggerType>
 inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
 {
+    auto const eachItem = [bot](auto&& visit)
+    {
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+            visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        {
+            if (Bag* pBag = bot->GetBagByPos(bag))
+                for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
+                    visit(pBag->GetItemByPos(slot));
+        }
+    };
+    // Unchanged bags need no set: the common poll of every calm turn ends here.
+    BagSignature now;
+    eachItem([&now](Item* item)
+    {
+        if (item)
+            now.Add(item->GetGUID().GetCounter());
+    });
+    if (!BagPollNeeded(memo.bagInit, memo.bagSettled, tbhost::hostmoved::Any(bot->GetGUID()), memo.bagSignature, now))
+        return;
+    memo.bagSignature = now;
+
     std::set<ObjectGuid> live;
     std::vector<Item*> added;
-    auto visit = [&](Item* item)
+    eachItem([&](Item* item)
     {
         if (!item)
             return;
@@ -121,24 +146,18 @@ inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
         live.insert(guid);
         if (memo.bagInit && !memo.bagItems.count(guid))
             added.push_back(item);
-    };
-    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
-        visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
-    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
-    {
-        if (Bag* pBag = bot->GetBagByPos(bag))
-            for (uint32 slot = 0; slot < pBag->GetBagSize(); ++slot)
-                visit(pBag->GetItemByPos(slot));
-    }
+    });
     if (!memo.bagInit)
     {
         memo.bagItems = std::move(live);
         memo.bagInit = true;
+        memo.bagSettled = true;
         return;
     }
     for (auto it = memo.bagItems.begin(); it != memo.bagItems.end();)
         it = live.count(*it) ? std::next(it) : memo.bagItems.erase(it);
     tbhost::hostmoved::Prune(bot->GetGUID(), live);
+    memo.bagSettled = true;
     for (Item* item : added)
     {
         memo.bagItems.insert(item->GetGUID());
@@ -160,6 +179,7 @@ inline void PollItemPush(Player* bot, BotLootMemo& memo, TriggerType& trigger)
         event << uint32(0);                                // itemRandomPropertyId
         event << uint32(item->GetCount());
         trigger.ExternalEvent(event, nullptr);
+        memo.bagSettled = item == added.back(); // the rest wait for the next polls
         return;
     }
 }

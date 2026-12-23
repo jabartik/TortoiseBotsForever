@@ -375,6 +375,8 @@ public:
     size_t QueuedChatCommandCount() const { return chatCommands.size(); }
     void QueueChatCommand(std::string const& command, Player* owner, time_t at) { chatCommands.push(ChatCommandHolder(command, owner, CHAT_MSG_WHISPER, at)); }
 private:
+    bool actionTextAsked = false;
+    uint32 actionTextAskedMs = 0;
     void UpdateAIInternal(uint32 elapsed, bool minimal = false) override;
 public:
     static std::string BotStateToString(BotState state);
@@ -499,6 +501,9 @@ public:
     // World thread. Returns how many queued commands were dropped.
     size_t DropQueuedMovementOrders();
 	std::string HandleRemoteCommand(std::string command);
+    // Somebody reads the engine's action text (`.bot action`, the run trace): a bot nobody groups formats it from now on.
+    void NoteActionTextAsked();
+    bool ActionTextAsked() const;
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
     // Issue #382: drop a queued outgoing packet (e.g. the provisioning level-up echo).

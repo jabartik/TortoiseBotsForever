@@ -38,6 +38,12 @@ inline bool Is(ObjectGuid const& botGuid, ObjectGuid const& item)
     return it != Moved().end() && it->second.count(item) != 0;
 }
 
+// Whether the bot has any host-moved entry: the poll then reads its bags in full, to drop the ones that left.
+inline bool Any(ObjectGuid const& botGuid)
+{
+    return Moved().count(botGuid) != 0;
+}
+
 // Drops the entries that are no longer in the bags (the poll calls this with the live bag set it just read).
 inline void Prune(ObjectGuid const& botGuid, std::set<ObjectGuid> const& live)
 {

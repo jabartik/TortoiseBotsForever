@@ -178,7 +178,8 @@ bool Engine::AllowBackgroundRetry(Action* action, Event& event) const
 
 bool Engine::IsFailureBackedOff(Action* action, Event& event) const
 {
-    if (!AllowBackgroundRetry(action, event))
+    // Nothing failed: no key to build (a target lookup, "rpg target" and five strings per candidate).
+    if (!actionFailures.Size() || !AllowBackgroundRetry(action, event))
         return false;
     return actionFailures.IsBackedOff(FailureKey(action, event, ACTION_RESULT_FAILED),
         WorldTimer::getMSTime()) ||
@@ -1387,6 +1388,13 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
 
 void Engine::LogAction(const char* format, ...)
 {
+    Player* bot = ai->GetBot();
+    bool const logged = !sPlayerbotAIConfig.logInGroupOnly || bot->GetGroup();
+    // Formatting every line of every turn is for a reader: the log (above), or `.bot action` and the run trace, which
+    // read the last lines of a bot nobody groups only once they have asked.
+    if (!logged && !ai->ActionTextAsked())
+        return;
+
     char buf[1024];
 
     va_list ap;
@@ -1402,8 +1410,7 @@ void Engine::LogAction(const char* format, ...)
         lastAction = (pos == std::string::npos ? "" : lastAction.substr(pos));
     }
 
-    Player* bot = ai->GetBot();
-    if (sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+    if (!logged)
         return;
 
     sLog.outDetail( "%s %s", CStrCompat(bot->GetName()), buf);

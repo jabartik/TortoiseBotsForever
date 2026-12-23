@@ -1,3 +1,4 @@
+#include "playerbot/policy/PerTurnPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/CastCancelLog.h"
@@ -6958,6 +6959,17 @@ void PlayerbotAI::LiftRunHold(bool restoreDefault)
         RestoreRunHoldMovement(std::string());
 }
 
+void PlayerbotAI::NoteActionTextAsked()
+{
+    actionTextAsked = true;
+    actionTextAskedMs = WorldTimer::getMSTime();
+}
+
+bool PlayerbotAI::ActionTextAsked() const
+{
+    return ai::ActionTextAskedRecently(actionTextAsked, actionTextAskedMs, WorldTimer::getMSTime());
+}
+
 std::string PlayerbotAI::HandleRemoteCommand(std::string command)
 {
     if (command == "state")
@@ -7061,6 +7073,7 @@ std::string PlayerbotAI::HandleRemoteCommand(std::string command)
     }
     else if (command == "action")
     {
+        NoteActionTextAsked();
         return currentEngine->GetLastAction();
     }
     else if (command == "values")
