@@ -50,6 +50,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather = 1` the tank no longer walks on while the bot healer is more than 40 yd behind, and the step's time cap waits for a member walking the run's route back, at most 10 min (default off); the pause after a step that took too long now names who is far behind (#1265)
+- Dungeon bosses count as bosses again on the dashboard, and with a real player in the group a bot calls out their death (before, only world bosses did).
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)
 - Dungeon runs: if `resume` stops again because enemies are in the way, `resume` a second time to go on anyway.
 - Bots: new setting `AiPlayerbot.SharedEnemyScan` (off): bots notice enemies around them sooner, because they look once and use the result for everything.
