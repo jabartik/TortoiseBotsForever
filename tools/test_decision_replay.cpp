@@ -525,7 +525,7 @@ void TestWanderWaitTuningRoundTrips()
     CHECK(DecodeTuning(written).ignoreUnattackable);
     CHECK(DecodeTuning(written).standPullAwayLocate);
     MiniJson::Value const older = ParseText("{}");
-    CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
+    CHECK(DecodeTuning(older).standPullWanderWaitMs == 20000); // the shipped default, on since 1.0
     CHECK(!DecodeTuning(older).ignoreUnattackable);
     CHECK(!DecodeTuning(older).standPullAwayLocate);
     MiniJson::Value const off = ParseText("{\"ignoreUnattackable\":false}");
@@ -568,7 +568,7 @@ void TestFightBackRangedFollowTuningRoundTrips()
     MiniJson::Value const written = ParseText(text);
     CHECK(DecodeTuning(written).fightBackRangedFollow == true);
     MiniJson::Value const older = ParseText("{}");
-    CHECK(DecodeTuning(older).fightBackRangedFollow == false);
+    CHECK(DecodeTuning(older).fightBackRangedFollow == true); // on since 1.0
 }
 
 // The stand hold's key on the tank's walk back, the same round trip.
