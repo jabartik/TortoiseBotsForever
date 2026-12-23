@@ -19,7 +19,9 @@ class QuestChestWiring(unittest.TestCase):
         self.assertIn("!sObjectMgr->IsGameObjectForQuests(go->GetEntry())", body)
         self.assertIn("go->GetGoType() != GAMEOBJECT_TYPE_CHEST", body)
         self.assertIn("lead->GetGroup()->GetMemberSlots()", body)
-        self.assertIn("member->IsAlive() && go->ActivateToQuest(member)", body)
+        self.assertIn("member && member->GetMap() == go->GetMap()", body)
+        self.assertIn("m = { true, member->IsAlive(), go->ActivateToQuest(member) };", body)
+        self.assertIn("return QuestChestNobodyCanUse(uint32(go->getLootState()), members);", body)
 
     def test_only_a_quest_only_rows_loot_order_is_answered_and_before_the_walk(self):
         start = TASKS.index("OrderAnswer BeginTask(")
