@@ -9,6 +9,7 @@
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
 #include "runtime/BotTurnScheduler.h"        // when a pool bot is due its next turn, shared with the Turtle build
 #include "host/TbEngineBrain.h"                 // the engine brain: opaque here, no legacy header
+#include "host/TbEngineMapPure.h"               // HeldMovement (core-free)
 #include "ai/playerbot/policy/death/GhostRescuePolicy.h"   // W1: when a ghost may be rescued (core-free)
 #include "ai/playerbot/policy/world/FreeMapCapPolicy.h"     // F-population: the per-map free-bot cap (core-free)
 #include "ai/playerbot/policy/world/PoolShareMobsPolicy.h"  // #24: pool bots leave camps to real players (core-free)
@@ -377,6 +378,7 @@ private:
         uint32 followBlockedMap = 0;
         uint32 followBlockedInstance = 0;
         uint32 followRetryMs = 0;
+        HeldMovement held;              // what its engine was told to hold when it was dropped (DropBrain)
         uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
