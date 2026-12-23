@@ -86,28 +86,42 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         self.assertIn("ai->SetRunHoldActive(true);", hold)
         self.assertIn("RememberLeadStand(bot);", hold)
 
-    def test_the_rescue_is_marked_and_a_run_end_leaves_no_run_stay(self):
+    def test_the_rescue_and_a_stay_the_end_gives_are_marked(self):
         self.assertIn("ai->SetRunHoldActive(true);", text("host/run/TbRunOrders.cpp"))
-        run = text("host/run/TbRun.cpp")
-        stay = block(run, "uint32 StayParty(", "// R6 (review item 1)")
-        self.assertNotIn("SetRunHoldActive", stay)
-        # stop, and pause then stop: the run's stays are lifted before the role restore rebuilds the kits (which forgets the mark)
-        take = block(run, "void TakeBackRunStays(", "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{")
-        self.assertIn("ai->RunHoldActive()", take)
-        self.assertIn("ai->LiftRunHold(true);", take)
-        release = block(run, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{", "uint32 Finish(RunRec& rec")
-        self.assertLess(release.index("TakeBackRunStays(rec);"), release.index("RestoreStartRoles("))
+        stay = block(text("host/run/TbRun.cpp"), "uint32 StayParty(", "// R6 (review item 1)")
+        # a bot left standing that is not on the player's stay is the run's hold, so it is never saved; the player's stay is not marked
+        self.assertIn("ai->SetRunHoldActive(!follows && !own);", stay)
+        self.assertIn("stoppolicy::EndFollows(own, rec.run.untilHit, MasterNear(rec, bot))", stay)
+        self.assertIn("ai->HasStrategy(\"stay\", BotState::BOT_STATE_NON_COMBAT) && !ai->RunHoldActive()", stay)
 
-    def test_a_stay_from_before_the_run_is_remembered(self):
+    def test_near_is_the_follow_walk_reach_on_the_same_floor(self):
+        near = block(text("host/run/TbRun.cpp"), "bool MasterNear(", "uint32 StayParty(")
+        self.assertIn("master->FindMap() == bot->FindMap()", near)
+        self.assertIn("ai::kDungeonFollowHoldLeaderDistanceYd", near)
+        self.assertIn("ai::FloorHeightOnSameLevel(", near)
+
+    def test_the_runs_rest_keeps_the_mark(self):
+        # stop during a run's rest: the stay is still the run's, so it is not taken for the player's and saved
+        orders = text("host/TbOrders.cpp")
+        run = block(orders, "bool const holdOrder =", "// A hold order installed its own hold")
+        self.assertIn('o.fromRun && (o.verb == "rest" || o.verb == "hold" || o.verb == "release")', run)
+        self.assertIn("!holdOrder && !sightOwned && !keepsRunStay", run)
+        self.assertIn("ai->SetRunHoldActive(true);", run)
+
+    def test_a_stay_from_before_the_run_is_noted_before_the_role_change(self):
         run = text("host/run/TbRun.cpp")
+        start = block(run, "StartOutcome StartRun(Player* leader", "StartOutcome WouldStart(")
+        self.assertLess(start.index("NoteOwnStay(staging, leader);"), start.index("CommitStartRoles(leader, others)"))
+        self.assertLess(start.index("NoteOwnStay(staging, member);"), start.index("CommitStartRoles(leader, others)"))
         self.assertIn("NoteOwnStay(rec, bot);", block(run, "bool BindMember(", "bool HeldByOtherRun("))
-        self.assertIn("NoteOwnStay(staging, leader);", run)
         self.assertIn("rec->ownStay = std::move(staging.ownStay);", run)
 
-    def test_the_runs_stay_is_never_saved(self):
+    def test_the_saved_rows_hold_the_players_stay_never_the_runs(self):
         store = (ROOT / "forever/src/slice/SliceDbStore.cpp").read_text()
         save = block(store, "void SaveAll(", "void ResetAll(")
-        self.assertIn("ai->RunHoldActive()", save)
+        self.assertIn("TortoiseBots::run::KeepsOwnStay(", save)      # a mid-run save keeps the player's stay
+        self.assertIn('out.push_back("stay");', save)
+        self.assertIn("!ownStay && ai->RunHoldActive()", save)       # a run's stay is written as follow
 
     def test_a_pull_hold_owns_its_stay_not_the_run(self):
         pull = (ROOT / "ai" / "playerbot" / "strategy" / "actions" / "PullActions.cpp").read_text()

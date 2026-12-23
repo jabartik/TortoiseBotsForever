@@ -186,9 +186,19 @@ static void TestEndStay()
     CHECK(sp::EndKeepsStay(false, true, false));        // a stay ordered by hand (during a pause) is kept
 }
 
+// Who a bot-led end sends after the commander: only a bot not on the player's stay, whose commander stands beside it, and never at `until`.
+static void TestEndFollows()
+{
+    CHECK(sp::EndFollows(false, false, true));      // commander near: follow
+    CHECK(!sp::EndFollows(false, false, false));    // commander far or on another floor: the bot stays put
+    CHECK(!sp::EndFollows(false, true, true));      // an `until` end stands, commander near or not
+    CHECK(!sp::EndFollows(true, false, true));      // the player's own stay is kept
+}
+
 int main()
 {
     TestStop();
+    TestEndFollows();
     TestEndStay();
     TestStopFights();
     TestOwnership();
