@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A warlock you ordered to keep a curse up now swaps it onto a second enemy too when that enemy is full of debuffs (#210)
+- Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
+- Warrior bots no longer use Hamstring on a runner their Piercing Howl already slows (#210)
 - Protection paladin bots keep Hammer of Justice for a cast when a mana user is among the attackers, instead of spending it on the walk to the pull
 - Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
 - Rogue bots no longer go into Stealth in the middle of a party fight and then stand idle. Cat druid bots no longer start Prowl in the middle of one.
