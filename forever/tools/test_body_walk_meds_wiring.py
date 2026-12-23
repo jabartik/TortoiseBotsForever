@@ -15,10 +15,13 @@ class BodyWalk(unittest.TestCase):
             self.assertIn(line, block)
 
     def test_a_stored_leg_cannot_replace_the_checked_walk(self):
+        # No pure rule exists for this: it is one host call, so the source is what can be pinned here.
         code = (HOST / "run" / "TbRunOrders.cpp").read_text(encoding="utf-8")
-        clear = code.index('->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();')
-        self.assertLess(code.index("od::BodyWalkRoutePackVeto(route, packs,"), clear)
-        self.assertLess(clear, code.index('batch.Add(bot, "come", true, true);', clear - 200))
+        clear = code.index('walkAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();')
+        self.assertIn("if (PlayerbotAI* const walkAi = AiOf(bot))", code[clear - 120:clear])   # never a bot with its engine down
+        before = code[code.index("od::BodyWalkRoutePackVeto(route, packs,"):clear]
+        self.assertIn("if (!PreflightBatch(batch, refusal))", before)                             # only for an order that goes out
+        self.assertNotIn("Commit(ctx, order,", before)
 
 
 if __name__ == "__main__":

@@ -1237,10 +1237,6 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     }
     if (swim && check.pointProbed && check.pointProbe.status != 0)
         LogSwimLiquid(ctx, NameOf(bot), check.pointProbe, check.point.x, check.point.y, check.pointProbeZ, "swum");
-    // The body walk is dispatched by its end point alone: a stored leg to nearly the same point must not stand in for the
-    // route just checked against the roam bound and the packs.
-    if (bodyWalk)
-        AiOf(bot)->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();
     Batch batch(ctx.fromRun);
     batch.Add(bot, "come", true, true);
     // The firing-stand return's token, as DoMove stamps it: a tank-only return is a `walk`, and a walk without the token could
@@ -1273,6 +1269,11 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
+    // The body walk is dispatched by its end point alone: a stored leg to nearly the same point must not stand in for the
+    // route just checked against the roam bound and the packs.
+    if (bodyWalk)
+        if (PlayerbotAI* const walkAi = AiOf(bot))
+            walkAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);
