@@ -244,7 +244,7 @@ teleport path).
   `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours is in flight), `in-battleground`
   (you stand in a battleground or arena), `group-too-small` (fewer than `TortoiseBots.Player.DungeonTeleportMinGroup` online group
   members, default 5; a player with no party counts as one), `group-roles` (with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`,
-  default 1: at least 1 tank, 1 healer and 3 damage dealers), `on-cooldown` (`TortoiseBots.Player.DungeonTeleportCooldown`, default
+  default 1: at least 1 tank, 1 healer and 3 damage dealers; a player counts as the role ticked in the Group Finder or the party, else as his talents say), `on-cooldown` (`TortoiseBots.Player.DungeonTeleportCooldown`, default
   60 s, 0 to 3600, per character). A GameMaster skips the switch, the group rules and the wait, never the state rules (combat, dead,
   taxi, teleporting, battleground).
 - The switch is `TortoiseBots.Player.DungeonTeleport` (`1` by default): off leaves the command to GameMasters. Other refusals are
