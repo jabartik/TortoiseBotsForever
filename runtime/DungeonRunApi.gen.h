@@ -481,6 +481,10 @@ int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points);
 
 int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points);
 
+std::uint32_t HazardRestInsideMs(HazardInsideClock& clock, bool inside, bool alive, std::uint64_t mapKey, std::uint32_t nowMs);
+
+std::vector<HazardCloud> HazardRestCloudsNear(const std::vector<HazardCloud>& all, float cx, float cy, float cz, float reachYd);
+
 int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool allRead, std::uint32_t waitedMs);
 
 std::string PhaseText(const Run& r);

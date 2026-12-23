@@ -2136,6 +2136,15 @@ struct HazardCloud
     float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f;
 };
 
+// Since when a member has been inside an effect (HazardRestInsideMs): kept apart from the walk-out scan, which new or moving effects
+// rebuild.
+struct HazardInsideClock
+{
+    bool on = false;
+    std::uint64_t map = 0;
+    std::uint32_t sinceMs = 0;
+};
+
 struct MemberFact
 {
     std::string name;
@@ -55339,6 +55348,35 @@ TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& poin
             best = static_cast<int>(i);
     }
     return best;
+}
+
+// How long the member has been inside an effect, the wait HazardRestChoosePoint counts its second from. It starts over only when he
+// stands outside every effect, is dead, or is on another map or copy: never because a scan was rebuilt.
+TB_RUN_FN std::uint32_t HazardRestInsideMs(HazardInsideClock& clock, bool inside, bool alive, std::uint64_t mapKey, std::uint32_t nowMs)
+{
+    if (!inside || !alive)
+    {
+        clock.on = false;
+        return 0;
+    }
+    if (!clock.on || clock.map != mapKey)
+    {
+        clock.on = true;
+        clock.map = mapKey;
+        clock.sinceMs = nowMs;
+    }
+    return nowMs - clock.sinceMs;
+}
+
+// The effects that can touch a member or an exit of the scan: those whose edge comes within reachYd of the scan's centre. Only these are
+// the scan's set (HazardRestCloudsKey): one wandering at the edge of sight rebuilds nothing.
+TB_RUN_FN std::vector<HazardCloud> HazardRestCloudsNear(const std::vector<HazardCloud>& all, float cx, float cy, float cz, float reachYd)
+{
+    std::vector<HazardCloud> close;
+    for (const HazardCloud& c : all)
+        if (ai::PlanDistance(c.x, c.y, c.z, cx, cy, cz) <= c.radius + reachYd)
+            close.push_back(c);
+    return close;
 }
 
 // The point the glue orders: the clean or fallback point (HazardRestPickPoint, outside every idle reach). With none, a member standing IN

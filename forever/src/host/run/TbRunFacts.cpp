@@ -894,6 +894,8 @@ struct HazardScan
     std::vector<uint32> readMs; // when each point's walk was read (0: not yet)
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
+// Since when each member has been inside an effect (DungeonRun::HazardRestInsideMs).
+std::unordered_map<ObjectGuid, DungeonRun::HazardInsideClock> sHazardInside;
 
 // At most this many walks are read in one world tick, for the whole party.
 constexpr uint32 kHazardReadsPerTick = 12;
@@ -1014,7 +1016,11 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
 void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::vector<DungeonRun::HazardCloud>& clouds)
 {
     if (!memberAi || !bot || !bot->IsAlive() || !bot->GetMap())
+    {
+        if (bot)
+            sHazardInside.erase(bot->GetGUID());
         return;
+    }
     std::vector<ai::AoeHazardCircle> circles;
     CollectHazardRestCircles(memberAi, bot, circles);
     for (ai::AoeHazardCircle const& circle : circles)
@@ -1042,6 +1048,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     }
     if (!closest)
     {
+        sHazardInside.erase(bot->GetGUID());
         sHazardScans.erase(bot->GetGUID());
         return;
     }
@@ -1056,10 +1063,16 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     if (sHazardScans.size() > 64)
         sHazardScans.clear();
     HazardScan& scan = sHazardScans[bot->GetGUID()];
-    std::vector<DungeonRun::HazardCloud> near;
+    if (sHazardInside.size() > 64)
+        sHazardInside.clear();
+    uint32 const insideMs = DungeonRun::HazardRestInsideMs(sHazardInside[bot->GetGUID()], inside, true,
+        (uint64(bot->GetMapId()) << 32) | bot->GetInstanceId(), now);
+    std::vector<DungeonRun::HazardCloud> around;
     for (ai::AoeHazardCircle const& circle : circles)
-        near.push_back({circle.x, circle.y, circle.z, circle.radius});
-    uint64 const cloudsKey = DungeonRun::HazardRestCloudsKey(near);
+        around.push_back({circle.x, circle.y, circle.z, circle.radius});
+    // The exits lie on rings out to radius + kHazardRestClearYd + 4.5 of the nearest effect's centre.
+    uint64 const cloudsKey = DungeonRun::HazardRestCloudsKey(DungeonRun::HazardRestCloudsNear(around, closest->x, closest->y, closest->z,
+        closest->radius + DungeonRun::kHazardRestClearYd + 4.5f + DungeonRun::kHazardRestEdgeYd));
     bool const fresh = scan.points.empty() || scan.clouds != cloudsKey || now - scan.builtMs > 8000;
     if (fresh)
         sHazardIdle.stampMs = 0; // a new scan reads the idle hostiles anew, never from an earlier tick's read
@@ -1121,7 +1134,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         clean = DungeonRun::HazardRestIsClean(c);
     }
     bool const pending = !clean && scan.next < scan.points.size();
-    int pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !pending, now - scan.builtMs);
+    int pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !pending, insideMs);
     // The last check before the order: the point's clearance from the effects and from the idle hostiles as they stand NOW, and its walk
     // read anew when the tick still has a read (the choice is made again after it, twice at most).
     for (int again = 0; again < 2 && pick >= 0 && scan.readMs[size_t(pick)] != now; ++again)
@@ -1140,7 +1153,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         }
         else
             c.routeSlackYd = std::min(c.routeSlackYd, c.hostileSlackYd);
-        pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !pending, now - scan.builtMs);
+        pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !pending, insideMs);
     }
     if (pick < 0)
     {
