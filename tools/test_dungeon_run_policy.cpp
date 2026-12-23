@@ -1945,6 +1945,96 @@ static void TestRestSettle()
         Tick(r, f);
         CHECK(r.step == 1);
     }
+    // A fight in a full row's rest that ends with the party full: the row is due again and waits its own quiet stretch,
+    // here over a buff still being cast. At 0 the row ends as before.
+    for (std::uint32_t const ms : {4000u, 0u})
+    {
+        setSettle(ms);
+        Facts f = Party(0);
+        Run r = started(f);
+        UnitFact u = Unit(0x9001, 6234, 12.0f);
+        u.hostile = true;
+        u.attackable = true;
+        f.anyInCombat = true;
+        f.engagedUnits = {u};
+        Tick(r, f);
+        f.anyInCombat = false;
+        f.engagedUnits.clear();
+        readings(f, 100);
+        f.members[1].casting = true;
+        for (int i = 0; i < 3; ++i)
+            Tick(r, f);
+        CHECK((r.step == 0) == (ms != 0));
+        f.members[1].casting = false;
+        for (int i = 0; i < 6; ++i)
+            Tick(r, f);
+        CHECK(r.step == 1);
+    }
+    // The 30 s are the row's, across its fights: attackers that keep breaking the quiet stretch cannot hold a full party
+    // past them. Once they are spent the row is judged by its ordinary rule, so a party a fight left low still rests.
+    for (int depleted = 0; depleted < 2; ++depleted)
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        auto fight = [&r, &f]()
+        {
+            UnitFact u = Unit(0x9001, 6234, 12.0f);
+            u.hostile = true;
+            u.attackable = true;
+            f.anyInCombat = true;
+            f.engagedUnits = {u};
+            Tick(r, f);
+            f.anyInCombat = false;
+            f.engagedUnits.clear();
+            Tick(r, f);
+        };
+        readings(f, 96);
+        if (depleted)
+        {
+            // Met, then a fight takes the party to 10 %, with the row's 30 s already spent: it rests like any full
+            // row, and caps and pauses as without the key.
+            Tick(r, f);
+            readings(f, 10);
+            fight();
+            r.restSettleSpentMs = kRestSettleMaxMs;
+            for (int i = 0; i < 10; ++i)
+                Tick(r, f);
+            CHECK(r.phase == Phase::Rest && r.step == 0);
+            Tick(r, f, kRestCapMs);
+            CHECK(r.state == State::Paused);
+            continue;
+        }
+        f.members[1].casting = true;
+        for (int wave = 0; wave < 6 && r.step == 0; ++wave)
+        {
+            for (int i = 0; i < 7; ++i)
+                Tick(r, f);
+            fight();
+        }
+        for (int i = 0; i < 2 && r.step == 0; ++i)
+            Tick(r, f);
+        CHECK(r.step == 1);
+    }
+    // A demand row entered already met: the entry tick counts, so a buff before the next tick is drunk back at once.
+    {
+        setSettle(4000);
+        DungeonPlan boss;
+        boss.steps = {BossStep(0, 4850), Step(PlanStepKind::Move, 90)};
+        boss.steps[0].restManaPct = 95;
+        Run r = Start(&boss);
+        Facts f = Party(0);
+        f.seen = false;
+        f.lightRest = false;
+        readings(f, 100);
+        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest);
+        readings(f, 65);
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.restSettling);
+        for (int i = 0; i < 30; ++i) // and the 30 s count from the entry
+            Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+    }
     // The key at 0, and a plain rest row with the key on: ended on the tick the lines are met, casting or not.
     {
         setSettle(0);
@@ -97935,6 +98025,34 @@ static void TestPullManaGateUsesTheAfterDeathLine()
     CHECK(!r.pullDeathLatch); // the pull went out: the ordinary line is back
 }
 
+// A settle wait already spent on the row does not touch the pull's healer mana hold: after an earlier pull with the pack
+// still alive, the hold rests on its own line with the ordinary 20 s resend and counts no pull that killed nothing.
+static void TestRestSettleLeavesThePullManaHold()
+{
+    RunTuning const saved = Tuning();
+    RunTuning tuned = saved;
+    tuned.restSettleMs = 4000;
+    SetTuning(tuned);
+    DungeonPlan plan;
+    plan.steps = {PullStep(100, {5761})};
+    plan.steps[0].restManaPct = 20;
+    Run r = Start(&plan);
+    r.restDue = false;
+    r.pulls = 1;
+    r.openAtLastPull = 1;
+    r.restSettling = true;
+    r.restSettleSpentMs = kRestSettleMaxMs;
+    Facts f = ManaParty(30);
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.phase == Phase::Rest && r.restForPullMana);
+    std::uint32_t const counted = r.fruitlessPulls;
+    for (int i = 0; i < 19; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.phase == Phase::Rest && r.fruitlessPulls == counted);
+    SetTuning(saved);
+}
+
 // #853/#858: a healer mana hold that is let go (the party's whole fight is with units it cannot attack) is no hold for
 // the rest that follows: a later restDue rest ends on the ordinary lines, not on the healer's mana alone.
 static void TestRestLetGoClearsThePullManaHold()
@@ -119902,6 +120020,7 @@ int main()
     TestPullManaGateHoldsThePull();
     TestRestLetGoClearsThePullManaHold();
     TestPullManaGateUsesTheAfterDeathLine();
+    TestRestSettleLeavesThePullManaHold();
     TestPullManaGateSpendsAndPauses();
     TestPullManaGateRestDoesNotHitTheStepCeiling();
     TestPullManaGateRestHoldsAboveTheRestLines();
