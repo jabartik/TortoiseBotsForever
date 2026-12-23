@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: starting a run in the middle of a dungeon now begins at the first step that still has something to do, not at step 1 (`TortoiseBots.Run.MidBindResume`, on by default) (Fixes #1297)
 - Dungeon runs: the settings the proof runs used are now the defaults, in the configuration files and in the code, so a server that updates without the new lines gets them too: ledge hold, hazard walk-outs at rests, member recall, wander wait, body pull after a lap, shared-spawn re-pull, tether idle guard, adopting an early fight, post-clear tether, floor filter, ranged follow, patrol direction and count-in, deferred opens, loot ahead, free potions, the chase path cache, the straggler pull, the tank's walk back, the rest's buff wait, a 720-minute cap, the corner pull, stall naming, low-health focus, interrupt order and aura tactics. Automatic crowd control is now off by default. Set a key to its old value to keep the old behaviour (#1244)
 - Run: in Shadowfang Keep a fight that reaches Deathstalker Vincent, who cannot die, no longer holds the run on its step (#1265)
 - Dungeon plans on ForeverCore 0.1.44: in Alcaz Prison pull group 3 is shot from a stand that sees it, proven by a full run (#1265)

@@ -23,9 +23,9 @@ def func(text_, signature, end_signature):
 
 
 class MidBindWiring(unittest.TestCase):
-    def test_the_key_is_read_with_default_false_at_each_start(self):
+    def test_the_key_is_read_with_default_true_at_each_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", false)', cmd)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", true)', cmd)
         self.assertIn("bool const midBindOn =", func(cmd, "bool StartRun(Player* player", "void ControlRun("))
         other = "\n".join(text(p) for p in (
             "forever/src/host/run/TbRun.cpp",
@@ -62,9 +62,9 @@ class MidBindWiring(unittest.TestCase):
 
     def test_conf_docs_and_changelog(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertIn("TortoiseBots.Run.MidBindResume = 0", conf)
+        self.assertIn("TortoiseBots.Run.MidBindResume = 1", conf)
         docs = text("docs/server/configuration.md")
-        self.assertIn("| `TortoiseBots.Run.MidBindResume` | `0` |", docs)
+        self.assertIn("| `TortoiseBots.Run.MidBindResume` | `1` |", docs)
         play = text("docs/play/dungeon-run-leader.md")
         self.assertIn("TortoiseBots.Run.MidBindResume", play)
         self.assertIn("every step of <plan> is already cleared; nothing to run", play)

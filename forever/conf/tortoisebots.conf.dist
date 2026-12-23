@@ -1780,10 +1780,10 @@ TortoiseBots.Run.TetherIdleGuard = 1
 #                     to run"). Console `.tb run start`, Lua `startrun`, `.tb run replan`, `prekill` and starts with
 #                     `from` or `until` words are unchanged. Read at each start, so `.reload config` applies to the next
 #                     start.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.Run.MidBindResume = 0
+TortoiseBots.Run.MidBindResume = 1
 
 #
 #    TortoiseBots.Run.TetherHoldAfterChecks
