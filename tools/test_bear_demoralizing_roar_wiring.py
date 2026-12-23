@@ -23,6 +23,8 @@ class BearDemoralizingRoarWiringTest(unittest.TestCase):
         body = triggers[start:triggers.index("\n}", start)]
         self.assertIn("DebuffTrigger::IsActive()", body)
         self.assertIn("creature->IsElite()", body)
+        self.assertIn('ai->GetAura("demoralizing shout", target)', body)
+        self.assertIn("!ShoutCoversRoar(", body)
 
 
 if __name__ == "__main__":

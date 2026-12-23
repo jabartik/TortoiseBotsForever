@@ -1,4 +1,4 @@
-"""Shifting Power refills the cat at 50 energy or less.
+"""Shifting Power's energy line; its values are tested in tools/test_druid_rotation_policy.cpp.
 
 Run: python3 -m unittest tools/test_cat_shifting_power_wiring.py
 """
@@ -13,7 +13,7 @@ class CatShiftingPowerWiringTest(unittest.TestCase):
         text = (DRUID / "DruidTriggers.cpp").read_text()
         start = text.index("bool ShiftingPowerTrigger::IsActive")
         body = text[start:text.index("\n}", start)]
-        self.assertIn('if (AI_VALUE2(uint8, "energy", "self target") > 50)', body)
+        self.assertIn('if (!ShouldShiftForEnergy(AI_VALUE2(uint8, "energy", "self target")))', body)
 
 
 if __name__ == "__main__":
