@@ -6,6 +6,7 @@
 
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunGiveItems.h"
 #include "host/TbUnitHelpers.h"
 
 #include "PathGenerator.h"
@@ -312,7 +313,9 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
         PlayerbotAI* const ai = AiOf(bot);
         if (bot->IsMounted())
             ai->Unmount();
-        Item* const item = bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
+        // The run's lent stack is drunk before a stack of the bot's own.
+        Item* const lentStack = LentItemOf(bot, itemEntry);
+        Item* const item = lentStack ? lentStack : bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
         auto* const session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
         tbhost::itemcast::ItemSpellUse used;
         {

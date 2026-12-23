@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+class Item;
 class Player;
 
 namespace TortoiseBots
@@ -47,6 +48,9 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 // recorded for run `run`. Returns its guid; 0 = refused (not in the world, no empty slot, more than a stack, a container or
 // a loot item).
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind);
+
+// The stack of `item` the run lent `bot`, or nullptr: what is drunk or used before a stack of the bot's own.
+Item* LentItemOf(Player* bot, uint32 item);
 
 // Hands `orders` to the party's bots, one instance per (bot, item). A bot that already carries the item gets nothing.
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders);

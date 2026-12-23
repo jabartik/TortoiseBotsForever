@@ -193,6 +193,15 @@ void SweepRunItems()
     }
 }
 
+Item* LentItemOf(Player* bot, uint32 item)
+{
+    for (auto const& [guid, entry] : RunGivenItems::All())
+        if (entry.bot == bot->GetGUID().GetCounter())
+            if (Item* held = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid)); held && held->GetEntry() == item)
+                return held;
+    return nullptr;
+}
+
 void ForgetGivenItems(ObjectGuid bot)
 {
     RunGivenItems::ForgetBot(bot.GetCounter());
@@ -354,6 +363,7 @@ namespace run
 uint64 GiveRunItem(Player*, uint32, uint32, uint32, RunGivenItems::Kind) { return 0; }
 void SweepRunItems() {}
 void ForgetGivenItems(ObjectGuid) {}
+Item* LentItemOf(Player*, uint32) { return nullptr; }
 }
 }
 

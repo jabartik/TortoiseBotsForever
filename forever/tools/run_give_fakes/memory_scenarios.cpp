@@ -195,6 +195,16 @@ static void AUsedUpItemIsDroppedAndAKeptOneStaysTheRuns()
     EXPECT(RunGivenItems::All().empty(), "the entry of a used up item stayed");
 }
 
+// The lent stack is the one used, also with a stack of the bot's own of the same item.
+static void TheLentStackIsFoundBesideAnOwnOne()
+{
+    World w;
+    Item* lent = w.Give();
+    Item* own = w.bot->Loot(kKey, 1);
+    EXPECT(own != lent && LentItemOf(w.bot, kKey) == lent, "the lent stack was not found");
+    EXPECT(LentItemOf(w.bot, kKey + 1) == nullptr, "a stack of another item was found");
+}
+
 static void ARemovedRunsItemsStillGoBack()
 {
     World w;
@@ -234,6 +244,7 @@ int main()
     ContainersLootItemsAndTooManyAreRefused();
     FullBagsRefuseWithoutMerging();
     AUsedUpItemIsDroppedAndAKeptOneStaysTheRuns();
+    TheLentStackIsFoundBesideAnOwnOne();
     ARemovedRunsItemsStillGoBack();
     OneBotsTakeBackLeavesTheOthers();
 #endif
