@@ -221,6 +221,7 @@ namespace ai
                 creators["disarm"] = [](PlayerbotAI* ai) { return new CastDisarmAction(ai); };
                 creators["sunder armor"] = [](PlayerbotAI* ai) { return new CastSunderArmorAction(ai); };
                 creators["last stand"] = [](PlayerbotAI* ai) { return new CastLastStandAction(ai); };
+                creators["early last stand"] = [](PlayerbotAI* ai) { return new CastLastStandAction(ai); };
                 creators["cleave"] = [](PlayerbotAI* ai) { return new CastCleaveAction(ai); };
                 creators["concussion blow"] = [](PlayerbotAI* ai) { return new CastConcussionBlowAction(ai); };
                 creators["shield bash on enemy healer"] = [](PlayerbotAI* ai) { return new CastShieldBashOnEnemyHealerAction(ai); };

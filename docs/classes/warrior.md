@@ -36,7 +36,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Opens with *Shield Slam* when it is ready and treats *Sunder Armor* as the filler while the stack builds.
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; the spell itself is class-line and the automated `.tb train` pass did not apply it even though class trainer 23 teaches it at level 20, so a pooled bot needs a trainer visit or `.tb learn` before it can cast. The row exists only in the Forever build.
 - **Mitigation & Taunts:**
-  - Activates *Shield Wall* at low health (20–50%) and holds *Last Stand* for critical health emergencies (below 20%). Both lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
+  - Uses *Last Stand* (3 min cooldown) at low health (20–50%) and saves *Shield Wall* (15 min) for critical health (below 20%). When one is on cooldown or not learned, the other covers for it, and the second never follows within 5 seconds of the first. Both health lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
   - Taunts with *Taunt* immediately if any attacker peels onto non-tank party members.
   - Intervenes to intercept attacks aimed at focused group members.
   - Falls back to *Mocking Blow* (from Battle Stance, back to Defensive after) when *Taunt* is on cooldown and the mob left the tank.

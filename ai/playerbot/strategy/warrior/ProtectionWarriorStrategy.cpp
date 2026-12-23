@@ -72,17 +72,18 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "shield bash on enemy healer",
         NextAction::array(0, new NextAction("shield bash on enemy healer", ACTION_INTERRUPT), NULL)));
 
-    // Staggered defensives (donor TankWarriorStrategy): Shield Wall fires
-    // early at low health (20-50%), Last Stand only at critical (<20%).
-    // Stacking both at critical wastes Wall's 30-min cooldown on fights
-    // Last Stand alone would survive.
+    // Staggered defensives: Last Stand (3 min) at low health (20-50%), Shield Wall (15 min) at critical (<20%), each
+    // covering for the other when it is on cooldown or not learned; the actions keep them apart. "early last stand"
+    // has no action node: only the critical row falls back to Intimidating Shout.
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("shield wall", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("early last stand", ACTION_MEDIUM_HEAL),
+                             new NextAction("shield wall", ACTION_MEDIUM_HEAL - 0.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("last stand", ACTION_EMERGENCY + 2), NULL)));
+        NextAction::array(0, new NextAction("shield wall", ACTION_EMERGENCY + 2),
+                             new NextAction("last stand", ACTION_EMERGENCY + 1.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "has blessing of salvation",

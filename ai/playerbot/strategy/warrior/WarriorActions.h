@@ -652,12 +652,39 @@ namespace ai
     BUFF_ACTION(CastShieldBlockAction, "shield block");
     MELEE_DEBUFF_ACTION_U(CastDisarmAction, "disarm", GetTarget() && GetTarget()->IsPlayer() ? !ai->IsRanged((Player*)GetTarget()) : CastMeleeDebuffSpellAction::isUseful());
     MELEE_DEBUFF_ENEMY_ACTION(CastDisarmOnAttackerAction, "disarm");
-    BUFF_ACTION(CastShieldWallAction, "shield wall");
+    // The tank's long defensives: not the second within moments of the first, so one gets to work.
+    class CastTankDefensiveAction : public CastBuffSpellAction
+    {
+    public:
+        CastTankDefensiveAction(PlayerbotAI* ai, std::string spell, std::string other)
+            : CastBuffSpellAction(ai, spell), other(other) {}
+
+        bool isUseful() override
+        {
+            Aura* aura = ai->GetAura(other, bot);
+            if (aura && aura->GetMaxDuration() > 0 && aura->GetMaxDuration() - aura->GetDuration() < 5000)
+                return false;
+            return CastBuffSpellAction::isUseful();
+        }
+
+    private:
+        std::string other;
+    };
+
+    class CastShieldWallAction : public CastTankDefensiveAction
+    {
+    public:
+        CastShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand") {}
+    };
     // protection utility
     PROTECT_ACTION(CastInterveneAction, "intervene");
 
     // protection talents
-    BUFF_ACTION(CastLastStandAction, "last stand");
+    class CastLastStandAction : public CastTankDefensiveAction
+    {
+    public:
+        CastLastStandAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "last stand", "shield wall") {}
+    };
     MELEE_ACTION(CastShieldSlamAction, "shield slam");
     MELEE_ACTION(CastConcussionBlowAction, "concussion blow");
 
