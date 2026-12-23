@@ -37394,6 +37394,15 @@ def test_lbrs_omokk_bring_1223():
     again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
     if again != rows or len(again_units) != len(units):
         problems.append('the migration is not idempotent')
+    # Omokk joins the pull of his two adds: meant so, passed live (lbrsomokk-1223 try 2, 0 deaths).
+    # The two lanes by the walk from the stairs on to leg 1: NOT PROVEN, the pit pulls that clear them are not in the plan yet.
+    pins = {(0, 90, 'pack', 20043518): (4.4, 'Omokk joins the adds pull'),
+            (0, 90, 'join', 20043518): (5.8, 'Omokk joins the adds pull'),
+            (1, 0, 'lane', 800443180): (5.4, 'walk from the stairs, pit pulls still to add'),
+            (1, 0, 'lane', 800443390): (5.5, 'walk from the stairs, pit pulls still to add')}
+    clearance = PC.clearance_errors(rows, units, 229, scope=PC.scope_rows((0, 87, 93)), waive=pins)
+    if clearance:
+        problems.append(f'plan_clearance on leg 0 seq 87-93: {clearance[:4]}')
     return problems
 
 
