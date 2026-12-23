@@ -1429,6 +1429,29 @@ void ai::StandLeashRouteForget(Player* bot)
     StandLeashRouteExempt(bot);
 }
 
+// Called every engine tick (TbOrders.cpp). The reach trigger goes quiet once the target is in sight and range, a cast
+// bar is refused while walking and the engine sleeps through the walk, so the bot would walk on to the booked end: with
+// the chase fallback, to the target itself. The stop rule is the reach's own isUseful one, so no new walk follows it.
+void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
+{
+    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    if (!lm.reachWalkSplineId)
+        return;
+    Unit* const target = ai->GetUnit(lm.reachWalkTarget);
+    if (!target || !target->IsAlive() || bot->movespline->Finalized() || bot->movespline->GetId() != lm.reachWalkSplineId)
+    {
+        lm.reachWalkSplineId = 0;
+        return;
+    }
+    // Distance first: the sight ray only once the bot is near enough.
+    if (!RangedApproachInPosition(bot->GetDistance(target), lm.reachWalkRange, true) ||
+        !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+        return;
+    lm.reachWalkSplineId = 0;
+    ai->StopMoving();
+    ai->ClearActionClock();
+}
+
 // Called every engine tick for every member (TbOrders.cpp). A different spline under a guarded one (the point generator's re-path after a
 // speed change or a root, a later move that did not ask) is read like the route it replaced: the idle-pack guard over what it will walk;
 // a spline that fails it is stopped (#1116 f2 is the same idea for the keep-out rings). A finished spline, or a leash that no longer
