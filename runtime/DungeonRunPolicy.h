@@ -1854,6 +1854,9 @@ struct UnitFact
     std::uint64_t formation = 0;
     // ... and it walks a patrol (its own waypoints, or a formation follower of a living waypoint leader). Not read: false.
     bool patrols = false;
+    // A stand-pull row's unit: it moves on its own (waypoints, a follower of a waypoint or wandering leader, random movement),
+    // so it may walk into the stand's sight (StandPullLosAheadOk). Not read: false, it stands.
+    bool walks = false;
     // The units a pull can pick (units, patrollers, residue, hop units): the guids the core's own grouping
     // brings with this one, as the glue read them: its creature group's members, its creature_linking master
     // where the row makes the slave's aggro wake the master, and the linked slaves of it among the picks
@@ -23284,10 +23287,12 @@ inline float StandPullShotYd(const PlanStep& stand, const UnitFact& u, bool from
 
 // TortoiseBots.Run.StandPullShotLosAhead: the stand's sight to the unit's spot about 2 s ahead must hold too (the glue
 // reads it into UnitFact::losStandAhead): a shot whose cast would outlast the sight window waits instead. A unit whose
-// stand sight was not read keeps the old judgment.
+// stand sight was not read keeps the old judgment, and so does a standing unit the stand cannot see (#1265): it never walks
+// into sight, so the key must not keep StandPullNoLosCheck from its step off or its pause.
 inline bool StandPullLosAheadOk(const UnitFact& u)
 {
-    return !Tuning().standPullShotLosAhead || !u.losStandKnown || u.losStandAhead;
+    return !Tuning().standPullShotLosAhead || !u.losStandKnown || u.losStandAhead ||
+        (!u.losStand && !u.walks && !u.patrols && !u.randomMoves);
 }
 
 // TortoiseBots.Run.StandPullShotLosAhead r3 (C3): the trace of the ahead sight that holds the shot (at most one event
