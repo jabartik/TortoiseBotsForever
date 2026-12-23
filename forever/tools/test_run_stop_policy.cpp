@@ -2,6 +2,8 @@
 // lead bot is dead or cannot be read:
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_stop_policy.cpp -o /tmp/test_run_stop_policy && /tmp/test_run_stop_policy
 #include "forever/src/host/run/TbRunStopPure.h"
+#include "forever/src/host/run/TbRunPlayerWaitPure.h"
+#include "forever/src/host/TbBackstopPure.h"
 
 #include <cstdio>
 #include <set>
@@ -180,6 +182,79 @@ static void TestLeadDead()
     CHECK(!sp::LeadReadTick(brief, true, 1000));
 }
 
+// #1265: a player's run whose lead bot lies dead past the binding's grace pauses once; a bot-only party never does.
+static void TestDeadLeadPause()
+{
+    CHECK(!sp::DeadLeadPauseDue(true, true, 179999, 180000));
+    CHECK(sp::DeadLeadPauseDue(true, true, 180000, 180000));
+    CHECK(!sp::DeadLeadPauseDue(false, true, 900000, 180000)); // no real player: the proven bot-only runs
+    CHECK(!sp::DeadLeadPauseDue(true, false, 900000, 180000)); // paused or done already
+    CHECK(!sp::DeadLeadPauseDue(true, true, 900000, -1));
+    // The glue zeroes the clock at the pause and a paused run does not tick it: a resume gets a full 180 s again.
+    sp::LeadWatch w;
+    w.deadMs = 0;
+    sp::LeadReadTick(w, true, 1000);
+    CHECK(!sp::DeadLeadPauseDue(true, true, w.deadMs, 180000));
+    sp::LeadReadTick(w, true, 179000);
+    CHECK(sp::DeadLeadPauseDue(true, true, w.deadMs, 180000));
+}
+
+// #1265: a player hears once per event of his run: death, wipe, a pause he did not order, its end.
+static void TestPlayerIsTold()
+{
+    namespace pw = TortoiseBots::run::playerwait;
+    pw::Tell t;
+    CHECK(pw::TellDue(t, pw::Told::Death, 1000));
+    CHECK(!pw::TellDue(t, pw::Told::Death, 2000));             // once per death
+    CHECK(pw::TellDue(t, pw::Told::Death, 1000 + pw::kTellAgainMs));
+    pw::Tell w;
+    CHECK(pw::TellDue(w, pw::Told::Wipe, 5000));
+    CHECK(!pw::TellDue(w, pw::Told::Death, 35000));            // the wipe line stands for the death line after it
+    CHECK(pw::TellDue(w, pw::Told::Pause, 35000));             // each kind has its own clock
+    CHECK(pw::PauseIsHisOwn("command"));
+    CHECK(!pw::PauseIsHisOwn("lead-dead") && !pw::PauseIsHisOwn(""));
+    // Whom: the commander of a player-led run, the binding's player while he is in the party; a bot party tells nobody.
+    CHECK(pw::TellTarget(true, 7, false, 0) == 7);
+    CHECK(pw::TellTarget(false, 0, true, 9) == 9);
+    CHECK(pw::TellTarget(false, 0, false, 9) == 0);           // the proven runs' parked commander, outside the party
+    CHECK(pw::PauseLine("x") == "TortoiseBots: the run is paused: x. Type .bot run resume to go on.");
+    CHECK(pw::PauseLine("kill it, then .bot run resume") == "TortoiseBots: the run is paused: kill it, then .bot run resume");
+    CHECK(pw::PauseLine("ordered by hand: .tb run resume goes on") == "TortoiseBots: the run is paused: ordered by hand: .bot run resume goes on");
+    CHECK(pw::PauseLine("x", true) == "TortoiseBots: the run is paused: x"); // a pause that ends by itself asks nothing
+    CHECK(pw::DeadLeadPausedLine("Flpwar", 3) == "TortoiseBots: the run is paused: Flpwar has been dead for 3 minutes. "
+        "Get out of the fight, type .bot revive all, then .bot run resume.");
+}
+
+// #1265: a dead bot in a real player's own party releases after the bounded wait, once nobody fights.
+static void TestPlayerPartyBackstop()
+{
+    namespace th = TortoiseBots::tbhost;
+    th::PartyBackstopFacts f;
+    f.deadMs = f.limitMs = 180000;
+    f.quietMs = th::kPartyQuietMs;
+    f.masterInGroup = f.sameInstance = true;
+    CHECK(th::PlayerPartyReleaseDue(f));
+    // 180 s dead in one long fight and 1 s of quiet: not yet (a healer's cast comes first); 60 s of quiet: yes.
+    f.quietMs = 1000;
+    CHECK(!th::PlayerPartyReleaseDue(f));
+    f.quietMs = 60000;
+    CHECK(th::PlayerPartyReleaseDue(f));
+    auto no = [f](auto change)
+    {
+        th::PartyBackstopFacts g = f;
+        change(g);
+        return !th::PlayerPartyReleaseDue(g);
+    };
+    CHECK(no([](th::PartyBackstopFacts& g) { g.deadMs = 179999; }));
+    CHECK(no([](th::PartyBackstopFacts& g) { g.masterIsBot = true; }));   // a bot-only run: the lead bot is the master
+    CHECK(no([](th::PartyBackstopFacts& g) { g.masterInGroup = false; })); // a parked commander: IsCommandedHere's case
+    CHECK(no([](th::PartyBackstopFacts& g) { g.sameInstance = false; }));
+    CHECK(no([](th::PartyBackstopFacts& g) { g.encounter = true; }));
+    CHECK(no([](th::PartyBackstopFacts& g) { g.quietMs = 0; }));           // no release while a member fights
+    CHECK(no([](th::PartyBackstopFacts& g) { g.raid = true; }));            // a raid release leaves a ghost outside
+    CHECK(no([](th::PartyBackstopFacts& g) { g.raisePending = true; }));
+}
+
 // What a bot-led run's end gives a bot (after the run's own stays were lifted): it stays only on the player's stay.
 static void TestEndStay()
 {
@@ -255,6 +330,9 @@ int main()
     TestReleaseAndStart();
     TestLeadUnreadable();
     TestLeadDead();
+    TestDeadLeadPause();
+    TestPlayerIsTold();
+    TestPlayerPartyBackstop();
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

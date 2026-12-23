@@ -2815,7 +2815,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             // allow. The hold is the run's alone while it is active: an ended run's record (RunOf's fallback) or a paused one
             // keeps its last copy, and a body released by hand afterwards is nobody's to veto.
             run::RunRec* const heldRec = RunOf(bot);
-            bool const held = heldRec && heldRec->run.state == DungeonRun::State::Running &&
+            bool const held = heldRec && BotMgr::Instance().IsBot(offerer->GetGUID()) && // #1265: a player's raise is taken
+                heldRec->run.state == DungeonRun::State::Running &&
                 std::find(heldRec->rezBodyHeld.begin(), heldRec->rezBodyHeld.end(), bot->GetName()) != heldRec->rezBodyHeld.end();
             if (held)
             {

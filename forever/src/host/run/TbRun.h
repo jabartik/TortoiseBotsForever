@@ -99,6 +99,7 @@ struct RunRec
     std::string commanderName;
     PlayerLed::State pl;
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
+    playerwait::Tell told;         // #1265: the event lines already told (TellPlayer)
     // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core
     // turned back into a party mid-run reads the party rules again (the facts test the group, not this flag alone).
     bool raid = false;
@@ -325,6 +326,8 @@ bool Ended(RunRec const& rec);                          // the run is done or st
 // Issue #313 (c): the bot is the leader or a bound member of a run that has not ended. The host's lease answer reads it: a run's
 // member keeps the Dungeon lease the abandoned-instance sweep exempts, even while its commander entry is missing.
 bool LiveRunMember(ObjectGuid bot, bool entranceHeld = false); // entranceHeld (#1265): only while the entrance way waits
+// #1265: whether `lead` leads a live run of `player`'s: his player-led run, or a bot-led one started on his binding.
+bool PlayerRunHolds(ObjectGuid lead, ObjectGuid player);
 
 // G8 (review): a run's cc mark that its teardown could not take back (the bot out of the world, no engine, a read-back that did not take) is retried every
 // world tick until it settles. A newer accepted `cc` / `cc clear` for the bot drops its pending entry first (that order takes the bot over).

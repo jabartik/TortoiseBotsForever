@@ -29,6 +29,8 @@
 #include "host/run/TbRunTuning.h"
 #include "host/run/TbRunHoldPure.h"
 #include "host/run/TbRunBindingPure.h"
+#include "host/cmd/TbCmdBindingStore.h"
+#include "host/player/TbPlayerCommanderPure.h"
 #include "host/run/TbRunCombatPure.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFacts.h"
@@ -479,6 +481,18 @@ bool LiveRunMember(ObjectGuid bot, bool entranceHeld)
     for (auto const& [guid, rec] : Table())
         if (rec && stoppolicy::KeepsDungeonLease(Ended(*rec), rec->releasePending) && (rec->leader == bot || rec->bound.count(bot)) &&
             (!entranceHeld || (rec->run.state == DungeonRun::State::Running && rec->run.entranceWay)))
+            return true;
+    return false;
+}
+
+bool PlayerRunHolds(ObjectGuid lead, ObjectGuid player)
+{
+    RunRec const* const rec = Find(lead);
+    if (rec && !Ended(*rec) && (rec->commander == player || rec->bindingPlayer == player))
+        return true;
+    // A player-led run is keyed by its tank, which need not be the binding's lead.
+    for (RunRec* other : All())
+        if (!Ended(*other) && other->commander == player)
             return true;
     return false;
 }
@@ -1760,6 +1774,16 @@ void NoteOffMap(RunRec& rec, uint32 nowMs, int32 current, std::set<std::string> 
     rec.offPlanSeen = std::move(offNow);
 }
 
+// #1265: a line in the player's chat about his run (the path of the player-led wait line); a bot party tells nobody.
+void TellPlayer(RunRec& rec, uint32 nowMs, playerwait::Told kind, std::string const& line)
+{
+    uint64 const target = playerwait::TellTarget(IsPlayerLed(rec), rec.commander.GetCounter(), rec.bindingPlayerInParty,
+        rec.bindingPlayer.GetCounter());
+    Player* const player = target ? InWorld(IsPlayerLed(rec) ? rec.commander : rec.bindingPlayer) : nullptr;
+    if (player && playerwait::TellDue(rec.told, kind, nowMs))
+        ChatHandler(player->GetSession()).SendSysMessage(line.c_str());
+}
+
 void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
 {
     perfguard::ScopedWork perfObserve("pass", "run", "observe");
@@ -1820,6 +1844,11 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             CancelRunWork(rec, true);       // R6: a paused run has no order in flight and no pull hold nobody is fighting (the order of this very tick included)
             ReleaseHopStays(rec);           // #1265: the stays the exact hop's walks to its launch left (a paused run gets no policy tick)
             Note(rec, nowMs, "pause", current, rec.pauseCode.empty() ? run.note : rec.pauseCode);
+            if (!playerwait::PauseIsHisOwn(rec.pauseCode))
+                TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
+                    ? playerwait::DeadLeadPausedLine(rec.leaderName, uint32(cmd::store::LeadDeadGraceMs() / 60000))
+                    : playerwait::PauseLine(TortoiseBots::player::cmdr::PlayerStepNumbers(run.note),
+                          rec.pauseCode == "lead-off-map" || rec.pauseCode == partyplayers::kJoinPauseCode));
         }
         else if (run.state == State::Running)
             Note(rec, nowMs, "resume", current);
@@ -1988,6 +2017,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     {
         rec.wipes = wipes;
         Note(rec, nowMs, "wipe", current);
+        TellPlayer(rec, nowMs, playerwait::Told::Wipe, playerwait::WipeLine());
     }
     // An escort event's NPC health, every kEscortHpEventMs: the run's own fights are what protect him (a healer cannot
     // heal him), so a live run's events show the damage curve. The event's first read logs at once.
@@ -2120,6 +2150,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
 
 uint32 EndEarly(RunRec& rec, uint32 nowMs, std::string const& note)
 {
+    TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(note));
     DungeonRun::EndRunEarly(rec.run, note);
     return Finish(rec, nowMs, true, note);
 }
@@ -3056,7 +3087,21 @@ void TickRun(RunRec& rec, uint32 nowMs)
     rec.factStep = DungeonRun::FactStepIndex(run);   // the row those facts are of, before the tick moves the run
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
+    {
         Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));
+        if (facts.alive > 0)
+            TellPlayer(rec, nowMs, playerwait::Told::Death, playerwait::DeathLine(rec.leaderName));
+    }
+    // #1265: the recovery had the binding's grace: a player's run pauses (a paused run sends no `revive party`, so not at once).
+    if (stoppolicy::DeadLeadPauseDue(IsPlayerLed(rec) || !facts.players.empty(), run.state == State::Running,
+            rec.leadWatch.deadMs, cmd::store::LeadDeadGraceMs()))
+    {
+        DungeonRun::Pause(run, stoppolicy::DeadLeadPauseNote(rec.leaderName, rec.leadWatch.deadMs));
+        PauseWith(rec, "lead-dead");
+        rec.leadWatch.deadMs = 0; // a paused run does not count on: a resume gets the whole grace again
+        Observe(rec, nowMs, nullptr);
+        return;
+    }
     DungeonRun::ApplyPlayerFacts(facts);
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders

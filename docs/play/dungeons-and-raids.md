@@ -62,7 +62,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 ## Dead bots {#dead-bots}
 
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` refuses a dead bot.
-- A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance.
+- A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, once nobody of the party is fighting and no boss encounter runs.
 - A GameMaster can raise a bot directly with `.tb revive`.
 - Free bots (not commanded by you) handle their own death: they release, run back as a ghost and reclaim their body.
 - **Release inside a dungeon:** the bot comes back at the instance entrance. In Scarlet Monastery and Uldaman it comes back at the door nearest its body, so a wipe in the Library does not raise the party in the Graveyard wing. A party's bots all use the same door: the first bot to release fixes it, nearest the party leader's body, for that party and instance for that wipe (at most 90 seconds, and dropped as soon as a member is alive and out of combat for 10 seconds; a disband drops it too, while a member leaving or a new leader does not change it); other dungeons keep the instance's own entrance. City of Dalaran, the Drowned City, Blackmaw Hold, Alcaz Prison, Ruins of Lordaeron, the Shaper's Terrace, Krol'dok Stronghold and the Hall of Thanes name no entrance in the game's own data; a party you command releases there at the dungeon's own way-in landing.
@@ -70,6 +70,8 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - **Five minutes in an instance without reaching the body:** the bot revives at the dungeon entrance (and is alive when it arrives, not a ghost).
 - **Stopped corpse run:** a ghost that makes no headway toward its body for 60 seconds is moved a step toward it and keeps running. The spirit healer is used only after a long dead time (ten minutes with failed runs, twenty minutes always) or when little is lost (already resurrection-sick, badly damaged gear, or three failed runs in a row).
 - The `corpse run` order (or a whisper) sends the dead bot's ghost back to its body now instead of waiting for its master to resurrect it.
+
+In a run with a real player, the run says in your chat when the lead bot dies or the whole party of bots is dead, when it pauses by itself, and when it ends by itself, with what to type. A dead lead bot no longer ends your run: the bots first come back by themselves once the fight is over, and after 180 seconds with the lead bot still dead the run pauses (`.bot run resume` goes on).
 
 ## Loot {#loot}
 
