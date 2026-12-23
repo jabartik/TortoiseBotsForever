@@ -58,6 +58,7 @@
 #include "host/TbHostRaidTactics.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/BotActionLog.h"
+#include "ai/playerbot/HunterHawkPolicy.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
@@ -2589,6 +2590,15 @@ public:
         else
             target = bot->GetVictim() ? bot->GetVictim() : bot;
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // Held for the same reason as the bot's own casts (HunterHawkPolicy.h).
+        if (ai::HunterHawkHeldByConfig(spellId))
+        {
+            handler->PSendSysMessage("TortoiseBots: %s", ai::kHunterHawkHeldText);
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+#endif
         SpellCastResult const result = bot->CastSpell(target, spellId);
         handler->PSendSysMessage("TortoiseBots: %s casts %u on %s: result %u (0 = ok).", name.c_str(), spellId,
             target->GetName().c_str(), uint32(result));
