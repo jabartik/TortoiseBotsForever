@@ -1061,7 +1061,12 @@ bool NoThreatTrigger::IsActive()
 
 bool AoeTrigger::IsActive()
 {
-    std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range);
+    // The count is for the spell the row casts (the trigger's qualifier): a unit immune to it or to its school does not
+    // count, so fire elementals are no Flamestrike pack but still a Blizzard one.
+    SpellInfo const* countSpell = nullptr;
+    if (!qualifier.empty())
+        countSpell = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", qualifier), DIFFICULTY_NONE);
+    std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range, countSpell);
     if (aoeEnemies.size() < (size_t)amount)
         return false;
 

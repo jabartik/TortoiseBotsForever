@@ -183,9 +183,9 @@ arms	condition	HasAura("defensive stance", bot)	live	class skill line only; the 
 arms	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:218
 arms	condition	HasAura("defensive stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:218
 arms	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:302
-arms	condition	HasAura("berserker stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:457
-arms	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:583
-arms	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:672
+arms	condition	HasAura("berserker stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:460
+arms	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:586
+arms	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:675
 arms	condition	HasAura("sweeping strikes", bot)	live	talent node is in the build	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:13
 arms	condition	HasSpell("bloodrage")	live	trainer level 10	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:46
 arms	condition	HasSpell("sunder armor")	live	trainer level 22	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:91
@@ -231,9 +231,9 @@ fury	condition	HasAura("defensive stance", bot)	live	class skill line only; the 
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:218
 fury	condition	HasAura("defensive stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:218
 fury	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:302
-fury	condition	HasAura("berserker stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:457
-fury	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:583
-fury	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:672
+fury	condition	HasAura("berserker stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:460
+fury	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:586
+fury	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:675
 fury	condition	HasAura("sweeping strikes", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:13
 fury	condition	HasSpell("bloodrage")	live	trainer level 10	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:46
 fury	condition	HasSpell("sunder armor")	live	trainer level 22	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:91
@@ -279,9 +279,9 @@ protection	condition	HasAura("defensive stance", bot)	live	class skill line only
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:218
 protection	condition	HasAura("defensive stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:218
 protection	condition	HasAura("battle stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:302
-protection	condition	HasAura("berserker stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:457
-protection	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:583
-protection	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:672
+protection	condition	HasAura("berserker stance", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/warrior/WarriorActions.h:460
+protection	condition	HasSpell(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:586
+protection	condition	HasAura(id)	unread	the regex cannot read id	ai/playerbot/strategy/warrior/WarriorActions.h:675
 protection	condition	HasAura("sweeping strikes", bot)	dead	talent node the build does not take	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:13
 protection	condition	HasSpell("bloodrage")	live	trainer level 10	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:46
 protection	condition	HasSpell("sunder armor")	live	trainer level 22	ai/playerbot/strategy/warrior/WarriorTriggers.cpp:91

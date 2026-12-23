@@ -13,6 +13,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
 - Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
+- Area spells (Blizzard, Volley, Rain of Fire, Hurricane, Flamestrike and the other enemy-area spells): a bot no longer casts one while an idle hostile or neutral enemy the group is not fighting stands inside the blast plus 2 yards (for areas around the caster only bots that are not the tank are held); a running channel is looked at every half second and stops on crowd control inside the same reach (5 yards for a wandering sheep) or when no fighting enemy has stood in the blast for 1 second; enemies immune to the spell or its school do not count for the "3 or more enemies" rows; Flare (10 yards in the spell data) does no damage and is not held back (Part of #1265)
 - Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
 
 ## Unreleased

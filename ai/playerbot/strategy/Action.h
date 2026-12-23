@@ -118,6 +118,9 @@ namespace ai
         virtual bool IsCrowdControlAction() const { return false; }
         virtual std::string GetCrowdControlSpellName() const { return {}; }
         void MakeVerbose(bool enabled) { verbose = enabled; }
+        // Set by the engine around isUseful while it runs a player's own order (Engine::ExecuteAction): a guard that only
+        // holds back the bot's own choices reads it.
+        void SetPlayerOrder(bool inOrder) { playerOrder = inOrder; }
 
         void setRelevance(float relevance1) { relevance = relevance1; };
         virtual float getRelevance() { return relevance; }
@@ -149,6 +152,7 @@ namespace ai
         bool verbose;
         float relevance = 0;
         bool reaction = false;
+        bool playerOrder = false;
 
     private:
         uint32 duration;

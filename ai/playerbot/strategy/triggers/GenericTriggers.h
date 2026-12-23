@@ -401,7 +401,9 @@ namespace ai
         virtual bool IsActive() override;
     };
 
-    class AoeTrigger : public AttackerCountTrigger
+    // A row whose name carries its spell ("ranged medium aoe::flamestrike") counts only units that spell can touch: an
+    // enemy immune to it or to its school does not count. An unqualified row counts every attacker.
+    class AoeTrigger : public AttackerCountTrigger, public Qualified
     {
     public:
         AoeTrigger(PlayerbotAI* ai, int amount = 3, float range = 40.0f) : AttackerCountTrigger(ai, amount), range(range) {}
