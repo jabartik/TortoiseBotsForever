@@ -9,6 +9,7 @@
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "runtime/policy/class/PaladinStunPolicy.h"
 
 using namespace ai;
 
@@ -489,9 +490,13 @@ bool HammerOfJusticeSnareTrigger::IsActive()
 
 bool HammerOfJusticeOnEnemyTrigger::IsActive()
 {
-    // The action stuns the current target, so the cast is asked of it.
+    // The action stuns the current target, so the cast is asked of it. The
+    // emergency stun at low health is not held back.
     if (StunKeptForCast(ai))
-        return ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", true, true);
+        return TortoiseBots::PaladinKeptStunFires(
+            ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", true, true),
+            AI_VALUE2(uint8, "health", "self target"), AI_VALUE2(uint8, "mana", "self target"),
+            sPlayerbotAIConfig.lowHealth);
 
     Unit* target = GetTarget();
     if (!target)

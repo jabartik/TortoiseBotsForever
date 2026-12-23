@@ -33,8 +33,11 @@ class PaladinStunReserve(unittest.TestCase):
     def test_the_stun_row_then_answers_only_a_cast_on_the_current_target(self):
         body = function("bool HammerOfJusticeOnEnemyTrigger::IsActive()")
         gate = body.index("if (StunKeptForCast(ai))")
-        self.assertIn('return ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", '
-                      'true, true);', body)
+        self.assertIn('ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", '
+                      'true, true),', body)
+        # The emergency stun at low health stays (PaladinStunPolicy.h).
+        self.assertIn("return TortoiseBots::PaladinKeptStunFires(", body)
+        self.assertIn('AI_VALUE2(uint8, "health", "self target"), AI_VALUE2(uint8, "mana", "self target"),', body)
         # Before the old rule, which stays as it was for a fight without casters.
         self.assertLess(gate, body.index("if (isMoving && target->IsPlayer())"))
 
