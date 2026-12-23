@@ -1132,8 +1132,8 @@ public:
             TortoiseBots::autoprofs::Sync(player, "level");
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
-            TortoiseBots::autofood::Sync(player, "level");
-            TortoiseBots::poolbags::Sync(player, "level");
+            // Food and bags: in BotMgr's next think (this hook can run on a map thread).
+            BotMgr::Instance().NoteLevelUp(player->GetGUID());
             // New spells make trainer travel relevant, so the old trip may be stale.
             TortoiseBots::engine::NoteBotLevelChanged(player);
             // Dinging 40 or 60 grants riding and the tier mount of a free pool bot.
