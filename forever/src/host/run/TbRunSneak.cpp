@@ -100,6 +100,15 @@ void Quiet(PlayerbotAI* ai, Lent& lent)
     }
 }
 
+// A bot in Stealth or Prowl leaves it: its stealth filter drops the walk order, and a stealthed walk is too slow for the
+// potion to last. The passive just lent keeps it from going back in.
+void LeaveStealth(Player* bot, PlayerbotAI* ai)
+{
+    bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+    ai->ChangeStrategy("-stealthed", BotState::BOT_STATE_COMBAT);
+    ai->ChangeStrategy("-stealthed", BotState::BOT_STATE_NON_COMBAT);
+}
+
 // A spell that puts a unit beside its caster: pets (call, revive, tame), demons, guardians, totems.
 bool IsSummonSpell(SpellInfo const* info)
 {
@@ -346,7 +355,10 @@ Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots)
     // between the two.
     for (Player* bot : bots)
         if (PlayerbotAI* const ai = Ready(bot) && bot->IsAlive() ? AiOf(bot) : nullptr)
+        {
             Quiet(ai, Ledger()[leader][bot->GetGUID()]);
+            LeaveStealth(bot, ai);
+        }
     for (Player* bot : bots)
     {
         if (!Ready(bot) || !bot->IsAlive())
