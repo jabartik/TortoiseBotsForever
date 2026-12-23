@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 int main()
 {
@@ -52,6 +53,50 @@ int main()
     // The core follow's ring: near the exit it is judged, away from it the follow is left alone.
     assert(ai::ExitOnFollowRing(0.0f, 0.0f, 0.0f, 3.0f, inExit));
     assert(!ai::ExitOnFollowRing(-20.0f, 0.0f, 0.0f, 3.0f, inExit));
+
+    // City of Dalaran, the live numbers: the leader on the sewer landing, the exit trigger (world.areatrigger spawn 2959)
+    // 7.1 yd beside him. Its radius is not known here: every size that leaves the leader clear is tried, with 1.5 yd of
+    // combat reach as the core's test adds it. No spot a follow may ask for ends in it.
+    float const leadX = 309.8f, leadY = 384.0f, z = 67.5f;
+    float const exitX = 315.0f, exitY = 388.9f, exitZ = 67.8f;
+    for (float const size : { 2.0f, 3.0f, 4.0f })
+    {
+        auto const exit = [&](float px, float py, float pz)
+        {
+            float const dx = px - exitX, dy = py - exitY, dz = pz - exitZ;
+            float const r = size + 1.5f;
+            return dx * dx + dy * dy + dz * dz <= r * r;
+        };
+        assert(!ai::ExitSpotHit(leadX, leadY, z, exit));
+        assert(ai::ExitOnFollowRing(leadX, leadY, z, 4.5f, exit));
+        int moved = 0;
+        for (float const distance : { 1.5f, 3.0f, 4.5f, 6.0f, 8.0f })
+        {
+            for (int degrees = 0; degrees < 360; degrees += 5)
+            {
+                float const angle = static_cast<float>(degrees) * 3.14159265f / 180.0f;
+                float spotX = leadX + std::cos(angle) * distance, spotY = leadY + std::sin(angle) * distance;
+                auto const takes = [&](float cx, float cy)
+                {
+                    return ai::ExitSpotHit(cx, cy, z, exit) || ai::ExitWalkCrosses(leadX, leadY, z, cx, cy, z, exit);
+                };
+                if (takes(spotX, spotY))
+                {
+                    ++moved;
+                    assert(ai::SpotOutsideExit(leadX, leadY, spotX, spotY, [&](float cx, float cy)
+                    {
+                        if (takes(cx, cy))
+                            return false;
+                        spotX = cx;
+                        spotY = cy;
+                        return true;
+                    }));
+                }
+                assert(!exit(spotX, spotY, z));
+            }
+        }
+        assert(moved > 0); // the case bites: some wanted spots did lie in the exit
+    }
 
     std::printf("exit trigger spot policy: PASS\n");
     return 0;
