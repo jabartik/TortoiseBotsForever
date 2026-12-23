@@ -31,7 +31,8 @@ inline char const* SpellName(SpellInfo const* info, LocaleConstant loc = LOCALE_
     // hotfixes.spell_name renames Curse of Agony/Doom to Bane of Agony/Doom; legacy action lookups use the Classic names.
     if (loc == LOCALE_enUS)
     {
-        if ((info->Id == 980 || info->Id == 1014) && std::strcmp(name, "Bane of Agony") == 0)
+        // All six ranks of Agony: a rank left out is never found by "curse of agony", so its owner casts an older one.
+        if ((info->Id == 980 || info->Id == 1014 || info->Id == 6217 || info->Id == 11711 || info->Id == 11712 || info->Id == 11713) && std::strcmp(name, "Bane of Agony") == 0)
             return "Curse of Agony";
         if (info->Id == 603 && std::strcmp(name, "Bane of Doom") == 0)
             return "Curse of Doom";
