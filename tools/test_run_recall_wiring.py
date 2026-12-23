@@ -37,7 +37,9 @@ class RunRecallWiring(unittest.TestCase):
     def test_the_trigger_asks_the_key_first_then_the_run_and_the_policy(self):
         text = read("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
         run = body(text, "bool RunRecallTrigger::IsActive()")
-        key = run.index('GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true)')
+        # read at config load (TbLiveKeys.cpp); it ships off
+        self.assertIn('flag("TortoiseBots.Run.RecallWalkFirst", false)', read("forever/src/host/TbLiveKeys.cpp"))
+        key = run.index("tbhost::livekeys::Get().recallWalkFirst")
         self.assertLess(key, run.index("TortoiseBots::run::RunRecallOf(bot)"))
         self.assertIn("bot->getAttackers()", run)
         self.assertIn("f.casting = bot->IsNonMeleeSpellCast(false, false, true);", run)

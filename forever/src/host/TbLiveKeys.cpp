@@ -46,6 +46,7 @@ void LoadConfig()
     k.blinkIdleGuard = flag("TortoiseBots.Run.BlinkIdleGuard", false);
     k.leashLivePath = flag("TortoiseBots.Run.LeashLivePath", false);
     k.hunterLoneWolf = flag("TortoiseBots.Run.HunterLoneWolf", false);
+    k.recallWalkFirst = flag("TortoiseBots.Run.RecallWalkFirst", false);
     k.engineByDefault = flag("TortoiseBots.Slice.EngineByDefault", false);
     k.restHealthPct = std::clamp(number("TortoiseBots.Slice.RestHealthPct", 90), 0, 100);
     k.restManaPct = std::clamp(number("TortoiseBots.Slice.RestManaPct", 80), 0, 100);

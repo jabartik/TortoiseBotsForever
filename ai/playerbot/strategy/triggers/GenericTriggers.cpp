@@ -27,7 +27,6 @@
 #include "GenericTriggers.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
-#include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
@@ -49,6 +48,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 
 #include <regex>
+#include "host/TbLiveKeys.h"
 
 using namespace ai;
 
@@ -1951,7 +1951,7 @@ bool ReturnToStayPositionTrigger::IsActive()
 bool RunRecallTrigger::IsActive()
 {
     // The key first: off (the default) no run table is read and the walk keeps its weight.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true))
+    if (!tbhost::livekeys::Get().recallWalkFirst)
         return false;
     ai::RunRecallFacts f;
     f.keyOn = true;

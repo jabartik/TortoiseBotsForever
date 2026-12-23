@@ -33,6 +33,7 @@ struct Keys
     bool blinkIdleGuard = false;            // TortoiseBots.Run.BlinkIdleGuard
     bool leashLivePath = false;             // TortoiseBots.Run.LeashLivePath
     bool hunterLoneWolf = false;            // TortoiseBots.Run.HunterLoneWolf
+    bool recallWalkFirst = false;           // TortoiseBots.Run.RecallWalkFirst
     // The bots' world and orders.
     bool engineByDefault = false;           // TortoiseBots.Slice.EngineByDefault, as written (the dashboard shows it)
     std::int32_t restHealthPct = 90;        // TortoiseBots.Slice.RestHealthPct, 0..100
