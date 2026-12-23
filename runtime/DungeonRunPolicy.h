@@ -37716,6 +37716,23 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
     return f.bossDeadNearSpot || f.bossOwnDead || (r.bossSeenAlive && f.bossDeadNearLead);
 }
 
+// What `.tb run status` and the run summary take from one tick's facts for the boss of the run's current row. The facts
+// are read before the tick runs: after a tick that ended a row they are the left row's, so the corpse of the boss just
+// killed would read as the next row's boss dead. `seenStep` is the step the glue saw at its last look; a step that moved
+// since records nothing until the next tick's own read, and neither does a walk back (its facts are the replayed row's).
+enum class BossReading : std::uint8_t { None, Dead, Alive };
+inline BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t seenStep)
+{
+    if (!r.plan || r.step >= r.plan->steps.size() || r.step != seenStep)
+        return BossReading::None;
+    const PlanStep& s = r.plan->steps[r.step];
+    if (s.kind != PlanStepKind::Boss || !s.entry || FactStep(r) != &s)
+        return BossReading::None;
+    if (f.bossOwnDead || f.bossDeadNearSpot)
+        return BossReading::Dead;
+    return f.bossSearchRead && f.bossSearchAlive ? BossReading::Alive : BossReading::None;
+}
+
 // A joined unit out of the party's reach under the water (#1265; the shallow margin of the fish release, #1248): an
 // engaged unit the current pull row does not read as its own (not one of its units, residue or patrollers, nor a guid of
 // the pack its pull took), more than kShallowSwimmerYd under the liquid surface at its own spot with the lead bot above
