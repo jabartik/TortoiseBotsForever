@@ -1,4 +1,5 @@
 #include "host/TbHostTaxi.h"
+#include "host/TbPoolBags.h"
 
 #include "Config.h"
 #include "Creature.h"
@@ -503,6 +504,8 @@ bool Fly(Player* bot, Creature* npc, uint32_t toNode, std::string* failCode)
     WorldPackets::Taxi::ActivateTaxi pkt(std::move(raw));
     pkt.Vendor = interactNpc->GetGUID();
     pkt.Node = toNode;
+    // Later legs of a multi-leg flight are charged in flight, outside this scope: still counted as a purchase.
+    TortoiseBots::poolbags::HireServiceCharge const service(bot);
     bot->GetSession()->HandleActivateTaxiOpcode(pkt);
 
     if (!bot->IsInFlight())

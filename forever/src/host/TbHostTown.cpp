@@ -232,13 +232,14 @@ bool BuyBackItem(Player* bot, ObjectGuid const& vendorGuid, uint32_t slot)
         return false;
     uint64_t const itemGuid = item ? item->GetGUID().GetCounter() : 0;
     uint32_t const entry = item ? item->GetEntry() : 0;
+    auto const held = TortoiseBots::poolbags::HeldStacks(bot, entry);
     WorldPackets::Item::BuyBackItem packet{ WorldPacket(CMSG_BUY_BACK_ITEM) };
     packet.VendorGUID = vendorGuid;
     packet.Slot = slot;
     bot->GetSession()->HandleBuybackItem(packet);
     bool const bought = bot->GetItemFromBuyBackSlot(slot) == nullptr;
     if (bought && itemGuid)
-        TortoiseBots::poolbags::NoteHireBoughtBack(bot, itemGuid, entry);
+        TortoiseBots::poolbags::NoteHireBoughtBack(bot, itemGuid, entry, held);
     return bought;
 }
 
