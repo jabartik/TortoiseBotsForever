@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbLiveKeys.h"
 #include "playerbot/strategy/values/AoeValues.h"
 #include "Config.h"
 #include "Pet.h"
@@ -40,7 +41,7 @@ static bool HunterLoneWolfKeepsPetAway(PlayerbotAI* ai, Player* bot)
 {
     if (!bot || bot->GetClass() != CLASS_HUNTER)
         return false;
-    bool const optionOn = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HunterLoneWolf", false, true);
+    bool const optionOn = tbhost::livekeys::Get().hunterLoneWolf;
     bool const playerOrdered = ai && (ai->PlayerPetCallOrdered() ||
         (bot->GetPet() && ai->PlayerPetOrdered(bot->GetPet()->GetGUID())));
     return TortoiseBots::HunterLoneWolfKeepsPetAway(optionOn, bot->HasSpell(TortoiseBots::kHunterLoneWolfSpellId), playerOrdered);

@@ -107,7 +107,7 @@ std::list<ObjectGuid> NearestDynamicObjects::Calculate()
     DynamicObjectsInRangeCheck u_check(bot, range);
     // A dynamic object lives only in the grid container; the world containers
     // (players, creatures, corpses) never hold one, so visit the grid only.
-    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range);
+    TortoiseBots::units::VisitGridObjects(bot, targets, u_check, range, GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
 
     std::list<ObjectGuid> result;
     for (std::list<WorldObject*>::iterator tIter = targets.begin(); tIter != targets.end(); ++tIter)
@@ -470,7 +470,8 @@ void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, f
         return;
     std::list<WorldObject*> targets;
     DynObjsNearPointCheck u_check(bot->GetMapId(), x, y, z, kTrapScanRangeYd);
-    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd);
+    TortoiseBots::units::VisitGridObjectsAt(x, y, map, targets, u_check, kTrapScanRangeYd,
+        GRID_MAP_TYPE_MASK_DYNAMICOBJECT);
     for (WorldObject* wo : targets)
         PushDynObjHazard(ai, bot, static_cast<DynamicObject*>(wo), out, creatureCastersOnly);
     // The same far-point query for live ground rings (see above).

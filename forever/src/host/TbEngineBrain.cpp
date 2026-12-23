@@ -436,7 +436,7 @@ bool Built()
 void LoadConfig()
 {
     sd::ParsedPushbackBound parsed = sd::ParsePushbackBound(
-        sConfigMgr->GetStringDefault("TortoiseBots.Run.CastPushbackBound", "0"));
+        sConfigMgr->GetStringDefault("TortoiseBots.Run.CastPushbackBound", "0", true));
     if (!parsed.ok)
     {
         sLog.outError("TortoiseBots: TortoiseBots.Run.CastPushbackBound is neither 0 nor \"<count>,<seconds>\"; the pushback bound stays off");
@@ -480,7 +480,7 @@ std::string EnsureConfig()
     std::string const mainConfig = sConfigMgr->GetFilename();
     size_t const slash = mainConfig.find_last_of("/\\");
     std::string const engineConfig = (slash == std::string::npos ? std::string() : mainConfig.substr(0, slash + 1)) + "aiplayerbot.conf";
-    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "")).empty() && !std::filesystem::exists(engineConfig))
+    if (std::string(sConfigMgr->GetStringDefault("AiPlayerbot.ConfigFile", "", true)).empty() && !std::filesystem::exists(engineConfig))
     {
         result = "no " + engineConfig + " (copy aiplayerbot.conf.dist from worldserver.conf.d to that path)";
         return result;

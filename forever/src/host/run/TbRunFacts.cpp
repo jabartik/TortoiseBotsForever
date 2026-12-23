@@ -2,6 +2,7 @@
 //
 // Every fact is read on the world thread from the core's public API (the file:line of each group is in the notes, section 3). The decisions about
 // the numbers are in TbRunFactsPure.h (run by forever/tools/test_run_facts.cpp); this file only asks the world and fills the plain structs.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunFacts.h"
@@ -798,16 +799,16 @@ fx::Config ReadConfig()
     c.linkedDeath = sPlayerbotAIConfig.dungeonRunLinkedDeath;
     c.fightForward = sPlayerbotAIConfig.dungeonRunFightForward;
     c.lightRest = sPlayerbotAIConfig.dungeonRunLightRest;
-    c.restCapExtend = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestCapExtend", true);
+    c.restCapExtend = tbhost::livekeys::Get().restCapExtend;
     c.reviveRouteReturn = sPlayerbotAIConfig.dungeonRunReviveRouteReturn;
     c.routeReturnStallSec = sPlayerbotAIConfig.dungeonRunRouteReturnStallSec;
     c.routeReturnFarYd = sPlayerbotAIConfig.dungeonRunRouteReturnFarYd;
     c.moveReachYd = sPlayerbotAIConfig.reactDistance;
     c.followYd = sPlayerbotAIConfig.raidFollowDistance;
-    c.questSteps = sConfigMgr->GetBoolDefault("TortoiseBots.Run.QuestSteps", true);
-    c.lootAheadOnDeath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadOnDeath", true);
-    c.wipeReturnOwnStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.WipeReturnOwnStand", false);
-    c.lootAheadInCombat = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LootAheadInCombat", true);
+    c.questSteps = tbhost::livekeys::Get().questSteps;
+    c.lootAheadOnDeath = tbhost::livekeys::Get().lootAheadOnDeath;
+    c.wipeReturnOwnStand = tbhost::livekeys::Get().wipeReturnOwnStand;
+    c.lootAheadInCombat = tbhost::livekeys::Get().lootAheadInCombat;
     c.routeReturnFightCeilingSec = sPlayerbotAIConfig.dungeonRunRouteReturnFightCeilingSec;
     c.walkBackAfterWonFight = sPlayerbotAIConfig.dungeonRunWalkBackAfterWonFight;
     c.retreatAt2Dead = sPlayerbotAIConfig.dungeonRunRetreatAt2Dead;
@@ -826,7 +827,7 @@ fx::Config ReadConfig()
     c.standPullLosPause = sPlayerbotAIConfig.dungeonRunStandPullLosPause;
     c.standPullLeash = sPlayerbotAIConfig.dungeonRunStandPullLeash;
     c.standPullPlainFallback = sPlayerbotAIConfig.dungeonRunStandPullPlainFallback;
-    c.standPullShotAbortYd = sConfigMgr->GetFloatDefault("TortoiseBots.Run.StandPullShotAbortYd", 0.0f);
+    c.standPullShotAbortYd = tbhost::livekeys::Get().standPullShotAbortYd;
     c.walkBackRescue = sPlayerbotAIConfig.dungeonRunWalkBackRescue;
     c.aggroEstimate = sPlayerbotAIConfig.dungeonRunAggroEstimate;
     c.aggroCeiling = sPlayerbotAIConfig.dungeonRunAggroCeiling;
@@ -4011,7 +4012,7 @@ public:
         Group* group = _c.lead->GetGroup();
         if (!group)
             return false;
-        bool const pathCache = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorpseLootPathCache", false);
+        bool const pathCache = tbhost::livekeys::Get().corpseLootPathCache;
         if (!pathCache)
             _c.state->lootPath.reads.clear();
         std::vector<Player*> members{ _c.lead };

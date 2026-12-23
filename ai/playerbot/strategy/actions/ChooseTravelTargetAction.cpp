@@ -1,3 +1,4 @@
+#include "host/TbLiveKeys.h"
 #include "host/ModuleLog.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/travel/TbClassTrainerSearch.h"
@@ -2590,7 +2591,7 @@ namespace
     // TortoiseBots.World.IsolatedMapPortalExit, read every pass so `.reload config` reaches logged-in bots.
     bool ExitPortalEnabled()
     {
-        return sConfigMgr->GetBoolDefault("TortoiseBots.World.IsolatedMapPortalExit", true);
+        return tbhost::livekeys::Get().isolatedMapPortalExit;
     }
 
     // The teleport portals standing on the bot's map, with what the ranker needs. The destination is the portal

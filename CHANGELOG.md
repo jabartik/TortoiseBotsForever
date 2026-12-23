@@ -65,6 +65,18 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: the status command no longer shows the next boss as dead while it is alive.
 - Quests: gap closed.
 - Follow: a bot's follow, formation and step-aside spot no longer lies in an exit of the instance that takes whoever stands in it, so bots do not walk out while you stand at the entrance (City of Dalaran)
+- Performance: bots test distance, type and the like before they cast a sight ray, and look two things up once per scan instead of once per unit (same results).
+- Performance: the bots' checks for ground clouds and rings now look only at those objects, not at every creature and object nearby (less server time, same results).
+- Performance: bots of one kind now share their fixed name tables instead of each keeping a copy (about 220 KB less memory per bot in a test harness, an estimate for the server).
+- Travel: a bot on a running trip no longer works out most of the needs for a new errand, which it would refuse anyway; the same errands start as before, and the server does less work (#1307)
+- A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
+- Performance: the web dashboard's bot list and character sheets are sent a part at a time instead of all in one server tick every 2 seconds, and while nothing listens on its port the bot list is not built or sent
+- Performance: creating a pool character no longer stalls the server while it counts the pool one account at a time
+- Gear: the cost of repairs is worked out again every 30 s; before, its refresh interval was never set, so a bot could keep an old price for the whole session or redo it every second
+- Performance: a bot checks only its own race's racial rows, reads its bags into a list only when they changed, formats its action text only when something reads it, and skips the failure lookup while nothing has failed (a GM's `debug action` on a solo bot starts empty and fills from that ask on)
+- Performance: the slow-step and hang watch marks each checked trigger once instead of two or three times and no longer marks the ones whose turn it is not (BOTHANG and BOTSLOW still name the trigger)
+- Server log: a conf from before an update no longer fills the log with a warning at every read of a missing setting; one line at load says how many settings are missing (their names at debug level)
+- Gear: a bot no longer swaps its ranged weapon by itself (loot, gear audit, loot roll, vendor buy, autogear, pool top-up) for one it cannot shoot, such as a gun when its bags hold only arrows; a weapon a player traded or mailed to it, and your own equip orders, work as before. In a dungeon run a tank whose ranged opener is gone puts a weapon he can shoot back on from his bags before a stand pull instead of pausing (#1265)
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)

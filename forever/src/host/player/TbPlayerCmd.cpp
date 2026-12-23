@@ -2124,15 +2124,15 @@ void LoadConfig()
 {
     dungeontele::LoadConfig();
     bossplan::LoadConfig();
-    s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
-    s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true);
-    s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false);
-    std::int32_t const configuredMaxBots = sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4);
+    s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true, true);
+    s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true, true);
+    s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false, true);
+    std::int32_t const configuredMaxBots = sConfigMgr->GetIntDefault("TortoiseBots.Player.MaxBots", 4, true);
     s_maxBots = MaxBotsCap(configuredMaxBots);
     if (configuredMaxBots > 39)
         TC_LOG_WARN("server.loading", "TortoiseBots: TortoiseBots.Player.MaxBots is {}; clamped to 39 (0..39)", configuredMaxBots);
     // The legacy key, with the legacy read's own default and cap (PlayerbotAIConfig.cpp:1156-1158): one key, one meaning.
-    s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300), 0, 3600));
+    s_summonCooldown = static_cast<std::uint32_t>(std::clamp<int32>(sConfigMgr->GetIntDefault("AiPlayerbot.OwnedBotSummonCooldown", 300, true), 0, 3600));
 }
 
 bool VisibleToCaller(Player* requester, Player* bot)

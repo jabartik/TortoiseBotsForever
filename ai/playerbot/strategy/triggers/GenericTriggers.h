@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
+#include "host/TbLiveKeys.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/ChatHelper.h"
@@ -9,6 +10,7 @@
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
+#include "playerbot/policy/travel/TravelRequestGatePolicy.h"
 #include "SpellAuraDefines.h"
 #include "DungeonTriggers.h"
 
@@ -806,6 +808,20 @@ namespace ai
         virtual bool IsActive() override { name = getQualifier();  return AI_VALUE(bool, getQualifier()); }
     };
 
+    // `val` for a travel request row: while a trip runs the request would be refused, so the need is not read
+    // (policy/travel/TravelRequestGatePolicy.h).
+    class TravelRequestTrigger : public ValueTrigger
+    {
+    public:
+        TravelRequestTrigger(PlayerbotAI* ai) : ValueTrigger(ai, "travel request") {}
+        virtual bool IsActive() override
+        {
+            name = getQualifier();
+            return ai::TravelRequestWanted([&] { return AI_VALUE(bool, "travel target active"); },
+                [&] { return AI_VALUE(bool, getQualifier()); });
+        }
+    };
+
     class SnareTargetTrigger : public DebuffTrigger
     {
     public:
@@ -1412,7 +1428,7 @@ namespace ai
         virtual bool IsActive() override
         {
             // The key first: with it off (the default) no inventory lookup runs on a trigger check.
-            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
             if (drinkFirst && UpkeepWaitsForDrink(
                     drinkFirst,
                     ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
@@ -1432,7 +1448,7 @@ namespace ai
         virtual bool IsActive() override
         {
             // The key first: with it off (the default) no inventory lookup runs on a trigger check.
-            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            bool const drinkFirst = tbhost::livekeys::Get().restDrinkFirst;
             if (drinkFirst && UpkeepWaitsForDrink(
                     drinkFirst,
                     ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),

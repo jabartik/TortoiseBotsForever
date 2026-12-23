@@ -35,7 +35,7 @@ def body(src, pat):
 class KeyAndConf(unittest.TestCase):
     def test_key_read_only_at_load_default_true(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'ledgeHold = sConfigMgr->GetBoolDefault("{KEY}", true);', tuning)
+        self.assertIn(f'ledgeHold = sConfigMgr->GetBoolDefault("{KEY}", true, true);', tuning)
         self.assertIn("bool LedgeHoldOn()", tuning)
         self.assertIn("bool LedgeHoldOn();", text("forever/src/host/run/TbRunTuning.h"))
         for base in ("ai", "forever/src", "runtime"):

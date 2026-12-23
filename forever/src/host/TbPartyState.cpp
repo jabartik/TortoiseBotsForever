@@ -1,6 +1,7 @@
 // Slice 3, host package H3: what the bots are doing, as an interface (`.tb state`, `.tb party`, `.tb threat`) and the party forming
 // (`.tb party <leader> <member>...`). The line grammar is in forever/docs/TB-COMMANDS.md; every reply goes to the sender of the command
 // through the core's ChatHandler (TbH3.h, Say).
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbH3.h"
 #include "host/TbItemTemplateHelpers.h"
@@ -210,8 +211,8 @@ Rec StateRec(Player* bot, Readiness& ready)
         eating = ai->HasSeatedMeal(false);
         drinking = ai->HasSeatedMeal(true);
     }
-    int32 const restHealthPct = std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Slice.RestHealthPct", 90), 0, 100);
-    int32 const restManaPct = std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Slice.RestManaPct", 80), 0, 100);
+    int32 const restHealthPct = tbhost::livekeys::Get().restHealthPct;
+    int32 const restManaPct = tbhost::livekeys::Get().restManaPct;
     std::vector<std::string> restWhy;
     if (!bot->IsAlive())
         restWhy.push_back("dead");

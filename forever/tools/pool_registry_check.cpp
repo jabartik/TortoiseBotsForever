@@ -957,6 +957,167 @@ void TestAFailedAuthLookupMarksNothingStale()
     CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
 }
 
+// The count and the room as they were read before: one account lookup per registry row, one character count per account, through
+// the same fake databases. The set queries must answer the same on every shape of data.
+std::uint32_t PerRowPoolCharacters()
+{
+    std::set<uint32> ids;
+    auto const consider = [&ids](uint32 id)
+    {
+        if (!id)
+            return;
+        std::string name;
+        if (AccountMgr::GetName(id, name) && !name.empty() && !TortoiseBots::world::IsPoolAccountName(name))
+            return;
+        ids.insert(id);
+    };
+    for (auto const& row : CharacterDatabase.accounts)
+        consider(row.hasId ? row.id : 0);
+    for (auto const& row : CharacterDatabase.characters)
+        consider(row.accountId);
+    std::uint32_t total = 0;
+    for (auto const& row : CharacterDatabase.coreCharacters)
+        if (ids.count(row.accountId) && !row.deleted)
+            ++total;
+    for (auto const& row : CharacterDatabase.characters)
+    {
+        if (row.state == "ready" || !row.accountId)
+            continue;
+        if (std::none_of(CharacterDatabase.coreCharacters.begin(), CharacterDatabase.coreCharacters.end(),
+                [&](auto const& c) { return c.name == row.name; }))
+            ++total;
+    }
+    return total;
+}
+
+std::uint32_t PerAccountRoom()
+{
+    std::vector<pool::Account> const accounts = pool::Accounts();
+    for (auto const& account : accounts)
+    {
+        std::uint32_t present = 0;
+        if (!pool::CharactersOnAccountNow(account.id, present))
+            continue;
+        if (std::max(pool::CharactersOnAccount(account.id), present) < 1)
+            return account.id;
+    }
+    return 0;
+}
+
+void SameAsPerRow(char const* what)
+{
+    std::uint32_t const count = pool::PoolCharacters();
+    std::uint32_t const room = pool::AccountWithRoom();
+    bool const sameCount = count == PerRowPoolCharacters();
+    bool const sameRoom = room == PerAccountRoom();
+    if (!sameCount || !sameRoom)
+        std::printf("differs: %s (count %u, room %u)\n", what, count, room);
+    CHECK(sameCount);
+    CHECK(sameRoom);
+}
+
+void TestTheSetReadsAnswerLikeThePerRowOnes()
+{
+    Reset();
+    SameAsPerRow("an empty pool");
+
+    Reset();
+    SeedAccount("TBPOOL0001", 1, kStamp, "ready");
+    SameAsPerRow("one empty account");
+
+    Reset();
+    SeedPool(30);
+    SameAsPerRow("every account full");
+
+    Reset();
+    for (uint32 n = 1; n <= 8; ++n)
+        SeedAccount("TBPOOL000" + std::to_string(n), n, kStamp, "ready");
+    for (uint32 n = 1; n <= 4; ++n)
+        SeedCharacter("Bot" + std::to_string(n), 100 + n, n, "ready");
+    SameAsPerRow("half full");
+    CharacterDatabase.coreCharacters[0].deleted = true;            // a deleted character holds no login slot
+    SameAsPerRow("a deleted character");
+    SeedDatabaseCharacter("Unlisted", 500, 6);                     // no registry row, still a character
+    SameAsPerRow("an unlisted character");
+    SeedRow("Claimed", 7, "creating");
+    SeedRow("Lost", 7, "failed");
+    SeedRow("Landed", 8, "creating");
+    SeedDatabaseCharacter("Landed", 501, 8);
+    SameAsPerRow("claims and failed rows");
+
+    Reset();
+    SeedPool(20);
+    pool::Accounts();                                              // the rows are loaded and trusted
+    fakeAccounts[0].name = "REALPLAYER";                           // renamed: somebody else's, not counted
+    SameAsPerRow("a renamed account");
+    fakeAccounts.erase(fakeAccounts.begin());                      // deleted: no answer, counted
+    SameAsPerRow("a deleted account");
+    fakeAuthDown = true;
+    SameAsPerRow("the auth database silent");
+    CHECK(pool::PoolCharacters() == 20);
+    fakeAuthDown = false;
+    CharacterDatabase.failCoreReads = true;
+    CHECK(pool::PoolCharacters() == pool::kPoolCountUnknown);
+    CHECK(pool::AccountWithRoom() == 0);
+    CharacterDatabase.failCoreReads = false;
+}
+
+// One alt asks the count twice and the room once: none of the three may read more because the pool is larger.
+void TestOneAltReadsAFixedNumberOfTimes()
+{
+    int reads[2] = { 0, 0 };
+    int i = 0;
+    for (uint32 const size : { 100u, 400u })
+    {
+        Reset();
+        fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 1000;
+        pool::LoadConfig();
+        for (uint32 n = 1; n <= size; ++n)                         // the live shape: one character an account
+        {
+            SeedAccount("TBPOOL" + std::to_string(1000 + n), n, kStamp, "ready");
+            SeedCharacter("Bot" + std::to_string(n), 1000 + n, n, "ready");
+        }
+        SeedAccount("TBPOOL9000", 9000, kStamp, "ready");          // the one account with room, the last in the list
+        pool::Accounts();                                          // loaded once, not per alt
+        fakeQueries = fakeNameReads = 0;
+        CHECK(pool::PoolCharacters() == size);
+        CHECK(pool::PoolCharacters() == size);
+        CHECK(pool::AccountWithRoom() == 9000);
+        reads[i++] = fakeQueries + fakeNameReads;
+    }
+    std::printf("reads for one alt: %d at 100 characters, %d at 400\n", reads[0], reads[1]);
+    CHECK(reads[0] == reads[1]);
+    CHECK(reads[1] <= 30);
+}
+
+// A row the auth database never answers for makes every registry read ask for all rows again. A choice of an account makes that
+// read once, whatever the pool's size, and two set reads on top: never one per account.
+void TestAMissingAccountCostsOneRowReadPerChoice()
+{
+    for (uint32 const size : { 100u, 400u })
+    {
+        Reset();
+        fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 1000;
+        pool::LoadConfig();
+        for (uint32 n = 1; n <= size; ++n)
+        {
+            SeedAccount("TBPOOL" + std::to_string(1000 + n), n, kStamp, "ready");
+            SeedCharacter("Bot" + std::to_string(n), 1000 + n, n, "ready");
+        }
+        SeedAccount("TBPOOL9000", 9000, kStamp, "ready");
+        fakeAccounts.erase(fakeAccounts.begin());                  // gone from the auth database, its rows are not
+        pool::Accounts();
+        fakeQueries = fakeNameReads = 0;
+        pool::Accounts();
+        int const load = fakeQueries + fakeNameReads;              // one read of all the rows
+        fakeQueries = fakeNameReads = 0;
+        CHECK(pool::AccountWithRoom() == 9000);
+        int const choice = fakeQueries + fakeNameReads;
+        std::printf("a choice with one missing account, %u characters: %d reads (one row read: %d)\n", unsigned(size), choice, load);
+        CHECK(choice == load + 2);
+    }
+}
+
 // Finding 3: the name is checked before an account is made.
 void TestTheNameIsCheckedBeforeAnAccountIsMade()
 {
@@ -1275,6 +1436,9 @@ int main()
     TestRenamedRealAccountIsStale();
     TestReusedNameIsStale();
     TestTrustedRowIsUsed();
+    TestTheSetReadsAnswerLikeThePerRowOnes();
+    TestOneAltReadsAFixedNumberOfTimes();
+    TestAMissingAccountCostsOneRowReadPerChoice();
     TestEnrollmentAfterRestart();
     TestMissingRegistry();
     TestAmbiguousRecovery();

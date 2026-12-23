@@ -178,7 +178,8 @@ bool Engine::AllowBackgroundRetry(Action* action, Event& event) const
 
 bool Engine::IsFailureBackedOff(Action* action, Event& event) const
 {
-    if (!AllowBackgroundRetry(action, event))
+    // Nothing failed: no key to build (a target lookup, "rpg target" and five strings per candidate).
+    if (!actionFailures.Size() || !AllowBackgroundRetry(action, event))
         return false;
     return actionFailures.IsBackedOff(FailureKey(action, event, ACTION_RESULT_FAILED),
         WorldTimer::getMSTime()) ||
@@ -1146,15 +1147,13 @@ void Engine::ProcessTriggers(bool minimal)
             }
         }
 
-        if (TortoiseBots::perfguard::Recording())
-            TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
-                queue.Size(), triggerCheckCount);
-
         if (trigger->IsAlreadyTriggered() || trigger->needCheck())
         {
             if (minimal && node->getFirstRelevance() < 100)
                 continue;
             ++triggerCheckCount;
+            // The one mark of a checked trigger, ahead of every Check (an override's own reads too): BOTHANG and BOTSLOW
+            // name it. A row whose turn is not due gets none, the pass mark "triggers.isactive" covers the walk.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "triggers.isactive", trigger->getName().c_str(),
                     queue.Size(), triggerCheckCount);
@@ -1389,6 +1388,17 @@ bool Engine::ListenAndExecute(Action* action, Event& event)
 
 void Engine::LogAction(const char* format, ...)
 {
+    Player* bot = ai->GetBot();
+    bool const logged = !sPlayerbotAIConfig.logInGroupOnly || bot->GetGroup();
+    // Formatting every line of every turn is for a reader: the log (above), or `debug action` and the run trace, which
+    // read the last lines of a bot nobody groups only once they have asked. What is no longer written is dropped, so
+    // nobody is handed an old fight's lines as current ones.
+    if (!logged && !ai->ActionTextAsked())
+    {
+        lastAction.clear();
+        return;
+    }
+
     char buf[1024];
 
     va_list ap;
@@ -1404,8 +1414,7 @@ void Engine::LogAction(const char* format, ...)
         lastAction = (pos == std::string::npos ? "" : lastAction.substr(pos));
     }
 
-    Player* bot = ai->GetBot();
-    if (sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+    if (!logged)
         return;
 
     sLog.outDetail( "%s %s", CStrCompat(bot->GetName()), buf);

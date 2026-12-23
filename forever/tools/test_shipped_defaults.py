@@ -39,8 +39,8 @@ def fallback_value(path, key):
     """The literal default in the code's own config read for `key`, as a bool or an int."""
     text = read(path)
     patterns = (
-        re.compile(r'GetBoolDefault\(\s*"%s"\s*,\s*(true|false|0|1)\s*\)' % re.escape(key)),
-        re.compile(r'GetIntDefault\(\s*"%s"\s*,\s*(-?[0-9]+)\s*\)' % re.escape(key)),
+        re.compile(r'GetBoolDefault\(\s*"%s"\s*,\s*(true|false|0|1)\s*(?:,\s*true\s*)?\)' % re.escape(key)),
+        re.compile(r'GetIntDefault\(\s*"%s"\s*,\s*(-?[0-9]+)\s*(?:,\s*true\s*)?\)' % re.escape(key)),
     )
     found = []
     for pattern in patterns:

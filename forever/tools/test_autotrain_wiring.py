@@ -57,7 +57,7 @@ def check_config_and_index(s):
 
 def check_conf_and_docs(s):
     assert re.search(r"^TortoiseBots\.AutoLearnOnLevel = 1$", s["conf"], re.M)
-    assert 'GetBoolDefault("TortoiseBots.AutoLearnOnLevel", true)' in s["host"]
+    assert 'GetBoolDefault("TortoiseBots.AutoLearnOnLevel", true, true)' in s["host"]
     assert "TortoiseBots.AutoLearnOnLevel" in s["docs"]
 
 

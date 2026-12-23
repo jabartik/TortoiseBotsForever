@@ -41,8 +41,8 @@ class TravelGatherWiring(unittest.TestCase):
         self.assertIn("GatherPurposeForLockSkill(uint32_t(SkillByLockType(LockType(lock->Index[i]))))", body)
         # The trips' own key (decision after #641; default on since #1261 proved them live), and gathering itself on.
         on = function(HOST, "bool GatherTripsOn()")
-        self.assertIn('GetBoolDefault("TortoiseBots.World.GatherTrips", true)', on)
-        self.assertIn('GetBoolDefault("TortoiseBots.World.Professions", true)', on)
+        self.assertIn('tbhost::livekeys::Get().gatherTrips', on)
+        self.assertIn('tbhost::livekeys::Get().professions', on)
         self.assertRegex(CONF, r"\nTortoiseBots\.World\.GatherTrips = 1\n")
         self.assertRegex(CONF, r"\nTortoiseBots\.World\.Professions = 1\n")
         # The game-object loop of the native purpose map adds them; the loader builds GatherTravelDestination from them.

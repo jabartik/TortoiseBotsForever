@@ -57,7 +57,7 @@ class RunObserverWiring(unittest.TestCase):
         self.assertIn("ObserverMayControlRun(bool optionOn, bool senderIsGm, bool chainEndsAtPlayer)", pure)
         host = text("forever/src/host/TbH3.cpp")
         self.assertIn("CheckRunObserverAccess(ChatHandler* handler, Player const* bot", host)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.GmObserver", true)', host)
+        self.assertIn('tbhost::livekeys::Get().gmObserver', host)
         self.assertIn("SEC_GAMEMASTER", host)
         off = text("forever/src/host/TbH3Off.cpp")
         self.assertIn("bool CheckRunObserverAccess(", off)
