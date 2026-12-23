@@ -5593,6 +5593,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 o.distLead = c.lead->GetDistance(creature);
                 o.attackable = true; // the judge's IsValidAttackTarget above
                 o.formation = FormationOf(c, creature); // its pick's escort is the row's own (fx::FillStandPatrols)
+                // #1265: what the gate may count into a pull (TortoiseBots.Run.PatrolGateEndPull).
+                o.level = creature->GetLevel();
+                o.normalRank = CreatureRankCompat(creature) == 0;
+                o.coreBoss = creature->IsDungeonBoss() || creature->isWorldBoss();
                 // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
                 if (DungeonRun::Tuning().patrolGateDirection && creature->movespline && !creature->movespline->Finalized())
                 {
@@ -5613,6 +5617,11 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 return PatrolLapMs(c.state, ObjectAccessor::GetCreature(*c.lead, guid));
             };
             fx::FillStandPatrols(f, rec.run, row->z, seen, lapOf);
+            // #1265: the party's lowest level, the measure of an elite too high to count in.
+            f.standPartyLevel = c.lead->GetLevel();
+            for (Player* bot : c.bots)
+                if (bot && bot->IsAlive() && bot->FindMap() == c.lead->FindMap() && bot->GetLevel() < f.standPartyLevel)
+                    f.standPartyLevel = bot->GetLevel();
             // The away formation's known unit (StandPullAwayWait waits for its lap, not the fixed two loops, #1028).
             if (f.packNearestLeft.guid && f.packNearestLeft.formation)
                 f.packNearestLeft.cycleMs = lapOf(f.packNearestLeft.guid);

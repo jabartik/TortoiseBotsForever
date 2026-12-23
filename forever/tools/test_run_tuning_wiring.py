@@ -50,6 +50,7 @@ DEFAULTS = {
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
     "PatrolGateDirection": "0",
+    "PatrolGateEndPull": "0",
     "RepullSharedSpawns": "0",
     "DeferredOpenAnyStep": "0",
     "TorchBodyMarginYd": "8",

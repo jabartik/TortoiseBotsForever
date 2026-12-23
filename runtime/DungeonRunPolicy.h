@@ -1598,6 +1598,7 @@ static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.Refus
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == false, "TortoiseBots.Run.PatrolGateDirection default is off");
+static_assert(RunTuning{}.patrolGateEndPull == false, "TortoiseBots.Run.PatrolGateEndPull default is off");
 static_assert(RunTuning{}.repullSharedSpawns == false, "TortoiseBots.Run.RepullSharedSpawns default is off");
 static_assert(RunTuning{}.deferredOpenAnyStep == false, "TortoiseBots.Run.DeferredOpenAnyStep default is off");
 static_assert(RunTuning{}.torchBodyMarginYd == 8.0f, "TortoiseBots.Run.TorchBodyMarginYd default is 8 (kLiveHostileMarginYd)");
@@ -1867,6 +1868,8 @@ struct UnitFact
     // destination, the next waypoint). nextKnown false: not read, or it stands (between splines, at a node).
     bool nextKnown = false;
     float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
+    // Facts::standPatrols: a dungeon or world boss by the core's own flags (never counted into a pull).
+    bool coreBoss = false;
     // Facts::engagedUnits only: a same-group party member a creature holds with a damage-break charm (Possess 17244,
     // CharmYieldPolicy.h). The member's entry is left 0 so no plan row matches it; the charmer's entry names the
     // possession in notes and the member's name is carried for EngagedUnitsNote ("possessed by 10436: Gamag at 62 %").
@@ -3069,6 +3072,8 @@ struct Facts
     // lead bot that walk a waypoint patrol or follow a living waypoint leader (any entry), with distLead, x, y, z and
     // formation (PatrolStandPullGate: no other patrol near when the pull goes out).
     std::vector<UnitFact> standPatrols;
+    // The lowest level of a living party bot, read with standPatrols (0: not read): the patrol gate's counted-in pull.
+    std::uint32_t standPartyLevel = 0;
     // A stand-pull pull row: the formations of the creatures of its entries whose DB spawn lies in its radius, found by
     // guid on the map wherever they are, alive or dead (ScopeStandPullFacts: the pack is known before any of it is in
     // the read's range, and after the member in the radius died).
@@ -4462,6 +4467,10 @@ struct Run
     // ... and how long this blocker has stood within kStandPullPathClearYd of the pull's way (or by the step-off point)
     // without a break (0: not there): only a patrol standing there ends the wait in a pause, never one merely crossing it.
     std::uint32_t standPullPathMs = 0;
+    // TortoiseBots.Run.PatrolGateEndPull: how far the ended hold has gone (0: the first hold; 1: the second, with the
+    // narrow clearance; 2: the second is over too), and the counted-in patrol units, part of this step's pull.
+    std::uint8_t standPullEndStage = 0;
+    std::unordered_set<std::uint64_t> standPullCounted;
     // The wait for the row's own unit that is running home or cannot be pulled yet (kStandPullEvadeWaitMs): its own clock,
     // so a spent gate (a resume) or a long lap wait is no reason to pause on the first such read.
     std::uint32_t standPullEvadeMs = 0;
@@ -8415,6 +8424,8 @@ TB_RUN_FN void ResetStep(Run& r)
         r.standPullBlockerGuid = 0;
         r.standPullBlockerMs = 0;
         r.standPullPathMs = 0;
+        r.standPullEndStage = 0;
+        r.standPullCounted.clear();
         r.standPullEvadeMs = 0;
         r.standPullHeldTarget = 0;
         r.standPullHeldGuid = 0;
@@ -25662,6 +25673,8 @@ inline std::unordered_set<std::uint64_t> PullPackOf(const Run& r, const UnitFact
         pack.insert(guid);
     for (std::uint64_t guid : r.ccSent)
         pack.insert(guid);
+    for (std::uint64_t guid : r.standPullCounted)
+        pack.insert(guid); // the patrol the gate counted into this pull is no joiner of it
     if (cc)
         pack.insert(cc->guid);
     return pack;
@@ -31893,6 +31906,8 @@ inline void ResetStandPullHold(Run& r)
     r.standPullBlockerGuid = 0;
     r.standPullBlockerMs = 0;
     r.standPullPathMs = 0;
+    r.standPullEndStage = 0;
+    r.standPullCounted.clear();
     r.standPullEvadeMs = 0;
     r.standPullCapMs = 0;
     r.standPullNoWalkAsked = false;
@@ -35638,6 +35653,8 @@ TB_RUN_FN void ScopeStandPullFacts(Run& r, Facts& f)
 {
     if (!StandPullPullRow(r))
         return;
+    if (!Tuning().patrolGateEndPull)
+        r.standPullCounted.clear(); // the key switched off mid-step: a counted patrol is another patrol again
     if (r.standPullOwnStep != r.step)
     {
         r.standPullOwn.clear();
@@ -36330,6 +36347,73 @@ inline bool PatrolWalksAway(const Facts& f, const UnitFact& pull, const UnitFact
     return true;
 }
 
+// TortoiseBots.Run.PatrolGateEndPull (#1265): the second hold's clearance (an equal-level mob's notice range), the units
+// a pull may bring on a row with no `item` of its own, and the level gap past which an elite patrol never counts in.
+constexpr float kPatrolGateEndYd = ai::kAggroDetectionYd;
+constexpr std::uint32_t kPatrolGateEndUnits = 4;
+constexpr std::uint32_t kPatrolGateEndEliteLevels = 3;
+
+// A patrol unit that is never counted into a pull: a boss, a unit a boss row lists, or an elite that many levels above
+// the party (a level not read proves nothing). It keeps the row's full clearance in every stage.
+inline bool PatrolNeverCounted(const Run& r, const Facts& f, const UnitFact& u)
+{
+    if (u.coreBoss || PlanBossEntry(r, u.entry))
+        return true;
+    if (r.plan)
+        for (const PlanStep& s : r.plan->steps)
+            if (s.kind == PlanStepKind::Boss && std::find(s.entries.begin(), s.entries.end(), u.entry) != s.entries.end())
+                return true;
+    return !u.normalRank &&
+        (!u.level || !f.standPartyLevel || u.level >= f.standPartyLevel + kPatrolGateEndEliteLevels);
+}
+
+// Whether the row's first hold has ended: the second hold's clearance is narrow.
+inline bool PatrolGateNarrowed(const Run& r)
+{
+    return Tuning().patrolGateEndPull && r.standPullEndStage;
+}
+
+// The row's clearance `yd` as the patrol `u` is judged by it: narrow on a narrowed row, unless `u` never counts in.
+inline float PatrolGateYd(const Run& r, const Facts& f, const UnitFact& u, float yd)
+{
+    return PatrolGateNarrowed(r) && !PatrolNeverCounted(r, f, u) ? std::min(yd, kPatrolGateEndYd) : yd;
+}
+
+// How one listed patrol unit stands to a pull: near the lead bot, on the pull's way, by the step-off point, or past the
+// clearance and walking back (TortoiseBots.Run.PatrolGateDirection). `clearYd` / `pathClearYd` are the row's own; a
+// narrowed row reads the narrow ones, and then only a walk that was read can hold past them. A unit the gate counted
+// into the pull holds nothing.
+struct PatrolNear
+{
+    bool lead = false, path = false, stepOff = false, turning = false;
+    float pathYd = -1.0f, offYd = -1.0f;
+    bool Holds() const { return lead || path || stepOff || turning; }
+};
+inline PatrolNear StandPullPatrolNear(const Run& r, const Facts& f, const UnitFact& pull, const UnitFact& u,
+    float clearYd, float pathClearYd)
+{
+    PatrolNear n;
+    if (!u.hostile || u.guid == pull.guid || r.passed.count(u.guid) || r.standPullCounted.count(u.guid))
+        return n;
+    if (pull.formation && u.formation == pull.formation)
+        return n; // its own formation comes with it anyway
+    bool const narrow = PatrolGateNarrowed(r) && !PatrolNeverCounted(r, f, u);
+    float const leadClearYd = PatrolGateYd(r, f, u, clearYd);
+    float const wayClearYd = PatrolGateYd(r, f, u, pathClearYd);
+    n.pathYd = StandPullWayYd(f, pull, u.x, u.y, u.z);
+    n.path = n.pathYd >= 0.0f && n.pathYd <= wayClearYd;
+    // Near the lead bot only on the lead bot's floor: the stand and the pull row may sit at other heights.
+    n.lead = u.distLead <= leadClearYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd;
+    // ... and the same of the point the tank opens from when the stand cannot see the pack (StandPullNoLosCheck): a
+    // patrol clear of the stand but standing by that point is in the fight the shot starts.
+    n.offYd = pull.stepOffKnown ? std::hypot(u.x - pull.stepOffX, u.y - pull.stepOffY) : -1.0f;
+    n.stepOff = n.offYd >= 0.0f && n.offYd <= leadClearYd && std::fabs(u.z - pull.stepOffZ) <= kPackResidueZYd;
+    n.turning = Tuning().patrolGateDirection && !n.lead && !n.path && !n.stepOff && (!narrow || u.nextKnown) &&
+        u.distLead <= leadClearYd + kPatrolGateApproachYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd &&
+        !PatrolWalksAway(f, pull, u);
+    return n;
+}
+
 // The other patrol that holds a pull: another formation's unit within the clearance (clearYd) of the lead bot on the lead
 // bot's floor, within kStandPullPathClearYd of the way `pull` runs to the lead bot, or within the same clearance of the
 // point the tank steps off the stand to (UnitFact::stepOff*, when the stand cannot see the pack and the tank opens a few
@@ -36341,7 +36425,6 @@ inline bool PatrolWalksAway(const Facts& f, const UnitFact& pull, const UnitFact
 inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const UnitFact& pull, float clearYd,
     float pathClearYd, float& path, bool& anyNearPath)
 {
-    auto pathYd = [&](const UnitFact& u) { return StandPullWayYd(f, pull, u.x, u.y, u.z); };
     const UnitFact* other = nullptr;
     path = -1.0f;
     anyNearPath = false;
@@ -36349,25 +36432,13 @@ inline const UnitFact* StandPullOtherPatrol(const Run& r, const Facts& f, const 
     float bestWay = 0.0f;
     for (const UnitFact& u : f.standPatrols)
     {
-        if (!u.hostile || u.guid == pull.guid || r.passed.count(u.guid))
-            continue;
-        if (pull.formation && u.formation == pull.formation)
-            continue; // its own formation comes with it anyway
-        float const py = pathYd(u);
-        bool const nearPath = py >= 0.0f && py <= pathClearYd;
-        // Near the lead bot only on the lead bot's floor: the stand and the pull row may sit at other heights.
-        bool const nearLead = u.distLead <= clearYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd;
-        // ... and the same of the point the tank opens from when the stand cannot see the pack (StandPullNoLosCheck): a
-        // patrol clear of the stand but standing by that point is in the fight the shot starts.
-        float const offYd = pull.stepOffKnown ? std::hypot(u.x - pull.stepOffX, u.y - pull.stepOffY) : -1.0f;
-        bool const nearStepOff = offYd >= 0.0f && offYd <= clearYd && std::fabs(u.z - pull.stepOffZ) <= kPackResidueZYd;
-        if (nearPath || nearStepOff)
+        PatrolNear const n = StandPullPatrolNear(r, f, pull, u, clearYd, pathClearYd);
+        if (n.path || n.stepOff)
             anyNearPath = true;
-        bool const turning = Tuning().patrolGateDirection && !nearLead && !nearPath && !nearStepOff &&
-            u.distLead <= clearYd + kPatrolGateApproachYd && std::fabs(u.z - f.leadZ) <= kPackResidueZYd &&
-            !PatrolWalksAway(f, pull, u);
-        if (!nearLead && !nearPath && !nearStepOff && !turning)
+        if (!n.Holds())
             continue;
+        float const py = n.pathYd, offYd = n.offYd;
+        bool const nearPath = n.path, nearStepOff = n.stepOff;
         // The pull's way first (the nearest to it), then the step-off point (the nearest to it), else the nearest to the
         // lead bot: the party clears the lane it pulls through, not the ground behind it. Its distance from the way is
         // named only for a unit on the way: one holding by the step-off point or by the party reads -1.
@@ -36403,7 +36474,8 @@ inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const st
     // The note names the reading that held it: its way, else its step-off point (the same bound and floor as the step-off
     // read), else the lead bot.
     float const offYd = u.stepOffKnown ? std::hypot(other->x - u.stepOffX, other->y - u.stepOffY) : -1.0f;
-    bool const byStepOff = offYd >= 0.0f && offYd <= clearYd && std::fabs(other->z - u.stepOffZ) <= kPackResidueZYd;
+    float const unitClearYd = PatrolGateYd(r, f, *other, clearYd);
+    bool const byStepOff = offYd >= 0.0f && offYd <= unitClearYd && std::fabs(other->z - u.stepOffZ) <= kPackResidueZYd;
     std::string where;
     if (pathYd >= 0.0f)
         where = Num(pathYd) + " yd from its way";
@@ -36414,7 +36486,8 @@ inline bool StandPullWayHeld(Run& r, const Facts& f, const UnitFact& u, const st
     r.standPullShotGuid = 0; // the pull never went out
     r.note = "patrol pull: " + subject + " waits: patrol " +
         std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol stands " + where + " again (" +
-        Num(pathClearYd) + " yd clear, " + Num(clearYd) + " yd from the lead bot): waiting, never a pull into "
+        Num(PatrolGateYd(r, f, *other, pathClearYd)) + " yd clear, " + Num(unitClearYd) +
+        " yd from the lead bot): waiting, never a pull into "
         "it; the step's idle ceiling ends the wait";
     return true;
 }
@@ -36497,7 +36570,6 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
     float const ax = f.leadX, ay = f.leadY, az = f.leadZ;
     float const bx = st.x, by = st.y, bz = st.z;
     float const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
-    float const pathClearYd = std::min(clearYd, kStandPullPathClearYd);
     const UnitFact* blocker = nullptr;
     approachYd = -1.0f;
     nearApproach = false;
@@ -36505,10 +36577,12 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
     float bestYd = 0.0f;
     for (const UnitFact& u : f.standPatrols)
     {
-        if (!u.hostile || r.passed.count(u.guid) || ownUnit(u))
+        if (!u.hostile || r.passed.count(u.guid) || r.standPullCounted.count(u.guid) || ownUnit(u))
             continue;
+        float const unitClearYd = PatrolGateYd(r, f, u, clearYd);
+        float const pathClearYd = std::min(unitClearYd, kStandPullPathClearYd);
         float const standYd = std::fabs(u.z - st.z) <= kPackResidueZYd ? std::hypot(u.x - st.x, u.y - st.y) : -1.0f;
-        bool const nearStand = standYd >= 0.0f && standYd <= clearYd;
+        bool const nearStand = standYd >= 0.0f && standYd <= unitClearYd;
         float t = len2 > 0.0f ? ((u.x - ax) * dx + (u.y - ay) * dy) / len2 : 1.0f;
         t = std::max(0.0f, std::min(1.0f, t));
         float const wayZ = az + t * (bz - az);
@@ -36530,6 +36604,141 @@ inline const UnitFact* StandPullReturnPatrol(const Run& r, const Facts& f, const
         approachYd = onApproach ? wayDist : -1.0f;
     }
     return blocker;
+}
+
+// TortoiseBots.Run.PatrolGateEndPull (#1265): whether a bounded blocker's hold that ended with `verdict` is the patrol
+// gate's to handle. The first hold only where the row would pause; the second whatever ends it, so no patrol inside the
+// narrow clearance goes uncounted.
+inline bool PatrolGateEndDue(const Run& r, StandPullVerdict verdict)
+{
+    if (!Tuning().patrolGateEndPull || r.standPullNoWalkAsked || verdict == StandPullVerdict::Wait)
+        return false;
+    return r.standPullEndStage || verdict == StandPullVerdict::Pause;
+}
+
+// The next hold starts with its own clocks: the time patrols held the row comes off the row's clock.
+inline void PatrolGateNextHold(Run& r)
+{
+    r.standPullMs -= std::min(r.standPullMs, r.standPullOtherMs);
+    r.standPullOtherMs = 0;
+    r.standPullBlockerGuid = 0;
+    r.standPullBlockerMs = 0;
+    r.standPullPathMs = 0;
+    r.standPullHeldTarget = 0;
+    r.standPullHeldGuid = 0;
+    r.standPullHeldEntry = 0;
+    r.standPullHeldDist = 0.0f;
+    r.standPullHeldPath = -1.0f;
+    r.standPullHeldPairMs = 0;
+    r.standPullHeldMs = 0;
+}
+
+inline void PatrolGateEvent(Run& r, const char* name, const std::string& why)
+{
+    Run::EventNote event;
+    event.name = name;
+    event.why = why;
+    r.runEvents.push_back(event);
+}
+
+// The end of a bounded blocker's hold (`other`) on the pulls `pulls`. After the first hold the row does not pause: the
+// clearance drops to kPatrolGateEndYd for one more. A patrol still holding after that is counted into the pull with its
+// whole formation, and the shot goes out, unless the row's units and the patrol's together are over the row's `item`
+// (kPatrolGateEndUnits without one): then the run pauses naming them. True: this tick is done (the row waits, or it
+// paused). False: the end is handled as without the key (a patrol that is never counted in, or none holding).
+inline bool PatrolGateHoldEnd(Run& r, const Facts& f, const PlanStep& s, const std::vector<const UnitFact*>& pulls,
+    const UnitFact& other, float clearYd, float pathClearYd, std::uint32_t dt)
+{
+    std::string const who = std::to_string(other.entry) + " " + GuidArg(other.guid);
+    auto const held = [&]()
+    {
+        r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the wait is the step's work, not idling
+        return true;
+    };
+    if (!r.standPullEndStage)
+    {
+        PatrolGateNextHold(r);
+        r.standPullEndStage = 1;
+        r.note = "patrol pull: patrol " + who + " never left: one more hold with " +
+            Num(std::min(clearYd, kPatrolGateEndYd)) + " yd clear";
+        PatrolGateEvent(r, "patrol-gate-narrow", r.note);
+        return held();
+    }
+    std::unordered_set<std::uint64_t> holders, formations;
+    for (const UnitFact* pull : pulls)
+        for (const UnitFact& u : f.standPatrols)
+            if (StandPullPatrolNear(r, f, *pull, u, clearYd, pathClearYd).Holds())
+            {
+                holders.insert(u.guid);
+                if (u.formation)
+                    formations.insert(u.formation);
+            }
+    std::unordered_set<std::uint64_t> pack;
+    for (const UnitFact& u : f.units)
+        if (u.hostile && !r.passed.count(u.guid))
+            pack.insert(u.guid);
+    for (const UnitFact& u : f.packResidue)
+        if (PackResidueOpenUnit(r, f, u))
+            pack.insert(u.guid);
+    for (const UnitFact& u : f.patrollers)
+        if (PatrollerToWaitFor(r, f, u))
+            pack.insert(u.guid);
+    std::vector<std::uint64_t> counted;
+    std::string list;
+    std::size_t earlier = 0;
+    for (const UnitFact& u : f.standPatrols)
+    {
+        if (!u.hostile || pack.count(u.guid) || r.passed.count(u.guid))
+            continue;
+        if (r.standPullCounted.count(u.guid))
+        {
+            ++earlier;
+            continue;
+        }
+        if (!holders.count(u.guid) && !(u.formation && formations.count(u.formation)))
+            continue;
+        if (PatrolNeverCounted(r, f, u))
+        {
+            if (r.standPullEndStage == 1)
+                PatrolGateEvent(r, "patrol-gate-second-over", "patrol " + who + " still holds after the second hold: " +
+                    std::to_string(u.entry) + " " + GuidArg(u.guid) + " is never counted in");
+            r.standPullEndStage = 2;
+            return false;
+        }
+        if (counted.size() < 8)
+            list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid);
+        counted.push_back(u.guid);
+    }
+    if (counted.empty())
+        return false;
+    if (counted.size() > 8)
+        list += " (+" + std::to_string(counted.size() - 8) + " more)";
+    std::size_t const sum = pack.size() + earlier + counted.size();
+    std::uint32_t const limit = s.item ? s.item : kPatrolGateEndUnits;
+    std::string const units = "(" + std::to_string(pack.size()) + " of this pack and " +
+        std::to_string(earlier + counted.size()) + " of the patrol: " + list + ")";
+    if (r.standPullEndStage == 1)
+        PatrolGateEvent(r, "patrol-gate-second-over", "patrol " + who + " still holds after the second hold: " +
+            std::to_string(sum) + " units, limit " + std::to_string(limit) + " " + units);
+    r.standPullEndStage = 2;
+    if (sum > limit)
+    {
+        MarkStandPullSpent(r); // the gate is spent: a resume pulls as a plain pull
+        std::string const why = std::to_string(sum) + " units would come with this pull, over the row's limit of " +
+            std::to_string(limit) + " " + units;
+        if (StandPullNoWalk(s))
+            StandPullWaitPause(r, f, s, StandPullCannotShootLine(who, why), pulls.front());
+        else
+            Pause(r, "patrol pull: patrol " + who + " never left in two holds: " + why +
+                ": pull them, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
+        return true;
+    }
+    PatrolGateNextHold(r);
+    r.standPullCounted.insert(counted.begin(), counted.end());
+    r.note = "patrol pull: patrol " + who + " never left in two holds: counted into this pull, " + std::to_string(sum) +
+        " units in all, within the limit of " + std::to_string(limit) + " " + units;
+    PatrolGateEvent(r, "patrol-gate-counted", r.note);
+    return held();
 }
 
 // Whether a body pull's unit is left by the gate to its step-off walk instead of the static pause: the stand's sight is
@@ -36689,10 +36898,10 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 float const clearYd = StandPullClearYd(s);
                 for (const UnitFact& p : f.standPatrols)
                 {
-                    if (!p.hostile || p.guid == u.guid || r.passed.count(p.guid) ||
+                    if (!p.hostile || p.guid == u.guid || r.passed.count(p.guid) || r.standPullCounted.count(p.guid) ||
                         (u.formation && p.formation == u.formation))
                         continue;
-                    if (std::hypot(p.x - u.stepOffX, p.y - u.stepOffY) <= clearYd &&
+                    if (std::hypot(p.x - u.stepOffX, p.y - u.stepOffY) <= PatrolGateYd(r, f, p, clearYd) &&
                         std::fabs(p.z - u.stepOffZ) <= kPackResidueZYd)
                         return false;
                 }
@@ -36769,6 +36978,12 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         StandPullDecision const decision = DecideStandPull(sf);
                         if (decision.capMs > StandPullCapMs(r))
                             r.standPullCapMs = decision.capMs;
+                        // TortoiseBots.Run.PatrolGateEndPull: the first end narrows the clearance instead of pausing, and
+                        // the wait below goes on (it takes back a return in flight). The second end pauses: nothing is
+                        // being pulled here.
+                        bool const narrowed = hold.bounded && !r.standPullEndStage &&
+                            PatrolGateEndDue(r, decision.verdict) &&
+                            PatrolGateHoldEnd(r, f, s, {}, *blocker, clearYd, clearYd, dt);
                         if (decision.verdict == StandPullVerdict::PlainPull)
                         {
                             MarkStandPullSpent(r);
@@ -36779,7 +36994,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                                 " s: plain pull";
                             return nullptr;
                         }
-                        if (decision.verdict == StandPullVerdict::Pause)
+                        if (decision.verdict == StandPullVerdict::Pause && !narrowed)
                         {
                             std::uint32_t const rowMs = r.standPullMs;
                             MarkStandPullSpent(r);
@@ -36813,7 +37028,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         }
                         r.note = "patrol pull: waiting at the fight point for patrol " +
                             std::to_string(blocker->entry) + " " + GuidArg(blocker->guid) +
-                            " to leave the firing stand (clear at " + Num(clearYd) + " yd)";
+                            " to leave the firing stand (clear at " + Num(PatrolGateYd(r, f, *blocker, clearYd)) + " yd)";
                         return nullptr;
                     }
                     r.standPullPathMs = 0;
@@ -37108,7 +37323,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         if (pull.stepOffKnown && std::fabs(other.z - pull.stepOffZ) <= kPackResidueZYd)
         {
             float const offYd = std::hypot(other.x - pull.stepOffX, other.y - pull.stepOffY);
-            if (offYd <= clearYd)
+            if (offYd <= PatrolGateYd(r, f, other, clearYd))
                 text += ", " + Num(offYd) + " yd from the step-off point";
         }
         return text;
@@ -37319,6 +37534,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         const UnitFact* other = nullptr;
         const UnitFact* blocked = nullptr; // the static unit whose pull the patrol stands in the way of
         OtherPatrolHold hold;
+        std::vector<const UnitFact*> staticPulls; // every static unit the plain pull could choose
         bool const reservedFallback = !deferredPlainPullable();
         if (fromStand <= RowStepOffYd(s))
             for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
@@ -37332,6 +37548,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                         continue;
                     if (list == &f.patrollers && !PatrollerToWaitFor(r, f, u))
                         continue;
+                    staticPulls.push_back(&u);
                     float pathYd = -1.0f;
                     bool nearPath = false;
                     const UnitFact* const b = StandPullOtherPatrol(r, f, u, clearYd, pathClearYd, pathYd, nearPath);
@@ -37407,6 +37624,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         StandPullDecision const decision = DecideStandPull(sf);
         if (decision.capMs > StandPullCapMs(r))
             r.standPullCapMs = decision.capMs;
+        if (hold.bounded && PatrolGateEndDue(r, decision.verdict) &&
+            PatrolGateHoldEnd(r, f, s, staticPulls, *other, clearYd, pathClearYd, dt))
+            return nullptr;
         if (decision.verdict == StandPullVerdict::PlainPull)
         {
             // One tick of the note, then the gate is spent (as after a resume): the next tick pulls as a plain pull,
@@ -37427,7 +37647,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             MarkStandPullSpent(r); // the gate is spent: a resume pulls as a plain pull
             if (!hold.bounded)
                 Pause(r, "patrol pull: the units that walk no patrol could not be pulled with no other patrol within " +
-                    Num(clearYd) + " yd in " + std::to_string(StandPullCapMs(r) / 1000) +
+                    Num(PatrolGateYd(r, f, *other, clearYd)) + " yd in " + std::to_string(StandPullCapMs(r) / 1000) +
                     " s: pull them, then .bot run resume (the step then pulls as a plain pull), or .bot run skip");
             else if (decision.why == StandPullWhy::PathNeverClear)
             {
@@ -37457,8 +37677,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         // with the path owed and the hold spent.
         r.note = "patrol pull: waiting for " + std::to_string(other->entry) + " " + GuidArg(other->guid) +
             " of another patrol, " + otherWhere(*other, *blocked, otherPathYd) +
-            ", to walk off before the units that walk no patrol are pulled (clear at " + Num(clearYd) + " yd, " +
-            Num(pathClearYd) + " yd from the way)";
+            ", to walk off before the units that walk no patrol are pulled (clear at " +
+            Num(PatrolGateYd(r, f, *other, clearYd)) + " yd, " + Num(PatrolGateYd(r, f, *other, pathClearYd)) +
+            " yd from the way)";
         return nullptr;
     }
     held = true;
@@ -37644,6 +37865,9 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     std::string const waitTail = waitSource.empty() ? std::string() : " [" + waitSource + "]";
     bool const blockerHolds = other && hold.bounded;
     std::string const capS = std::to_string(StandPullCapMs(r) / 1000);
+    if (blockerHolds && PatrolGateEndDue(r, decision.verdict) &&
+        PatrolGateHoldEnd(r, f, s, {pick}, *other, clearYd, pathClearYd, dt))
+        return nullptr;
     switch (decision.verdict)
     {
         case StandPullVerdict::Pull:
@@ -37810,12 +38034,13 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     else
     {
         std::string where = otherWhere(*other, *pick, otherPathYd);
-        if (Tuning().patrolGateDirection && other->distLead > clearYd && otherPathYd < 0.0f &&
+        if (Tuning().patrolGateDirection && other->distLead > PatrolGateYd(r, f, *other, clearYd) && otherPathYd < 0.0f &&
             !PatrolWalksAway(f, *pick, *other))
             where += ", walking back toward the stand";
         r.note = "patrol pull: " + what + " is in shot (" + Num(shotYdOf(*pick)) + " yd), waiting for " +
             std::to_string(other->entry) + " " + GuidArg(other->guid) + " of another patrol, " + where +
-            ", to walk off (clear at " + Num(clearYd) + " yd, " + Num(pathClearYd) + " yd from the way)" + waitTail;
+            ", to walk off (clear at " + Num(PatrolGateYd(r, f, *other, clearYd)) + " yd, " +
+            Num(PatrolGateYd(r, f, *other, pathClearYd)) + " yd from the way)" + waitTail;
     }
     return nullptr;
 }
@@ -37982,7 +38207,7 @@ inline bool StepFightProtectedOwn(Run const& r, Facts const& f, OwnUnitFact cons
     for (UnitFact const& e : f.engagedUnits)
         if (e.guid == u.guid)
             return true;
-    if (r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid))
+    if (r.joinerPack.count(u.guid) || r.bodyRowGuids.count(u.guid) || r.standPullCounted.count(u.guid))
         return true;
     for (std::vector<UnitFact> const* list : {&f.units, &f.patrollers})
         for (UnitFact const& own : *list)
@@ -38029,6 +38254,15 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
         return false;
     if (u.evading || u.fleeing || StepFightUnitRan(r, u.guid) || u.summon)
         return false;
+    auto const later = [&](float x, float y, float z)
+    {
+        return r.plan && !ai::StepOwnsUnit(*s, u.entry, x, y, z) &&
+            ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team);
+    };
+    // A patrol the gate counted into this pull that a later row owns is that row's again once it is out of the fight:
+    // pulled again from its home it would bring that row's pack.
+    if (r.standPullCounted.count(u.guid) && (u.spawnOfLaterRow || (u.homeRead && later(u.homeX, u.homeY, u.homeZ))))
+        return true;
     if (StepFightProtectedOwn(r, f, u))
         return false;
     // R1: another formation's, on a stand-pull pull row.
@@ -38045,13 +38279,8 @@ inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact c
     auto const firstSeen = r.stepFightFirstSeen.find(u.guid);
     bool const seen = firstSeen != r.stepFightFirstSeen.end();
     float const hx = u.homeRead ? u.homeX : u.x, hy = u.homeRead ? u.homeY : u.y, hz = u.homeRead ? u.homeZ : u.z;
-    if (r.plan)
-    {
-        auto const later = [&](float x, float y, float z)
-        { return !ai::StepOwnsUnit(*s, u.entry, x, y, z) && ai::OwnedByLaterStep(*r.plan, r.step, u.entry, x, y, z, f.team); };
-        if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
-            return true;
-    }
+    if (later(hx, hy, hz) && (!seen || later(firstSeen->second.x, firstSeen->second.y, firstSeen->second.z)))
+        return true;
     // R3: read in no formation, both its home and the place it was first read beyond the assist radius of every own spawn's home.
     // A row with no matched enemy of its own has no spawn to measure against: a stranger of an entry the row does not list is
     // released there.
@@ -38249,7 +38478,7 @@ inline bool StepFightHolds(Run const& r, Facts const& f)
 // one of the row's own formations is never the step's own, even when its entry matches the row.
 inline bool StepFightRecordForeign(const Run& r, std::uint64_t guid)
 {
-    if (!guid || r.standPullOwnStep != r.step)
+    if (!guid || r.standPullOwnStep != r.step || r.standPullCounted.count(guid))
         return false;
     auto const foreign = r.standPullForeign.find(guid);
     return foreign != r.standPullForeign.end() && !r.standPullOwn.count(foreign->second);
@@ -53976,7 +54205,7 @@ inline bool StepOwnEngagedUnit(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.guid)
         return false;
-    if (r.joinerPack.count(u.guid))
+    if (r.joinerPack.count(u.guid) || r.standPullCounted.count(u.guid))
         return true;
     // A body pull's recorded row handles stay the row's own after the walk clears: the extended unseen-row read ends
     // with bodyWalkGuid, so the live lists no longer carry a member that moved out of the read.

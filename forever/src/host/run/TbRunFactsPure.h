@@ -2084,6 +2084,10 @@ struct StandPatrolObs
     // #1265: the gate's direction test (TortoiseBots.Run.PatrolGateDirection): where its walk ends now.
     bool nextKnown = false;
     float nextX = 0.0f, nextY = 0.0f, nextZ = 0.0f;
+    // #1265: the patrol gate's counted-in pull (TortoiseBots.Run.PatrolGateEndPull) judges what may be counted.
+    std::uint32_t level = 0;
+    bool normalRank = false;
+    bool coreBoss = false; // IsDungeonBoss or isWorldBoss
 };
 
 // One full lap of a patrol's waypoint path by its handle (0: not read), asked by FillStandPatrols for the patrols it keeps.
@@ -2262,6 +2266,9 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
         u.nextX = o->nextX;
         u.nextY = o->nextY;
         u.nextZ = o->nextZ;
+        u.level = o->level;
+        u.normalRank = o->normalRank;
+        u.coreBoss = o->coreBoss;
         f.standPatrols.push_back(u);
     }
     return f.standPatrols.size();

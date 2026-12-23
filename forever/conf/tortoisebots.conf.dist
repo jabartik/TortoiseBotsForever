@@ -1815,6 +1815,20 @@ TortoiseBots.Run.HeldLeadJoinsOwnRow = 0
 TortoiseBots.Run.PatrolGateDirection = 0
 
 #
+#    TortoiseBots.Run.PatrolGateEndPull
+#        Description: What a stand-pull pull row does when its wait for another patrol ends without a clear way. On: it does
+#                     not pause at once but holds once more with a 20 yd clearance. A patrol still inside after that is
+#                     counted into the pull with its group and the shot goes out, unless the pack and the patrol together
+#                     are more than the row's `item` (4 without one): then the run pauses naming them. A boss, a unit a boss
+#                     row lists and an elite 3 or more levels above the party are never counted in and keep the full
+#                     clearance. Off pauses when the first wait ends. Re-read on .reload config; a running run uses the new
+#                     value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.PatrolGateEndPull = 0
+
+#
 #    TortoiseBots.Run.RepullSharedSpawns
 #        Description: A pull row whose unit rows match no spawn of the map because an earlier row already claimed the same spawns
 #                     (a copied row, a second try at a pack) owns those spawns and is an ordinary pull row: the pack is pulled when
