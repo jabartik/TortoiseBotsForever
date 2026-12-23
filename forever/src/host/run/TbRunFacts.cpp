@@ -1785,6 +1785,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 p.transferring = true;
             }
             p.healthPct = bot->GetMaxHealth() ? uint32(uint64(bot->GetHealth()) * 100 / bot->GetMaxHealth()) : 100;
+            // A player who heals: a pull waits for his mana (DungeonRun::PlayerHealerManaShort).
+            p.healer = InWorldPlayer(bot) && PlayerbotAI::IsHeal(bot);
+            if (p.healer && bot->GetMaxPower(POWER_MANA))
+                p.manaPct = uint32(uint64(bot->GetPower(POWER_MANA)) * 100 / bot->GetMaxPower(POWER_MANA));
             f.players.push_back(p);
             continue;
         }

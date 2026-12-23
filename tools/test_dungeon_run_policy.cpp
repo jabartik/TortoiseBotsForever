@@ -99043,6 +99043,87 @@ static void TestPullManaGateHoldsThePull()
     }
 }
 
+// Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
+// holds the pull on the same line as a bot healer, for DungeonRunPullHealerWaitSec at most; then the pull goes out.
+static PlayerFact ManaPlayer(const char* name, std::uint32_t manaPct, bool healer = true)
+{
+    PlayerFact p;
+    p.name = name;
+    p.healer = healer;
+    p.manaPct = manaPct;
+    return p;
+}
+
+static void TestPullManaGateWaitsForAPlayerHealer()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(100, {5761})};
+    // The bots' healer covers the line, the player's does not: the hold names the player and tells once.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flpheal", 16)};
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.note == "pull held: healer Flpheal at 16% mana (line 40): resting");
+        CHECK(Has(r.playerManaTell, "waits for Flpheal's mana"));
+        r.playerManaTell.clear(); // the glue said it
+        for (int i = 0; i < 10; ++i)
+            CHECK(Tick(r, f) != "pullback 7");
+        CHECK(r.playerManaTell.empty());
+        f.players[0].manaPct = 40;
+        CHECK(FirstOrder(r, f) == "pullback 7");
+    }
+    // He never drinks (away from the keyboard): after the wait the pull goes out, and the run is never paused for him,
+    // not even under the floor that pauses it for a bot healer.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flpheal", 2)};
+        CHECK(Tick(r, f) == "rest");
+        std::uint32_t ms = 0;
+        std::string order;
+        while (order != "pullback 7" && r.state == State::Running && ms < 2 * f.pullHealerWaitMs)
+        {
+            order = Tick(r, f);
+            ms += kTickMs;
+        }
+        CHECK(order == "pullback 7");
+        CHECK(r.state == State::Running);
+        CHECK(ms + kTickMs >= f.pullHealerWaitMs && ms <= f.pullHealerWaitMs + 5 * kTickMs);
+    }
+    // A player who does not heal is not waited for; a raid keeps its own healer rules; a party without a player is as
+    // before (nothing to tell).
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Flprog", 2, false)};
+        CHECK(FirstOrder(r, f) == "pullback 7");
+        CHECK(r.playerManaTell.empty());
+        Run raid = Start(&plan);
+        raid.restDue = false;
+        Facts g = ManaParty(90);
+        g.players = {ManaPlayer("Flpheal", 2)};
+        g.raid.on = true;
+        CHECK(FirstOrder(raid, g) == "pullback 7");
+        Run bots = Start(&plan);
+        bots.restDue = false;
+        CHECK(FirstOrder(bots, ManaParty(50)) == "pullback 7");
+        CHECK(bots.playerManaTell.empty() && bots.pullManaHoldMs == 0);
+    }
+    // Several player healers: the lowest is the one named.
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = ManaParty(90);
+        f.players = {ManaPlayer("Healone", 30), ManaPlayer("Healtwo", 10)};
+        CHECK(Tick(r, f) == "rest");
+        CHECK(Has(r.note, "healer Healtwo at 10%"));
+    }
+}
+
 static void TestPullManaGateUsesTheAfterDeathLine()
 {
     DungeonPlan plan;
@@ -121462,6 +121543,7 @@ int main()
     TestRunTuningRestLinesText();
     TestRunTuningDeepUnit();
     TestPullManaGateHoldsThePull();
+    TestPullManaGateWaitsForAPlayerHealer();
     TestRestLetGoClearsThePullManaHold();
     TestPullManaGateUsesTheAfterDeathLine();
     TestRestSettleLeavesThePullManaHold();

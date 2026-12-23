@@ -1215,6 +1215,23 @@ int main()
         CHECK(c::ViewRefusalText(c::ViewRefusal::Disabled).find("AiPlayerbot.RemoteCommander") != std::string::npos);
     }
 
+    // A player who is the tank cannot start a run (live 12-23): the refusal says a bot tank is needed and what to type,
+    // and `tank <own name>` is answered the same way, not "not a bot of your party".
+    // case: run_needs_bot_tank
+    {
+        std::string const text = c::kRunNeedsBotTank;
+        CHECK(text.find("a player cannot be its tank") != std::string::npos);
+        CHECK(text.find(".bot run start [<plan>] tank <Bot>") != std::string::npos);
+        CHECK(text.find(".bot hire warrior tank") != std::string::npos);
+        CHECK(text.find("/uninvite <Bot>") != std::string::npos);
+        CHECK(c::NamesSelfAsTank({ "start", "scarlet_armory", "tank", "flptank" }, "Flptank"));
+        CHECK(c::NamesSelfAsTank({ "start", "lead=player", "TANK", "Flptank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "tank", "Mtank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "Flptank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({ "start", "tank" }, "Flptank"));
+        CHECK(!c::NamesSelfAsTank({}, "Flptank"));
+    }
+
     // `bind party`: the lead is the named bot, else the one bot that can tank; none or several are refused, never guessed.
     // case: party_lead_pick
     {

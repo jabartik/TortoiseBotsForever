@@ -307,10 +307,21 @@ bool ReadFromWords(ai::DungeonPlan const& plan, std::vector<std::string> const& 
     return true;
 }
 
+// `tank <own name>`: the starter is no bot, and a run's tank is one (kRunNeedsBotTank).
+bool RefuseSelfAsTank(Player* player, std::vector<std::string> const& words)
+{
+    if (!NamesSelfAsTank(words, player->GetName()))
+        return false;
+    RefuseRun(player, "run start", "tank-not-bot", kRunNeedsBotTank);
+    return true;
+}
+
 // What a start's words alone can refuse, checked before a start binds the caller's party: the modifiers, a named plan, the placed-start
 // words against it. A plan left to the map is resolved by StartRun on the lead's map, which only the binding names.
 bool CheckStartWords(Player* player, std::vector<std::string> const& words)
 {
+    if (RefuseSelfAsTank(player, words))
+        return false;
     StartWords const start = ReadStartWords(words, true);
     if (!start.ok)
     {
@@ -341,6 +352,8 @@ bool CheckStartWords(Player* player, std::vector<std::string> const& words)
 // named tank) as the leader.
 bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> const& words, bool autoBound)
 {
+    if (RefuseSelfAsTank(player, words))
+        return false;
     StartWords const start = ReadStartWords(words, autoBound);
     if (!start.ok)
     {
@@ -711,6 +724,11 @@ bool HandleRunCommand(Player* player, std::string_view tail)
                 Outcome const bound = BindOwnParty(player, tankName);
                 if (!bound.ok)
                 {
+                    if (bound.code == "party-no-tank")
+                    {
+                        RefuseRun(player, "run start", bound.code, kRunNeedsBotTank);
+                        return false;
+                    }
                     std::string text = bound.message;
                     std::size_t const hint = text.find(kPartyBindHint);
                     if (hint != std::string::npos)
