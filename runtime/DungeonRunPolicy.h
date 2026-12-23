@@ -56339,8 +56339,8 @@ TB_RUN_FN std::uint32_t HazardRestInsideMs(HazardInsideClock& clock, bool inside
         clock.on = false;
         return 0;
     }
-    // A gap of more than 2 s without a read (a fight) is no time seen inside.
-    bool const gap = nowMs - clock.readMs > 2000;
+    // A gap of more than 10 s without a read (a fight) is no time seen inside; a slow tick (2.5 s on a full server) is no gap.
+    bool const gap = nowMs - clock.readMs > 10000;
     clock.readMs = nowMs;
     if (!clock.on || clock.map != mapKey || gap)
     {
@@ -56371,6 +56371,45 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
     if (pick >= 0 || !inside || (!allRead && waitedMs < kHazardRestFallbackWaitMs))
         return pick;
     return HazardRestShortestOut(points);
+}
+
+// One tick's exit search over the points of a scan. Walks are read in their order until a clean one is known (`read(i)`: that point's walk,
+// false when the tick has no read left), one a tick for a member only near the effect. Then the LAST CHECK: a chosen point not read this
+// tick is looked at again (`recheck(i)`: its end's clearances now; then its walk, when a read is left), and if it is no longer clean the
+// reading goes on. `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points are still
+// unread.
+TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
+    std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
+    const std::function<void(std::size_t)>& recheck, bool& pending)
+{
+    std::vector<bool> checked(points.size(), false);
+    std::uint32_t reads = 0;
+    for (;;)
+    {
+        bool clean = std::any_of(points.begin(), points.end(), [](const HazardRestCandidate& c) { return HazardRestIsClean(c); });
+        for (; !clean && next < points.size() && (inside || reads < 1); ++next)
+        {
+            if (points[next].cloudClearYd <= kHazardRestEdgeYd)
+                continue;
+            if (!read(next))
+                break; // the rest of the points next tick
+            readMs[next] = nowMs;
+            ++reads;
+            clean = HazardRestIsClean(points[next]);
+        }
+        bool const allRead = next >= points.size();
+        int const pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
+        if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs || checked[static_cast<std::size_t>(pick)])
+        {
+            pending = pick < 0 && !allRead;
+            return pick;
+        }
+        std::size_t const at = static_cast<std::size_t>(pick);
+        checked[at] = true;
+        recheck(at);
+        if (read(at))
+            readMs[at] = nowMs;
+    }
 }
 
 // TortoiseBots.Run.HazardRest, the phases a walk-out may go out in: the run waits or rests (begin, regroup, rest, wait, a task's wait),

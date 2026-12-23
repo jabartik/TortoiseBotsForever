@@ -1133,42 +1133,29 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     // standing IN the effect as many as the tick allows, for one only near it one a tick (hazardOutPending holds the rest meanwhile).
     if (scan.readMs.size() != scan.points.size())
         scan.readMs.assign(scan.points.size(), 0);
-    bool clean = std::any_of(scan.points.begin(), scan.points.end(), DungeonRun::HazardRestIsClean);
     WorldPosition const from(bot);
-    for (uint32 reads = 0; !clean && scan.next < scan.points.size() && (inside || reads < 1); ++scan.next)
+    auto const readWalk = [&](std::size_t at)
     {
-        DungeonRun::HazardRestCandidate& c = scan.points[scan.next];
-        if (c.cloudClearYd <= DungeonRun::kHazardRestEdgeYd)
-            continue;
         if (!TakeHazardRead(now))
-            break; // the rest of the points next tick
-        ReadHazardWalk(bot, from, c, idle);
-        scan.readMs[scan.next] = now;
-        ++reads;
-        clean = DungeonRun::HazardRestIsClean(c);
-    }
-    bool const pending = !clean && scan.next < scan.points.size();
-    int pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !pending, insideMs);
-    // The last check before the order: the point's clearance from the effects and from the idle hostiles as they stand NOW, and its walk
-    // read anew when the tick still has a read (the choice is made again after it, twice at most).
-    for (int again = 0; again < 2 && pick >= 0 && scan.readMs[size_t(pick)] != now; ++again)
+            return false;
+        ReadHazardWalk(bot, from, scan.points[at], idle);
+        return true;
+    };
+    // The last check's cheap half: the point's clearance from the effects and from the idle hostiles as they stand NOW.
+    auto const recheck = [&](std::size_t at)
     {
-        DungeonRun::HazardRestCandidate& c = scan.points[size_t(pick)];
+        DungeonRun::HazardRestCandidate& c = scan.points[at];
         c.cloudClearYd = 1000.0f;
         for (ai::AoeHazardCircle const& circle : circles)
             c.cloudClearYd = std::min(c.cloudClearYd, fx::Dist3(circle.x, circle.y, circle.z, c.x, c.y, c.z) - circle.radius);
         c.hostileSlackYd = 1000.0f;
         for (HazardIdle const& mob : idle)
             c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
-        if (TakeHazardRead(now))
-        {
-            ReadHazardWalk(bot, from, c, idle);
-            scan.readMs[size_t(pick)] = now;
-        }
-        else
-            c.routeSlackYd = std::min(c.routeSlackYd, c.hostileSlackYd);
-        pick = DungeonRun::HazardRestChoosePoint(scan.points, inside, !pending, insideMs);
-    }
+        c.routeSlackYd = std::min(c.routeSlackYd, c.hostileSlackYd);
+    };
+    bool pending = false;
+    int const pick =
+        DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck, pending);
     if (pick < 0)
     {
         m.hazardOutPending = pending; // reads still to come: the rest waits for them

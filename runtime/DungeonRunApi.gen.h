@@ -491,6 +491,10 @@ std::vector<HazardCloud> HazardRestCloudsNear(const std::vector<HazardCloud>& al
 
 int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool allRead, std::uint32_t waitedMs);
 
+int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
+    std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
+    const std::function<void(std::size_t)>& recheck, bool& pending);
+
 std::string PhaseText(const Run& r);
 
 StatusFields StatusParts(const Run& r);

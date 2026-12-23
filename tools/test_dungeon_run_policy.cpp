@@ -116834,6 +116834,51 @@ static void TestHazardRestAGapWithoutAReadStartsTheSecondOver()
     CHECK(HazardRestInsideMs(clock, true, true, 1, 143000) == 1000);
 }
 
+// The last check finds a pack on the cached clean exit while a second, clean one is still unread: the second is read and taken.
+static void TestHazardRestADirtiedCachedExitReadsOn()
+{
+    for (int budget = 1; budget >= 0; --budget)
+    {
+        std::vector<HazardRestCandidate> points = {HazardPoint(8.5f, 1000.0f), HazardPoint(8.5f, 1000.0f, true, false, 0.0f)};
+        std::size_t next = 1;
+        std::vector<std::uint32_t> readMs = {1000, 0};
+        int reads = 0;
+        auto const read = [&](std::size_t at)
+        {
+            if (at == 1 && budget == 0)
+                return false; // the tick has no read left for it
+            ++reads;
+            points[at].pathOk = true;
+            points[at].pathLenYd = 12.0f;
+            points[at].routeSlackYd = at == 0 ? -4.0f : 1000.0f; // the patrol stands on the first way
+            return true;
+        };
+        auto const recheck = [&](std::size_t at) { points[at].routeSlackYd = at == 0 ? -4.0f : points[at].routeSlackYd; };
+        bool pending = false;
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending);
+        if (budget)
+            CHECK(pick == 1); // never the first
+        else
+            CHECK(pick < 0 && pending); // he waits for the next tick's read
+    }
+}
+
+// Ticks of 2.5 s are no gap: with a moving cloud and only pack-crossing ways he leaves on the second read at the latest.
+static void TestHazardRestSlowTicksAreNoGap()
+{
+    std::vector<HazardRestCandidate> const crosses = {HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f),
+        HazardPoint(8.5f, 1000.0f, true, false, 0.0f)};
+    HazardInsideClock clock;
+    int left = -1;
+    for (std::uint32_t tick = 0; tick < 6 && left < 0; ++tick)
+    {
+        std::uint32_t const waited = HazardRestInsideMs(clock, true, true, 1, 100000 + tick * 2500);
+        if (HazardRestChoosePoint(crosses, true, false, waited) >= 0)
+            left = static_cast<int>(tick);
+    }
+    CHECK(left == 1);
+}
+
 // ROUND6-TESTS-END
 
 int main()
@@ -119294,6 +119339,8 @@ int main()
     TestHazardRestAMovingCloudDoesNotExtendTheSecond();
     TestHazardRestAFarCloudIsNoPartOfTheSet();
     TestHazardRestAGapWithoutAReadStartsTheSecondOver();
+    TestHazardRestADirtiedCachedExitReadsOn();
+    TestHazardRestSlowTicksAreNoGap();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
