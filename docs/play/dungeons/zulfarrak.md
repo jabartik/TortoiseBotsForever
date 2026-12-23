@@ -29,17 +29,17 @@ finished all 287 steps, with 0 wipes, 0 helps and 0 pauses; one lead death at st
 Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
 Zul'Farrak, so the plan walks his altar and moves on.
 
-Since that run the plan changed for the newer core and has 291 steps. At step 26 (the amphitheatre) and step 106 (the
+Since that run the plan changed for the newer core and has 292 steps. At step 26 (the amphitheatre) and step 106 (the
 altar) the party waits at a fixed spot and pulls the pack to it, so it no longer chases into the next packs; each spot
 was tried twice on its own, with no death at those two pulls, and one creature of a later pack came along every time. A
 group of four creatures north of the altar, which belonged to no pull, now has a pull of its own from a spot up the
 slope; that was tried twice on its own without a death. A full rest was added before the Hydromancer's step, where a
 later full run lost its tank and healer to a second pack; this rest has not been played. There is no finished full run
-of the 291-step plan.
+of the 292-step plan.
 
 - **Recommended level:** 48 (44-50 range). The proof ran a level-48 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `zulfarrak` (18 legs, 291 steps, 89 pulls).
+- **Plan:** `zulfarrak` (18 legs, 292 steps, 91 pulls).
 
 ## Before you start
 
@@ -103,6 +103,13 @@ The event is the one part a player must not improvise:
   so the hold can take a while before it moves on.
 - Weegli is the key NPC: the End Door cannot be opened without him. The run pauses at once if he dies, naming him,
   because his respawn is about five hours.
+
+## The four small pulls of leg 7
+
+On core 0.1.43 the fight of run step 81 drew twelve creatures one after another and wiped the party. It is now four small
+pulls, each from a stand: both patrols first, the lone Shadowhunter, pull group 4 with its Witch Doctor first, then pull
+group 5 with its patrol. Every later step number is one higher. Steps 74 until 94 were played 4 times of 4 at level 48:
+0 deaths, 0 wipes, 0 pauses. This is a segment proof; no full run has been played with these rows.
 
 ## Known limits
 
