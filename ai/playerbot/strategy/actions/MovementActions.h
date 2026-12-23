@@ -589,7 +589,7 @@ namespace ai
         virtual bool ReactionDefersCastBreak() const override;
         // Under the pack guard staying is a planned answer: the engine's 5 s stand-down is not for it (isUseful's 1 s is).
         virtual bool ReactionExemptFromStandDown() const override;
-        // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk; this ends it early (AoeStepKept, the pack guard).
+        // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk; this ends it early (AoeKeptJudge).
         virtual bool ReactionEndsEarly() const override;
 
     private:

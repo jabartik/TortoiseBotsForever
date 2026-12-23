@@ -7311,32 +7311,36 @@ void AvoidAoeAction::PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector
 
 bool AvoidAoeAction::ReactionEndsEarly() const
 {
-    if (!sPlayerbotAIConfig.avoidAoeKeepLanding)
+    if (!sPlayerbotAIConfig.avoidAoeKeepLanding || !keptStep.splineId)
         return false;
-    // Over on arrival, on another movement (a player's order, a run hold), a teleport, or a command waiting for the engine.
+    // Still our walk: not arrived, no other movement (a player's order, a run hold, a teleport).
     bool const walking = bot->IsInWorld() && sServerFacade.IsAlive(bot) && !bot->IsBeingTeleported() &&
-        bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->GetId() == keptStep.splineId &&
-        !ai->QueuedChatCommandCount();
+        bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->GetId() == keptStep.splineId;
+    if (walking && ai->QueuedChatCommandCount())
+        return true; // a command waiting for the engine takes over
     std::vector<AoeHazardCircle> hazards, clouds;
+    std::vector<AoeSleeper> sleepers;
+    std::vector<Creature*> units;
     if (walking)
     {
         CollectDamagingTrapHazards(ai, bot, hazards); // the cached lists: no scan of its own
         CollectDamagingDynObjHazards(ai, bot, clouds);
         hazards.insert(hazards.end(), clouds.begin(), clouds.end());
+        if (PackGuardOn())
+            PackSleepers(sleepers, units); // the enemies the guard read last
     }
-    AoePoint const here{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
-    if (!AoeStepKept(keptStep, walking, here, WorldTimer::getMSTime(), hazards))
-        return true;
-    if (!PackGuardOn())
-        return false;
-    // The pack guard still holds for the rest of the way, by the enemies it read last.
-    std::vector<AoeSleeper> sleepers;
-    std::vector<Creature*> units;
-    PackSleepers(sleepers, units);
-    return AoeWalkWakes(sleepers, { here, keptStep.landing }, [&](std::size_t i, AoePoint const& p)
-    {
-        return IsWithinLOSCompat(units[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
-    });
+    AoeKeptVerdict const verdict = AoeKeptJudge(keptStep, walking,
+        AoePoint{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() }, WorldTimer::getMSTime(), hazards,
+        [&](std::vector<AoePoint> const& ahead, float marginYd)
+        {
+            return AoeWalkWakes(sleepers, ahead, [&](std::size_t i, AoePoint const& p)
+            {
+                return IsWithinLOSCompat(units[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
+            }, marginYd);
+        });
+    if (verdict == AoeKeptVerdict::Stop)
+        bot->StopMoving(); // our own walk, and unsafe now: the next pick searches again
+    return verdict != AoeKeptVerdict::Keep;
 }
 
 bool AvoidAoeAction::Execute(Event& event)
@@ -7348,25 +7352,28 @@ bool AvoidAoeAction::Execute(Event& event)
     keepoutSource = ObjectGuid();
     keepoutRow = nullptr;
     hazardIsMine = false;
-    if (!AvoidAuraWithDynamicObj(radius, center) &&
-        !AvoidDamagingTrap(radius, center) &&
-        !AvoidTriggerNpc(radius, center))
+    // A cloud or a trap stays where it is laid; only a step out of one can be judged again on the way (keptStep).
+    bool const fromEffect = AvoidAuraWithDynamicObj(radius, center) || AvoidDamagingTrap(radius, center);
+    if (!fromEffect && !AvoidTriggerNpc(radius, center))
         return false;
     // A pet left on the boss keeps biting inside the spin: pull it out with
     // the bot when it stands inside the hazard. Packet only, no stance
     // change (the CC-discipline passive gate in CanPetAttack is untouched).
     RecallPetFromHazard(radius, center);
     AoeStepOutcome outcome = AoeStepOutcome::None;
+    keptStep = AoeKeptStep{};
     bool const moved = StrafeToSafety(center, radius, &outcome);
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved && sPlayerbotAIConfig.avoidAoeKeepLanding)
     {
         SetDuration(sPlayerbotAIConfig.reactDelay);
-        if (bot->movespline->Initialized() && !bot->movespline->Finalized())
+        if (fromEffect && bot->movespline->Initialized() && !bot->movespline->Finalized())
         {
             G3D::Vector3 const to = bot->movespline->FinalDestination();
-            keptStep = { bot->movespline->GetId(), { to.x, to.y, to.z },
-                { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() }, WorldTimer::getMSTime() };
+            keptStep.splineId = bot->movespline->GetId();
+            keptStep.landing = { to.x, to.y, to.z };
+            keptStep.last = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+            keptStep.movedMs = WorldTimer::getMSTime();
             SetDuration(bot->movespline->Duration() + sPlayerbotAIConfig.reactDelay);
         }
     }
@@ -7847,7 +7854,12 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                         LandingInsideHazard(damagingHazards, end.x, end.y, end.z) ||
                         LandingInsideHazard(traps, end.x, end.y, end.z) || LandingInsideHazard(clouds, end.x, end.y, end.z);
                 },
-                wakesPack);
+                [&](std::vector<AoePoint> const& way)
+                {
+                    keptStep.way = way; // what is launched, and the margin it is judged with
+                    keptStep.marginYd = packMarginYd;
+                    return wakesPack(way);
+                });
             return launched;
         };
         bool const moved = MoveTo2(WorldPosition(bot->GetMapId(), x, y, z), false, IsReaction(), false, true, nullptr, nullptr,
