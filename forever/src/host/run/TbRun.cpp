@@ -11,6 +11,8 @@
 
 #include "ai/playerbot/BossTacticsMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "ai/playerbot/DungeonFollowHoldPolicy.h"
+#include "ai/playerbot/policy/move/FloorLevelPolicy.h"
 #include "ai/playerbot/SurvivePolicy.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbCc.h"
@@ -1024,12 +1026,21 @@ RunRec* RunOfGroupLeader(ObjectGuid groupLeader)
 
 // ---- what the run leader's order executor (package O6, TbRunOrders.h) does not cover: the end of a run and the run's own skull mark ----
 
-// The movement the leader and every member end a run with, by the action `.tb order <bot> follow|stay` runs (TbOrders.cpp `Run`), called here at once on the
-// world thread (the engines tick in BotMgr::Update before this tick, never inside it). `follow`, so the bots are not left standing; `stay` only for a bot on
-// the player's own stay (stoppolicy::EndKeepsStay). Returns how many bots it worked on: the reply says so.
-uint32 StayParty(RunRec const& rec)
+// #1265: whether the commander a bot gets back stands beside it: within the follow walk's own reach and on its floor.
+bool MasterNear(RunRec const& rec, Player* bot)
 {
-    // A player-led run ends with the bots following the player again (their commander), whatever they stood on.
+    auto const bound = rec.bound.find(bot->GetGUID());
+    Player* const master = InWorld(bound != rec.bound.end() ? bound->second.master : BotMgr::Instance().MasterOf(bot->GetGUID()));
+    return master && master->FindMap() == bot->FindMap() && bot->GetExactDist2d(master) <= ai::kDungeonFollowHoldLeaderDistanceYd &&
+        ai::FloorHeightOnSameLevel(bot->GetPositionZ(), master->GetPositionZ());
+}
+
+// The order the leader and every member end a run with, by the action `.tb order <bot> follow|stay` runs (TbOrders.cpp `Run`), called here at once on the
+// world thread (the engines tick in BotMgr::Update before this tick, never inside it). A player-led end is `follow`. A bot-led one follows only a
+// commander nearby, never at `until`; else it stays, marked as the run's hold so it is never saved (the player's own stay is kept, unmarked).
+// `heldOnly` (a hand order came in): only the bots still on the run's hold. Returns how many bots it worked on: the reply says so.
+uint32 StayParty(RunRec const& rec, bool heldOnly)
+{
     bool const playerLed = IsPlayerLed(rec);
     Player* const owner = InWorld(playerLed ? rec.commander : rec.leader);
     uint32 stayed = 0;
@@ -1037,30 +1048,16 @@ uint32 StayParty(RunRec const& rec)
     {
         Player* bot = InWorld(guid);
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
-        if (!ai || !ai->GetAiObjectContext())
+        if (!ai || !ai->GetAiObjectContext() || (heldOnly && !ai->RunHoldActive()))
             continue;
-        bool const stays = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0,
-            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT), ai->HasPullWindow());
-        if (ai->DoSpecificAction(stays ? "stay chat shortcut" : "follow chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
+        bool const own = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0,
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !ai->RunHoldActive(), ai->HasPullWindow());
+        bool const follows = playerLed || stoppolicy::EndFollows(own, rec.run.untilHit, MasterNear(rec, bot));
+        if (ai->DoSpecificAction(follows ? "follow chat shortcut" : "stay chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
             ++stayed;
+        ai->SetRunHoldActive(!follows && !own);
     }
     return stayed;
-}
-
-// #1265: the stays the run itself gave end with it, also on a release that gives no order (a hand order came in). The hand-ordered bot carries no run
-// mark and is left alone. Before the role restore: it rebuilds the kits and forgets whose stay it was.
-void TakeBackRunStays(RunRec const& rec)
-{
-    for (ObjectGuid guid : PartyGuids(rec))
-    {
-        Player* bot = InWorld(guid);
-        PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
-        if (!ai || !ai->GetAiObjectContext() || !ai->RunHoldActive())
-            continue;
-        ai->LiftRunHold(true);
-        if (rec.ownStay.count(guid))
-            ai->DoSpecificAction("stay chat shortcut", Event("tb order", std::string(), bot), true);
-    }
 }
 
 // Issue #1265: the stays the exact hop's walks to its launch left on members (DungeonRun::Run::hopStayWho) end when the run pauses, is skipped or ends:
@@ -1955,10 +1952,9 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
     h3::HoldRunLead(rec.leader, false);
-    TakeBackRunStays(rec);
     RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the order below must come after it
-    // skipStay: a hand order came in after the stop; the roles still go back, the order that would override it does not.
-    uint32 const stayed = skipStay ? 0 : StayParty(rec);
+    // skipStay: a hand order came in after the stop; only the bots still on the run's hold get the end's order, the ordered ones keep theirs.
+    uint32 const stayed = StayParty(rec, skipStay);
     if (rec.run.focusIconClear)
     {
         DropFocusMark(rec, rec.run.focusIconClear);
@@ -3601,6 +3597,14 @@ void OnBotLogout(ObjectGuid leader)
         Remove(leader);
 }
 
+bool KeepsOwnStay(ObjectGuid bot)
+{
+    for (RunRec* rec : All())
+        if (stoppolicy::RecordHoldsBots(Ended(*rec), rec->releasePending) && rec->ownStay.count(bot) && (rec->leader == bot || rec->bound.count(bot)))
+            return true;
+    return false;
+}
+
 // A newer assignment (an accepted `cc` or `cc clear`) takes the bot over: the old run's pending clear must not touch it.
 void DropPendingCc(std::string const& botName)
 {
@@ -4384,6 +4388,11 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             party.push_back(GuidKeyCompat(member->GetGUID()));
         ReleasePendingOver(party, nowMs);       // #805
     }
+    // #1265: before the role change: SetBotRole ends on `follow`, which would hide a stay the player had given.
+    RunRec staging;
+    NoteOwnStay(staging, leader);
+    for (Player* member : others)
+        NoteOwnStay(staging, member);
     auto changes = CommitStartRoles(leader, others);
     bool const tankRoleSet = !changes.empty() && changes.front().set == roles::kTank;
     // The executor's own question (O6): a host bot with an engine that leads its party, the tank role set, every member a host bot with an engine.
@@ -4397,11 +4406,9 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     // The binding is made first, on a staging record: a refused bind or bag re-check then leaves the previous run's record and its orders in
     // place (a finished run stays in status until the leader really starts the next one).
-    RunRec staging;
     staging.leader = leader->GetGUID();
     staging.leaderName = name;
     staging.raid = verdict.raidRun;
-    NoteOwnStay(staging, leader);
     for (Player* member : others)
         if (!BindMember(staging, member, leader))
         {

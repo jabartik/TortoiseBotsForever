@@ -24,6 +24,7 @@
 
 #include "host/TbAutoCc.h"
 #include "host/TbCharStore.h"
+#include "host/run/TbRun.h"
 #include "DatabaseEnv.h"
 
 #include <algorithm>
@@ -243,7 +244,8 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         return;
     }
 
-    auto collect = [ai](BotState state)
+    bool const ownStay = TortoiseBots::run::KeepsOwnStay(ai->GetBot()->GetGUID());
+    auto collect = [ai, ownStay](BotState state)
     {
         std::list<std::string_view> strategies = ai->GetStrategies(state);
         if (ai->PullWindowAdded(state))
@@ -255,9 +257,14 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         // A run's temporary sight-pull hold is an overlay on the live engines, never part of the saved settings: its stay is left out and the mode it
         // replaced is written in its place (#1248).
         ai->SightHoldSnapshot(state, out);
-        // #1265: a run's stay is its hold, never a saved setting: follow is written instead (the combat engine has none).
-        auto const stay = std::find(out.begin(), out.end(), "stay");
-        if (ai->RunHoldActive() && stay != out.end())
+        // #1265: a run's stay is never a saved setting (follow is written instead; the combat engine has none), and the player's stay from
+        // before the run stays saved through it, whatever the run has the bot on (the combat row as it is).
+        if (ownStay && (state == BotState::BOT_STATE_NON_COMBAT || state == BotState::BOT_STATE_REACTION))
+        {
+            out.erase(std::remove_if(out.begin(), out.end(), [](std::string const& s) { return s == "follow" || s == "wander" || s == "stay"; }), out.end());
+            out.push_back("stay");
+        }
+        else if (auto const stay = std::find(out.begin(), out.end(), "stay"); !ownStay && ai->RunHoldActive() && stay != out.end())
         {
             if (state == BotState::BOT_STATE_COMBAT)
                 out.erase(stay);

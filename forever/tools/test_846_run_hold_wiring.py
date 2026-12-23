@@ -68,7 +68,7 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         orders = text("host/TbOrders.cpp")
         spec = block(orders, 'if (o.verb == "follow")\n    {\n        if (!o.arg.empty()', 'if (o.verb == "come")')
         self.assertIn('bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";', orders)
-        self.assertIn("if (!holdOrder && !sightOwned)", orders)
+        self.assertIn("if (!holdOrder && !sightOwned && !keepsRunStay)", orders)
         self.assertIn("NoteRunHold(bot, ai, o);", spec)
 
     def test_a_strategy_command_naming_a_movement_mode_ends_the_claim(self):

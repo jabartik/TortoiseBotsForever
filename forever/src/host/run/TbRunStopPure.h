@@ -112,6 +112,12 @@ inline bool EndKeepsStay(bool stayedBeforeRun, bool stayingNow, bool pullHold)
     return stayedBeforeRun || (stayingNow && !pullHold);
 }
 
+// A bot follows at a bot-led end only to a commander beside it: a follow from farther walks through whatever packs lie between.
+inline bool EndFollows(bool ownStay, bool untilEnd, bool masterNear)
+{
+    return !ownStay && !untilEnd && masterNear;
+}
+
 // The lead's watch, kept on the run record.
 struct LeadWatch
 {
