@@ -227,8 +227,9 @@ namespace ai
     // a done flag, and a hold with kPlanFlagResetToGossip are refused (BadParam).
     constexpr std::uint32_t kPlanFlagDeadGossipOk = 32768;
     // pull or boss only, "kill order" (the same bit as kPlanFlagDeadGossipOk: no free bit is left, so the loader and every
-    // reader check the row's kind). The step's skull follows the priorities of the open (ungated) kill_first tactic rows
-    // keyed on a unit of the fight or on the step's boss, ahead of the pack's own fallback (runtime/DungeonRunPolicy.h
+    // reader check the row's kind). The step's skull follows a kill order: on a pull row the order of its own `entries`
+    // list, on a boss row the priorities of the open (ungated) kill_first tactic rows keyed on a unit of the fight or on
+    // the step's boss; ahead of the pack's own fallback (runtime/DungeonRunPolicy.h
     // PickPackFocus, KillOrderStep). Five-man parties only. A row without it picks as before.
     constexpr std::uint32_t kPlanFlagKillOrder = 32768;
     // hold only, a units hold (no done flag): the hold's event has a start NPC (the gossip step before it, e.g. the Disciple of Naralex) that must stay

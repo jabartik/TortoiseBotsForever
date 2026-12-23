@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Run leader: a plan `pull` or `boss` row can set a kill order (flag `32768`, five-man parties): the skull then follows the `kill_first` boss-tactic rows' priorities instead of going to a mana user first, and crowd control may still hold one mob of such a type while another stays free. Rows without the flag play as before (#1265)
+- Run leader: a plan `pull` or `boss` row can set a kill order (flag `32768`, five-man parties): the skull then follows the pull row's own `entries` order, or on a boss row the `kill_first` boss-tactic priorities, instead of going to a mana user first, and crowd control may still hold one mob of such a type while another stays free. Rows without the flag play as before (#1265)
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)

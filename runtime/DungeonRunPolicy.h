@@ -25065,11 +25065,20 @@ inline std::vector<std::uint32_t> KillOrderKeys(const PlanStep& s, const Facts& 
     return keys;
 }
 
-// The lowest priority number an open kill_first tactic row keyed on one of `keys` gives the entry; -1 when none names it.
-// A row with an aura or health gate is not read.
+// The kill order's priority of the entry, the lower first; -1 when the order does not name it. A pull row's order is its
+// own `entries` list (1: the first): a tactic row is map-wide and would move the skull and the crowd control of the map's
+// other packs too. A boss row reads the open kill_first tactic rows keyed on one of `keys` (no aura or health gate).
 inline int KillOrderPriority(const Run& r, const std::vector<std::uint32_t>& keys, std::uint32_t entry)
 {
     int best = -1;
+    const PlanStep* const s = Current(r);
+    if (s && s->kind == PlanStepKind::Pull)
+    {
+        for (std::size_t i = 0; entry && best < 0 && i < s->entries.size(); ++i)
+            if (s->entries[i] == entry)
+                best = static_cast<int>(i) + 1;
+        return best;
+    }
     if (!r.liveTactics || !r.plan || !entry)
         return best;
     for (std::uint32_t const key : keys)
@@ -25104,7 +25113,8 @@ inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
         return true;
     for (std::uint32_t const key : keys)
     {
-        const std::vector<ai::BossTacticRow>* const rows = key ? r.liveTactics->Rows(r.plan->map, key) : nullptr;
+        const std::vector<ai::BossTacticRow>* const rows =
+            key && r.liveTactics ? r.liveTactics->Rows(r.plan->map, key) : nullptr;
         if (!rows)
             continue;
         for (const ai::BossTacticRow& row : *rows)
@@ -25137,8 +25147,8 @@ inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
 // AiPlayerbot.DungeonRunPackFocusSparesTacticUnits leaves every unit the boss tactics own out on every step kind
 // (PackFocusSparesEntry): a boss engaged before his boss step is skulled on a move step otherwise, and that skull's
 // attack order takes every bot's target off the unit its row's seek needs.
-// A row with kPlanFlagKillOrder (KillOrderStep): a unit an open kill_first tactic row names (KillOrderPriority) that
-// passes the same vetoes is picked ahead of all of the above, the step's boss and the rows' own adds included: the lowest
+// A row with kPlanFlagKillOrder (KillOrderStep): a unit its order names (KillOrderPriority: a pull row's `entries` list,
+// a boss row's open kill_first tactic rows) that passes the same vetoes is picked ahead of all of the above, the step's boss and the rows' own adds included: the lowest
 // priority number, then the focused one, then the nearest. None such: the rule without the flag. The plan's own
 // kill_first skull stays first.
 inline const UnitFact* PickPackFocus(const Run& r, const Facts& f)

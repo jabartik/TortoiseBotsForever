@@ -117733,20 +117733,20 @@ static ai::BossTacticRow KillRow(std::uint32_t boss, std::uint32_t target, std::
     return row;
 }
 
-// Dire Maul North step 182: the Gordok Warlock 11448 and Gordok Reavers 11450, the rows keyed on the Warlock: a Reaver
-// first (priority 1), then the Warlock (2).
+// Dire Maul North step 182: Gordok Reavers 11450 and the Gordok Warlock 11448. A flagged pull row's order is its own
+// `entries` list: the Reaver first.
 static DungeonPlan DmnPackPlan(std::uint32_t flags)
 {
     DungeonPlan plan;
     plan.map = 429;
-    plan.steps = {PullStep(10, {11448, 11450}, flags)};
+    plan.steps = {PullStep(10, {11450, 11448}, flags)};
     return plan;
 }
 
+// The map's one row about them as committed: the Warlock kill_first, keyed on himself.
 static void DmnPackTable(ai::BossTacticTable& table)
 {
-    CHECK(table.Add(KillRow(11448, 11450, 1)));
-    CHECK(table.Add(KillRow(11448, 11448, 2)));
+    CHECK(table.Add(KillRow(11448, 11448, 1)));
     table.Seal();
 }
 
@@ -117854,25 +117854,32 @@ static void TestKillOrderBossBeforeHisReavers()
     CHECK(PackFocusGuid(r, f) == 2); // the boss dead: the rows keyed on him still name the Reavers
 }
 
+// A boss row reads the open tactic rows only.
 static void TestKillOrderIgnoresGatedRows()
 {
-    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
-    Facts const f = DmnPackFight();
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 14325;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.engagedUnits = {Engaged(Unit(1, 14325, 8)), Engaged(Unit(2, 11450, 3))};
     for (int gate = 0; gate < 2; ++gate)
     {
         ai::BossTacticTable table;
-        ai::BossTacticRow gated = KillRow(11448, 11450, 1);
+        ai::BossTacticRow gated = KillRow(14325, 11450, 1);
         if (gate == 0)
             gated.botAura = 24320;
         else
             gated.hpMax = 50;
         CHECK(table.Add(gated));
-        CHECK(table.Add(KillRow(11448, 11448, 2)));
+        CHECK(table.Add(KillRow(14325, 14325, 2)));
         table.Seal();
         Run r = Start(&plan);
         r.liveTactics = &table;
-        r.focusGuid = 2;
-        CHECK(PackFocusGuid(r, f) == 1); // only the Warlock's row is open
+        CHECK(PackFocusGuid(r, f) == 1); // only Kromcrush's row is open
     }
 }
 
@@ -117918,6 +117925,58 @@ static void TestKillOrderTickAndEventLine()
         said = said || (e.name == "kill-order" &&
                            e.why == "kill order: step 1: focus 11450 spawn 4290240 priority 1");
     CHECK(said);
+}
+
+// The real tick: the Reavers still beyond 15 yd leave the skull on the Warlock, and it moves when one arrives.
+static void TestKillOrderTickMovesTheSkullToTheArrivingReaver()
+{
+    DungeonPlan plan = DmnPackPlan(kKillOrderRowFlag);
+    ai::BossTacticTable table;
+    DmnPackTable(table);
+    Facts f = Party(0);
+    f.units = {Unit(1, 11448, 3), Unit(2, 11450, 6), Unit(3, 11450, 9)};
+    f.units[0].caster = true;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    Tick(r, f); // the pull
+    f = DmnPackFight();
+    f.engagedUnits[1].distLead = 30.0f;
+    f.engagedUnits[2].distLead = 32.0f;
+    f.units = f.engagedUnits;
+    CHECK(Tick(r, f) == "focus 1");
+    f.engagedUnits[2].distLead = 10.0f;
+    f.units = f.engagedUnits;
+    CHECK(Tick(r, f) == "focus 3");
+    CHECK(r.focusGuid == 3 && r.focusIconGuid == 3);
+}
+
+// The other leg 3 pulls with a Warlock and Reavers (run steps 163, 173, 176; seq 3, 13, 16) carry no flag and get no new
+// tactic row: a Reaver skulled first still loses the skull to the Warlock when he comes in. A map row naming the
+// Reaver would have kept it on the Reaver.
+static void TestKillOrderLeavesTheUnflaggedWarlockPulls()
+{
+    ai::BossTacticTable committed;
+    DmnPackTable(committed);
+    ai::BossTacticTable named;
+    CHECK(named.Add(KillRow(11448, 11450, 1)));
+    CHECK(named.Add(KillRow(11448, 11448, 2)));
+    named.Seal();
+    for (std::uint32_t const flags : {83894272u, 0u, 8192u})
+    {
+        DungeonPlan plan;
+        plan.map = 429;
+        plan.steps = {PullStep(10, {11448, 11450}, flags)};
+        Facts f = DmnPackFight();
+        f.engagedUnits.pop_back();
+        f.engagedUnits[0].distLead = 10.0f;
+        f.units = f.engagedUnits;
+        Run r = Start(&plan);
+        r.liveTactics = &committed;
+        r.focusGuid = 2; // skulled before the Warlock came within 15 yd
+        CHECK(PackFocusGuid(r, f) == 1);
+        r.liveTactics = &named;
+        CHECK(PackFocusGuid(r, f) == 0);
+    }
 }
 
 // The automatic crowd control's boss-tactics exclusion on a flagged step: an entry the kill order names keeps the ones
@@ -120497,6 +120556,8 @@ int main()
     TestKillOrderIgnoresGatedRows();
     TestKillOrderIsFiveManOnly();
     TestKillOrderTickAndEventLine();
+    TestKillOrderTickMovesTheSkullToTheArrivingReaver();
+    TestKillOrderLeavesTheUnflaggedWarlockPulls();
     TestKillOrderKeepsOneReaverForTheSheep();
     TestKillOrderSheepInTheFight();
     std::cout << "test_dungeon_run_policy: ok\n";
