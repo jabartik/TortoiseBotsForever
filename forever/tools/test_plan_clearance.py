@@ -953,8 +953,6 @@ class Tbf1061(unittest.TestCase):
         spawns, _paths = P.read_spawns(2970)
         self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
 
-    # Expected to fail until the core 0.1.44 Drowned City rows are in; the change that brings them removes this mark.
-    @unittest.expectedFailure
     def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
         import test_plan_rows_forever as T
         steps, units = T.final_plan('the_drowned_city')
@@ -963,8 +961,6 @@ class Tbf1061(unittest.TestCase):
                       {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
         self.assertEqual((named, only), ([], []))
 
-    # Expected to fail until the core 0.1.44 Blackrock Depths rows are in; the change that brings them removes this mark.
-    @unittest.expectedFailure
     def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
         import test_plan_rows_forever as T
         steps, units = T.final_plan('blackrock_depths')
