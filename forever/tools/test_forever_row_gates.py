@@ -33,7 +33,7 @@ def function(text, signature):
 
 
 def relevance(text, action):
-    match = re.search(r'new NextAction\("%s", ACTION_NORMAL \+ ([\d.]+)\)' % re.escape(action), text)
+    match = re.search(r'new NextAction\("%s", ACTION_NORMAL \+ ([\d.]+)f?\)' % re.escape(action), text)
     if not match:
         raise AssertionError('no ACTION_NORMAL row for %r' % action)
     return float(match.group(1))
