@@ -3,7 +3,7 @@
 #pragma once
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
-#include "../../../../runtime/DungeonRunPolicy.h"   // StepNeedsItem
+#include "runtime/DungeonRunPolicy.h"   // StepNeedsItem
 #include "TbPlanMatch.h"
 
 #include <cctype>
@@ -114,7 +114,8 @@ inline int PiecesNeeded(ai::PlanStep const& s, std::uint32_t item)
 // its pieces, and the nearest use_item or item loot row before it gives one each. A giver that nothing asks, while a
 // later row does use its item, is spent: done. A use_item row that is asked is undone (live; the party carrying its item
 // already reads done). A row no later row uses keeps its own reading, as do open rows (their own object) and scripted
-// holds (their rows name no later step).
+// holds (their rows name no later step). Carried items are not counted: one carried piece reads every loot row of that
+// item done, so a second piece is not fetched again.
 inline void MarkNeededItems(std::vector<StepObs>& steps, ai::DungeonPlan const& plan)
 {
     std::size_t const count = steps.size() < plan.steps.size() ? steps.size() : plan.steps.size();
