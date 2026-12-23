@@ -34,7 +34,7 @@ bear	spell	cure poison	line-only	class skill line only; the line pass may teach 
 bear	spell	demoralizing roar	yes	trainer level 10	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:239
 bear	spell	dire bear form	yes	trainer level 40	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:294
 bear	spell	enrage	yes	trainer level 12	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:298
-bear	spell	faerie fire (feral)	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:77
+bear	spell	faerie fire	yes	trainer level 18	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:77
 bear	spell	feral charge	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:63
 bear	spell	frenzied regeneration	yes	trainer level 36	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:55
 bear	spell	growl	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:67
@@ -63,7 +63,7 @@ feral	spell	claw	yes	trainer level 28	ai/playerbot/strategy/druid/DpsFeralDruidS
 feral	spell	cower	yes	trainer level 28	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:79
 feral	spell	cure poison	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidStrategy.cpp:44
 feral	spell	dash	yes	trainer level 26	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:204
-feral	spell	faerie fire (feral)	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:114
+feral	spell	faerie fire	yes	trainer level 18	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:114
 feral	spell	ferocious bite	yes	trainer level 24	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:122
 feral	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:84
 feral	spell	hibernate	yes	trainer level 18	ai/playerbot/strategy/druid/DruidStrategy.cpp:342
