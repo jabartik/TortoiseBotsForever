@@ -153,8 +153,9 @@ namespace ai
         return -1;
     }
 
-    // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it).
-    enum class AoeDispatch { Moved, Refused, OverLine };
+    // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
+    // NotLaunched = the core dropped the walk (Launch() returned 0) where only a launched step counts.
+    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched };
     constexpr float kAoeLineShortStepsYd[2] = { 3.0f, 6.0f };
     constexpr int kAoeLineDispatchTries = 3;            // picks of one ring refused over the line before it is given up
 
@@ -188,7 +189,8 @@ namespace ai
                     return true;
                 if (result == AoeDispatch::Refused)
                     return false;
-                lineLeftOut = true;
+                if (result == AoeDispatch::OverLine)
+                    lineLeftOut = true;
                 landings.erase(landings.begin() + pick);
             }
         }

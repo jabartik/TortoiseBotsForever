@@ -261,7 +261,8 @@ class HazardStepOut(unittest.TestCase):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
         self.assertLess(wide.index("landings.push_back("),
                         wide.index("ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch)"))
-        self.assertIn("refusedOverLedge(out.x, out.y, out.z) ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Refused", wide)
+        self.assertIn("if (refusedOverLedge(out.x, out.y, out.z))", wide)
+        self.assertIn("return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)
 
     def test_the_glue_reads_the_row_and_its_exemptions(self):
@@ -287,7 +288,7 @@ class HazardStepOut(unittest.TestCase):
         move = body(moves, r"bool MovementAction::MoveTo2\(")
         for needle in ("ai::LedgeHoldDefersCastCut(", "ai::LedgeHoldStepOutArmed(ai, bot)",
                        "if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))",
-                       "if (castCutWaits && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))"):
+                       "if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))"):
             self.assertIn(needle, move)
         # the reaction's pick breaks no cast either
         pick = body(text("ai/playerbot/PlayerbotAI.cpp"), r"bool PlayerbotAI::UpdateAIReaction\(uint32 elapsed, bool minimal, bool isStunned\)")
@@ -296,6 +297,25 @@ class HazardStepOut(unittest.TestCase):
         self.assertIn("return action ? action->ReactionDefersCastBreak() : false;", text("ai/playerbot/strategy/ReactionEngine.h"))
         self.assertIn("ai::LedgeHoldStepOutArmed(ai, bot)",
                       body(moves, r"bool AvoidAoeAction::ReactionDefersCastBreak\(\) const"))
+
+    def test_a_walk_the_core_dropped_breaks_no_cast_and_is_no_step(self):
+        # MoveSplineInit::Launch returns 0 for a path that collapsed to the corrected start: nothing walks.
+        moves = text(self.MOVES)
+        land = body(moves, r"bool MovementAction::LaunchLandWalk\(")
+        self.assertIn("int32 const launchMs = init.Launch();", land)
+        self.assertIn("*launchMsOut = launchMs;", land)
+        self.assertIn("*launchMsOut = bot->movespline->Duration();", land)   # the walk under way that is kept
+        checked = body(moves, r"bool MovementAction::WalkChecked\(")
+        self.assertIn("dispatchLaunched = launchMs > 0;", checked)
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        self.assertIn("dispatchLaunched = true;", dispatch)
+        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchLaunched = launchMs > 0;"))
+        move = body(moves, r"bool MovementAction::MoveTo2\(")
+        veto = move.index("if (ledgeStep && !dispatchLaunched)")
+        self.assertLess(move.index("if (!DispatchMovement("), veto)
+        self.assertLess(veto, move.index("if (castCutWaits && dispatchLaunched && bot == mover"))
+        self.assertIn("return false;", move[veto:veto + 250])
+        self.assertIn("ai::AoeDispatch::NotLaunched", body(moves, r"bool AvoidAoeAction::StrafeToSafety\("))
 
     def test_a_held_step_and_a_reaction_step_are_named_in_the_trace(self):
         moves = text(self.MOVES)
