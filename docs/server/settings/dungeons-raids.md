@@ -54,8 +54,8 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.DungeonRunPlayerLedAwayMinutes`](#aiplayerbotdungeonrunplayerledawayminutes) | `10` | How long the leading player may be away before the run stops. |
 | [`AiPlayerbot.DungeonRunPlayerLedPullYd`](#aiplayerbotdungeonrunplayerledpullyd) | `40` | How close he stands to a pack or boss for the run to pull it. |
 | [`AiPlayerbot.DungeonRunPullHealerFloor`](#aiplayerbotdungeonrunpullhealerfloor) | `20` | Under this mana percent the spent pull hold stops the run instead of pulling. |
-| [`AiPlayerbot.DungeonRunPullHealerMana`](#aiplayerbotdungeonrunpullheelermana) | `40` | A pull waits while the party's lowest living healer is under this mana percent. |
-| [`AiPlayerbot.DungeonRunPullHealerManaAfterDeath`](#aiplayerbotdungeonrunpullheelermanaafterdeath) | `70` | The line the next pull uses after a party member died. |
+| [`AiPlayerbot.DungeonRunPullHealerMana`](#aiplayerbotdungeonrunpullhealermana) | `40` | A pull waits while the party's lowest living healer is under this mana percent. |
+| [`AiPlayerbot.DungeonRunPullHealerManaAfterDeath`](#aiplayerbotdungeonrunpullhealermanaafterdeath) | `70` | The line the next pull uses after a party member died. |
 | [`AiPlayerbot.DungeonRunPullHealerWaitSec`](#aiplayerbotdungeonrunpullhealerwaitsec) | `90` | How long that hold may rest the party before it decides. |
 | [`AiPlayerbot.DungeonRunPullHoldHealer`](#aiplayerbotdungeonrunpullholdhealer) | `1` | At a pull the run keeps each healer where it stands instead of letting it follow the tank in. |
 | [`AiPlayerbot.DungeonRunLosPull`](#aiplayerbotdungeonrunlospull) | `1` | `1`: when a pull's ranged units stand back and shoot, the party steps out of their sight and holds until they come in. |
@@ -203,7 +203,7 @@ A gossip option runs the NPC's script, which can spend money, hand over items or
 - A run's own gossip step is always allowed, by its own entry.
 - Any other order is refused with `not-allowed`.
 
-See [the gossip order](../../play/commands/commander.md#bot-cmd-gossip).
+See [the gossip order](../../play/commands/commander.md#orders-bot-cmd).
 
 </details>
 
@@ -581,7 +581,7 @@ The healer mana line the next pull uses after a party member died.
 
 A tick with a dead party member raises the line to this one for the next pull, so a pack after a death is not pulled on the mana the fight just spent. The
 dead member's recovery or the run's wipe back-off usually rests the party past it already, in which case the pull goes out with no extra rest. The line goes
-back to [`AiPlayerbot.DungeonRunPullHealerMana`](#aiplayerbotdungeonrunpullheelermana) when that pull goes out or the step changes. A player who resumes the run after the pause the gate itself made lets its
+back to [`AiPlayerbot.DungeonRunPullHealerMana`](#aiplayerbotdungeonrunpullhealermana) when that pull goes out or the step changes. A player who resumes the run after the pause the gate itself made lets its
 current pull go out below the line; a resume after any other pause keeps it.
 
 </details>
