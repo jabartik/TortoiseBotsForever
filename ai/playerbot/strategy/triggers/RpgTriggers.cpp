@@ -587,6 +587,8 @@ bool RpgUseTrigger::IsActive()
         return false;
 
     GameObjectTemplate const* goInfo = guidP.GetGameObjectTemplate();
+    if (!goInfo)
+        return false;
 
     switch (goInfo->type) {
     case GAMEOBJECT_TYPE_DOOR:                          // 0
@@ -684,10 +686,11 @@ bool RpgCraftTrigger::IsActive()
             if (!guidP.IsGameObject())
                 continue;
 
-            if (guidP.GetGameObjectTemplate()->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
+            GameObjectTemplate const* goInfo = guidP.GetGameObjectTemplate();
+            if (!goInfo || goInfo->type != GAMEOBJECT_TYPE_SPELL_FOCUS)
                 continue;
 
-            if (SpellFocusOf(guidP.GetGameObjectTemplate()) != pSpellInfo->RequiresSpellFocus)
+            if (SpellFocusOf(goInfo) != pSpellInfo->RequiresSpellFocus)
                 continue;
         }
 
