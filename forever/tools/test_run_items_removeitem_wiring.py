@@ -20,7 +20,7 @@ SITES = {
     "forever/src/host/run/TbRunAmmo.cpp": 1,
 }
 CALL = "->RemoveItem("
-QUESTION = re.compile(r"->Can(?:Store|Bank)Item\(|\bFindDestination\(|\btryStoreElsewhere\(")
+QUESTION = re.compile(r"->Can(?:Store|Bank)Item\(|\bFindDestination\(|\bReserveBagSwapSlots\(")
 
 
 def without_lambdas(text):
@@ -48,12 +48,12 @@ class NoRemovalBeforeTheDestination(unittest.TestCase):
                 self.assertRegex(before, QUESTION, f"{name}: a RemoveItem before its destination is asked")
                 since = match.end()
 
-    def test_a_bag_with_a_lent_item_is_left_alone_without_an_error(self):
+    def test_a_bag_with_a_lent_item_is_left_alone_before_anything_moves(self):
         equip = (ROOT / "ai/playerbot/strategy/actions/EquipAction.cpp").read_text()
-        start = equip.index("auto tryStoreElsewhere")
-        block = equip[start:equip.index("RESET_AI_VALUE2", start)]
-        self.assertLess(block.index("RunGivenItems::Has("), block.index(CALL))
-        self.assertRegex(block, r"if \(!lent\)\s*bot->SendEquipError\(EQUIP_ERR_INV_FULL")
+        start = equip.index("if (newBagSlot > 0 && oldBagBag && !oldBagBag->IsEmpty())")
+        block = equip[start:equip.index(CALL, start)]
+        self.assertLess(block.index("RunGivenItems::Has("), block.index("CanUnequipItem("))
+        self.assertLess(block.index("RunGivenItems::Has("), block.index("ReserveBagSwapSlots("))
 
 
 if __name__ == "__main__":

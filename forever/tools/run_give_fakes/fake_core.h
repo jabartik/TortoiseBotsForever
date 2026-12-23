@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ai/playerbot/DungeonPlanPolicy.h"
+#include "runtime/SneakRowPolicy.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <regex>
 #include <set>
 #include <string>
@@ -47,11 +49,12 @@ inline ObjectGuid const ObjectGuid::Empty{};
 
 enum : uint8 { INVENTORY_SLOT_BAG_START = 19, INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_START = 23, INVENTORY_SLOT_BAG_0 = 255 };
 enum : uint8 { NULL_BAG = 0, NULL_SLOT = 255 };
-enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_BAG_FULL = 1 };
+enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_BAG_FULL = 1, EQUIP_ERR_INV_FULL = 2 };
 enum class ItemContext { NONE };
 enum ItemUpdateState { ITEM_UNCHANGED = 0, ITEM_CHANGED = 1, ITEM_NEW = 2, ITEM_REMOVED = 3 };
 enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_PROJECTILE = 6, ITEM_CLASS_QUIVER = 11 };
 enum { INVTYPE_NON_EQUIP = 0, INVTYPE_BAG = 18 };
+enum { ITEM_SUBCLASS_CONTAINER = 0 };
 enum { ITEM_FLAG_HAS_LOOT = 4 };
 enum Powers { POWER_MANA = 0 };
 enum { SKILL_LOCKPICKING = 633 };
@@ -86,6 +89,8 @@ struct ItemTemplate
     uint32 klass = ITEM_CLASS_CONSUMABLE;
     uint32 inventoryType = INVTYPE_NON_EQUIP;
     uint32 flags = 0;
+    uint32 subClass = ITEM_SUBCLASS_CONTAINER;
+    uint32 GetSubClass() const { return subClass; }
     uint32 GetMaxStackSize() const { return maxStack; }
     uint32 GetClass() const { return klass; }
     uint32 GetInventoryType() const { return inventoryType; }
@@ -127,6 +132,8 @@ public:
     void SetBinding(bool value) { bound = value; }
     uint8 GetBagSlot() const { return uint8(pos >> 8); }
     uint8 GetSlot() const { return uint8(pos & 255); }
+    uint16 GetPos() const { return pos; }
+    bool IsBag() const { return false; }
     ItemUpdateState GetState() const { return uState; }
     ItemTemplate const* GetTemplate() const;
     void FSetState(ItemUpdateState state) { uState = state; }
@@ -239,15 +246,13 @@ struct ItemPosCount
 using ItemPosCountVec = std::vector<ItemPosCount>;
 
 class Player;
-struct Bag
+struct Bag : Item
 {
     uint32 size = 0;
     uint32 klass = ITEM_CLASS_CONTAINER;
-    Player* owner = nullptr;                 // set by GetBagByPos
-    uint8 at = 0;
+    Player* owner = nullptr;                 // set by GetBagByPos: an equipped bag
     ItemTemplate proto;
     uint32 GetBagSize() const { return size; }
-    uint8 GetSlot() const { return at; }
     ItemTemplate const* GetTemplate() { proto.klass = klass; return &proto; }
     Item* GetItemByPos(uint8 slot) const;
     bool IsEmpty() const;
@@ -316,7 +321,7 @@ public:
         if (it == bags.end())
             return nullptr;
         it->second.owner = this;
-        it->second.at = bag;
+        it->second.pos = uint16((INVENTORY_SLOT_BAG_0 << 8) | bag);
         return &it->second;
     }
 
@@ -421,6 +426,11 @@ public:
             item->pos = uint16((INVENTORY_SLOT_BAG_0 << 8) | NULL_SLOT);
         }
     }
+    static bool IsBagPos(uint16) { return false; }
+    InventoryResult CanUnequipItem(uint16, bool) const { return EQUIP_ERR_OK; }
+    uint32 equipErrors = 0;                  // what the bot was told
+    void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
+
     // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
     {
@@ -560,7 +570,7 @@ inline void Item::SetState(ItemUpdateState state, Player* forPlayer)
     }
 }
 
-inline Item* Bag::GetItemByPos(uint8 slot) const { return owner->GetItemByPos(at, slot); }
+inline Item* Bag::GetItemByPos(uint8 slot) const { return owner ? owner->GetItemByPos(GetSlot(), slot) : nullptr; }
 inline bool Bag::IsEmpty() const
 {
     for (uint32 slot = 0; slot < size; ++slot)
@@ -592,6 +602,7 @@ inline Player* FindPlayer(ObjectGuid guid)
 struct FakeLog
 {
     template <typename... A> void outString(char const* format, A const&...) { std::printf("  log: %s\n", format); }
+    template <typename... A> void outDetail(char const*, A const&...) {}
 };
 inline FakeLog sLog;
 
@@ -643,6 +654,7 @@ struct Run
     ai::DungeonPlan const* plan = nullptr;
     std::size_t step = 0;
     std::string note;
+    struct { sneak::Phase phase = sneak::Phase::Off; } sneakState;
 };
 struct Facts
 {
