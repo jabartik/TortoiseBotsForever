@@ -114502,10 +114502,10 @@ static void TestHazardRestInsideTakesTheShortestWayWhenNoneIsClean()
     HazardRestCandidate unread = HazardPoint(8.5f, 1000.0f, true, false, 0.0f);
     HazardRestCandidate pastPack = HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f);
     std::vector<HazardRestCandidate> c = {unread, pastPack};
-    CHECK(HazardRestChoosePoint(c, true) == 1);
-    CHECK(HazardRestChoosePoint(c, false) < 0);
+    CHECK(HazardRestChoosePoint(c, true, true, 0) == 1);
+    CHECK(HazardRestChoosePoint(c, false, true, 0) < 0);
     std::vector<HazardRestCandidate> clean = {pastPack, HazardPoint(8.5f, 1000.0f, true, true, 12.0f)};
-    CHECK(HazardRestChoosePoint(clean, true) == 1);
+    CHECK(HazardRestChoosePoint(clean, true, true, 0) == 1);
 }
 
 // A second exact hop starts with fresh landing rounds: the first one used both its resend rounds and walked a member.
@@ -114651,7 +114651,7 @@ static void TestHazardRestTwoOverlappingCloudsAreLeftOnTheFirstTick()
     RunTuning const saved = Tuning();
     HazardRestOn(true);
     std::vector<HazardRestCandidate> c = {HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f)};
-    int const pick = HazardRestChoosePoint(c, true);
+    int const pick = HazardRestChoosePoint(c, true, true, 0);
     CHECK(pick == 0);
     Run r = Start(&plan);
     HazardIdle(r);
@@ -114795,6 +114795,48 @@ static void TestHazardRestHealedMemberSentBackIsWalkedOutWhenItHurts()
         walked = Tick(r, in) == HazardWalk(in.members[1]);
     CHECK(walked); // it lost health since it came back: out again, long before 30 %
     SetTuning(saved);
+}
+
+// #1265 round 10: the exit search.
+static void TestHazardRestFallbackOnlyWhenEveryExitIsReadOrAfterASecond()
+{
+    // The exits read so far all cross a pack; the safe one is not read yet.
+    HazardRestCandidate crosses = HazardPoint(8.5f, 1000.0f, true, true, 9.0f, -4.0f);
+    HazardRestCandidate unread = HazardPoint(8.5f, 1000.0f, true, false, 0.0f);
+    std::vector<HazardRestCandidate> c = {crosses, unread};
+    CHECK(HazardRestChoosePoint(c, true, false, 0) < 0);    // still reading: he waits
+    CHECK(HazardRestChoosePoint(c, true, false, 999) < 0);
+    CHECK(HazardRestChoosePoint(c, true, false, 1000) == 0); // a second: the fallback
+    CHECK(HazardRestChoosePoint(c, true, true, 0) == 0);     // every exit read, none clean: the fallback at once
+    std::vector<HazardRestCandidate> found = {crosses, HazardPoint(8.5f, 1000.0f, true, true, 12.0f)};
+    CHECK(HazardRestChoosePoint(found, true, false, 0) == 1); // the clean one as soon as it is read
+}
+
+static void TestHazardRestALongWayRoundIsNotClean()
+{
+    // A clear walk of 46 yd round a wall: the choice refuses it, so the scan must not stop at it either.
+    CHECK(!HazardRestIsClean(HazardPoint(8.5f, 1000.0f, true, true, kHazardRestMaxWalkYd + 1.0f)));
+    CHECK(HazardRestIsClean(HazardPoint(8.5f, 1000.0f, true, true, kHazardRestMaxWalkYd)));
+    CHECK(!HazardRestIsClean(HazardPoint(8.5f, 1000.0f, true, true, 12.0f, 1.0f)));
+}
+
+static void TestHazardRestAnotherEffectStartsANewScan()
+{
+    // The same nearest effect and the same count, but the other one has moved over the exit: another set, another scan.
+    std::vector<HazardCloud> const before = {{0.0f, 0.0f, 0.0f, 5.0f}, {30.0f, 0.0f, 0.0f, 5.0f}};
+    std::vector<HazardCloud> const after = {{0.0f, 0.0f, 0.0f, 5.0f}, {14.0f, 0.0f, 0.0f, 5.0f}};
+    CHECK(HazardRestCloudsKey(before) != HazardRestCloudsKey(after));
+    std::vector<HazardCloud> const reordered = {before[1], before[0]};
+    CHECK(HazardRestCloudsKey(before) == HazardRestCloudsKey(reordered)); // the set, not the order of the read
+}
+
+static void TestHazardRestLikelyExitsAreReadFirst()
+{
+    HazardRestCandidate const nearPack = HazardPoint(8.5f, -2.0f);
+    HazardRestCandidate const farClear = HazardPoint(8.5f, 1000.0f);
+    CHECK(HazardRestLikelierFirst(farClear, 400.0f, nearPack, 25.0f));
+    CHECK(!HazardRestLikelierFirst(nearPack, 25.0f, farClear, 400.0f));
+    CHECK(HazardRestLikelierFirst(farClear, 25.0f, farClear, 400.0f));
 }
 
 // ROUND6-TESTS-END
@@ -117214,6 +117256,10 @@ int main()
     TestHazardRestNoWalkOutAndInAndOut();
     TestHazardRestAWalkingMemberIsNotTurnedBack();
     TestHazardRestHealedMemberSentBackIsWalkedOutWhenItHurts();
+    TestHazardRestFallbackOnlyWhenEveryExitIsReadOrAfterASecond();
+    TestHazardRestALongWayRoundIsNotClean();
+    TestHazardRestAnotherEffectStartsANewScan();
+    TestHazardRestLikelyExitsAreReadFirst();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();

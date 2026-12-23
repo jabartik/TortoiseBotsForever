@@ -471,11 +471,17 @@ std::uint32_t NearWipeStopCount(bool raidOn, bool partyOn, std::uint32_t key);
 
 float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd, bool sight);
 
+bool HazardRestIsClean(const HazardRestCandidate& c);
+
+bool HazardRestLikelierFirst(const HazardRestCandidate& a, float aDistSq, const HazardRestCandidate& b, float bDistSq);
+
+std::uint64_t HazardRestCloudsKey(const std::vector<HazardCloud>& clouds);
+
 int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points);
 
 int HazardRestShortestOut(const std::vector<HazardRestCandidate>& points);
 
-int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside);
+int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool allRead, std::uint32_t waitedMs);
 
 std::string PhaseText(const Run& r);
 

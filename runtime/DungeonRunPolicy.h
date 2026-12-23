@@ -130,6 +130,7 @@ constexpr std::uint32_t kHazardRestClearResetMs = 3000;
 // out of the same effect again for kHazardRewalkMs unless he loses health there.
 constexpr std::uint32_t kHazardSendWaitMs = 30000;
 constexpr std::uint32_t kHazardRewalkMs = 10000;
+constexpr std::uint32_t kHazardRestFallbackWaitMs = 1000; // the longest a member inside waits for the exits still unread
 constexpr float kHazardRestShortWalkYd = 15.0f; // a walk this short is preferred to any longer one that is as clean
 // The test speed (`.bot run start ... speed=<x>`, owner request 2026-10-25): bot-only test runs only; a clear is 1.0.
 constexpr float kTestSpeedMax = 3.0f;
@@ -55260,6 +55261,39 @@ TB_RUN_FN float HazardRestHostileSlack(float reachYd, float dist2dYd, float dzYd
     return std::sqrt(dist2dYd * dist2dYd + dzYd * dzYd) - reachYd;
 }
 
+// An exit a member can simply take: its walk is complete and at most kHazardRestMaxWalkYd, it clears every effect by kHazardRestLandYd
+// and every idle hostile's reach, at its end and along the walk, by kHazardRestAggroMarginYd. The one limit for the glue's scan and for
+// the choice: a longer walk is not clean, the scan goes on.
+TB_RUN_FN bool HazardRestIsClean(const HazardRestCandidate& c)
+{
+    return c.floorOk && c.pathOk && c.pathLenYd <= kHazardRestMaxWalkYd && c.cloudClearYd >= kHazardRestLandYd &&
+        std::min(c.hostileSlackYd, c.routeSlackYd) >= kHazardRestAggroMarginYd;
+}
+
+// The order the glue reads the exits' walks in: those whose end is clear of the effects and outside every idle reach first, then by
+// their distance from the member.
+TB_RUN_FN bool HazardRestLikelierFirst(const HazardRestCandidate& a, float aDistSq, const HazardRestCandidate& b, float bDistSq)
+{
+    bool const aLikely = a.cloudClearYd >= kHazardRestLandYd && a.hostileSlackYd >= kHazardRestAggroMarginYd;
+    bool const bLikely = b.cloudClearYd >= kHazardRestLandYd && b.hostileSlackYd >= kHazardRestAggroMarginYd;
+    return aLikely != bLikely ? aLikely : aDistSq < bDistSq;
+}
+
+// Which effects are near a member, as one number: the SET of their places and sizes (to half a yard), whatever order they were read in.
+// A walk-out scan is good only while it stays the same: an effect gone, or another laid over an exit, starts a new one.
+TB_RUN_FN std::uint64_t HazardRestCloudsKey(const std::vector<HazardCloud>& clouds)
+{
+    std::uint64_t key = clouds.size();
+    for (const HazardCloud& c : clouds)
+    {
+        std::uint64_t one = 1469598103934665603ull;
+        for (float const v : {c.x, c.y, c.z, c.radius})
+            one = (one ^ static_cast<std::uint64_t>(static_cast<std::int64_t>(std::lround(v * 2.0f)))) * 1099511628211ull;
+        key += one; // a sum: the order of the read is no part of the set
+    }
+    return key;
+}
+
 // The point to walk to. Clean: clears every effect by kHazardRestLandYd and every hostile's reach by kHazardRestAggroMarginYd, at its end
 // and along its whole walk (the smaller of hostileSlackYd and routeSlackYd). A clean point whose walk is at most kHazardRestShortWalkYd comes
 // first (the first in the glue's order, the member's own bearing first), then a clean one with a longer walk; failing both the one with the
@@ -55276,7 +55310,7 @@ TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points
         if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
             continue;
         float const slack = std::min(c.hostileSlackYd, c.routeSlackYd);
-        if (c.cloudClearYd >= kHazardRestLandYd && slack >= kHazardRestAggroMarginYd)
+        if (HazardRestIsClean(c))
         {
             int& slot = c.pathLenYd <= kHazardRestShortWalkYd ? shortClean : longClean;
             if (slot < 0)
@@ -55307,12 +55341,15 @@ TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& poin
     return best;
 }
 
-// The point the glue orders: the clean or fallback point (HazardRestPickPoint); with none, a member standing IN the effect takes the
-// shortest way out (HazardRestShortestOut), idle packs or not: staying costs more. -1: no point.
-TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside)
+// The point the glue orders: the clean or fallback point (HazardRestPickPoint, outside every idle reach). With none, a member standing IN
+// the effect takes the shortest way out, idle packs or not (HazardRestShortestOut), but only once every exit has been read (`allRead`),
+// or after it has waited kHazardRestFallbackWaitMs for that. -1: no point (yet).
+TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& points, bool inside, bool allRead, std::uint32_t waitedMs)
 {
     int const pick = HazardRestPickPoint(points);
-    return pick >= 0 || !inside ? pick : HazardRestShortestOut(points);
+    if (pick >= 0 || !inside || (!allRead && waitedMs < kHazardRestFallbackWaitMs))
+        return pick;
+    return HazardRestShortestOut(points);
 }
 
 // TortoiseBots.Run.HazardRest, the phases a walk-out may go out in: the run waits or rests (begin, regroup, rest, wait, a task's wait),
