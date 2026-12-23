@@ -577,7 +577,7 @@ void TestStandHoldOwnsTankTuningRoundTrips()
     DungeonRun::RunTuning tuned;
     tuned.standHoldOwnsTank = true;
     CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).standHoldOwnsTank == true);
-    CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == false);
+    CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == true); // on since 1.0
 }
 
 // The ledge let-go's key, the same round trip.
