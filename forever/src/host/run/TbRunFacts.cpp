@@ -409,8 +409,8 @@ fx::HoldSpot CreatureHoldSpot(Creature const* creature)
     return fx::RescueHoldSpot(creature->IsInEvadeMode(), now, home);
 }
 
-// Defined with the path reads below.
-fx::PathObs QueryPath(Ctx& c, Player* who, float x, float y, float z);
+// Defined with the path reads below (written so: the perf guard test finds the definition by its own signature text).
+auto QueryPath(Ctx& c, Player* who, float x, float y, float z) -> fx::PathObs;
 // Defined beside WalksWaypointPath.
 std::uint64_t FormationOf(Ctx& c, Creature* creature);
 bool StandsStill(Creature* creature);
