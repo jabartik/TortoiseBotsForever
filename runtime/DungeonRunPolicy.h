@@ -42385,12 +42385,13 @@ inline bool LootFfaRestoreTick(Run& r, const Facts& f, std::string& order)
 }
 
 // A task answer that is worth one more try: the cast was cut (an interrupted opening or item use, the party's
-// fight), or the bot or the object was busy. The fight is handled first by the run (it holds the tick), then the
-// same order goes out.
+// fight), the bot or the object was busy, or the bot did not carry the item any more (a torch burnt out on the walk:
+// the next tick reads the bags again and the step's own rules decide). The fight is handled first by the run (it
+// holds the tick), then the same order goes out.
 inline bool TaskResendable(const std::string& text)
 {
     auto starts = [&](const std::string& prefix) { return text.compare(0, prefix.size(), prefix) == 0; };
-    return starts("in-combat:") || starts("busy:") || starts("failed: The opening cast was interrupted") ||
+    return starts("in-combat:") || starts("busy:") || starts("no-item:") || starts("failed: The opening cast was interrupted") ||
         starts("failed: The item's cast did not start") || starts("failed: The item's cast was interrupted");
 }
 

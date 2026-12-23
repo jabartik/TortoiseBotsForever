@@ -118750,6 +118750,106 @@ static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
     }
 }
 
+// #1265: the torch burns out while the carrier walks to the brazier and the open answers "no-item": the order is worth one
+// more try, so the run reads the bags again and defers the brazier to the later keeper's loot row instead of pausing.
+static void TestTorchBurnsOutOnTheWayToTheBrazier()
+{
+    TuningGuard guard;
+    DungeonPlan plan;
+    plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+        BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+        BrdRow(PlanStepKind::Loot, 3, 1331.28f, -462.23f, -91.935f, 9956, 11885),
+        BrdRow(PlanStepKind::Move, 4, 1900.0f, -400.0f, -90.0f)};
+    for (bool keyOn : {false, true})
+    {
+        BrdKeys k; k.deferred = keyOn; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1330.14f);
+        f.leadY = -508.858f; f.leadZ = -88.871f;
+        f.members = {MemberAt("Tanky", 1330.14f, -508.858f, -88.871f, 0.0f)};
+        f.taskBagsRow = 1;
+        f.taskBagsComplete = true;
+        f.carrier = "Healy";
+        f.carrierHasItem = true;
+        f.partyHasItem = true;
+        f.taskItemHolders = {TorchHolder("Healy", 2, 0x9, 5)};
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 5, "open ") == 0);
+        // Burnt out on the way: the answer says so and the complete read shows nobody carries a torch.
+        f.carrierHasItem = false;
+        f.partyHasItem = false;
+        f.taskItemHolders.clear();
+        f.taskReply = 2;
+        f.taskText = "no-item: The bot does not carry the key or item that opens this lock.";
+        Tick(r, f);
+        CHECK(r.state == State::Running);
+        f.taskReply = 0;
+        f.taskText.clear();
+        for (int i = 0; i < 3 && r.step == 1; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.deferredOpen.active && r.deferredOpen.openStep == 1 && r.deferredOpen.item == 11885);
+    }
+}
+
+// #1265: every other task that can answer "no-item" while its facts still read the item held (a key another bot lacks, a
+// legacy item, a chest) is sent again only up to its own cap and then pauses with the same text as before.
+static void TestNoItemAnswerStillPausesAfterTheResends()
+{
+    TuningGuard guard;
+    BrdSet(BrdKeys());
+    struct Case { PlanStepKind kind; std::uint32_t entry; std::uint32_t item; char const* order; char const* pause;
+        std::uint32_t resends; };
+    Case const cases[] = {
+        {PlanStepKind::Open, 174744, 11885, "open ", "open failed: no-item", kTaskResends},
+        {PlanStepKind::Open, 170000, 0, "open ", "open failed: no-item", kTaskResends},
+        {PlanStepKind::Loot, 181083, 12345, "loot ", "loot failed: no-item", kTaskResends},
+        {PlanStepKind::UseItem, 12345, 0, "use ", "use_item failed: no-item", kTaskResends},
+        {PlanStepKind::UseOn, 170000, 12345, "use ", "failed: no-item", kUseOnResends},
+    };
+    for (Case const& c : cases)
+    {
+        DungeonPlan plan;
+        plan.steps = {BrdRow(c.kind, 1, 100.0f, 0.0f, 0.0f, c.entry, c.item),
+            BrdRow(PlanStepKind::Move, 2, 400.0f, 0.0f, 0.0f)};
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(100.0f);
+        f.members = {MemberAt("Tanky", 100.0f, 0.0f, 0.0f, 0.0f)};
+        f.taskBagsRow = 0;
+        f.taskBagsComplete = true;
+        f.carrier = "Tanky";
+        // A loot row is done once the item is in a bag: its facts do not show it.
+        bool const held = c.kind != PlanStepKind::Loot;
+        f.carrierHasItem = held && c.item != 0;
+        f.partyHasItem = f.carrierHasItem;
+        f.carrierHasEntryItem = true;
+        if (f.carrierHasItem)
+            f.taskItemHolders = {TorchHolder("Tanky", 1, 0x9, 200)};
+        std::uint32_t orders = 0;
+        for (int i = 0; i < 20 && r.state == State::Running; ++i)
+        {
+            r.restDue = false;
+            f.taskReply = 0;
+            f.taskText.clear();
+            std::string const order = Tick(r, f);
+            if (order.empty())
+                continue;
+            CHECK(order.compare(0, std::string(c.order).size(), c.order) == 0);
+            ++orders;
+            f.taskReply = 2;
+            f.taskText = "no-item: The bot does not carry the key or item that opens this lock.";
+            Tick(r, f);
+        }
+        CHECK(r.state == State::Paused && r.step == 0);
+        CHECK(orders == 1 + c.resends);
+        CHECK(r.note.find(c.pause) != std::string::npos);
+    }
+}
+
 // The four keys are one table: defaults, and every default is the old behaviour.
 static void TestBrdLyceumKeysDefaultOff()
 {
@@ -122738,6 +122838,8 @@ int main()
     TestBrdR3SpentBrazierDoesNotBlockTheNext();
     TestBrdR3LootedAheadRowIsDone();
     TestBrdR3LootedAheadRowNeedsItsOwnTorch();
+    TestTorchBurnsOutOnTheWayToTheBrazier();
+    TestNoItemAnswerStillPausesAfterTheResends();
     TestKillOrderPicksAReaverOverTheWarlock();
     TestKillOrderNeverPicksTheSheepedReaver();
     TestKillOrderHeldSkull();
