@@ -143,6 +143,16 @@ inline std::string PassedLine(std::vector<std::string> const& names)
     return out + ".";
 }
 
+// What he has to do at a step: nothing to say for a pack or boss; an object is his, with the item it takes or gives
+// (by name, empty for none).
+inline std::string Todo(bool fight, bool loot, std::string const& item)
+{
+    if (fight)
+        return std::string();
+    std::string const with = item.empty() ? std::string() : std::string(loot ? " (take " : " (needs ") + item + ")";
+    return "yours to do" + with + "; .bot run skip once done";
+}
+
 // The one chat line of a step. `where` is "30 yd NE", `count` the units of a pack (0: an object), `todo` what he has to do.
 inline std::string Line(std::string const& what, std::size_t step, std::size_t count, std::string const& where, std::string const& todo)
 {

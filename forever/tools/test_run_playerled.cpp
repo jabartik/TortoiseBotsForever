@@ -475,6 +475,14 @@ void TestGuideEveryEnd()
     CHECK(gd::EndReason(true, true, true, false) != nullptr); // the run's bot left
 }
 
+void TestGuideTodo()
+{
+    CHECK(gd::Todo(true, false, "").empty()); // a pack or boss: nothing to say
+    CHECK(gd::Todo(false, false, "") == "yours to do; .bot run skip once done");
+    CHECK(gd::Todo(false, false, "Defias Gunpowder") == "yours to do (needs Defias Gunpowder); .bot run skip once done");
+    CHECK(gd::Todo(false, true, "Defias Gunpowder") == "yours to do (take Defias Gunpowder); .bot run skip once done");
+}
+
 void TestGuideLine()
 {
     CHECK(gd::Line("pull Scarlet Soldier", 5, 4, "30 yd NE", "") ==
@@ -500,6 +508,7 @@ int main()
     TestGuideStandsStillWhileSomebodyIsDead();
     TestGuideSkip();
     TestGuideEveryEnd();
+    TestGuideTodo();
     TestGuideLine();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

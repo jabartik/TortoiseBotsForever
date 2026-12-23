@@ -70,6 +70,7 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -2841,11 +2842,14 @@ std::string GuideLine(RunRec const& rec, Player* player, std::size_t i)
     std::string const where = PlayerLed::Placeless(step) ? std::string("anywhere") :
         DungeonRun::Num(player->GetDistance(step.x, step.y, step.z)) + " yd " + PlayerLed::Compass(at, step.x, step.y) +
         PlayerLed::FloorWord(at, step.z);
-    std::string todo;
-    if (!PlayerLed::IsFight(step))
-        todo = "yours to do" + (step.item ? " (needs item " + std::to_string(step.item) + ")" : std::string()) +
-            "; .bot run skip once done";
-    return guide::Line(MidBindStepName(step), i, count, where, todo);
+    std::string item;
+    if (step.item)
+    {
+        ItemTemplate const* const proto = sObjectMgr->GetItemTemplate(step.item);
+        item = proto ? std::string(proto->GetName(LOCALE_enUS)) : "item " + std::to_string(step.item);
+    }
+    return guide::Line(MidBindStepName(step), i, count, where,
+        guide::Todo(PlayerLed::IsFight(step), step.kind == ai::PlanStepKind::Loot, item));
 }
 
 void GuideRunTick(RunRec& rec, uint32 nowMs)

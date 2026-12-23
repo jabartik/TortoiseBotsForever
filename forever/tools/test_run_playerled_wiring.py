@@ -66,6 +66,12 @@ class PlayerTankGuide(unittest.TestCase):
         for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack"):
             self.assertNotIn(never, guide)
 
+    def test_a_key_is_named_not_numbered(self):
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertIn("sObjectMgr->GetItemTemplate(step.item)", line)
+        self.assertIn("GetName(LOCALE_enUS)", line)
+        self.assertIn("guide::Todo(PlayerLed::IsFight(step), step.kind == ai::PlanStepKind::Loot, item)", line)
+
     def test_the_bots_do_not_see_the_run(self):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
         # ... nor in the run role: a guide's bots keep their own steps and catch-up
