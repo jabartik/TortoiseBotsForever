@@ -12,7 +12,13 @@ The second test covers the class folders too, actions as well as triggers, and n
 strategy row that asks for one silently does nothing. KNOWN_DEAD_ROWS is today's list and may only shrink: a new name
 fails, and so does a listed one that is registered or gone (take it off the list).
 
+Registrations read: the slice's generated context, the nine class contexts, host/TbRaidReactions.cpp and
+host/TbOnyxiaGround.cpp (added to a bot at run time). Not seen: a row name built at run time (a variable or a
+concatenation), rows written outside the strategy folders (forever/src, ReactionRowsPolicy.h), and action node aliases
+are read as global, so one strategy's alias can excuse another's row.
+
 usage: python3 forever/tools/test_slice_trigger_registration.py"""
+import glob
 import os
 import re
 import sys
@@ -28,7 +34,7 @@ KNOWN_MISSING = {
     'guild accept', 'honorgain', 'levelup', 'petition offer', 'portal', 'ready',
     'ready check finished', 'rebuff', 'release spirit', 'resist aura swap over', 'resurrect request', 'revive from corpse',
     'rpg buy petition', 'rpg discover', 'rpg duel', 'rpg enchant', 'rpg heal', 'rpg home bind',
-    'rpg queue bg', 'rpg repeat quest', 'rpg taxi', 'rpg trade useful', 'spread needed', 'summon request',
+    'rpg queue bg', 'rpg repeat quest', 'rpg taxi', 'rpg trade useful', 'summon request',
     'taxi done', 'team flagcarrier near', 'timer bg', 'trade status', 'trade status extended', 'uninvite',
     'uninvite guid', 'use game object', 'wander', 'within area trigger', 'xpgain',
 }
@@ -68,7 +74,6 @@ KNOWN_DEAD_ROWS = {
     'action:open random item',
     'action:petition sign',
     'action:portal',
-    'action:raid spread',
     'action:reach area trigger',
     'action:remember taxi',
     'action:restore spec aura',
@@ -133,7 +138,6 @@ KNOWN_DEAD_ROWS = {
     'trigger:rpg repeat quest',
     'trigger:rpg taxi',
     'trigger:rpg trade useful',
-    'trigger:spread needed',
     'trigger:summon request',
     'trigger:taxi done',
     'trigger:team flagcarrier near',
@@ -148,6 +152,19 @@ KNOWN_DEAD_ROWS = {
     'trigger:xpgain',
 }
 
+def host_registrations():
+    """kind -> names the host adds to a bot beside the slice and class contexts."""
+    keys = {kind: set() for kind in CHECK.KINDS}
+    for entry in CHECK.parse_creators(os.path.join(CHECK.ROOT, 'forever/src/host/TbRaidReactions.cpp')):
+        keys[entry['kind']].add(entry['key'])
+    # A template context that registers its one name as a strategy, an action and a trigger.
+    onyxia = CHECK.strip_comments(CHECK.read(os.path.join(CHECK.ROOT, 'forever/src/host/TbOnyxiaGround.cpp')))
+    for name in re.findall(r'creators\["([^"]+)"\]', onyxia):
+        for kind in ('strategy', 'action', 'trigger'):
+            keys[kind].add(name)
+    return keys
+
+
 CLASS_CONTEXT = {os.path.basename(os.path.dirname(path)): path for path in CHECK.CLASS_CONTEXTS}
 NAME = r'"((?:[^"\\]|\\.)*)"(?!\s*\+)'  # a literal that is not the head of a concatenation
 ROW_PATTERNS = (('trigger', re.compile(r'\bTriggerNode\s*\(\s*' + NAME)),
@@ -159,7 +176,10 @@ TWO_TRIGGERS = re.compile(r'\bTwoTriggers\s*\(\s*\w+\s*,\s*' + NAME + r'\s*,\s*'
 
 
 def strategy_texts():
-    """(source file, its comment-free text) for every compiled strategy source and its header."""
+    """(source file, its comment-free text) for every compiled strategy source and its header, and for the action node
+    factories that live in a header of their own."""
+    for path in sorted(glob.glob(os.path.join(CHECK.STRAT, '*', '*ActionNodeFactory.h'))):
+        yield os.path.relpath(path, CHECK.ROOT), CHECK.strip_comments(CHECK.read(path))
     for source in CHECK.slice_sources():
         if not source.startswith('ai/playerbot/strategy/') or 'AiObjectContext' in source:
             continue
@@ -182,6 +202,7 @@ def dead_rows():
                 alias.setdefault(m.group(1), set()).add(functions[m.group(2)])
 
     shared = CHECK.slice_registry()
+    host = host_registrations()
     of_class = {}
     for folder, context in CLASS_CONTEXT.items():
         keys = {kind: set() for kind in CHECK.KINDS}
@@ -193,7 +214,7 @@ def dead_rows():
     dead = set()
     for path, text in texts:
         # A class folder sees its own context; the shared strategies may name any class's.
-        sets = (shared, of_class.get(path.split('/')[3], any_class))
+        sets = (shared, host, of_class.get(path.split('/')[3], any_class))
         rows = [(kind, m.group(1)) for kind, pattern in ROW_PATTERNS for m in pattern.finditer(text)]
         rows += [('action', m.group(3)) for m in NODE_MACRO.finditer(text)]
         rows += [('trigger', name) for m in TWO_TRIGGERS.finditer(text) for name in m.groups()]
@@ -210,6 +231,7 @@ class TriggerRegistration(unittest.TestCase):
     def test_every_trigger_a_compiled_source_asks_for_is_registered(self):
         full = CHECK.full_registry()['trigger']
         registered = set(CHECK.slice_registry()['trigger']) | CHECK.warrior_keys()['trigger']
+        registered |= host_registrations()['trigger']
         asked = {name for kind, name in CHECK.referenced() if kind == 'trigger'}
         self.assertTrue(registered and asked)
         missing = sorted(name for name in asked if name in full and name not in registered and name not in KNOWN_MISSING)
