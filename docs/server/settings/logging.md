@@ -282,7 +282,7 @@ The interrupt line measures, for each cast a bot picks to interrupt, the time fr
 
 `[REACTION] interrupt role=<role> n=<samples> mean=<ms> max=<ms> b50=<n> b100=<n> b150=<n> b250=<n> b500=<n> gt500=<n> missed=<n> seen=<ms>`
 
-`missed` counts picked casts that ended without this bot's interrupt, also when a teammate interrupted them or the target died. `seen` is the mean time from the start of a cast to the bot's first pick of it (the bot only looks on its own turn). Not counted: an interrupt that is accepted but has not ended the cast at once (a spell with travel time, a resisted interrupt), casts still pending when the bot dies or leaves combat, Spell Lock, and the separate enemy-healer interrupts (a picked cast ended by one of those counts as `missed`).
+`missed` counts picked casts that ended without this bot's interrupt, also when a teammate interrupted them or the target died. `seen` is the mean time from the start of a cast to the bot's first pick of it (the bot only looks on its own turn). Not counted: an interrupt that is accepted but has not ended the cast at once (a spell with travel time, a resisted interrupt), casts still pending when the bot dies or leaves combat, Spell Lock, and the separate enemy-healer interrupts (a picked cast ended by one of those counts as `missed`). The same holds for an ordered interrupt the bot casts directly (not through its own interrupt action): it ends the cast but can count as `missed`.
 
 Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt picks and AI turn ends with no aggregation or logging.
 
