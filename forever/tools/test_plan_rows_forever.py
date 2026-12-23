@@ -294,8 +294,39 @@ def shipped():
     return dict(out)
 
 
+def _unguarded(stmt):
+    """(the VALUES form, the guard text) of a guarded one-row insert (_GUARDED_INSERT), else (stmt, None)."""
+    m = _GUARDED_INSERT.match(stmt)
+    return (f"{m.group(1)} VALUES ({m.group(2)})", m.group(3)) if m else (stmt, None)
+
+
+def _compound_guard(rows, units, expr, vars_map, source, stmt):
+    """1 or 0 for `@x = n AND (SELECT COUNT(*) FROM <step table> WHERE ...) = m AND ...`; None for a form this overlay
+    cannot read (the variable then keeps the count its first SET gave it)."""
+    held = True
+    for term in _split_outside(expr.strip(), r"\s+AND\s+"):
+        term = term.strip()
+        if (mv := re.fullmatch(r"@(\w+)\s*=\s*(\d+)", term)):
+            held = held and vars_map.get(mv.group(1)) == int(mv.group(2))
+            continue
+        mc = re.fullmatch(r"\(\s*SELECT\s+COUNT\(\*\)\s+FROM\s+`?(ai_dungeon_step|ai_dungeon_step_unit)`?\s+WHERE\s+(.+)\)"
+                          r"\s*=\s*(\d+)", term, re.I | re.S)
+        if not mc:
+            return None
+        tbl = mc.group(1)
+        try:
+            guards = [_parse_guard_clause(c, tbl, source, stmt) for c in _split_outside(mc.group(2).strip(), r"\s+AND\s+")]
+            among = rows.values() if tbl == 'ai_dungeon_step' else units
+            held = sum(1 for row in among if _guards_match(tbl, row, guards, vars_map, source)) == int(mc.group(3)) and held
+        except (ValueError, KeyError):
+            return None
+    return int(held)
+
+
 def _parse_insert_rows(stmt, source, message='cannot apply'):
-    """(table, columns, rows) for one INSERT/REPLACE ... VALUES, reading every tuple whatever the layout."""
+    """(table, columns, rows) for one INSERT/REPLACE ... VALUES (or a guarded one-row SELECT), reading every tuple
+    whatever the layout."""
+    stmt = _unguarded(stmt)[0]
     m = re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?([A-Za-z0-9_]+)`?\s*\(([^)]*)\)\s*VALUES\b(.*)$",
                  stmt, re.I | re.S)
     if not m:
@@ -3041,6 +3072,10 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                 count = sum(1 for u in units if _guards_match(tbl, u, guards, vars_map, source))
             vars_map[var] = count
             continue
+        m_all = re.match(r"^SET\s+@(\w+)\s*:?=\s*(@\1\s*=\s*\d+\s+AND\s+.+)$", stmt, re.I | re.S)
+        if m_all and (held := _compound_guard(rows, units, m_all.group(2), vars_map, source, stmt)) is not None:
+            vars_map[m_all.group(1)] = held
+            continue
         if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue
         m_del = re.match(r"^DELETE\s+FROM\s+`?(\w+)`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
@@ -3142,11 +3177,10 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                                  and _guards_match(tbl, u, extras, vars_map, source))]
             continue
 
-        if (m_sel := _GUARDED_INSERT.match(stmt)):
-            # A guarded one-row insert: it loads that row when one of its guard variables holds, else nothing.
-            if not any(vars_map.get(var) == int(n) for var, n in re.findall(r"@(\w+)\s*=\s*(\d+)", m_sel.group(3))):
-                continue
-            stmt = f"{m_sel.group(1)} VALUES ({m_sel.group(2)})"
+        # A guarded one-row insert loads that row when one of its guard variables holds, else nothing.
+        stmt, guard = _unguarded(stmt)
+        if guard and not any(vars_map.get(var) == int(n) for var, n in re.findall(r"@(\w+)\s*=\s*(\d+)", guard)):
+            continue
         m_ins = re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s+(.+)$", stmt, re.I | re.S)
         if m_ins:
             tbl = m_ins.group(1)
@@ -37444,7 +37478,7 @@ def test_lbrs_omokk_bring_1223():
     """LBRS past Omokk (#1265): leg 0 seq 87-99 become the seven rows that passed live (82-92) plus the portal row that
     brings the party to the pit stairs (not proven). 422 steps, 111 pull groups, 335 unit rows; other legs stay. Red without
     the migration: no portal row at seq 93."""
-    name = '2026_12_23_01_tortoisebots_plan_lower_blackrock_spire_omokk_bring.sql'
+    name = '2026_12_23_07_tortoisebots_plan_lower_blackrock_spire_omokk_bring.sql'
     path = os.path.join(ROOT, 'sql', 'world', name)
     if not os.path.exists(path):
         return [f'{name} is missing']
@@ -37479,15 +37513,27 @@ def test_lbrs_omokk_bring_1223():
     again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
     if again != rows or len(again_units) != len(units):
         problems.append('the migration is not idempotent')
-    # A box with other rows: the guard fails, nothing is deleted and nothing is inserted (no duplicate key).
-    other = {k: dict(v) for k, v in before.items()}
-    other[(0, 87)]['entries'] = '9201'
-    try:
-        kept, kept_units = apply_migration(other, before_units, text, 'lower_blackrock_spire', source=name)
-        if kept != other or len(kept_units) != len(before_units):
-            problems.append('on a box whose seq 87 differs the migration changes rows')
-    except ValueError as e:
-        problems.append(f'on a box whose seq 87 differs the migration fails: {str(e)[:160]}')
+    # Only the whole old state is changed: a box with any other row or unit row is left as it is (no duplicate key).
+    for seq, column, value in ((87, 'entries', '9201'), (90, 'x', -71.0), (92, 'flags', 64), (99, 'param', 1)):
+        other = {k: dict(v) for k, v in before.items()}
+        other[(0, seq)][column] = value
+        try:
+            kept, kept_units = apply_migration(other, before_units, text, 'lower_blackrock_spire', source=name)
+            if kept != other or len(kept_units) != len(before_units):
+                problems.append(f'on a box whose seq {seq} differs ({column}) the migration changes rows')
+        except ValueError as e:
+            problems.append(f'on a box whose seq {seq} differs the migration fails: {str(e)[:160]}')
+    moved = [dict(u) for u in before_units]
+    next(u for u in moved if (int(u['leg']), int(u['seq']), int(u['idx'])) == (0, 87, 2))['x'] = -40.0
+    kept, kept_units = apply_migration(before, moved, text, 'lower_blackrock_spire', source=name)
+    if kept != before or len(kept_units) != len(moved):
+        problems.append('on a box with a moved unit row the migration changes rows')
+    # A hand edit after it stays: a second run is no reset.
+    edited = {k: dict(v) for k, v in rows.items()}
+    edited[(0, 90)]['x'] = -21.0
+    kept, _ = apply_migration(edited, units, text, 'lower_blackrock_spire', source=name)
+    if kept != edited:
+        problems.append('a second run resets a hand edit of seq 90')
     if re.search(r'INSERT[^;]*?\bVALUES\b', re.sub(r'^--.*$', '', text, flags=re.M), re.S):
         problems.append('an unguarded INSERT ... VALUES: every insert takes the guard in its WHERE')
     # Omokk joins the pull of his two adds: meant so, passed live (lbrsomokk-1223 try 2, 0 deaths).

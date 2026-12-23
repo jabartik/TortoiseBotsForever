@@ -41782,16 +41782,13 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
 {
     std::string const landing = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
     std::vector<std::uint64_t> members;
-    std::size_t landed = 0;
     bool across = false; // someone is on the landing's side already
     std::string away;    // the members not on the landing
     for (MemberFact const& m : f.members)
     {
         members.push_back(m.portalGuid);
         across = across || OnPortalLanding(m, s);
-        if (OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kBringArriveYd)
-            ++landed;
-        else
+        if (!OnPortalLanding(m, s) || ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) > kBringArriveYd)
             away += (away.empty() ? "" : ", ") + m.name;
     }
     std::sort(members.begin(), members.end());
@@ -41799,15 +41796,19 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
         ? f.checkpointRoster : members);
     bool const together = f.total && members.size() == f.total && f.alive == f.total && !f.dead && !f.unreadMemberSlots &&
         f.leadAlive && members == r.portalMembers;
-    bool const playersDown = std::all_of(f.players.begin(), f.players.end(),
-        [](const PlayerFact& p) { return p.portalLanded; });
     if (r.bringRefusedMs)
         r.bringRefusedMs += dt;
-    // A wipe's return placed the run back on this row with the checkpoint already at the landing: beside it is enough.
-    bool const back = GuardedLandingCheckpoint(r, r.step) &&
-        std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m) { return OnPortalLanding(m, s); });
-    if (together && playersDown && (back || (landed == members.size() &&
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kBringArriveYd)))
+    // Everybody who is there now, bots and players, stands at the landing: the row is done, however they got there (the
+    // pinned roster holds a player's slot too, so it is not asked here). While a landing is waited for, within
+    // kBringArriveYd; else (brought by hand, a wipe's return beside it) within the row's radius.
+    float const downYd = r.caveBringPending && r.portalWaitMs < kBringLandMs ? kBringArriveYd : s.radius;
+    bool const allDown = !f.members.empty() && f.members.size() == f.total && f.alive == f.total && !f.dead &&
+        !f.unreadMemberSlots && f.leadAlive && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= downYd &&
+        std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+        { return OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= downYd; }) &&
+        std::all_of(f.players.begin(), f.players.end(),
+            [](PlayerFact const& p) { return p.alive && !p.ghost && p.onMap && p.portalLanded; });
+    if (allDown)
     {
         PortalAnchor(r, f);
         NoteCheckpoint(r, r.step); // a wipe's return goes to the landing from here on

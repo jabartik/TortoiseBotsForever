@@ -14726,6 +14726,40 @@ static void TestOpenBringNoLoop()
     }
 }
 
+// The host pins every group slot as the crossing's roster, a real player too: brought across by hand, the row is done.
+static void TestOpenBringByHand()
+{
+    DungeonPlan const plan = PitBringPlan();
+    auto party = [](float x, float y, float z, bool playerDown)
+    {
+        Facts f = PitBringParty(x, y, z);
+        f.members.pop_back(); // four bots and one real player
+        f.total = f.alive = 4;
+        f.checkpointRoster = {11, 22, 33, 44, 77};
+        PlayerFact guest;
+        guest.name = "Guesty";
+        guest.portalGuid = 77;
+        guest.portalAtSource = !playerDown;
+        guest.portalLanded = playerDown;
+        f.players.push_back(guest);
+        return f;
+    };
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, party(-20, -352, 31.85f, false)).empty());
+    CHECK(r.state == State::Paused && r.note.find("Guesty") != std::string::npos);
+    // The bots alone brought down: the player is still missing, the row is not done.
+    CHECK(Resume(r));
+    for (int i = 0; i < 3 && r.state == State::Running; ++i)
+        CHECK(Tick(r, party(57, -530, -4.3f, false)).empty());
+    CHECK(r.state == State::Paused && r.step == 1);
+    CHECK(Resume(r));
+    for (int i = 0; i < 3 && r.step < 2; ++i)
+        CHECK(Tick(r, party(57, -530, -4.3f, true)) != "portal");
+    if (r.step != 2)
+        std::cerr << "brought by hand: step " << r.step << ", " << r.note << "\n";
+    CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -118428,6 +118462,7 @@ int main()
     TestOpenBringRoute();
     TestOpenBringWayBack();
     TestOpenBringNoLoop();
+    TestOpenBringByHand();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();
