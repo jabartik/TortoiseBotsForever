@@ -10,6 +10,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: with `TortoiseBots.Run.MemberFloorRescue = 1` a bot that ends on another floor than the party with no way back is brought to the lead bot, in a fight too (default off; #1265)
 - Warlock bots now cast their highest rank of Curse of Agony. From level 28 they kept casting rank 2, because the game data names the curse Bane of Agony and only the first two ranks were translated back (#210)
 - Server update: the update page lists every step, what the first start prints and how to go back; `module_update_preflight.py --world stopped` now reads the SQL when `--source-dir` is given and says `NOT CHECKED` (exit 3) when it did not, instead of `ALLOW`
+- Level-60 bots now cast the highest ranks they know: Frostbolt, Fireball, Serpent Sting, Greater Heal, Renew, Holy Light, Healing Touch, Shadow Bolt and the other book ranks were learnt but never used. The same for Cone of Cold rank 5 (mages from 58), Mark of the Wild rank 4 (druids 30 to 39), Swipe (druids 34 to 43) and Counterattack rank 2 (hunters 30 to 41)
+- A healer low on mana in a fight casts a heal over time or an absorb shield one rank lower when it cannot pay the highest (Renew, Rejuvenation, Power Word: Shield)
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards

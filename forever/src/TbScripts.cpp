@@ -2473,6 +2473,8 @@ public:
                 text += std::string(text.empty() ? "" : "+") + "links";
             if (bits & TortoiseBots::spells::SpellChainSource::Trainer)
                 text += std::string(text.empty() ? "" : "+") + "trainer";
+            if (bits & TortoiseBots::spells::SpellChainSource::Module)
+                text += std::string(text.empty() ? "" : "+") + "module";
             return text;
         };
         for (SkillLineEntry const* line : sSkillLineStore)
