@@ -360,10 +360,6 @@ void ElementalShamanTotemsStrategy::InitCombatTriggers(std::list<TriggerNode*>& 
         "fire totem aoe",
         NextAction::array(0, new NextAction("magma totem", ACTION_HIGH), NULL)));
 
-    // No pack: the single-target fire totem. Magma is pushed first and wins on 3+.
-    triggers.push_back(new TriggerNode(
-        "fire totem",
-        NextAction::array(0, new NextAction("searing totem", ACTION_HIGH), NULL)));
 }
 
 void ElementalShamanTotemsStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

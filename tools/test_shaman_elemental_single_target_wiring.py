@@ -1,7 +1,7 @@
-"""Elemental on one target: a Searing Totem and, above half mana, Chain Lightning.
+"""Elemental on one target: Chain Lightning above half mana.
 
-Before, the only fire totem row was Magma on 3+ enemies and Chain Lightning on one target was PvP only. With a
-second enemy the area row still decides about Chain Lightning, so the party's area threat hold keeps working.
+Before, Chain Lightning on one target was PvP only. With a second enemy the area row still decides about Chain
+Lightning, so the party's area threat hold keeps working.
 
 Run: python3 -m unittest tools/test_shaman_elemental_single_target_wiring.py
 """
@@ -20,11 +20,6 @@ def function(signature):
 
 
 class ElementalSingleTargetWiring(unittest.TestCase):
-    def test_fire_totem_row_after_the_magma_row(self):
-        body = function("ElementalShamanTotemsStrategy::InitCombatTriggers")
-        self.assertRegex(body, r'"fire totem",\s*NextAction::array\(0, new NextAction\("searing totem", ACTION_HIGH\)')
-        self.assertLess(body.index('"fire totem aoe"'), body.index('"fire totem",'))
-
     def test_pve_and_raid_cast_chain_lightning_on_one_target(self):
         for spec in ("Pve", "Raid"):
             body = function("ElementalShaman%sStrategy::InitCombatTriggers" % spec)

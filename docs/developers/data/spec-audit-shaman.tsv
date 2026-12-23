@@ -16,18 +16,17 @@ elemental	spell	grounding totem	yes	trainer level 30	ai/playerbot/strategy/shama
 elemental	spell	healing stream totem	yes	trainer level 30	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:333
 elemental	spell	healing wave	yes	trainer level 6	ai/playerbot/strategy/shaman/ShamanStrategy.cpp:51
 elemental	spell	lightning bolt	yes	trainer level 8	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:41
-elemental	spell	lightning shield	yes	trainer level 8	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:448
+elemental	spell	lightning shield	yes	trainer level 8	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:444
 elemental	spell	magma totem	yes	trainer level 26	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:361
 elemental	spell	mana spring totem	yes	trainer level 26	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:329
 elemental	spell	poison cleansing totem	yes	trainer level 22	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:341
 elemental	spell	purge	yes	trainer level 12	ai/playerbot/strategy/shaman/ShamanStrategy.cpp:55
-elemental	spell	searing totem	yes	trainer level 20	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:366
 elemental	spell	stoneclaw totem	yes	trainer level 8	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:337
 elemental	spell	strength of earth totem	yes	trainer level 10	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:357
 elemental	spell	totemic recall	yes	trainer level 20	ai/playerbot/strategy/shaman/ShamanStrategy.cpp:86
 elemental	spell	tremor totem	yes	trainer level 18	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:349
 elemental	spell	water breathing	yes	trainer level 22	ai/playerbot/strategy/shaman/ShamanStrategy.cpp:486
-elemental	spell	water shield	yes-talent	talent node is in the build	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:440
+elemental	spell	water shield	yes-talent	talent node is in the build	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:436
 elemental	spell	water walking	yes	trainer level 28	ai/playerbot/strategy/shaman/ShamanStrategy.cpp:490
 elemental	spell	windfury totem	yes	trainer level 32	ai/playerbot/strategy/shaman/ElementalShamanStrategy.cpp:321
 enhancement	spell	ancestral spirit	yes	trainer level 12	ai/playerbot/strategy/shaman/ShamanStrategy.cpp:79
