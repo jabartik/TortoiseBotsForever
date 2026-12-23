@@ -32,8 +32,10 @@
 #include "PathGenerator.h"
 #include "PhasingHandler.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "SpellAuraDefines.h"
 #include "SpellHistory.h"
+#include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "UpdateFields.h"
 
@@ -123,6 +125,7 @@ struct Fight
     std::map<uint32, uint32> casts;
     bench::BenchTally bench;
     PendingSpellDmg pendingSpellDmg;
+    bench::SwingMiss<ObjectGuid> swingMiss;
 };
 
 std::atomic<uint32> g_activeBenches{ 0 };
@@ -813,6 +816,34 @@ Fight* FindDummyFightLocked(ObjectGuid victimGuid)
 }
 } // namespace
 
+void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome)
+{
+    if (g_activeBenches.load(std::memory_order_relaxed) == 0 || !victim || !attacker)
+        return;
+    std::lock_guard<std::mutex> lock(FightsMutex());
+    Fight* f = FindDummyFightLocked(victim->GetGUID());
+    if (!f)
+        return;
+    Player* owner = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (!owner || owner->GetGUID() != f->botGuid)
+        return;
+    bool const isPet = attacker != owner;
+    bool const crit = outcome == HIT_OUTCOME_CRIT;
+    bool const miss = outcome == HIT_OUTCOME_MISS || outcome == HIT_OUTCOME_DODGE || outcome == HIT_OUTCOME_PARRY ||
+        outcome == HIT_OUTCOME_RESIST;
+    if (!spellId)
+        f->swingMiss.Roll(attacker->GetGUID(), miss);
+    if (!crit && !miss)
+        return;
+    // A proc can miss before it ever hit or was cast, so the row may be new: it needs the spell's name.
+    char const* name = spellId ? TbSpellHelpers::SpellName(sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE))
+        : (isPet ? "pet_melee" : "melee");
+    if (crit)
+        f->bench.RecordCrit(spellId, name, isPet);
+    else
+        f->bench.RecordMiss(spellId, name, isPet);
+}
+
 void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo)
 {
     if (g_activeBenches.load(std::memory_order_relaxed) == 0 || !victim || !attacker)
@@ -827,7 +858,9 @@ void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const*
     bool const isPet = attacker != owner;
     uint32 const spellId = spellInfo ? spellInfo->Id : 0;
     char const* name = spellInfo ? TbSpellHelpers::SpellName(spellInfo) : (isPet ? "pet_melee" : "melee");
-    f->bench.RecordDamage(spellId, name, damage, isPet, false);
+    // A missed swing arrives here with 0 damage and is no hit. It is still marked as seen below, so OnDamage does not count it either.
+    if (spellInfo || !f->swingMiss.Take(attacker->GetGUID(), damage))
+        f->bench.RecordDamage(spellId, name, damage, isPet, false);
     f->pendingSpellDmg = PendingSpellDmg{ attacker->GetGUID(), damage, true };
 }
 
@@ -890,6 +923,8 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 void Update(uint32 /*diff*/) { }
 
 void OnSpellCast(Player* /*player*/, SpellInfo const* /*spellInfo*/) { }
+
+void OnHitOutcome(Unit* /*attacker*/, Unit* /*victim*/, uint32 /*spellId*/, uint8 /*outcome*/) { }
 
 void OnDamageSpell(Unit* /*attacker*/, Unit* /*victim*/, uint32 /*damage*/, SpellInfo const* /*spellInfo*/) { }
 

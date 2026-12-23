@@ -137,6 +137,31 @@ struct SpellRow
     std::uint64_t damage = 0;
 };
 
+// A missed, dodged or parried swing still reaches the damage hook, with 0 damage (the core's Unit::DealMeleeDamage). The roll comes
+// first and is noted here, so the swing is not counted as a hit. A swing that landed and was absorbed or blocked whole has no mark
+// and stays a hit.
+template <class Id>
+struct SwingMiss
+{
+    Id attacker{};
+    bool missed = false;
+
+    void Roll(Id const& who, bool miss)
+    {
+        attacker = who;
+        missed = miss;
+    }
+
+    // True when this damage is the missed swing itself.
+    bool Take(Id const& who, std::uint32_t damage)
+    {
+        if (!missed || !(attacker == who))
+            return false;
+        missed = false;
+        return damage == 0;
+    }
+};
+
 class BenchTally
 {
 public:
@@ -162,6 +187,14 @@ public:
         totalDamage_ += damage;
         if (isPet)
             petDamage_ += damage;
+    }
+
+    // The roll of a crit comes before the damage hook, which counts the hit and the damage: only the crit is counted here.
+    void RecordCrit(std::uint32_t spellId, std::string_view name, bool isPet = false)
+    {
+        SpellRow& row = Entry(spellId, name, isPet);
+        ++row.crits;
+        ++totalCrits_;
     }
 
     void RecordMiss(std::uint32_t spellId, std::string_view name, bool isPet = false)
