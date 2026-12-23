@@ -7,6 +7,7 @@ quest destinations, retiring an in-flight travel target before its destination i
 Run: python3 -m unittest forever/tools/test_quest_travel_reload_wiring.py
 """
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -103,6 +104,32 @@ class QuestTravelReload(unittest.TestCase):
         self.assertIn("TravelInvalidFutureReason(", chooser)
         self.assertIn("reloaded_ = true;", values)
         self.assertIn("reloaded_ = false;", values)
+
+
+class NoStoredQuestPointer(unittest.TestCase):
+    """With the module switched off, a quest reload refreshes no travel destination (ReloadQuestEligibilityAndTravel,
+    live = false) and LoadQuestTravelTable keeps a filled map, so after a re-enable the old destinations are still in use.
+    They must hold the quest id only and cope with a quest that is gone."""
+
+    def test_no_destination_keeps_a_quest_pointer(self):
+        members = re.findall(r"^\s*(?:const\s+)?Quest(?:\s+const)?\s*\*\s*(?:const\s+)?(\w+)\s*(?:=[^;(]*)?;",
+                             MGR_H, re.M)
+        self.assertEqual([], members, "a travel destination stores a Quest pointer that a reload frees")
+        self.assertIn("Quest const* GetQuestTemplate() const { return sObjectMgr->GetQuestTemplate(questId); }",
+                      MGR_H)
+
+    def test_a_removed_quest_is_checked_before_use(self):
+        for signature, name in (("bool QuestRelationTravelDestination::IsPossible(", "quest"),
+                                ("bool QuestObjectiveTravelDestination::IsPossible(", "objectiveQuest"),
+                                ("std::string QuestTravelDestination::GetTitle() const", "quest")):
+            body = function(MGR, signature)
+            lookup = body.index(name + " = GetQuestTemplate();")
+            guard = re.search(r"if \(!%s\)|return %s \?" % (name, name), body[lookup:])
+            self.assertIsNotNone(guard, signature + " uses a removed quest unchecked")
+            self.assertNotIn(name + "->", body[:lookup + guard.start()], signature)
+            self.assertEqual(1, body.count("GetQuestTemplate()"), signature)
+        for signature in ("bool QuestObjectiveTravelDestination::IsActive(", "bool QuestRelationTravelDestination::IsActive("):
+            self.assertNotIn("GetQuestTemplate()->", function(MGR, signature), signature)
 
 
 def lambda_at(text, launch):
