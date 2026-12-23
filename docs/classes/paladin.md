@@ -54,6 +54,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 
 ### Retribution (Melee DPS)
 - Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown.
+- With the *Unsealed Wrath* talent: at three stacks of *Echo of Command*, while *Judgement* is on cooldown, the target is in reach and mana is not low, takes *Seal of Righteousness* for the swing that spends them, then *Seal of Command* again.
 - Uses *Holy Strike* as its melee strike. *Crusader Strike* is not on Forever (no class can learn the client's 2537), so the strike row and its action node are compiled out; without that node's melee fallback, *Holy Strike* gets the tick.
 - Fires *Exorcism* instantly upon *Art of War* procs (procced Exorcism hits any enemy; unprocced Exorcism only hits Undead and Demon targets).
 - Casts *Hammer of Wrath* as an execute when targets drop below 20% health.

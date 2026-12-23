@@ -244,6 +244,8 @@ namespace ai
                 creators["judgement of wisdom"] = [](PlayerbotAI* ai) { return new JudgementOfWisdomTrigger(ai); };
                 creators["judgement of light"] = [](PlayerbotAI* ai) { return new JudgementOfLightTrigger(ai); };
                 creators["seal"] = [](PlayerbotAI* ai) { return new SealTrigger(ai); };
+                creators["unsealed wrath spend"] = [](PlayerbotAI* ai) { return new UnsealedWrathTrigger(ai, false); };
+                creators["unsealed wrath back"] = [](PlayerbotAI* ai) { return new UnsealedWrathTrigger(ai, true); };
                 creators["seal in melee"] = [](PlayerbotAI* ai) { return new SealInMeleeTrigger(ai); };
                 creators["prot seal of wisdom"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of wisdom", TortoiseBots::ProtPaladinSeal::Wisdom); };
                 creators["prot seal of righteousness"] = [](PlayerbotAI* ai) { return new ProtPaladinSealTrigger(ai, "prot seal of righteousness", TortoiseBots::ProtPaladinSeal::Righteousness); };

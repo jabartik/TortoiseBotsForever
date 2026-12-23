@@ -6,9 +6,11 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonPlanMgr.h"
+#include "SpellHistory.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "runtime/policy/class/UnsealedWrathPolicy.h"
 
 using namespace ai;
 
@@ -21,6 +23,25 @@ bool SealTrigger::IsActive()
 		!ai->HasAura("seal of light", target) &&
         !ai->HasAura("seal of wisdom", target) &&
         AI_VALUE2(bool, "combat", "self target");
+}
+
+bool UnsealedWrathTrigger::IsActive()
+{
+    TortoiseBots::UnsealedWrathInputs in;
+    in.talent = bot->HasAura(1310735);
+    if (!in.talent || !AI_VALUE2(bool, "combat", "self target"))
+        return false;
+    in.knowsCommand = ai->HasSpell("seal of command");
+    in.commandUp = ai->HasAura("seal of command", bot);
+    in.righteousnessUp = ai->HasAura("seal of righteousness", bot);
+    if (Aura const* echo = bot->GetAura(1311703))
+        in.commandEchoes = echo->GetStackAmount();
+    Unit* const target = AI_VALUE(Unit*, "current target");
+    in.targetInMelee = target && bot->IsWithinMeleeRange(target);
+    uint32 const judgement = AI_VALUE2(uint32, "spell id", "judgement");
+    in.judgementReady = judgement && !bot->GetSpellHistory()->HasCooldown(judgement);
+    in.lowMana = AI_VALUE2(uint8, "mana", "self target") < sPlayerbotAIConfig.mediumMana;
+    return back ? TortoiseBots::UnsealedWrathGoesBack(in) : TortoiseBots::UnsealedWrathSpends(in);
 }
 
 bool SealInMeleeTrigger::IsActive()
