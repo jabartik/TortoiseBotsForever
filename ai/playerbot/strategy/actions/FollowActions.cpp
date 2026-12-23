@@ -122,10 +122,11 @@ bool FollowAction::Execute(Event& event)
             WorldPosition loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
-                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: at the leader.
+                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: behind the leader
+                // (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
-                if (station.slotRefused && station.formation == formation->GetSerial())
-                    moved = Follow(followTarget, 0, 0);
+                if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
+                    moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }
@@ -447,7 +448,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     {
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
-        bool const refused = station.slotRefused && station.formation == formation->GetSerial(); // #1265: to the leader
+        bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
@@ -707,7 +708,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     {
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
-        bool const refused = station.slotRefused && station.formation == formation->GetSerial(); // #1265: to the leader
+        bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }

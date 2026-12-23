@@ -25,6 +25,7 @@ namespace ai
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
+    void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
 }
 
 namespace ai
@@ -473,6 +474,8 @@ namespace ai
                     return false;
                 bool const hasSlot = station.formation == formation->GetSerial() &&
                     station.slotMap == bot->GetMapId() &&
+                    // a refused slot with no spot in its place (yet) is none
+                    (station.slotRead == FormationSlotRead::Clear || station.slotRead == FormationSlotRead::Replaced) &&
                     (station.settled || station.walking || station.slotFresh);
                 float const masterDistance = AI_VALUE2(float, "distance", "master target");
                 float const slotDistance = hasSlot
@@ -555,7 +558,7 @@ namespace ai
                 bot->IsFlying() || followTarget->IsFlying() || followTarget->IsInFlight())
             {
                 memory.walking = false;
-                memory.slotRefused = false;
+                memory.slotRead = FormationSlotRead::Clear;
                 return false;
             }
             // The follow action owns a dead target's corpse walk; a shape round
@@ -589,6 +592,8 @@ namespace ai
                 FormationStationDistance(botX, botY, memory.settleBotX, memory.settleBotY) <=
                     kFormationStationExitYd;
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
+                memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
+                memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
                 leaderStillSinceSettle && (memory.gaveUp || botStillSinceSettle))
                 return false;
 
@@ -598,6 +603,7 @@ namespace ai
                 memory.walking = false;
                 return false;
             }
+            FormationSlotRead const before = memory.slotRead;
             // The station owns the bot only near its slot: the slot can stand
             // well out from the leader (the outer column of a five-wide line at
             // the dungeon follow range is 8 yd out), so the reach follows the
@@ -606,7 +612,21 @@ namespace ai
                     FormationStationDistance(loc.x, loc.y, leaderX, leaderY)))
             {
                 memory.walking = false;
-                memory.slotRefused = false; // a far follower walks its ordinary way until the station reads the slot again
+                // #1265: a far follower walks its ordinary way; no spot is looked for, and a slot an enemy wakes at is not
+                // followed.
+                if (memory.formation != formation->GetSerial())
+                {
+                    memory = FormationStationMemory();
+                    memory.formation = formation->GetSerial();
+                }
+                std::vector<StandPullIdlePack> idle;
+                FormationIdlePacksRead(ai, bot, idle);
+                memory.slotRead = FormationStationMovingRead(loc.x, loc.y, loc.z, idle.data(), idle.size(),
+                    [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                        return FormationPackSeen(bot, px, py, pz, pack);
+                    });
+                if (FormationStationDropsSlot(before, memory.slotRead))
+                    FormationEndSlotMove(bot, followTarget, memory);
                 return false;
             }
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run only: nothing is read elsewhere).
@@ -618,15 +638,21 @@ namespace ai
             float const leaderZ = followTarget->GetPositionZ();
             FormationStationTick(memory, formation->GetSerial(), botX, botY, leaderX, leaderY,
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
-                sServerFacade.isMoving(bot), WorldTimer::getMSTime(), [&](float& x, float& y, float& z) {
+                sServerFacade.isMoving(bot), WorldTimer::getMSTime(), sServerFacade.isMoving(followTarget),
+                [&](float& x, float& y, float& z, bool leaderStands) {
+                    auto const sees = [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                        return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
+                    };
+                    if (!leaderStands)
+                        return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);
                     return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
-                        taken.data(), taken.size(), [&](StandPullIdlePack const& pack, float px, float py, float pz) {
-                            return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
-                        });
+                        taken.data(), taken.size(), memory.sight, sees);
                 });
+            if (FormationStationDropsSlot(before, memory.slotRead))
+                FormationEndSlotMove(bot, followTarget, memory);
             if (!memory.wantWalk)
                 return false;
-            if (memory.slotRefused)
+            if (memory.slotRead == FormationSlotRead::Replaced)
             {
                 loc.x = memory.slotX;
                 loc.y = memory.slotY;
