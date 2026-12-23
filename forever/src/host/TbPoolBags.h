@@ -46,7 +46,7 @@ void NoteHireReceived(Player* bot, Item* item);
 // the purse it began with (HireTradePolicy.h). Always yes for a bot that is not a hire.
 bool HireMoneyMayLeave(Player* bot, std::uint64_t copper);
 // PlayerScript::OnMoneyChanged, before the change applies: only what the server charges inside a HireServiceCharge, or
-// in flight, lowers the protected start money.
+// as a later flight leg's fare, lowers the protected start money.
 void NoteHireMoneyChange(Player* bot, std::int64_t amount);
 // An item bought back is the hire's own purchase: it is not "received" any more, and neither is a held stack it merged
 // into. `before` is HeldStacks of the entry, taken before the buyback.

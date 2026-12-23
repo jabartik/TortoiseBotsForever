@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string_view>
@@ -493,6 +494,15 @@ bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
 namespace
 {
 thread_local Player const* t_serviceCharge = nullptr;
+
+// What the core takes in flight for a later leg (FlightPathMovementGenerator::LoadPath); the finished leg is off the
+// list by then, so the first two nodes are the leg being charged. 0 = no such leg.
+std::uint64_t LegFare(Player* bot)
+{
+    std::uint32_t path = 0, cost = 0;
+    sObjectMgr->GetTaxiPath(bot->m_taxi.GetTaxiSource(), bot->m_taxi.GetTaxiDestination(), path, cost);
+    return std::uint64_t(std::ceil(cost * bot->GetReputationPriceDiscount(bot->m_taxi.GetFlightMasterFactionTemplate())));
+}
 } // namespace
 
 HireServiceCharge::HireServiceCharge(Player const* bot) : _outer(t_serviceCharge) { t_serviceCharge = bot; }
@@ -538,7 +548,7 @@ void NoteHireMoneyChange(Player* bot, std::int64_t amount)
         return;
     std::uint64_t const spent = std::uint64_t(-amount);
     std::uint64_t const purse = bot->GetMoney() > spent ? bot->GetMoney() - spent : 0;
-    hiretrade::HireSpend const spend = hiretrade::SpendOf(t_serviceCharge == bot, bot->IsInFlight());
+    hiretrade::HireSpend const spend = hiretrade::SpendOf(t_serviceCharge == bot, bot->IsInFlight(), spent, LegFare(bot));
     life.SetStartMoney(bot->GetGUID(),
         hiretrade::StartMoneyAfter(spend, life.StartMoney(bot->GetGUID()), bot->GetMoney(), purse));
 }
