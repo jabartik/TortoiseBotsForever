@@ -12,8 +12,7 @@ int main()
     f.keyOn = true;
     f.recalled = true;
     f.hasAttacker = true;
-    f.backYd = 8.0f;
-    f.fromPointYd = 14.6f; // the t4b mage
+    // No distance of its own: the run ends the recall when the member is back (Dire Maul North: a mage 4.4 yd off walks).
     CHECK(ai::RunRecallWalksFirst(f));
 
     auto without = [&](auto change) { ai::RunRecallFacts g = f; change(g); return ai::RunRecallWalksFirst(g); };
@@ -22,8 +21,5 @@ int main()
     CHECK(!without([](ai::RunRecallFacts& g) { g.hasAttacker = false; }));
     CHECK(!without([](ai::RunRecallFacts& g) { g.casting = true; }));
     CHECK(!without([](ai::RunRecallFacts& g) { g.healNeeded = true; }));
-    // At the edge the run reads it as back: no walking out and in again there.
-    CHECK(!without([](ai::RunRecallFacts& g) { g.fromPointYd = 8.0f; }));
-    CHECK(without([](ai::RunRecallFacts& g) { g.fromPointYd = 8.1f; }));
     return 0;
 }

@@ -38,7 +38,7 @@ class RunRecallWiring(unittest.TestCase):
         text = read("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
         run = body(text, "bool RunRecallTrigger::IsActive()")
         key = run.index('GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true)')
-        self.assertLess(key, run.index("TortoiseBots::run::RunRecallOf(bot, f.backYd)"))
+        self.assertLess(key, run.index("TortoiseBots::run::RunRecallOf(bot)"))
         self.assertIn("bot->getAttackers()", run)
         self.assertIn("f.casting = bot->IsNonMeleeSpellCast(false, false, true);", run)
         self.assertIn("sPlayerbotAIConfig.criticalHealth", run)
@@ -46,10 +46,23 @@ class RunRecallWiring(unittest.TestCase):
         self.assertIn("return ai::RunRecallWalksFirst(f) &&", run)
 
     def test_the_host_answers_only_for_a_live_recall_of_a_running_run(self):
-        run = body(read("forever/src/host/run/TbRun.cpp"), "bool RunRecallOf(Player* member, float& backYd)")
-        for part in ("DungeonRun::State::Running", "standHoldRecallWalkMs", "standHoldRecallName != member->GetName()",
-                     "DungeonRun::StandTankHoldKeeps(", "backYd = DungeonRun::kHoldReturnYd;"):
+        run = body(read("forever/src/host/run/TbRun.cpp"), "bool RunRecallOf(Player* member)")
+        for part in ("DungeonRun::State::Running", "standHoldRecallWalkMs != 0", "standHoldRecallName == member->GetName()",
+                     "DungeonRun::StandTankHoldKeeps("):
             self.assertIn(part, run)
+
+    def test_the_trigger_is_asked_on_every_tick(self):
+        # The 2 s interval of the stay walk's trigger let the next cast start before another look.
+        head = read("ai/playerbot/strategy/triggers/GenericTriggers.h")
+        start = head.index("class RunRecallTrigger")
+        self.assertIn("checkInterval = 1;", head[start:head.index("};", start)])
+
+    def test_the_run_alone_says_when_the_member_is_back(self):
+        # Dire Maul North: the stand is 4.4 yd from the fight point, the run calls the mage off it; no distance rule of our own.
+        run = body(read("ai/playerbot/strategy/triggers/GenericTriggers.cpp"), "bool RunRecallTrigger::IsActive()")
+        self.assertIn("f.recalled = TortoiseBots::run::RunRecallOf(bot);", run)
+        for text in (run, read("ai/playerbot/policy/combat/RunRecallPolicy.h")):
+            self.assertNotIn("backYd", text)
 
     def test_the_key_ships_off(self):
         self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.RecallWalkFirst\s*=\s*0\s*$")

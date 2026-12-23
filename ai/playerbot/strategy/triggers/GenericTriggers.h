@@ -1376,7 +1376,8 @@ namespace ai
     class RunRecallTrigger : public ReturnToStayPositionTrigger
     {
     public:
-        RunRecallTrigger(PlayerbotAI* ai) : ReturnToStayPositionTrigger(ai) {}
+        // Every tick: at the stay walk's 2 s the next cast starts before another look.
+        RunRecallTrigger(PlayerbotAI* ai) : ReturnToStayPositionTrigger(ai) { checkInterval = 1; }
 
         virtual bool IsActive() override;
     };

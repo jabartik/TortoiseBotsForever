@@ -27,7 +27,6 @@
 #include "GenericTriggers.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
-#include "../../../../runtime/StayArrivalPolicy.h"
 #include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
@@ -1956,7 +1955,7 @@ bool RunRecallTrigger::IsActive()
         return false;
     ai::RunRecallFacts f;
     f.keyOn = true;
-    f.recalled = TortoiseBots::run::RunRecallOf(bot, f.backYd);
+    f.recalled = TortoiseBots::run::RunRecallOf(bot);
     if (!f.recalled)
         return false;
     for (Unit* attacker : bot->getAttackers())
@@ -1971,10 +1970,8 @@ bool RunRecallTrigger::IsActive()
         Unit* const hurt = AI_VALUE(Unit*, "party member to heal");
         f.healNeeded = hurt && hurt->GetHealthPct() < sPlayerbotAIConfig.criticalHealth;
     }
-    PositionEntry const stay = AI_VALUE(PositionMap&, "position")["stay"];
-    f.fromPointYd = TortoiseBots::StayPointDistance(bot->GetPositionX() - stay.x, bot->GetPositionY() - stay.y,
-        bot->GetPositionZ() - stay.z);
-    // The stay walk's own rule last (hazards, magma, a walk that rests after failures).
+    // The stay walk's own rule last (its range, hazards, magma, a walk that rests after failures). When the member is back is the
+    // run's to say: it ends the recall.
     return ai::RunRecallWalksFirst(f) && ReturnToStayPositionTrigger::IsActive();
 }
 
