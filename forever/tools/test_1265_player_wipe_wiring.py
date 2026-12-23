@@ -51,6 +51,12 @@ class PlayerWipeWiring(unittest.TestCase):
             self.assertIn(call, run)
         self.assertIn("if (!playerwait::PauseIsHisOwn(rec.pauseCode))", run)
 
+    def test_the_revive_refusals_say_whose_fight_or_run_it_is(self):
+        cmd = text("forever/src/host/player/TbPlayerCmd.cpp")
+        self.assertIn("text = verdict == Verdict::InRun ? ReviveInRunText(bot->GetName())", cmd)
+        self.assertIn("ReviveCombatText(live.callerInCombat)", cmd)
+        self.assertIn('code == "in-run" || code == "in-combat" ? " - " + text', cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

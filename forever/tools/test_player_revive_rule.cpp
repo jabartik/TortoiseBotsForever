@@ -207,6 +207,12 @@ int main()
         CHECK(std::string_view(p::ReviveCodeOf(p::ReviveRefusal::InCombat)) == "in-combat");
     }
 
+    // #1265: a refusal a player can act on says whose fight or run it is, and what to type.
+    CHECK(p::ReviveCombatText(true) == "you are in a fight: get out of it, then type .bot revive all here again");
+    CHECK(p::ReviveCombatText(false) == "that bot is in a fight; try again when it is over");
+    CHECK(p::ReviveInRunText("Flpwar") ==
+        "Flpwar is in a running dungeon run, which brings it back itself; to do it by hand type .bot run pause first");
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
