@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A warrior tank no longer replaces another warrior's stronger or equal Battle Shout with his threat shout, unless a loose enemy has no other answer.
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)
 - Run leader: a pause because a pack holds a resume (`would walk into a live pack`, `a pack holds the way to the firing stand`) now says `resume again to go on anyway`; a second resume lifts that gate once for the step, a stand pull then going as a plain pull (#1265)
