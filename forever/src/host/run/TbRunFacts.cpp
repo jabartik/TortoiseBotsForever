@@ -1685,7 +1685,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         {
             // Issue #1265: an exact hop's row under way reads each member's walk to the landing point (the policy's cue).
             float landX = 0.0f, landY = 0.0f, landZ = 0.0f;
-            if (sameMap && !e.isLead && DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ))
+            if (sameMap && DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ))
                 ReadMemberLandPath(c, bot, landX, landY, landZ, m);
         }
         m.inCombat = e.inCombat;

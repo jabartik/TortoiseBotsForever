@@ -53,6 +53,7 @@ class LandingPathReadWiringTest(unittest.TestCase):
     def test_the_glue_reads_the_landing_path_where_the_policy_asks(self):
         self.assertIn("DungeonRun::HopLandingPathWanted(c.rec->run, e.name, bot->GetPositionZ(), landX, landY, landZ)", FACTS)
         self.assertIn("ReadMemberLandPath(c, bot, landX, landY, landZ, m);", FACTS)
+        self.assertNotIn("!e.isLead && DungeonRun::HopLandingPathWanted", FACTS)  # the lead bot is read like a member
         read = body(FACTS, "void ReadMemberLandPath(", "// ---- creature -> plain observation ----")
         self.assertIn("kLandPathReadMs", read)                  # at most once per 2 s a member
         self.assertIn("QueryPath(c, bot, tx, ty, tz)", read)    # the path to the landing point, not to the lead bot

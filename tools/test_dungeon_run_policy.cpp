@@ -39374,8 +39374,8 @@ static void TestHopCrossedFightStartsWhileThreeAreInTheAir()
 {
     DungeonPlan plan = HopPlan(14, 1, 5);
     Facts f;
-    f.pointFloorZ = [](float, float, float z) { return z; };
     Run r = HopLanded(plan, f, {});
+    f.pointFloorZ = [](float, float, float z) { return z; };
     std::size_t const row = r.step;
     MemberFact a = MemberAt("Mage", 13.5f, 1, 5, 0.5f);
     MemberFact b = MemberAt("Priest", 9.0f, 1, 7, 5.0f);
@@ -39402,8 +39402,8 @@ static void TestHopCrossedLiveNumbersAfterTheFightRowIsDone()
 {
     DungeonPlan plan = HopPlan(14, 1, 5);
     Facts f;
-    f.pointFloorZ = [](float, float, float z) { return z; };
     Run r = HopLanded(plan, f, {});
+    f.pointFloorZ = [](float, float, float z) { return z; };
     std::size_t const row = r.step;
     HopFight(f, true);
     f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Hunter", 14.0f, 1, 5, 0.0f), MemberAt("Priest", 14.5f, 1, 5, 0.5f),
@@ -39423,8 +39423,8 @@ static void TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone()
 {
     DungeonPlan plan = HopPlan(14, 1, 5);
     Facts f;
-    f.pointFloorZ = [](float, float, float z) { return z; };
     Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 14.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+    f.pointFloorZ = [](float, float, float z) { return z; };
     std::size_t const row = r.step;
     Tick(r, f);
     Tick(r, f);
@@ -39458,8 +39458,8 @@ static void TestHopCrossedKnockedLowerNeedsAWalkablePath()
     {
         DungeonPlan plan = HopPlan(14, 1, 5);
         Facts f;
-        f.pointFloorZ = [](float, float, float z) { return z; };
         Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+        f.pointFloorZ = [](float, float, float z) { return z; };
         std::size_t const row = r.step;
         Tick(r, f);
         Tick(r, f);
@@ -39478,6 +39478,90 @@ static void TestHopCrossedKnockedLowerNeedsAWalkablePath()
         Tick(r, f);
         CHECK((r.step != row) == (variant != 0));
     }
+}
+
+// Issue #1265 round 7: ONE judgement notes the lead bot and the members. The lead lands between two ticks, runs 5 yd to a mob and stays
+// there: he is noted by the landing side like the members, the row is done and no 'lead off the launch' pause comes.
+static void TestHopCrossedLeadLandsBetweenTicksAndStandsOffAfterTheFight()
+{
+    for (int variant = 0; variant < 2; ++variant)
+    {
+        DungeonPlan plan = HopPlan(14, 1, 5);
+        Facts f;
+        Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Priest", 14.5f, 1, 5, 0.5f)});
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        std::size_t const row = r.step;
+        f.leadX = 0.5f; // the lead bot is still on the launch while the members are across (noted)
+        f.members[0] = MemberAt("Tanky", 0.5f, 1, 5, 0);
+        Tick(r, f);
+        CHECK(r.hopCrossed.count("Tanky") == 0 && r.hopCrossed.size() == 2);
+        // He lands between two ticks and is 5 yd off the point when the next tick reads him, in the fight he ran to.
+        f.leadX = 9.0f;
+        f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 12.0f, 3, 5, 3.0f), MemberAt("Priest", 17.0f, 1, 5, 8.0f)};
+        HopFight(f, true);
+        Tick(r, f);
+        CHECK(r.hopCrossed.count("Tanky") == 1);
+        if (variant == 1)
+        {
+            // He dies there and is revived there: the party's notes start over and the landing side counts again (the order went out).
+            f.leadAlive = false;
+            f.members.clear();
+            Tick(r, f);
+            CHECK(r.hopCrossed.empty());
+            f.leadAlive = true;
+            f.members = {MemberAt("Tanky", 9.0f, 1, 5, 0), MemberAt("Mage", 12.0f, 3, 5, 3.0f), MemberAt("Priest", 17.0f, 1, 5, 8.0f)};
+            Tick(r, f);
+        }
+        HopFight(f, false);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step != row); // done, and never the lead-off-the-launch pause
+        CHECK(r.note.find("lead bot is") == std::string::npos);
+    }
+}
+
+// Before the crossing order has gone out only the landing's own ring (3 yd) counts, for everybody: a member standing ahead of the
+// launch on a longer hop is not across. After the order the landing side counts.
+static void TestHopCrossedBeforeTheOrderOnlyTheLandingRingCounts()
+{
+    DungeonPlan plan = HopPlan(8, 1, 5);
+    Facts f;
+    Run r = HopGatherStart(plan, f, {MemberAt("Ahead", 4.5f, 1, 5, 4.5f)});
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    std::size_t const row = r.step;
+    Tick(r, f);
+    CHECK(r.hopOrderedRow != row && r.hopCrossed.count("Ahead") == 0); // 4.5 yd from the landing, nearer it than the launch: not yet
+    r.hopOrderedRow = row; // the crossing order has gone out
+    Tick(r, f);
+    CHECK(r.hopCrossed.count("Ahead") == 1);
+}
+
+// The lead bot gets the same height and path check as a member: knocked 2.4 yd below the landing with no way read, he loses the note and
+// does not get it back on the landing side; a fresh walkable path of at most 25 yd (or the 3 yd landing) notes him again.
+static void TestHopCrossedLeadBelowTheLandingNeedsAPath()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Mage", 13.5f, 1, 5, 0.5f), MemberAt("Stay", 0.5f, 1, 5, 14.0f)});
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    Tick(r, f);
+    Tick(r, f);
+    CHECK(r.hopCrossed.count("Tanky") == 1);
+    MemberFact lead = MemberAt("Tanky", 12.0f, 1, 2.6f, 0);
+    lead.landPathRead = true;
+    lead.landPathReaches = false;
+    f.leadX = 12.0f;
+    f.leadZ = 2.6f;
+    f.members[0] = lead;
+    Tick(r, f);
+    CHECK(r.hopCrossed.count("Tanky") == 0); // read, no way: his note is gone
+    f.members[0].landPathRead = false; // the next read is not in yet: he does not flip back
+    Tick(r, f);
+    CHECK(r.hopCrossed.count("Tanky") == 0);
+    f.members[0].landPathRead = true;
+    f.members[0].landPathReaches = true;
+    f.members[0].landPathLenYd = 20.0f;
+    Tick(r, f);
+    CHECK(r.hopCrossed.count("Tanky") == 1);
 }
 
 // AiPlayerbot.DungeonRunAggroEstimate: a pull expected to bring more joiners
@@ -115706,6 +115790,9 @@ int main()
     TestHopCrossedLiveNumbersAfterTheFightRowIsDone();
     TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone();
     TestHopCrossedKnockedLowerNeedsAWalkablePath();
+    TestHopCrossedLeadLandsBetweenTicksAndStandsOffAfterTheFight();
+    TestHopCrossedBeforeTheOrderOnlyTheLandingRingCounts();
+    TestHopCrossedLeadBelowTheLandingNeedsAPath();
     TestHopCrossedFightOnTheLandingRowDoneAtOnce();
     TestHopCrossedOneStayedBehindIsTheOnlyOneResentAndNamed();
     TestWalkBackReplaysTheExactPoint();
