@@ -261,8 +261,10 @@ namespace ai
             float const slack = dist >= s.wakeYd ? 0.5f : 0.01f;
             if (dist >= s.wakeYd + marginYd || !sees(i, p))
                 continue;
-            // No nearer than the bot stands is no harm only from a mob that sees him there: round a corner it is news.
-            if (dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack && sees(i, from))
+            // No nearer than the bot stands is no harm only from a mob that sees him there and could reach that height:
+            // round a corner, or from a ledge above it, it is news.
+            if (dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack &&
+                std::fabs(from.z - s.z) <= s.upYd && sees(i, from))
                 continue;
             return true;
         }
@@ -411,7 +413,8 @@ namespace ai
         return AoeLastResort::Stays;
     }
 
-    constexpr float kAoePackReadYd = 70.0f;
+    // The longest walk (30 yd) plus the core's widest aggro range (45 yd), the margin and both bodies.
+    constexpr float kAoePackReadYd = 85.0f;
     constexpr unsigned kAoePackReadMs = 1000;
 
     // The guard reads the enemies itself: a shared value list is refreshed on one clock per bot and may hand back an old or an

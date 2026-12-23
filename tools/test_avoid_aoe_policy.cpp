@@ -538,6 +538,14 @@ static void TestKeepLanding()
     CHECK(ai::AoeKeptJudge(out, true, {7.5f, 0.0f, 0.0f}, 1200, {under}, NoPack) == ai::AoeKeptVerdict::Release);
     // Another movement (a player's order, a teleport) or the arrival: not ours to stop.
     CHECK(ai::AoeKeptJudge(out, false, {3.0f, 0.0f, 0.0f}, 1300, {under}, NoPack) == ai::AoeKeptVerdict::Over);
+    // Moving away is no harm only for a start the mob could reach: 7 yd above it with a 6 yd limit, the walk down into
+    // reach is news although every step is farther off.
+    std::vector<ai::AoeSleeper> const below{{0.0f, 0.0f, 0.0f, 16.5f, 6.0f}};
+    CHECK(ai::AoeWalkWakes(below, {{10.0f, 0.0f, 7.0f}, {14.0f, 0.0f, 5.0f}}, SeesAll));
+    CHECK(!ai::AoeWalkWakes(below, {{10.0f, 0.0f, 5.0f}, {14.0f, 0.0f, 5.0f}}, SeesAll)); // it could reach him there already
+    // The read covers the longest walk plus the core's widest aggro range (45 yd), the margin and both bodies.
+    CHECK(ai::kAoePackReadYd >= ai::kAoePackMemberYd + 45.0f + ai::kAoePackMarginYd + 5.0f);
+    CHECK(ai::kAoePackReadYd >= ai::kAoePackTrailBackYd + 45.0f + ai::kAoePackMarginYd + 5.0f);
     std::cout << "  [PASS] a kept walk is judged by its own route and margin, stopped when unsafe, released when clear\n";
 }
 
