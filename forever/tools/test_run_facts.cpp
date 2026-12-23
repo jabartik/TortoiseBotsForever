@@ -3535,6 +3535,14 @@ int main(int argc, char** argv)
             fail("boss fought early: a pull row is not a boss row");
         if (fx::BossFoughtBeforeHisRow(r, two.steps[3]))
             fail("boss fought early: a second kill of one entry is not proven by the first");
+        ai::DungeonPlan looted;
+        looted.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Loot, 10220),
+            row(ai::PlanStepKind::Loot, 10268), row(ai::PlanStepKind::Boss, 10268) };
+        r.plan = &looted;
+        if (fx::BossFoughtBeforeHisRow(r, looted.steps[0]))
+            fail("boss fought early: a later loot row of his keeps the body search");
+        if (!fx::BossFoughtBeforeHisRow(r, looted.steps[3]))
+            fail("boss fought early: an earlier loot row wants no body of this kill");
     }
 
     // ---- the scenarios ----

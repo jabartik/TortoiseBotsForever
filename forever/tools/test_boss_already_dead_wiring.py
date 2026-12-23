@@ -17,6 +17,20 @@ class BossAlreadyDead(unittest.TestCase):
         self.assertIn("midbind::BossRecord BossRecordOf(Map* map, std::uint32_t entry);",
                       (RUN / "TbRunMidBind.h").read_text(encoding="utf-8"))
 
+    def test_the_slice_build_holds_the_real_body(self):
+        code = (RUN / "TbRunMidBind.cpp").read_text(encoding="utf-8")
+        real, stubs = code.split("\n#else\n")           # the module is built with TORTOISEBOTS_SLICE1: the first half
+        self.assertIn("script->GetBossState(boss)", real)
+        self.assertNotIn("GetBossState", stubs)
+        self.assertIn("BossRecordOf(Map*, std::uint32_t)", stubs)
+        after = real[real.index("midbind::BossRecord BossRecordOf(Map* map"):]
+        self.assertNotIn("namespace\n{", after)         # outside the file's own anonymous namespace
+
+    def test_a_later_loot_row_keeps_the_body_search(self):
+        pure = (RUN / "TbRunFactsPure.h").read_text(encoding="utf-8")
+        rule = pure[pure.index("inline bool BossFoughtBeforeHisRow"):]
+        self.assertIn("PlanStepKind::Loot : DungeonRun::PlanStepKind::Boss", rule[:900])
+
 
 if __name__ == "__main__":
     unittest.main()
