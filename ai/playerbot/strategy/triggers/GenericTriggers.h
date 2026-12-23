@@ -9,6 +9,7 @@
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
+#include "playerbot/policy/travel/TravelRequestGatePolicy.h"
 #include "SpellAuraDefines.h"
 #include "DungeonTriggers.h"
 
@@ -804,6 +805,20 @@ namespace ai
     public:
         ValueTrigger(PlayerbotAI* ai, std::string name = "val", int checkInterval = 1) : Trigger(ai, name, checkInterval), Qualified() {}
         virtual bool IsActive() override { name = getQualifier();  return AI_VALUE(bool, getQualifier()); }
+    };
+
+    // `val` for a travel request row: while a trip runs the request would be refused, so the need is not read
+    // (policy/travel/TravelRequestGatePolicy.h).
+    class TravelRequestTrigger : public ValueTrigger
+    {
+    public:
+        TravelRequestTrigger(PlayerbotAI* ai) : ValueTrigger(ai, "travel request") {}
+        virtual bool IsActive() override
+        {
+            name = getQualifier();
+            return ai::TravelRequestWanted([&] { return AI_VALUE(bool, "travel target active"); },
+                [&] { return AI_VALUE(bool, getQualifier()); });
+        }
     };
 
     class SnareTargetTrigger : public DebuffTrigger
