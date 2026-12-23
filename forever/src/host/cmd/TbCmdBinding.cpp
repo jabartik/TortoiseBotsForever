@@ -636,6 +636,10 @@ L::Facts FactsFor(ObjectGuid commander, Meta& m, Player* commanderPlayer, Player
         RefreshPlayerLed(m, group ? group->GetLeaderGUID().GetCounter() : 0, commander);
     }
     facts.leadDeadGraceMs = store::LeadDeadGraceMs();
+    // #1265: a player's run keeps its binding through the lead's death; the grace starts when the run ends.
+    facts.runHoldsLead = lead && (m.flags & L::FlagInParty) && run::PlayerRunHolds(lead->GetGUID(), commander);
+    if (facts.runHoldsLead && m.leadDeadSinceMs)
+        m.leadDeadSinceMs = NowMs();
     facts.commanderOnline = commanderPlayer != nullptr;
     facts.commanderGraceMs = store::CommanderGraceMs();
     if (!facts.commanderOnline && m.commanderGoneSinceMs)

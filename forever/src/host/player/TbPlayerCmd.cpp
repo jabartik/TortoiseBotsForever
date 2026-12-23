@@ -1302,12 +1302,12 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         if (verdict != Verdict::Allowed)
         {
             code = CodeOf(verdict);
-            text = "you may not revive that bot";
+            text = verdict == Verdict::InRun ? ReviveInRunText(bot->GetName()) : std::string("you may not revive that bot");
         }
         else if (refusal != ReviveRefusal::None)
         {
             code = ReviveCodeOf(refusal);
-            text = ReviveText(refusal);
+            text = refusal == ReviveRefusal::InCombat ? ReviveCombatText(live.callerInCombat, args.all ? std::string("all") : bot->GetName()) : std::string(ReviveText(refusal));
         }
         else if (!caller.gm && !s_reviveTestMode &&
                  SummonCooldownLeft(nowMs, ReviveStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, waitLeft))
@@ -1365,7 +1365,8 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         {
             ++refused;
             if (args.all)
-                rows.push_back("TortoiseBots: revive-row " + bot->GetName() + ": refused " + code);
+                rows.push_back("TortoiseBots: revive-row " + bot->GetName() + ": refused " + code +
+                    (code == "in-run" || code == "in-combat" ? " - " + text : std::string()));
             else
             {
                 singleCode = code;

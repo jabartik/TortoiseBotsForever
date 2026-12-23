@@ -2002,7 +2002,8 @@ TortoiseBots.Run.MoveHealerGather = 0
 #                     can fetch it; then it walks as before. A route that reaches its goal is walked, however far round
 #                     it goes, and so is one that ends within spell distance of the lead bot on its floor. A player's
 #                     order is obeyed.
-#                     0 keeps the walk as before. Re-read on .reload config.
+#                     0 keeps the walk as before. Re-read on .reload config; a running run uses
+#                     the new value on its next tick.
 #        Default:     0
 #
 

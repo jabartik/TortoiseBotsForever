@@ -13,7 +13,10 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -83,6 +86,48 @@ inline ReleaseAction DecideRelease(bool partyInCombat, uint32_t sinceMs, uint32_
     if (handOrderSinceStop)
         return ReleaseAction::ReleaseSkipStay;
     return ReleaseDue(partyInCombat, sinceMs, nowMs) ? ReleaseAction::Release : ReleaseAction::Wait;
+}
+
+// A natural end while something still attacks the party (Stratholme: the Crimson Riflemen outlive Willey): the end's stay and combat
+// drops wait until nothing has attacked it for kEndQuietMs, at most kEndFightMaxMs after the end. `quietSinceMs` is the record's own
+// clock of that quiet (0: attacked, or not read yet).
+constexpr uint32_t kEndQuietMs = 3000;
+constexpr uint32_t kEndFightMaxMs = 60000;
+
+inline ReleaseAction DecideEndRelease(bool attacked, uint32_t& quietSinceMs, uint32_t sinceMs, uint32_t nowMs, bool handOrderSinceEnd)
+{
+    if (handOrderSinceEnd)
+        return ReleaseAction::ReleaseSkipStay;
+    if (attacked)
+        quietSinceMs = 0;
+    else if (!quietSinceMs)
+        quietSinceMs = nowMs ? nowMs : 1;
+    bool const quiet = quietSinceMs && nowMs - quietSinceMs >= kEndQuietMs;
+    return quiet || nowMs - sinceMs >= kEndFightMaxMs ? ReleaseAction::Release : ReleaseAction::Wait;
+}
+
+// The end's fight is still the run's: who of the party in the world (name, alive) died since the last look (`seenDead` keeps each
+// death once; a raised member's mark goes), and whether every one of them is dead.
+struct EndFightLook
+{
+    std::vector<std::string> newlyDead;
+    bool wiped = false;
+};
+
+inline EndFightLook LookAtEndFight(std::set<std::string>& seenDead, std::vector<std::pair<std::string, bool>> const& inWorld)
+{
+    EndFightLook look;
+    bool anyAlive = false;
+    for (auto const& [name, alive] : inWorld)
+        if (alive)
+        {
+            anyAlive = true;
+            seenDead.erase(name);
+        }
+        else if (seenDead.insert(name).second)
+            look.newlyDead.push_back(name);
+    look.wiped = !inWorld.empty() && !anyAlive;
+    return look;
 }
 
 // A start over a party whose stopped run still waits for its release: the new run wins, and the old release runs BEFORE the start changes anything (it must
@@ -165,6 +210,18 @@ inline bool LeadReadTick(LeadWatch& w, bool leadDead, uint32_t dtMs)
 }
 
 // The pause note of the unreadable lead (a resume goes on, a stop ends the run).
+// #1265: in a player's party a lead bot dead for the binding's grace pauses the run (the binding stays while the run lives).
+inline bool DeadLeadPauseDue(bool playersParty, bool running, uint32_t deadMs, int64_t graceMs)
+{
+    return playersParty && running && graceMs >= 0 && static_cast<int64_t>(deadMs) >= graceMs;
+}
+
+inline std::string DeadLeadPauseNote(std::string const& leadName, uint32_t deadMs)
+{
+    return "the lead bot " + leadName + " has been dead for " + std::to_string(deadMs / 1000) +
+        " s: get out of the fight, .bot revive all, then .bot run resume";
+}
+
 inline std::string UnreadableLeadNote(std::string const& leadName, uint32_t waitedMs)
 {
     return "lead-unreadable: the lead bot " + leadName + " has been out of the world or mid-teleport for " + std::to_string(waitedMs / 1000) +

@@ -1818,7 +1818,8 @@ bool FarRescueOwnsBody(Party const& ctx, Player* bot)
 // far-body rescue raises it at the lead bot where its rules allow, and the run's note says what it waits for meanwhile.
 bool RezBodyHeldByRun(Party const& ctx, Player* bot)
 {
-    if (!ctx.fromRun || !ctx.runRec)
+    // #1265: in a player's party the held body is released with the others (DungeonRun::PlayerPartyReleasesHeld).
+    if (!ctx.fromRun || !ctx.runRec || ctx.runRec->run.heldBodiesRelease)
         return false;
     std::vector<std::string> const& held = ctx.runRec->rezBodyHeld;
     return std::find(held.begin(), held.end(), bot->GetName()) != held.end();

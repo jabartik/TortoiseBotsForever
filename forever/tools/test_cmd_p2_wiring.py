@@ -655,7 +655,7 @@ MUTATIONS = {
     # a named player's guid taken as the lead itself (the lead is never the commander)
     "lead-any-named": ("    if (facts.namedLeader && facts.namedLeaderIsBotOfCommander)\n        return facts.namedLeader;",
                        "    if (facts.namedLeader)\n        return facts.namedLeader;"),
-    "dead-grace": ("if (!facts.leadAlive && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)",
+    "dead-grace": ("if (!facts.leadAlive && !facts.runHoldsLead && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)",
                    "if (!facts.leadAlive)"),
     "away-grace": ("if (!facts.commanderOnline && facts.commanderGoneMs >= facts.commanderGraceMs && facts.commanderGraceMs >= 0)",
                    "if (!facts.commanderOnline)"),
