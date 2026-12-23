@@ -1162,12 +1162,12 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     };
     bool pending = false;
     bool checkOwed = false;
-    int pick = DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
-        pending, checkOwed);
+    // With a ledge line and no clear point on this side, the scan goes on to the points near the edge and takes the farthest out.
+    float const hereClearYd = nearDist - closest->radius;
+    int const pick = DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
+        pending, checkOwed, line.on ? &hereClearYd : nullptr);
     if (checkOwed)
         sHazardReads.Owe(bot->GetGUID().GetCounter());
-    if (pick < 0 && line.on && inside && !pending)
-        pick = DungeonRun::HazardRestFarthestPoint(scan.points, nearDist - closest->radius);
     if (pick < 0)
     {
         m.hazardOutPending = pending; // reads still to come: the rest waits for them

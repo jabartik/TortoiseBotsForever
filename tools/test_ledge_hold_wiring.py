@@ -343,7 +343,9 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         self.assertLess(read.index("ai::LedgeHoldExitAllowed(line,"), read.index("scan.points.push_back(c);"))
         self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line);", read)
         self.assertIn("!sameLine", read)
-        self.assertLess(read.index("DungeonRun::HazardRestScanTick("), read.index("DungeonRun::HazardRestFarthestPoint("))
+        self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr);", read)
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn("return HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);", policy)
         walk = body(facts, r"void ReadHazardWalk\(")
         self.assertIn("c.pathOk = ai::LedgeHoldExitAllowed(line,", walk)
 
