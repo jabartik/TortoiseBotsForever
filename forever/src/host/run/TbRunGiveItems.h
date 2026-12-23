@@ -59,6 +59,16 @@ void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> c
 // it at once, one between two places when it has landed.
 void TakeGiven(RunRec& rec, ObjectGuid bot = ObjectGuid::Empty);
 
+// The one answer to "is `bot` still this run's": its leader or a member it bound, in a party with the leader, under the
+// command the run has it (a player-led run's player; else the leader, or for the tank the player the run started on).
+bool RunsBot(RunRec const& rec, ObjectGuid bot);
+
+// Everything the run lent `bot` goes back: the items and what a sneak row lent.
+void TakeLoans(RunRec& rec, ObjectGuid bot);
+
+// TakeLoans for each holder that is no longer the run's, whatever ended that. Every update, in any state of the run.
+void TakeLostLoans(RunRec& rec);
+
 // World thread, every update: destroys what was asked back from a bot in the world (one between two places waits) and
 // drops the entries of a character with no Player object.
 void SweepRunItems();

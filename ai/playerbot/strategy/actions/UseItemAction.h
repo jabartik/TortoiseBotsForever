@@ -135,6 +135,8 @@ namespace ai
         virtual uint32 GetItemId() override
         {
             std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", getName());
+            // A dungeon run's loan the bot may no longer use is not its item.
+            items.remove_if([this](Item* item) { return TortoiseBots::RunGivenItems::Barred(item->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
             if (items.empty())
             {
                 return sRandomItemMgr.GetRandomPotion(bot->GetLevel(), effect);

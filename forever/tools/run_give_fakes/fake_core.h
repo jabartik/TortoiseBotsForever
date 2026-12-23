@@ -675,6 +675,17 @@ namespace TortoiseBots
 {
 inline uint8 BackpackSlotEnd(Player const* player) { return uint8(INVENTORY_SLOT_ITEM_START + player->GetInventorySlotCount()); }
 
+namespace h3
+{
+inline std::map<ObjectGuid, ObjectGuid>& Commanders() { static std::map<ObjectGuid, ObjectGuid> table; return table; }
+inline ObjectGuid StoredCommander(ObjectGuid bot)
+{
+    auto const it = Commanders().find(bot);
+    return it == Commanders().end() ? ObjectGuid::Empty : it->second;
+}
+inline ObjectGuid CommanderGuid(ObjectGuid bot) { return StoredCommander(bot); }
+}
+
 class BotMgr
 {
 public:
@@ -739,7 +750,17 @@ struct RunRec
     bool giveRun = false;
     std::set<ObjectGuid> bagsFullLogged;
     std::set<ObjectGuid> potionsRefusedLogged;
+    bool releasePending = false;
+    ObjectGuid commander;          // a player-led run's player
+    ObjectGuid bindingPlayer;      // a bot-led run started on a player's binding
 };
+inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
+
+namespace sneakrow
+{
+inline std::vector<ObjectGuid>& Restored() { static std::vector<ObjectGuid> bots; return bots; }
+inline void RestoreBot(ObjectGuid, ObjectGuid bot) { Restored().push_back(bot); }
+}
 
 inline std::vector<RunRec*>& Records()
 {

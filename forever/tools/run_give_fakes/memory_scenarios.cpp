@@ -211,8 +211,115 @@ static void OneBotsTakeBackLeavesTheOthers()
     EXPECT(w.bot->GetItemCount(kKey) == 1, "another bot's item was taken");
 }
 
+// The tank and one bound member, each with a lent key and a lent potion.
+struct Loans : World
+{
+    Player* member = AddPlayer(2);
+    ObjectGuid const outsider = ObjectGuid::Create<HighGuid::Player>(99);
+    Loans()
+    {
+        h3::Commanders().clear();
+        sneakrow::Restored().clear();
+        group->slots.push_back({ member->guid, member->name });
+        member->group = group;
+        rec->bound[member->guid] = {};
+        h3::Commanders()[member->guid] = bot->guid;
+        for (Player* who : { bot, member })
+        {
+            GiveRunItem(who, kKey, 1, rec->runId, RunGivenItems::Kind::Needed);
+            GiveRunItem(who, 13446, 5, rec->runId, RunGivenItems::Kind::Potion);
+        }
+    }
+    static bool Barred(Player* who, uint32 item)
+    {
+        Item* const stack = who->First(item);
+        return stack && RunGivenItems::Barred(stack->guid.GetCounter(), who->guid.GetCounter());
+    }
+    static uint32 Held(Player* who) { return who->GetItemCount(kKey) + who->GetItemCount(13446); }
+    void Update()
+    {
+        TakeLostLoans(*rec);
+        SweepRunItems();
+    }
+};
+
+static void ATakenOverBotLosesEveryLoan()
+{
+    Loans w;
+    w.Update();
+    EXPECT(w.Held(w.member) == 6 && !w.Barred(w.member, kKey), "a member of the run lost its loans");
+    h3::Commanders()[w.member->guid] = w.outsider;
+    EXPECT(w.Barred(w.member, kKey) && w.Barred(w.member, 13446), "a taken over bot may still use a loan before the update");
+    EXPECT(!w.Barred(w.bot, 13446), "the tank's potion was barred too");
+    w.Update();
+    EXPECT(w.Held(w.member) == 0, "a taken over bot kept a loan");
+    EXPECT(w.Held(w.bot) == 6, "the tank lost its loans");
+    EXPECT(!sneakrow::Restored().empty() && sneakrow::Restored().back() == w.member->guid, "what a sneak row lent stayed");
+    GiveNeeded(*w.rec, w.bot, { { w.member->name, kKey } });
+    EXPECT(w.Held(w.member) == 0, "a taken over bot got an item again");
+}
+
+static void TheTankTakenOverLosesItsLoansToo()
+{
+    Loans w;
+    w.rec->bindingPlayer = w.outsider;
+    h3::Commanders()[w.bot->guid] = w.outsider;       // the player the run started on: still the run's
+    w.Update();
+    EXPECT(w.Held(w.bot) == 6, "the binding player's own tank lost its loans");
+    h3::Commanders()[w.bot->guid] = ObjectGuid::Create<HighGuid::Player>(98);
+    w.Update();
+    EXPECT(w.Held(w.bot) == 0, "the tank somebody else took over kept a loan");
+}
+
+static void APlayerLedRunsBotStaysUnderItsPlayer()
+{
+    Loans w;
+    w.rec->commander = w.outsider;
+    h3::Commanders()[w.bot->guid] = w.outsider;
+    h3::Commanders()[w.member->guid] = w.outsider;
+    w.Update();
+    EXPECT(w.Held(w.bot) == 6 && w.Held(w.member) == 6, "a player-led run's bots lost their loans");
+    h3::Commanders()[w.member->guid] = ObjectGuid::Empty;
+    w.Update();
+    EXPECT(w.Held(w.member) == 0 && w.Held(w.bot) == 6, "a released bot of a player-led run kept a loan");
+}
+
+static void LeavingWhileTheReleaseWaitsTakesAtOnce()
+{
+    Loans w;
+    w.rec->stopped = true;
+    w.rec->endedMs = 1;
+    w.rec->releasePending = true;
+    w.Update();
+    EXPECT(w.Held(w.member) == 6 && !w.Barred(w.member, 13446), "the party's fight after a stop lost its potions");
+    Group other;
+    other.slots = { { w.member->guid, w.member->name } };
+    w.group->slots.pop_back();
+    w.member->group = &other;
+    EXPECT(w.Barred(w.member, 13446), "a member who left may still drink before the update");
+    w.Update();
+    EXPECT(w.Held(w.member) == 0, "a member who left kept a loan");
+    EXPECT(w.Held(w.bot) == 6, "the tank lost its loans");
+}
+
+static void AReleasedRunsLoanIsBarredAndOwnItemsNeverAre()
+{
+    Loans w;
+    Item* own = w.member->Loot(13444, 2);
+    w.rec->endedMs = 1;                 // ended, nothing pending
+    EXPECT(w.Barred(w.member, 13446), "a released run's loan is still usable");
+    EXPECT(!RunGivenItems::Barred(own->guid.GetCounter(), w.member->guid.GetCounter()), "an own item was barred");
+    Records().clear();
+    EXPECT(w.Barred(w.member, 13446), "a forgotten run's loan is still usable");
+}
+
 int main()
 {
+    ATakenOverBotLosesEveryLoan();
+    TheTankTakenOverLosesItsLoansToo();
+    APlayerLedRunsBotStaysUnderItsPlayer();
+    LeavingWhileTheReleaseWaitsTakesAtOnce();
+    AReleasedRunsLoanIsBarredAndOwnItemsNeverAre();
     GiveSaveCrashLoadNoItem();
     AChangedItemIsSavedAndStillGone();
     AGivenItemInABagIsNotSaved();

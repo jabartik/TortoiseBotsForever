@@ -54,12 +54,11 @@ class SkipCancelsQueuedWork(unittest.TestCase):
 class RosterBoundsEveryGrant(unittest.TestCase):
     def test_give_filters_by_roster(self):
         give = text("run/TbRunGiveItems.cpp")
-        on_roster = function_body(give, r"bool OnRoster\(RunRec const& rec, ObjectGuid guid\)\s*\{")
-        self.assertIn("guid == rec.leader", on_roster)
-        self.assertIn("rec.bound.count(guid)", on_roster)
+        runs_bot = function_body(give, r"bool RunsBot\(RunRec const& rec, ObjectGuid guid\)\s*\{")
+        self.assertIn("guid != rec.leader && !rec.bound.count(guid)", runs_bot)
         body = function_body(give, r"void GiveNeeded\(RunRec& rec, Player\* lead, std::vector<RunItemNeed::GiveOrder> const& orders\)\s*\{")
-        self.assertIn("OnRoster(rec, bot->GetGUID())", body)
-        self.assertLess(body.index("OnRoster(rec, bot->GetGUID())"), body.index("GiveRunItem(bot, order.item"))
+        self.assertIn("RunsBot(rec, bot->GetGUID())", body)
+        self.assertLess(body.index("RunsBot(rec, bot->GetGUID())"), body.index("GiveRunItem(bot, order.item"))
         # ownership is still read right before the grant
         self.assertLess(body.index("HasItemCount(order.item"), body.index("GiveRunItem(bot, order.item"))
 
@@ -67,8 +66,14 @@ class RosterBoundsEveryGrant(unittest.TestCase):
         give = text("run/TbRunGiveItems.cpp")
         body = function_body(give, r"bool TickGiven\(RunRec& rec, Player\* lead, bool realPlayer\)\s*\{")
         self.assertIn("in.groupBots.push_back(rec.leader.GetCounter())", body)
+        self.assertIn("RunsBot(rec, entry.first)", body)
         self.assertIn("rec.bound", body)
         self.assertNotIn("group->GetMemberSlots()", body)
+
+    def test_a_start_knows_whose_the_tank_is_before_it_gives(self):
+        run = text("run/TbRun.cpp")
+        body = function_body(run, r"StartOutcome StartRun\(Player\* leader, ai::DungeonPlan const\* plan,[^)]*\)\s*\{")
+        self.assertLess(body.index("rec->bindingPlayer = BindingPlayerOf("), body.index("GiveNeeded(*rec, leader, needs.give)"))
 
     def test_player_led_start_fills_the_roster_before_it_gives(self):
         run = text("run/TbRun.cpp")

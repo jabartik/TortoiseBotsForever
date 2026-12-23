@@ -44,11 +44,6 @@ bool RealPlayerIn(Group const* group)
             return true;
     return false;
 }
-
-bool OnRunRoster(RunRec const& rec, ObjectGuid guid)
-{
-    return guid == rec.leader || rec.bound.count(guid) != 0;
-}
 }
 
 void StockRunPotions(RunRec& rec, bool atStart)
@@ -70,7 +65,7 @@ void StockRunPotions(RunRec& rec, bool atStart)
         entry.hostBot = BotMgr::Instance().IsBot(slot.guid);
         entry.hired = HireLifecycle::Instance().IsHired(slot.guid);
         entry.playersOwn = BotMgr::Instance().IsOwnedBot(slot.guid);
-        entry.onRoster = OnRunRoster(rec, slot.guid);
+        entry.onRoster = RunsBot(rec, slot.guid);
         entry.tank = slot.guid == rec.leader || PlayerbotAI::IsTank(member);
         entry.level = member->GetLevel();
         entry.manaUser = member->GetMaxPower(POWER_MANA) > 0;
@@ -114,7 +109,7 @@ void TickRunPotions(RunRec& rec)
     for (uint64_t bot : holders)
     {
         ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(bot);
-        bool const inRunParty = guid == rec.leader || (OnRunRoster(rec, guid) && group && group->IsMember(guid));
+        bool const inRunParty = RunsBot(rec, guid);
         if (RunPotions::TakesBack(realPlayer, inRunParty))
             RunGivenItems::TakeBack(rec.runId, bot, &potion);
     }
