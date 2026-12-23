@@ -1480,6 +1480,7 @@ constexpr std::uint32_t kWaitWalkerTryMs = 120000;
 // #946 (Maraudon run 13): a pull row finishes only its own pack's runners, but the Spewed Larva 13533 joined five pull fights
 // of the first leg as a runner at 2-14 % and was never killed. A joiner (an engaged unit of no row of this step) running at this
 // health or under is finished as well, on the same terms as the row's own (the leash, the pack read, the liquid veto).
+// TortoiseBots.Run.FleeFinishJoinerPct raises it (Maraudon orange: larvae flee at 12-22 %).
 constexpr float kFleeFinishJoinerPct = 10.0f;
 // ... and the chase line's pack check (FleeChaseIntoPack) starts this far off the lead bot's own spot.
 constexpr float kGuardChaseLineSkipYd = 8.0f;
@@ -1615,6 +1616,7 @@ static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines 
 static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.StandPullAdoptArrival default is on");
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
+static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
@@ -55092,7 +55094,8 @@ inline const UnitFact* FleeFinishTarget(const Run& r, const Facts& f)
         // A joiner of the row's fight (#946): only at kFleeFinishJoinerPct or under, and only a unit engaged with the party.
         bool const joiner = ownRow && engagedWithParty &&
             static_cast<std::uint64_t>(u.health) * 100u <=
-                static_cast<std::uint64_t>(u.maxHealth) * static_cast<std::uint64_t>(kFleeFinishJoinerPct);
+                static_cast<std::uint64_t>(u.maxHealth) *
+                    static_cast<std::uint64_t>(Tuning().fleeFinishJoinerPct ? Tuning().fleeFinishJoinerPct : kFleeFinishJoinerPct);
         if (ownRow ? !(StepOwnEngagedUnit(r, f, u) || joiner) : !engagedWithParty)
             return;
         if (FleeRunnerInLiquid(f, u))

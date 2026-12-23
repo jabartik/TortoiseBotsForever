@@ -44,6 +44,7 @@ DEFAULTS = {
     "StandPullAdoptArrival": "1",
     "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
+    "FleeFinishJoinerPct": "0",
     "StealthPassedDeadClear": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
