@@ -82,6 +82,7 @@ inline FakeDb gDb;
 
 // ---------------------------------------------------------------------------------------------------- items
 class Player;
+struct WorldSession;
 
 struct ItemTemplate
 {
@@ -365,48 +366,79 @@ public:
         return n;
     }
 
+    // Player::CanStoreItem (`source` null: a new item). A named slot first, then the named bag, then everywhere; in each,
+    // stacks with room before empty slots. Only the TARGET's loot mark stops a merge (CanBeMergedPartlyWith). The mark on
+    // the source stops nothing: CanTakeMoreSimilarItems answers LOOT_GONE for it and leaves the rejected count at 0, so
+    // the core goes on with the whole stack.
+    InventoryResult StoreAt(uint8 bag, uint8 slot, ItemPosCountVec& dest, uint32 entry, uint32 count, Item const* source) const
+    {
+        dest.clear();
+        uint32 const max = gObjectMgr.GetItemTemplate(entry)->maxStack;
+        auto const take = [&](uint16 pos, bool merge)
+        {
+            auto const it = slots.find(pos);
+            Item const* there = it == slots.end() || it->second == source ? nullptr : it->second;
+            for (ItemPosCount const& chosen : dest)
+                if (chosen.pos == pos)
+                    return;
+            if (!count || (there != nullptr) != merge || (there && !there->CanBeMergedPartlyWith(entry, max)))
+                return;
+            uint32 const room = std::min(count, there ? max - there->count : max);
+            dest.push_back({ pos, room });
+            count -= room;
+        };
+        if (bag != NULL_BAG && slot != NULL_SLOT)
+        {
+            uint16 const pos = uint16((bag << 8) | slot);
+            Item const* there = GetItemByPos(bag, slot);
+            if (there && there != source && !there->CanBeMergedPartlyWith(entry, max))
+                return EQUIP_ERR_BAG_FULL;
+            take(pos, there && there != source);
+        }
+        for (bool named : { true, false })
+        {
+            if (named && bag == NULL_BAG)
+                continue;
+            for (bool merge : { true, false })
+                for (uint16 pos : Positions())
+                    if ((!merge || max != 1) && (!named || uint8(pos >> 8) == bag))
+                        take(pos, merge);
+        }
+        return count ? EQUIP_ERR_INV_FULL : EQUIP_ERR_OK;
+    }
     InventoryResult CanStoreNewItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, uint32 entry, uint32 count) const
     {
-        uint32 const max = gObjectMgr.GetItemTemplate(entry)->maxStack;
-        if (bag == NULL_BAG && slot == NULL_SLOT)
-        {
-            for (auto const& [pos, item] : slots)
-                if (item->CanBeMergedPartlyWith(entry, max) && item->count + count <= max)
-                {
-                    dest.push_back({ pos, count });
-                    return EQUIP_ERR_OK;
-                }
-            for (uint16 pos : Positions())
-                if (!slots.count(pos))
-                {
-                    dest.push_back({ pos, count });
-                    return EQUIP_ERR_OK;
-                }
-            return EQUIP_ERR_BAG_FULL;
-        }
-        Item* there = GetItemByPos(bag, slot);
-        if (there && (!there->CanBeMergedPartlyWith(entry, max) || there->count + count > max))
-            return EQUIP_ERR_BAG_FULL;
-        dest.push_back({ uint16((bag << 8) | slot), count });
-        return EQUIP_ERR_OK;
+        return StoreAt(bag, slot, dest, entry, count, nullptr);
     }
+    // Player::StoreItem: every position but the last gets a clone or takes units, the last takes the item itself.
     Item* StoreItem(ItemPosCountVec const& dest, Item* item, bool)
     {
-        uint16 const pos = dest.front().pos;
-        auto const there = slots.find(pos);
-        if (there != slots.end())
+        Item* last = nullptr;
+        for (std::size_t i = 0; i < dest.size(); ++i)
         {
-            there->second->count += item->count;
-            item->inWorld = false;
-            item->SetState(ITEM_REMOVED, this);
-            there->second->SetState(ITEM_CHANGED, this);
-            return there->second;
+            uint16 const pos = dest[i].pos;
+            bool const final = i + 1 == dest.size();
+            auto const there = slots.find(pos);
+            if (there != slots.end())
+            {
+                last = there->second;
+                last->count += dest[i].count;
+                last->SetState(ITEM_CHANGED, this);
+                if (final)
+                {
+                    item->inWorld = false;
+                    item->SetState(ITEM_REMOVED, this);
+                }
+                continue;
+            }
+            last = final ? item : Item::CreateItem(item->entry, dest[i].count, ItemContext::NONE, this);
+            last->count = dest[i].count;
+            last->pos = pos;
+            last->inWorld = true;
+            slots[pos] = last;
+            last->SetState(ITEM_CHANGED, this);
         }
-        item->pos = pos;
-        item->inWorld = true;
-        slots[pos] = item;
-        item->SetState(ITEM_CHANGED, this);
-        return item;
+        return last;
     }
     void DestroyItem(uint8 bag, uint8 slot, bool)
     {
@@ -431,21 +463,11 @@ public:
     uint32 equipErrors = 0;                  // what the bot was told
     void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
 
-    // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
     {
-        dest.clear();
-        if (item->m_lootGenerated)
-            return EQUIP_ERR_BAG_FULL;
-        for (uint16 pos : Positions())
-        {
-            if (slots.count(pos) || (bag != NULL_BAG && uint8(pos >> 8) != bag) || (slot != NULL_SLOT && uint8(pos & 255) != slot))
-                continue;
-            dest.push_back({ pos, item->count });
-            return EQUIP_ERR_OK;
-        }
-        return EQUIP_ERR_BAG_FULL;
+        return StoreAt(bag, slot, dest, item->entry, item->count, item);
     }
+    WorldSession* GetSession();
     // A potion drunk (Spell::TakeCastItem), or an item consumed.
     void DestroyItemCount(Item* item, uint32& count, bool update)
     {
@@ -523,15 +545,7 @@ public:
         ItemPosCountVec dest;
         if (CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, n) != EQUIP_ERR_OK)
             return nullptr;
-        auto const there = slots.find(dest.front().pos);
-        if (there != slots.end())
-        {
-            there->second->count += n;
-            there->second->SetState(ITEM_CHANGED, this);
-            return there->second;
-        }
-        Item* item = Item::CreateItem(entry, n, ItemContext::NONE, this);
-        return StoreItem(dest, item, true);
+        return StoreItem(dest, Item::CreateItem(entry, n, ItemContext::NONE, this), true);
     }
     Item* First(uint32 entry) const
     {
@@ -579,6 +593,42 @@ inline bool Bag::IsEmpty() const
     return true;
 }
 
+// WorldSession::HandleAutoStoreBagItemOpcode, for a bot's own session.
+inline constexpr int CMSG_AUTO_STORE_BAG_ITEM = 1;
+struct WorldPacket
+{
+    explicit WorldPacket(int) {}
+};
+namespace WorldPackets::Item
+{
+struct AutoStoreBagItem
+{
+    explicit AutoStoreBagItem(WorldPacket&&) {}
+    uint8 ContainerSlotA = 0, SlotA = 0, ContainerSlotB = 0;
+};
+}
+struct WorldSession
+{
+    Player* player = nullptr;
+    void HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBagItem& packet)
+    {
+        ::Item* item = player->GetItemByPos(packet.ContainerSlotA, packet.SlotA);
+        ItemPosCountVec dest;
+        if (!item || player->CanStoreItem(packet.ContainerSlotB, NULL_SLOT, dest, item, false) != EQUIP_ERR_OK ||
+            (dest.size() == 1 && dest[0].pos == item->pos))
+            return;
+        player->RemoveItem(packet.ContainerSlotA, packet.SlotA, true);
+        player->StoreItem(dest, item, true);
+    }
+};
+inline WorldSession* Player::GetSession()
+{
+    static std::map<Player*, WorldSession> sessions;
+    WorldSession& session = sessions[this];
+    session.player = this;
+    return &session;
+}
+
 inline std::map<uint64, Player*>& Players()
 {
     static std::map<uint64, Player*> players;
@@ -599,9 +649,15 @@ inline Player* FindPlayer(ObjectGuid guid)
 }
 }
 
+inline std::vector<std::string> gLogged;    // the format of every line logged
+
 struct FakeLog
 {
-    template <typename... A> void outString(char const* format, A const&...) { std::printf("  log: %s\n", format); }
+    template <typename... A> void outString(char const* format, A const&...)
+    {
+        gLogged.push_back(format);
+        std::printf("  log: %s\n", format);
+    }
     template <typename... A> void outDetail(char const*, A const&...) {}
 };
 inline FakeLog sLog;
@@ -614,8 +670,13 @@ struct FakeConfig
 };
 inline FakeConfig sPlayerbotAIConfig;
 
+struct AiObjectContext {};
 struct PlayerbotAI
 {
+    Player* bot = nullptr;
+    Player* GetBot() { return bot; }
+    AiObjectContext* GetAiObjectContext() { return nullptr; }
+    template <typename... A> void TellPlayer(Player*, A const&...) {}
     static bool IsTank(Player* player, bool /*inGroup*/ = true) { return player->tank; }
 };
 
@@ -769,6 +830,7 @@ inline void ResetWorld()
 {
     gDb = FakeDb();
     gItemInNoSlot = false;
+    gLogged.clear();
     Item::NextGuid() = 1000;
     Players().clear();
     gObjectMgr.special.clear();

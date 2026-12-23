@@ -154,10 +154,12 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
         return 0;
     given->SetBinding(true);
     // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
-    // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it and
-    // it out of every split, move, trade, mail and auction. A position row a later change may still write has no item row,
-    // so it is never read (the login joins item_instance); the start deletes it when its guid is at or above the next item
-    // guid, else it stays, unused.
+    // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it
+    // (the core asks the target) and refuses a split, a trade, mail, auction, guild bank, bank deposit and equip of it.
+    // It does not stop the core's move into a bag (CanStoreItem), so the module's own moves ask the registry and leave a
+    // lent item where it is. A position row a later change may still write has no item row, so it is never read (the
+    // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
+    // unused.
     given->FSetState(ITEM_UNCHANGED);
     given->m_lootGenerated = true;
     Item* stored = bot->StoreItem(dest, given, true);
@@ -165,7 +167,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
         return 0;
     stored->SetState(ITEM_UNCHANGED, bot);
     uint64 const guid = stored->GetGUID().GetCounter();
-    RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind);
+    RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
     return guid;
 }
 
@@ -174,20 +176,36 @@ void SweepRunItems()
     auto& entries = RunGivenItems::All();
     for (auto it = entries.begin(); it != entries.end();)
     {
-        ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(it->second.bot);
+        RunGivenItems::Entry& entry = it->second;
+        ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(entry.bot);
         if (!ObjectAccessor::FindConnectedPlayer(owner))
         {
             it = entries.erase(it);     // the item died with the Player object
             continue;
         }
-        Player* bot = it->second.takeBack ? ObjectAccessor::FindPlayer(owner) : nullptr;
+        Player* bot = ObjectAccessor::FindPlayer(owner);
         if (!InWorldPlayer(bot))
         {
-            ++it;                       // kept: not asked back, or between two places (the next sweep)
+            ++it;                       // between two places: the next sweep
             continue;
         }
-        // Not found: used up.
-        if (Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first)))
+        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first));
+        if (item)
+            entry.seen = item->GetCount();
+        else if (entry.seen > 1)
+        {
+            // A stack is drunk one at a time, so one that is gone with more left was not used up. Only reported: nothing
+            // of the bot's own is ever taken for it.
+            sLog.outString("TortoiseBots run: a lent stack of item %u is gone from %s with %u not used up: check its bags",
+                entry.item, bot->GetName().c_str(), entry.seen);
+            entry.seen = 0;
+        }
+        if (!entry.takeBack)
+        {
+            ++it;
+            continue;
+        }
+        if (item)                       // not found: used up
             bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
         it = entries.erase(it);
     }

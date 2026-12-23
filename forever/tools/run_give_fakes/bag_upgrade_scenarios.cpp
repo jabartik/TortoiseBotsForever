@@ -80,6 +80,7 @@ static void ALentStackStaysAndTheBagIsLeftWhole()
         Player* bot = Bot(4);
         Item* own = bot->Loot(kOwn, 1);
         uint64 const lent = GiveRunItem(bot, kPotion, 5, 1, RunGivenItems::Kind::Potion);
+        Item* ownPotion = bot->Loot(kPotion, 1);     // a move of the lent stack could join this one
         bot->Save();
         bot->Drink(lent, 1);
         bool reached = false, carried = false;
@@ -91,7 +92,7 @@ static void ALentStackStaysAndTheBagIsLeftWhole()
         EXPECT(bot->GetItemByPos(kOld, 0) == own, "the bag was half emptied");
         bot->Save();
         EXPECT(!gItemInNoSlot, "the save found an item in no slot");
-        EXPECT(bot->GetItemCount(kPotion) == 4 && !gDb.items.count(lent), "the lent stack changed or was saved");
+        EXPECT(ownPotion->count == 1 && bot->GetItemCount(kPotion) == 5 && !gDb.items.count(lent), "the lent stack changed, joined the own one or was saved");
     }
 }
 
