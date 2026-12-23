@@ -43,7 +43,8 @@ class OnlyOneWayIntoTheBags(unittest.TestCase):
 
     def test_the_only_stocker_is_the_rest_ration(self):
         found = [(path.name, name) for path in run_sources() for name in STOCKERS.findall(code(path))]
-        self.assertEqual(found, [("TbOrders.cpp", "StockRations")])
+        # autohunterpet::Sync (the sneak row's release) gives a hunter his starter pet back and its spells, no bag item.
+        self.assertEqual(found, [("TbRunSneak.cpp", "Sync"), ("TbOrders.cpp", "StockRations")])
 
     def test_both_creations_of_the_give_are_in_the_one_give(self):
         give = code(HOST / "run" / "TbRunGiveItems.cpp")
