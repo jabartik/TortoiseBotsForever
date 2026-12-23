@@ -68,6 +68,8 @@ void EndRunEarly(Run& r, const std::string& note);
 
 void NextStep(Run& r, const std::string& note);
 
+BringRoute const* BringRouteAt(const DungeonPlan& plan, std::size_t index, const PlanStep& s);
+
 PlanStep const& StartDistanceStep(DungeonPlan const& plan, std::size_t index, float x, float y, float z);
 
 Run Start(const DungeonPlan* plan, std::size_t fromStep = 0);
@@ -370,7 +372,7 @@ std::string LootRestoreOrder(const Run& r);
 
 bool CaveBringGate(const Run& r, const PlanStep& s);
 
-bool AtBehemothRoom(float x, float y, float z);
+bool AtBringSource(const BringRoute& route, float x, float y, float z);
 
 void PinCheckpointRoster(Run& r, const std::vector<std::uint64_t>& slots);
 

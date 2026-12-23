@@ -549,6 +549,53 @@ int main()
         CHECK(L::ExitWayYd(wetEnd, 1, wet) < 0.0f);
     }
 
+    // ---- the second look: a sample refused for depth over a floor the read missed (City of Dalaran) ----
+    // The room's floor is 0.2 yd under water at 58.1 with stone islands at 58.6; the walking path lies just under an island's
+    // top, the read from there finds the void below. `scene` answers the core's read: from above the island it finds the stone.
+    struct Scene
+    {
+        float level = 58.1f, voidZ = 45.0f, floorZ = 58.6f;
+        std::uint32_t status = 0x01, flags = L::kWadeTypeWater;
+        int floorAsked = 0;
+    };
+    auto look = [](Scene& s, float z)
+    {
+        auto read = [&s](float, float, float pz)
+        {
+            L::LiquidRead r;
+            if (s.floorZ > -1000.0f && pz >= s.floorZ && s.level <= s.floorZ)
+                return r;                                               // over the stone: no liquid
+            r.status = s.status;
+            r.level = s.level;
+            r.depthLevel = s.voidZ;
+            r.typeFlags = s.flags;
+            return r;
+        };
+        auto floorAt = [&s](float, float, float, float) { ++s.floorAsked; return s.floorZ; };
+        return L::WadeSampleOf(214.8f, 312.5f, z, read, floorAt);
+    };
+    // (a) the three refused points of the run: depth 13.1, 8.9 and 62.2 yd, the stone 0.2-0.3 above: dry.
+    CHECK(L::WadePointOf(0x01, 58.1f, 45.0f, 58.4f, L::kWadeTypeWater) == L::WadeWay::Refused);   // the first read alone
+    { Scene s; CHECK(look(s, 58.4f) == L::WadeWay::Dry); }
+    { Scene s; s.voidZ = 49.2f; CHECK(look(s, 58.4f) == L::WadeWay::Dry); }
+    { Scene s; s.voidZ = -4.1f; CHECK(look(s, 58.3f) == L::WadeWay::Dry); }
+    // (b) the trench at the Circle, 14.9 deep from both heights: no floor above, refused.
+    { Scene s; s.voidZ = 43.2f; s.floorZ = -100000.0f; CHECK(look(s, 58.4f) == L::WadeWay::Refused && s.floorAsked == 1); }
+    // (c) a floor 1.0 yd above is not the walked floor: refused.
+    { Scene s; s.floorZ = 59.4f; CHECK(look(s, 58.4f) == L::WadeWay::Refused); }
+    // (d) magma, slime, dark water: never looked at again.
+    for (std::uint32_t const flags : { L::kWadeTypeMagma, L::kWadeTypeSlime, L::kWadeTypeDarkWater })
+    { Scene s; s.flags = flags; CHECK(look(s, 58.4f) == L::WadeWay::Refused && s.floorAsked == 0); }
+    // (e) a sample in the liquid stays refused, whatever stands above it (a way in the water under a pier): under water, in
+    // water, walking on the surface.
+    for (std::uint32_t const status : { 0x08u, 0x04u, 0x02u })
+    { Scene s; s.status = status; CHECK(look(s, 57.9f) == L::WadeWay::Refused && s.floorAsked == 0); }
+    // (f) liquid over the floor found (the read from it sees a surface above it): refused.
+    { Scene s; s.level = 58.8f; s.floorZ = 58.6f; s.status = 0x01; CHECK(look(s, 58.4f) == L::WadeWay::Refused); }
+    // (g) a sample that is not refused is not looked at again.
+    { Scene s; s.voidZ = 57.9f; CHECK(look(s, 58.4f) == L::WadeWay::Shallow && s.floorAsked == 0); }
+    { Scene s; s.status = 0; CHECK(look(s, 58.4f) == L::WadeWay::Dry && s.floorAsked == 0); }
+
     if (failures)
         return 1;
     std::printf("RESULT: PASS (test_run_liquid)\n");

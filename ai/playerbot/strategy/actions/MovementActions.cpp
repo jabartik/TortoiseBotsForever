@@ -16,6 +16,8 @@
 #include "playerbot/FleeManager.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/policy/combat/LedgeHoldPolicy.h"
+#include "../../../../runtime/RunTrace.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/DungeonPlanMgr.h"
@@ -2084,10 +2086,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         return false;
     }
 
-    // #1265 ledge hold v3 (B.1): out of the route test's contract are a hazard step-out (an exact route or the Hazard source), Blink and
-    // a player's or GM's order; the run's direct and hop rows walk their own spline, not this dispatch.
-    bool const ledgeOutOfContract = exactRoute || leashSource == ai::StandLeashSource::Hazard ||
-        leashSource == ai::StandLeashSource::Blink || ai::StandPullPlayerOrdered(ai, leashOrderedTarget);
+    // #1265 ledge hold: which line test this walk takes (ai::LedgeHoldGateFor). A step out of a ground effect or a mine is tested
+    // strictly; the way out of a damaging liquid, Blink and a player's or GM's order are not tested; the run's direct and hop rows
+    // walk their own spline, not this dispatch.
+    ai::LedgeHoldGate const ledgeGate = ai::LedgeHoldGateFor(exactRoute, leashSource == ai::StandLeashSource::Hazard,
+        LeavesDamagingLiquid(), leashSource == ai::StandLeashSource::Blink, ai::StandPullPlayerOrdered(ai, leashOrderedTarget));
 
     if (singlePointMove)
     {
@@ -2144,7 +2147,11 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         movePosition = WorldPosition(movePosition.GetMapId(), checkedX, checkedY, checkedZ);
         // The lone point is a walk too (a MovePoint or a checked land walk): the same route test as the spline below, on the navmesh
         // route from the member's own spot to the point.
-        if (!ledgeOutOfContract && ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ()))
+        bool const stepOverLine = ledgeGate == ai::LedgeHoldGate::StepOut &&
+            ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ(), true);
+        ledgeStepRefused |= stepOverLine;
+        if (stepOverLine || (ledgeGate == ai::LedgeHoldGate::Route &&
+                ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ())))
         {
             dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
             dispatchMove.setPath(TravelPath());
@@ -2554,7 +2561,9 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
 
     // #1265 ledge hold v3 (B.1): a route that starts on the near side of the current row's ledge line and has a later vertex past it
     // is refused whole, in or out of combat (a cut would end over the pit); judged from the member's own spot.
-    if (!ledgeOutOfContract && ai::LedgeHoldRouteRefused(ai, bot, pointPath))
+    bool const stepRouteOverLine = ledgeGate == ai::LedgeHoldGate::StepOut && ai::LedgeHoldStepOutRefused(ai, bot, pointPath, true);
+    ledgeStepRefused |= stepRouteOverLine;
+    if (stepRouteOverLine || (ledgeGate == ai::LedgeHoldGate::Route && ai::LedgeHoldRouteRefused(ai, bot, pointPath)))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
         dispatchMove.setPath(TravelPath());
@@ -7233,7 +7242,23 @@ bool AvoidAoeAction::Execute(Event& event)
         keepoutNoLandingUntilMs = CreatureAuraNoLandingUntilMs(*keepoutRow, WorldTimer::getMSTime());
     if (hazardIsMine)
         LogMineStep(outcome, moved);
+    if (!moved && outcome == AoeStepOutcome::LedgeHeld)
+        LogLedgeStay();
     return moved;
+}
+
+void AvoidAoeAction::LogLedgeStay()
+{
+    // The reaction pick asks again while the effect lasts: one line per member per 2 s.
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    if (!ai::LedgeHoldStayLineDue(ledgeStayLogged, ledgeStayLogMs, nowMs))
+        return;
+    ledgeStayLogged = true;
+    ledgeStayLogMs = nowMs;
+    ai::LedgeHoldStepOutNote(bot, ledgeStayX, ledgeStayY, ledgeStayZ);
+    sLog.outBasic("[BOT] ledge-step %s stays in the ground effect at (%.1f %.1f %.1f): no step out on this side of the ledge line",
+        bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(), "stays: no step on this side of the ledge line");
 }
 
 void AvoidAoeAction::RecallPetFromHazard(float radius, const WorldPosition& center)
@@ -7588,6 +7613,44 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                         unit->GetPositionZ(), unit->GetCombatReach(), bot->GetCombatReach()));
         }
     }
+    // #1265 ledge hold: a landing or a mine's route over the row's line is no candidate (ai::LedgeHoldStepOutCrosses), so the
+    // search finds an allowed step instead of being refused at the dispatch.
+    bool ledgeLeftOut = false;
+    ledgeStepRefused = false;
+    auto leftOutByLine = [&](float x, float y, float z)
+    {
+        ledgeLeftOut = true;
+        ledgeStayX = x;
+        ledgeStayY = y;
+        ledgeStayZ = z;
+    };
+    // Whether the last move was refused by the line at its dispatch (a rewritten path).
+    auto refusedOverLedge = [&](float x, float y, float z)
+    {
+        if (!ledgeStepRefused)
+            return false;
+        ledgeStepRefused = false;
+        leftOutByLine(x, y, z);
+        return true;
+    };
+    auto stepOverLedge = [&](WorldPosition const& to)
+    {
+        if (!ai::LedgeHoldStepOutWalkRefused(ai, bot, to.getX(), to.getY(), to.getZ()))
+            return false;
+        leftOutByLine(to.getX(), to.getY(), to.getZ());
+        return true;
+    };
+    auto routeOverLedge = [&](std::vector<WorldPosition> const& route)
+    {
+        std::vector<G3D::Vector3> vertices;
+        vertices.reserve(route.size());
+        for (WorldPosition const& p : route)
+            vertices.push_back(G3D::Vector3(p.getX(), p.getY(), p.getZ()));
+        if (!ai::LedgeHoldStepOutRefused(ai, bot, vertices))
+            return false;
+        leftOutByLine(route.back().getX(), route.back().getY(), route.back().getZ());
+        return true;
+    };
     // Candidate point for a heading: `stepYd` from the bot, on the same-level floor.
     auto candidateAt = [&](int i, float stepYd, WorldPosition& cand)
     {
@@ -7714,13 +7777,13 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             if (hazardIsMine)
             {
                 route = botPos.getPathTo(out, bot);
-                if (!out.isPathTo(route))
+                if (!out.isPathTo(route) || routeOverLedge(route))
                     continue;
                 mineExitYd = mineRouteExitYd(route);
                 if (mineExitYd < 0.0f)
                     continue;
             }
-            else if (!botPos.canPathTo(out, bot))
+            else if (!botPos.canPathTo(out, bot) || stepOverLedge(out))
                 continue;
             bool nearUnpulled = false;
             for (ObjectGuid const& guid : possibleTargets)
@@ -7762,7 +7825,10 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 ? MoveTo2(out, false, IsReaction(), false, true, nullptr, nullptr, &route)
                 : MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, IsReaction(), false, true);
             if (!moved)
+            {
+                refusedOverLedge(out.getX(), out.getY(), out.getZ());
                 continue;
+            }
             lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(out),
                 target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
@@ -7788,13 +7854,14 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         {
             away.setZ(awayZ);
             if (bot->IsWithinLOS(away.getX(), away.getY(), away.getZ() + bot->GetCollisionHeight()) &&
-                botPos.canPathTo(away, bot) &&
+                botPos.canPathTo(away, bot) && !stepOverLedge(away) &&
                 MoveTo(bot->GetMapId(), away.getX(), away.getY(), away.getZ(), false, IsReaction(), false, true))
             {
                 if (outcome)
                     *outcome = AoeStepOutcome::Moved;
                 return true;
             }
+            refusedOverLedge(away.getX(), away.getY(), away.getZ());
         }
     }
     // Every ordered landing stands in fire: widen the search before giving up.
@@ -7806,12 +7873,10 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     {
         float headings[kAoeFallbackHeadings] = {};
         AoeFallbackHeadings(headings);
-        std::vector<AoeLanding> landings;
-        // One entry per landing: the route scored for it, empty for anything
-        // but a mine (whose escape is dispatched exactly).
+        // One route per mine landing (AoeLanding::route): a mine's escape is dispatched exactly.
         std::vector<std::vector<WorldPosition>> landingRoutes;
         float const steps[3] = { step, kAoeFallbackStepYd, kAoeFallbackWideStepYd };
-        for (float stepYd : steps)
+        auto collect = [&](float stepYd, std::vector<AoeLanding>& landings)
         {
             for (int i = 0; i < kAoeFallbackHeadings; ++i)
             {
@@ -7827,7 +7892,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 if (hazardIsMine)
                 {
                     route = botPos.getPathTo(cand, bot);
-                    if (!cand.isPathTo(route))
+                    if (!cand.isPathTo(route) || routeOverLedge(route))
                         continue;
                     float const exitYd = mineRouteExitYd(route);
                     if (exitYd < 0.0f)
@@ -7838,31 +7903,34 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                         continue;
                     }
                 }
-                else if (!botPos.canPathTo(cand, bot))
+                else if (!botPos.canPathTo(cand, bot) || stepOverLedge(cand))
                     continue;
-                landings.push_back(AoeLanding{ cand.getX(), cand.getY(), cand.getZ() });
+                landings.push_back(AoeLanding{ cand.getX(), cand.getY(), cand.getZ(), landingRoutes.size() });
                 if (hazardIsMine)
                     landingRoutes.push_back(std::move(route));
             }
-        }
-        AoeHazardCircle const current{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
-        int const pick = ChooseClearAoeLanding(damagingHazards, current, landings.data(), (int)landings.size());
-        if (pick >= 0)
+        };
+        auto dispatch = [&](AoeLanding const& out)
         {
-            AoeLanding const& out = landings[pick];
+            std::size_t const pick = out.route;
+            ledgeStepRefused = false;
             bool const moved = hazardIsMine
                 ? MoveTo2(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), false, IsReaction(), false, true,
                     nullptr, nullptr, &landingRoutes[pick])
                 : MoveTo(bot->GetMapId(), out.x, out.y, out.z, false, IsReaction(), false, true);
-            if (moved)
-            {
-                lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
-                    bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
-                    target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
-                if (outcome)
-                    *outcome = AoeStepOutcome::Moved;
-                return true;
-            }
+            if (!moved)
+                return refusedOverLedge(out.x, out.y, out.z) ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Refused;
+            lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
+                bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
+                target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
+            return ai::AoeDispatch::Moved;
+        };
+        AoeHazardCircle const current{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
+        if (ai::AoeRingSearch(damagingHazards, current, steps, hazardIsMine, ledgeLeftOut, collect, dispatch))
+        {
+            if (outcome)
+                *outcome = AoeStepOutcome::Moved;
+            return true;
         }
     }
     // No landing out of a mine fits the lead's travel (a wall forces the long
@@ -7878,6 +7946,10 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             *outcome = AoeStepOutcome::LastResort;
         return true;
     }
+    if (!bestMineRoute.empty())
+        refusedOverLedge(bestMineOut.getX(), bestMineOut.getY(), bestMineOut.getZ());
+    if (ledgeLeftOut && outcome)
+        *outcome = AoeStepOutcome::LedgeHeld;
     return false;
 }
 

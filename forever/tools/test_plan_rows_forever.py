@@ -324,6 +324,9 @@ def read_plan(path):
     for stmt in _split_sql_statements(text):
         if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
             continue
+        guarded = _GUARDED_INSERT.match(stmt.rstrip('; \t\r\n'))
+        if guarded:   # INSERT ... SELECT <one row> FROM DUAL WHERE <guard>: the row it writes where the guard holds
+            stmt = "%s VALUES (%s)" % (guarded.group(1), guarded.group(2))
         table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
         if table not in out:
             out[table] = (cols, rows)
@@ -2976,6 +2979,13 @@ def _parse_creature_guard(inner, source, stmt):
     return (guid, id_eq, z_guard[0], z_guard[1])
 
 
+# `INSERT INTO t (cols) SELECT <one row> FROM DUAL WHERE @guard = 1 [OR @other = 1]`: a box whose rows differ gets nothing
+# (and no duplicate key). Groups: the INSERT head, the row, the guard.
+_GUARDED_INSERT = re.compile(
+    r"^(INSERT(?:\s+IGNORE)?\s+INTO\s+`?\w+`?\s*\([^)]*\))\s*SELECT\s+(.+?)\s+FROM\s+DUAL\s+WHERE\s+"
+    r"(@\w+\s*=\s*\d+(?:\s+OR\s+@\w+\s*=\s*\d+)*)$", re.I | re.S)
+
+
 def apply_migration(rows, units, text, name, source='<migration>', creatures=None):
     """Apply every DELETE, INSERT and UPDATE of `ai_dungeon_step` / `ai_dungeon_step_unit` for plan `name`.
 
@@ -3126,6 +3136,11 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                                  and _guards_match(tbl, u, extras, vars_map, source))]
             continue
 
+        if (m_sel := _GUARDED_INSERT.match(stmt)):
+            # A guarded one-row insert: it loads that row when one of its guard variables holds, else nothing.
+            if not any(vars_map.get(var) == int(n) for var, n in re.findall(r"@(\w+)\s*=\s*(\d+)", m_sel.group(3))):
+                continue
+            stmt = f"{m_sel.group(1)} VALUES ({m_sel.group(2)})"
         m_ins = re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(\w+)`?\s*\(([^)]*)\)\s*VALUES\s+(.+)$", stmt, re.I | re.S)
         if m_ins:
             tbl = m_ins.group(1)
@@ -3557,8 +3572,9 @@ def _statements_write_plan_steps(statements, name):
         if not re.search(r"\b(?:ai_dungeon_step|ai_dungeon_step_unit)\b", stmt, re.I):
             continue
         if re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\b", stmt, re.I):
-            if not re.match(r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
-                            stmt, re.I | re.S):
+            if not _GUARDED_INSERT.match(stmt) and not re.match(
+                    r"^INSERT(?:\s+IGNORE)?\s+INTO\s+`?(?:ai_dungeon_step|ai_dungeon_step_unit)`?\s*\([^)]*\)\s*VALUES\b",
+                    stmt, re.I | re.S):
                 return True   # INSERT ... SELECT or another form the parser cannot read: apply_migration raises
             if _statement_names_plan(stmt, name):
                 return True
@@ -17110,8 +17126,8 @@ def test_uldaman_corner_stand_lane_steward():
     if not os.path.exists(ULD_CORNER):
         return [f'{os.path.basename(ULD_CORNER)} is missing']
     text = open(ULD_CORNER, encoding='utf-8').read()
-    rows, units = final_plan('uldaman')
-    base, base_units = final_plan('uldaman', skip='corner_stand_lane_steward')
+    rows, units = final_plan('uldaman', upto=ULD_CORNER)   # a later migration adds a step of its own
+    base, base_units = final_plan('uldaman', skip='corner_stand_lane_steward', upto=ULD_CORNER)
     as_map = lambda us: {(int(u['leg']), int(u['seq']), int(u['idx'])): u for u in us}
     # 5. idempotent: a second run of the same file writes the same rows
     again, again_units = apply_migration(rows, units, text, 'uldaman', source=os.path.basename(ULD_CORNER))
@@ -17325,7 +17341,7 @@ def test_uldaman_keepers_door_split():
             problems.append(f'spawn {s["guid"]} (entry {s["entry"]}, {s["x"]:g} {s["y"]:g}) is unowned by any leg 9 pull row')
     # 4. the header's counts are the plan this file writes (a later uldaman migration adds a step of its own)
     counts = re.search(r'^-- uldaman: map 70, (\d+) legs, (\d+) steps, (\d+) pull groups, (\d+) unit rows', text, re.M)
-    at_file, at_file_units = final_plan('uldaman', skip='corner_stand_lane_steward')
+    at_file, at_file_units = final_plan('uldaman', skip=('corner_stand_lane_steward', 'plan_uldaman_core0143'))
     want = (len({k[0] for k in at_file}), len(at_file), sum(1 for r in at_file.values() if r['kind'] == 'pull'), len(at_file_units))
     if not counts:
         problems.append('the header line "-- uldaman: map 70, N legs, N steps, N pull groups, N unit rows" is missing')
@@ -37468,6 +37484,166 @@ def test_scholomance_hatchery_sneak_1222():
     return problems
 
 
+def test_lbrs_omokk_bring_1223():
+    """LBRS past Omokk (#1265): leg 0 seq 87-99 become the seven rows that passed live (82-92) plus the portal row that
+    brings the party to the pit stairs (not proven). 422 steps, 111 pull groups, 335 unit rows; other legs stay. Red without
+    the migration: no portal row at seq 93."""
+    name = '2026_12_23_07_tortoisebots_plan_lower_blackrock_spire_omokk_bring.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    text = open(path, encoding='utf-8').read()
+    before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
+    rows, units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
+    problems = []
+    if header_counts(path, 'lower_blackrock_spire') != (8, 422, 111, 335):
+        problems.append(f'header counts are {header_counts(path, "lower_blackrock_spire")}, not (8, 422, 111, 335)')
+    got = (len(rows), sum(1 for r in rows.values() if r['kind'] == 'pull'), len(units))
+    if got != (422, 111, 335):
+        problems.append(f'steps, pull groups, units are {got}, not (422, 111, 335)')
+    kinds = [rows.get((0, s), {}).get('kind') for s in range(87, 95)]
+    if kinds != ['rest', 'rest', 'move', 'pull', 'boss', 'rest', 'portal', None]:
+        problems.append(f'leg 0 seq 87-94 are {kinds}')
+    gate, hall, pull = rows.get((0, 93)) or {}, rows.get((0, 92)) or {}, rows.get((0, 90)) or {}
+    # The two points and the radius are the second route of kBringRoutes (runtime/DungeonRunApi.h).
+    if not (_lbrs_at(gate, 57, -530, -4.3) and int(gate.get('flags', 0)) == 268435456 and float(gate.get('radius', 0)) == 8
+            and _lbrs_at(hall, -20, -352, 31.85)):
+        problems.append(f'the portal row or the row before it is not on the listed route: {hall!r} {gate!r}')
+    route = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunApi.h'), encoding='utf-8').read()
+    if '{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}' not in route:
+        problems.append('kBringRoutes does not list the route of this row')
+    if str(pull.get('entries')) != '9198,9201' or int(pull.get('flags', 0)) != 67117056:
+        problems.append(f'seq 90 is not the stand pull of the two adds: {pull!r}')
+    if sorted((int(u['seq']), int(u['entry'])) for u in units if int(u['leg']) == 0 and int(u['seq']) >= 87) != \
+            [(90, 9198), (90, 9201), (91, 9196)]:
+        problems.append('leg 0 from seq 87 does not hold exactly the units 9198, 9201 (seq 90) and Omokk (seq 91)')
+    for key, row in before.items():
+        if not (key[0] == 0 and key[1] >= 87) and rows.get(key) != row:
+            problems.append(f'leg {key[0]} seq {key[1]} changed')
+    again, again_units = apply_migration(rows, units, text, 'lower_blackrock_spire', source=name)
+    if again != rows or len(again_units) != len(units):
+        problems.append('the migration is not idempotent')
+    # Only the whole old state is changed: a box with any other row or unit row is left as it is (no duplicate key).
+    for seq, column, value in ((87, 'entries', '9201'), (90, 'x', -71.0), (92, 'flags', 64), (99, 'param', 1)):
+        other = {k: dict(v) for k, v in before.items()}
+        other[(0, seq)][column] = value
+        try:
+            kept, kept_units = apply_migration(other, before_units, text, 'lower_blackrock_spire', source=name)
+            if kept != other or len(kept_units) != len(before_units):
+                problems.append(f'on a box whose seq {seq} differs ({column}) the migration changes rows')
+        except ValueError as e:
+            problems.append(f'on a box whose seq {seq} differs the migration fails: {str(e)[:160]}')
+    moved = [dict(u) for u in before_units]
+    next(u for u in moved if (int(u['leg']), int(u['seq']), int(u['idx'])) == (0, 87, 2))['x'] = -40.0
+    kept, kept_units = apply_migration(before, moved, text, 'lower_blackrock_spire', source=name)
+    if kept != before or len(kept_units) != len(moved):
+        problems.append('on a box with a moved unit row the migration changes rows')
+    # A hand edit after it stays: a second run is no reset.
+    edited = {k: dict(v) for k, v in rows.items()}
+    edited[(0, 90)]['x'] = -21.0
+    kept, _ = apply_migration(edited, units, text, 'lower_blackrock_spire', source=name)
+    if kept != edited:
+        problems.append('a second run resets a hand edit of seq 90')
+    if re.search(r'INSERT[^;]*?\bVALUES\b', re.sub(r'^--.*$', '', text, flags=re.M), re.S):
+        problems.append('an unguarded INSERT ... VALUES: every insert takes the guard in its WHERE')
+    # Omokk joins the pull of his two adds: meant so, passed live (lbrsomokk-1223 try 2, 0 deaths).
+    # The two lanes by the walk from the stairs on to leg 1: NOT PROVEN, the pit pulls that clear them are not in the plan yet.
+    pins = {(0, 90, 'pack', 20043518): (4.4, 'Omokk joins the adds pull'),
+            (0, 90, 'join', 20043518): (5.8, 'Omokk joins the adds pull'),
+            (1, 0, 'lane', 800443180): (5.4, 'walk from the stairs, pit pulls still to add'),
+            (1, 0, 'lane', 800443390): (5.5, 'walk from the stairs, pit pulls still to add')}
+    clearance = PC.clearance_errors(rows, units, 229, scope=PC.scope_rows((0, 87, 93)), waive=pins)
+    if clearance:
+        problems.append(f'plan_clearance on leg 0 seq 87-93: {clearance[:4]}')
+    return problems
+
+
+def test_blackmaw_zulfarrak_core0143():
+    """#1265: the Zul'Farrak pulls of leg 3 seq 9 and leg 9 seq 4 are stand pulls from the move before them, the rows
+    as played: the two units that come along stay in their later rows (287 steps, 133 unit rows), a second run writes
+    nothing and a changed old row leaves its spot alone; Blackmaw Hold marks Withermaw."""
+    m = '2026_12_23_03_tortoisebots_plan_blackmaw_zulfarrak_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('zulfarrak', skip=m, upto=path)
+    rows, units = final_plan('zulfarrak', upto=path)
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (287, 287, 133, 133):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    for leg, seq, stand, entries, members in (
+            (3, 9, (1627.0, 887.0), '5648,7247', [5648, 7247]),
+            (9, 4, (1636.0, 1193.0), '7246,8095', [7246, 7246, 8095])):
+        pull, move = rows[(leg, seq)], rows[(leg, seq - 1)]
+        if (move['kind'], float(move['x']), float(move['y'])) != ('move',) + stand:
+            problems.append(f'leg {leg} seq {seq - 1} is not the stand {stand}')
+        if (pull['kind'], int(pull['flags']), str(pull['entries'])) != ('pull', 8192, entries):
+            problems.append(f'leg {leg} seq {seq} is not the stand pull of {entries}')
+        have = sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (leg, seq))
+        if have != members:
+            problems.append(f'leg {leg} seq {seq} units {have}')
+    for key, unit in (((3, 12), (7246, 1662.34)), ((9, 5), (5649, 1652.06))):
+        have = [(int(u['entry']), round(float(u['x']), 2)) for u in units if (int(u['leg']), int(u['seq'])) == key]
+        if rows[key] != old[key] or unit not in have:
+            problems.append(f'the later row {key} lost the unit that comes along, or changed')
+    text = _sql_text(path)
+    again, again_units = apply_migration(rows, units, text, 'zulfarrak', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(9, 4)]['flags'] = 1
+    got, _got_units = apply_migration(wrong, old_units, text, 'zulfarrak', source=m)
+    if any(got[(9, s)] != wrong[(9, s)] for s in (3, 4)):
+        problems.append('leg 9 changed although an old row was not the expected one')
+    if "`kill_first` = '258668,247996,247195'\n  WHERE `plan` = 'blackmaw_hold' AND `kill_first` = '258668,247996';" not in text:
+        problems.append('Blackmaw Hold does not mark Withermaw, guarded on the old value')
+    return problems
+
+
+def test_gnomeregan_core0143():
+    """#1265: the Gnomeregan pulls of leg 3 seq 29 and 31 are plain pulls (flags 8192 to 0), nothing else changes, a
+    second run writes nothing and both rows stay when one old row is not the expected one."""
+    m = '2026_12_23_04_tortoisebots_plan_gnomeregan_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('gnomeregan', skip=m, upto=path)
+    rows, units = final_plan('gnomeregan', upto=path)
+    problems = []
+    changed = sorted(k for k in set(old) | set(rows) if old.get(k) != rows.get(k))
+    if (len(rows), changed, units == old_units) != (180, [(3, 29), (3, 31)], True):
+        problems.append(f'{len(rows)} steps, changed rows {changed}, units unchanged: {units == old_units}')
+    for key in ((3, 29), (3, 31)):
+        if (rows[key]['kind'], int(old[key]['flags']), int(rows[key]['flags'])) != ('pull', 8192, 0):
+            problems.append(f'{key} is not a stand pull made plain')
+    text = _sql_text(path)
+    again, again_units = apply_migration(rows, units, text, 'gnomeregan', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in old.items()}
+    wrong[(3, 31)]['entries'] = '1'
+    got, _got_units = apply_migration(wrong, old_units, text, 'gnomeregan', source=m)
+    if got != wrong:
+        problems.append('a row changed although one old row was not the expected one')
+    return problems
+
+
+def test_uldaman_core0143():
+    """#1265: a full rest row comes before the Stone Keeper ritual (leg 10 seq 5, the ritual at 6): 140 -> 141 steps,
+    the unit rows and every other row unchanged, a second run writes nothing."""
+    m = '2026_12_23_05_tortoisebots_plan_uldaman_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('uldaman', skip=m, upto=path)
+    rows, units = final_plan('uldaman', upto=path)
+    problems = []
+    changed = sorted(k for k in set(old) | set(rows) if old.get(k) != rows.get(k))
+    if (len(old), len(rows), changed, units == old_units) != (140, 141, [(10, 5), (10, 6)], True):
+        problems.append(f'{len(old)} -> {len(rows)} steps, changed rows {changed}, units unchanged: {units == old_units}')
+    rest, ritual = rows[(10, 5)], rows.get((10, 6), {})
+    if (rest['kind'], int(rest['flags'])) != ('rest', 1048576) or ritual != dict(old[(10, 5)], seq=ritual.get('seq')):
+        problems.append('leg 10 seq 5/6 are not the full rest and then the unchanged ritual')
+    again, again_units = apply_migration(rows, units, _sql_text(path), 'uldaman', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37554,6 +37730,24 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_uldaman_core0143()
+    print('uldaman core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_gnomeregan_core0143()
+    print('gnomeregan core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_blackmaw_zulfarrak_core0143()
+    print('blackmaw and zulfarrak core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_zulfarrak_leg9_and_chest_fix()
     print('zulfarrak leg 9 and chest fix:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
@@ -38703,6 +38897,7 @@ def main():
                       ('blackrock_depths brdscout500 step 620 pull order 1222', test_blackrock_depths_brdscout500_s620_pull_order_1222),
                       ('blackrock_depths brdseg310 stand pulls 1222', test_blackrock_depths_brdseg310_stand_pulls_1222),
                       ('blackrock_depths brdseg310 shape 1222', test_blackrock_depths_brdseg310_shape_1222),
+                      ('lower_blackrock_spire Omokk bring 1223', test_lbrs_omokk_bring_1223),
                       ('blackrock_depths moira owner 1222', test_blackrock_depths_moira_owner_1222),
                       ('scholomance hatchery sneak 1222', test_scholomance_hatchery_sneak_1222),
                       ('scholomance students room 1222', test_scholomance_students_room_1222),

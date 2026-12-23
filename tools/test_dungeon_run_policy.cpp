@@ -14280,6 +14280,452 @@ static void TestPrismaticDoorRemovedBeforeArrival()
     CHECK(!WaitObjectGoneIsDone(r, door, f));
 }
 
+// Issue #1265 (Lower Blackrock Spire, step 93): there is no walkable way from the hall past Omokk to the pit stairs, so the
+// plan's portal row with the bring flag brings the bot party there. Only a listed (map, from point, landing) pair may.
+static DungeonPlan PitBringPlan()
+{
+    DungeonPlan plan;
+    plan.name = "lower_blackrock_spire";
+    plan.map = 229;
+    PlanStep rest = Step(PlanStepKind::Rest, -20, -352, 31.85f);
+    rest.flags = 1048576;
+    PlanStep gate = Step(PlanStepKind::Portal, 57, -530, -4.3f);
+    gate.flags = 268435456;
+    gate.radius = 8;
+    plan.steps = {rest, gate, Step(PlanStepKind::Rest, 57, -530, -4.3f), Step(PlanStepKind::Move, 43, -530, -15.8f)};
+    return plan;
+}
+
+static Facts PitBringParty(float x, float y, float z)
+{
+    Facts f = Party(x);
+    f.leadY = y;
+    f.leadZ = z;
+    char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
+    for (int i = 0; i < 5; ++i)
+    {
+        MemberFact m = MemberAt(names[i], x + 0.4f * i, y, z, 0.4f * i);
+        m.portalGuid = 11 * (i + 1);
+        f.members.push_back(m);
+    }
+    return f;
+}
+
+static void TestOpenBringRoute()
+{
+    DungeonPlan const plan = PitBringPlan();
+    PlanStep gate = plan.steps[1];
+    CHECK(ai::NormalizePlanStep(gate) == ai::PlanStepRefusal::None);
+    Facts const hall = PitBringParty(-20, -352, 31.85f);
+    Facts const pit = PitBringParty(57, -530, -4.3f);
+    auto run = [](DungeonPlan const& p, Facts const& f, Run& r, int ticks, std::vector<std::string>& orders)
+    {
+        (void)p;
+        for (int i = 0; i < ticks && r.state == State::Running; ++i)
+            orders.push_back(Tick(r, f));
+    };
+
+    // The listed pair: one bring order, the whole party lands, the run's checkpoint is the landing.
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, hall) == "portal");
+    CHECK(r.state == State::Running && r.portalMembers == std::vector<std::uint64_t>({11, 22, 33, 44, 55}));
+    CHECK(Tick(r, pit).empty());
+    CHECK(r.step == 2 && r.state == State::Running);
+    CHECK(r.checkpoint == 1 && r.routeKnown && r.anchorZ == -4.3f);
+    CHECK(WipeReturnReached(r) == 1); // a wipe's return goes to the landing, not back into the hall
+
+    // Landed means within 3 yd: 5 yd out is not there yet.
+    Run near = Start(&plan, 1);
+    CHECK(Tick(near, hall) == "portal");
+    Facts five = pit;
+    five.members[3].x += 4;
+    CHECK(Tick(near, five).empty() && near.step == 1 && near.state == State::Running);
+    CHECK(Tick(near, pit).empty() && near.step == 2);
+
+    // Before the crossing no return point lies on the far side.
+    Run before = Start(&plan, 1);
+    CHECK(WipeReturnReached(before) != 1 && WipeReturnReached(before) != 2);
+
+    // A pair that is not listed: another map, another from point, another landing.
+    for (int bad = 0; bad < 3; ++bad)
+    {
+        DungeonPlan changed = plan;
+        if (bad == 0) changed.map = 230;
+        if (bad == 1) changed.steps[0].x = -40;
+        if (bad == 2) changed.steps[1].z = -14.3f;
+        Run refused = Start(&changed, 1);
+        CHECK(Tick(refused, hall) != "portal");
+        CHECK(refused.state == State::Paused && refused.step == 1 && refused.portalMembers.size() == 5);
+    }
+
+    // A member 20 yd off the start point: the run waits for him, then brings.
+    Facts far = hall;
+    far.members[3].x -= 20;
+    far.members[3].yd = 20;
+    Run late = Start(&plan, 1);
+    std::vector<std::string> orders;
+    run(plan, far, late, 8, orders);
+    CHECK(late.state == State::Running && late.step == 1);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    CHECK(late.note.find("Roguey") != std::string::npos);
+    CHECK(Tick(late, hall) == "portal");
+
+    // ... and after a minute of it the run pauses naming him.
+    Run never = Start(&plan, 1);
+    orders.clear();
+    run(plan, far, never, 90, orders);
+    CHECK(never.state == State::Paused && never.note.find("Roguey") != std::string::npos);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+
+    // A fight and a dead member wait too: no bring, and no pause on the spot.
+    Facts fight = hall;
+    fight.anyInCombat = true;
+    fight.members[1].inCombat = true;
+    Run fighting = Start(&plan, 1);
+    orders.clear();
+    run(plan, fight, fighting, 8, orders);
+    CHECK(fighting.state == State::Running && fighting.step == 1);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    Facts down = hall;
+    down.dead = 1;
+    down.alive = 4;
+    down.members.pop_back();
+    Run dead = Start(&plan, 1);
+    orders.clear();
+    run(plan, down, dead, 3, orders);
+    CHECK(dead.state == State::Running && dead.step == 1);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    Run up = dead;
+    orders.clear();
+    run(plan, hall, up, 8, orders);
+    CHECK(up.state == State::Running && std::find(orders.begin(), orders.end(), "portal") != orders.end());
+
+    // The party stands at the boss, 50 yd short of the start point: the run walks it there first.
+    Facts atBoss = PitBringParty(-22.65f, -299.75f, 31.7f);
+    Run walk = Start(&plan, 1);
+    CHECK(Tick(walk, atBoss).compare(0, 10, "move -20.0") == 0);
+    CHECK(walk.state == State::Running && walk.step == 1);
+
+    // A real player in the party: the run pauses and says what he has to do.
+    Facts mixed = hall;
+    PlayerFact guest;
+    guest.name = "Guesty";
+    guest.portalGuid = 77;
+    guest.portalAtSource = true;
+    mixed.players.push_back(guest);
+    Run bound = Start(&plan, 1);
+    CHECK(Tick(bound, mixed).empty());
+    CHECK(bound.state == State::Paused && bound.note.find("Guesty") != std::string::npos);
+    CHECK(bound.note.find("57.0 -530.0") != std::string::npos);
+
+    // A member who does not arrive: one more order after 10 s, then a pause naming him. Never a third order, and the
+    // lead bot, down already, is never walked back up.
+    Run lag = Start(&plan, 1);
+    CHECK(Tick(lag, hall) == "portal");
+    Facts partial = pit;
+    partial.members[2] = hall.members[2];
+    partial.members[2].yd = 196;
+    orders.clear();
+    run(plan, partial, lag, 9, orders);
+    CHECK(lag.state == State::Running && std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    run(plan, partial, lag, 3, orders);
+    CHECK(lag.state == State::Running && std::count(orders.begin(), orders.end(), "portal") == 1);
+    run(plan, partial, lag, 20, orders);
+    CHECK(lag.state == State::Paused && lag.step == 1 && lag.note.find("Magey") != std::string::npos);
+    CHECK(std::count(orders.begin(), orders.end(), "portal") == 1);
+    for (std::string const& o : orders)
+        CHECK(o.compare(0, 5, "move ") != 0);
+    // Resumed with everyone brought there by hand: the run goes on.
+    CHECK(Resume(lag));
+    orders.clear();
+    run(plan, pit, lag, 5, orders);
+    CHECK(lag.step >= 2);
+}
+
+// The way back over the gap (#1265): a party of five with positions, driven by the run's own orders.
+struct PitWorld
+{
+    struct Man
+    {
+        float x = 0, y = 0, z = 0;
+        bool alive = true;
+    };
+    Man man[5];
+    std::vector<std::string> orders;
+    int bringsAstray = 0; // a bring order with a member neither at the start point nor within 5 yd of the landing
+
+    void Put(int i, float x, float y, float z) { man[i].x = x; man[i].y = y; man[i].z = z; }
+    void All(float x, float y, float z)
+    {
+        for (int i = 0; i < 5; ++i)
+            Put(i, x + 0.3f * i, y, z);
+    }
+    void Wipe(int from = 0, int to = 5) // the dead are released to the entrance
+    {
+        for (int i = from; i < to; ++i)
+        {
+            Put(i, -100 + 0.3f * i, -300, 31.85f);
+            man[i].alive = false;
+        }
+    }
+    float Yd(int i, float x, float y, float z) const { return ai::PlanDistance(man[i].x, man[i].y, man[i].z, x, y, z); }
+
+    Facts Read(const Run& r) const
+    {
+        Facts f = Party(man[0].x);
+        f.leadY = man[0].y;
+        f.leadZ = man[0].z;
+        f.leadAlive = man[0].alive;
+        f.walkBackRescue = true;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
+        f.alive = 0;
+        for (int i = 0; i < 5; ++i)
+        {
+            MemberFact m = MemberAt(names[i], man[i].x, man[i].y, man[i].z, Yd(i, man[0].x, man[0].y, man[0].z));
+            m.portalGuid = 11 * (i + 1);
+            if (man[i].alive)
+            {
+                ++f.alive;
+                f.members.push_back(m);
+            }
+        }
+        f.dead = 5 - f.alive;
+        if (r.strandDue || r.strandOn)
+            RescueReadClear(f, r);
+        else
+        {
+            // The glue's clear read of the point the run asked for, else of the landing.
+            f.rescueRead = true;
+            f.rescueReadX = r.rescueScanWanted ? r.rescueScanX : 57;
+            f.rescueReadY = r.rescueScanWanted ? r.rescueScanY : -530;
+            f.rescueReadZ = r.rescueScanWanted ? r.rescueScanZ : -4.3f;
+        }
+        return f;
+    }
+
+    // One tick: the run decides, the world carries the order out. `down` is how many the host's bring moves.
+    std::string Step(Run& r, int down = 5)
+    {
+        Facts const f = Read(r);
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+        if (o == "revive party")
+            for (Man& m : man)
+                m.alive = true;
+        float x = 0, y = 0, z = 0;
+        std::size_t const to = o.find(" to ");
+        if (o == "portal")
+        {
+            for (int i = 0; i < 5; ++i)
+                if (Yd(i, -20, -352, 31.85f) > 8 && Yd(i, 57, -530, -4.3f) > 5)
+                {
+                    ++bringsAstray;
+                    break;
+                }
+            for (int i = 0; i < down; ++i)
+                Put(i, 57, -530, -4.3f);
+        }
+        else if (o.compare(0, 5, "move ") == 0 && std::sscanf(o.c_str(), "move %f %f %f", &x, &y, &z) == 3)
+        {
+            for (int i = 0; i < 5; ++i)
+                if (man[i].alive)
+                    Put(i, x, y, z);
+        }
+        else if (o.compare(0, 7, "rescue ") == 0 && to != std::string::npos &&
+            std::sscanf(o.c_str() + to, " to %f %f %f", &x, &y, &z) == 3)
+        {
+            char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
+            int who = 0; // "rescue from ...": the lead bot
+            for (int i = 1; i < 5; ++i)
+                if (o.compare(7, std::string(names[i]).size(), names[i]) == 0)
+                    who = i;
+            Put(who, x, y, z);
+        }
+        return o;
+    }
+};
+
+static DungeonPlan PitWayPlan()
+{
+    DungeonPlan plan = PitBringPlan();
+    plan.steps.insert(plan.steps.begin(), Step(PlanStepKind::Move, -22, -328, 31.7f));
+    return plan; // hall move, hall rest, portal, landing rest, pit move
+}
+
+// Walks the run from the hall move point to the row after the landing.
+static void CrossToPit(Run& r, PitWorld& w)
+{
+    w.All(-22, -328, 31.7f);
+    for (int i = 0; i < 40 && r.step < 3 && r.state == State::Running; ++i)
+        w.Step(r);
+    CHECK(r.state == State::Running && r.step == 3 && r.checkpoint == 2);
+}
+
+static void TestOpenBringWayBack()
+{
+    DungeonPlan const plan = PitWayPlan();
+
+    // A full wipe on the row right after the landing: the return brings the party back to the landing and the run goes on.
+    {
+        Run r = Start(&plan);
+        PitWorld w;
+        CrossToPit(r, w);
+        w.Wipe();
+        w.orders.clear();
+        for (int i = 0; i < 150 && r.state == State::Running && !(r.step >= 4 && w.man[0].alive); ++i)
+            w.Step(r);
+        if (r.state != State::Running || r.step < 4)
+            std::cerr << "wipe after landing: step " << r.step << ", " << r.note << "\n";
+        CHECK(r.state == State::Running && r.step >= 4);
+        for (int i = 0; i < 5; ++i)
+            CHECK(w.man[i].alive && w.man[i].z < 0);
+        CHECK(std::any_of(w.orders.begin(), w.orders.end(),
+            [](std::string const& o) { return o.find("to 57.0 -530.0") != std::string::npos; }));
+    }
+
+    // One member misses, the others die at the landing and are raised at the entrance: no second order from there. The
+    // party goes back on the hall side and the whole bring is done again from the start point.
+    {
+        Run r = Start(&plan);
+        PitWorld w;
+        w.All(-22, -328, 31.7f);
+        for (int i = 0; i < 40 && std::find(w.orders.begin(), w.orders.end(), "portal") == w.orders.end(); ++i)
+            w.Step(r, 4);
+        CHECK(r.step == 2 && w.Yd(4, -20, -352, 31.85f) <= 8);
+        w.Wipe(0, 4);
+        for (int i = 0; i < 4; ++i)
+            w.man[i].alive = true; // released and up at the entrance
+        w.orders.clear();
+        for (int i = 0; i < 200 && r.state == State::Running && r.step < 3; ++i)
+            w.Step(r);
+        if (w.bringsAstray || r.step < 3)
+            std::cerr << "retry after deaths: step " << r.step << ", astray " << w.bringsAstray << ", " << r.note << "\n";
+        CHECK(w.bringsAstray == 0);
+        CHECK(r.state == State::Running && r.step == 3);
+    }
+
+    // A rescue that is no wipe return never searches back past the portal row; a wipe return's search still does.
+    {
+        Run r = Start(&plan);
+        r.step = 4;
+        CHECK(ClearPointBefore(r, 0, 3, 0.0f) == static_cast<std::size_t>(-1));
+        CHECK(ClearPointBefore(r, 0, 3, 0.0f, nullptr, nullptr, nullptr, true) == 0);
+    }
+
+    // The host refuses the order (a patrol passes, a fight starts that tick): the run waits and orders again, and only
+    // after 60 s of it pauses with the reason.
+    {
+        Run r = Start(&plan);
+        PitWorld w;
+        w.All(-22, -328, 31.7f);
+        std::string o;
+        for (int i = 0; i < 40 && o != "portal"; ++i)
+            o = w.Step(r, 0);
+        CHECK(o == "portal");
+        OrderRefused(r, "portal", "unavailable: a hostile stands 12 yd from the landing");
+        CHECK(r.state == State::Running && r.step == 2);
+        int again = 0;
+        for (int i = 0; i < 12; ++i)
+            if (w.Step(r, 0) == "portal")
+            {
+                ++again;
+                OrderRefused(r, "portal", "unavailable: a hostile stands 12 yd from the landing");
+            }
+        CHECK(again >= 2 && r.state == State::Running);
+        for (int i = 0; i < 70 && r.state == State::Running; ++i)
+            if (w.Step(r, 0) == "portal")
+                OrderRefused(r, "portal", "unavailable: a hostile stands 12 yd from the landing");
+        CHECK(r.state == State::Paused && r.note.find("a hostile stands 12 yd") != std::string::npos);
+        // The next order is taken once the patrol is gone.
+        Run clear = Start(&plan);
+        PitWorld w2;
+        w2.All(-22, -328, 31.7f);
+        o.clear();
+        for (int i = 0; i < 40 && o != "portal"; ++i)
+            o = w2.Step(clear, 0);
+        OrderRefused(clear, "portal", "unavailable: a hostile stands 12 yd from the landing");
+        for (int i = 0; i < 12 && clear.step < 3; ++i)
+            w2.Step(clear);
+        CHECK(clear.state == State::Running && clear.step == 3);
+    }
+}
+
+static void TestOpenBringNoLoop()
+{
+    // A member who always ends away from both ends: the crossing is taken back once, then the run pauses naming him.
+    {
+        DungeonPlan const plan = PitWayPlan();
+        Run r = Start(&plan);
+        PitWorld w;
+        w.All(-22, -328, 31.7f);
+        std::size_t seen = 0;
+        for (int i = 0; i < 600 && r.state == State::Running; ++i)
+        {
+            w.Step(r, 4);
+            if (std::count(w.orders.begin(), w.orders.end(), "portal") > static_cast<std::ptrdiff_t>(seen))
+            {
+                ++seen;
+                w.Put(4, 20, -460, -18); // neither at the start point nor by the landing
+            }
+        }
+        if (r.state != State::Paused)
+            std::cerr << "crossing loop: " << seen << " orders, " << r.note << "\n";
+        CHECK(r.state == State::Paused && seen == 2);
+        CHECK(r.note.find("Hunty") != std::string::npos);
+        // The player's resume starts the count over.
+        CHECK(Resume(r) && r.bringBacks == 0);
+    }
+
+    // The row after the landing is a long walk: the party together on the far side goes on from where it stands.
+    DungeonPlan walk = PitWayPlan();
+    walk.steps.erase(walk.steps.begin() + 3); // no rest on the landing
+    walk.steps[3] = Step(PlanStepKind::Move, 20, -470, -18.6f);
+    for (int why = 0; why < 4; ++why)
+    {
+        Run r = Start(&walk);
+        PitWorld w;
+        CrossToPit(r, w);
+        if (why < 2)
+            w.All(35, -500, -18);
+        else // the walk's far end: nearer to the start point on the map, a floor below it
+            w.All(-2, -428, -18.7f);
+        if (!(why % 2)) // a resume, more than 8 yd from the landing
+        {
+            Pause(r, "a pause on the way");
+            CHECK(Resume(r));
+        }
+        else // the lead bot alone dies and is raised where it lies
+            w.man[0].alive = false;
+        for (int i = 0; i < 60 && r.state == State::Running && r.step < 4; ++i)
+            w.Step(r);
+        if (r.state == State::Paused || r.step < 4)
+            std::cerr << "far side " << why << ": step " << r.step << ", " << r.note << "\n";
+        CHECK(r.state != State::Paused && r.step >= 4); // the walk is the plan's last row
+    }
+
+    // A resume on the landing keeps the landing as the way back: a later wipe still returns there.
+    {
+        DungeonPlan const plan = PitWayPlan();
+        Run r = Start(&plan);
+        PitWorld w;
+        CrossToPit(r, w);
+        Pause(r, "a pause on the landing");
+        CHECK(Resume(r));
+        for (int i = 0; i < 8 && r.state == State::Running && r.regroup; ++i)
+            w.Step(r);
+        CHECK(r.state == State::Running && r.step == 3);
+        w.Wipe();
+        for (int i = 0; i < 150 && r.state == State::Running && !(r.step >= 4 && w.man[0].alive); ++i)
+            w.Step(r);
+        if (r.state != State::Running || r.step < 4)
+            std::cerr << "wipe after a resume: step " << r.step << ", " << r.note << "\n";
+        CHECK(r.state == State::Running && r.step >= 4 && w.man[0].z < 0);
+    }
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -68910,6 +69356,76 @@ static void TestStandPullShotLosAheadDoesNotTakeANoSightStepOff()
     CHECK(CountEvents(r, "stand-pull-no-los") == 1);
 }
 
+// #1265, Stratholme step 120: a stand that cannot see a standing unit of its pack within the step it allows pauses whether
+// TortoiseBots.Run.StandPullShotLosAhead is on or off; the key only holds the shot at units that walk. Fail-before: with
+// the key on the ahead judgment (no sight ahead of a blind stand) skipped the check and "pullback 9" walked the tank off.
+static void TestStandPullShotLosAheadStillPausesABlindStandForAStandingUnit()
+{
+    // The host's read: a wanderer, a waypoint walker and a waypoint leader's follower walk; a unit with none of these stands.
+    for (int kind = 0; kind < 4; ++kind)
+    {
+        namespace fx = TortoiseBots::run::facts;
+        Facts f = NoLosStandFacts(false);
+        auto read = [kind](std::uint64_t, bool, fx::StandPullUnitObs& o)
+        {
+            o.read = true;
+            o.wanders = kind == 1;
+            o.ownWaypoint = kind == 2;
+            o.followsWaypointLeader = kind == 3;
+        };
+        fx::FillStandPullUnits(f, read);
+        CHECK(f.units.front().walks == (kind != 0));
+    }
+    DungeonPlan plan = PatrolPullPlan();
+    for (bool on : {false, true})
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(on);
+        // First sight 24 yd off the stand, limit 8: the same pause, the same text.
+        Run far = Start(&plan, 1);
+        Facts farFacts = StepOffStandFacts(false, 24.0f);
+        CHECK(TickUntilOrderOrPause(far, farFacts).empty() && far.state == State::Paused);
+        CHECK(far.note.find("stand -12250.0 -1497.5 132.8 has no line of sight to 14750 0x0000000000000009 (18.0 yd): the "
+            "tank's first point with a line of sight is 24.0 yd off the stand, more than 8.0 yd") != std::string::npos);
+        CHECK(CountEvents(far, "stand-pull-no-los") == 1 && far.standPullShotGuid == 0);
+        Resume(far);
+        CHECK(TickUntilOrderOrPause(far, farFacts) == "pullback 9");
+        // Six yards off: the tank walks there, and the stand's own blindness does not hold the shot from that point.
+        Run near = Start(&plan, 1);
+        Facts nearFacts = StepOffStandFacts(false, 6.0f);
+        CHECK(TickUntilOrderOrPause(near, nearFacts) == "move -12244.0 -1497.5 132.8" && near.standStepOffGuid == 9);
+        Facts arrived = nearFacts;
+        arrived.leadX = -12244.0f;
+        arrived.units.front().losLead = true;
+        CHECK(TickUntilOrderOrPause(near, arrived) == "pullback 9" && near.state == State::Running);
+    }
+    // Key on, a unit that moves on its own without a patrol (random movement) keeps today's order: no pause.
+    {
+        StandPullShotLosAheadGuard guard;
+        SetStandPullShotLosAhead(true);
+        Run wanderer = Start(&plan, 1);
+        Facts wandererFacts = StepOffStandFacts(false, 24.0f);
+        wandererFacts.units.front().walks = true;
+        CHECK(TickUntilOrderOrPause(wanderer, wandererFacts) == "pullback 9" && wanderer.state == State::Running);
+        CHECK(CountEvents(wanderer, "stand-pull-no-los") == 0);
+    }
+    // Key on, a unit that walks a patrol: the stand waits for it to come into sight, no pause, and shoots it then.
+    StandPullShotLosAheadGuard guard;
+    SetStandPullShotLosAhead(true);
+    Run r = Start(&plan, 1);
+    Facts f = StepOffStandFacts(false, 24.0f);
+    f.units.front().patrols = true;
+    f.units.front().walks = true;
+    for (int i = 0; i < 4; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && CountEvents(r, "stand-pull-no-los") == 0);
+    f.units.front().losStand = true;
+    f.units.front().losStandAhead = true;
+    f.units.front().losLead = true;
+    CHECK(Tick(r, f) == "pullback 9" && r.state == State::Running);
+    CHECK(CountEvents(r, "stand-pull-no-los") == 0);
+}
+
 static void TestStandPullShotLosAheadKeepsWaitingForThePatroller()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -109246,6 +109762,103 @@ static void TestBodyPullAfterLapBlockedAheadNeedsQualifier()
     }
 }
 
+// #1265 (live Dire Maul North step 102): the lap's walker died in the row's own fight while its lap ran. A proven death
+// drops the lap and its walk; a walker that is only out of sight keeps them.
+static void TestBodyPullAfterLapDropsADeadWalker_1265()
+{
+    PatrollerShotGateGuard guard;
+    RunTuning tuned = Tuning();
+    tuned.patrollerShotGate = true;
+    tuned.bodyPullAfterLap = true;
+    SetTuning(tuned);
+    DungeonPlan plan = BodyPullPlan();
+    // The row's other unit walks a patrol out of the stand's sight and has no step-off point: the row waits at the stand
+    // for it, for longer than the walker's lap.
+    auto other = []()
+    {
+        UnitFact u = PatrolUnit(10, 11368, 30.0f, 200, false);
+        u.losStandKnown = true;
+        u.losStand = false;
+        u.x = kBodyStandX + 30.0f;
+        u.y = kBodyStandY;
+        u.z = kBodyStandZ;
+        return u;
+    };
+    auto killed = [](Facts& f, std::uint64_t guid, std::uint32_t entry)
+    {
+        f.units.erase(std::remove_if(f.units.begin(), f.units.end(),
+                          [guid](const UnitFact& u) { return u.guid == guid; }),
+            f.units.end());
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(guid, entry, 0, OwnUnitState::Dead)};
+    };
+    auto lapRunsOut = [](Run& r, const Facts& f)
+    {
+        std::vector<std::string> orders;
+        for (std::uint32_t ms = 0; ms <= 77000 + 5000 && r.state == State::Running && r.step == 2; ms += kTickMs)
+        {
+            std::string const o = Tick(r, f);
+            if (o.compare(0, 11, "walk Tanky ") == 0) // the followers' own placement walks are not the lap's
+                orders.push_back(o);
+        }
+        return orders;
+    };
+
+    // (a) the walker is dead, the row's other unit lives: no lap, no walk, and the row goes on waiting for that unit.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        CHECK(Tick(r, f).empty());
+        CHECK(r.bodyLapGuid == 9);
+        f.units.push_back(other());
+        killed(f, 9, 14750);
+        CHECK(lapRunsOut(r, f).empty());
+        CHECK(CountEvents(r, "body-lap-arm") == 0);
+        CHECK(r.bodyLapGuid == 0 && !r.bodyLapArmed && r.bodyScanGuid == 0 && r.bodyWalkGuid == 0);
+        CHECK(r.state == State::Running && r.step == 2 && r.note.find("11368") != std::string::npos);
+    }
+    // The same after the lap ran out, with the walk under way: the walk goes too.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        for (int i = 0; i < 800 && !r.bodyLapArmed && r.state == State::Running; ++i)
+            (void)Tick(r, f);
+        BodyPullLapFollowerAtFightPoint(f);
+        f.bodyPullReachFor = 9;
+        (void)BodyPullTick(r, f);
+        CHECK(r.bodyWalkGuid == 9);
+        f.units.push_back(other());
+        killed(f, 9, 14750);
+        (void)Tick(r, f);
+        CHECK(r.bodyWalkGuid == 0 && r.bodyLapGuid == 0 && !r.bodyLapArmed);
+        CHECK(lapRunsOut(r, f).empty());
+        CHECK(r.note.find("body pull: 14750") == std::string::npos);
+    }
+    // Every unit of the row dead: the row is done, no walk.
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        CHECK(Tick(r, f).empty());
+        killed(f, 9, 14750);
+        CHECK(lapRunsOut(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 3 && CountEvents(r, "body-lap-arm") == 0);
+    }
+    // (b) the walker only out of sight, (c) another unit of the row dead: the lap arms as before.
+    for (bool const otherDies : {false, true})
+    {
+        Run r = Start(&plan, 2);
+        Facts f = BodyPullLapFacts();
+        CHECK(Tick(r, f).empty());
+        f.units.push_back(other());
+        if (otherDies)
+            killed(f, 10, 11368);
+        else
+            f.units.erase(f.units.begin());
+        (void)lapRunsOut(r, f);
+        CHECK(r.bodyLapGuid == 9 && CountEvents(r, "body-lap-arm") == 1);
+    }
+}
+
 static void TestBodyPullAfterLapWaitsForPlacementAndPauses()
 {
     PatrollerShotGateGuard guard;
@@ -117259,24 +117872,46 @@ static void TestHazardRestSlowTicksAreNoGap()
     CHECK(left == 1);
 }
 
-// Other members used every read of the tick: a cached clean way whose end is still clear (a patrol stands in its middle) cannot be read
-// again, so no order goes this tick, and he is owed the next tick's first read; after a second inside the end's clearances decide.
+// Other members used every read of the tick: a cached clean way cannot be read again (a patrol stands in its middle, its end still
+// clear), so however long he has been inside no order goes this tick; the next tick's read finds the patrol and takes the other way.
 static void TestHazardRestAnUnreadLastCheckWaitsOneTick()
 {
-    for (std::uint32_t insideMs : {0u, 1000u})
+    std::vector<HazardRestCandidate> points = {HazardPoint(8.5f, 1000.0f), HazardPoint(8.5f, 1000.0f, true, false, 0.0f)};
+    std::size_t next = 1;
+    std::vector<std::uint32_t> readMs = {1000, 0};
+    bool left = true; // the tick's reads are used up
+    auto const read = [&](std::size_t at)
     {
-        std::vector<HazardRestCandidate> points = {HazardPoint(8.5f, 1000.0f)};
-        std::size_t next = 1;
-        std::vector<std::uint32_t> readMs = {1000};
-        auto const read = [](std::size_t) { return false; }; // no read left this tick
-        auto const recheck = [](std::size_t) {};             // the end is still clear
-        bool pending = false, checkOwed = false;
-        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, insideMs, read, recheck, pending, checkOwed);
-        if (insideMs == 0)
-            CHECK(pick < 0 && pending && checkOwed);
-        else
-            CHECK(pick == 0); // a second inside: he leaves
-    }
+        if (left)
+            return false;
+        points[at].pathOk = true;
+        points[at].pathLenYd = 12.0f;
+        points[at].routeSlackYd = at == 0 ? -4.0f : 1000.0f;
+        return true;
+    };
+    auto const recheck = [](std::size_t) {}; // the end is still clear
+    bool pending = false, checkOwed = false;
+    int pick = HazardRestScanTick(points, next, readMs, 9000, true, 1000, read, recheck, pending, checkOwed);
+    CHECK(pick < 0 && pending && checkOwed);
+    left = false;
+    pick = HazardRestScanTick(points, next, readMs, 10000, true, 2000, read, recheck, pending, checkOwed);
+    CHECK(pick == 1);
+}
+
+// Fourteen members owed a read: all served within two ticks, twelve in the first, in the order owed; nobody else gets in between.
+static void TestHazardRestOwedReadsAreServedInOrder()
+{
+    HazardReadBudget budget;
+    for (std::uint64_t who = 1; who <= 14; ++who)
+        budget.Owe(who);
+    budget.Owe(3); // owed once, not twice
+    CHECK(!budget.Take(5000, 99)); // the tick's reads are held for the owed
+    for (std::uint64_t who = 14; who >= 1; --who)
+        CHECK(budget.Take(5000, who) == (who <= 12));
+    budget.Owe(13);
+    budget.Owe(14);
+    CHECK(budget.Take(6000, 13) && budget.Take(6000, 14));
+    CHECK(budget.Take(6000, 99));
 }
 
 // ROUND6-TESTS-END
@@ -117987,6 +118622,9 @@ int main()
     TestTorchOpenReadCompletenessExpiryAndFreshPickup();
     TestPrismaticDoorRemovedBeforeArrival();
     TestPortalLanding();
+    TestOpenBringRoute();
+    TestOpenBringWayBack();
+    TestOpenBringNoLoop();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();
@@ -119014,6 +119652,7 @@ int main()
     TestStandPullAssistClearSurvivorRetryWalksFollowerBack();
     TestStandPullShotLosAheadHoldsTheGateShot();
     TestStandPullShotLosAheadDoesNotTakeANoSightStepOff();
+    TestStandPullShotLosAheadStillPausesABlindStandForAStandingUnit();
     TestStandPullShotLosAheadKeepsWaitingForThePatroller();
     TestShotGateWaitUsesTheRowStepOff();
     TestStandPullShotLosAheadEndsAPullWhoseCastFailed();
@@ -119115,6 +119754,7 @@ int main()
     TestBodyPullLapArmedGateHeldPatrollerKeepsScan();
     TestBodyPullAfterLapArmsOutsideBand();
     TestBodyPullAfterLapWaitsForPlacementAndPauses();
+    TestBodyPullAfterLapDropsADeadWalker_1265();
     TestBodyPullAfterLapOffKeepsOldWait();
     TestBodyPullAfterLapScanNotRetiredByPatrollerWait();
     TestBodyPullNeverOrdersThePartyToMove();
@@ -119745,6 +120385,7 @@ int main()
     TestHazardRestADirtiedCachedExitReadsOn();
     TestHazardRestSlowTicksAreNoGap();
     TestHazardRestAnUnreadLastCheckWaitsOneTick();
+    TestHazardRestOwedReadsAreServedInOrder();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();

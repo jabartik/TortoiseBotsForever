@@ -14,6 +14,26 @@
 namespace TortoiseBots {
 namespace DungeonRun {
 
+// A crossing the run may make with no walkable way: a portal row with kPlanFlagPartyBring brings the bot party, but only
+// between a listed (map, from point, landing) pair. A third route is one line below; plan rows cannot add one.
+constexpr float kBringArriveYd = 3.0f; // a guarded bring has landed a member only this near the landing
+constexpr float kBringRetryYd = 5.0f;  // a second order only with every member at the start point or this near the landing
+struct BringRoute
+{
+    std::uint32_t map;
+    float fromX, fromY, fromZ, fromYd; // the start point and how far from it a member may stand
+    float x, y, z, radius;             // the landing: the portal row's point and radius
+    std::uint32_t boss;                // the row before is this boss, fought at the start point; 0: a rest or move row on it
+    std::uint32_t bossState;           // the instance script's boss that must be done (boss != 0 only)
+    bool guarded;                      // waits for the party, reads the landing, one retry, pets follow
+};
+inline constexpr BringRoute kBringRoutes[] = {
+    // Blackmaw Hold: Behemoth's room to the cave.
+    {2974, 3479.572f, 2961.972f, 136.644f, 60, 3508, 3030, -60.687f, 8, 247207, 5, false},
+    // Lower Blackrock Spire: the hall past Omokk to the pit stairs.
+    {229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true},
+};
+
 // ---- The rescue's landing: ONE value object ----
 // An ordinary rescue teleport puts the bot on the floor under the order's coordinates plus kSkipFloorAboveYd. The order
 // carries its coordinates rounded to 0.1 yd, and the host resolves the floor again from those, so every check of a
