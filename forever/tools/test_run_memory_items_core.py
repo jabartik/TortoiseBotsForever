@@ -60,6 +60,18 @@ class TheCoreStillKeepsAGivenItemInMemory(unittest.TestCase):
         self.assertIn("m_lootGenerated", function(player, "InventoryResult Player::CanTakeMoreSimilarItems(uint32 entry, uint32 count, Item* pItem"))
         self.assertIn("if (pSrcItem->m_lootGenerated)", function(player, "void Player::SplitItem(uint16 src, uint16 dst, uint32 count)"))
 
+    def test_the_move_check_does_not_refuse_it_but_bank_and_equip_do(self):
+        player = source("game/Entities/Player/Player.cpp")
+        counted = function(player, "InventoryResult Player::CanTakeMoreSimilarItems(uint32 entry, uint32 count, Item* pItem")
+        refusal = counted[counted.index("if (pItem && pItem->m_lootGenerated)"):]
+        # no rejected count is set, so CanStoreItem goes on: the module's own moves must ask the registry
+        self.assertTrue(refusal.startswith("if (pItem && pItem->m_lootGenerated)\n        return EQUIP_ERR_LOOT_GONE;"))
+        store = function(player, "InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec &dest, uint32 entry")
+        self.assertIn("if (count == no_similar_count)", store)
+        for signature in ("InventoryResult Player::CanBankItem(", "InventoryResult Player::CanEquipItem("):
+            self.assertRegex(function(player, signature),
+                             r"InventoryResult res = CanTakeMoreSimilarItems\(pItem\);\s*if \(res != EQUIP_ERR_OK\)\s*return res;")
+
     def test_trade_mail_auction_and_guild_bank_ask_the_item(self):
         for path in ("game/Handlers/TradeHandler.cpp", "game/Handlers/MailHandler.cpp",
                      "game/Handlers/AuctionHouseHandler.cpp", "game/Guilds/Guild.cpp"):

@@ -5,7 +5,8 @@
 // so this registry is never saved either: it is empty after a restart, when the items are gone as well. A run end, a
 // leaver or a joining player only MARKS an entry; the world thread's sweep takes the item back and drops the entry.
 // The bot paths that move an item to someone else (GiveItemAction, SellAction, the vendor sale) refuse an item that is
-// in here. World thread only. Plain std, includable without core.
+// in here, and so do the module's own moves between bags (the bag upgrades of EquipAction and TbPoolBags, the unequip
+// command): a lent item stays in its slot. World thread only. Plain std, includable without core.
 
 #include <cstdint>
 #include <iterator>
@@ -29,6 +30,8 @@ struct Entry
     std::uint32_t run = 0;      // RunRec::runId of the run that gave it
     Kind kind = Kind::Needed;
     bool takeBack = false;      // the sweep destroys the item as soon as the bot is in the world
+    std::uint32_t item = 0;     // the item entry lent
+    std::uint32_t seen = 0;     // the stack's count when the sweep last saw it (0: already reported)
 };
 
 // Keyed by the item's guid (low part): guids are unique within one server process.
@@ -38,10 +41,11 @@ inline std::unordered_map<std::uint64_t, Entry>& All()
     return entries;
 }
 
-inline void Add(std::uint64_t itemGuidLow, std::uint64_t bot, std::uint32_t run, Kind kind)
+inline void Add(std::uint64_t itemGuidLow, std::uint64_t bot, std::uint32_t run, Kind kind, std::uint32_t item = 0,
+    std::uint32_t count = 0)
 {
     if (itemGuidLow)
-        All()[itemGuidLow] = Entry{ bot, run, kind, false };
+        All()[itemGuidLow] = Entry{ bot, run, kind, false, item, count };
 }
 
 // True: the run gave this item instance; it never leaves the bot but by the run's own take-back.
