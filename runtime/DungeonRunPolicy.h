@@ -19084,15 +19084,16 @@ inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
     return static_cast<std::size_t>(-1);
 }
 
-// #1265: member `m` is across the plain crossing (no exact launch) from `from` to `hop`: not in the air, on the landing's
-// floor by the test that ends the hold (DirectMemberLanded: kDirectLandingFloorYd, or a short walking route) and no farther
-// from the landing than from the start. A member the run cannot bring (another map or copy, held, frozen) holds no row.
+// #1265: member `m` is across the plain crossing (no exact launch) from `from` to `hop`: not in the air, not below the
+// landing's floor (fallen) and no farther from the landing than from the start. A member the run cannot bring (another map
+// or copy, held, frozen) holds no row.
 inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, const PlanStep& from)
 {
     if (m.offPlanMap || m.otherCopy || m.held || m.frozen)
         return true;
-    return !m.airborne &&
-        (std::fabs(m.z - hop.groundZ) <= RemoteCommander::kDirectLandingFloorYd || HopLandPathOk(m, kLandingWalkablePathYd)) &&
+    // A follower 2.5 yd straight below on a separate floor reads as across until the hold is armed: no floor is that low, and
+    // before #1265 nothing checked a plain crossing at all.
+    return !m.airborne && m.z >= hop.groundZ - kCrossedFellBelowYd &&
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }
 

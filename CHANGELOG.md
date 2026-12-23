@@ -6,7 +6,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Run: a full rest that small enemies keep interrupting is no longer given up as stalled after 60 s (#1265)
 - With `TortoiseBots.Run.HazardRest` on, a bot that has just stopped in a ground effect no longer waits for the others' walks out before its own (#1265)
-- Run: a plain crossing now waits for a follower left standing on the floor below the landing (#1265)
 - While the party waits after a pull, a bot whose first ways are blocked now looks round its whole side of the target for a spot (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
 - With `AiPlayerbot.AvoidAoePackGuard = 1` bots no longer step out of a fire or cloud into another group of enemies; off by default (#1265)

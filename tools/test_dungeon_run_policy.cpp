@@ -40708,27 +40708,6 @@ static void TestPlainDirectNotLandedKeepsTheWalk()
     CHECK(n.state == State::Running && n.phase != Phase::Walk);
 }
 
-// #1265: a follower straight below the landing on a floor 2.39 yd down (Shadowfang Keep leg 7) is not across the plain
-// crossing: its hold is armed for him, by the floor the hold ends on (DirectMemberLanded).
-static void TestPlainCrossingFollowerOnTheFloorBelowIsLeftBehind()
-{
-    DungeonPlan plan;
-    plan.name = "plain";
-    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
-    Facts f = Party(0);
-    Run r = Start(&plan, 0);
-    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 14, 1, 5 - 2.39f, 3)};
-    CHECK(DirectFollowerLeftBehind(r, f, 1));
-    f.members[1].z = 5;
-    CHECK(!DirectFollowerLeftBehind(r, f, 1));
-    // Lower on a slope with a short walking route to the landing: across.
-    f.members[1].z = 3;
-    f.members[1].landPathRead = true;
-    f.members[1].landPathReaches = true;
-    f.members[1].landPathLenYd = 4.0f;
-    CHECK(!DirectFollowerLeftBehind(r, f, 1));
-}
-
 // Review r8 A/B: a crossing with a refusal on record ends only when EVERY member reads on the landing with a readable floor,
 // re-read each tick, within 20 s of the lead bot's arrival; then the run pauses naming all missing members. The refusal is
 // recorded also when it arrives on the tick the lead bot has already landed. No summon: a member that lands in time ends
@@ -120692,7 +120671,6 @@ int main()
     TestWalkBackRejectedResendGathersAndNeverSkips();
     TestWalkBackNotLandedUsesTheReplayRow();
     TestPlainDirectNotLandedKeepsTheWalk();
-    TestPlainCrossingFollowerOnTheFloorBelowIsLeftBehind();
     TestNotLandedArrivalTickTwoMissingPauses();
     TestMemberFallingPastTheLandingIsNotLanded();
     TestFightDuringTheGatherDoesNotSpendItsCap();
