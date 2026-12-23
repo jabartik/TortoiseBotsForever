@@ -1664,23 +1664,29 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
 }
 }
 
-// The living hostile that would wake on the landing (its waking reach plus 5 yd), as a refusal's text; empty when the
-// landing is clear. Entries the portal row lists are expected there. A read that fails is no clear landing.
-static std::string LandingHostile(Player* lead, Map* map, ai::PlanStep const& gate)
+// The living hostile that would wake on the landing (the largest waking reach of any member plus 5 yd: a lower or larger
+// member is woken farther out than the lead bot), as a refusal's text; empty when the landing is clear. Entries the portal
+// row lists are expected there. A read that fails is no clear landing.
+static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai::PlanStep const& gate)
 {
     map->LoadGridsInRange(gate.x, gate.y, DungeonRun::kFleeScanYd);
-    std::vector<RunnerPackFact> packs;
-    if (!ReadRunnerPacks(lead, ObjectGuid::Empty, gate.x, gate.y, gate.z, packs))
-        return "the hostiles round the landing could not be read";
-    for (RunnerPackFact const& pack : packs)
+    for (Player* bot : bots)
     {
-        // A passive, unattackable or already engaged unit wakes on nobody.
-        if (pack.inert || std::find(gate.entries.begin(), gate.entries.end(), pack.entry) != gate.entries.end())
-            continue;
-        float const yd = ai::PlanDistance(gate.x, gate.y, gate.z, pack.x, pack.y, pack.z);
-        if (yd < pack.reachYd + 5.0f)
-            return "a hostile (entry " + std::to_string(pack.entry) + ") stands " + DungeonRun::Num(yd) +
-                " yd from the landing";
+        if (!bot || bot->FindMap() != map)
+            continue; // the readiness check refuses a member who is not here
+        std::vector<RunnerPackFact> packs;
+        if (!ReadRunnerPacks(bot, ObjectGuid::Empty, gate.x, gate.y, gate.z, packs))
+            return "the hostiles round the landing could not be read";
+        for (RunnerPackFact const& pack : packs)
+        {
+            // A passive, unattackable or already engaged unit wakes on nobody.
+            if (pack.inert || std::find(gate.entries.begin(), gate.entries.end(), pack.entry) != gate.entries.end())
+                continue;
+            float const yd = ai::PlanDistance(gate.x, gate.y, gate.z, pack.x, pack.y, pack.z);
+            if (yd < pack.reachYd + 5.0f)
+                return "a hostile (entry " + std::to_string(pack.entry) + ") stands " + DungeonRun::Num(yd) +
+                    " yd from the landing";
+        }
     }
     return std::string();
 }
@@ -1709,7 +1715,7 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
         return Refuse("unreachable", route->guarded ? "The floor at the landing could not be confirmed."
             : "The cave floor could not be confirmed.");
     if (route->guarded)
-        if (std::string const hostile = LandingHostile(lead, map, gate); !hostile.empty())
+        if (std::string const hostile = LandingHostile(bots, map, gate); !hostile.empty())
             return Refuse("unavailable", "The bring waits: " + hostile + ".");
 
     h3::OrderSpec stay;

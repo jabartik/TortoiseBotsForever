@@ -6309,7 +6309,7 @@ def zf_final_rows(skip=()):
     leg 8 change); `skip` leaves migrations out (a file name, a path, or a fragment of the name)."""
     base_path, _mp = shipped()['zulfarrak']
     base = {(int(s['leg']), int(s['seq'])): dict(s) for s in read_plan(base_path)['ai_dungeon_step'][1]}
-    rows, _ = final_plan('zulfarrak', skip=skip)
+    rows, _ = final_plan('zulfarrak', skip=skip, upto=BEFORE_1265_ROW_SHIFTS)
     return base, rows
 
 
@@ -10024,11 +10024,11 @@ def test_dire_maul_east_live_groups():
     final_steps, final_units = final_plan('dire_maul_east', skip=('whips_first_ironbark_floor',
                                                                    'whip_stands_stalker_stand',
                                                                    'group47_stand_group26_in_shot',
-                                                                   'group46_stand_lasher_reach'))
+                                                                   'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     errors += _dme_stand_54_errors(final_steps, final_units, spawns)
     unfixed = _dme_stand_54_errors(*final_plan('dire_maul_east', skip=(DME_STAND_FIX, 'whips_first_ironbark_floor', 'whip_stands_stalker_stand',
                                                              'group47_stand_group26_in_shot',
-                                                             'group46_stand_lasher_reach')), spawns)
+                                                             'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS), spawns)
     if sum('no upper-floor spawn' in e for e in unfixed) != 2:
         errors.append('the stand rule does not flag both -60 -380 stands on the plan without its fix: it cannot catch this issue')
     return errors
@@ -10054,13 +10054,13 @@ def test_dire_maul_east_lasher_ironbark():
                                                                    'group47_stand_group26_in_shot',
                                                                    'group28_stand_off_satyrs',
                                                                    'stalker_ambush_off_group26',
-                                                                   'group46_stand_lasher_reach'))
+                                                                   'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('lasher_ironbark', 'stand_46_29',
                                                               'whips_first_ironbark_floor', 'whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
                                                               'group28_stand_off_satyrs',
                                                               'stalker_ambush_off_group26',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10223,11 +10223,11 @@ def test_dire_maul_east_stand_46_29():
     final_steps, final_units = final_plan('dire_maul_east', skip=('whips_first_ironbark_floor',
                                                                    'whip_stands_stalker_stand',
                                                                    'group47_stand_group26_in_shot',
-                                                                   'group46_stand_lasher_reach'))
+                                                                   'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('stand_46_29', 'whips_first_ironbark_floor',
                                                               'whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10336,11 +10336,11 @@ def test_dire_maul_east_whips_first_ironbark_floor():
     errors = []
     final_steps, final_units = final_plan('dire_maul_east', skip=('whip_stands_stalker_stand',
                                                                   'group47_stand_group26_in_shot',
-                                                                  'group46_stand_lasher_reach'))
+                                                                  'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('whips_first_ironbark_floor',
                                                               'whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
 
     def pos(r):
         return (float(r['x']), float(r['y']), float(r['z']))
@@ -10482,10 +10482,10 @@ def test_dire_maul_east_whip_stands_stalker_stand():
         return [f'{DME_WHIP_STANDS_FIX} is missing']
     errors = []
     final_steps, final_units = final_plan('dire_maul_east', skip=('group47_stand_group26_in_shot',
-                                                                  'group46_stand_lasher_reach'))
+                                                                  'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('whip_stands_stalker_stand',
                                                               'group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10662,9 +10662,9 @@ def test_dire_maul_east_group47_stand_group26_in_shot():
     if not os.path.exists(path):
         return [f'{DME_GROUP47_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('group47_stand_group26_in_shot',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10785,9 +10785,9 @@ def test_dire_maul_east_group28_stand_off_satyrs():
     if not os.path.exists(path):
         return [f'{DME_GROUP28_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('group28_stand_off_satyrs',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, _paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -10866,9 +10866,9 @@ def test_dire_maul_east_stalker_ambush_off_group26():
     if not os.path.exists(path):
         return [f'{DME_STALKER_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     cur_steps, cur_units = final_plan('dire_maul_east', skip=('stalker_ambush_off_group26',
-                                                              'group46_stand_lasher_reach'))
+                                                              'group46_stand_lasher_reach'), upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -11002,8 +11002,8 @@ def test_dire_maul_east_group46_stand_lasher_reach():
     if not os.path.exists(path):
         return [f'{DME_GROUP46_FIX} is missing']
     errors = []
-    final_steps, final_units = final_plan('dire_maul_east')
-    cur_steps, cur_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach')
+    final_steps, final_units = final_plan('dire_maul_east', upto=BEFORE_1265_ROW_SHIFTS)
+    cur_steps, cur_units = final_plan('dire_maul_east', skip='group46_stand_lasher_reach', upto=BEFORE_1265_ROW_SHIFTS)
     spawns, paths_429 = P.read_spawns(429)
 
     def pos(r):
@@ -11316,6 +11316,8 @@ def zf_rows_after_migrations():
     """The zulfarrak step and unit rows after the plan file and every zulfarrak fix migration, in name order."""
     rows, units = zf_base_rows()
     for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*_tortoisebots_plan_zulfarrak_*.sql'))):
+        if os.path.basename(path) > BEFORE_1265_ROW_SHIFTS:
+            continue
         rows, units = zf_apply_fix(rows, units, open(path, encoding='utf-8').read())
     return rows, units
 
@@ -11627,6 +11629,7 @@ SL_185_NAME = 'stratholme_live_185_patroller_wait'
 SL_185 = '2026_12_21_06_tortoisebots_plan_stratholme_live_185_patroller_wait.sql'
 SL_FULL6B_NAME = 'stratholme_live_full6b_fixes'
 SL_FULL6B = '2026_12_21_08_tortoisebots_plan_stratholme_live_full6b_fixes.sql'
+SL_CORE0143_NAME = 'stratholme_live_core0143'
 SL_MESH = os.path.join(ROOT, 'data', 'stratholme-live-mesh-points.tsv')
 SL_HOPS = os.path.join(ROOT, 'data', 'stratholme-live-hops.tsv')
 SL_FORMATIONS = os.path.join(ROOT, 'data', 'plans', 'formations-map329.tsv')
@@ -17409,7 +17412,7 @@ def zf_final_plan(skip=None):
     order (like zf_final_rows, with the unit rows too); `skip` leaves one migration, or a tuple of them, out: the plan as it was
     before them."""
     skips = (skip,) if isinstance(skip, str) else tuple(skip or ())
-    return final_plan('zulfarrak', skip=skips)
+    return final_plan('zulfarrak', skip=skips, upto=BEFORE_1265_ROW_SHIFTS)
 
 
 def zf_wait_guard_problems(rows, units, wait_key, accounted=(), min_row=(0, 0)):
@@ -19017,7 +19020,7 @@ SL_MALOR = '2026_12_10_13_tortoisebots_plan_stratholme_live_malor.sql'
 # stand for the pack to come into sight; the 10420 pair of it never moves and never came (the run lost 10 min there).
 SL_PAIR24 = '2026_12_10_42_tortoisebots_plan_stratholme_live_pair_24.sql'
 # The live-layout files from other branches after the mouth stand: the tests below pin their own migration's rows.
-SL_LATER_SKIP = ('stratholme_live_patrol_first', 'stratholme_live_north_stand', 'stratholme_live_trio_stand_c3',
+SL_LATER_SKIP = (SL_CORE0143_NAME, 'stratholme_live_patrol_first', 'stratholme_live_north_stand', 'stratholme_live_trio_stand_c3',
                  'stratholme_live_pause_stands_r14', 'stratholme_live_seam_r15', 'stratholme_live_east_skel_r16',
                  'stratholme_live_ghoul_first_r17', 'stratholme_live_east_mouth_nowalk_r18', SL_236_NAME, SL_WIPE_NAME,
                  SL_180_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_239_NAME)
@@ -20096,8 +20099,8 @@ def test_stratholme_live_step180_rows():
     if not os.path.exists(mig):
         return [f'{SL_180} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_180_NAME, SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_CIRCLE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_180)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20201,8 +20204,8 @@ def test_stratholme_live_strat180_circle():
         if re.search(r'`seq`\s*=', set_part):
             problems.append('the UPDATE assigns seq')
 
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
 
     def xyz(r):
         return (round(float(r['x']), 3), round(float(r['y']), 3), round(float(r['z']), 3))
@@ -20226,7 +20229,7 @@ def test_stratholme_live_strat180_circle():
     if sorted(map(str, units)) != sorted(map(str, before_units)):
         problems.append('a unit row changed (the migration binds none)')
     # the migration on the plan before it gives the plan with it, and a second run changes nothing
-    mb_rows, mb_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    mb_rows, mb_units = final_plan('stratholme_live', skip=(SL_CIRCLE_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
     applied_rows, applied_units = apply_migration(mb_rows, mb_units, text, 'stratholme_live', source=SL_CIRCLE)
     if applied_rows != rows or sorted(map(str, applied_units)) != sorted(map(str, units)):
         problems.append('applying the migration to the plan before it does not give the plan with it')
@@ -20245,8 +20248,8 @@ def test_stratholme_live_strat_236_pair():
     if not os.path.exists(mig):
         return [f'{SL_236} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_236_NAME, SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_236)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20297,8 +20300,8 @@ def test_stratholme_live_full3_fixes():
     if not os.path.exists(mig):
         return [f'{SL_FULL3} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL3)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20345,8 +20348,8 @@ def test_stratholme_live_full4b_fix1():
     if not os.path.exists(mig):
         return [f'{SL_FULL4B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL4B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20434,8 +20437,8 @@ def test_stratholme_live_185_patroller_wait():
     for m in re.finditer(r"\b(DELETE FROM|INSERT INTO|UPDATE)\s+`(\w+)`", text):
         if m.group(2) != 'ai_dungeon_step':
             problems.append(f'the migration writes {m.group(1)} {m.group(2)}')
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_CORE0143_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_185)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -20513,7 +20516,7 @@ def test_stratholme_live_full6b_fix1_patroller():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,), upto=mig)
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_CORE0143_NAME), upto=mig)
     rows, units = final_plan('stratholme_live', upto=mig)   # as this migration leaves it
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
@@ -20565,7 +20568,7 @@ def test_stratholme_live_full6b_fix2_rest():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,), upto=mig)
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_CORE0143_NAME), upto=mig)
     rows, units = final_plan('stratholme_live', upto=mig)   # as this migration leaves it
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
@@ -20619,7 +20622,7 @@ def test_stratholme_live_full6b_fix3_group26_first():
     if not os.path.exists(mig):
         return [f'{SL_FULL6B} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME,), upto=mig)
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_FULL6B_NAME, SL_CORE0143_NAME), upto=mig)
     rows, units = final_plan('stratholme_live', upto=mig)   # as this migration leaves it
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_FULL6B)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
@@ -20688,8 +20691,8 @@ def test_stratholme_live_wipe_spots_166_207():
     if not os.path.exists(mig):
         return [f'{SL_WIPE} is missing']
     text = open(mig, encoding='utf-8').read()
-    before_rows, before_units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
-    rows, units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME))
+    before_rows, before_units = final_plan('stratholme_live', skip=(SL_WIPE_NAME, SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
+    rows, units = final_plan('stratholme_live', skip=(SL_FULL3_NAME, SL_FULL4B_NAME, SL_185_NAME, SL_FULL6B_NAME, SL_CORE0143_NAME))
     again_rows, again_units = apply_migration(rows, units, text, 'stratholme_live', source=SL_WIPE)
     if again_rows != rows or sorted(map(str, again_units)) != sorted(map(str, units)):
         problems.append('the migration is not idempotent: a second run writes other rows')
@@ -37455,6 +37458,122 @@ def test_stratholme_live_group26_stand_range_1312():
     return problems
 
 
+def _sql_engine_run(rows, units, text):
+    """`text` run on SQLite over the given plan rows, with every `SET @name := <expression>` evaluated: the replay reads only
+    the first count of a compound guard, the server reads all of it. Returns (rows changed, rows, units)."""
+    db = sqlite3.connect(':memory:')
+    step_cols = ['plan', 'leg', 'seq'] + [c for c in STEP_COLUMNS if c not in ('plan', 'leg', 'seq')] + sorted(OPTIONAL_STEP_COLUMNS)
+    for table, cols, key, defaults in (('ai_dungeon_step', step_cols, 'plan, leg, seq', STEP_COLUMNS),
+                                       ('ai_dungeon_step_unit', list(UNIT_COLUMNS), 'plan, leg, seq, idx', UNIT_COLUMNS)):
+        spec = ['`%s`%s' % (c, '' if defaults.get(c) in (None, NO_DEFAULT) else ' DEFAULT %r' % defaults[c]) for c in cols]
+        db.execute('CREATE TABLE %s (%s, PRIMARY KEY (%s))' % (table, ', '.join(spec), key))
+    for table, items in (('ai_dungeon_step', rows.values()), ('ai_dungeon_step_unit', units)):
+        for r in items:
+            r = dict(r, plan='stratholme_live')
+            db.execute('INSERT INTO %s (%s) VALUES (%s)' % (table, ', '.join('`%s`' % c for c in r), ', '.join('?' * len(r))),
+                       list(r.values()))
+    held, changed = {}, 0
+    for stmt in _split_sql_statements(text):
+        if re.match(r'(START|COMMIT)\b', stmt, re.I):
+            continue
+        ready = re.sub(r'@(\w+)(?!\w*\s*:=)', lambda m: str(held.get(m.group(1), 'NULL')), stmt).replace(' FROM DUAL ', ' ')
+        if (mset := re.match(r'SET\s+@(\w+)\s*:=\s*(.+)$', ready, re.S)):
+            held[mset.group(1)] = db.execute('SELECT ' + mset.group(2)).fetchone()[0]
+            continue
+        changed += max(db.execute(ready).rowcount, 0)
+    db.row_factory = sqlite3.Row
+    out = {(r['leg'], r['seq']): dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step')}
+    return changed, out, [dict(r) for r in db.execute('SELECT * FROM ai_dungeon_step_unit')]
+
+
+def test_stratholme_live_core0143_rows_1265():
+    """TBF #1265: the Stratholme (live side) rows played on core 0.1.43. The north trio is pulled by its Conjuror before the
+    hall pair and the middle four; the east trio of group 39 is pulled from its own stand before group 30, with a full rest
+    before group 30 and before the rest of group 39; the blind stand of seq 120 is a plain pull. The migration changes
+    nothing on a second run and nothing when any old row it touches differs."""
+    problems = []
+    rows, units = final_plan('stratholme_live')
+
+    def pulls_of(seq):
+        return sorted((int(u['entry']), round(float(u['x']), 1), round(float(u['y']), 1)) for u in units
+                      if int(u['leg']) == 0 and int(u['seq']) == seq)
+
+    def want_row(seq, kind, x, y, flags, entries=''):
+        r = rows.get((0, seq), {})
+        got = (r.get('kind'), round(float(r.get('x', 0)), 1), round(float(r.get('y', 0)), 1), int(r.get('flags', -1)),
+               str(r.get('entries', '')))
+        want = (kind, round(x, 1), round(y, 1), flags, entries)
+        if got != want:
+            problems.append(f'leg 0 seq {seq} is {got}, want {want}')
+
+    want_row(120, 'pull', 3698.47, -3197.32, 0, '10391')
+    # the post-boss hall
+    want_row(165, 'pull', 3660.93, -3093.67, 83894272, '10418,10420')
+    want_row(167, 'move', 3652, -3101.5, 0)
+    want_row(168, 'pull', 3646.46, -3076.75, 83894272, '10419')
+    want_row(169, 'rest', 3651.67, -3116.82, 1048576)
+    want_row(171, 'pull', 3645.3, -3080.5, 83894400, '10419')
+    want_row(174, 'pull', 3620.47, -3094.97, 0, '10418,10419')
+    want_row(178, 'pull', 3600.59, -3109.12, 8192, '10418,10420')
+    want_row(184, 'wait_clear', 3592.46, -3086.99, 0)
+    if pulls_of(171) != [(10419, 3604.9, -3108.9)] or pulls_of(184):
+        problems.append('the hall pair Conjuror is not the unit of seq 171 alone')
+    if [e for e, _x, _y in pulls_of(178)] != [10418, 10420, 10420]:
+        problems.append(f'seq 178 still lists the hall pair Conjuror: {pulls_of(178)}')
+    # groups 30 and 39
+    want_row(218, 'move', 3513.5, -3069, 0)
+    want_row(219, 'pull', 3488.16, -3082.9, 83894272, '10424,10425')
+    want_row(220, 'rest', 3543, -3070, 1048576)
+    want_row(222, 'pull', 3503.82, -3094.52, 0, '10424,10426')
+    want_row(224, 'rest', 3518.57, -3069.51, 1048576)
+    want_row(225, 'pull', 3482.7, -3080.55, 0, '10424,10425,11043')
+    if (len(pulls_of(219)), len(pulls_of(222)), len(pulls_of(225))) != (3, 3, 5):
+        problems.append('groups 39 and 30 are not pulled as 3, 3 and 5 units in that order')
+    if sorted(seq for leg, seq in rows if leg == 0) != [s for s in range(231) if s != 161]:
+        problems.append('leg 0 is not seq 0-230 without 161')
+
+    path = os.path.join(ROOT, 'sql', 'world', '2026_12_23_09_tortoisebots_plan_stratholme_live_core0143.sql')
+    if not os.path.exists(path):
+        return problems + [f'{os.path.basename(path)} is missing']
+    name = os.path.basename(path)
+    text = open(path, encoding='utf-8').read()
+    old, old_units = final_plan('stratholme_live', skip=SL_CORE0143_NAME)
+    new, new_units = apply_migration(old, old_units, text, 'stratholme_live', source=name)
+    counts = (len({k[0] for k in new}), len(new), sum(1 for x in new.values() if x['kind'] == 'pull'), len(new_units))
+    if header_counts(path, 'stratholme_live') != counts or counts != (3, 274, 62, 223):
+        problems.append(f'the header counts and the plan counts differ: {counts}')
+    again, again_units = apply_migration(new, new_units, text, 'stratholme_live', source=name)
+    if again != new or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+        problems.append('a second replay changes rows')
+
+    def keys(step_rows, unit_rows):
+        return (sorted((k, r['kind'], round(float(r['x']), 2), round(float(r['y']), 2), int(r['flags']), str(r['entries']))
+                       for k, r in step_rows.items()),
+                sorted((int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), round(float(u['x']), 1)) for u in unit_rows))
+
+    changed, engine, engine_units = _sql_engine_run(old, old_units, text)
+    if not changed or keys(engine, engine_units) != keys(new, new_units):
+        problems.append('the SQL run with its whole guard does not give the replayed plan')
+    if _sql_engine_run(engine, engine_units, text)[0]:
+        problems.append('a second SQL run changes rows')
+    # every old step row and every old unit row the migration touches is in the guard
+    touched = sorted(k for k, r in old.items() if new.get(k) != r)
+    for key in touched:
+        wrong = {k: dict(v) for k, v in old.items()}
+        wrong[key]['x'] = 1.0
+        if _sql_engine_run(wrong, old_units, text)[0]:
+            problems.append(f'a changed step row {key} is not refused')
+    kept = {repr(u) for u in new_units}
+    for index, unit in enumerate(old_units):
+        if repr(unit) in kept:
+            continue
+        wrong_units = [dict(u) for u in old_units]
+        wrong_units[index]['x'] = 1.0
+        if _sql_engine_run(old, wrong_units, text)[0]:
+            problems.append(f"a changed unit row at seq {unit['seq']} idx {unit['idx']} is not refused")
+    return problems
+
+
 def test_scholomance_hatchery_sneak_1222():
     """Scholomance leg 5 without the fight in the hatchery: leg 5 seq 14-34 (21 rows, 27 unit rows) go, a rest, an exact move and a
     'sneak' row (item 9172, entries 10678,11257) lead to the stair landing, the rows after the rest at 69.867 173.6 shift down by
@@ -37560,7 +37679,17 @@ def test_lbrs_omokk_bring_1223():
     if again != rows or len(again_units) != len(units):
         problems.append('the migration is not idempotent')
     # Only the whole old state is changed: a box with any other row or unit row is left as it is (no duplicate key).
-    for seq, column, value in ((87, 'entries', '9201'), (90, 'x', -71.0), (92, 'flags', 64), (99, 'param', 1)):
+    # Every column of a replaced row is in its guard line (a new column would be silently reset to its default).
+    lines = [l for l in text.splitlines() if 'FROM `ai_dungeon_step` WHERE' in l and '`seq` = ' in l and l.lstrip().startswith('AND')]
+    units_lines = [l for l in text.splitlines() if 'FROM `ai_dungeon_step_unit` WHERE' in l and '`idx` = ' in l]
+    missing = sorted({c for c in set(STEP_COLUMNS) | OPTIONAL_STEP_COLUMNS for l in lines if f'`{c}`' not in l} |
+                     {c for c in UNIT_COLUMNS for l in units_lines if f'`{c}`' not in l})
+    if len(lines) != 13 or len(units_lines) != sum(1 for u in before_units if int(u['leg']) == 0 and int(u['seq']) >= 87) or missing:
+        problems.append(f'the guard does not compare every column of every replaced row: {len(lines)} step lines, '
+                        f'{len(units_lines)} unit lines, missing {missing}')
+    for seq, column, value in ((87, 'entries', '9201'), (90, 'x', -71.0), (92, 'flags', 64), (99, 'param', 1),
+                               (90, 'timeout_s', 42), (90, 'ledge', '1 2 3 4'), (95, 'comment', 'hand edit'),
+                               (96, 'hook', 'x'), (99, 'rest_hp_pct', 50)):
         other = {k: dict(v) for k, v in before.items()}
         other[(0, seq)][column] = value
         try:
@@ -37680,6 +37809,82 @@ def test_uldaman_core0143():
     return problems
 
 
+def test_dire_maul_north_core0143():
+    """#1265: the Wandering Eye 14386 is on dire_maul_north's kill_first list and Captain Kromcrush's kill_first row
+    names himself; both changes are guarded on the old value, no step or unit row changes."""
+    m = '2026_12_23_08_tortoisebots_plan_dire_maul_north_core0143.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    problems = []
+    if final_plan('dire_maul_north', skip=m, upto=path) != final_plan('dire_maul_north', upto=path):
+        problems.append('a step or unit row changed')
+    text = _sql_text(path)
+    for want in ("SET `kill_first` = '14386'\n  WHERE `plan` = 'dire_maul_north' AND `kill_first` = '';",
+                 "WHERE `map` = 429 AND `boss_entry` = 14325 AND `kind` = 'kill_first' AND `target_entry` = 11450;",
+                 "UPDATE `ai_boss_tactic` SET `target_entry` = 14325,"):
+        if want not in text:
+            problems.append(f'the migration lacks: {want.splitlines()[0]}')
+    return problems
+
+
+def test_dire_maul_east_rests():
+    """#1265: one full rest row comes before pull group 34 (leg 0 seq 132), every later leg 0 row and its units move up
+    by one and are otherwise unchanged (379 -> 380 steps), and a second run writes nothing."""
+    m = '2026_12_23_10_tortoisebots_plan_dire_maul_east_rests.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('dire_maul_east', skip=m, upto=path)
+    rows, units = final_plan('dire_maul_east', upto=path)
+    moved = lambda leg, seq: seq + 1 if leg == 0 and seq >= 132 else seq
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (379, 380, 304, 304):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    rest = rows.get((0, 132), {})
+    if (rest.get('kind'), int(rest.get('flags') or 0)) != ('rest', 1048576) or rows.get((0, 134), {}).get('kind') != 'pull':
+        problems.append('seq 132 is not the full rest before the pull at seq 134')
+    for (leg, seq), row in old.items():
+        if dict(row, seq=0) != dict(rows.get((leg, moved(leg, seq)), {}), seq=0):
+            problems.append(f'the row {(leg, seq)} changed beyond its place')
+            break
+    sig = lambda us, f: sorted(repr(sorted(dict(u, seq=f(int(u['leg']), int(u['seq']))).items())) for u in us)
+    if sig(old_units, moved) != sig(units, lambda _leg, seq: seq):
+        problems.append('the unit rows did not move with their steps')
+    again, again_units = apply_migration(rows, units, _sql_text(path), 'dire_maul_east', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
+def test_zulfarrak_camp():
+    """#1265: leg 9 gets a rest, a stand and a stand pull of the four camp spawns after seq 5 (later rows +3), leg 8 a
+    full rest after the pull at seq 14; nothing else changes (287 -> 291 steps, 133 -> 137 units), a second run writes
+    nothing."""
+    m = '2026_12_23_11_tortoisebots_plan_zulfarrak_camp.sql'
+    path = os.path.join(ROOT, 'sql', 'world', m)
+    old, old_units = final_plan('zulfarrak', skip=m, upto=path)
+    rows, units = final_plan('zulfarrak', upto=path)
+    moved = lambda leg, seq: seq + 3 if leg == 9 and seq >= 6 else 16 if (leg, seq) == (8, 15) else seq
+    problems = []
+    if (len(old), len(rows), len(old_units), len(units)) != (287, 291, 133, 137):
+        problems.append(f'counts {len(old)} -> {len(rows)} steps, {len(old_units)} -> {len(units)} units')
+    got = [(k, rows.get(k, {}).get('kind'), int(rows.get(k, {}).get('flags') or 0)) for k in ((8, 15), (9, 6), (9, 7), (9, 8))]
+    if got != [((8, 15), 'rest', 1048576), ((9, 6), 'rest', 1048576), ((9, 7), 'move', 0), ((9, 8), 'pull', 8192)]:
+        problems.append(f'the new rows are {got}')
+    camp = sorted((int(u['idx']), int(u['entry']), round(float(u['x']), 2)) for u in units
+                  if (int(u['leg']), int(u['seq'])) == (9, 8))
+    if camp != [(0, 5650, 1666.95), (1, 7246, 1662.28), (2, 7246, 1665.81), (3, 7246, 1665.86)]:
+        problems.append(f'the camp units are {camp}')
+    for (leg, seq), row in old.items():
+        if dict(row, seq=0) != dict(rows.get((leg, moved(leg, seq)), {}), seq=0):
+            problems.append(f'the row {(leg, seq)} changed beyond its place')
+            break
+    sig = lambda us, f: {repr(sorted(dict(u, seq=f(int(u['leg']), int(u['seq']))).items())) for u in us}
+    if not sig(old_units, moved) <= sig(units, lambda _leg, seq: seq):
+        problems.append('the old unit rows did not move with their steps')
+    again, again_units = apply_migration(rows, units, _sql_text(path), 'zulfarrak', source=m)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def main():
     test_reanchor_rules()
     print('re-anchor rules: PASS')
@@ -37766,6 +37971,24 @@ def main():
     if problem:
         print('   ', problem)
         bad += 1
+    problems = test_dire_maul_north_core0143()
+    print('dire_maul_north core 0143 rows:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_zulfarrak_camp()
+    print('zulfarrak camp:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
+    problems = test_dire_maul_east_rests()
+    print('dire_maul_east rests:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    if problems:
+        return 1
     problems = test_uldaman_core0143()
     print('uldaman core 0143 rows:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
@@ -38941,6 +39164,7 @@ def main():
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('blackrock_depths Loregrain row 1265', test_blackrock_depths_loregrain_row_1265),
                       ('stratholme_live group 26 stand range 1312', test_stratholme_live_group26_stand_range_1312),
+                      ('stratholme_live core 0.1.43 rows 1265', test_stratholme_live_core0143_rows_1265),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),

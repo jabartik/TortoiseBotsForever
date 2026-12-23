@@ -123,6 +123,34 @@ std::string ShootSpellOf(ItemTemplate const* proto)
 constexpr uint32 kSkillThrown = 176;
 } // namespace
 
+PullRangedBlocker PullStrategy::GetWeaponBlocker(PlayerbotAI* ai, ItemTemplate const* proto)
+{
+    // Untrained weapon skill: the shoot cast would fail CanCastSpell
+    // forever, so body-pull instead of aborting the request.
+    bool trained = true;
+    switch (proto->GetSubClass())
+    {
+        case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
+        case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
+        case ITEM_SUBCLASS_WEAPON_CROSSBOW: trained = ai->HasSkill(SKILL_CROSSBOWS); break;
+        case ITEM_SUBCLASS_WEAPON_THROWN: trained = ai->HasSkill(static_cast<SkillType>(kSkillThrown)); break;
+        case ITEM_SUBCLASS_WEAPON_WAND: trained = ai->HasSkill(SKILL_WANDS); break;
+        default: break;
+    }
+    if (!trained)
+        return PullRangedBlocker::Untrained;
+
+    // The skill alone does not let the bot shoot. The cast resolves the
+    // shoot spell by name against the bot's own spellbook, and a bot that
+    // owns the weapon skill without the spell (skills are written
+    // directly, no trainer visit) fails CanCastSpell on every tick, so
+    // the pull would stand still until its timeout.
+    if (!ai->HasSpell(ShootSpellOf(proto)))
+        return PullRangedBlocker::NoSpell;
+
+    return PullRangedBlocker::None;
+}
+
 PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
 {
     const Item* rangedWeapon = ai->GetBot()->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
@@ -138,28 +166,9 @@ PullRangedBlocker PullStrategy::GetRangedBlocker(float distance) const
         if (rangedWeapon->IsBroken())
             return PullRangedBlocker::NoWeapon;
 
-        // Untrained weapon skill: the shoot cast would fail CanCastSpell
-        // forever, so body-pull instead of aborting the request.
-        bool trained = true;
-        switch (proto->GetSubClass())
-        {
-            case ITEM_SUBCLASS_WEAPON_BOW: trained = ai->HasSkill(SKILL_BOWS); break;
-            case ITEM_SUBCLASS_WEAPON_GUN: trained = ai->HasSkill(SKILL_GUNS); break;
-            case ITEM_SUBCLASS_WEAPON_CROSSBOW: trained = ai->HasSkill(SKILL_CROSSBOWS); break;
-            case ITEM_SUBCLASS_WEAPON_THROWN: trained = ai->HasSkill(static_cast<SkillType>(kSkillThrown)); break;
-            case ITEM_SUBCLASS_WEAPON_WAND: trained = ai->HasSkill(SKILL_WANDS); break;
-            default: break;
-        }
-        if (!trained)
-            return PullRangedBlocker::Untrained;
-
-        // The skill alone does not let the bot shoot. The cast resolves the
-        // shoot spell by name against the bot's own spellbook, and a bot that
-        // owns the weapon skill without the spell (skills are written
-        // directly, no trainer visit) fails CanCastSpell on every tick, so
-        // the pull would stand still until its timeout.
-        if (!ai->HasSpell(ShootSpellOf(proto)))
-            return PullRangedBlocker::NoSpell;
+        PullRangedBlocker const weapon = GetWeaponBlocker(ai, proto);
+        if (weapon != PullRangedBlocker::None)
+            return weapon;
 
         if (proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN && proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_WAND)
         {

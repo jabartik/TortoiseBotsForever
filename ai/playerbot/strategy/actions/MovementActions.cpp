@@ -1292,7 +1292,7 @@ bool MovementAction::MoveNear(uint32 mapId, float x, float y, float z, float dis
 // real path the bot does not move. The point generator under the spline only
 // marks a walk in flight and re-paths in the core when the bot's speed changes.
 bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk, uint32* pathTypeOut,
-    char const* actionName)
+    char const* actionName, int32* launchMsOut)
 {
     WorldPosition botPos(bot);
     std::vector<WorldPosition> path = endPos.getPathStepFrom(botPos, bot);
@@ -1365,7 +1365,11 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
         G3D::Vector3 const& fin = bot->movespline->FinalDestination();
         float const dx = fin.x - endPos.getX(), dy = fin.y - endPos.getY(), dz = fin.z - endPos.getZ();
         if (endPos.GetMapId() == bot->GetMapId() && dx * dx + dy * dy + dz * dz < 1.0f)
+        {
+            if (launchMsOut)
+                *launchMsOut = bot->movespline->Duration();
             return true;
+        }
     }
 
     bot->GetMotionMaster()->Add(new DispatchedPathPointGenerator(endPos.GetMapId(), reachedX, reachedY, reachedZ,
@@ -1375,7 +1379,9 @@ bool MovementAction::LaunchLandWalk(Player* bot, const WorldPosition& endPos, bo
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(points);
     init.SetWalk(walk);
-    init.Launch();
+    int32 const launchMs = init.Launch();
+    if (launchMsOut)
+        *launchMsOut = launchMs;
     lastMove.splineId = bot->movespline->GetId();
     lastMove.splineWalk = walk;
     lastMove.splineTravel = false;
@@ -1396,12 +1402,14 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk)
         return false;
 
     uint32 type = 0;
-    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str()))
+    int32 launchMs = 0;
+    if (!LaunchLandWalk(bot, endPos, walk, &type, getName().c_str(), &launchMs))
     {
         AI_VALUE(LastMovement&, "last movement").moveFailReason = MOVE_FAIL_NO_LAND_PATH;
         AI_VALUE(LastMovement&, "last movement").movePathType = type;
         return false;
     }
+    dispatchLaunched = launchMs > 0;
     WaitForReach(botPos.distance(endPos));
     return true;
 }
@@ -2002,6 +2010,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
 {
     MotionMaster& mm = *bot->GetMotionMaster();
     LastMovement& dispatchMove = AI_VALUE(LastMovement&, "last movement");
+    dispatchLaunched = true;    // until a launch below says the core dropped the walk
     if (ai::ExitLatchBlocks(ai, bot))   // #1265: the way out of a damaging liquid is not replaced by a dispatch that is not its own
     {
         dispatchMove.moveFailReason = MOVE_FAIL_EXIT_LATCH;
@@ -2584,6 +2593,7 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     init.MovebyPath(pointPath);
     init.SetWalk(moveMode == FORCED_MOVEMENT_WALK);
     int32 const launchMs = init.Launch();
+    dispatchLaunched = launchMs > 0;
     if (launchMs > 0 && bot->movespline)
     {
         dispatchMove.plannedRouteSplineId = bot->movespline->GetId();
@@ -3328,6 +3338,14 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     UpdateMovementState();
 
+    // A walk that may still be refused leaves the cast it found alone until it has launched: a guarded support walk, and a step out
+    // of a ground effect or a mine on a row with a ledge line (the dispatch may refuse its rewritten path).
+    ai::LedgeHoldGate const castGate = ai::LedgeHoldGateFor(exactRoute != nullptr, leashSource == ai::StandLeashSource::Hazard,
+        LeavesDamagingLiquid(), leashSource == ai::StandLeashSource::Blink, playerOrdered);
+    bool const ledgeStep = castGate == ai::LedgeHoldGate::StepOut &&
+        ai::LedgeHoldDefersCastCut(castGate, ai::LedgeHoldStepOutArmed(ai, bot));
+    bool const castCutWaits = supportWalkRouteGuard || ledgeStep;
+
     // The exit's own move ignores the run's return hold: a bot held for a revive or a summon may still leave magma (#1265).
     if (!ai->CanMove(lastMove.exitLatch.own))
     {
@@ -3615,7 +3633,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
         // dmn-r10 (Codex r10): a guarded walk may still be refused (the idle-pack route rule in the dispatch), and a refused walk leaves the
         // cast it found alone: the guarded walk's interrupt waits for its launch (below, after DispatchMovement).
-        if (!supportWalkRouteGuard && bot->IsNonMeleeSpellCast(true, false, true))
+        if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))
         {
             // An unnamed walk still names itself: the choke point's `ai` label is left for interrupts that come from
             // outside a walk, so a caller that passes no site is not an anonymous row.
@@ -3777,7 +3795,16 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         return false; // nowhere to go: let the caller retry later or drop the target
     }
 
-    if (supportWalkRouteGuard && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))
+    // A path that collapsed to the mover's own spot is dropped by the core (Launch() returns 0): a ledge row's step out is then no
+    // step, so the search may take another landing; no walk that waits with its cast break breaks one for it.
+    if (ledgeStep && !dispatchLaunched)
+    {
+        lastMove.moveFailReason = MOVE_FAIL_DISPATCH_SHORT;
+        lastMove.setPath(TravelPath());
+        return false;
+    }
+
+    if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))
     {
         char const* const site = castCancelSite ? castCancelSite : "move_to";
         ai->InterruptSpell(false, site, castCancelSite ? std::sqrt(startPos.sqDistance2d(endPos)) : 0.0f);
@@ -7219,6 +7246,11 @@ bool AvoidAoeAction::isUseful()
     return true;
 }
 
+bool AvoidAoeAction::ReactionDefersCastBreak() const
+{
+    return ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, ai::LedgeHoldStepOutArmed(ai, bot));
+}
+
 bool AvoidAoeAction::Execute(Event& event)
 {
     (void)event;
@@ -7914,19 +7946,24 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         {
             std::size_t const pick = out.route;
             ledgeStepRefused = false;
+            dispatchLaunched = true;
             bool const moved = hazardIsMine
                 ? MoveTo2(WorldPosition(bot->GetMapId(), out.x, out.y, out.z), false, IsReaction(), false, true,
                     nullptr, nullptr, &landingRoutes[pick])
                 : MoveTo(bot->GetMapId(), out.x, out.y, out.z, false, IsReaction(), false, true);
             if (!moved)
-                return refusedOverLedge(out.x, out.y, out.z) ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Refused;
+            {
+                if (refusedOverLedge(out.x, out.y, out.z))
+                    return ai::AoeDispatch::OverLine;
+                return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;
+            }
             lastMove.fleeFailures.BeginAttempt(target ? tbhost::GuidKey(target->GetGUID()) : 0,
                 bot->GetMapId(), botPos.GetAngleTo(WorldPosition(bot->GetMapId(), out.x, out.y, out.z)),
                 target ? sServerFacade.GetDistance2d(bot, target) : 0.0f, nowMs, bot->movespline->GetId());
             return ai::AoeDispatch::Moved;
         };
         AoeHazardCircle const current{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
-        if (ai::AoeRingSearch(damagingHazards, current, steps, hazardIsMine, ledgeLeftOut, collect, dispatch))
+        if (ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch))
         {
             if (outcome)
                 *outcome = AoeStepOutcome::Moved;

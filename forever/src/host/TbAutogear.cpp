@@ -50,7 +50,7 @@ inline void LogPlayerAutogear(std::string const& line)
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
-#include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 #include "runtime/GearItemLevelCapPolicy.h"
 
 #include <algorithm>
@@ -247,24 +247,6 @@ void RunAutogearPass(Player* target,
         uint32 const currentScore = ScoreEquippedSlot(target, playerClass, specId, slot);
         RangedAmmoKind const currentRanged = curTpl ? RangedKindOf(curTpl->GetClass(), curTpl->GetSubClass()) : RangedAmmoKind::Empty;
 
-        bool const isRangedSlot = (slot == EQUIPMENT_SLOT_RANGED);
-        if (ammoAwareRanged && !variety.regear && isRangedSlot)
-        {
-            bool const warriorTank = playerClass == CLASS_WARRIOR && PlayerbotAI::IsTank(target);
-            bool const wornWeapon = existing && curTpl && curTpl->GetClass() == ITEM_CLASS_WEAPON;
-            bool const withinCap = curTpl && (ilvlCap == 0 || curTpl->GetBaseItemLevel() <= ilvlCap);
-            float openingRangeYd = 0.0f;
-            if (warriorTank && wornWeapon && withinCap)
-            {
-                PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(target);
-                ai::PullStrategy* const pull = ai ? ai::PullStrategy::Get(ai) : nullptr;
-                openingRangeYd = pull ? pull->GetRangedOpeningRange() : 0.0f;
-            }
-            if (ShouldPreserveTankRangedSlot(ammoAwareRanged, variety.regear, isRangedSlot, warriorTank,
-                    wornWeapon, withinCap, openingRangeYd))
-                continue;
-        }
-
         std::vector<ai::GearItemCandidate> candidates;
         for (ai::GearItemCandidate const& c : gear::SlotCandidates(slot))
         {
@@ -320,6 +302,12 @@ void RunAutogearPass(Player* target,
         for (ai::GearItemCandidate const& cand : candidates)
         {
             RangedAmmoKind const candRanged = RangedKindOf(cand.itemClass, cand.subClass);
+            // The shared judgement (RangedUpgradePolicy.h): a bot pass never takes the pull's weapon for one the bot
+            // cannot shoot. Skipped like a cap; it never ends the slot's search.
+            if (ammoAwareRanged && !variety.regear && isRanged &&
+                !ai::ItemUsageValue::ShootsAfterRangedSwap(target, PlayerbotAIStorage::Instance().GetAI(target),
+                    sObjectMgr->GetItemTemplate(cand.itemId)))
+                continue;
             if (variety.on)
             {
                 // A bow or gun the bags cannot feed is skipped; it never ends the slot's search.

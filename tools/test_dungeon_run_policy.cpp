@@ -14726,6 +14726,75 @@ static void TestOpenBringNoLoop()
     }
 }
 
+// The host pins every group slot as the crossing's roster, a real player too: brought across by hand, the row is done.
+static void TestOpenBringByHand()
+{
+    DungeonPlan const plan = PitBringPlan();
+    auto party = [](float x, float y, float z, bool playerDown)
+    {
+        Facts f = PitBringParty(x, y, z);
+        f.members.pop_back(); // four bots and one real player
+        f.total = f.alive = 4;
+        f.checkpointRoster = {11, 22, 33, 44, 77};
+        PlayerFact guest;
+        guest.name = "Guesty";
+        guest.portalGuid = 77;
+        guest.portalAtSource = !playerDown;
+        guest.portalLanded = playerDown;
+        f.players.push_back(guest);
+        return f;
+    };
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, party(-20, -352, 31.85f, false)).empty());
+    CHECK(r.state == State::Paused && r.note.find("Guesty") != std::string::npos);
+    // The bots alone brought down: the player is still missing, the row is not done.
+    CHECK(Resume(r));
+    for (int i = 0; i < 3 && r.state == State::Running; ++i)
+        CHECK(Tick(r, party(57, -530, -4.3f, false)).empty());
+    CHECK(r.state == State::Paused && r.step == 1);
+    CHECK(Resume(r));
+    for (int i = 0; i < 3 && r.step < 2; ++i)
+        CHECK(Tick(r, party(57, -530, -4.3f, true)) != "portal");
+    if (r.step != 2)
+        std::cerr << "brought by hand: step " << r.step << ", " << r.note << "\n";
+    CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
+}
+
+// A fight at the 10 s mark delays the second order. While the run's own bring is pending, landed still means within 3 yd.
+static void TestOpenBringFightAtTheRetry()
+{
+    DungeonPlan const plan = PitBringPlan();
+    Facts const hall = PitBringParty(-20, -352, 31.85f);
+    Facts seven = PitBringParty(57, -530, -4.3f);
+    seven.members[3].x = 57;
+    seven.members[3].y = -537; // one bot 7 yd out
+    Facts fight = seven;
+    fight.anyInCombat = true;
+    fight.members[1].inCombat = true;
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, hall) == "portal");
+    for (int i = 0; i < 20; ++i)
+        CHECK(Tick(r, fight) != "portal");
+    if (r.step != 1 || r.state != State::Running)
+        std::cerr << "fight at the retry: step " << r.step << ", " << r.note << "\n";
+    CHECK(r.state == State::Running && r.step == 1 && r.checkpoint != 1);
+    // The fight over: the second order goes out, once; still out after it, the run pauses naming him.
+    int again = 0;
+    for (int i = 0; i < 3; ++i)
+        if (Tick(r, seven) == "portal")
+            ++again;
+    CHECK(again == 1 && r.state == State::Running && r.step == 1);
+    for (int i = 0; i < 20 && r.state == State::Running; ++i)
+        CHECK(Tick(r, seven) != "portal");
+    CHECK(r.state == State::Paused && r.step == 1 && r.note.find("Roguey") != std::string::npos);
+    // No bring is pending then: brought by hand, the row's radius counts.
+    CHECK(!r.caveBringPending);
+    CHECK(Resume(r));
+    for (int i = 0; i < 3 && r.step < 2; ++i)
+        CHECK(Tick(r, seven) != "portal");
+    CHECK(r.state == State::Running && r.step == 2 && r.checkpoint == 1);
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -115676,6 +115745,155 @@ static void TestHazardRestKeyOffIsIdentity()
     SetTuning(saved);
 }
 
+// TortoiseBots.Run.LedgeHold with the hazard rest (#1265): a clean, walkable exit at (x, y).
+static HazardRestCandidate LedgeExit(float x, float y, float clearYd = 6.0f)
+{
+    HazardRestCandidate c;
+    c.x = x; c.y = y;
+    c.floorOk = true; c.pathOk = true;
+    c.pathLenYd = 10.0f;
+    c.cloudClearYd = clearYd;
+    return c;
+}
+
+// The scan as the glue keeps it: only the points the line allows from where the member stands.
+static std::vector<HazardRestCandidate> LedgeExits(ai::LedgeHold const& line, float x, float y,
+    std::vector<HazardRestCandidate> const& offered)
+{
+    std::vector<HazardRestCandidate> kept;
+    for (HazardRestCandidate const& c : offered)
+        if (ai::LedgeHoldExitAllowed(line, ai::LedgeHoldXY{x, y}, std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{c.x, c.y}}))
+            kept.push_back(c);
+    return kept;
+}
+
+// The fourth try's walk: line y = 109 (the near side is north of it), cloud at (200.3,120.7), the nearest exit (204.2,107.7).
+static void TestHazardRestExitKeepsToTheLedgeLine()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("190 109 215 109", line));
+    std::vector<HazardRestCandidate> const offered = {LedgeExit(204.2f, 107.7f), LedgeExit(204.0f, 134.0f)};
+    std::vector<HazardRestCandidate> kept = LedgeExits(line, 200.3f, 120.7f, offered);
+    int pick = HazardRestChoosePoint(kept, true, true, 0);
+    CHECK(pick >= 0 && kept[pick].y == 134.0f);                // the northern exit
+    // Only exits past the line: none is taken.
+    kept = LedgeExits(line, 200.3f, 120.7f, {LedgeExit(204.2f, 107.7f), LedgeExit(196.0f, 105.0f)});
+    CHECK(HazardRestChoosePoint(kept, true, true, 0) == -1 && HazardRestFarthestPoint(kept, -7.0f) == -1);
+    // Already past it: he walks back, never farther out.
+    kept = LedgeExits(line, 204.0f, 105.0f, {LedgeExit(204.0f, 98.0f), LedgeExit(204.0f, 120.0f)});
+    CHECK(kept.size() == 1 && kept[0].y == 120.0f);
+    // Key off, or a row with no line: every exit, the nearest first as before.
+    kept = LedgeExits(ai::LedgeHold(), 200.3f, 120.7f, offered);
+    pick = HazardRestChoosePoint(kept, true, true, 0);
+    CHECK(kept.size() == 2 && pick == 0);
+}
+
+// No exit on this side is clear of the effect: the point farthest from it that is farther than where he stands.
+static void TestHazardRestFarthestPointOnTheAllowedSide()
+{
+    std::vector<HazardRestCandidate> const near = {LedgeExit(1.0f, 0.0f, -4.0f), LedgeExit(2.0f, 0.0f, 1.0f), LedgeExit(3.0f, 0.0f, -1.0f)};
+    CHECK(HazardRestChoosePoint(near, true, true, 0) == -1);
+    CHECK(HazardRestFarthestPoint(near, -5.0f) == 1);
+    CHECK(HazardRestFarthestPoint(near, 1.0f) == -1);           // no better than where he stands: he stays
+    std::vector<HazardRestCandidate> unreachable = near;
+    unreachable[1].pathOk = false;
+    CHECK(HazardRestFarthestPoint(unreachable, -5.0f) == 2);
+}
+
+// Every clear exit lies past the line: the one clear-looking point's walk crosses it, the two near the edge (1 yd out, never read
+// for their own sake) are what is left. With a line the scan reads them too; without one its reads are what they were.
+static void TestHazardRestScanReadsTheNearEdgeWithALine()
+{
+    float const here = -4.0f;
+    for (bool line : {true, false})
+    {
+        std::vector<HazardRestCandidate> points = {LedgeExit(8.0f, 0.0f, 9.0f), LedgeExit(1.0f, 0.0f, 1.0f), LedgeExit(2.0f, 0.0f, 1.0f)};
+        for (HazardRestCandidate& c : points)
+            c.pathOk = false;                                   // no walk read yet
+        std::size_t next = 0;
+        std::vector<std::uint32_t> readMs(points.size(), 0);
+        std::vector<std::size_t> reads;
+        auto const read = [&](std::size_t at) { reads.push_back(at); points[at].pathOk = at != 0; return true; };
+        auto const recheck = [](std::size_t) {};
+        bool pending = false, checkOwed = false;
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed,
+            line ? &here : nullptr);
+        if (line)
+            CHECK(pick == 1 && !pending && reads == std::vector<std::size_t>({0, 1}));
+        else
+            CHECK(pick == -1 && !pending && reads == std::vector<std::size_t>({0}));
+    }
+    // Within the tick's reads: none left for the near point, so he is owed it the next tick.
+    std::vector<HazardRestCandidate> points = {LedgeExit(1.0f, 0.0f, 1.0f)};
+    points[0].pathOk = false;
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(1, 0);
+    bool budget = false;
+    auto const read = [&](std::size_t at) { if (!budget) return false; points[at].pathOk = true; return true; };
+    auto const recheck = [](std::size_t) {};
+    bool pending = false, checkOwed = false;
+    CHECK(HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed, &here) == -1 && pending);
+    budget = true;
+    CHECK(HazardRestScanTick(points, next, readMs, 9500, true, 500, read, recheck, pending, checkOwed, &here) == 0 && !pending);
+    // Only near the effect, not in it: nothing extra is read.
+    std::vector<std::uint32_t> none(1, 0);
+    points[0].pathOk = false;
+    next = 0;
+    budget = false;
+    CHECK(HazardRestScanTick(points, next, none, 9000, false, 0, read, recheck, pending, checkOwed, &here) == -1 && !pending);
+}
+
+// A scan is kept for 8 s while the member moves. Line y = 0, cloud (0,-1) radius 5, the only exit (6,-1): from (0,-1), past the
+// line, it is allowed; from (0,1) 2.5 s later the walk to it crosses, so the cached pick is read again and refused.
+static void TestHazardRestCachedPickIsReadAgainFromWhereHeStands()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("-10 0 10 0", line));
+    float const here = -4.0f;
+    std::vector<HazardRestCandidate> points = {LedgeExit(6.0f, -1.0f, 1.0f)};
+    points[0].pathOk = false;
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(1, 0);
+    ai::LedgeHoldXY at{0.0f, -1.0f};
+    std::uint32_t reads = 0;
+    auto const read = [&](std::size_t i)
+    {
+        ++reads;
+        points[i].pathOk = ai::LedgeHoldExitAllowed(line, at, std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{points[i].x, points[i].y}});
+        return true;
+    };
+    auto const recheck = [](std::size_t) {};
+    bool pending = false, checkOwed = false;
+    CHECK(HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed, &here) == 0 && reads == 1);
+    at = ai::LedgeHoldXY{0.0f, 1.0f};
+    CHECK(HazardRestScanTick(points, next, readMs, 11500, true, 2500, read, recheck, pending, checkOwed, &here) == -1);
+    CHECK(reads == 2 && !pending);
+    // A clean cached pick is no different: with no read left it waits, with a line or without, however long he has been inside
+    // (a last check without a read never orders).
+    for (bool held : {true, false})
+    {
+        std::vector<HazardRestCandidate> clean = {LedgeExit(6.0f, 5.0f)};
+        std::size_t cursor = 1;
+        std::vector<std::uint32_t> old = {9000};
+        auto const none = [](std::size_t) { return false; };
+        int const pick = HazardRestScanTick(clean, cursor, old, 11500, true, 2500, none, recheck, pending, checkOwed,
+            held ? &here : nullptr);
+        CHECK(pick == -1 && pending && checkOwed);
+    }
+}
+
+// Between rows the row just fought still holds: the rest rows in between are passed over, any other row without a line takes over.
+struct LedgeRowStub { std::string ledge; bool rest; };
+static void TestHazardRestLedgeRowBefore()
+{
+    auto const isRest = [](LedgeRowStub const& s) { return s.rest; };
+    std::vector<LedgeRowStub> const steps = {{"0 0 9 0", false}, {"", true}, {"", false}, {"", false}};
+    CHECK(ai::LedgeHoldRowBefore(steps, 1, isRest) == 0);       // the rest row right after it
+    CHECK(ai::LedgeHoldRowBefore(steps, 2, isRest) == 0);       // the next row's rest time, a rest row between
+    CHECK(ai::LedgeHoldRowBefore(steps, 3, isRest) == steps.size()); // a row with no line has taken over
+    CHECK(ai::LedgeHoldRowBefore(steps, 0, isRest) == steps.size());
+}
+
 static void TestHazardRestMemberInCloudWalksOutThenRests()
 {
     DungeonPlan plan = HazardRestPlan();
@@ -117848,7 +118066,7 @@ static void TestHazardRestADirtiedCachedExitReadsOn()
         };
         auto const recheck = [&](std::size_t at) { points[at].routeSlackYd = at == 0 ? -4.0f : points[at].routeSlackYd; };
         bool pending = false, checkOwed = false;
-        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed);
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed, nullptr);
         if (budget)
             CHECK(pick == 1); // never the first
         else
@@ -117891,10 +118109,10 @@ static void TestHazardRestAnUnreadLastCheckWaitsOneTick()
     };
     auto const recheck = [](std::size_t) {}; // the end is still clear
     bool pending = false, checkOwed = false;
-    int pick = HazardRestScanTick(points, next, readMs, 9000, true, 1000, read, recheck, pending, checkOwed);
+    int pick = HazardRestScanTick(points, next, readMs, 9000, true, 1000, read, recheck, pending, checkOwed, nullptr);
     CHECK(pick < 0 && pending && checkOwed);
     left = false;
-    pick = HazardRestScanTick(points, next, readMs, 10000, true, 2000, read, recheck, pending, checkOwed);
+    pick = HazardRestScanTick(points, next, readMs, 10000, true, 2000, read, recheck, pending, checkOwed, nullptr);
     CHECK(pick == 1);
 }
 
@@ -118625,6 +118843,8 @@ int main()
     TestOpenBringRoute();
     TestOpenBringWayBack();
     TestOpenBringNoLoop();
+    TestOpenBringByHand();
+    TestOpenBringFightAtTheRetry();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();
@@ -120348,6 +120568,11 @@ int main()
     TestHazardRestSuspendsARunningRestAndResumesToItsEndLines();
     TestHazardRestOrdersRotateAndOnlyFlaggedMembersWalk();
     TestHazardRestCloudEndsEarly();
+    TestHazardRestExitKeepsToTheLedgeLine();
+    TestHazardRestFarthestPointOnTheAllowedSide();
+    TestHazardRestLedgeRowBefore();
+    TestHazardRestScanReadsTheNearEdgeWithALine();
+    TestHazardRestCachedPickIsReadAgainFromWhereHeStands();
     TestHazardRestNoPointRestsAtOnce();
     TestHazardRestGivesUpAfterTwentyFiveSeconds();
     TestHazardRestWalksOutOfCombatMembersWhileOthersFightAndInEveryPhase();

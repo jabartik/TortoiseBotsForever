@@ -36,23 +36,17 @@ def check_ownership_via_owner_scope(player_cmd_src, autogear_cpp_src):
         raise AssertionError("TbAutogear must not bypass OwnerScope::Owns")
 
 
-def check_tank_ranged_guard_before_both_modes(autogear_cpp_src):
-    guard = autogear_cpp_src.find("ShouldPreserveTankRangedSlot(")
+def check_ranged_judgement_in_both_modes(autogear_cpp_src):
+    guard = autogear_cpp_src.find("ai::ItemUsageValue::ShootsAfterRangedSwap(")
     if guard < 0:
-        raise AssertionError("TbAutogear.cpp must call ShouldPreserveTankRangedSlot")
-    collection = autogear_cpp_src.find("std::vector<ai::GearItemCandidate> candidates;")
-    if collection < 0 or guard > collection:
-        raise AssertionError("tank ranged guard must run before candidate collection")
-    call_end = autogear_cpp_src.find(";", guard)
-    call = autogear_cpp_src[guard:call_end]
-    if "ammoAwareRanged" not in call or "variety.regear" not in call:
-        raise AssertionError("tank ranged guard must be scoped to ammoAwareRanged && !variety.regear")
-    variety_branch = autogear_cpp_src.find("if (variety.on)", collection)
-    ammo_branch = autogear_cpp_src.find("else if (ammoAwareRanged)", collection)
-    if variety_branch < 0 or ammo_branch < 0:
-        raise AssertionError("TbAutogear.cpp missing the two selection branches")
-    if guard > variety_branch or guard > ammo_branch:
-        raise AssertionError("tank ranged guard must precede both selection branches")
+        raise AssertionError("TbAutogear.cpp must ask the shared ranged judgement")
+    loop = autogear_cpp_src.find("for (ai::GearItemCandidate const& cand : candidates)")
+    variety_branch = autogear_cpp_src.find("if (variety.on)", loop)
+    if not 0 <= loop < guard < variety_branch:
+        raise AssertionError("the ranged judgement must precede both selection branches")
+    condition = autogear_cpp_src[autogear_cpp_src.rfind("if (", 0, guard):guard]
+    if "ammoAwareRanged" not in condition or "!variety.regear" not in condition:
+        raise AssertionError("the ranged judgement is for bot passes outside regear")
 
 
 class AutogearWiring(unittest.TestCase):
@@ -82,9 +76,8 @@ class AutogearWiring(unittest.TestCase):
     def test_pure_claim_boundary(self):
         check_pure_claim(AUTOGEAR_PURE)
 
-    def test_tank_ranged_guard_precedes_both_modes(self):
-        self.assertIn("inline bool ShouldPreserveTankRangedSlot(", AUTOGEAR_PURE)
-        check_tank_ranged_guard_before_both_modes(AUTOGEAR_CPP)
+    def test_ranged_judgement_precedes_both_modes(self):
+        check_ranged_judgement_in_both_modes(AUTOGEAR_CPP)
 
 
 if __name__ == "__main__":
@@ -107,23 +100,21 @@ if __name__ == "__main__":
             print("ERROR: ownership-scope mutation survived", file=sys.stderr)
             sys.exit(1)
 
-        guard_start = AUTOGEAR_CPP.find("ShouldPreserveTankRangedSlot(")
-        guard_end = AUTOGEAR_CPP.find("continue;", guard_start) + len("continue;")
-        mutated_guard = AUTOGEAR_CPP[:guard_start] + AUTOGEAR_CPP[guard_end:]
+        mutated_guard = AUTOGEAR_CPP.replace("ai::ItemUsageValue::ShootsAfterRangedSwap(", "Allowed(")
         try:
-            check_tank_ranged_guard_before_both_modes(mutated_guard)
+            check_ranged_judgement_in_both_modes(mutated_guard)
         except AssertionError:
-            print("MUTATION CAUGHT: tank-ranged-guard")
+            print("MUTATION CAUGHT: ranged-judgement")
         else:
-            print("ERROR: tank-ranged-guard mutation survived", file=sys.stderr)
+            print("ERROR: ranged-judgement mutation survived", file=sys.stderr)
             sys.exit(1)
 
         mutated_scope = AUTOGEAR_CPP.replace("variety.regear", "variety.on")
         try:
-            check_tank_ranged_guard_before_both_modes(mutated_scope)
+            check_ranged_judgement_in_both_modes(mutated_scope)
         except AssertionError:
-            print("MUTATION CAUGHT: tank-ranged-scope")
+            print("MUTATION CAUGHT: ranged-judgement-scope")
             sys.exit(0)
-        print("ERROR: tank-ranged-scope mutation survived", file=sys.stderr)
+        print("ERROR: ranged-judgement-scope mutation survived", file=sys.stderr)
         sys.exit(1)
     unittest.main()

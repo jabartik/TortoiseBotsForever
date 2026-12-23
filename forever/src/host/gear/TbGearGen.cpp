@@ -32,6 +32,8 @@ inline void LogGearIndexBuilt(uint32 count, long long elapsedMs)
 #include "playerbot/GuildOrderEnchants.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
 #include "runtime/GearSeedMixPolicy.h"
 #include "runtime/GearSeedQualityPolicy.h"
@@ -553,9 +555,12 @@ GearSetOutcome TopUpGearForTarget(Player* target, uint32 levelArg, uint32 slotMa
         ai::SortCandidatesForSlot(ranked);
         if (slot == EQUIPMENT_SLOT_RANGED)
             ranked.erase(std::remove_if(ranked.begin(), ranked.end(),
-                [&bagAmmo](ai::GearItemCandidate const& c)
+                [&bagAmmo, target](ai::GearItemCandidate const& c)
                 {
-                    return !RangedPickMatchesBagAmmo(sObjectMgr->GetItemTemplate(c.itemId), bagAmmo);
+                    ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(c.itemId);
+                    // The top-up replaces a worn piece by itself: the shared ranged judgement applies too.
+                    return !RangedPickMatchesBagAmmo(tpl, bagAmmo) || !ai::ItemUsageValue::ShootsAfterRangedSwap(
+                        target, PlayerbotAIStorage::Instance().GetAI(target), tpl);
                 }), ranked.end());
 
         bool equippedSlot = false;

@@ -52,6 +52,9 @@ namespace ai
     // route there, the straight line when the mesh has none.
     bool LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z, bool note = false);
 
+    // Whether a step out of this member is judged by a line now (key on, bot-only run, a row with a line, not an exempt member).
+    bool LedgeHoldStepOutArmed(PlayerbotAI* ai, Player* bot);
+
     // The `ledge-hold` event with source "hazard" and the refused step's end point: a refused dispatch, or a member who stays.
     void LedgeHoldStepOutNote(Player* bot, float x, float y, float z);
 

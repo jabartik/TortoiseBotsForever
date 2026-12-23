@@ -149,6 +149,14 @@ namespace ai
         return exactRoute || hazardSource ? LedgeHoldGate::StepOut : LedgeHoldGate::Route;
     }
 
+    // A step out on a row with a ledge line may still be refused at its launch, so it breaks a cast only once it has launched (not at
+    // the reaction's pick, not before the dispatch), as a guarded support walk does. `stepOutArmed`: the glue read a line for the
+    // member (LedgeHoldStepOutArmed).
+    inline bool LedgeHoldDefersCastCut(LedgeHoldGate gate, bool stepOutArmed)
+    {
+        return gate == LedgeHoldGate::StepOut && stepOutArmed;
+    }
+
     constexpr float kLedgeHoldStepOutPastYd = 0.5f;             // a step out: a vertex this far (or more) past min(start, line) crosses
     constexpr std::uint32_t kLedgeHoldStayLineMs = 2000;        // one "he stays" line per member per this long
 
@@ -175,6 +183,28 @@ namespace ai
     inline bool LedgeHoldStayLineDue(bool sentBefore, std::uint32_t lastMs, std::uint32_t nowMs)
     {
         return !sentBefore || std::uint32_t(nowMs - lastMs) >= kLedgeHoldStayLineMs;
+    }
+
+    // The hazard rest's walk-out (TortoiseBots.Run.HazardRest): neither an exit nor the way to it may cross the line (the step out's
+    // strict test, so who already stands past it may walk back).
+    inline bool LedgeHoldExitAllowed(LedgeHold const& l, LedgeHoldXY const& from, std::vector<LedgeHoldXY> const& way)
+    {
+        return !LedgeHoldStepOutCrosses(l, from, way);
+    }
+
+    // The row whose line still holds between rows: the nearest row before `current` with a `ledge`, rest rows passed over; a row
+    // of another kind without one has taken over (steps.size()).
+    template <class Steps, class IsRest>
+    std::size_t LedgeHoldRowBefore(Steps const& steps, std::size_t current, IsRest isRest)
+    {
+        for (std::size_t i = std::min(current, steps.size()); i > 0; --i)
+        {
+            if (!steps[i - 1].ledge.empty())
+                return i - 1;
+            if (!isRest(steps[i - 1]))
+                break;
+        }
+        return steps.size();
     }
 
     // Whether a route read for a walk to (tx, ty) must have the target appended before the test: the mesh read seeds its result with

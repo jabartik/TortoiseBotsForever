@@ -40,9 +40,9 @@ class BlackmawBring(unittest.TestCase):
     def test_guarded_route_reads_the_landing_first(self):
         host = (RUN / 'TbRunTasks.cpp').read_text()
         bring = host.split('static OrderAnswer BringToCave(', 1)[1].split('OrderAnswer UsePortal(', 1)[0]
-        self.assertLess(bring.index('LandingHostile(lead, map, gate)'), bring.index('BringPortalParty('))
+        self.assertLess(bring.index('LandingHostile(bots, map, gate)'), bring.index('BringPortalParty('))
         read = host.split('static std::string LandingHostile(', 1)[1].split('static OrderAnswer BringToCave(', 1)[0]
-        for part in ('LoadGridsInRange(gate.x, gate.y', 'ReadRunnerPacks(', 'pack.reachYd + 5.0f', 'gate.entries'):
+        for part in ('LoadGridsInRange(gate.x, gate.y', 'ReadRunnerPacks(', 'pack.reachYd + 5.0f', 'gate.entries', 'bot->FindMap() != map'):
             self.assertIn(part, read)
         self.assertIn('false, false, route->guarded)', bring)
         # The second order skips the start-point check only for a member just beside the landing.
@@ -51,6 +51,14 @@ class BlackmawBring(unittest.TestCase):
         self.assertIn('UnsummonPetTemporaryIfAny', bring)
         routes = (RUN.parents[2].parent / 'runtime/DungeonRunApi.h').read_text()
         self.assertIn('{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}', routes)
+
+    def test_landing_read_takes_every_members_waking_range(self):
+        # A follower can be woken farther out than the lead bot (lower level, larger reach): each member's own read.
+        host = (RUN / 'TbRunTasks.cpp').read_text()
+        read = host.split('static std::string LandingHostile(', 1)[1].split('static OrderAnswer BringToCave(', 1)[0]
+        self.assertIn('for (Player* bot : bots)', read)
+        self.assertIn('ReadRunnerPacks(bot,', read)
+        self.assertIn('LandingHostile(bots, map, gate)', host)
 
 
 if __name__ == '__main__':

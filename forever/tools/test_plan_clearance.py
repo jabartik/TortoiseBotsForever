@@ -892,7 +892,8 @@ class Tbf1061(unittest.TestCase):
         for name in sorted(T.shipped()):
             rows, units = T.final_plan(name)
             self.assertTrue(rows, name)
-        zf_rows, zf_units = T.final_plan('zulfarrak')
+        # zf_final_plan stops before the #1265 rows that move later steps down, so the generic reader is compared up to there.
+        zf_rows, zf_units = T.final_plan('zulfarrak', upto=T.BEFORE_1265_ROW_SHIFTS)
         old_rows, old_units = T.zf_final_plan()
         self.assertEqual(zf_rows, old_rows)
         self.assertEqual(zf_units, old_units)

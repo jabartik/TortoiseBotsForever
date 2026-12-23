@@ -2181,6 +2181,12 @@ bool ai::LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, fl
     return LedgeHoldRouteVerdict(bot, hold, vertices);
 }
 
+bool ai::LedgeHoldStepOutArmed(PlayerbotAI* ai, Player* bot)
+{
+    ai::LedgeHold hold;
+    return ai && LedgeHoldStepOutRead(bot, hold) && hold.on;
+}
+
 void ai::LedgeHoldStepOutNote(Player* bot, float x, float y, float z)
 {
     if (bot)

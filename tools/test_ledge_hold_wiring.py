@@ -260,8 +260,9 @@ class HazardStepOut(unittest.TestCase):
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
         self.assertLess(wide.index("landings.push_back("),
-                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, hazardIsMine, ledgeLeftOut, collect, dispatch)"))
-        self.assertIn("refusedOverLedge(out.x, out.y, out.z) ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Refused", wide)
+                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch)"))
+        self.assertIn("if (refusedOverLedge(out.x, out.y, out.z))", wide)
+        self.assertIn("return dispatchLaunched ? ai::AoeDispatch::Refused : ai::AoeDispatch::NotLaunched;", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)
 
     def test_the_glue_reads_the_row_and_its_exemptions(self):
@@ -282,6 +283,40 @@ class HazardStepOut(unittest.TestCase):
         for sig in (r"bool ai::LedgeHoldStepOutRefused\(", r"bool ai::LedgeHoldStepOutWalkRefused\("):
             self.assertIn("LedgeHoldStepOutRead(bot, hold)", body(impl, sig))
 
+    def test_a_step_on_a_ledge_row_breaks_a_cast_only_once_it_launched(self):
+        moves = text(self.MOVES)
+        move = body(moves, r"bool MovementAction::MoveTo2\(")
+        for needle in ("ai::LedgeHoldDefersCastCut(", "ai::LedgeHoldStepOutArmed(ai, bot)",
+                       "if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))",
+                       "if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))"):
+            self.assertIn(needle, move)
+        # the reaction's pick breaks no cast either
+        pick = body(text("ai/playerbot/PlayerbotAI.cpp"), r"bool PlayerbotAI::UpdateAIReaction\(uint32 elapsed, bool minimal, bool isStunned\)")
+        self.assertIn("!reaction->DefersCastBreak() && ReactionCastBreakDue(", pick)
+        self.assertIn("virtual bool ReactionDefersCastBreak() const { return false; }", text("ai/playerbot/strategy/Action.h"))
+        self.assertIn("return action ? action->ReactionDefersCastBreak() : false;", text("ai/playerbot/strategy/ReactionEngine.h"))
+        self.assertIn("ai::LedgeHoldStepOutArmed(ai, bot)",
+                      body(moves, r"bool AvoidAoeAction::ReactionDefersCastBreak\(\) const"))
+
+    def test_a_walk_the_core_dropped_breaks_no_cast_and_is_no_step(self):
+        # MoveSplineInit::Launch returns 0 for a path that collapsed to the corrected start: nothing walks.
+        moves = text(self.MOVES)
+        land = body(moves, r"bool MovementAction::LaunchLandWalk\(")
+        self.assertIn("int32 const launchMs = init.Launch();", land)
+        self.assertIn("*launchMsOut = launchMs;", land)
+        self.assertIn("*launchMsOut = bot->movespline->Duration();", land)   # the walk under way that is kept
+        checked = body(moves, r"bool MovementAction::WalkChecked\(")
+        self.assertIn("dispatchLaunched = launchMs > 0;", checked)
+        dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        self.assertIn("dispatchLaunched = true;", dispatch)
+        self.assertLess(dispatch.index("int32 const launchMs = init.Launch();"), dispatch.index("dispatchLaunched = launchMs > 0;"))
+        move = body(moves, r"bool MovementAction::MoveTo2\(")
+        veto = move.index("if (ledgeStep && !dispatchLaunched)")
+        self.assertLess(move.index("if (!DispatchMovement("), veto)
+        self.assertLess(veto, move.index("if (castCutWaits && dispatchLaunched && bot == mover"))
+        self.assertIn("return false;", move[veto:veto + 250])
+        self.assertIn("ai::AoeDispatch::NotLaunched", body(moves, r"bool AvoidAoeAction::StrafeToSafety\("))
+
     def test_a_held_step_and_a_reaction_step_are_named_in_the_trace(self):
         moves = text(self.MOVES)
         execute = body(moves, r"bool AvoidAoeAction::Execute\(Event& event\)")
@@ -296,6 +331,45 @@ class HazardStepOut(unittest.TestCase):
         note = body(text("runtime/RunTrace.cpp"), r"void RunTraceService::NoteReactionStep\(")
         for needle in ('e.ev = "reaction_step"', "e.a = guid", "e.s = action", "e.s2 = detail", "scopeGuids_.Contains(guid)"):
             self.assertIn(needle, note)
+
+
+class HazardRestKeepsTheLine(unittest.TestCase):
+    """The hazard rest's walk-out (TortoiseBots.Run.HazardRest) keeps to the row's ledge line, between rows too (#1265)."""
+
+    def test_the_scan_drops_exits_and_walks_over_the_line(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        read = body(facts, r"void ReadMemberHazard\(")
+        self.assertIn("LedgeHoldHazardRowOfMember(bot, line)", read)
+        self.assertLess(read.index("ai::LedgeHoldExitAllowed(line,"), read.index("scan.points.push_back(c);"))
+        self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line);", read)
+        self.assertIn("!sameLine", read)
+        self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr);", read)
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn("HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);", policy)
+        walk = body(facts, r"void ReadHazardWalk\(")
+        self.assertIn("c.pathOk = ai::LedgeHoldExitAllowed(line,", walk)
+
+    def test_a_cached_pick_is_read_again_before_it_is_returned(self):
+        policy = text("runtime/DungeonRunPolicy.h")
+        tick = body(policy, r"TB_RUN_FN int HazardRestScanTick\(")
+        near = tick.index("pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);")
+        self.assertLess(near, tick.index("recheck(at);"))              # the near-edge pick takes the same last check
+        # A last check without a read never orders, with a line or without: the unread pick is owed a read instead.
+        self.assertLess(tick.index("if (!read(at))"), tick.index("checkOwed = true;"))
+        self.assertNotIn("kHazardRestFallbackWaitMs", tick)
+        walk = body(text("forever/src/host/run/TbRunFacts.cpp"), r"void ReadHazardWalk\(")
+        self.assertIn("ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way)", walk)
+
+    def test_between_rows_the_row_just_fought_holds(self):
+        host = text("forever/src/host/run/TbRun.cpp")
+        row = body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)")
+        for needle in ("betweenRows &&", "DungeonRun::Phase::Begin", "DungeonRun::Phase::Rest", "DungeonRun::Phase::Gather",
+                       "ai::LedgeHoldRowBefore("):
+            self.assertIn(needle, row)
+        self.assertIn("return RowLedgeHold(member, out, false, true);",
+                      body(host, r"bool LedgeHoldHazardRowOfMember\("))
+        self.assertIn("bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& hold);",
+                      text("forever/src/host/run/TbRunPlan.h"))
 
 
 class V3NoReleaseEventPetAndPause(unittest.TestCase):
@@ -361,7 +435,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         for needle in ("ai::LedgeHoldRouteCrosses(hold, route)", 'NoteLedgeHold(bot, "route", 0, vertices.back().x'):
             self.assertIn(needle, verdict[:verdict.index("\n}\n")])
         self.assertNotIn("LedgeHoldOfMember(", refused)  # the combat-armed read is not this one
-        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)")
+        row = body(text("forever/src/host/run/TbRun.cpp"), r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)")
         self.assertLess(row.index("!tuning::LedgeHoldOn()"), row.index("Table()"))
         self.assertIn("ai::LedgeHoldRowActive(", row)
         for combat in ("IsInCombat", "LedgeHoldArmed("):
@@ -402,7 +476,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
     def test_r2_the_hold_stays_armed_while_the_run_is_paused_on_the_row(self):
         host = text("forever/src/host/run/TbRun.cpp")
         for name in (r"bool LedgeHoldOfMember\(Player\* member, ai::LedgeHold& out\)",
-                     r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)"):
+                     r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)"):
             read = body(host, name)
             self.assertIn("rec->run.state != State::Running && rec->run.state != State::Paused", read)
             self.assertNotIn("rec->run.state == State::Running", read)
@@ -556,7 +630,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertIn("LedgeHoldPetRowOfMember(bot, petHold)", net)
         host = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("rec->run.ledgeHoldFightStep",
-                      body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets\)"))
+                      body(host, r"bool RowLedgeHold\(Player\* member, ai::LedgeHold& out, bool forPets, bool betweenRows = false\)"))
         calm = body(text("runtime/DungeonRunPolicy.h"), r"inline void LedgeHoldCalmTick\(Run& r, const Facts& f, std::uint32_t dt\)")
         self.assertIn("ai::LedgeHoldFightStepNext(", calm)
 

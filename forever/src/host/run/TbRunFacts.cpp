@@ -12,6 +12,7 @@
 
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
+#include "host/run/TbRunPlan.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFactsPure.h"
@@ -85,6 +86,10 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbHostMoved.h"
+#include "Bag.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "runtime/RemoteCommanderPolicy.h"
@@ -282,6 +287,49 @@ FormationStealth ReadFormationStealth(Map const* map, std::uint32_t leaderSpawnI
             return FormationStealth::VisibleOrUnknown;
     }
     return any ? FormationStealth::AllStealthed : FormationStealth::NoneAlive;
+}
+
+// The lead's ranged opener is gone (a gun over the tank's bow, arrows only) although a weapon he can shoot lies in his
+// bags: out of combat he puts it back on, so the stand pull does not pause for want of one. The weapon he takes off is
+// marked as moved by hand, so the gear audit leaves it in the bags.
+void RestoreRangedOpener(Player* lead, PlayerbotAI* ai)
+{
+    if (lead->IsInCombat())
+        return;
+    Item* const worn = lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (worn && ai::ItemUsageValue::RangedShootsNow(lead, ai, worn->GetTemplate()))
+        return;
+    Item* best = nullptr;
+    auto consider = [lead, ai, &best](Item* item)
+    {
+        uint16 dest = 0;
+        if (item && !tbhost::hostmoved::Is(lead->GetGUID(), item->GetGUID()) &&
+            ai::ItemUsageValue::RangedShootsNow(lead, ai, item->GetTemplate()) &&
+            (!best || item->GetTemplate()->GetBaseItemLevel() > best->GetTemplate()->GetBaseItemLevel()) &&
+            lead->CanEquipItem(EQUIPMENT_SLOT_RANGED, dest, item, true) == EQUIP_ERR_OK)
+            best = item;
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(lead); ++slot)
+        consider(lead->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* container = lead->GetBagByPos(bag))
+            for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+                consider(container->GetItemByPos(slot));
+    if (!best)
+        return;
+    ObjectGuid const taken = worn ? worn->GetGUID() : ObjectGuid::Empty;
+    lead->SwapItem(best->GetPos(), std::uint16_t((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED));
+    if (lead->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) != best)
+        return;
+    tbhost::hostmoved::Note(lead->GetGUID(), taken);
+    // The selected ammunition may still be the other weapon's: take a stack of this one's (a thrown weapon has none).
+    uint32 const kind = best->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN ? ITEM_SUBCLASS_BULLET : ITEM_SUBCLASS_ARROW;
+    if (best->GetTemplate()->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
+        for (Item* ammo : ai->GetAiObjectContext()->GetValue<std::list<Item*>>("inventory items", "ammo")->Get())
+            if (ammo && ammo->GetTemplate()->GetSubClass() == kind && lead->SetAmmo(ammo->GetEntry()))
+                break;
+    TC_LOG_INFO("server.loading", "TortoiseBots: run: {} puts item {} back into the ranged slot (no shot with what was worn)",
+        lead->GetName(), best->GetEntry());
 }
 
 bool MemberInCombat(Player* bot)
@@ -906,6 +954,7 @@ struct HazardScan
     size_t next = 0;          // the next point to read the walk of
     std::vector<DungeonRun::HazardRestCandidate> points;
     std::vector<uint32> readMs; // when each point's walk was read (0: not yet)
+    ai::LedgeHold line;         // the ledge line the points were built against (off: none)
 };
 std::unordered_map<ObjectGuid, HazardScan> sHazardScans;
 // Since when each member has been inside an effect (DungeonRun::HazardRestInsideMs).
@@ -977,13 +1026,21 @@ float HazardSlackAt(HazardIdle const& mob, float reach, float x, float y, float 
     return DungeonRun::HazardRestHostileSlack(reach, flat, dz, IsWithinLOSCompat(mob.unit, x, y, z + 2.0f, false));
 }
 
-// The walk of one point is read (a navmesh path, its length, and the slack of every point of it past the idle hostiles).
+// The walk of one point is read (a navmesh path, its length, and the slack of every point of it past the idle hostiles). A walk that
+// crosses the ledge line is no path.
 void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRestCandidate& c,
-    std::vector<HazardIdle> const& idle)
+    std::vector<HazardIdle> const& idle, ai::LedgeHold const& line)
 {
     WorldPosition const to(bot->GetMapId(), c.x, c.y, c.z);
     std::vector<WorldPosition> const route = from.getPathTo(to, bot);
     c.pathOk = to.isPathTo(route);
+    if (c.pathOk && line.on)
+    {
+        std::vector<ai::LedgeHoldXY> way;
+        for (size_t k = 1; k < route.size(); ++k)
+            way.push_back({route[k].getX(), route[k].getY()});
+        c.pathOk = ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way);
+    }
     c.pathLenYd = 0.0f;
     c.routeSlackYd = c.hostileSlackYd;
     for (size_t k = 1; c.pathOk && k < route.size(); ++k)
@@ -1072,7 +1129,14 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     // The exits lie on rings out to radius + kHazardRestClearYd + 4.5 of the nearest effect's centre.
     uint64 const cloudsKey = DungeonRun::HazardRestCloudsKey(DungeonRun::HazardRestCloudsNear(around, closest->x, closest->y, closest->z,
         closest->radius + DungeonRun::kHazardRestClearYd + 4.5f + DungeonRun::kHazardRestEdgeYd));
-    bool const fresh = scan.points.empty() || scan.clouds != cloudsKey || now - scan.builtMs > 8000;
+    // TortoiseBots.Run.LedgeHold: on a ledge row, and between it and the next, no exit and no way to one crosses the row's line. A
+    // member in the pit is not held.
+    ai::LedgeHold line;
+    if (!LedgeHoldHazardRowOfMember(bot, line) || ai::LedgeHoldMemberInPit(line, bot->GetPositionZ()))
+        line = ai::LedgeHold();
+    bool const sameLine = scan.line.on == line.on && (!line.on ||
+        (scan.line.ax == line.ax && scan.line.ay == line.ay && scan.line.bx == line.bx && scan.line.by == line.by));
+    bool const fresh = scan.points.empty() || scan.clouds != cloudsKey || !sameLine || now - scan.builtMs > 8000;
     if (fresh)
         sHazardIdle.stampMs = 0; // a new scan reads the idle hostiles anew, never from an earlier tick's read
     std::vector<HazardIdle> const& idle = ReadHazardIdle(memberAi, bot, closest->x, closest->y);
@@ -1081,12 +1145,16 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         scan = HazardScan();
         scan.clouds = cloudsKey;
         scan.builtMs = now;
+        scan.line = line;
         float bearing = std::atan2(bot->GetPositionY() - closest->y, bot->GetPositionX() - closest->x);
         if (nearDist < 0.5f)
             bearing = bot->GetOrientation(); // on the centre: no bearing from it, any heading is away
         constexpr float kFanRad = 20.0f * 3.14159265f / 180.0f;
-        float const rings[2] = {closest->radius + DungeonRun::kHazardRestClearYd + 0.5f,
+        // With a line, a third ring just outside the edge: what is left when every clear exit lies past it.
+        std::vector<float> rings = {closest->radius + DungeonRun::kHazardRestClearYd + 0.5f,
             closest->radius + DungeonRun::kHazardRestClearYd + 4.5f};
+        if (line.on)
+            rings.push_back(closest->radius + 1.0f);
         for (float const ringYd : rings)
             for (int k = 0; k < 19; ++k)
             {
@@ -1098,6 +1166,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
                 c.floorOk = WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), c.x, c.y, bot->GetPositionZ(), c.z);
                 if (!c.floorOk)
                     continue; // no floor: never a point
+                if (!ai::LedgeHoldExitAllowed(line, {bot->GetPositionX(), bot->GetPositionY()}, {{c.x, c.y}}))
+                    continue; // past the ledge line: never a point
                 c.cloudClearYd = 1000.0f;
                 for (ai::AoeHazardCircle const& circle : circles)
                     c.cloudClearYd = std::min(c.cloudClearYd, fx::Dist3(circle.x, circle.y, circle.z, c.x, c.y, c.z) - circle.radius);
@@ -1123,7 +1193,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     {
         if (!sHazardReads.Take(now, bot->GetGUID().GetCounter()))
             return false;
-        ReadHazardWalk(bot, from, scan.points[at], idle);
+        ReadHazardWalk(bot, from, scan.points[at], idle, line);
         return true;
     };
     // The last check's cheap half: the point's clearance from the effects and from the idle hostiles as they stand NOW.
@@ -1139,8 +1209,10 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     };
     bool pending = false;
     bool checkOwed = false;
+    // With a ledge line and no clear point on this side, the scan goes on to the points near the edge and takes the farthest out.
+    float const hereClearYd = nearDist - closest->radius;
     int const pick = DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
-        pending, checkOwed);
+        pending, checkOwed, line.on ? &hereClearYd : nullptr);
     if (checkOwed)
         sHazardReads.Owe(bot->GetGUID().GetCounter());
     if (pick < 0)
@@ -5259,6 +5331,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     {
         PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(c.lead);
         ai::PullStrategy* const pull = leadAi ? ai::PullStrategy::Get(leadAi) : nullptr;
+        if (leadAi)
+            RestoreRangedOpener(c.lead, leadAi);
         // (GetRangedOpeningRange -> GetRangedBlocker may equip ammo on the lead bot here, as GetPullActionName already does.)
         f.leadShotYd = fx::LeadShotYd(true, pull ? pull->GetRangedOpeningRange() : 0.0f);
         // ... and, with a shot, what the gate judges each listed unit by (fx::FillStandPullUnits): the lead bot sees it

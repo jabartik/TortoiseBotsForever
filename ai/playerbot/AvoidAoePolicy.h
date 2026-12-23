@@ -153,23 +153,24 @@ namespace ai
         return -1;
     }
 
-    // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it).
-    enum class AoeDispatch { Moved, Refused, OverLine };
+    // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
+    // NotLaunched = the core dropped the walk (Launch() returned 0) where only a launched step counts.
+    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched };
     constexpr float kAoeLineShortStepsYd[2] = { 3.0f, 6.0f };
     constexpr int kAoeLineDispatchTries = 3;            // picks of one ring refused over the line before it is given up
 
     // The widened search: `collect(stepYd, landings)` adds one ring, `dispatch(landing)` walks a pick (ChooseClearAoeLanding).
     // Without a ledge line (`lineLeftOut` false and no OverLine) it is one ring of the three steps and one pick. A pick refused over
     // the line gives way to the next, at most kAoeLineDispatchTries a ring. When the line left landings out and none was walked, the
-    // ring is searched again at the short steps (not for a mine).
+    // ring is searched again at the short steps (a mine's too: `collect` puts them through the same exit checks).
     template <class Collect, class Dispatch>
     inline bool AoeRingSearch(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current, const float (&steps)[3],
-        bool mine, bool& lineLeftOut, Collect collect, Dispatch dispatch)
+        bool& lineLeftOut, Collect collect, Dispatch dispatch)
     {
         std::vector<AoeLanding> landings;
         for (int ring = 0; ring < 2; ++ring)
         {
-            if (ring == 1 && (mine || !lineLeftOut))
+            if (ring == 1 && !lineLeftOut)
                 break;
             landings.clear();
             if (ring == 0)
@@ -188,7 +189,8 @@ namespace ai
                     return true;
                 if (result == AoeDispatch::Refused)
                     return false;
-                lineLeftOut = true;
+                if (result == AoeDispatch::OverLine)
+                    lineLeftOut = true;
                 landings.erase(landings.begin() + pick);
             }
         }

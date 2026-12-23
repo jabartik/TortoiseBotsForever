@@ -139,6 +139,8 @@ namespace ai
         // slot) stands down for a healer's heal that has not got far instead of breaking it at pick time
         // (ReactionCastGuardPolicy.h, AiPlayerbot.ReactionHealCastGuardPct). Every emergency keeps cutting.
         virtual bool ReactionYieldsToHealCast() const { return false; }
+        // A reaction that may still be refused when it acts breaks no cast at its pick: its own move breaks it once launched.
+        virtual bool ReactionDefersCastBreak() const { return false; }
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "dummy"; } //Must equal internal name

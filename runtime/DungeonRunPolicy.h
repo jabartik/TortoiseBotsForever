@@ -41782,16 +41782,13 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
 {
     std::string const landing = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
     std::vector<std::uint64_t> members;
-    std::size_t landed = 0;
     bool across = false; // someone is on the landing's side already
     std::string away;    // the members not on the landing
     for (MemberFact const& m : f.members)
     {
         members.push_back(m.portalGuid);
         across = across || OnPortalLanding(m, s);
-        if (OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kBringArriveYd)
-            ++landed;
-        else
+        if (!OnPortalLanding(m, s) || ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) > kBringArriveYd)
             away += (away.empty() ? "" : ", ") + m.name;
     }
     std::sort(members.begin(), members.end());
@@ -41799,15 +41796,20 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
         ? f.checkpointRoster : members);
     bool const together = f.total && members.size() == f.total && f.alive == f.total && !f.dead && !f.unreadMemberSlots &&
         f.leadAlive && members == r.portalMembers;
-    bool const playersDown = std::all_of(f.players.begin(), f.players.end(),
-        [](const PlayerFact& p) { return p.portalLanded; });
     if (r.bringRefusedMs)
         r.bringRefusedMs += dt;
-    // A wipe's return placed the run back on this row with the checkpoint already at the landing: beside it is enough.
-    bool const back = GuardedLandingCheckpoint(r, r.step) &&
-        std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m) { return OnPortalLanding(m, s); });
-    if (together && playersDown && (back || (landed == members.size() &&
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kBringArriveYd)))
+    // Everybody who is there now, bots and players, stands at the landing: the row is done, however they got there (the
+    // pinned roster holds a player's slot too, so it is not asked here). While the run's own bring is pending, within
+    // kBringArriveYd, however long a fight holds its second order; with none pending (brought by hand, a wipe's return
+    // beside it) within the row's radius.
+    float const downYd = r.caveBringPending ? kBringArriveYd : s.radius;
+    bool const allDown = !f.members.empty() && f.members.size() == f.total && f.alive == f.total && !f.dead &&
+        !f.unreadMemberSlots && f.leadAlive && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= downYd &&
+        std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
+        { return OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= downYd; }) &&
+        std::all_of(f.players.begin(), f.players.end(),
+            [](PlayerFact const& p) { return p.alive && !p.ghost && p.onMap && p.portalLanded; });
+    if (allDown)
     {
         PortalAnchor(r, f);
         NoteCheckpoint(r, r.step); // a wipe's return goes to the landing from here on
@@ -41879,6 +41881,9 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
         }
         Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " did not reach the landing" +
             (r.bringRetried ? " (two tries)" : "") + ". Bring the named to " + landing + " by hand, then .tb run resume");
+        r.caveBringPending = false; // the run's own bring is over: what comes now is brought by hand
+        r.portalDispatched = false;
+        r.portalWaitMs = 0;
         return;
     }
     if (across)
@@ -56945,14 +56950,70 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
     return HazardRestShortestOut(points);
 }
 
+// TortoiseBots.Run.LedgeHold: the scan's points keep to the row's line (ai::LedgeHoldExitAllowed). With none of the picks above, a member
+// standing IN the effect takes the walkable point farthest out of it, if that is farther out than where he stands (`hereClearYd`,
+// his distance past the edge, negative inside) by a yard or more; else -1 and the hold ends by its cap.
+TB_RUN_FN int HazardRestFarthestPoint(const std::vector<HazardRestCandidate>& points, float hereClearYd)
+{
+    int best = -1;
+    float farthest = hereClearYd + 1.0f;
+    for (std::size_t i = 0; i < points.size(); ++i)
+    {
+        const HazardRestCandidate& c = points[i];
+        // Equal clearances: the first in the glue's order, the nearest.
+        if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd < farthest ||
+            (best >= 0 && c.cloudClearYd == farthest))
+            continue;
+        farthest = c.cloudClearYd;
+        best = static_cast<int>(i);
+    }
+    return best;
+}
+
+// TortoiseBots.Run.LedgeHold, a member standing IN an effect with no pick among the points read: those within kHazardRestEdgeYd of an
+// effect, which HazardRestScanTick never reads for their own sake, are read now, farthest out first and within the tick's reads, until
+// none unread lies farther out than the best walkable one (HazardRestFarthestPoint). -1 with `pending`: no read left this tick.
+TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::vector<std::uint32_t>& readMs, std::uint32_t nowMs,
+    float hereClearYd, const std::function<bool(std::size_t)>& read, bool& pending)
+{
+    for (;;)
+    {
+        int const best = HazardRestFarthestPoint(points, hereClearYd);
+        int next = -1;
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            const HazardRestCandidate& c = points[i];
+            if (!readMs[i] && c.floorOk && c.cloudClearYd <= kHazardRestEdgeYd && c.cloudClearYd >= hereClearYd + 1.0f &&
+                (next < 0 || c.cloudClearYd > points[static_cast<std::size_t>(next)].cloudClearYd))
+                next = static_cast<int>(i);
+        }
+        if (next < 0 || (best >= 0 && points[static_cast<std::size_t>(best)].cloudClearYd >=
+                points[static_cast<std::size_t>(next)].cloudClearYd))
+        {
+            pending = false;
+            return best;
+        }
+        if (!read(static_cast<std::size_t>(next)))
+        {
+            pending = true;
+            return -1;
+        }
+        readMs[static_cast<std::size_t>(next)] = nowMs;
+    }
+}
+
 // One tick's exit search over the points of a scan. Walks are read in their order until a clean one is known (`read(i)`: that point's walk,
 // false when the tick has no read left), one a tick for a member only near the effect. Then the LAST CHECK: a chosen point not read this
 // tick is looked at again (`recheck(i)`: its end's clearances now; then its walk), and if it is no longer clean the reading goes on. With
 // no read left for that walk there is no order this tick (`checkOwed`: the glue owes this member a first read, HazardReadBudget).
 // `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
+// `lineHereClearYd`: null without a ledge line; with one, the member's distance past the effect's edge, and once every point is read
+// with none to take, the near-edge points are read too (HazardRestNearEdge).
+// A scan is kept while the member moves, so with a line no pick goes out without its walk read this tick from where he stands now,
+// however long he has been inside.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
-    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed)
+    const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd)
 {
     checkOwed = false;
     std::uint32_t reads = 0;
@@ -56970,7 +57031,13 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
             clean = HazardRestIsClean(points[next]);
         }
         bool const allRead = next >= points.size();
-        int const pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
+        int pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
+        if (pick < 0 && allRead && inside && lineHereClearYd)
+        {
+            pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);
+            if (pick < 0)
+                return -1;
+        }
         if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs)
         {
             pending = pick < 0 && !allRead;
