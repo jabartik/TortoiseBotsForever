@@ -3742,7 +3742,7 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     return true;
 }
 
-bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
+bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail, bool follow)
 {
     PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
     if (!ai || !ai->GetAiObjectContext())
@@ -3760,13 +3760,14 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
     if (!ApplyRoleSpec(bot, write, engineNow, code, detail))
         return false;
     // A bot taken out of free play keeps the free movement strategy through ApplyKit; a fill bot follows the player it was grouped with.
-    ai->SetMovementStrategy("follow");
+    if (follow)
+        ai->SetMovementStrategy("follow");
     return true;
 }
 
 // Issue #331: see TbOrdersApi.h. A bot that is away (logged out, or no engine yet) keeps the stored role and the role map; BeforeEngineTick
 // applies the stored role to the kit before its first tick.
-bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
+bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMovement)
 {
     // A release (role 0) puts the bot's own role back, never "none" over its owner's order.
     role = run::roles::RoleAfterTemporary(role, PlayerbotAIStorage::Instance().GetPlayerLastingRole(guid));
@@ -3775,7 +3776,7 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
     if (ai && ai->GetAiObjectContext())
     {
         std::string code, detail;
-        bool const done = SetBotRole(bot, role, code, detail);
+        bool const done = SetBotRole(bot, role, code, detail, !keepMovement);
         if (done)
             how = "engine";
         else

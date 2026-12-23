@@ -277,7 +277,7 @@ std::vector<RunRec::RoleChange> CommitStartRoles(Player* tank, std::vector<Playe
 // during the run is somebody's newer decision, not the run's to undo. Otherwise the bot goes back to its own lasting role (roles::RunEndRole),
 // not to the role the start replaced, which may be another temporary holder's; so the role it plays after the run is the one its talents
 // follow. A bot that is offline (or has no engine yet) gets the role stored, and its kit follows at its next engine tick.
-void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
+void RestoreRoleChange(RunRec::RoleChange const& change, char const* when, bool keepMovement = false)
 {
     uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(change.guid);
     uint8 const lastingNow = PlayerbotAIStorage::Instance().GetPlayerLastingRole(change.guid);
@@ -289,14 +289,14 @@ void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
         return;
     }
     std::string how;
-    h3::RestoreBotRole(change.guid, target, how);
+    h3::RestoreBotRole(change.guid, target, how, keepMovement);
     sLog.outString("TortoiseBots run: role of %s back to %u at %s (%s)", change.name.c_str(), unsigned(target), when, how.c_str());
 }
 
-void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when)
+void RestoreStartRoles(std::vector<RunRec::RoleChange>& changes, char const* when, bool keepMovement = false)
 {
     for (auto it = changes.rbegin(); it != changes.rend(); ++it)
-        RestoreRoleChange(*it, when);
+        RestoreRoleChange(*it, when, keepMovement);
     changes.clear();
 }
 
@@ -2078,7 +2078,8 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
     h3::HoldRunLead(rec.leader, false);
-    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the order below must come after it
+    // #331: the roles only. The end's order below says how the party moves; after a hand order, the ordered bots keep theirs.
+    RestoreStartRoles(rec.roleChanges, "run end", true);
     // skipStay: a hand order came in after the stop; only the bots still on the run's hold get the end's order, the ordered ones keep theirs.
     uint32 const stayed = StayParty(rec, skipStay);
     if (rec.run.focusIconClear)

@@ -17,6 +17,13 @@ class Review(unittest.TestCase):
         self.assertIn("uint32(f->alive), playerAlive);", run)
         self.assertIn("f->players.begin(), f->players.end()", run)
 
+    def test_a_run_end_gives_roles_back_without_moving(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        self.assertIn('RestoreStartRoles(rec.roleChanges, "run end", true);', run)
+        orders = text("forever/src/host/TbOrders.cpp")
+        self.assertIn("SetBotRole(bot, role, code, detail, !keepMovement);", orders)
+        self.assertIn('if (follow)\n        ai->SetMovementStrategy("follow");', orders)
+
 
 if __name__ == "__main__":
     unittest.main()
