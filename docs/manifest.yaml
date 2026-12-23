@@ -220,7 +220,7 @@ nodes:
   - id: play-dungeons-shadowfang-keep
     path: play/dungeons/shadowfang-keep.md
     category: play
-    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 314 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
+    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 319 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-the-stockade
     path: play/dungeons/the-stockade.md
     category: play
@@ -252,7 +252,7 @@ nodes:
   - id: play-dungeons-blackrock-depths
     path: play/dungeons/blackrock-depths.md
     category: play
-    summary: Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 933 steps, 251 pulls, 12 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 958 steps, 245 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
   - id: play-dungeons-lower-blackrock-spire
     path: play/dungeons/lower-blackrock-spire.md
     category: play
