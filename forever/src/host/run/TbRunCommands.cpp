@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -933,8 +934,10 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // No `from`: the step the run stands on. The reload may move that row, so the old list's size and the row's (leg, seq) are kept before the
         // stop replaces the record's plan and index.
         size_t const requested = rec->run.step;
-        // The run's own `until` limit stays unless the line types another: kept as its clause and resolved again against the new plan from the
-        // restart step (the start's preflight below), before the stop replaces the record.
+        // The run's own `until` limit stays unless the line types another. It names a ROW: its (leg, seq) on the rows the run has is looked up in
+        // the new rows, which are therefore read BEFORE the stop (a row that is gone refuses the replan and the run goes on); the start's
+        // preflight below then gets it as `until step N` of the new rows.
+        std::optional<PlanSwap> early;
         {
             std::string const kept = replanpolicy::KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText);
             // Checked before the stop, on the rows the run has: a restart at or past the kept limit leaves the run as it is.
@@ -951,6 +954,41 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
                 DungeonRun::UntilArgs const again = DungeonRun::TakeUntil(Lower(kept));
                 if (again.ok && again.given)
                     untilArgs = again;
+            }
+            if (!kept.empty() && rec->run.plan && rec->run.untilStep < rec->run.plan->steps.size())
+            {
+                ai::PlanStep const& old = rec->run.plan->steps[rec->run.untilStep];
+                replanpolicy::StepKey const at{ old.leg, old.seq };
+                std::string const planName = rec->planName;
+                std::string const gone = "the run's until row (leg " + std::to_string(int(at.leg)) + " seq " + std::to_string(at.seq) +
+                    ") is not in the new plan rows: the run goes on; type an until on the replan line";
+                std::size_t row = 0;
+                auto const rowIn = [&](ai::DungeonPlanTable const& table)
+                {
+                    ai::DungeonPlan const* next = FindPlan(table, planName);
+                    if (!next)
+                        return false;
+                    std::vector<replanpolicy::StepKey> keys;
+                    keys.reserve(next->steps.size());
+                    for (ai::PlanStep const& step : next->steps)
+                        keys.push_back(replanpolicy::StepKey{ step.leg, step.seq });
+                    row = replanpolicy::RowOf(keys, at);
+                    return row < keys.size();
+                };
+                bool missing = false;
+                early = ReloadPlansNow(may.unitKeeper, [&](ai::DungeonPlanTable const& next)
+                {
+                    missing = !rowIn(next);
+                    return missing ? gone : std::string();
+                });
+                if (!early->swapped)
+                    return Fail(handler, args, "run", missing ? "until-row-gone" : "reload-refused", missing ? gone : early->why);
+                if (!rowIn(ai::GetDungeonPlans()))
+                    return Fail(handler, args, "run", "until-row-gone", gone);
+                if (untilArgs.kind == DungeonRun::UntilKind::Step)
+                    untilArgs.text = "until step " + std::to_string(row + 1);
+                untilArgs.kind = DungeonRun::UntilKind::Step;
+                untilArgs.value = std::to_string(row + 1);
             }
         }
         std::size_t const oldSize = rec->run.plan ? rec->run.plan->steps.size() : 0;
@@ -970,7 +1008,7 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (rec->corrupt)
             return Fail(handler, args, "run", "corrupt-run", "the run's record failed its integrity check and stays stopped: nothing to replan");
         // The swap installs the one unit table every run reads: with another live run it may only install the rows already in place (`may.unitKeeper`).
-        PlanSwap const swap = ReloadPlansNow(may.unitKeeper);
+        PlanSwap const swap = early ? *early : ReloadPlansNow(may.unitKeeper);
         if (!swap.swapped)
         {
             // Nothing was swapped: the run stays stopped, the operator fixes the rows and types replan again.

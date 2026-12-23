@@ -3527,7 +3527,8 @@ public:
                 bool anyCopy = false, everyCopyQuest = true;
                 for (Player* member : members)
                 {
-                    if (member->IsAlive() && member->HasQuestForItem(step.item))
+                    // A dead member still in the instance needs it too: the row waits for his revival instead of being skipped.
+                    if ((member->IsAlive() || member->FindMap() == _c.map) && member->HasQuestForItem(step.item))
                         c.needers.push_back(std::string(member->GetName()));
                     if (Loot* loot = body->GetLootForPlayer(member))
                         for (LootItem const& lootItem : loot->items)

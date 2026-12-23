@@ -102,6 +102,8 @@ static void TestTheReplanKeepsTheRunsUntilLimit()
     CHECK(rp::StartPastKeptUntil("until boss", 14, 14));           // at the limit: refused, the run goes on
     CHECK(rp::StartPastKeptUntil("until boss", 14, 20));
     CHECK(!rp::StartPastKeptUntil("until boss", 14, 13));
+    CHECK(rp::RowOf({{0, 1}, {0, 2}, {1, 1}}, {1, 1}) == 2);        // found by (leg, seq) ...
+    CHECK(rp::RowOf({{0, 1}, {0, 2}}, {1, 1}) == 2);                // ... a row that is gone gives the list's size
     CHECK(!rp::StartPastKeptUntil("", 14, 20));                    // nothing carried over (typed on the line, or no limit)
 }
 

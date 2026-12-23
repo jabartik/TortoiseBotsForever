@@ -52,8 +52,8 @@ class RunReplanWiring(unittest.TestCase):
     def test_the_reload_is_one_shared_function(self):
         plan_commands = text("forever/src/host/run/TbPlanCommands.cpp")
         header = text("forever/src/host/run/TbPlanCommands.h")
-        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string());", header)
-        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor)", plan_commands)
+        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string(),", header)
+        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor,", plan_commands)
         reload_body = plan_commands[plan_commands.index("PlanSwap ReloadPlansNow("):]
         self.assertIn("FillUnitReloadHost(host, veto, EntriesOfRunsInProgress());", reload_body)
         self.assertIn("ai::ReloadDungeonPlans(PlansInUse(), &host)", reload_body)
@@ -68,8 +68,8 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("ReloadPlansNow(may.unitKeeper)", body)
         self.assertIn("PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, untilArgs)", body)
         self.assertIn("StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText)", body)
-        self.assertLess(body.index("StopRun("), body.index("ReloadPlansNow("))
-        self.assertLess(body.index("ReloadPlansNow("), body.index("PreflightStart("))
+        self.assertLess(body.index("StopRun("), body.index("early ? *early : ReloadPlansNow(may.unitKeeper)"))
+        self.assertLess(body.index("early ? *early : ReloadPlansNow("), body.index("PreflightStart("))
         self.assertLess(body.index("PreflightStart("), body.index("StartRun("))
 
     def test_the_stop_is_skipped_for_an_ended_run(self):
@@ -77,7 +77,7 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("if (!Ended(*rec))", body)
         stopped = body.index("if (!Ended(*rec))")
         self.assertLess(stopped, body.index("StopRun("))
-        self.assertLess(body.index("StopRun("), body.index("ReloadPlansNow("))
+        self.assertLess(body.index("StopRun("), body.index("early ? *early : ReloadPlansNow(may.unitKeeper)"))
 
     def test_the_refusals_come_before_the_stop(self):
         body = replan_path()
@@ -196,6 +196,21 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("untilArgs)", body)
         self.assertIn("KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText)", body)
         self.assertLess(body.index("KeptUntilClause("), body.index("StopRun("))
+
+    def test_the_kept_until_is_its_row_not_its_number(self):
+        # The new rows are read before the stop, the old until row is looked up in them by (leg, seq), and a row that is gone refuses the replan
+        # with the run still going.
+        body = replan_path()
+        self.assertIn("replanpolicy::StepKey const at{ old.leg, old.seq };", body)
+        self.assertIn("row = replanpolicy::RowOf(keys, at);", body)
+        self.assertIn('untilArgs.value = std::to_string(row + 1);', body)
+        self.assertLess(body.index('"until-row-gone"'), body.index("StopRun("))
+        self.assertLess(body.index("early = ReloadPlansNow("), body.index("StopRun("))
+        self.assertIn("return why.empty() ? planVeto(next) : why;", text("forever/src/host/run/TbPlanCommands.cpp"))
+
+    def test_a_dead_member_in_the_instance_still_needs_the_item(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("if ((member->IsAlive() || member->FindMap() == _c.map) && member->HasQuestForItem(step.item))", facts)
 
     def test_a_restart_past_the_kept_until_is_refused_before_the_stop(self):
         body = replan_path()
