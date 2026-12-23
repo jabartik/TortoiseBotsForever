@@ -62,15 +62,21 @@ inline bool IsRunTaken(ObjectGuid const& botGuid, ObjectGuid const& item)
 // Drops the entries that are no longer in the bags (the poll calls this with the live bag set it just read).
 inline void Prune(ObjectGuid const& botGuid, std::set<ObjectGuid> const& live)
 {
-    for (auto* marks : { &Moved(), &RunTaken() })
+    auto it = Moved().find(botGuid);
+    if (it != Moved().end())
     {
-        auto it = marks->find(botGuid);
-        if (it == marks->end())
-            continue;
         for (auto entry = it->second.begin(); entry != it->second.end();)
             entry = live.count(*entry) ? std::next(entry) : it->second.erase(entry);
         if (it->second.empty())
-            marks->erase(it);
+            Moved().erase(it);
+    }
+    auto run = RunTaken().find(botGuid);
+    if (run != RunTaken().end())
+    {
+        for (auto entry = run->second.begin(); entry != run->second.end();)
+            entry = live.count(*entry) ? std::next(entry) : run->second.erase(entry);
+        if (run->second.empty())
+            RunTaken().erase(run);
     }
 }
 }
