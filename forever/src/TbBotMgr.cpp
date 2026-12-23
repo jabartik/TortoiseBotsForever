@@ -94,6 +94,7 @@
 #include "BattlenetAccountMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
+#include "playerbot/CorpseEntrancePolicy.h"   // RepopDoorCalmAdvance: when the wipe is over
 #endif
 #include <cmath>
 #include <algorithm>

@@ -90,6 +90,7 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         watch = func(MGR, "void BotMgr::RepopDoorWatch(")
         # A leaver ends nothing; only a disband does (played out in test_repop_door_leave.py).
         self.assertNotIn("RepopDoorDropGroup", watch)
+        self.assertIn('#include "playerbot/CorpseEntrancePolicy.h"', MGR)
         scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
         self.assertIn("ai::RepopDoorDropGroup(group->GetGUID().GetCounter());", func(scripts, "void OnDisband(Group* group) override"))
         self.assertIn("RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs)", watch)
