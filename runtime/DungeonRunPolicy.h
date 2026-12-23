@@ -5730,6 +5730,8 @@ struct Run
     std::uint64_t focusGuid = 0;              // the kill-first unit focused in this fight
     std::uint64_t focusSentMs = 0;            // runMs of the focus order last sent for it (kTotemRefocusMs)
     std::uint64_t focusEngagedMs = 0;         // runMs the focused unit was last read in the fight (KillOrderHeld)
+    int focusPriority = -1;                   // the kill order's number for the focused unit (KillOrderRemember), -1 none
+    std::uint64_t focusPriorityMs = 0;        // runMs that number was last read
     // Kill-first units whose focus was refused (kFocusRefusedIgnoreMs): unit ->
     // runMs until which PickKillFirst passes it over. focusUnstayed: such a
     // refusal this fight (CommanderFocus takes every bot off "stay" before it
@@ -8032,6 +8034,7 @@ inline void DropFocus(Run& r)
         r.focusIconMs = 0;
     }
     r.focusGuid = 0;
+    r.focusPriority = -1;
 }
 
 // The fight is over: the run takes off any skull it still records, even one that was no longer the focus (a totem focus
@@ -8477,6 +8480,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standHoldSentWalk.clear();
     r.standHoldPartyAway = false;
     r.standHoldPartyAwayMs = 0;
+    r.focusPriority = -1; // the kill order's number is the step's
     r.standFightBackStep = static_cast<std::size_t>(-1);
     r.standFightBackNoPointStep = static_cast<std::size_t>(-1);
     r.standFightBackArrived.clear();
@@ -24584,6 +24588,7 @@ inline std::string IssueKillFirstFocus(Run& r, const UnitFact& k, bool movesSkul
     r.focusGuid = k.guid;
     r.focusSentMs = r.runMs;
     r.focusEngagedMs = r.runMs;
+    r.focusPriority = -1;
     r.note = "fighting: kill " + std::to_string(k.entry) + " first";
     return "focus " + std::to_string(k.guid);
 }
@@ -24989,10 +24994,23 @@ inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
     return true;
 }
 
+// Keeps the focused unit's kill order number with the focus: a better or equal read renews it, a worse or missing one
+// replaces it only once it is kFightKillGraceMs old (the unit whose rows gave it may be out of the engaged read).
+inline void KillOrderRemember(Run& r, int priority)
+{
+    if ((priority >= 0 && (r.focusPriority < 0 || priority <= r.focusPriority)) ||
+        r.runMs > r.focusPriorityMs + kFightKillGraceMs)
+    {
+        r.focusPriority = priority;
+        r.focusPriorityMs = r.runMs;
+    }
+}
+
 // The focused unit a kill order step holds on to: one the order names that still passes the focus's vetoes (alive in the
 // read, not evading home, not crowd-controlled, protected or refused), in the fight or out of it for at most
 // kFightKillGraceMs (Run::focusEngagedMs): a unit that drops out of the engaged list for a moment must not send the skull
-// to a higher priority number and back. `priority` is its own. Null for none.
+// to a higher priority number and back. `priority` is its own, or the remembered one while that is better
+// (KillOrderRemember). Null for none.
 inline const UnitFact* KillOrderHeld(const Run& r, const Facts& f, const std::vector<std::uint32_t>& keys,
     const std::unordered_set<std::uint64_t>& protectedGuids, int& priority)
 {
@@ -25023,6 +25041,9 @@ inline const UnitFact* KillOrderHeld(const Run& r, const Facts& f, const std::ve
     if (!engaged && r.runMs > r.focusEngagedMs + kFightKillGraceMs)
         return nullptr;
     priority = KillOrderPriority(r, keys, held->entry);
+    if (r.focusPriority >= 0 && r.runMs <= r.focusPriorityMs + kFightKillGraceMs &&
+        (priority < 0 || r.focusPriority < priority))
+        priority = r.focusPriority;
     return priority >= 0 ? held : nullptr;
 }
 
@@ -25148,6 +25169,7 @@ inline void NoteKillOrderFocus(Run& r, const Facts& f, const UnitFact& u)
     if (priority < 0)
         return;
     Run::EventNote event;
+    KillOrderRemember(r, priority);
     event.name = "kill-order";
     event.why = "kill order: step " + std::to_string(r.step + 1) + ": focus " + std::to_string(u.entry) + " spawn " +
         std::to_string(u.spawnId) + " priority " + std::to_string(priority);
@@ -59502,7 +59524,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         SettleFocusIcons(r, f);
         for (const UnitFact& u : f.engagedUnits)
             if (u.guid == r.focusGuid && u.engaged)
+            {
                 r.focusEngagedMs = r.runMs;
+                if (KillOrderStep(r, f))
+                    KillOrderRemember(r, KillOrderPriority(r, KillOrderKeys(*Current(r), f), u.entry));
+            }
         if (const UnitFact* const h = PlayerSkullFocus(r, f))
         {
             // Its focus was refused a moment ago (kFocusRefusedIgnoreMs): left alone for the window, like any
@@ -59527,8 +59553,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         {
             if (p->guid != r.focusGuid)
             {
-                NoteKillOrderFocus(r, f, *p);
                 order = IssueKillFirstFocus(r, *p, FocusMovesSkull(f.totemFocus, p->creatureType == kCreatureTotem));
+                NoteKillOrderFocus(r, f, *p);
             }
         }
         else if (r.focusGuid != 0 && FocusGone(r, f))

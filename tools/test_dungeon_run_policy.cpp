@@ -117801,6 +117801,38 @@ static void TestKillOrderTickKeepsTheHeldReaverThroughAGap()
     CHECK(r.runMs - left > kFightKillGraceMs);
 }
 
+// An add ranked by a row keyed on itself: its number is remembered with the focus, so a short gap (in which its own rows
+// are not read) does not hand the skull to the boss's higher number.
+static void TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap()
+{
+    DungeonPlan plan;
+    plan.map = 429;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 14325;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    ai::BossTacticTable table;
+    CHECK(table.Add(KillRow(11450, 11450, 1)));
+    CHECK(table.Add(KillRow(14325, 14325, 2)));
+    table.Seal();
+    Facts both = Party(0);
+    both.anyInCombat = true;
+    both.engagedUnits = {Engaged(Unit(1, 14325, 8)), Engaged(Unit(2, 11450, 3))};
+    both.units = both.engagedUnits;
+    Facts gap = both;
+    gap.engagedUnits.pop_back();
+    gap.units[1].engaged = false;
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    CHECK(Tick(r, both) == "focus 2");
+    CHECK(Tick(r, gap).empty());
+    CHECK(r.focusGuid == 2);
+    CHECK(Tick(r, both).empty());
+    Facts home = gap;
+    home.units[1].evading = true;
+    CHECK(Tick(r, home) == "focus 1");
+}
+
 // The automatic crowd control's boss-tactics exclusion on a flagged step: an entry the kill order names keeps the ones
 // that are not needed for the focus holdable, so one Reaver is still sheeped.
 static Facts DmnCcFacts()
@@ -120377,6 +120409,7 @@ int main()
     TestKillOrderLeavesTheUnflaggedWarlockPulls();
     TestKillOrderTickKeepsTheHeldBossThroughAGap();
     TestKillOrderTickKeepsTheHeldReaverThroughAGap();
+    TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap();
     TestKillOrderKeepsOneReaverForTheSheep();
     TestKillOrderSheepInTheFight();
     std::cout << "test_dungeon_run_policy: ok\n";
