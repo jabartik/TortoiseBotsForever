@@ -63,15 +63,26 @@ static void TestRankTiesAndFallback()
 
 static void TestPayableRankAtLowMana()
 {
-    // Renew 10 down to Renew 8, highest first.
-    std::vector<RankCost> const renew = { { 25315, 410 }, { 10929, 365 }, { 10928, 305 } };
-    CHECK(PickPayableSpellId(renew, 1000) == 25315);
-    CHECK(PickPayableSpellId(renew, 409) == 10929);
-    CHECK(PickPayableSpellId(renew, 365) == 10929);
-    CHECK(PickPayableSpellId(renew, 364) == 10928);
-    // Nothing payable: the resolved rank, which the cast check then refuses as before.
-    CHECK(PickPayableSpellId(renew, 100) == 25315);
-    CHECK(PickPayableSpellId({}, 100) == 0);
+    RankCost const renew10{ 25315, 410 };
+    RankCost const renew9{ 10929, 365 };
+    bool const hot = MayDropARank({ kAuraPeriodicHeal }, true);
+    CHECK(hot);
+    CHECK(PickPayableSpellId(renew10, renew9, hot, 1000) == 25315);
+    CHECK(PickPayableSpellId(renew10, renew9, hot, 409) == 10929);
+    CHECK(PickPayableSpellId(renew10, renew9, hot, 365) == 10929);
+    // Neither rank payable, or no rank below known: the resolved rank, refused by the cast check as before.
+    CHECK(PickPayableSpellId(renew10, renew9, hot, 364) == 25315);
+    CHECK(PickPayableSpellId(renew10, {}, hot, 409) == 25315);
+    // An absorb shield (Power Word: Shield) drops a rank too.
+    CHECK(MayDropARank({ kAuraSchoolAbsorb }, true));
+    // Frostbolt 11: a slow and damage on an enemy. Stays refused.
+    bool const frostbolt = MayDropARank({ 33, 0 }, false);
+    CHECK(!frostbolt);
+    CHECK(PickPayableSpellId({ 25304, 290 }, { 10181, 260 }, frostbolt, 280) == 25304);
+    // Power Word: Fortitude: a stat buff. Stays refused.
+    bool const fortitude = MayDropARank({ 29 }, true);
+    CHECK(!fortitude);
+    CHECK(PickPayableSpellId({ 10938, 1695 }, { 10937, 1400 }, fortitude, 1500) == 10938);
 }
 
 int main()

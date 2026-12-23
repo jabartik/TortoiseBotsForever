@@ -595,26 +595,25 @@ bool ai::HunterHawkHeldByConfig(std::uint32_t spellId)
     return ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk);
 }
 
-// A cast by name takes the highest rank, and at the last mana that one is refused although a lower rank still fits: walk
-// down the chain to the highest rank the bot knows and can pay. In combat only: out of combat it drinks first, and a
-// long buff cast at a low rank would stay that way for its whole time.
+// A cast by name takes the highest rank. In a fight, a heal over time or an absorb shield the bot cannot pay at that rank
+// drops exactly one rank; every other spell is refused as before (SpellPickPolicy.h).
 uint32 PlayerbotAI::PayableRank(uint32 spellId) const
 {
     if (!spellId || !bot->IsInCombat())
         return spellId;
-    uint32 const mana = bot->GetPower(POWER_MANA);
-    std::vector<ai::RankCost> downwards;
-    for (uint32 id = spellId; id; id = TortoiseBots::spells::PrevRank(id))
-    {
-        SpellInfo const* info = sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE);
-        if (!info || TbSpellHelpers::PowerType(info) != POWER_MANA || (id != spellId && !bot->HasSpell(id)))
-            continue;
-        downwards.push_back({ id, TbSpellHelpers::PowerCost(info, bot) });
-        if (downwards.back().mana <= mana)
-            break;
-    }
-    uint32 const picked = ai::PickPayableSpellId(downwards, mana);
-    return picked ? picked : spellId;
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info || TbSpellHelpers::PowerType(info) != POWER_MANA)
+        return spellId;
+    std::vector<uint32> auras;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        auras.push_back(uint32(effect.ApplyAuraName));
+    if (!ai::MayDropARank(auras, info->IsPositive()))
+        return spellId;
+    ai::RankCost below;
+    uint32 const belowId = TortoiseBots::spells::PrevRank(spellId);
+    if (SpellInfo const* belowInfo = belowId && bot->HasSpell(belowId) ? sSpellMgr->GetSpellInfo(belowId, DIFFICULTY_NONE) : nullptr)
+        below = { belowId, TbSpellHelpers::PowerCost(belowInfo, bot) };
+    return ai::PickPayableSpellId({ spellId, TbSpellHelpers::PowerCost(info, bot) }, below, true, bot->GetPower(POWER_MANA));
 }
 
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)

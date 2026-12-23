@@ -67,14 +67,30 @@ struct RankCost
     uint32_t mana = 0;
 };
 
-// The rank a cast by name uses at the last mana. `downwards` starts with the resolved rank and goes down the chain
-// through the ranks the bot knows: the first one `mana` pays for. None payable: the resolved rank, refused as before.
-inline uint32_t PickPayableSpellId(std::vector<RankCost> const& downwards, uint32_t mana)
+// The aura ids of the core's AuraType the low-mana rule asks for, as literals so the rule builds without the core.
+constexpr uint32_t kAuraPeriodicHeal = 8;
+constexpr uint32_t kAuraSchoolAbsorb = 69;
+
+// Only a heal over time or an absorb shield on a friendly target may drop a rank at the last mana. Damage would keep a
+// dry caster off his wand and his mana from returning, a long buff would stay low for its whole time, and direct heals
+// pick their own rank (HealDownrankPolicy.h).
+inline bool MayDropARank(std::vector<uint32_t> const& auras, bool friendly)
 {
-    for (RankCost const& rank : downwards)
-        if (rank.mana <= mana)
-            return rank.id;
-    return downwards.empty() ? 0 : downwards.front().id;
+    if (!friendly)
+        return false;
+    for (uint32_t aura : auras)
+        if (aura == kAuraPeriodicHeal || aura == kAuraSchoolAbsorb)
+            return true;
+    return false;
+}
+
+// The rank a cast by name uses: the resolved one, or, when `mana` does not pay it and the spell may drop a rank, the one
+// rank below. `below` has id 0 when the bot knows none. Otherwise the resolved rank, which the cast check refuses.
+inline uint32_t PickPayableSpellId(RankCost resolved, RankCost below, bool mayDrop, uint32_t mana)
+{
+    if (mayDrop && resolved.mana > mana && below.id && below.mana <= mana)
+        return below.id;
+    return resolved.id;
 }
 
 } // namespace ai
