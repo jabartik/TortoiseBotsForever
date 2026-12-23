@@ -1,10 +1,8 @@
--- blackrock_depths: map 230, 10 legs, 958 steps, 245 pull groups, 923 unit rows
--- NEEDS ForeverCore 0.1.44; NOT PROVEN live.
+-- blackrock_depths: map 230, 10 legs, 958 steps, 245 pull groups, 921 unit rows
+-- NEEDS ForeverCore 0.1.44. Played live on 0.1.44: steps 0-60 once.
 -- Blackrock Depths leg 0: core 0.1.44 adds four standing Anvilrage Patrols 222525 (level 48 elite, spawns 48186007-48186010,
 -- core SQL 2026_12_13_36) inside four packs (run steps 14, 36, 37 and 56), so each joins its pack's pull. Each of the four
--- rows gets the entry and one unit row; step 37's radius goes 11 -> 13. The patrols stand in pairs, 15 and 16 yd apart,
--- so the rows of steps 14 and 36 also list the patrol of steps 56 and 37, which joins that fight too. No step moves.
--- Unit rows were 917.
+-- rows gets the entry and one unit row; step 37's radius goes 11 -> 13. No step moves. Unit rows were 917.
 --
 -- All or nothing: one guard over every column of every step row this file changes, of those rows' unit rows, and over the
 -- plan's counts. A second run, or any other state, changes nothing. One transaction. Never edit once applied; add a newer file.
@@ -39,11 +37,7 @@ UPDATE `ai_dungeon_step` SET `entries` = '8912,8891,8890,8921,222525' WHERE @brd
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
   SELECT 'blackrock_depths', 0, 14, 3, 222525, 398.82, -71.77, -62.29, 'pack', '' FROM DUAL WHERE @brd44_old = 1;
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'blackrock_depths', 0, 14, 4, 222525, 384.05, -74.44, -63.49, 'pack', '' FROM DUAL WHERE @brd44_old = 1;
-INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
   SELECT 'blackrock_depths', 0, 36, 4, 222525, 369.56, -208.82, -71.87, 'pack', '' FROM DUAL WHERE @brd44_old = 1;
-INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
-  SELECT 'blackrock_depths', 0, 36, 5, 222525, 384.93, -204.23, -68.67, 'pack', '' FROM DUAL WHERE @brd44_old = 1;
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)
   SELECT 'blackrock_depths', 0, 37, 4, 222525, 384.93, -204.23, -68.67, 'pack', '' FROM DUAL WHERE @brd44_old = 1;
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`)

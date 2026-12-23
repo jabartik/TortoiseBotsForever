@@ -1,9 +1,9 @@
 -- the_drowned_city: map 2970, 5 legs, 159 steps, 59 pull groups, 209 unit rows
--- NEEDS ForeverCore 0.1.44; NOT PROVEN live.
+-- NEEDS ForeverCore 0.1.44. Played live on 0.1.44: hard parts.
 -- The Drowned City: core 0.1.44 removes the seven standing Drowned Spirits 263229 (core SQL 2026_12_16_70). Their unit
 -- rows go and the later unit rows of those steps move up; the pull of group 13 (leg 3 seq 23), which named two spirits
--- only, becomes a move on the point of seq 22. The entry also leaves the entry lists of leg 1 seq 18 and leg 3 seq 11,
--- 18 and 19: a spirit is summoned and attacks by itself. No step is added or removed. Unit rows were 216.
+-- only, becomes a move on the point of seq 22. The entry stays in the other rows' lists, so a spirit that rises there
+-- still counts. No step is added or removed. Unit rows were 216.
 --
 -- All or nothing: one guard over every column of every step row this file changes, of those rows' unit rows, and over the
 -- plan's counts. A second run, or any other state, changes nothing. One transaction. Never edit once applied; add a newer file.
@@ -48,8 +48,4 @@ UPDATE `ai_dungeon_step_unit` SET `idx` = 1 WHERE @dc44_old = 1 AND `plan` = 'th
 UPDATE `ai_dungeon_step` SET `kind` = 'move', `x` = -13331.5, `y` = 2901.0, `z` = -31.8, `radius` = 0, `param` = 0, `flags` = 0, `entries` = '',
   `comment` = 'group 13 (two Drowned Spirits) is gone on core 0.1.44'
   WHERE @dc44_old = 1 AND `plan` = 'the_drowned_city' AND `leg` = 3 AND `seq` = 23;
-UPDATE `ai_dungeon_step` SET `entries` = '258792,263196' WHERE `plan` = 'the_drowned_city' AND `leg` = 1 AND `seq` = 18 AND @dc44_old = 1;
-UPDATE `ai_dungeon_step` SET `entries` = '258792,263196,258797,268321' WHERE `plan` = 'the_drowned_city' AND `leg` = 3 AND `seq` = 11 AND @dc44_old = 1;
-UPDATE `ai_dungeon_step` SET `entries` = '258792,258797,263196,268300' WHERE `plan` = 'the_drowned_city' AND `leg` = 3 AND `seq` = 18 AND @dc44_old = 1;
-UPDATE `ai_dungeon_step` SET `entries` = '263196,268300' WHERE `plan` = 'the_drowned_city' AND `leg` = 3 AND `seq` = 19 AND @dc44_old = 1;
 COMMIT;

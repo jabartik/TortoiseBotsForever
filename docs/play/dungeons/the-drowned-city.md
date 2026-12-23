@@ -114,6 +114,9 @@ named.
   aside, and the swim to the others left the party in the water, from where the walk back was refused. The five pulls,
   the swim step and the deck landing are out of the plan; the old Offerings stand stays as two walk points:
   `2026_12_23_01_tortoisebots_plan_the_drowned_city_dry_route.sql`.
+- **Step 50, out of the pool.** The two creatures of pull group 19 are fought on a pool's surface, and the walk out is
+  deep water. That row carries the swim flag again (`2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql`);
+  it has not been played with the flag yet.
 - **Step 132, group 13 at the shaft.** The pack of 263229 (two units) stood where a straight slope from the ledge
   stalled at -13328.2 2925.3. The plan now keeps the party on the lower floor: a stand at the shaft bottom (leg 3 seq
   22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23); the party never climbs the shaft:
@@ -131,7 +134,7 @@ named.
 
 ForeverCore 0.1.44 removes the seven standing Drowned Spirits (263229). The plan no longer names them as pack units, and
 the pull of group 13 at the shaft, which was two spirits only, is now a walk point. A spirit can still rise on a death
-and attack by itself. These rows need ForeverCore 0.1.44 and are not proven live.
+and attack by itself. These rows need ForeverCore 0.1.44 and were played live on it: hard parts.
 
 ## Proof
 

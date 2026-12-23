@@ -117,9 +117,8 @@ the healer died twice in the third). The arena and group 14 rows were played twi
 ## The Anvilrage Patrols of core 0.1.44
 
 ForeverCore 0.1.44 adds four standing Anvilrage Patrols (level 48 elite) inside four packs of leg 0 (steps 14, 36, 37
-and 56). The plan names them in those pulls. The patrols stand in pairs, so the pulls of steps 14 and 36 also list the patrol of their neighbour
-pull. Step 14 was three hounds and is now three hounds and an elite that can stun
-the tank. These rows need ForeverCore 0.1.44 and are not proven live.
+and 56). The plan names them in those pulls. Step 14 was three hounds and is now three hounds and an elite that can stun
+the tank. These rows need ForeverCore 0.1.44 and were played live on it: steps 0-60 once.
 
 ## Weak spots and open stops
 

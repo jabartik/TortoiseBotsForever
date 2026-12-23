@@ -922,7 +922,7 @@ def check_the_drowned_city(steps, units, spawns, paths):
                                 f"{d:.1f} yd away owned by {owner_map.get(sp['guid'])} (radius {radius:g})")
 
     # The flooded quarter is left out (2026_12_23_01): its 18 creatures stand deep under water on core 0.1.43. No row
-    # pulls or marks them, no row comes within 25 yd of one (in three dimensions), and no row switches the swim mode on.
+    # pulls or marks them, and no row comes within 25 yd of one (in three dimensions).
     flooded = [sp for sp in spawns if sp['guid'] in DROWNED_CITY_FLOODED]
     if len(flooded) != len(DROWNED_CITY_FLOODED):
         problems.append(f'{len(flooded)} flooded-quarter spawns in the spawn list, want {len(DROWNED_CITY_FLOODED)}')
@@ -933,8 +933,13 @@ def check_the_drowned_city(steps, units, spawns, paths):
         math.dist((float(r['x']), float(r['y']), float(r['z'])), (sp['x'], sp['y'], sp['z'])) < 25.0 for sp in flooded))
     if near:
         problems.append(f'rows within 25 yd of a flooded-quarter creature: {near[:5]}')
-    if any(int(r['flags']) & 524288 for r in route):
-        problems.append('a row carries the swim flag 524288: the plan has no deep water left')
+    # The pull at leg 1 seq 28 fights two 250187 on a pool's surface; the walk out is deep water, so exactly the row after
+    # it carries the swim flag (2026_12_23_36), which also keeps the map in swim mode. No other row does.
+    swim = sorted(k for k, r in steps.items() if int(r['flags']) & 524288)
+    pool = steps.get((1, 28))
+    want = [(1, 29)] if pool and pool['kind'] == 'pull' and 250187 in step_entries(pool) else []
+    if swim != want:
+        problems.append(f'the rows with the swim flag 524288 are {swim}, want {want} (the way out of the pool at leg 1 seq 28)')
 
     if not os.path.exists(DROWNED_CITY_HOPS):
         problems.append(f'{os.path.basename(DROWNED_CITY_HOPS)} is missing')
@@ -37914,8 +37919,9 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
     ('2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql', 'zulfarrak', 291, 292, 140),
     ('2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql', 'shadowfang_keep', 319, 319, 138),
-    ('2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql', 'blackrock_depths', 958, 958, 923),
+    ('2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql', 'blackrock_depths', 958, 958, 921),
     ('2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql', 'the_drowned_city', 159, 159, 209),
+    ('2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql', 'the_drowned_city', 159, 159, 209),
 )
 
 
