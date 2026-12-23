@@ -1907,7 +1907,8 @@ TortoiseBots.Run.PullStepCapSec = 0
 #                     player's own stops the walking puller once the target is in the shot's range and in sight, so
 #                     the shot goes out (it is refused while he walks,
 #                     and he can walk on into the pack). With 0 only a dungeon run's pull rows with flag 1048576 do
-#                     this. Stand pulls are not touched. Re-read on .reload config; a running run uses the new value on
+#                     this. Nothing changes while the puller or a party member is in combat. Stand pulls are not
+#                     touched. Re-read on .reload config; a running run uses the new value on
 #                     its next tick.
 #        Default:     0
 #

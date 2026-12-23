@@ -16,6 +16,7 @@ STUBS = r'''
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 using uint8 = std::uint8_t; using uint32 = std::uint32_t;
 enum SpellCastResult { SPELL_CAST_OK, SPELL_FAILED_MOVING, SPELL_FAILED_NO_AMMO, SPELL_FAILED_SILENCED, SPELL_FAILED_LINE_OF_SIGHT };
@@ -28,9 +29,17 @@ struct Unit
     float GetDistance(struct Player const*) const { return distance; }
     ObjectGuid GetGUID() const { return {}; }
 };
+struct Group;
 struct Player
 {
     bool moving = true, sees = true, silenced = false, pacified = false, attackable = true;
+    bool inCombat = false, alive = true;
+    Group* group = nullptr;
+    bool IsInCombat() const { return inCombat; }
+    bool IsAlive() const { return alive; }
+    bool IsInWorld() const { return true; }
+    uint32 GetMapId() const { return 1; }
+    Group* GetGroup() const { return group; }
     bool IsWithinLOSInMap(Unit const*, int = 0) const { return sees; }
     bool IsValidAttackTarget(Unit const*) const { return attackable; }
     bool HasAuraType(int) const { return silenced; }
@@ -39,6 +48,14 @@ struct Player
     void Attack(Unit*, bool) {}
     void SetSelection(ObjectGuid) {}
     ObjectGuid GetGUID() const { return {}; }
+};
+struct Group { std::vector<Player*> members; };
+struct LiveGroupMembers
+{
+    Group* group;
+    explicit LiveGroupMembers(Group* g) : group(g) {}
+    std::vector<Player*>::const_iterator begin() const { return group->members.begin(); }
+    std::vector<Player*>::const_iterator end() const { return group->members.end(); }
 };
 struct ServerFacade { bool isMoving(Player const* bot) const { return bot->moving; } };
 static ServerFacade sServerFacade;
@@ -87,7 +104,10 @@ struct PullStrategy
     std::string GetPullActionName() const { return blocker == PullRangedBlocker::None ? "shoot" : "reach pull"; }
     std::string GetSpellName() const { return blocker == PullRangedBlocker::None ? "shoot bow" : ""; }
     uint32 GetPullShotStops() const { return uint32(stops); }
-    void NotePullShotStop() { ++stops; }
+    bool stopped = false;
+    void NotePullShotStop() { ++stops; stopped = true; }
+    void ResetPullShotStops() { stops = 0; }
+    bool WasPullShotStopped() const { return stopped; }
 };
 
 struct PlayerbotAI
@@ -129,7 +149,8 @@ namespace BotCommands { inline bool IsInCommandedGroup(Player*) { return false; 
 }
 constexpr uint32 kPullShotWaitMs = 4000;
 static void RestampPullParty(Player*, uint32, bool, bool) {}
-static bool PullTargetEngaged(Unit*, Player*) { return false; }
+static bool g_engaged = false;
+static bool PullTargetEngaged(Unit*, Player*) { return g_engaged; }
 static bool PatchwerkSoakersReadyForPull(PlayerbotAI*) { return true; }
 
 struct PullAction
@@ -153,6 +174,14 @@ struct Scene
     Unit mob;
     PlayerbotAI ai;
     PullAction action;
+    Player friendly;
+    Group party;
+    void friendInFight()
+    {
+        friendly.inCombat = true;
+        party.members = { &bot, &friendly };
+        bot.group = &party;
+    }
     Scene()
     {
         ai.bot = &bot;
@@ -222,6 +251,8 @@ int main()
         { "not attackable", [](Scene& s) { s.bot.attackable = false; } },
         { "a player's own pull", [](Scene& s) { s.ai.strategy.playerOrdered = true; } },
         { "a stand pull", [](Scene& s) { s.ai.strategy.stationary = true; } },
+        { "the tank in a fight", [](Scene& s) { s.bot.inCombat = true; } },
+        { "a party member in a fight", [](Scene& s) { s.friendInFight(); } },
     };
     for (Case const& one : cases)
     {
@@ -233,6 +264,44 @@ int main()
         Scene flagged;
         one.set(flagged);
         CHECK(one.name, Turns(flagged) == before);
+    }
+    {
+        // A patrol finds him between the stop and the shot: the idle mob is not shot, that would pull a second pack.
+        Asked(true, false);
+        Scene s;
+        CHECK("plain: one stop", s.Tick() && s.ai.stopped == 1);
+        s.bot.inCombat = true;
+        CHECK("attacked after the stop: no shot", !s.Tick() && s.ai.shots == 0);
+        CHECK("and none on the turn after", !s.Tick() && s.ai.shots == 0 && s.ai.stopped == 1);
+        s.bot.inCombat = false;
+        CHECK("the fight over: the pending pull shoots once", s.Tick() && s.ai.shots == 1 && s.ai.stopped == 1);
+    }
+    {
+        Asked(true, false);
+        Scene s;
+        s.Tick();
+        s.friendInFight();
+        CHECK("a party member attacked after the stop: no shot", !s.Tick() && s.ai.shots == 0);
+    }
+    {
+        // The fight is the pulled mob itself: shooting it pulls nothing more.
+        Asked(true, false);
+        Scene s;
+        s.Tick();
+        s.bot.inCombat = true;
+        g_engaged = true;
+        CHECK("the target came: the shot goes out", s.Tick() && s.ai.shots == 1);
+        g_engaged = false;
+    }
+    {
+        // A fight gives the stops back to the pull.
+        Asked(true, false);
+        Scene s;
+        s.Tick();
+        s.bot.inCombat = true;
+        s.bot.moving = true;
+        s.Tick();
+        CHECK("in a fight he walks as without the flag, and the count starts over", s.ai.stopped == 1 && s.ai.strategy.stops == 0);
     }
     {
         // A refusal only the standing cast finds: the stop is tried a few times, then the walk goes on as before.
@@ -258,8 +327,8 @@ def body(text, signature):
 
 def source():
     actions = (ROOT / "ai/playerbot/strategy/actions/PullActions.cpp").read_text()
-    helper = "bool PullShotStopReady("
-    extra = body(actions, helper) + "\n" if helper in actions else ""
+    extra = "".join(body(actions, helper) + "\n"
+                    for helper in ("bool PartyInCombat(", "bool PullShotStopReady(") if helper in actions)
     return (STUBS + extra + body(actions, "bool PullAction::Execute(Event& event)") + "\n" +
             body(actions, "bool PullAction::isPossible()") + "\n" + MAIN)
 
