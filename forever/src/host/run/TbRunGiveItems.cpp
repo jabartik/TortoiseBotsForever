@@ -672,7 +672,16 @@ void TickRunItemTakeBacks()
                     if (stack->left)
                         RecordRunStackLeft(bot, itemGuidLow, stack->left);
                     else
+                    {
                         TakeRunStack(bot, itemGuidLow, 0);
+                        // A drunk-up potion stack is done with; a needed item's entry stays for the give ledger's tick.
+                        for (RunRec* rec : All())
+                        {
+                            auto const potions = rec->potions.find(it->first);
+                            if (potions != rec->potions.end())
+                                std::erase_if(potions->second, [itemGuidLow](RunRec::GivenItem const& held) { return held.itemGuid == itemGuidLow; });
+                        }
+                    }
                 }
             it = Used().erase(it);
         }

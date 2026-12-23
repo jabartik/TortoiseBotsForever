@@ -3672,14 +3672,14 @@ void Update(uint32 diffMs)
     // run leaving the table is exactly when a pending clear must still be driven.
     if (tick)
         RetryPendingCc();
-    // What the bots used of the run's items, and the take-backs a teleport put off: also without a run.
-    if (tick)
-        TickRunItemTakeBacks();
     // S9 (O9) + Commander P6: tasks (open, loot, use, gossip) tick every 250 ms even when no dungeon run is active.
     {
         perfguard::ScopedWork perfTasks("pass", "run", "tasks");
         tasks::Update(diffMs);
     }
+    // What the bots used of the run's items, and the take-backs a teleport put off: also without a run.
+    if (tick)
+        TickRunItemTakeBacks();
     if (Table().empty())
         return;
     // the `come` orders run tasks queue are the run's own, so the outside-order baseline moves past them.
