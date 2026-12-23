@@ -116824,6 +116824,16 @@ static void TestHazardRestAFarCloudIsNoPartOfTheSet()
     CHECK(HazardRestCloudsNear(both, 0.0f, 0.0f, 0.0f, 20.5f).size() == 2);
 }
 
+// The glue reads no member in a fight: the time between cloud 1 and a cloud after a 40 s fight is not time inside.
+static void TestHazardRestAGapWithoutAReadStartsTheSecondOver()
+{
+    HazardInsideClock clock;
+    CHECK(HazardRestInsideMs(clock, true, true, 1, 100000) == 0);
+    CHECK(HazardRestInsideMs(clock, true, true, 1, 102000) == 2000); // 2 s between reads still counts
+    CHECK(HazardRestInsideMs(clock, true, true, 1, 142000) == 0);    // 40 s unread: it starts again
+    CHECK(HazardRestInsideMs(clock, true, true, 1, 143000) == 1000);
+}
+
 // ROUND6-TESTS-END
 
 int main()
@@ -119283,6 +119293,7 @@ int main()
     TestHazardRestLikelyExitsAreReadFirst();
     TestHazardRestAMovingCloudDoesNotExtendTheSecond();
     TestHazardRestAFarCloudIsNoPartOfTheSet();
+    TestHazardRestAGapWithoutAReadStartsTheSecondOver();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
