@@ -25112,7 +25112,11 @@ inline bool TacticNoCc(const Run& r, const Facts& f, const UnitFact& u)
                 ai::TacticSubjectEntry(row) == u.entry)
                 return true;
     }
-    for (const std::vector<UnitFact>* const list : {&f.units, &f.engagedUnits, &f.partyAttackers})
+    // In a fight the free one must be engaged (the focus takes engaged units only); before it, one of the step's pack.
+    std::vector<const std::vector<UnitFact>*> const lists = f.anyInCombat
+        ? std::vector<const std::vector<UnitFact>*>{&f.engagedUnits, &f.partyAttackers}
+        : std::vector<const std::vector<UnitFact>*>{&f.units};
+    for (const std::vector<UnitFact>* const list : lists)
         for (const UnitFact& v : *list)
             if (v.guid != u.guid && v.entry == u.entry && v.hostile && v.attackable && !v.evading && !v.polymorphed &&
                 !r.ccSent.count(v.guid))

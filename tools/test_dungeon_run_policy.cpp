@@ -117982,6 +117982,24 @@ static void TestKillOrderSheepInTheFight()
     off.focusGuid = 2;
     order.clear();
     CHECK(!RunAutoCcFightTick(off, f, bare.steps[0], 1000, order));
+    // In a fight the free one must be engaged: a Reaver still standing in the step's read is no focus.
+    Facts idle = f;
+    idle.partyAttackers.pop_back();
+    idle.engagedUnits.pop_back();
+    idle.partyAttackers.pop_back();
+    idle.engagedUnits.pop_back();
+    idle.partyAttackers.push_back(f.partyAttackers.back());
+    idle.engagedUnits.push_back(f.engagedUnits.back());
+    // A third body on the tank: the pack is over the threshold, and no candidate itself.
+    UnitFact onTank = Typed(4, 999, 6, kCreatureHumanoid);
+    onTank.engaged = true;
+    onTank.victimTank = true;
+    idle.partyAttackers.push_back(onTank);
+    idle.engagedUnits.push_back(onTank);
+    Run one = Start(&plan);
+    one.liveTactics = &table;
+    order.clear();
+    CHECK(!RunAutoCcFightTick(one, idle, plan.steps[0], 1000, order));
 }
 
 int main()
