@@ -461,7 +461,6 @@ int main()
     CHECK(!DR::TeleportLandingLiquidOk(true, true, false, false, false));        // a damaging liquid at the point
     CHECK(!DR::TeleportLandingLiquidOk(true, false, true, false, false));        // ... or at the landing height
 
-<<<<<<< HEAD
     // ---- #1265: the run's own walk out of a damaging liquid (ExitPrefix): a 12 yd way out is taken, a step move over it is not ----
     {
         // A pool at x 0..12 (the lead bot stands in it), dry from there on: the exit order accepts it, the step rules (kStartPrefixMaxYd 10) refuse it.
@@ -550,8 +549,6 @@ int main()
         CHECK(L::ExitWayYd(wetEnd, 1, wet) < 0.0f);
     }
 
-||||||| parent of bcfcf58dfc (fix(forever): a wade sample just under a stone is not deep water)
-=======
     // ---- the second look: a sample refused for depth over a floor the read missed (City of Dalaran) ----
     // The room's floor is 0.2 yd under water at 58.1 with stone islands at 58.6; the walking path lies just under an island's
     // top, the read from there finds the void below. `scene` answers the core's read: from above the island it finds the stone.
@@ -599,7 +596,6 @@ int main()
     { Scene s; s.voidZ = 57.9f; CHECK(look(s, 58.4f) == L::WadeWay::Shallow && s.floorAsked == 0); }
     { Scene s; s.status = 0; CHECK(look(s, 58.4f) == L::WadeWay::Dry && s.floorAsked == 0); }
 
->>>>>>> bcfcf58dfc (fix(forever): a wade sample just under a stone is not deep water)
     if (failures)
         return 1;
     std::printf("RESULT: PASS (test_run_liquid)\n");
