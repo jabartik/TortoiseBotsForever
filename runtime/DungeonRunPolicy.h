@@ -40614,20 +40614,29 @@ inline bool PackOnTheWay(const Run& r, const Facts& f, const std::vector<StandPa
 // #1265 (Stratholme 179): how far beyond its waking reach a unit that only stands must be from the party, the firing stand
 // and the way to it before the fight-back return leaves it out.
 constexpr float kStandingUnitClearYd = 3.0f;
+// The stand's own ring: the walk ends inside it, so the smaller margin judges it at the stand point. Outside it the walk may
+// bend from the straight line (it follows the navmesh, the party beside the lead), and the old margin stays.
+constexpr float kStandOwnRingYd = kLiveHostileMarginYd;
 
-// Whether `u` holds the straight way from the lead bot to the point of `to` by `marginYd` over its reach.
-inline bool UnitHoldsLeadWay(const Facts& f, const PlanStep& to, const StandPackReach& u, float marginYd)
+// Whether `u` holds the straight way from the lead bot to the point of `to` by `marginYd` over its reach; the last
+// `ringYd` before the point are not judged.
+inline bool UnitHoldsLeadWay(const Facts& f, const PlanStep& to, const StandPackReach& u, float marginYd, float ringYd = 0.0f)
 {
     float const dx = to.x - f.leadX, dy = to.y - f.leadY, dz = to.z - f.leadZ;
     float const len2 = dx * dx + dy * dy + dz * dz;
+    float const len = std::sqrt(len2);
+    if (ringYd > 0.0f && len <= ringYd)
+        return false;
+    float const last = len > 0.0f ? 1.0f - ringYd / len : 0.0f;
     float t = len2 > 0.0f ? ((u.x - f.leadX) * dx + (u.y - f.leadY) * dy + (u.z - f.leadZ) * dz) / len2 : 0.0f;
-    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    t = t < 0.0f ? 0.0f : (t > last ? last : t);
     return LiveHostileHoldsPointMargin(u, f.leadX + dx * t, f.leadY + dy * t, f.leadZ + dz * t, marginYd);
 }
 
 // A unit the fight-back return does not count: it only stands (StandPackReach::standing), fights nobody of the party, is
-// neither listed by the pull row nor one of its own units, and is farther than its reach + kStandingUnitClearYd from every
-// member on this map, the lead bot, the firing stand and the way there. Nearer, it holds the stand or the way as before.
+// neither listed by the pull row nor one of its own units, is farther than its reach + kStandingUnitClearYd from the lead
+// bot, every member on this map and the firing stand, and farther than its reach + kLiveHostileMarginYd from the way there
+// outside the stand's own ring. Nearer, it holds the stand or the way as before.
 inline bool StandingUnitHoldsNothing(const Facts& f, const PlanStep& pull, const PlanStep& stand, const StandPackReach& u)
 {
     if (!u.standing || IsStepTarget(pull, u.entry) || OwnPullUnit(f, pull, u))
@@ -40640,7 +40649,8 @@ inline bool StandingUnitHoldsNothing(const Facts& f, const PlanStep& pull, const
         return false;
     };
     if (fights(f.engagedUnits) || LiveHostileHoldsPointMargin(u, stand.x, stand.y, stand.z, kStandingUnitClearYd) ||
-        UnitHoldsLeadWay(f, stand, u, kStandingUnitClearYd))
+        LiveHostileHoldsPointMargin(u, f.leadX, f.leadY, f.leadZ, kStandingUnitClearYd) ||
+        UnitHoldsLeadWay(f, stand, u, kLiveHostileMarginYd, kStandOwnRingYd))
         return false;
     for (const MemberFact& m : f.members)
         if (fights(m.engaged) || (!m.offPlanMap && !m.otherCopy &&

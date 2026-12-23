@@ -72699,10 +72699,14 @@ static void TestStandFightBackStandingEnemyHoldsOnlyWhenNear()
         auto const [r, order] = play(f);
         CHECK(r.state == State::Paused && Has(r.note, "entry 20134821"));
     }
-    // The way: the party 34 yd from the stand. 19 yd beside the way (31 yd from the stand) holds and is named; 21.8 yd does not.
+    // The way, the party 34 yd from the stand: outside the stand's own ring (8 yd) the walk may bend, so the old margin of 8 yd
+    // stays (reach 17 + 8 = 25). Beside the way it holds and is named, at 19 yd and at 21.8 yd.
     CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 19.0f, 25.0f), "a pack holds the way"));
+    CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 21.8f, 17.0f), "a pack holds the way"));
+    CHECK(paused(makeFacts(kDmnS2bY + 30.0f, 21.8f, 0.0f), "is held by"));
+    // 21.8 yd beyond the stand it is farther than 25 yd from all of the way outside the ring: left out.
     {
-        auto const [r, order] = play(makeFacts(kDmnS2bY + 30.0f, 21.8f, 17.0f));
+        auto const [r, order] = play(makeFacts(kDmnS2bY + 30.0f, 0.0f, -21.8f));
         CHECK(r.state == State::Running && order.rfind("move 393.3 320.0 9.9", 0) == 0);
     }
 }
