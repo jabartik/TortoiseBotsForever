@@ -135,14 +135,16 @@ int main()
     CHECK(!ShouldSkipThunderClapForArms(false, true, false, true)); // solo PvP: allowed
     std::cout << "  [PASS] thunder clap skips grouped pve arms only\n";
 
-    // Arms Slam: standing, target at 20 % or more, and over before Mortal Strike is ready again.
-    CHECK(ShouldSlam(false, 100, true, 6000, 1500));
-    CHECK(ShouldSlam(false, 20, true, 1500, 1500));
-    CHECK(!ShouldSlam(true, 100, true, 6000, 1500)); // moving
-    CHECK(!ShouldSlam(false, 19, true, 6000, 1500)); // Execute's range
-    CHECK(!ShouldSlam(false, 100, true, 1499, 1500)); // would delay Mortal Strike
-    CHECK(!ShouldSlam(false, 100, true, 0, 1500)); // Mortal Strike is ready
-    CHECK(ShouldSlam(false, 100, false, 0, 1500)); // no Mortal Strike yet
+    // Arms Slam: standing, target at 20 % or more, over before Mortal Strike is ready again, and with rage for both.
+    CHECK(ShouldSlam(false, 100, true, 6000, 1500, 45));
+    CHECK(ShouldSlam(false, 20, true, 1500, 1500, 100));
+    CHECK(!ShouldSlam(true, 100, true, 6000, 1500, 100)); // moving
+    CHECK(!ShouldSlam(false, 19, true, 6000, 1500, 100)); // Execute's range
+    CHECK(!ShouldSlam(false, 100, true, 1499, 1500, 100)); // would delay Mortal Strike
+    CHECK(!ShouldSlam(false, 100, true, 0, 1500, 100)); // Mortal Strike is ready
+    CHECK(!ShouldSlam(false, 100, true, 6000, 1500, 44)); // 15 for Slam would starve the 30 rage strike
+    CHECK(!ShouldSlam(false, 100, true, 2000, 1500, 20));
+    CHECK(ShouldSlam(false, 100, false, 0, 1500, 15)); // no Mortal Strike yet: Slam's own cost is the limit
     std::cout << "  [PASS] slam fits between mortal strikes\n";
 
     // Tank defensives. 49 %, Last Stand just used, still low: the low row holds Shield Wall back, then and later.

@@ -32,7 +32,7 @@ bool SlamTrigger::IsActive()
     // Before the cast check: that one stops a free bot that is still walking.
     bool const moving = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING) || !bot->movespline->Finalized();
     if (!ShouldSlam(moving, AI_VALUE2(uint8, "health", "current target"), strike != nullptr, strikeLeftMs,
-            std::max(uint32(std::max(castTime, 0)), slam->StartRecoveryTime)))
+            std::max(uint32(std::max(castTime, 0)), slam->StartRecoveryTime), AI_VALUE2(uint8, "rage", "self target")))
         return false;
 
     return SpellCanBeCastedTrigger::IsActive();

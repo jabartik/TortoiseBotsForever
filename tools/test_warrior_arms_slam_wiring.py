@@ -26,7 +26,7 @@ class ArmsSlamWiringTest(unittest.TestCase):
     def test_trigger_gates_before_the_cast_check(self):
         body = function_body((WARRIOR / "WarriorTriggers.cpp").read_text(), "bool SlamTrigger::IsActive")
         for needle in ("MOVEMENTFLAG_MASK_MOVING", "movespline->Finalized()", '"health", "current target"',
-                       "ModSpellCastTime", "GetRemainingCooldown", "ShouldSlam("):
+                       "ModSpellCastTime", "GetRemainingCooldown", '"rage", "self target"', "ShouldSlam("):
             self.assertIn(needle, body)
         # The cast check stops a free bot that is still walking, so it must not run before the movement gate.
         self.assertLess(body.index("ShouldSlam("), body.index("SpellCanBeCastedTrigger::IsActive()"))

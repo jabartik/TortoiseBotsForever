@@ -163,12 +163,16 @@ namespace ai
         return !otherRunning || otherAgeMs >= WARRIOR_DEFENSIVE_GAP_MS;
     }
 
-    // Arms Slam is a cast: only standing, at 20 % target health or more (below it Execute spends the rage), and over (cast
-    // or global cooldown, `busyMs`) before Mortal Strike is ready again.
+    // Arms Slam is a cast: only standing, at 20 % target health or more (below it Execute spends the rage), over (cast or
+    // global cooldown, `busyMs`) before Mortal Strike is ready again, and, once the strike is known, with its 30 rage left
+    // over Slam's 15.
+    constexpr std::uint8_t WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE = 45;
     inline bool ShouldSlam(bool moving, std::uint8_t targetHealth, bool knowsMortalStrike, std::uint32_t mortalStrikeLeftMs,
-                           std::uint32_t busyMs)
+                           std::uint32_t busyMs, std::uint8_t rage)
     {
-        return !moving && targetHealth >= 20 && (!knowsMortalStrike || mortalStrikeLeftMs >= busyMs);
+        if (moving || targetHealth < 20)
+            return false;
+        return !knowsMortalStrike || (mortalStrikeLeftMs >= busyMs && rage >= WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE);
     }
 
 } // namespace ai
