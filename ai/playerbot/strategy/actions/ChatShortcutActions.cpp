@@ -7,6 +7,7 @@
 #include "../../../../behavior/PlayerConvenience.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "host/cmd/TbPlace.h"
+#include "TbBotMgr.h"
 
 using namespace ai;
 
@@ -35,13 +36,13 @@ void ReturnPositionResetAction::PrintStrategies(PlayerbotAI* ai, Event& event)
     }
 }
 
-// A chat command of the player's, not a host order ("tb order") or a summon's follow restore: a stay a run noted before it
-// is not his any more.
-static void NotePlayerMove(PlayerbotAI* ai, Event& event)
+// A chat word of a player that was carried out is his movement order (host/MovementOrderPure.h). A host order ("tb order") and a
+// summon ("host summon") are noted by the host, a bot's word is nobody's order.
+static void NotePlayerMove(Player* bot, Player* requester, Event& event, char const* word)
 {
     std::string const source = event.getSource();
-    if (source != "tb order" && source != "host summon")
-        ai->SetPlayerMovedSinceStay(true);
+    if (source != "tb order" && source != "host summon" && !TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
+        TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, word);
 }
 
 bool FollowChatShortcutAction::Execute(Event& event)
@@ -49,7 +50,6 @@ bool FollowChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
 
     ai->Reset();
     // Keep the owner-controlled movement mode coherent in every engine. The
@@ -115,6 +115,7 @@ bool FollowChatShortcutAction::Execute(Event& event)
             if (!ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT) && announce)
                 bot->TextEmote("is following " + targetName + ".");
             TortoiseBots::place::NoteBotOrdered(bot, "follow");
+            NotePlayerMove(bot, requester, event, "follow");
             return true;
         }
     }
@@ -122,6 +123,7 @@ bool FollowChatShortcutAction::Execute(Event& event)
     if (!ai->HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT) && announce)
         bot->TextEmote("is following " + targetName + ".");
     TortoiseBots::place::NoteBotOrdered(bot, "follow");
+    NotePlayerMove(bot, requester, event, "follow");
     return true;
 }
 
@@ -138,6 +140,7 @@ bool StayChatShortcutAction::Execute(Event& event)
     // A placement's hold ends before this stay writes its own point: the row goes and its stay strategies are cleared first, so the release
     // cannot swallow the stay given here (a bot already on its slot writes the very same point).
     TortoiseBots::place::NoteBotOrdered(bot, "stay");
+    NotePlayerMove(bot, requester, event, "stay");
 
     ai->Reset();
     // Keep Stay in the reaction engine as well as combat/non-combat so a
@@ -161,7 +164,7 @@ bool GuardChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
+    NotePlayerMove(bot, requester, event, "guard");
 
     // Latest explicit order wins over a pending summon's follow restore.
     TortoiseBots::PlayerConvenience::Instance().NoteHoldOrder(bot->GetGUID());
@@ -187,7 +190,7 @@ bool FreeChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
+    NotePlayerMove(bot, requester, event, "free");
 
     ai->Reset();
     // M4: central setter, as above — a stale reaction follow must not survive.
@@ -205,7 +208,7 @@ bool WanderChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
+    NotePlayerMove(bot, requester, event, "wander");
 
     ai->Reset();
     ai->ChangeStrategy("+wander,-follow,-guard,-stay,-passive", BotState::BOT_STATE_NON_COMBAT);
@@ -222,7 +225,7 @@ bool FleeChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
+    NotePlayerMove(bot, requester, event, "flee");
 
     ai->Reset();
     std::string movement = ai->GetDefaultMovementStrategy();
@@ -246,7 +249,7 @@ bool GoawayChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
+    NotePlayerMove(bot, requester, event, "goaway");
 
     ai->Reset();
     ai->ChangeStrategy("+runaway", BotState::BOT_STATE_NON_COMBAT);
@@ -264,7 +267,7 @@ bool GrindChatShortcutAction::Execute(Event& event)
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
     if (!requester)
         return false;
-    NotePlayerMove(ai, event);
+    NotePlayerMove(bot, requester, event, "grind");
 
     ai->Reset();
     ai->ChangeStrategy("+grind,-passive", BotState::BOT_STATE_NON_COMBAT);

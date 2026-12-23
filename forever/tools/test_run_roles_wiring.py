@@ -94,7 +94,7 @@ def check_record_field(run_h):
 
 
 def check_restore_offline(orders):
-    if "bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how, bool keepMovement)" not in orders:
+    if "bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)" not in orders:
         raise AssertionError("RestoreBotRole in TbOrders.cpp")
     body = region(orders, "bool RestoreBotRole(ObjectGuid guid", "uint32 CancelRunOrders(")
 

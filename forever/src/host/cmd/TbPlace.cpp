@@ -625,10 +625,10 @@ void ReleaseRow(HoldRow const& row, Release how)
     Player* bot = ObjectAccessor::FindPlayer(BotOf(row.bot));
     if (!bot || !bot->IsInWorld())
         return;      // nothing to release
-    // A bot without its engine now (its player is on a loading screen) must not get the placement's stay back with the next one.
-    if (!NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq))
-        BotMgr::Instance().ForgetHeld(bot->GetGUID());
-    if (how == Release::Follow)
+    // The placement is over: back to what the player last told the bot, else `follow`.
+    MovementOrder const order = BotMgr::Instance().MovementOrderOf(bot->GetGUID());
+    bool const back = order.Holds() && !NewerOrderOwns(h3::LastOrder(bot->GetGUID()).seq, row.seq);
+    if (how == Release::Follow && !back)
     {
         // A newer order (a higher number than the row's `come`) owns the bot now: its order decides, so this release sends nothing
         // (the emergency passive below is still dropped: it never outlives the row).
@@ -641,6 +641,8 @@ void ReleaseRow(HoldRow const& row, Release how)
     }
     else
         h3::ReleasePlaceStay(bot, row.seq, row.x, row.y, row.z, row.map);
+    if (how == Release::Follow && back)
+        engine::HoldMovement(bot, order);
     if (row.disengage)
         h3::ReleasePlacePassive(bot, PassiveOwner(row));      // the emergency hold never outlives its row (cancel, death, logout, unbind), and never strips another's
 }
@@ -1194,6 +1196,15 @@ void NoteBotOrdered(Player* bot, std::string const& verb)
     }
 }
 
+bool IsPlaced(ObjectGuid bot)
+{
+    for (auto const& [commander, hold] : Memory().holds)
+        for (HoldRow const& row : hold.rows)
+            if (row.bot == KeyOf(bot))
+                return true;
+    return false;
+}
+
 bool IsPlaceText(std::string const& text)
 {
     h3::Words const args = h3::Split(text);
@@ -1325,6 +1336,11 @@ void Update()
     {
         uint32 const key = it->first;
         Player* commander = ObjectAccessor::FindPlayerByLowGUID(key);
+        if (!commander && ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(key)))
+        {
+            ++it;       // he is on a loading screen, not gone: his placement waits for him
+            continue;
+        }
         std::vector<std::pair<HoldRow, RowEnd>> ended;
         for (HoldRow& row : it->second.rows)
         {
@@ -1488,6 +1504,7 @@ bool Handle(ChatHandler*, h3::Words const&, Refusal*) { return false; }
 bool HandleChat(Player*, std::string const&, Group*, Refusal*) { return false; }
 bool HandleBotCommand(Player*, std::string const&) { return false; }
 void NoteBotOrdered(Player*, std::string const&) {}
+bool IsPlaced(ObjectGuid) { return false; }
 bool IsPlaceText(std::string const&) { return false; }
 void CancelPending(ObjectGuid, ChatHandler*) {}
 void NoteLogout(Player*) {}

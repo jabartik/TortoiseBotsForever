@@ -90,9 +90,9 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         self.assertIn("ai->SetRunHoldActive(true);", text("host/run/TbRunOrders.cpp"))
         stay = block(text("host/run/TbRun.cpp"), "uint32 StayParty(", "// R6 (review item 1)")
         # a bot left standing that is not on the player's stay is the run's hold, so it is never saved; the player's stay is not marked
-        self.assertIn("ai->SetRunHoldActive(!follows && !own);", stay)
-        self.assertIn("stoppolicy::EndFollows(own, rec.run.untilHit, MasterNear(rec, bot))", stay)
-        self.assertIn("ai->HasStrategy(\"stay\", BotState::BOT_STATE_NON_COMBAT) && !ai->RunHoldActive()", stay)
+        self.assertIn("ai->SetRunHoldActive(!follows);", stay)
+        self.assertIn("stoppolicy::EndFollows(rec.run.untilHit, MasterNear(rec, bot))", stay)
+        self.assertLess(stay.index("engine::HoldMovement(bot, order);"), stay.index("bool const follows"))
 
     def test_near_is_the_follow_walk_reach_on_the_same_floor(self):
         near = block(text("host/run/TbRun.cpp"), "bool MasterNear(", "uint32 StayParty(")
@@ -130,20 +130,16 @@ class TheRunMarksItsOwnHolds(unittest.TestCase):
         self.assertIn("RunStayStays(", mark)
         self.assertNotIn("result ==", mark)
 
-    def test_a_stay_from_before_the_run_is_noted_before_the_role_change(self):
+    def test_the_runs_binding_leaves_the_players_order(self):
         run = text("host/run/TbRun.cpp")
-        start = block(run, "StartOutcome StartRun(Player* leader", "StartOutcome WouldStart(")
-        self.assertLess(start.index("NoteOwnStay(staging, leader);"), start.index("CommitStartRoles(leader, others)"))
-        self.assertLess(start.index("NoteOwnStay(staging, member);"), start.index("CommitStartRoles(leader, others)"))
-        self.assertIn("NoteOwnStay(rec, bot);", block(run, "bool BindMember(", "bool HeldByOtherRun("))
-        self.assertIn("rec->ownStay = std::move(staging.ownStay);", run)
+        self.assertEqual(run.count("BotManager::Instance().BindBotMaster("), 1)      # BindForRun's own
+        self.assertIn("BotMgr::Instance().SetMovementOrder(bot, move);", block(run, "bool BindForRun(", "bool BindMember("))
 
-    def test_the_saved_rows_hold_the_players_stay_never_the_runs(self):
+    def test_the_saved_rows_hold_the_players_order_never_the_runs(self):
         store = (ROOT / "forever/src/slice/SliceDbStore.cpp").read_text()
         save = block(store, "void SaveAll(", "void ResetAll(")
-        self.assertIn("TortoiseBots::run::KeepsOwnStay(", save)      # a mid-run save keeps the player's stay
-        self.assertIn('out.push_back("stay");', save)
-        self.assertIn("!ownStay && ai->RunHoldActive()", save)       # a run's stay is written as follow
+        self.assertIn("SavedMovement(out, move.word, lent);", save)
+        self.assertIn("ai->RunHoldActive() || TortoiseBots::place::IsPlaced(", save)
 
     def test_a_pull_hold_owns_its_stay_not_the_run(self):
         pull = (ROOT / "ai" / "playerbot" / "strategy" / "actions" / "PullActions.cpp").read_text()

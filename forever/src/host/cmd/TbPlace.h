@@ -62,6 +62,9 @@ bool HandleBotCommand(Player* player, std::string const& rest);
 // placement's own stay is cleared while it is still that row's point (a new `stay` is left standing), and a fall back's passive goes with it.
 void NoteBotOrdered(Player* bot, std::string const& verb);
 
+// Whether a placement or fall back holds the bot now: the stay on it is not the player's order.
+bool IsPlaced(ObjectGuid bot);
+
 // True when `text` starts with one of the place words (the chat hooks ask this before touching anything). Cheap: no world access.
 bool IsPlaceText(std::string const& text);
 

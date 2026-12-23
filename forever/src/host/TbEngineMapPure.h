@@ -3,7 +3,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 
 namespace TortoiseBots
 {
@@ -38,37 +37,6 @@ inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool mast
 {
     return masterIsPlayer && inHisParty && masterInInstance && !botInInstance && alive && !inCombat && !stays && !tried &&
         portalYd <= kPortalFollowYd;
-}
-
-// What the engine was told to hold when it was dropped (its player changed maps, or left): "stay" or "guard" by order or chat word, "travel"
-// for a trip of its own, empty for a bot that follows. The engine alone knows a chat word, so without this the word went with it.
-struct HeldMovement
-{
-    std::string movement;
-    std::uint32_t mapId = 0;
-
-    void Dropped(std::string const& engineHolds, std::uint32_t botMap)
-    {
-        movement = engineHolds;
-        mapId = botMap;
-    }
-
-    // The mode the bot's next engine starts with, given once. Empty (it follows) on another map than the one it was told to hold.
-    std::string Rebuilt(std::uint32_t botMap)
-    {
-        std::string const back = botMap == mapId && movement != "travel" ? movement : std::string();
-        movement.clear();
-        return back;
-    }
-};
-
-// Whether the bot stays outside its player's dungeon. An order the engine has not run yet is the newest word; else what the engine holds, or
-// held when it was dropped. An order it has run says nothing: a chat word after it is known to the engine only.
-inline bool StaysOutside(std::string const& lastOrder, bool queued, std::string const& held)
-{
-    if (queued && (lastOrder == "follow" || lastOrder == "stay" || lastOrder == "guard"))
-        return lastOrder != "follow";
-    return !held.empty();
 }
 
 // Of the portals within reach of the bot, the one whose far side is nearest the player: two doors of one building can stand closer to each
