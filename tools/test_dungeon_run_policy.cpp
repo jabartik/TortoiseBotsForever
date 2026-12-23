@@ -1955,6 +1955,21 @@ static void TestRestSettle()
         Tick(r, f);
         CHECK(r.phase != Phase::Rest);
     }
+    // The wait's 30 s are spent: a later rest of the row for the pull mana hold or for joiners ends on its own readings,
+    // not on its first tick.
+    for (int joiners = 0; joiners < 2; ++joiners)
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        r.restSettleSpentMs = kRestSettleMaxMs;
+        (joiners ? r.restForJoiners : r.restForPullMana) = true;
+        f.pullHealerMana = 80; // the hold's own line and clock are still far off
+        f.pullHealerWaitMs = 60000;
+        readings(f, 10);
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+    }
     // Krol'dok step 132: no rest row, a boss row that demands 95 % mana. The demand is met only once it has held: the
     // party drinks, stands up full, three instant buffs 1.5 s apart take the mana to 65 %, and no pull goes out until it
     // is back over 95 % and stays there.
