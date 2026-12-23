@@ -743,6 +743,25 @@ int main()
         CHECK(env.house.alive.size() == env.house.registry.size() && env.house.registry.size() == 3);
     }
 
+    // A reload reads ahead of the queued transactions, so its copy may be older than the held one. After a passed
+    // check the held listing is the proven one: it goes back, not the reload's.
+    {
+        Db db = Market();
+        Db older = Market();
+        older.auctions[1].amount = 60;
+        Env env(db);
+        Slot slot;
+        Hook(slot, env);
+        CHECK(Buy(slot, env, 1, 200));
+        env.Load(older);
+        env.AnswerReads(db);
+        env.online.insert(kSeller);
+        CHECK(Poll(slot, env) == PurchaseAnswer::NotNow);
+        CHECK(env.house.GetAuction(1) && env.house.GetAuction(1)->BidAmount == 70);
+        CHECK(env.house.alive.size() == env.house.registry.size() && env.house.registry.size() == 3);
+        CHECK(!slot.LeftAlone(1));
+    }
+
     // Reloaded, then the commit is not confirmed: the listing stays out, and no item object is left over.
     for (bool bid : { false, true })
     {

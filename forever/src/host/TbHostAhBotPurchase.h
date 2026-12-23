@@ -297,8 +297,9 @@ private:
         terms = flight.terms;
         if (answer == PurchaseAnswer::Refused)
             _leftAlone.insert(terms.auctionId);
-        // A reload's copy is the newer reading of the database, so it goes back instead of ours.
-        bool const reloaded = !flight.reloaded.empty();
+        // A reload reads ahead of the queued transactions, so its copy may be older than ours. Where the check refused
+        // ours, the copy is the database's reading and goes back; after a passed check ours is the proven one.
+        bool const reloaded = answer == PurchaseAnswer::Refused && !flight.reloaded.empty();
         FreeItems(env, reloaded ? flight.node : flight.reloaded);
         PutBack(env, terms, reloaded ? flight.reloaded : flight.node);
         return answer;
