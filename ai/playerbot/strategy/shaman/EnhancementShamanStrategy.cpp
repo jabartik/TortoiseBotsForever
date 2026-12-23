@@ -62,6 +62,12 @@ void EnhancementShamanStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "flame shock upkeep",
         NextAction::array(0, new NextAction("flame shock", ACTION_NORMAL + 1), NULL)));
 
+    // Five Maelstrom charges: an instant, free Lightning Bolt, before the
+    // shock that costs mana.
+    triggers.push_back(new TriggerNode(
+        "maelstrom ready",
+        NextAction::array(0, new NextAction("lightning bolt", ACTION_NORMAL + 0.5f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "shock",
         NextAction::array(0, new NextAction("earth shock", ACTION_NORMAL), NULL)));

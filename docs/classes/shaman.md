@@ -36,6 +36,7 @@ The shaman tank spec is Not on ForeverCore yet.
 ### Enhancement (Melee DPS)
 - Fights in melee, keeping weapon imbues active.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
+- With five *Maelstrom Weapon* charges, casts the instant *Lightning Bolt* before *Earth Shock*.
 - Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 

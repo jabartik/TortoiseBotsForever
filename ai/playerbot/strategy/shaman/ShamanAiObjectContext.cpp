@@ -317,6 +317,7 @@ namespace ai
                 creators["disease cleansing totem reactive"] = [](PlayerbotAI* ai) { return new DiseaseCleansingTotemReactiveTrigger(ai); };
                 creators["water totem"] = [](PlayerbotAI* ai) { return new WaterTotemTrigger(ai); };
                 creators["air totem"] = [](PlayerbotAI* ai) { return new AirTotemTrigger(ai); };
+                creators["maelstrom ready"] = [](PlayerbotAI* ai) { return new MaelstromReadyTrigger(ai); };
                 // NOTE: `call of the ...` triggers removed with their
                 // spell-less actions above (dead port only otherwise).
                 creators["totemic recall"] = [](PlayerbotAI* ai) { return new ReadyToRemoveTotemsTrigger(ai); };

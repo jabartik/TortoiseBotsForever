@@ -697,6 +697,17 @@ namespace ai
         }
     };
 
+    // Maelstrom Weapon at five charges: the core puts "Maelstrom Ready!"
+    // (408501) on the shaman, and the next Lightning Bolt is instant, free
+    // and uses the charges up.
+    class MaelstromReadyTrigger : public Trigger
+    {
+    public:
+        static constexpr uint32 kReadyAura = 408501; // a proc aura, in no spellbook
+        MaelstromReadyTrigger(PlayerbotAI* ai) : Trigger(ai, "maelstrom ready") {}
+        virtual bool IsActive() override { return bot->HasAura(kReadyAura); }
+    };
+
     class ShockTrigger : public DebuffTrigger
     {
     public:
