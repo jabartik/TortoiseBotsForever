@@ -1471,7 +1471,8 @@ TortoiseBots.Run.StandHoldOwnsTank = 0
 #        Description: With 1, a bot in a dungeon run stops chasing an enemy that is running away (feared or fleeing) and
 #                     is, or ends its run, more than 6 yd below the bot's floor, when the bot has no walking way there
 #                     without a drop. The bot takes it again when it comes back up, after 30 s, or on an explicit attack
-#                     order. With 0 the bots follow it. Re-read on .reload config.
+#                     order. With 0 the bots follow it. Re-read on .reload config;
+#                     a running run uses the new value on its next tick.
 #        Default:     0
 #
 
