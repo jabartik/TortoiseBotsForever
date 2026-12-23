@@ -39116,6 +39116,7 @@ def main():
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
+                      ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
                       ('blackrock_depths Loregrain row 1265', test_blackrock_depths_loregrain_row_1265),
                       ('stratholme_live group 26 stand range 1312', test_stratholme_live_group26_stand_range_1312),
@@ -41637,6 +41638,90 @@ def test_dire_maul_west_no_eldreth_hall_1223():
     got_rows, got_units = apply_migration(wrong, base_units, text, 'dire_maul_west', source=name)
     if got_rows != wrong or sorted(map(repr, got_units)) != sorted(map(repr, base_units)):
         problems.append('the migration is not guarded: it changed a plan whose layout is another one')
+    return problems
+
+
+DMW_ILLYANNA_FIRST = os.path.join(ROOT, 'sql', 'world', '2026_12_23_20_tortoisebots_plan_dire_maul_west_illyanna_first.sql')
+
+
+def test_dire_maul_west_illyanna_first_1223():
+    """Dire Maul West step 234 (#1265): Illyanna and Ferra are stand-pulled before the -20 528 pack and fought at the point
+    55 yd from it, then a full rest, then the pack. Four rows in front of the pack's stand in leg 2 (seq 32-35), the later
+    rows move up by four: 460 -> 464 steps, 89 -> 90 pull groups, 255 -> 257 unit rows. Red without the migration."""
+    name = os.path.basename(DMW_ILLYANNA_FIRST)
+    base, base_units = final_plan('dire_maul_west', skip=name, upto=DMW_NO_HALL)
+    rows, units = final_plan('dire_maul_west', upto=DMW_ILLYANNA_FIRST)
+    problems = []
+    counts = (len({k[0] for k in rows}), len(rows), sum(1 for x in rows.values() if x['kind'] == 'pull'), len(units))
+    if counts != (6, 464, 90, 257):
+        return [f'counts {counts}, want (6, 464, 90, 257)']
+    if not os.path.exists(DMW_ILLYANNA_FIRST):
+        return [f'{name} is missing']
+    text = open(DMW_ILLYANNA_FIRST, encoding='utf-8').read()
+    if header_counts(DMW_ILLYANNA_FIRST, 'dire_maul_west') != counts:
+        problems.append(f'header counts {header_counts(DMW_ILLYANNA_FIRST, "dire_maul_west")}')
+
+    order = sorted(rows)
+    got = [(rows[k]['kind'], round(float(rows[k]['x']), 3), round(float(rows[k]['y']), 3), int(rows[k]['param']),
+            int(rows[k]['flags']), str(rows[k]['entries'])) for k in order[232:239]]
+    want = [('move', 39.895, 532.185, 0, 0, ''), ('move', 6.0, 540.0, 0, 0, ''),
+            ('pull', -17.289, 544.056, 25, 83894272, '11488,14308'), ('move', 39.895, 532.185, 0, 0, ''),
+            ('rest', 39.895, 532.185, 0, 1048576, ''), ('move', 10.0, 528.0, 0, 0, ''),
+            ('pull', -20.031, 528.071, 50, 8192, '11477,11476,11470,11469')]
+    if got != want:
+        problems.append(f'steps 232-238 are {got}')
+    pulled = sorted((int(u['entry']), round(float(u['x']), 3), u['role']) for u in units
+                    if (int(u['leg']), int(u['seq'])) == (2, 33))
+    if pulled != [(11488, -14.613, 'pack'), (14308, -11.665, 'first')]:
+        problems.append(f'the pull of leg 2 seq 33 owns {pulled}')
+
+    def moved(k):
+        return (k[0], k[1] + 4) if k[0] == 2 and k[1] >= 32 else k
+    body = lambda r: {c: v for c, v in r.items() if c not in ('leg', 'seq')}
+    for k, was in base.items():
+        if body(rows.get(moved(k), {})) != body(was):
+            problems.append(f'leg {k[0]} seq {k[1]} is not at {moved(k)} with its values')
+            break
+    ukey = lambda u, k: (k, int(u['idx']), int(u['entry']), round(float(u['x']), 3), round(float(u['y']), 3), u['role'])
+    lost = {ukey(u, moved((int(u['leg']), int(u['seq'])))) for u in base_units} \
+        - {ukey(u, (int(u['leg']), int(u['seq']))) for u in units}
+    if lost:
+        problems.append(f'unit rows did not move with their steps: {sorted(lost)[:3]}')
+    if (rows[(2, 40)]['kind'], int(rows[(2, 40)]['entry'])) != ('boss', 11488):
+        problems.append("Illyanna's boss row is not at leg 2 seq 40")
+    if 'NOT PROVEN' not in text or 'Kalendris' not in text:
+        problems.append('the header does not say what is NOT PROVEN and name the weak place')
+
+    again, again_units = apply_migration(rows, units, text, 'dire_maul_west', source=name)
+    if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    # every column of the seven rows at the insert point is in the guard
+    lines = [l for l in text.splitlines() if 'FROM `ai_dungeon_step` WHERE' in l and '`seq` = ' in l and l.lstrip().startswith('AND')]
+    units_lines = [l for l in text.splitlines() if 'FROM `ai_dungeon_step_unit` WHERE' in l and '`idx` = ' in l]
+    missing = sorted({c for c in set(STEP_COLUMNS) | OPTIONAL_STEP_COLUMNS for l in lines if f'`{c}`' not in l} |
+                     {c for c in UNIT_COLUMNS for l in units_lines if f'`{c}`' not in l})
+    if len(lines) != 7 or len(units_lines) != 7 or missing:
+        problems.append(f'the guard does not compare every column: {len(lines)} step lines, {len(units_lines)} unit lines, '
+                        f'missing {missing}')
+    for seq, column, value in ((31, 'x', 40.0), (32, 'comment', 'hand edit'), (33, 'timeout_s', 9), (34, 'flags', 0),
+                               (35, 'ledge', '1 2 3 4'), (36, 'entry', 1), (37, 'rest_hp_pct', 50)):
+        other = {k: dict(v) for k, v in base.items()}
+        other[(2, seq)][column] = value
+        kept, kept_units = apply_migration(other, base_units, text, 'dire_maul_west', source=name)
+        if kept != other or len(kept_units) != len(base_units):
+            problems.append(f'on a plan whose leg 2 seq {seq} differs ({column}) the migration changes rows')
+    clearance = [e for e in dmw_clearance_errors(rows, units) if 'pin' in e]
+    if clearance:
+        problems.append(f'clearance pins: {clearance[:4]}')
+    # Accepted, played 2 of 2 with no joiner: the stand at 6 540 is 21.5 and 23.6 yd from group 16's 14398 and the pack's
+    # 11477, and three of the pack stand 12-16 yd from Illyanna's shot point.
+    near = sorted(e.split(':')[0] + ' ' + re.search(r'living (\d+ \d+)', e).group(1)
+                  for e in PC.clearance_errors(rows, units, 429, neutral=DMW_NEUTRAL, stand_lane_yd=24.0)
+                  if re.match(r'leg 2 seq 3[2-5] ', e))
+    accepted = ['leg 2 seq 32 stand 11477 20300143', 'leg 2 seq 32 stand 14398 20300140', 'leg 2 seq 33 pull 11469 20300142',
+                'leg 2 seq 33 pull 11476 20300141', 'leg 2 seq 33 pull 11477 20300143']
+    if near != accepted:
+        problems.append(f'plan_clearance on the new rows: {near}')
     return problems
 
 
