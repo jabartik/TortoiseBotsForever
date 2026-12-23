@@ -446,7 +446,8 @@ bool BlizzardChannelCheckTrigger::IsActive()
                 // NOT registered here (only "attackers count" plural is) —
                 // the singular name null-derefs in AI_VALUE. Do not "fix"
                 // this back to the donor spelling.
-                return AI_VALUE(uint8, "attackers count") < 2;
+                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
+                return !ai->OrderedChannelSpared(spell) && AI_VALUE(uint8, "attackers count") < 2;
             }
         }
     }

@@ -516,8 +516,16 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.alive = creature->IsAlive();
         f.inCombat = creature->IsInCombat();
         f.hasVictim = creature->GetVictim() != nullptr;
-        f.crowdControlled = creature->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_STUNNED) ||
+        f.crowdControlled = creature->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED) ||
             creature->HasBreakableByDamageCrowdControlAura();
+        // #1265: the flee state, or the run for help and the wait after it (they set no unit state of their own). Asked of
+        // the whole movement stack: a knock-back on top does not end the flight.
+        f.fleeing = creature->HasUnitState(UNIT_STATE_FLEEING) ||
+            creature->GetMotionMaster()->HasMovementGenerator([](MovementGenerator const* gen)
+            {
+                MovementGeneratorType const type = gen->GetMovementGeneratorType();
+                return type == ASSISTANCE_MOTION_TYPE || type == ASSISTANCE_DISTRACT_MOTION_TYPE;
+            });
         f.boss = creature->IsDungeonBoss() || creature->isWorldBoss();
         f.immuneToPc = creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) ||
             creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
@@ -539,7 +547,16 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
             creature->GetPositionZ());
         staleCombatNoVictimSince.erase(creature->GetGUID());
         if (creature->IsAIEnabled() && creature->AI())
+        {
+            // Read before the evade: the walk home clears the searched-for-help flag. Before it too, so a script's reset
+            // on evade has the last word.
+            ai::StaleCombatMobFacts react;
+            react.passive = creature->HasReactState(REACT_PASSIVE);
+            react.searchedAssistance = creature->HasSearchedAssistance();
+            if (ai::StaleCombatMobRestoresReact(react))
+                creature->InitializeReactState();
             creature->AI()->EnterEvadeMode(EvadeReason::NoHostiles);
+        }
     }
 }
 
@@ -564,6 +581,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // an attack from before the charm, is stood down even while this bot's AI is throttled or yielding.
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
+
+    // The mage area-spell clock runs on the group's fight, on every update (at most every 250 ms): not tied to action
+    // selection (a long channel skips the decision turns) and not to attack or pull orders (OnCombatStarted runs on
+    // those before any fight, while the bot is still walking up).
+    ObserveMageFightClock();
 
     // TEMP JUMP HACK (jump tests only, disabled): uncomment to make a running bot near a real player, in combat or not, jump
     // at every AI turn.
@@ -1884,6 +1906,54 @@ bool PlayerbotAI::IsGroupMemberNearInCombat()
     }
 
     return false;
+}
+
+void PlayerbotAI::ObserveMageFightClock()
+{
+    // Only mages read the clock: nobody else looks through his group for it.
+    if (!bot || bot->GetClass() != CLASS_MAGE || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) ||
+        !mageFightObserveGate_.Due(WorldTimer::getMSTime()))
+        return;
+
+    bool fight = sServerFacade.IsInCombat(bot);
+    Group* group = fight ? nullptr : bot->GetGroup();
+    if (group && !bot->InBattleground())
+    {
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (member == bot || !IsSafe(member) || !member->IsInWorld())
+                continue;
+            ai::MageFightMemberFacts facts;
+            facts.alive = sServerFacade.IsAlive(member);
+            facts.sameMap = member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId();
+            facts.inCombat = sServerFacade.IsInCombat(member);
+            if (!facts.alive || !facts.sameMap || !facts.inCombat)
+                continue;
+            facts.distance = sServerFacade.GetDistance2d(bot, member);
+            if (facts.distance > ai::kMageFightMemberRange)
+                continue;
+            for (Unit* attacker : member->getAttackers())
+            {
+                if (attacker && sServerFacade.IsAlive(attacker))
+                {
+                    facts.enemyAttacksMember = true;
+                    break;
+                }
+            }
+            if (!facts.enemyAttacksMember)
+            {
+                Unit* victim = member->GetVictim();
+                facts.enemyAttacksMember = victim && sServerFacade.IsAlive(victim) && victim->GetVictim() == member;
+            }
+            if (ai::MageFightObserved(false, &facts, 1))
+            {
+                fight = true;
+                break;
+            }
+        }
+    }
+    if (fight)
+        mageFightClock_.Touch(time(0));
 }
 
 void PlayerbotAI::OnCombatStarted()

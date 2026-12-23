@@ -28,6 +28,7 @@
 #include "../../policy/gear/VendorTripPolicy.h"
 #include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbTownHelpers.h"
@@ -2781,7 +2782,10 @@ bool RequestTravelTargetAction::Execute(Event& event)
     }
     else
     {
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        static_assert(ai::kQuestTravelPurposes == (uint32(TravelDestinationPurpose::QuestGiver) |
+            uint32(TravelDestinationPurpose::QuestAllObjective) | uint32(TravelDestinationPurpose::QuestTaker)));
+        bool const onWorker = ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose);
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((onWorker ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
@@ -4127,7 +4131,8 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             takers, objectives, givers);
     }
 
-    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
+    // Never on a worker, whatever AsyncTravelPartitions says: this search reads Quest templates (QuestTravelReloadPolicy.h).
+    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::deferred, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
         {
             PartitionedTravelList list;
             // One destination walk per (purpose, range) group instead of one

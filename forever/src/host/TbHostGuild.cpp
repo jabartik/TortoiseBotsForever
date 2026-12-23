@@ -84,6 +84,8 @@ bool BuyPetition(Player* bot, ObjectGuid const& petitionerNpcGuid, std::string c
         return SetFail(failReason, "empty-name");
     if (!bot->GetNPCIfCanInteractWith(petitionerNpcGuid, UNIT_NPC_FLAG_PETITIONER, UNIT_NPC_FLAG_2_NONE))
         return SetFail(failReason, "cannot-interact-petitioner");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, sWorld->getIntConfig(CONFIG_CHARTER_COST_GUILD)))
+        return SetFail(failReason, "kit-money");
 
     WorldPackets::Petition::PetitionBuy packet{ WorldPacket(CMSG_PETITION_BUY) };
     packet.Unit = petitionerNpcGuid;
@@ -467,6 +469,8 @@ bool DepositMoney(Player* bot, ObjectGuid const& bankerGuid, uint64_t copper, st
         return SetFail(failReason, "zero-amount");
     if (!bot->HasEnoughMoney(copper))
         return SetFail(failReason, "not-enough-money");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, copper))
+        return SetFail(failReason, "kit-money");
     if (!bot->GetGameObjectIfCanInteractWith(bankerGuid, GAMEOBJECT_TYPE_GUILD_BANK))
         return SetFail(failReason, "cannot-interact-bank");
 
@@ -782,6 +786,8 @@ bool SendMail(Player* sender, ObjectGuid const& mailboxGuid, std::string const& 
     uint32_t const postage = attachmentGuids.empty() ? 30u : uint32_t(30u * attachmentGuids.size());
     if (!sender->HasEnoughMoney(copper + postage))
         return SetFail(failReason, "not-enough-money");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(sender, copper + postage))
+        return SetFail(failReason, "kit-money");
 
     uint64_t const beforeMoney = sender->GetMoney();
     uint32_t trackEntry = 0;

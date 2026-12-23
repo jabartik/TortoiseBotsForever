@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/PerformanceMonitor.h"
 #include "AhAction.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
@@ -243,6 +244,8 @@ bool AhAction::ExecuteCommand(Player* requester, std::string text, Unit* auction
 
     if (!postedAny && !lastSellFail.empty())
         tbhost::ah::SetLastFailCode(bot, lastSellFail);
+    if (!postedAny && lastSellFail == "kit-money")
+        ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
 
     return postedAny;
 }
@@ -394,6 +397,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
         }
 
         tbhost::ah::SetLastFailCode(bot, lastFailReason.empty() ? "no-upgrade" : lastFailReason);
+        if (lastFailReason == "kit-money")
+            ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
         return false;
     }
 
@@ -496,6 +501,8 @@ bool AhBidAction::ExecuteCommand(Player* requester, std::string text, Unit* auct
 
     if (!lastFailReason.empty())
         tbhost::ah::SetLastFailCode(bot, lastFailReason);
+    if (lastFailReason == "kit-money")
+        ai->TellError(requester, TortoiseBots::hiretrade::kHireMoneyRefusal);
 
     return false;
 }

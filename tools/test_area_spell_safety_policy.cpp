@@ -272,6 +272,24 @@ int main()
         CHECK(!ai::AreaChannelShouldStop(old, kBlizzard, now + 5000, look));
         fighting = false;
         CHECK(!ai::AreaChannelShouldStop(old, kBlizzard, now + 5500, look));     // a fresh empty window, not 5.5 s old
+
+        // A channel a player ordered on an idle pack: for its first 3 s the missing fighting enemy does not stop it,
+        // and the empty second is counted only after that. Crowd control still stops it at once.
+        ai::OrderedChannel const ordered{ kBlizzard, 70000 };
+        CHECK(ai::TargetCountSpared(ordered, kBlizzard, 70000));
+        CHECK(ai::TargetCountSpared(ordered, kBlizzard, 72999));
+        CHECK(!ai::TargetCountSpared(ordered, kBlizzard, 73000));
+        CHECK(!ai::TargetCountSpared(ordered, kBlizzard + 1, 70000));
+        CHECK(!ai::TargetCountSpared(ai::OrderedChannel(), kBlizzard, 0));
+        ai::AreaChannelWatch pull;
+        fighting = false;
+        cc = false;
+        for (now = 70000; now < 74000; now += 500)
+            CHECK(!ai::AreaChannelShouldStop(pull, kBlizzard, now, look, ai::TargetCountSpared(ordered, kBlizzard, now)));
+        CHECK(ai::AreaChannelShouldStop(pull, kBlizzard, 74000, look, ai::TargetCountSpared(ordered, kBlizzard, 74000)));
+        ai::AreaChannelWatch sheep;
+        cc = true;
+        CHECK(ai::AreaChannelShouldStop(sheep, kBlizzard, 70000, look, true));
     }
 
     // 5. FLARE ---------------------------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 
 using namespace TortoiseBots::hirebags;
 namespace fk = TortoiseBots::fieldkit;
@@ -191,6 +192,26 @@ int main()
     CHECK(!MailItemReceived(true, false, true, false));      // auction
     CHECK(!MailItemReceived(true, false, false, true));      // the hire's own mailbox (replaced gear)
     CHECK(!MailItemReceived(false, false, false, false));    // not a normal mail
+
+    // #1314: an item a master looter handed over counts as received only when slots were taken, the entry is not stock
+    // and as many new guids of the entry appeared in his bags as slots were taken.
+    {
+        std::vector<std::uint64_t> const before = {10, 11};
+        CHECK(NewItemGuids(before, {10, 11}).empty());
+        CHECK(NewItemGuids(before, {10, 11, 12}).size() == 1 && NewItemGuids(before, {10, 11, 12})[0] == 12);
+        CHECK(NewItemGuids(before, {10, 12, 13}).size() == 2);
+        CHECK(NewItemGuids({}, {7}).size() == 1);
+        CHECK(MasterGivesAreReceived(false, 1, 1));
+        CHECK(!MasterGivesAreReceived(false, 0, 1));   // the core refused: the slot is still there
+        CHECK(!MasterGivesAreReceived(true, 1, 1));    // a stock entry never counts
+        CHECK(!MasterGivesAreReceived(false, 1, 0));   // merged into a held stack: no new guid to name
+        CHECK(!MasterGivesAreReceived(false, 1, 2));   // something else arrived too: cannot be told apart
+        // Two equal drops handed over within one update: two slots, two new guids, both count.
+        CHECK(NewItemGuids(before, {10, 11, 12, 13}).size() == 2);
+        CHECK(MasterGivesAreReceived(false, 2, NewItemGuids(before, {10, 11, 12, 13}).size()));
+        CHECK(!MasterGivesAreReceived(false, 2, 1));   // one of the two merged: none
+        CHECK(!MasterGivesAreReceived(false, 0, 0));
+    }
 
     // The upkeep runs only while provisioning, only for a hire, only with the key on, and once.
     CHECK(HireUpkeepRuns(true, true, true, 0));

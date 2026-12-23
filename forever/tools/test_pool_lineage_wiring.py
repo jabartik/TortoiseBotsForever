@@ -64,7 +64,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("pool::lineage::Load()", init)
         self.assertIn("pool::lineage::Update(diff)", func(SCRIPTS, "void OnBeforeMapsUpdate("))
         self.assertIn("pool::lineage::StatusLine()", func(SCRIPTS, "bool HandlePoolStatus("))
-        self.assertIn("lineage::store::Reset()", RESET)
+        self.assertIn("lineage::store::Reset(stays,", RESET)
         self.assertNotIn("tb_pool_lineage", RESET)   # the old name never existed: the store owns the table
 
     def test_the_roll_uses_the_shared_policy_and_the_engine_keys(self):

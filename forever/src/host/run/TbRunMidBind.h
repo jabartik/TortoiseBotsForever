@@ -19,5 +19,6 @@ namespace TortoiseBots
 namespace run
 {
 std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group);
+std::string MidBindStepName(ai::PlanStep const& step);
 }
 }

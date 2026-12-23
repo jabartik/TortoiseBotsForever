@@ -281,6 +281,7 @@ void Provision(Player* bot, Pending const& pending)
     // reagent/potion/food/bandage/thrown grants are the ones the hourly sweep re-runs.
     fieldkit::Stock(bot);
     poolbags::BindHireInventory(bot);   // everything it holds came from us: bound, whatever the bag key says
+    HireLifecycle::Instance().SetStartMoney(bot->GetGUID(), bot->GetMoney());   // never handed back in a trade
     bot->SetFullHealth();
     if (bot->GetMaxPower(POWER_MANA) > 0)
         bot->SetFullPower(POWER_MANA);

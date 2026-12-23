@@ -326,6 +326,20 @@ bool HireLifecycle::DismissNow(ObjectGuid botGuid, char const* reason)
     return Dismiss(record, reason ? reason : "released", false);
 }
 
+bool HireLifecycle::DropUnrecorded(ObjectGuid botGuid)
+{
+    uint32_t const low = static_cast<uint32_t>(botGuid.GetCounter());
+    if (m_hired.find(low) == m_hired.end())
+        return false;
+    // COUNT(*) answers one row, so a null answer is a read failure and only a 0 is a missing row.
+    QueryResult const count = HireQuery("SELECT COUNT(*) FROM `tb_hire` WHERE `character_guid` = " + std::to_string(low));
+    if (!count || count->Fetch()[0].GetUInt64() != 0)
+        return false;
+    TC_LOG_WARN("tortoisebots", "TortoiseBots: hired bot {} has no hire ledger row; it is no longer a hire and its character is left in place", low);
+    Forget(botGuid);
+    return true;
+}
+
 bool HireLifecycle::DismissForRefund(ObjectGuid botGuid, char const* reason)
 {
     auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
@@ -413,6 +427,26 @@ bool HireLifecycle::IsReceived(ObjectGuid botGuid, uint64_t itemGuidCounter) con
 {
     auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
     return it != m_hired.end() && it->second.received.count(itemGuidCounter) != 0;
+}
+
+void HireLifecycle::ForgetReceived(ObjectGuid botGuid, uint64_t itemGuidCounter)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        hiretrade::NoteBoughtBack(it->second.received, itemGuidCounter);
+}
+
+void HireLifecycle::SetStartMoney(ObjectGuid botGuid, uint64_t copper)
+{
+    auto it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    if (it != m_hired.end())
+        it->second.startMoney = copper;
+}
+
+uint64_t HireLifecycle::StartMoney(ObjectGuid botGuid) const
+{
+    auto const it = m_hired.find(static_cast<uint32_t>(botGuid.GetCounter()));
+    return it == m_hired.end() ? hiretrade::kStartMoneyUnknown : it->second.startMoney;
 }
 
 uint32_t HireLifecycle::BagsGiven(ObjectGuid botGuid) const
@@ -943,9 +977,10 @@ bool HireLifecycle::QueueDeletion(uint32_t guidLow, uint32_t ledgerAccountId, ch
     // The durable intent first: a crash between here and the deletion is resumed from this row at the next start.
     std::string const where = " WHERE `character_guid` = " + std::to_string(guidLow);
     // dismissed_at is the clock of the hold limit (HireDeletionPolicy.h): a restart that queues the deletion again keeps it.
+    // A zero, missing or future time is no clock and is replaced.
     std::string const nowText = std::to_string(static_cast<long long>(time(nullptr)));
     bool const written = HireWrite("UPDATE `tb_hire` SET `state` = 'dismissed', `dismissed_at` = IF(`dismissed_at` IS NULL OR "
-        "`dismissed_at` = 0, " + nowText + ", `dismissed_at`)" + where);
+        "`dismissed_at` = 0 OR `dismissed_at` > " + nowText + ", " + nowText + ", `dismissed_at`)" + where);
     QueryResult const row = HireQuery("SELECT `state` FROM `tb_hire`" + where);
     bool const durable = written && row && row->Fetch()[0].GetString() == "dismissed";
     if (!durable)
@@ -963,7 +998,7 @@ bool HireLifecycle::RecoverStaleHires()
         TC_LOG_ERROR("tortoisebots", "TortoiseBots: the hire ledger tb_hire is missing; stale hires cannot be recovered (apply forever/sql/characters/2026_11_25_01_tb_hire.sql)");
         return false;
     }
-    QueryResult rows = HireQuery("SELECT `character_guid`, `character_account_id` FROM `tb_hire`");
+    QueryResult rows = HireQuery("SELECT `character_guid`, `character_account_id`, `hired_at`, `state` FROM `tb_hire`");
     if (!rows)
     {
         // A null result is either "the ledger is empty" or a failed read; COUNT(*) tells them apart.
@@ -982,7 +1017,13 @@ bool HireLifecycle::RecoverStaleHires()
         Field* fields = rows->Fetch();
         uint32_t const guidLow = fields[0].GetUInt32();
         uint32_t const accountId = fields[1].GetUInt32();
+        int64_t const hiredAt = fields[2].GetInt64();
+        bool const dismissed = fields[3].GetString() == "dismissed";
         if (m_hired.find(guidLow) != m_hired.end())
+            continue;
+        // Not dismissed and claimed after this start: a hire of this run (its character may still be in creation), never a
+        // leftover. A dismissed row is taken whatever its hired_at says (#1314).
+        if (RecoveryLeavesRow(dismissed, hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr))))
             continue;
         // After a start no old write is pending any more (the creation settle time does not apply): a ledger row whose
         // character does not exist is stale and goes at once, before the guid can be handed out again. COUNT(*) always
@@ -1076,7 +1117,7 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
     };
 
     // The hold limit counts from the ledger's dismissed_at (it survives a restart). A missing or zero time has no clock:
-    // the first hold writes one. A failed read is no limit.
+    // the first hold writes one; a time in the future is no clock either. A failed read is no limit.
     auto const holdIsOver = [&]() -> bool
     {
         QueryResult const row = HireQuery("SELECT `dismissed_at` FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
@@ -1084,13 +1125,14 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
             return false;
         Field* const field = row->Fetch();
         int64_t const dismissedAt = field[0].IsNull() ? 0 : field[0].GetInt64();
-        if (dismissedAt <= 0)
+        if (!DismissedAtIsClock(dismissedAt, static_cast<int64_t>(now)))
         {
             HireWrite("UPDATE `tb_hire` SET `dismissed_at` = " + std::to_string(static_cast<long long>(now)) +
-                " WHERE `character_guid` = " + std::to_string(guidLow) + " AND (`dismissed_at` IS NULL OR `dismissed_at` = 0)");
+                " WHERE `character_guid` = " + std::to_string(guidLow) + " AND (`dismissed_at` IS NULL OR `dismissed_at` = 0 OR `dismissed_at` > " +
+                std::to_string(static_cast<long long>(now)) + ")");
             return false;
         }
-        return DeletionHoldOver(dismissedAt, static_cast<int64_t>(now));
+        return DeletionHoldOver(dismissedAt, static_cast<int64_t>(now), static_cast<int64_t>(m_startedAt));
     };
 
     DeletionFacts facts;

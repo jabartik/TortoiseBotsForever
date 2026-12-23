@@ -43,7 +43,7 @@ def main():
 
     # Every method of the contract has a definition here (the pure decisions are not methods).
     methods = [
-        "Claim", "DismissNow", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
+        "Claim", "DismissNow", "DropUnrecorded", "DismissForRefund", "EnsureDeletionIntent", "Forget", "IsHired", "GetMaster",
         "IsBoundByHirer", "MarkGrouped", "SetGearTier", "GearTier", "BeginCommand", "ConfirmCommand",
         "CancelCommand", "EndCommand", "CommandedHireCount", "KeepInstanceAfterPartyMove", "OnGroupMemberRemoved",
         "OnGroupDisband", "OnMasterLogin", "OnMasterLogout", "Update", "HireEnded", "IsDismissalPending",
@@ -151,11 +151,20 @@ def main():
           process_body.index("DeletionAction::Release") < process_body.index("ObjectAccessor::FindConnectedPlayer(guid)"),
           "an active claim ends the queue entry before anything is touched")
     # MEDIUM: a hold ends 24 h after dismissed_at (kept in the ledger over a restart; written at the first hold when missing).
-    check("facts.holdOver = holdIsOver();" in process_body and "DeletionHoldOver(dismissedAt, static_cast<int64_t>(now))" in process_body
-          and "AND (`dismissed_at` IS NULL OR `dismissed_at` = 0)" in process_body,
-          "the hold limit counts from dismissed_at and writes it at the first hold when it is missing")
+    check("facts.holdOver = holdIsOver();" in process_body and "DeletionHoldOver(dismissedAt, static_cast<int64_t>(now), static_cast<int64_t>(m_startedAt))" in process_body
+          and "DismissedAtIsClock(dismissedAt, static_cast<int64_t>(now))" in process_body
+          and "`dismissed_at` = 0 OR `dismissed_at` > " in process_body,
+          "the hold limit counts from dismissed_at (never before a grace after the start), and writes a fresh dismissed_at when it is missing or in the future")
     queue = lifecycle.split("bool HireLifecycle::QueueDeletion", 1)[1].split("\nbool HireLifecycle::RecoverStaleHires", 1)[0]
-    check("`dismissed_at` = IF(`dismissed_at` IS NULL OR " in queue, "a restart that queues the deletion again keeps the dismissed_at clock")
+    check("`dismissed_at` = IF(`dismissed_at` IS NULL OR " in queue and "`dismissed_at` > \" + nowText" in queue,
+          "a restart that queues the deletion again keeps the dismissed_at clock, and a future one is replaced")
+    # #1314 follow-up: the ledger recovery never touches a hire claimed after this start.
+    check("`hired_at`, `state` FROM `tb_hire`" in recover and 'bool const dismissed = fields[3].GetString() == "dismissed";' in recover
+          and "RecoveryLeavesRow(dismissed, hiredAt, static_cast<int64_t>(m_startedAt), static_cast<int64_t>(time(nullptr)))" in recover
+          and recover.index("m_hired.find(guidLow) != m_hired.end()") < recover.index("RecoveryLeavesRow(")
+          and recover.index("RecoveryLeavesRow(") < recover.index("DELETE FROM `tb_hire`")
+          and recover.index("RecoveryLeavesRow(") < recover.index("QueueDeletion(guidLow, accountId, \"server restart\")"),
+          "the ledger recovery skips an active claim, then only a not-dismissed row claimed since the start, before it removes or queues anything")
     # The party is Group.cpp's: dismissing is leaving, said once at the logout path and in the guide.
     check("Dismissing is leaving (#1314)" in botmgr, "the logout path says that dismissing is leaving")
     check("Sending a hire away is leaving the party" in read("docs/server/settings/hiring.md"), "the hire guide says it too")

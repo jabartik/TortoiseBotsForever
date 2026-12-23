@@ -18,6 +18,9 @@
 #include <unordered_set>
 #include <utility>
 
+// TbPoolBags.h, declared here so this header keeps its few includes: may a hire pay this out of its purse?
+namespace TortoiseBots { namespace poolbags { bool HireMoneyMayLeave(Player* bot, std::uint64_t copper); } }
+
 namespace tbhost
 {
 namespace quest
@@ -260,6 +263,10 @@ inline bool CanStoreReward(Player* bot, Quest const* quest, uint32 rewardIndex, 
 inline bool RewardDirect(Player* bot, Quest const* quest, uint32 rewardIndex, WorldObject* questGiver, bool announce)
 {
     if (!bot || !quest)
+        return false;
+    // Handing in a quest that costs money is a purchase (a hire pays only with what is above its start money).
+    int32 const money = RewardOrRequiredMoney(quest);
+    if (money < 0 && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, std::uint64_t(-money)))
         return false;
     uint32 rewardItemId = 0;
     if (quest->GetRewChoiceItemsCount() > 0)

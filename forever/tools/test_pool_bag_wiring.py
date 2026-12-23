@@ -174,7 +174,7 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("item->GetCreator() == bot->GetGUID()", HOST)
 
     def test_stocked_classes_cover_thrown_runes_and_totems(self):
-        leave = body(HOST, "bool HireItemMayLeave(", "void NoteHireReceived(Player* bot, Item* item)") if False else HOST[HOST.index("bool HireItemMayLeave("):]
+        leave = HOST[HOST.index("bool IsStockForHire("):HOST.index("bool HireItemMayLeave(")]
         for needle in ("ITEM_SUBCLASS_WEAPON_THROWN", "PortalRuneItemId()", "TeleportRuneItemId()", "kShamanStarterTotems"):
             self.assertIn(needle, leave)
 
@@ -183,7 +183,8 @@ class PoolBagWiring(unittest.TestCase):
         stock = (ROOT / "runtime/policy/hire/HireStockPolicy.h").read_text()
         kit = (ROOT / "runtime/policy/fieldkit/FieldKitPolicy.h").read_text()
         test = (ROOT / "tools/test_hire_bag_policy.cpp").read_text()
-        leave = HOST[HOST.index("bool HireItemMayLeave("):]
+        leave = HOST[HOST.index("bool IsStockForHire("):HOST.index("bool HireItemMayLeave(")]
+        self.assertIn("IsStockForHire(item->GetEntry())", HOST[HOST.index("bool HireItemMayLeave("):])
         self.assertLess(leave.index("hirestock::IsStockEntry(entry)"), leave.index("ITEM_CLASS_CONSUMABLE"))
         # The list is built by walking the kit's own planners, never a second list of ids.
         for planner in ("BuildKit(", "BuildCombatItems(", "BuildConsumables("):
@@ -199,6 +200,25 @@ class PoolBagWiring(unittest.TestCase):
         # Every food, ammunition and totem source the list reads.
         for source in ("kRationTiers", "HunterStarterAmmoId", "kShamanStarterTotems", "FishingPoles("):
             self.assertIn(source, stock)
+
+    def test_a_master_looter_gift_counts_as_received_only_when_proven(self):
+        # #1314: the core stores a master-looted item without a hook; the host watches the hand-over.
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        self.assertIn("poolbags::OnMasterLootPacket(session, packet)", scripts)
+        self.assertIn("poolbags::TickMasterGives()", scripts)
+        hook = body(HOST, "void OnMasterLootPacket(", "void TickMasterGives()")
+        self.assertIn("session->IsBot()", hook)                                  # a real player's packet only
+        self.assertIn("CMSG_MASTER_LOOT_ITEM", hook)
+        self.assertIn("HireLifecycle::Instance().IsHired(hire->GetGUID())", hook)  # a hire is the target
+        self.assertIn("HeldGuidsOfEntry(hire, slot->itemid)", hook)              # his guids of the entry BEFORE the core handled it
+        self.assertIn("ByteBufferException", hook)
+        tick = body(HOST, "void TickMasterGives()", "std::uint32_t Sync(Player* bot")
+        self.assertIn("slot->is_looted", tick)                                   # the slot was taken
+        self.assertIn("give.hire != first.hire || give.entry != first.entry", tick)   # equal drops are judged together
+        self.assertIn("taken.insert({ give.lootObject, give.listId })", tick)    # a repeated ask of one slot counts once
+        self.assertIn("hirebags::NewItemGuids(first.before,", tick)
+        self.assertIn("MasterGivesAreReceived(IsStockForHire(first.entry), taken.size(), fresh.size())", tick)
+        self.assertIn("NoteReceived(first.hire, guid)", tick)
 
     def test_nothing_is_bound_per_creation_site(self):
         for path in ("forever/src/host/TbFieldKit.cpp", "forever/src/host/TbAutoFood.cpp", "forever/src/host/run/TbRunAmmo.cpp"):
