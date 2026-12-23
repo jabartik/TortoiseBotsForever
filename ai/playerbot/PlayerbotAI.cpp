@@ -1285,7 +1285,7 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
                 }
             }
 
-            if (ReactionCastBreakDue(interruptCast, reaction->YieldsToHealCast(),
+            if (!reaction->DefersCastBreak() && ReactionCastBreakDue(interruptCast, reaction->YieldsToHealCast(),
                     sPlayerbotAIConfig.reactionHealCastGuardPct, IsHeal(bot), &cast) &&
                 reactionEngine->CastBreakAllowed(reaction->GetAction()))
             {

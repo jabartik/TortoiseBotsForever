@@ -3328,6 +3328,13 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     UpdateMovementState();
 
+    // A walk that may still be refused leaves the cast it found alone until it has launched: a guarded support walk, and a step out
+    // of a ground effect or a mine on a row with a ledge line (the dispatch may refuse its rewritten path).
+    ai::LedgeHoldGate const castGate = ai::LedgeHoldGateFor(exactRoute != nullptr, leashSource == ai::StandLeashSource::Hazard,
+        LeavesDamagingLiquid(), leashSource == ai::StandLeashSource::Blink, playerOrdered);
+    bool const castCutWaits = supportWalkRouteGuard || (castGate == ai::LedgeHoldGate::StepOut &&
+        ai::LedgeHoldDefersCastCut(castGate, ai::LedgeHoldStepOutArmed(ai, bot)));
+
     // The exit's own move ignores the run's return hold: a bot held for a revive or a summon may still leave magma (#1265).
     if (!ai->CanMove(lastMove.exitLatch.own))
     {
@@ -3615,7 +3622,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
         // dmn-r10 (Codex r10): a guarded walk may still be refused (the idle-pack route rule in the dispatch), and a refused walk leaves the
         // cast it found alone: the guarded walk's interrupt waits for its launch (below, after DispatchMovement).
-        if (!supportWalkRouteGuard && bot->IsNonMeleeSpellCast(true, false, true))
+        if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))
         {
             // An unnamed walk still names itself: the choke point's `ai` label is left for interrupts that come from
             // outside a walk, so a caller that passes no site is not an anonymous row.
@@ -3777,7 +3784,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         return false; // nowhere to go: let the caller retry later or drop the target
     }
 
-    if (supportWalkRouteGuard && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))
+    if (castCutWaits && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))
     {
         char const* const site = castCancelSite ? castCancelSite : "move_to";
         ai->InterruptSpell(false, site, castCancelSite ? std::sqrt(startPos.sqDistance2d(endPos)) : 0.0f);
@@ -7219,6 +7226,11 @@ bool AvoidAoeAction::isUseful()
     return true;
 }
 
+bool AvoidAoeAction::ReactionDefersCastBreak() const
+{
+    return ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, ai::LedgeHoldStepOutArmed(ai, bot));
+}
+
 bool AvoidAoeAction::Execute(Event& event)
 {
     (void)event;
@@ -7926,7 +7938,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             return ai::AoeDispatch::Moved;
         };
         AoeHazardCircle const current{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
-        if (ai::AoeRingSearch(damagingHazards, current, steps, hazardIsMine, ledgeLeftOut, collect, dispatch))
+        if (ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch))
         {
             if (outcome)
                 *outcome = AoeStepOutcome::Moved;

@@ -143,20 +143,53 @@ static void TestLedgeStepOutShortRing()
     };
     auto dispatch = [&](AoeLanding const& l) { walked = l; return ai::AoeDispatch::Moved; };
     std::vector<AoeHazardCircle> const none;
-    CHECK(ai::AoeRingSearch(none, cloud, steps, false, leftOut, collect, dispatch));
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, dispatch));
     CHECK(walked.y >= 115.0f && walked.y > 117.0f);
     CHECK(searched.size() == 5 && searched[3] == 3.0f && searched[4] == 6.0f);
-    // A mine is not searched at the short steps.
-    searched.clear();
-    leftOut = false;
-    CHECK(!ai::AoeRingSearch(none, cloud, steps, true, leftOut, collect, dispatch));
-    CHECK(searched.size() == 3);
     // Without a line nothing is left out and the search is the three steps, as before.
     searched.clear();
     leftOut = false;
     armed = false;
-    CHECK(!ai::AoeRingSearch(none, cloud, steps, false, leftOut, collect, dispatch));
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, collect, dispatch));
     CHECK(searched.size() == 3);
+}
+
+// A mine's ring too: the member at (200,116), the line at y = 115, the mine north-west of him, walls on the safe side. The exit
+// east along the line is 3.4 yd out of the ring, under every usual step.
+static void TestLedgeStepOutShortRingForAMine()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const mine{195.0f, 127.8f, 0.0f, 14.5f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    bool leftOut = false;
+    AoeLanding walked;
+    std::vector<float> searched;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        searched.push_back(stepYd);
+        for (int i = 0; i < kAoeFallbackHeadings; ++i)
+        {
+            float const x = 200.0f + stepYd * std::cos(headings[i]), y = 116.0f + stepYd * std::sin(headings[i]);
+            if (StepCrosses(line, 200.0f, 116.0f, x, y))
+                leftOut = true;
+            else if (stepYd < 8.0f && std::fabs(y - 116.0f) < 0.5f)   // the walls: only straight along the line, only short
+                out.push_back({x, y, 0.0f});
+        }
+    };
+    auto dispatch = [&](AoeLanding const& l) { walked = l; return ai::AoeDispatch::Moved; };
+    CHECK(ai::AoeRingSearch(std::vector<AoeHazardCircle>(), mine, steps, leftOut, collect, dispatch));
+    CHECK(searched.size() == 5 && walked.x > 203.4f && walked.y >= 115.0f);
+}
+
+// A step out on a row with a line may be refused at its launch: it breaks a cast only once it has launched.
+static void TestLedgeStepOutDefersCastCut()
+{
+    CHECK(ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, true));
+    CHECK(!ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, false));   // key off, no line, an exempt member: as before
+    CHECK(!ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::Route, true));
+    CHECK(!ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::None, true));       // out of magma, Blink, a player's order
 }
 
 // A picked landing whose dispatch is refused over the line (the path was rewritten): the next one, at most three.
@@ -173,9 +206,9 @@ static void TestLedgeStepOutNextPick()
         dispatched.push_back(l.x);
         return dispatched.size() < 3 ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Moved;
     };
-    CHECK(ai::AoeRingSearch(none, cloud, steps, true, leftOut, collect, third));
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, third));
     CHECK(leftOut && dispatched.size() == 3 && dispatched[0] == 8.0f && dispatched[2] == kAoeFallbackWideStepYd);
-    // Never more than three in one ring.
+    // Never more than three in one ring (the refusals left landings out, so the short ring follows with three of its own).
     dispatched.clear();
     leftOut = false;
     auto many = [&](float stepYd, std::vector<AoeLanding>& out)
@@ -184,13 +217,13 @@ static void TestLedgeStepOutNextPick()
             out.push_back({stepYd + float(i), 0.0f, 0.0f});
     };
     auto never = [&](AoeLanding const& l) { dispatched.push_back(l.x); return ai::AoeDispatch::OverLine; };
-    CHECK(!ai::AoeRingSearch(none, cloud, steps, true, leftOut, many, never));
-    CHECK(dispatched.size() == 3);
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, many, never));
+    CHECK(dispatched.size() == 6);
     // Any other refusal ends the search at once, as before.
     dispatched.clear();
     leftOut = false;
     auto refused = [&](AoeLanding const& l) { dispatched.push_back(l.x); return ai::AoeDispatch::Refused; };
-    CHECK(!ai::AoeRingSearch(none, cloud, steps, false, leftOut, many, refused));
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, many, refused));
     CHECK(dispatched.size() == 1 && !leftOut);
 }
 
@@ -227,6 +260,8 @@ int main()
     TestLedgeStepOutSearch();
     TestLedgeStepOutShortRing();
     TestLedgeStepOutNextPick();
+    TestLedgeStepOutShortRingForAMine();
+    TestLedgeStepOutDefersCastCut();
     TestLedgeStepOutGate();
     TestLedgeStepOutStayLine();
     std::cout << "Starting TortoiseBots avoid-aoe policy tests...\n";

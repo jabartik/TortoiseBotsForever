@@ -260,7 +260,7 @@ class HazardStepOut(unittest.TestCase):
         for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
             self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
         self.assertLess(wide.index("landings.push_back("),
-                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, hazardIsMine, ledgeLeftOut, collect, dispatch)"))
+                        wide.index("ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch)"))
         self.assertIn("refusedOverLedge(out.x, out.y, out.z) ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Refused", wide)
         self.assertIn("AoeStepOutcome::LedgeHeld", wide)
 
@@ -281,6 +281,21 @@ class HazardStepOut(unittest.TestCase):
             self.assertIn(needle, dispatch)
         for sig in (r"bool ai::LedgeHoldStepOutRefused\(", r"bool ai::LedgeHoldStepOutWalkRefused\("):
             self.assertIn("LedgeHoldStepOutRead(bot, hold)", body(impl, sig))
+
+    def test_a_step_on_a_ledge_row_breaks_a_cast_only_once_it_launched(self):
+        moves = text(self.MOVES)
+        move = body(moves, r"bool MovementAction::MoveTo2\(")
+        for needle in ("ai::LedgeHoldDefersCastCut(", "ai::LedgeHoldStepOutArmed(ai, bot)",
+                       "if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))",
+                       "if (castCutWaits && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))"):
+            self.assertIn(needle, move)
+        # the reaction's pick breaks no cast either
+        pick = body(text("ai/playerbot/PlayerbotAI.cpp"), r"bool PlayerbotAI::UpdateAIReaction\(uint32 elapsed, bool minimal, bool isStunned\)")
+        self.assertIn("!reaction->DefersCastBreak() && ReactionCastBreakDue(", pick)
+        self.assertIn("virtual bool ReactionDefersCastBreak() const { return false; }", text("ai/playerbot/strategy/Action.h"))
+        self.assertIn("return action ? action->ReactionDefersCastBreak() : false;", text("ai/playerbot/strategy/ReactionEngine.h"))
+        self.assertIn("ai::LedgeHoldStepOutArmed(ai, bot)",
+                      body(moves, r"bool AvoidAoeAction::ReactionDefersCastBreak\(\) const"))
 
     def test_a_held_step_and_a_reaction_step_are_named_in_the_trace(self):
         moves = text(self.MOVES)
