@@ -340,7 +340,7 @@ constexpr std::uint32_t kStandPullShotRecallsMax = kPullTriesPerUnit; // a no-wa
 constexpr std::uint32_t kStandPullShotAbortsMax = 8; // a no-walk stand pull's shot walk past StandPullShotAbortYd this many times pauses
 constexpr std::uint32_t kMaxPullsPerTarget = 3;  // a unit three fought pulls did not kill is out of reach
 // TortoiseBots.Run.DeferredOpenAnyStep: the holder must have this long left on the item (an item with no duration counts) and a
-// deferred open gets at most this many returns before the old behaviour (go on, return at a later loot row) is all it has.
+// deferred open gets at most this many returns: then it is closed (given up) and the run goes on without it.
 constexpr std::int32_t kDeferredOpenMinRemainSec = 90;
 constexpr std::uint32_t kDeferredOpenMaxReturns = 2;
 constexpr float kDeferredOpenWalkYdPerSec = 7.0f;      // the walk back is timed at this speed
@@ -5083,6 +5083,21 @@ struct Run
     // TortoiseBots.Run.DeferredOpenAnyStep: the later deferrals, in the order they were made: a second deferred open waits
     // here instead of overwriting the first (it takes the first's place once that one is opened or its object reads open).
     std::vector<DeferredOpen> deferredMore;
+    // TortoiseBots.Run.DeferredOpenAnyStep: the open rows that spent their returns (CloseSpentDeferredOpens): closed for the
+    // rest of the run, a later deferral of the same row passes it without a new entry.
+    std::unordered_set<std::size_t> deferredClosed;
+    // TortoiseBots.Run.DeferredOpenAnyStep: loot rows whose item the run's loot-ahead took from a body before reaching them,
+    // by LootRowKey (leg, seq), with the item instance a bag read showed for it (0: not seen yet). `used`: an open was done
+    // with that instance. Kept over wipes; a new run starts empty.
+    struct LootedAhead
+    {
+        std::uint64_t body = 0;
+        std::uint32_t item = 0;
+        std::uint64_t itemGuid = 0;
+        bool used = false;
+    };
+    std::unordered_map<std::uint32_t, LootedAhead> lootedAhead;
+    std::uint64_t openItemGuid = 0; // the item instance the carrier of the open order out held when it was sent (0: unread)
     // TortoiseBots.Run.RespawnedPackClears: the DB spawns the run saw dead during the step `stepDeadSpawnsStep` (spawn id ->
     // the run clock at the sighting), and the spawn ids whose clear was already written as an event. Both start over with the step.
     std::unordered_map<std::uint32_t, std::uint32_t> stepDeadSpawns;
@@ -7565,6 +7580,58 @@ inline bool RescueScanOpen(Run& r, float x, float y, float z)
     r.rescueAskOpenedMs = r.rescueClockMs;
     r.rescueAskLog.push_back(ask);
     return true;
+}
+
+inline std::uint32_t LootRowKey(const PlanStep& p)
+{
+    return (static_cast<std::uint32_t>(p.leg) << 16) | static_cast<std::uint32_t>(p.seq);
+}
+
+// TortoiseBots.Run.DeferredOpenAnyStep: the item of the later loot row `step` was taken from body `body` by the run's own
+// loot-ahead order.
+inline void NoteLootedAhead(Run& r, std::size_t step, std::uint64_t body)
+{
+    if (!Tuning().deferredOpenAnyStep || !r.plan || step >= r.plan->steps.size() || step <= r.step || !body)
+        return;
+    const PlanStep& p = r.plan->steps[step];
+    if (p.kind != PlanStepKind::Loot || !p.item)
+        return;
+    auto const known = r.lootedAhead.find(LootRowKey(p));
+    if (known != r.lootedAhead.end() && (known->second.used || known->second.body == body))
+        return;
+    // Loot-ahead acts only while no bag holds the item: an older unused record of it is stale.
+    for (auto it = r.lootedAhead.begin(); it != r.lootedAhead.end();)
+        if (it->second.item == p.item && !it->second.used)
+            it = r.lootedAhead.erase(it);
+        else
+            ++it;
+    Run::LootedAhead& e = r.lootedAhead[LootRowKey(p)];
+    e.body = body;
+    e.item = p.item;
+}
+
+// The one instance of `item` a bag read shows names the unused record still waiting for it.
+inline void NameLootedAheadItem(Run& r, std::uint32_t item, const std::vector<ItemHolderFact>& holders)
+{
+    if (holders.size() != 1 || !holders.front().itemGuid)
+        return;
+    std::uint64_t const guid = holders.front().itemGuid;
+    for (auto const& [key, e] : r.lootedAhead)
+        if (e.itemGuid == guid)
+            return;
+    for (auto& [key, e] : r.lootedAhead)
+        if (e.item == item && !e.itemGuid && !e.used)
+            e.itemGuid = guid;
+}
+
+// The open order out lit its object: the record of the instance it used (and only that one) is used.
+inline void NoteLootedAheadUsed(Run& r)
+{
+    if (!r.openItemGuid)
+        return;
+    for (auto& [key, e] : r.lootedAhead)
+        if (e.itemGuid == r.openItemGuid)
+            e.used = true;
 }
 
 inline void RetireLootAheadOrder(Run& r)
@@ -14544,6 +14611,23 @@ inline float LootRowBodyMarginYd(const Run& r, std::size_t row)
     return key < 0.0f ? 0.0f : key;
 }
 
+// The row counts as done: the item looted ahead from its body lit a brazier, and no open still to be lit needs one. While one
+// does, the row is played as usual (the body may have been another keeper's, and the row's own still carries its item).
+inline bool LootRowUsedAhead(const Run& r, const PlanStep& p)
+{
+    if (!Tuning().deferredOpenAnyStep || p.kind != PlanStepKind::Loot || !r.plan)
+        return false;
+    auto const it = r.lootedAhead.find(LootRowKey(p));
+    if (it == r.lootedAhead.end() || !it->second.used || it->second.item != p.item)
+        return false;
+    if (r.deferredOpen.active && r.deferredOpen.item == p.item)
+        return false;
+    for (Run::DeferredOpen const& d : r.deferredMore)
+        if (d.item == p.item)
+            return false;
+    return !StepNeedsItemLater(*r.plan, r.step, p.item);
+}
+
 inline bool LootRowEligible(const Run& r, std::size_t i)
 {
     if (!r.plan || i >= r.plan->steps.size())
@@ -14551,7 +14635,7 @@ inline bool LootRowEligible(const Run& r, std::size_t i)
     const PlanStep& p = r.plan->steps[i];
     if (p.kind != PlanStepKind::Loot || !p.item)
         return false;
-    if (InSkippedLegAt(r, i) || r.notCleared.count(i))
+    if (InSkippedLegAt(r, i) || r.notCleared.count(i) || LootRowUsedAhead(r, p))
         return false;
     if (r.playerLed && (r.playerLedDone.count(i) || !StepNeedsItemLater(*r.plan, i, p.item)))
         return false;
@@ -14701,6 +14785,13 @@ inline void DeferOpenPair(Run& r, std::size_t openIdx, std::uint32_t item, const
     d.resumeStep = static_cast<std::size_t>(-1);
     d.item = item;
     d.openEntry = r.plan->steps[openIdx].entry;
+    if (Tuning().deferredOpenAnyStep && r.deferredClosed.count(openIdx))
+    {
+        r.step = openIdx + 1;
+        ResetStep(r);
+        r.note = note + "; that open has no return left: given up, the run does not come back to it";
+        return;
+    }
     if (Tuning().deferredOpenAnyStep && r.deferredOpen.active)
     {
         if (!DeferredEntryAt(r, openIdx))
@@ -14760,6 +14851,8 @@ inline void ReturnToDeferredOpen(Run& r, std::size_t resumeStep, const std::stri
     r.deferredOpen.wipesAtReturn = r.wipes;
     if (anyStep)
     {
+        if (r.lootAhead.item == r.deferredOpen.item && !r.lootAhead.tried.empty())
+            NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
         ++r.deferredOpen.returns;
         SaveDeferredCounters(r, r.deferredOpen);
     }
@@ -14794,9 +14887,22 @@ inline Run::DeferredOpen EndDeferredOpen(Run& r, const char* how)
     return done;
 }
 
-// A return under way ends with the brazier NOT lit (the item is gone, the open is skipped): the entry stays deferred, the return
-// is used up (it was counted when it began), and the run is straight back on the step it left, with its counters. `wipe`: the
-// seen-dead spawns are not given back.
+// The returns belong to the brazier: an entry that has spent them is closed (given up) and the next deferral takes its place,
+// so it never holds another one back.
+inline void CloseSpentDeferredOpens(Run& r)
+{
+    while (r.deferredOpen.active && !r.deferredOpen.returning && r.deferredOpen.returns >= kDeferredOpenMaxReturns)
+    {
+        DeferredOpenEvent(r, "deferred-open-given-up", r.deferredOpen, "why=no return left: closed");
+        r.deferredClosed.insert(r.deferredOpen.openStep);
+        r.deferredOpen = Run::DeferredOpen{};
+        PromoteDeferredOpen(r);
+    }
+}
+
+// A return under way ends with the brazier NOT lit (the item is gone, the open is skipped): the entry stays deferred while it has
+// a return left (the one under way was counted when it began), and the run is straight back on the step it left, with its
+// counters. `wipe`: the seen-dead spawns are not given back.
 inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = false)
 {
     Run::DeferredOpen given = r.deferredOpen;
@@ -14805,8 +14911,9 @@ inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = 
     r.deferredOpen.hasSaved = false;
     r.deferredOpen.resumeStep = static_cast<std::size_t>(-1);
     DeferredOpenEvent(r, "deferred-open-given-up", r.deferredOpen, "why=" + why);
-    if (given.resumeStep >= r.plan->steps.size())
-        return;
+    CloseSpentDeferredOpens(r);
+    if (given.resumeStep > r.plan->steps.size())
+        return; // (== size: the loot row it left ended the plan, so the run is done)
     r.step = given.resumeStep;
     r.fighting = false;
     ResetStep(r);
@@ -14815,6 +14922,7 @@ inline void EndDeferredReturnNotLit(Run& r, const std::string& why, bool wipe = 
     RestoreDeferredCounters(r, given);
     r.note = "deferred open " + std::to_string(given.openEntry) + ": " + why + "; resuming at step " +
         std::to_string(given.resumeStep + 1);
+    StopAtUntil(r);
 }
 
 // Drop every deferral for the object `openEntry`, except the entry whose open row is `exceptStep` (the one being done now):
@@ -14854,23 +14962,49 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
         return;
     if (!r.deferredOpen.active && r.deferredMore.empty())
         return;
+    // A torch looted ahead that a complete bag read shows nobody carries, unused, was lost: its row is played as usual.
+    // Not judged on an open row, whose own use takes the item before the row is done.
+    const PlanStep* const now = Current(r);
+    std::size_t const orderOutAt = r.orderSent && now && now->kind == PlanStepKind::Open ? r.step
+        : static_cast<std::size_t>(-1);
+    for (const DeferredOpenRead& d : f.deferredOpenReads)
+    {
+        if (!d.bagsRead || !d.bagsComplete || d.openStep >= r.plan->steps.size())
+            continue;
+        std::uint32_t const item = r.plan->steps[d.openStep].item;
+        if (!d.holders.empty())
+        {
+            NameLootedAheadItem(r, item, d.holders);
+            continue;
+        }
+        if (now && now->kind == PlanStepKind::Open && now->item == item)
+            continue;
+        for (auto it = r.lootedAhead.begin(); it != r.lootedAhead.end();)
+            if (it->second.item == item && !it->second.used)
+                it = r.lootedAhead.erase(it);
+            else
+                ++it;
+    }
     for (const DeferredOpenRead& d : f.deferredOpenReads)
     {
         if (!d.objectReadable || !d.objectOpen)
             continue;
+        if (d.openStep == orderOutAt)
+            NoteLootedAheadUsed(r);
         if (Run::DeferredOpen* const e = DeferredEntryAt(r, d.openStep))
         {
             if (e == &r.deferredOpen && e->returning)
             {
                 // Opened by someone else on the way back: the step it came from is resumed.
                 Run::DeferredOpen const done = EndDeferredOpen(r, "object open");
-                if (done.resumeStep != static_cast<std::size_t>(-1) && done.resumeStep < r.plan->steps.size())
+                if (done.resumeStep != static_cast<std::size_t>(-1) && done.resumeStep <= r.plan->steps.size())
                 {
                     r.step = done.resumeStep;
                     ResetStep(r);
                     RestoreDeferredCounters(r, done);
                     r.note = "deferred open " + std::to_string(done.openEntry) + ": its object reads open; resuming at step " +
                         std::to_string(done.resumeStep + 1);
+                    StopAtUntil(r);
                 }
             }
             else if (e == &r.deferredOpen)
@@ -14883,7 +15017,7 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
         }
     }
     if (r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.anyStep &&
-        (f.dead > 0 || r.wipes > r.deferredOpen.wipesAtReturn) && r.deferredOpen.resumeStep < r.plan->steps.size())
+        (f.dead > 0 || r.wipes > r.deferredOpen.wipesAtReturn) && r.deferredOpen.resumeStep <= r.plan->steps.size())
     {
         // A pause and resume on the way back (the resume's own regroup walk) is no wipe and no death: only these end the return.
         bool const wipe = f.alive == 0 || !f.leadAlive || r.wipes > r.deferredOpen.wipesAtReturn;
@@ -14891,18 +15025,35 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
     }
 }
 
-// Out of combat, on any step past the deferred open: go back to it once the party carries its item (a complete bag read, a
-// living holder with kDeferredOpenMinRemainSec left or no duration, its object still shut, a path to its stand), at most
+// With TortoiseBots.Run.DeferredOpenAnyStep this is the ONLY way back to a deferred open, from any step and from a loot row:
+// out of combat, past the open, once the party carries its item (a complete bag read, its object still shut, a complete path to
+// its stand, a living holder whose item has kDeferredOpenMinRemainSec left and outlasts that walk, or has no duration), at most
 // kDeferredOpenMaxReturns times per entry. True when the return began (the tick is spent).
 inline bool DeferredOpenReturnTick(Run& r, const Facts& f)
 {
     if (!Tuning().deferredOpenAnyStep || !r.plan || !r.deferredOpen.active || r.deferredOpen.returning || r.untilHit)
         return false;
     if (f.anyInCombat || f.leadInCombat || r.fighting || r.regroup || r.walkBack || f.dead > 0 || !f.leadAlive ||
-        r.phase == Phase::AwaitPull || r.phase == Phase::AwaitTask || InEvent(r))
+        r.phase == Phase::AwaitPull || InEvent(r))
         return false;
     Run::DeferredOpen const& e = r.deferredOpen;
     if (e.returns >= kDeferredOpenMaxReturns || e.openStep >= r.plan->steps.size() || r.step <= e.openStep)
+        return false;
+    // On a loot row of the item itself the row is credited first and the return starts after it: the run must not resume at a
+    // body already emptied. A row that ends the run (the plan's last, or the last before `until`) gets no later tick: the holder
+    // below is its credit and the saved step is the one after it.
+    std::size_t resume = r.step;
+    const PlanStep* const s = Current(r);
+    bool endsRun = false;
+    if (s && s->kind == PlanStepKind::Loot && s->item == e.item)
+    {
+        if (r.step + 1 < UntilStopBound(r))
+            return false;
+        resume = r.step + 1;
+        endsRun = true;
+    }
+    // An order out keeps its answer, except the run-ending loot row's: with the item held that answer would end the run.
+    if (r.phase == Phase::AwaitTask && !endsRun)
         return false;
     const DeferredOpenRead* const d = DeferredReadFor(f, e.openStep);
     if (!d || !d->bagsRead || !d->bagsComplete || (d->objectReadable && d->objectOpen) || !d->pathRead || !d->pathOk)
@@ -14918,7 +15069,7 @@ inline bool DeferredOpenReturnTick(Run& r, const Facts& f)
         }
     if (!holder)
         return false;
-    ReturnToDeferredOpen(r, r.step, "item " + std::to_string(e.item) + " is in " + holder->name + "'s bags", true);
+    ReturnToDeferredOpen(r, resume, "item " + std::to_string(e.item) + " is in " + holder->name + "'s bags", true);
     return true;
 }
 
@@ -41964,6 +42115,8 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
+            if (!r.lootAhead.tried.empty())
+                NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
             r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ClearLootAheadMark(r);
@@ -41998,6 +42151,8 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
         if (f.lootAheadRead && f.lootAheadItemHeld)
         {
             std::string const holder = f.lootAheadHolder;
+            if (!r.lootAhead.tried.empty())
+                NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
             r.heldItems.insert(row.item);
             DropLootAheadDeathsOfItem(r, row.item);
             ForgetLootAhead(r);
@@ -42039,6 +42194,7 @@ TB_RUN_FN bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::ui
     if (f.lootAheadRead && f.lootAheadItemHeld)
     {
         std::string const holder = f.lootAheadHolder;
+        NoteLootedAhead(r, r.lootAhead.step, r.lootAhead.guid);
         r.heldItems.insert(row.item);
         DropLootAheadDeathsOfItem(r, row.item);
         ForgetLootAhead(r);
@@ -42140,6 +42296,8 @@ inline void LootAheadInCombatMaintenance(Run& r, const Facts& f, std::uint32_t d
     {
         bool const hadOrder = !r.lootAheadInCombat.order.empty();
         std::uint32_t const item = r.lootAheadInCombat.orderItem;
+        if (hadOrder && f.lootAheadInCombatRead && f.lootAheadInCombatItemHeld)
+            NoteLootedAhead(r, r.lootAheadInCombat.orderStep, r.lootAheadInCombat.orderGuid);
         RetireLootAheadInCombatOrder(r);
         r.lootAheadInCombat.fightActive = false;
         r.lootAheadInCombat.ordered.clear();
@@ -42168,6 +42326,7 @@ inline void LootAheadInCombatMaintenance(Run& r, const Facts& f, std::uint32_t d
     if (f.lootAheadInCombatRead && f.lootAheadInCombatItemHeld)
     {
         std::string const holder = f.lootAheadInCombatHolder;
+        NoteLootedAhead(r, r.lootAheadInCombat.orderStep, r.lootAheadInCombat.orderGuid);
         DropLootAheadDeathsOfItem(r, item);
         RetireLootAheadInCombatOrder(r);
         LootAheadNote(r, f.lootAheadOnDeath, "loot-ahead: in-combat loot of item " + std::to_string(item) + " is in " +
@@ -42419,6 +42578,8 @@ inline bool OpenProofStep(Run& r, const Facts& f, const PlanStep& s)
     std::string const what = std::string(s.kind == PlanStepKind::UseItem ? "use_item_at " : "open ") + std::to_string(s.entry);
     if (up)
     {
+        if (s.kind == PlanStepKind::Open && s.item)
+            NoteLootedAheadUsed(r);
         NextStep(r, what + " done: " + OpenProofName(s) + " is up");
         return true;
     }
@@ -42902,8 +43063,15 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     // The door already reads open (a player opened it, an earlier event did): nothing to use.
     if (s.kind == PlanStepKind::Open && DoorReadsOpen(s, f))
     {
+        if (r.orderSent)
+            NoteLootedAheadUsed(r);
         NextStep(r, "open " + std::to_string(s.entry) + ": door " + std::to_string(DoorObjectEntry(s)) +
             " reads open: done");
+        return;
+    }
+    if (!r.orderSent && LootRowUsedAhead(r, s))
+    {
+        NextStep(r, "loot " + std::to_string(s.entry) + ": torch already looted here and used at the brazier");
         return;
     }
     UpdateItemSighting(r, f, s);
@@ -42931,7 +43099,8 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
     if (s.kind == PlanStepKind::Loot && s.item && (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
         r.heldItems.insert(s.item);
     // The later keeper loot secured the deferred open's item: return to the deferred stand + open via cleared ground.
-    if (r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
+    // TortoiseBots.Run.DeferredOpenAnyStep on: no way back from here, the row is credited and DeferredOpenReturnTick decides.
+    if (!Tuning().deferredOpenAnyStep && r.deferredOpen.active && !r.deferredOpen.returning && s.kind == PlanStepKind::Loot &&
         s.item == r.deferredOpen.item && r.step > r.deferredOpen.openStep &&
         (f.carrierHasItem || f.partyHasItem || !f.itemHolder.empty()))
     {
@@ -43049,11 +43218,10 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
             return;
         }
         if (s.kind == PlanStepKind::Open && s.item && !openHasItem && Tuning().deferredOpenAnyStep && r.deferredOpen.active &&
-            r.deferredOpen.returning && r.deferredOpen.anyStep && r.deferredOpen.openStep == r.step &&
-            r.deferredOpen.returns < kDeferredOpenMaxReturns && !TaskBagsUnclean(f, r))
+            r.deferredOpen.returning && r.deferredOpen.anyStep && r.deferredOpen.openStep == r.step && !TaskBagsUnclean(f, r))
         {
-            // The torch is gone on the way back (a return ends in exactly two ways: the brazier lit, or not): the entry stays deferred,
-            // that return is used up, and the run goes straight back to the step it left, no row in between played or marked.
+            // The torch is gone on the way back (a return ends in exactly two ways: the brazier lit, or not): that return is used
+            // up (the last one closes the entry) and the run goes straight back to the step it left, no row in between played.
             EndDeferredReturnNotLit(r, "the item is not in a bag any more");
             return;
         }
@@ -43061,7 +43229,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         {
             // TortoiseBots.Run.DeferredOpenAnyStep: a second open may be deferred beside one already deferred, and a remembered
             // hold does not stop it when this complete bag read shows nobody carries the item now.
-            // A return that is on its last use falls through to the pause below, as with the key off: nothing new is deferred under it.
+            // A return under way at this row with an unreadable bag read defers nothing new: it falls through to the retry below.
             bool const anyStep = Tuning().deferredOpenAnyStep &&
                 !(r.deferredOpen.active && r.deferredOpen.returning && r.deferredOpen.openStep == r.step);
             if ((!r.deferredOpen.active || anyStep) && !r.missing.count(s.item) && f.itemPlayer.empty() &&
@@ -43278,7 +43446,15 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         if (s.kind == PlanStepKind::Loot)
             order = LootOrderText(r, s, bot, f);
         else if (s.kind == PlanStepKind::Open)
+        {
+            if (s.item)
+                NameLootedAheadItem(r, s.item, f.taskItemHolders);
+            r.openItemGuid = 0;
+            for (ItemHolderFact const& h : f.taskItemHolders)
+                if (h.name == openCarrier)
+                    r.openItemGuid = h.itemGuid;
             order = "open " + EntryArg(s.entry, s.x, s.y, s.z) + " " + openCarrier;
+        }
         else
             order = "use " + std::to_string(s.entry) + " " + f.carrier;
         return;
@@ -43415,7 +43591,10 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         return;
     }
     if (s.kind == PlanStepKind::Open && s.item)
+    {
         r.heldItems.erase(s.item);
+        NoteLootedAheadUsed(r);
+    }
     NextStep(r, kind + " done");
 }
 
@@ -56113,7 +56292,10 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         return order;
     LootAheadInCombatMaintenance(r, f, dt);
     // TortoiseBots.Run.DeferredOpenAnyStep: an object read open leaves its entry; a death on the way back ends the return.
+    bool const untilWasHit = r.untilHit;
     DeferredOpenWatchTick(r, f);
+    if (r.state != State::Running || r.untilHit != untilWasHit)
+        return order; // the return it ended stood at the until stop: no order of that step goes out
     const PlanStep* s = Current(r);
     if (!s)
     {

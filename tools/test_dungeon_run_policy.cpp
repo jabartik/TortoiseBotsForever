@@ -114843,8 +114843,9 @@ static void TestBrdR2TorchBurnsOutOnReturn()
         }
         else
         {
-            // None left: the pause as with the key off, and nothing is deferred again.
-            CHECK(r.state == State::Paused && r.step == 1 && r.deferredMore.empty());
+            // None left: the brazier is closed (given up) and the run is back on the step it left, never paused at it.
+            CHECK(r.state == State::Running && r.step == 2 && !r.deferredOpen.active && r.deferredMore.empty());
+            CHECK(BrdHasEvent(r, "deferred-open-given-up"));
         }
     }
 }
@@ -114976,6 +114977,378 @@ static void TestBrdR2AllFourKeysTogether()
     Tick(r, f);
     CHECK(BrdHasEvent(r, "respawned-pack-cleared") && r.pullTries.count(3) == 0);
     CHECK(r.state != State::Paused || r.note.find("pull-step") == std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
+// BRD Lyceum round 3: one decision for every return (from any step and from a loot row), the loot row is credited before the
+// return starts, and the returns belong to the brazier (a spent one is closed and the next may start).
+// ---------------------------------------------------------------------------
+static Facts BrdR3LootFacts(DeferredOpenRead const& d)
+{
+    Facts f = Party(1331.28f);
+    f.leadY = -462.23f; f.leadZ = -91.935f;
+    f.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+    f.partyHasItem = true;
+    f.itemHolder = "Healy";
+    f.deferredOpenReads = {d};
+    return f;
+}
+
+// Open A deferred, the run on the torch's loot row (index 6).
+static Run BrdR3AtLootRow(DungeonPlan const& plan)
+{
+    Run r = Start(&plan);
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A");
+    r.step = 6;
+    ResetStep(r);
+    r.restDue = false;
+    return r;
+}
+
+// 1. The loot row asks the same question as every other step: a torch that cannot make the walk, no complete path or no return
+// left is no way back; the row is credited and the run goes on.
+static void TestBrdR3LootRowAsksTheSameGate()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    struct Case { std::int32_t remain; float len; bool pathOk; std::uint32_t returns; };
+    Case const cases[] = {{3, 0.0f, true, 0}, {300, 0.0f, false, 0}, {100, 700.0f, true, 0}, {300, 0.0f, true, 2}};
+    for (Case const& c : cases)
+    {
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        r.deferredOpen.returns = c.returns;
+        DeferredOpenRead d = BrdRead(1, c.remain, true, true, c.pathOk);
+        d.pathLengthYd = c.len;
+        Facts f = BrdR3LootFacts(d);
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning);
+        CHECK(r.step == 7);
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning && r.step >= 7);
+    }
+}
+
+// 2. The torch is already in the bags on entering its loot row: the row is credited first, then the return starts, and the
+// run resumes after it (never at the emptied body). A loot row that ends the plan returns all the same.
+static void TestBrdR3LootRowCreditedBeforeTheReturn()
+{
+    TuningGuard guard;
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        Facts f = BrdR3LootFacts(BrdRead(1, 300));
+        Tick(r, f);
+        CHECK(r.step == 7 && !r.deferredOpen.returning);
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 7 && r.step == 0);
+        r.step = 1;
+        NextStep(r, "open 174744: done");
+        CHECK(r.step == 7 && !r.deferredOpen.active && r.state == State::Running);
+    }
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        plan.steps.pop_back(); // the loot row is the last one
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        Facts f = BrdR3LootFacts(BrdRead(1, 300));
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 7 && r.step == 0);
+        r.step = 1;
+        NextStep(r, "open 174744: done");
+        CHECK(r.state == State::Done && !r.deferredOpen.active);
+    }
+    // The same row with its loot order out, and a return from it that fails (a death on the way): the run ends, at the plan's
+    // end or at the `until` stop, with no row of it played.
+    for (bool until : {false, true})
+    {
+        DungeonPlan plan = BrdDeferPlan();
+        if (!until)
+            plan.steps.pop_back();
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = BrdR3AtLootRow(plan);
+        if (until)
+            r.untilStep = 7;
+        r.orderSent = true;
+        EnterPhase(r, Phase::AwaitTask);
+        Facts f = BrdR3LootFacts(BrdRead(1, 300));
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.deferredOpen.resumeStep == 7 && r.step == 0);
+        f.dead = 1;
+        f.alive = 4;
+        std::string const order = Tick(r, f);
+        CHECK(r.state == State::Done && order.empty() && r.untilHit == until);
+    }
+}
+
+// 3. Both braziers deferred: A spends its two returns (a death on each way back) and is closed; B starts at once, and A met
+// again is not taken up a third time.
+static void TestBrdR3SpentBrazierDoesNotBlockTheNext()
+{
+    TuningGuard guard;
+    DungeonPlan plan = BrdDeferPlan();
+    BrdKeys k; k.deferred = true; BrdSet(k);
+    Run r = Start(&plan);
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A");
+    r.step = 4;
+    DeferOpenPair(r, 4, 11885, "B");
+    ResetStep(r);
+    r.restDue = false;
+    Facts f = Party(1291.0f);
+    f.leadY = -414.0f; f.leadZ = -92.0f;
+    f.members = {MemberAt("Tanky", 1291.0f, -414.0f, -92.0f, 0.0f)};
+    f.deferredOpenReads = {BrdRead(1, 300), BrdRead(4, 300)};
+    auto untilReturn = [&]()
+    {
+        for (int i = 0; i < 10 && !r.deferredOpen.returning; ++i)
+        {
+            r.restDue = false;
+            Tick(r, f);
+        }
+    };
+    for (std::uint32_t n = 1; n <= 2; ++n)
+    {
+        untilReturn();
+        CHECK(r.deferredOpen.returning && r.deferredOpen.openStep == 1 && r.deferredOpen.returns == n);
+        f.dead = 1;
+        f.alive = 4;
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning && r.step == 5);
+        f.dead = 0;
+        f.alive = 5;
+    }
+    untilReturn();
+    CHECK(r.deferredOpen.returning && r.deferredOpen.openStep == 4 && r.deferredOpen.returns == 1 && r.step == 3);
+    CHECK(r.deferredMore.empty());
+    // A wipe go-back that meets open A again defers past it without a new entry.
+    r.step = 1;
+    DeferOpenPair(r, 1, 11885, "A again");
+    CHECK(r.step == 2 && r.deferredMore.empty() && r.deferredOpen.openStep == 4);
+}
+
+// 4. The torch looted ahead of its row and used at the brazier: that row is done. When the run comes to it, again after a wipe
+// too, it is skipped with one line and never asks the emptied body. A torch lost unused leaves the row as it was.
+static void TestBrdR3LootedAheadRowIsDone()
+{
+    TuningGuard guard;
+    DungeonPlan plan;
+    plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+        BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+        BrdRow(PlanStepKind::Move, 3, 1250.0f, -377.9f, -91.9f), // a long walk: the run is on it while the body is looted
+        BrdRow(PlanStepKind::Loot, 7, 1331.28f, -462.23f, -91.935f, 9956, 11885),
+        BrdRow(PlanStepKind::Move, 8, 1900.0f, -400.0f, -90.0f)};
+    std::string const line = "torch already looted here and used at the brazier";
+    for (bool used : {true, false})
+    {
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        DeferOpenPair(r, 1, 11885, "A");
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {MemberAt("Tanky", 1306.7f, -377.9f, -91.9f, 0.0f)};
+        OwnUnitFact body;
+        body.guid = 201; body.state = OwnUnitState::Dead; body.entry = 9956;
+        body.x = 1310.0f; body.y = -377.9f; body.z = -91.9f; body.corpseRemainSec = 120;
+        CHECK(NoteLootAheadDeath(r, f, body));
+        f.lootAheadOnDeath = true;
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+        f.rescueRead = true;
+        f.rescueReadX = body.x; f.rescueReadY = body.y; f.rescueReadZ = body.z;
+        std::string order;
+        for (int i = 0; i < 6 && order.compare(0, 5, "loot ") != 0; ++i)
+        {
+            r.restDue = false;
+            order = Tick(r, f);
+        }
+        CHECK(order.compare(0, 5, "loot ") == 0);
+        // The torch is in the bags before the run is at its row. With no way back yet the run stays where it is.
+        f.lootAheadItemHeld = true;
+        f.lootAheadHolder = "Healy";
+        f.deferredOpenReads = {BrdRead(1, 300, true, true, false)};
+        Tick(r, f);
+        CHECK(!r.deferredOpen.returning);
+        f.lootAheadItemHeld = false;
+        f.lootAheadRead = false;
+        if (used)
+        {
+            f.deferredOpenReads = {BrdRead(1, 300)};
+            r.restDue = false;
+            Tick(r, f);
+            CHECK(r.deferredOpen.returning && r.step == 0);
+            r.step = 1;
+            ResetStep(r);
+            r.restDue = false;
+            Facts g = Party(1330.14f);
+            g.leadY = -508.858f; g.leadZ = -88.871f;
+            g.members = {MemberAt("Tanky", 1330.14f, -508.858f, -88.871f, 0.0f)};
+            g.carrier = "Healy";
+            g.carrierHasItem = true;
+            g.partyHasItem = true;
+            g.taskItemHolders = BrdRead(1, 300).holders;
+            std::string open;
+            for (int i = 0; i < 4 && r.step == 1; ++i)
+            {
+                std::string const o = Tick(r, g);
+                if (!o.empty())
+                    open = o;
+            }
+            CHECK(open.compare(0, 5, "open ") == 0 && r.step == 2 && !r.deferredOpen.active);
+        }
+        else
+        {
+            // The torch burns out unused: a complete bag read shows nobody carries it.
+            DeferredOpenRead none = BrdRead(1, 300, true, true, false);
+            none.holders.clear();
+            f.deferredOpenReads = {none};
+            Tick(r, f);
+        }
+        auto atRow = [&]()
+        {
+            r.step = 3;
+            ResetStep(r);
+            r.restDue = false;
+            Facts h = Party(1331.28f);
+            h.leadY = -462.23f; h.leadZ = -91.935f;
+            h.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+            std::string const o = Tick(r, h);
+            if (!o.empty())
+                OrderRefused(r, o, kBrdGone, &h);
+        };
+        atRow();
+        if (used)
+        {
+            CHECK(r.state == State::Running && r.step == 4);
+            CHECK(r.note.find(line) != std::string::npos);
+            // A wipe return walks back over it: still done.
+            atRow();
+            CHECK(r.state == State::Running && r.step == 4 && r.note.find(line) != std::string::npos);
+        }
+        else
+            CHECK(r.note.find(line) == std::string::npos && !(r.state == State::Running && r.step == 4));
+    }
+}
+
+// 5. Which torch lit the brazier decides: the row is done only when the torch the run took from that row's body was the one
+// used, and no brazier still to be lit needs one. Else the row is played as usual. A brazier that reads open while our open
+// order is out counts as lit by it.
+static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
+{
+    TuningGuard guard;
+    struct Case { bool brazierB; std::uint64_t litWith; bool seenOpen; bool skipped; };
+    Case const cases[] = {
+        {true, 9, false, false},  // a torch from an added keeper lights A, B still needs one: the row is played
+        {false, 10, false, false}, // another torch lit A: the row is played
+        {false, 9, true, true},   // A reads open while the open order is out
+    };
+    for (Case const& c : cases)
+    {
+        DungeonPlan plan;
+        plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+            BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+            BrdRow(PlanStepKind::Move, 3, 1250.0f, -377.9f, -91.9f),
+            BrdRow(PlanStepKind::Loot, 7, 1331.28f, -462.23f, -91.935f, 9956, 11885),
+            BrdRow(PlanStepKind::Move, 8, 1900.0f, -400.0f, -90.0f)};
+        if (c.brazierB)
+            plan.steps.push_back(BrdRow(PlanStepKind::Open, 9, 1360.14f, -528.858f, -88.871f, 174745, 11885));
+        BrdKeys k; k.deferred = true; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 1;
+        DeferOpenPair(r, 1, 11885, "A");
+        ResetStep(r);
+        r.restDue = false;
+        Facts f = Party(1306.7f);
+        f.leadY = -377.9f; f.leadZ = -91.9f;
+        f.members = {MemberAt("Tanky", 1306.7f, -377.9f, -91.9f, 0.0f)};
+        OwnUnitFact body;
+        body.guid = 201; body.state = OwnUnitState::Dead; body.entry = 9956;
+        body.x = 1310.0f; body.y = -377.9f; body.z = -91.9f; body.corpseRemainSec = 120;
+        CHECK(NoteLootAheadDeath(r, f, body));
+        f.lootAheadOnDeath = true;
+        f.lootAheadRead = true;
+        f.lootAheadCarrier = "Tanky";
+        f.rescueRead = true;
+        f.rescueReadX = body.x; f.rescueReadY = body.y; f.rescueReadZ = body.z;
+        std::string order;
+        for (int i = 0; i < 6 && order.compare(0, 5, "loot ") != 0; ++i)
+        {
+            r.restDue = false;
+            order = Tick(r, f);
+        }
+        CHECK(order.compare(0, 5, "loot ") == 0);
+        f.lootAheadItemHeld = true;
+        f.lootAheadHolder = "Healy";
+        f.deferredOpenReads = {BrdRead(1, 300, true, true, false)};
+        Tick(r, f);
+        f.lootAheadItemHeld = false;
+        f.lootAheadRead = false;
+        DeferredOpenRead back = BrdRead(1, 300);
+        back.holders[0].itemGuid = 9;
+        f.deferredOpenReads = {back};
+        r.restDue = false;
+        Tick(r, f);
+        CHECK(r.deferredOpen.returning && r.step == 0);
+        r.step = 1;
+        ResetStep(r);
+        r.restDue = false;
+        Facts g = Party(1330.14f);
+        g.leadY = -508.858f; g.leadZ = -88.871f;
+        g.members = {MemberAt("Tanky", 1330.14f, -508.858f, -88.871f, 0.0f)};
+        g.carrier = "Healy";
+        g.carrierHasItem = true;
+        g.partyHasItem = true;
+        g.taskItemHolders = back.holders;
+        g.taskItemHolders[0].itemGuid = c.litWith;
+        std::string const open = Tick(r, g);
+        CHECK(open.compare(0, 5, "open ") == 0);
+        if (c.seenOpen)
+        {
+            g.carrierBusy = true;
+            g.deferredOpenReads = {BrdRead(1, 300, true, true, true, true)};
+        }
+        for (int i = 0; i < 3 && r.step == 1; ++i)
+            Tick(r, g);
+        CHECK(r.step == 2 && !r.deferredOpen.active);
+        r.step = 3;
+        ResetStep(r);
+        r.restDue = false;
+        Facts h = Party(1331.28f);
+        h.leadY = -462.23f; h.leadZ = -91.935f;
+        h.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+        std::string const atRow = Tick(r, h);
+        if (c.skipped)
+        {
+            CHECK(r.state == State::Running && r.step == 4 && atRow.empty());
+            continue;
+        }
+        CHECK(r.step == 3 && atRow.compare(0, 5, "loot ") == 0);
+        if (!c.brazierB)
+            continue;
+        // The row's own keeper gives B its torch.
+        h.carrier = "Healy";
+        h.partyHasItem = true;
+        h.itemHolder = "Healy";
+        for (int i = 0; i < 3 && r.step == 3; ++i)
+            Tick(r, h);
+        CHECK(r.step == 4);
+        r.step = 5;
+        ResetStep(r);
+        r.restDue = false;
+        Facts b = Party(1360.14f);
+        b.leadY = -528.858f; b.leadZ = -88.871f;
+        b.members = {MemberAt("Tanky", 1360.14f, -528.858f, -88.871f, 0.0f)};
+        b.carrier = "Healy";
+        b.carrierHasItem = true;
+        b.partyHasItem = true;
+        std::string const second = Tick(r, b);
+        CHECK(second.compare(0, 5, "open ") == 0 && second.find("174745") != std::string::npos);
+    }
 }
 
 // The four keys are one table: defaults, and every default is the old behaviour.
@@ -117849,6 +118222,11 @@ int main()
     TestBrdR2WipeAndPauseOnTheWayBack();
     TestBrdR2SkipDuringReturnIsNotDone();
     TestBrdR2AllFourKeysTogether();
+    TestBrdR3LootRowAsksTheSameGate();
+    TestBrdR3LootRowCreditedBeforeTheReturn();
+    TestBrdR3SpentBrazierDoesNotBlockTheNext();
+    TestBrdR3LootedAheadRowIsDone();
+    TestBrdR3LootedAheadRowNeedsItsOwnTorch();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
