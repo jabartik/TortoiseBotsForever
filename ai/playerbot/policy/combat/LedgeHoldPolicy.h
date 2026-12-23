@@ -177,28 +177,48 @@ namespace ai
     }
 
     // The net over a pet or guardian of a member, whatever gave it the motion or the victim: true = it stops and returns to its
-    // owner (LedgeHoldPetRecallAllowed says whether it may walk). The members' rule (LedgeHoldNetStops) first. A pet already past
-    // the line (at any depth) whose victim is past it too comes back as well: that unit can't be reached from this side. Not while
-    // the owner is over there himself (3 yd or more past), and never a pet with no floor under it or in the pit.
+    // owner (LedgeHoldPetRecallAllowed says whether it may walk). Never a pet with no floor under it or in the pit. With the owner
+    // past the line on the pet's side it stays with him: only a walk farther out than both of them is stopped (by less than 3 yd
+    // past, as a member's). Otherwise the members' rule (LedgeHoldNetStops), and a pet past the line (at any depth) whose victim is
+    // past it too comes back as well: that unit can't be reached from the owner's side.
     inline bool LedgeHoldPetNetStops(LedgeHold const& l, float petX, float petY, bool petHasFloor, bool petInPit,
         float ownerX, float ownerY, bool hasTarget, float targetX, float targetY, std::vector<LedgeHoldXY> const& remaining)
     {
         if (!l.on || !petHasFloor || petInPit)
             return false;
+        float const here = LedgeHoldSignedYd(l, petX, petY), owner = LedgeHoldSignedYd(l, ownerX, ownerY);
+        if (here <= -kLedgeHoldNetPastYd && owner <= -kLedgeHoldNetPastYd)
+        {
+            if (here <= -kLedgeHoldRouteMarginYd)
+                return false;
+            float const farthest = std::min(here, owner) - kLedgeHoldNetPastYd;
+            for (LedgeHoldXY const& p : remaining)
+                if (LedgeHoldSignedYd(l, p.x, p.y) <= farthest)
+                    return true;
+            return false;
+        }
         if (LedgeHoldNetStops(l, petX, petY, petHasFloor, petInPit, remaining))
             return true;
-        return hasTarget && LedgeHoldSignedYd(l, petX, petY) <= -kLedgeHoldNetPastYd &&
-            LedgeHoldSignedYd(l, targetX, targetY) <= -kLedgeHoldNetPastYd &&
-            LedgeHoldSignedYd(l, ownerX, ownerY) > -kLedgeHoldRouteMarginYd;
+        return hasTarget && here <= -kLedgeHoldNetPastYd && LedgeHoldSignedYd(l, targetX, targetY) <= -kLedgeHoldNetPastYd;
     }
 
-    // The last marked row whose fight is not over: a marked current row is it; on an unmarked one the kept row lasts while any
-    // member is in combat.
+    // The motion a chase generator with no spline yet states, added to `remaining`: a member walks to its target. A pet or guardian
+    // states none: a ranged one that shoots from where it stands keeps such a chase for as long as the fight lasts.
+    inline bool LedgeHoldChaseWaitingMotion(bool moverIsMember, float targetX, float targetY, std::vector<LedgeHoldXY>& remaining)
+    {
+        if (!moverIsMember)
+            return false;
+        remaining.push_back(LedgeHoldXY{targetX, targetY});
+        return true;
+    }
+
+    // The last marked row whose fight is not over. Only a fight seen while that row was current outlives it: a marked current row is
+    // kept while a member is in combat (and dropped while none is), and on an unmarked row the kept one lasts until nobody fights.
     constexpr std::size_t kNoLedgeFightStep = static_cast<std::size_t>(-1);
     inline std::size_t LedgeHoldFightStepNext(std::size_t kept, std::size_t current, bool currentMarked, bool anyInCombat)
     {
-        if (currentMarked)
-            return current;
-        return anyInCombat ? kept : kNoLedgeFightStep;
+        if (!anyInCombat)
+            return kNoLedgeFightStep;
+        return currentMarked ? current : kept;
     }
 }

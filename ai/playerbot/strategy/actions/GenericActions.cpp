@@ -793,7 +793,9 @@ void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Unit* pet, bool fol
     pet->StopMoving();
     if (!follow)
     {
-        // The walk to the owner would cross the line: the pet holds here, and its own motion is cleared so nothing walks it on.
+        // The walk to the owner would cross the line: the pet's attack ends, it holds here, and its own motion is cleared so
+        // nothing walks it on.
+        pet->AttackStop();
         pet->GetMotionMaster()->Clear();
         pet->GetMotionMaster()->MoveIdle();
         return;
@@ -824,7 +826,9 @@ void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Unit* pet, bool fol
         pet->GetMotionMaster()->MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle());
         return;
     }
-    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
+    // A pet ordered to stay keeps that order: the same stay ends its attack where it stands.
+    bool const stays = pet->GetCharmInfo() && pet->GetCharmInfo()->HasStayCommand();
+    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(stays ? COMMAND_STAY : COMMAND_FOLLOW);
     tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
 }
 

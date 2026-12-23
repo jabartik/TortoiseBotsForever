@@ -488,6 +488,19 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         calm = body(text("runtime/DungeonRunPolicy.h"), r"inline void LedgeHoldCalmTick\(Run& r, const Facts& f, std::uint32_t dt\)")
         self.assertIn("ai::LedgeHoldFightStepNext(", calm)
 
+    def test_a_ranged_pet_keeps_its_shot_and_a_stay_order_stays(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        remaining = body(impl, r"bool LedgeHoldNetRemaining\(")
+        self.assertIn("ai::LedgeHoldChaseWaitingMotion(mover->ToPlayer() != nullptr", remaining)
+        recall = body(text("ai/playerbot/strategy/actions/GenericActions.cpp"), r"void ai::LedgeHoldNetPetRecall\(")
+        self.assertIn("HasStayCommand()", recall)
+        self.assertIn("stays ? COMMAND_STAY : COMMAND_FOLLOW", recall)
+
+    def test_a_pet_that_only_holds_ends_its_attack(self):
+        recall = body(text("ai/playerbot/strategy/actions/GenericActions.cpp"), r"void ai::LedgeHoldNetPetRecall\(")
+        hold = recall[recall.index("if (!follow)"):]
+        self.assertIn("pet->AttackStop();", hold[:hold.index("return;")])
+
     def test_every_refusal_is_named_in_the_ledge_hold_event(self):
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         beyond = body(impl, r"bool ai::LedgeHoldBeyondFor\(")
