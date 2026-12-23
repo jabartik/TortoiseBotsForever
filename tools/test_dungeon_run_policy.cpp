@@ -11968,6 +11968,20 @@ static void TestDeadPlayerIsGoneBackFor()
         Facts f = scene(75.0f, false, "");
         CHECK(Tick(r, f) != back && r.playerLine.find("no bot alive can resurrect") != std::string::npos);
     }
+    // Two dead players: the nearer body is walked to, whichever is read last (one in another copy must not hide the other).
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        PlayerFact far = f.players.front();
+        far.name = "Rogue";
+        far.yd = 1000.0f;
+        far.x = 500.0f;
+        f.players.push_back(far);
+        Tick(r, f);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+        CHECK(r.playerLine.empty());
+    }
     // A released ghost runs back by himself; a party with no player is as before.
     {
         Run r = regroup();

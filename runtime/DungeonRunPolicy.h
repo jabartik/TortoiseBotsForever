@@ -55941,9 +55941,9 @@ constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
 constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
 inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
-    const PlayerFact* dead = nullptr;
+    const PlayerFact* dead = nullptr; // the nearest: one in another copy must not hide one the bots can reach
     for (const PlayerFact& p : f.players)
-        if (!p.alive && p.online && p.onMap && !p.ghost)
+        if (!p.alive && p.online && p.onMap && !p.ghost && (!dead || p.yd < dead->yd))
             dead = &p;
     if (!dead)
     {
