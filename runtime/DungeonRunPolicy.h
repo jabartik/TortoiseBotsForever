@@ -814,6 +814,8 @@ constexpr std::uint8_t kRestCapStopHostile = 8u;
 constexpr std::uint8_t kRestCapStopCombat = 16u;
 constexpr std::uint8_t kRestCapStopStalled = 32u;
 constexpr std::uint32_t kRestRepeatMs = 20000;
+// The most a full-flag rest row waits past its lines for them to hold quiet (TortoiseBots.Run.RestSettleMs).
+constexpr std::uint32_t kRestSettleMaxMs = 30000;
 // #947 (mara-9): a rest refused because a bot is still in combat (the flags linger some seconds after the last enemy dies) is sent again after this
 // long, not after the full kRestRepeatMs: a 20 s resend left the party standing out of combat for up to 20 s before the first drink.
 constexpr std::uint32_t kRestCombatRetryMs = 3000;
@@ -2211,6 +2213,9 @@ struct MemberFact
     // It is seated (a meal or drink aura up, or its stand state is not stand): a member revived away from the lead waits
     // for its drink to end before the bring (ReviveBringTick, kReviveBringStandMs at most). Unread: false (standing).
     bool resting = false;
+    // A non-melee spell cast or channel running now (a buff on the way): a full-flag rest row does not settle over it
+    // (TortoiseBots.Run.RestSettleMs). Unread: false.
+    bool casting = false;
     // The run's return hold or the glue's revive hold (PlayerbotAI::ReturnHeld): the bot stands still for a summon or
     // a teleport return, so it takes no crowd control mark (RunCcBotFor).
     bool held = false;
@@ -3794,6 +3799,14 @@ struct Run
     // The current `rest` row's own clock, every Rest stint on it counted (the meal hold's too): its 60 s cap is the
     // row's, so a meal wait started after a capped rest cannot add a second one.
     std::uint32_t restRowMs = 0;
+    // TortoiseBots.Run.RestSettleMs on a full-flag rest row: the lines have been met with nobody casting or drinking
+    // (restQuiet) for restQuietMs; restMet: the lines read met on the last rest tick; restSettling / restSettleSpentMs:
+    // the wait past the first tick they were met, bounded for the row by kRestSettleMaxMs.
+    bool restQuiet = false;
+    std::uint32_t restQuietMs = 0;
+    bool restMet = false;
+    bool restSettling = false;
+    std::uint32_t restSettleSpentMs = 0;
     // The rest cap extension (TortoiseBots.Run.RestCapExtend): the party's minimum readings one window ago, so a
     // full-flag rest row at its cap can tell a party still drinking or regenerating from one that stalled.
     std::uint32_t restWindowMs = 0; // how long ago the sample was taken
@@ -7452,6 +7465,9 @@ inline void ResetRestCapExtend(Run& r)
     r.restWindowManaPct = 0;
     r.restRising = false;
     r.restCapStops = 0;
+    r.restQuiet = false; // the settle's own stretch starts over too; its spent wait is the row's (restSettleSpentMs)
+    r.restQuietMs = 0;
+    r.restMet = false;
 }
 
 // The pull stand's state of one step (HoldForShot).
@@ -8174,6 +8190,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.restDue = true;
     r.eatWaitMs = 0;
     r.restRowMs = 0;
+    r.restSettling = false;
+    r.restSettleSpentMs = 0;
     ResetRestCapExtend(r);
     r.fullRestCapShort = false;
     r.wipeFullRestKeepStep = static_cast<std::size_t>(-1); // a step entered again (a skip, a resume that used it) keeps no full-rest owed from a cap pause
@@ -57451,7 +57469,10 @@ inline bool HazardRestTick(Run& r, const Facts& f, const RestLines& lines, std::
             bool const ours = Tuning().hazardRest && s && r.state == State::Running && r.phase == Phase::Begin &&
                 r.step == r.hazardRestResumeStep && !f.anyInCombat && HazardRestHolder(r, f) == 0;
             r.hazardRestResume = false;
-            if (ours && !Rested(f, r.hazardRestEnd))
+            // A settling full-flag row goes back to its rest even when its lines are met: the rest tick ends it.
+            bool const toSettle = s && s->kind == PlanStepKind::Rest && (s->flags & ai::kPlanFlagRestFull) &&
+                Tuning().restSettleMs;
+            if (ours && (!Rested(f, r.hazardRestEnd) || toSettle))
             {
                 EnterPhase(r, Phase::Rest);
                 ResetRestCapExtend(r);
@@ -60137,6 +60158,24 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // The hold's rest ends on its own line (or its clock), never on the ordinary rest lines: a pull line set above
         // them would end and restart the rest every tick, sending `rest` at every tick instead of the resend cadence.
         bool const rested = Rested(f, gate) && !r.restForPullMana;
+        // TortoiseBots.Run.RestSettleMs: a full-flag row is met only once its lines have held that long with nobody
+        // casting or drinking. The buffs a bot casts when it stands up again cost mana (Krol'dok: met at 94 %, 65-72 %
+        // at the pull): under the lines again the rest goes on, and the drink goes out at once.
+        bool settled = rested;
+        if (fullRestRow && Tuning().restSettleMs)
+        {
+            if (r.restSettling)
+                r.restSettleSpentMs += dt;
+            r.restSettling = r.restSettling || rested;
+            bool const quiet = rested && f.eating == 0 &&
+                std::none_of(f.members.begin(), f.members.end(), [](const MemberFact& m) { return m.casting; });
+            r.restQuietMs = quiet && r.restQuiet ? r.restQuietMs + dt : 0;
+            r.restQuiet = quiet;
+            if (r.restMet && !rested)
+                r.restRepeatMs = kRestRepeatMs;
+            r.restMet = rested;
+            settled = rested && ((quiet && r.restQuietMs >= Tuning().restSettleMs) || r.restSettleSpentMs >= kRestSettleMaxMs);
+        }
         if (combatLetGo)
         {
             r.restForEating = false;
@@ -60147,7 +60186,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             EnterPhase(r, Phase::Begin);
             r.note = "rest skipped: the party is in combat with units it cannot attack only";
         }
-        else if (eventHolds || rested || lightDone || pullManaDone || pullManaWaitDone || capHit ||
+        else if (eventHolds || settled || lightDone || pullManaDone || pullManaWaitDone || capHit ||
             (r.restForEating && (f.eating == 0 || r.eatWaitMs >= Tuning().restCapMs)))
         {
             if (rested)
@@ -60176,7 +60215,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.restForPullMana)
                 r.pullManaHoldMs += dt; // the pull's own clock runs while its rest does
             r.restRepeatMs += dt;
-            if (r.restRepeatMs >= kRestRepeatMs)
+            // While a met row only waits to settle, no drink is ordered again: it would keep the party drinking.
+            bool const waitsToSettle = rested && !settled;
+            if (r.restRepeatMs >= kRestRepeatMs && !waitsToSettle)
             {
                 r.restRepeatMs = 0;
                 order = "rest";

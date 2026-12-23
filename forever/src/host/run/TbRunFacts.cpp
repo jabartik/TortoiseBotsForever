@@ -1789,6 +1789,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             bot->GetGameObjectIfCanInteractWith(portal->GetGUID()) == portal;
         // A meal or drink holds it seated too: the revive bring waits for it to stand up before the teleport (#898).
         m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;
+        m.casting = bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true);
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
         // A member this far below the lead bot may have fallen through the floor: read its own walk back (once per 5 s)

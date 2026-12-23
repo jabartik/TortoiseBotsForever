@@ -1835,6 +1835,124 @@ static void TestRestFightLeavesTheLeadOffStay()
     CHECK(!LeadStayDueWhileResting(back, false, false, false, false, false));
 }
 
+// TortoiseBots.Run.RestSettleMs: a full-flag rest row is met only once its lines have held that long with nobody
+// casting or drinking, so the buffs cast after the meal and the mana they cost are rested too (Krol'dok step 132: 94 %
+// met, the priest buffed, 65-72 % at the pull). The wait adds 30 s at most; 0 and a plain rest row end as before.
+static void TestRestSettle()
+{
+    DungeonPlan plan;
+    PlanStep rest;
+    rest.kind = PlanStepKind::Rest;
+    rest.flags = ai::kPlanFlagRestFull;
+    plan.steps = {rest, Step(PlanStepKind::Move, 20, 0, 0)};
+    RunTuning const saved = Tuning();
+    auto setSettle = [&saved](std::uint32_t ms)
+    {
+        RunTuning tuned = saved;
+        tuned.restSettleMs = ms;
+        SetTuning(tuned);
+    };
+    auto readings = [](Facts& f, std::uint32_t pct)
+    {
+        f.members.resize(2);
+        f.members[0].name = "Tanky";
+        f.members[1].name = "Healy";
+        f.minHealthPct = 100;
+        f.minHealerManaPct = pct;
+        f.minManaPct = pct;
+    };
+    auto started = [&plan, &readings](Facts& f)
+    {
+        Run r = Start(&plan);
+        readings(f, 50);
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest);
+        return r;
+    };
+    // Met, a buff one second later: the row holds, the drink goes out again, and 4 s unbroken at the lines end it.
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        readings(f, 96);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.phase == Phase::Rest);
+        readings(f, 70);
+        CHECK(Tick(r, f) == "rest"); // at once: the buff's mana is drunk again, no 20 s resend wait
+        Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+        readings(f, 96);
+        for (int i = 0; i < 4; ++i) // the tick it is met again, then 3 s
+        {
+            Tick(r, f);
+            CHECK(r.phase == Phase::Rest);
+        }
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+        Tick(r, f);
+        CHECK(r.step == 1);
+        CHECK(r.state == State::Running);
+    }
+    // Somebody drinking or casting is not settled, whatever the readings say.
+    for (int busy = 0; busy < 2; ++busy)
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        readings(f, 100);
+        if (busy == 0)
+            f.eating = 1;
+        else
+            f.members[1].casting = true;
+        for (int i = 0; i < 10; ++i)
+            Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+        f.eating = 0;
+        f.members[1].casting = false;
+        for (int i = 0; i < 5; ++i)
+            Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+    }
+    // A party that never stops casting: the settle wait ends after 30 s, and the row goes on as it did before.
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        readings(f, 100);
+        f.members[1].casting = true;
+        for (int i = 0; i < 30; ++i) // met on the first of these: 29 s of waiting
+            Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+        CHECK(r.state == State::Running);
+    }
+    // The key at 0, and a plain rest row with the key on: ended on the tick the lines are met, casting or not.
+    {
+        setSettle(0);
+        Facts f = Party(0);
+        Run r = started(f);
+        readings(f, 96);
+        f.members[1].casting = true;
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+    }
+    {
+        setSettle(4000);
+        DungeonPlan plain;
+        plain.steps = {Step(PlanStepKind::Rest), Step(PlanStepKind::Move, 20, 0, 0)};
+        Run r = Start(&plain);
+        Facts f = Party(0);
+        readings(f, 50);
+        CHECK(Tick(r, f) == "rest");
+        readings(f, 96);
+        f.members[1].casting = true;
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+    }
+    SetTuning(saved);
+}
+
 // The plan's rest row with kPlanFlagRestFull (1048576): the gate holds to 95 % health and 95 % mana, never the
 // ordinary 90/80/60 end lines, and kRestCapMs still bounds it. Gnomeregan's leg 3 wall (2026-12-04 live run) rested
 // one second on the row without the flag because the party stood above the ordinary lines.
@@ -118413,6 +118531,7 @@ int main()
     TestRestFullHoldsAfterAFight();
     TestRestEndNote();
     TestRestCapExtend();
+    TestRestSettle();
     TestRestFightLeavesTheLeadOffStay();
     TestRestFightFocusLeavesTheLeadOffStay();
     TestRestStaleCombatStillHoldsTheLead();
