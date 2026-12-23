@@ -2001,6 +2001,43 @@ bool LedgeHoldRouteVerdict(Player* bot, ai::LedgeHold const& hold, std::vector<G
     TortoiseBots::run::NoteLedgeHold(bot, "route", 0, vertices.back().x, vertices.back().y, vertices.back().z);
     return true;
 }
+
+// The vertices of the walk from the member's own spot to (x, y, z): the navmesh route (what the core walks), completed with the
+// point itself when the mesh read has none or ends short of it (the read seeds its result with the start point and may be partial).
+std::vector<G3D::Vector3> LedgeHoldWalkVertices(Player* bot, float x, float y, float z)
+{
+    std::vector<WorldPosition> const route = WorldPosition(bot).GetPathTo(WorldPosition(bot->GetMapId(), x, y, z), bot);
+    std::vector<G3D::Vector3> vertices;
+    vertices.reserve(route.size() + 1);
+    for (WorldPosition const& p : route)
+        vertices.push_back(G3D::Vector3(p.getX(), p.getY(), p.getZ()));
+    if (vertices.empty() ||
+        ai::LedgeHoldRouteEndsShort(vertices.size(), vertices.back().x, vertices.back().y, x, y))
+        vertices.push_back(G3D::Vector3(x, y, z));
+    return vertices;
+}
+
+// The hold a step out is judged by; false when nothing is to be refused (no row read, or an exempt member).
+bool LedgeHoldStepOutRead(Player* bot, ai::LedgeHold& hold)
+{
+    if (!bot || !bot->IsInWorld() || !TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    return !ai::LedgeHoldStepOutExempt(bot->IsAlive(), bot->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED),
+        ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()), ai::LedgeHoldMemberOnNoFloor(bot));
+}
+
+// The strict test of `vertices`, walked from the member's own spot: with more than one, the first is that spot (the dispatch
+// replaces it at launch) and is not judged.
+bool LedgeHoldStepOutVerdict(Player* bot, ai::LedgeHold const& hold, std::vector<G3D::Vector3> const& vertices)
+{
+    if (vertices.empty())
+        return false;
+    std::vector<ai::LedgeHoldXY> route;
+    route.reserve(vertices.size());
+    for (std::size_t i = vertices.size() > 1 ? 1 : 0; i < vertices.size(); ++i)
+        route.push_back(ai::LedgeHoldXY{vertices[i].x, vertices[i].y});
+    return ai::LedgeHoldStepOutCrosses(hold, ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()}, route);
+}
 }
 
 void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
@@ -2115,6 +2152,35 @@ bool ai::LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, fl
         ai::LedgeHoldRouteEndsShort(vertices.size(), vertices.back().x, vertices.back().y, x, y))
         vertices.push_back(G3D::Vector3(x, y, z));
     return LedgeHoldRouteVerdict(bot, hold, vertices);
+}
+
+void ai::LedgeHoldStepOutNote(Player* bot, float x, float y, float z)
+{
+    if (bot)
+        TortoiseBots::run::NoteLedgeHold(bot, "hazard", 0, x, y, z);
+}
+
+bool ai::LedgeHoldStepOutRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path, bool note)
+{
+    ai::LedgeHold hold;
+    if (!ai || !LedgeHoldStepOutRead(bot, hold) || !LedgeHoldStepOutVerdict(bot, hold, path))
+        return false;
+    if (note)
+        ai::LedgeHoldStepOutNote(bot, path.back().x, path.back().y, path.back().z);
+    return true;
+}
+
+bool ai::LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z, bool note)
+{
+    ai::LedgeHold hold;
+    if (!ai || !LedgeHoldStepOutRead(bot, hold))
+        return false;
+    if (!LedgeHoldStepOutVerdict(bot, hold, {G3D::Vector3(x, y, z)}) &&
+        !LedgeHoldStepOutVerdict(bot, hold, LedgeHoldWalkVertices(bot, x, y, z)))
+        return false;
+    if (note)
+        ai::LedgeHoldStepOutNote(bot, x, y, z);
+    return true;
 }
 
 bool ai::LedgeHoldPetOnNoFloor(PlayerbotAI* ai, Player* bot, Unit* pet)

@@ -2093,7 +2093,11 @@ TortoiseBots.Run.QuestLootTooFarNext = 0
 #                     back to an owner on this side of the line), and 90 s of fight with nothing hurt
 #                     on either side (no single unit's or member's health dropping) while a hostile unit stays in it
 #                     (beyond the line or on the near side) pause the run, with the leash armed or not, in a bot-only
-#                     run. Off (default): rows with a ledge line behave as before. Read at configuration load
+#                     run. On such a row the step out of a
+#                     ground effect or a mine is tested too, strictly: no point of the step may lie 0.5 yd or more past the
+#                     line (for a member already past it: farther out than he stands). Such landings are left out of the
+#                     search; with no other the member stays. The way out of magma or slime is not tested.
+#                     Off (default): rows with a ledge line behave as before. Read at configuration load
 #                     (.reload config applies it); with the key off the run table is not scanned.
 #        Default:     0
 #

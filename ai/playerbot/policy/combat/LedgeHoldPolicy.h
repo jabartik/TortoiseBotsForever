@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -134,6 +135,46 @@ namespace ai
             if (LedgeHoldSignedYd(l, route[i].x, route[i].y) <= -kLedgeHoldRouteMarginYd)
                 return true;
         return false;
+    }
+
+    // Which line test a walk the dispatch launches takes. StepOut (strict, LedgeHoldStepOutCrosses): a step out of a ground effect
+    // ("avoid aoe") and a mine's exact route. Route (LedgeHoldRouteCrosses): every other walk. None: the way out of a damaging liquid,
+    // Blink and a player's or GM's order.
+    enum class LedgeHoldGate { None, Route, StepOut };
+
+    inline LedgeHoldGate LedgeHoldGateFor(bool exactRoute, bool hazardSource, bool leavingLiquid, bool blink, bool playerOrdered)
+    {
+        if (leavingLiquid || blink || playerOrdered)
+            return LedgeHoldGate::None;
+        return exactRoute || hazardSource ? LedgeHoldGate::StepOut : LedgeHoldGate::Route;
+    }
+
+    constexpr float kLedgeHoldStepOutPastYd = 0.5f;             // a step out: a vertex this far (or more) past min(start, line) crosses
+    constexpr std::uint32_t kLedgeHoldStayLineMs = 2000;        // one "he stays" line per member per this long
+
+    // Members a step out is never refused for: dead, feared or confused, in the pit, or with no floor under them (on the link).
+    inline bool LedgeHoldStepOutExempt(bool alive, bool fearedOrConfused, bool inPit, bool onNoFloor)
+    {
+        return !alive || fearedOrConfused || inPit || onNoFloor;
+    }
+
+    // The strict test of a step out: no vertex of `route` (the points after the start) may lie kLedgeHoldStepOutPastYd or more past
+    // the line, or, for a member already past it, that much farther out than he stands. The way back is always allowed.
+    inline bool LedgeHoldStepOutCrosses(LedgeHold const& l, LedgeHoldXY const& from, std::vector<LedgeHoldXY> const& route)
+    {
+        if (!l.on)
+            return false;
+        float const farthest = std::min(LedgeHoldSignedYd(l, from.x, from.y), 0.0f) - kLedgeHoldStepOutPastYd;
+        for (LedgeHoldXY const& p : route)
+            if (LedgeHoldSignedYd(l, p.x, p.y) <= farthest)
+                return true;
+        return false;
+    }
+
+    // The "he stays" line of a member is due when it never was written or its last is kLedgeHoldStayLineMs old (a wrapped clock too).
+    inline bool LedgeHoldStayLineDue(bool sentBefore, std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !sentBefore || std::uint32_t(nowMs - lastMs) >= kLedgeHoldStayLineMs;
     }
 
     // Whether a route read for a walk to (tx, ty) must have the target appended before the test: the mesh read seeds its result with

@@ -308,6 +308,10 @@ namespace ai
         // walk at all. `exactRoute`: the caller's points are the checked route, so the hazard rewrite and the stored-leg
         // replay (which both re-path it) are skipped.
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false, bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false);
+        // Whether this action's walks are the way out of a damaging liquid: the ledge hold never refuses them.
+        virtual bool LeavesDamagingLiquid() const { return false; }
+        // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
+        bool ledgeStepRefused = false;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -573,7 +577,7 @@ namespace ai
 
     private:
         // How a step-out ended, for the proximity mine's decision log.
-        enum class AoeStepOutcome { None, Moved, LastResort };
+        enum class AoeStepOutcome { None, Moved, LastResort, LedgeHeld };
 
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
@@ -581,6 +585,11 @@ namespace ai
         bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome = nullptr);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
+        // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.
+        void LogLedgeStay();
+        bool ledgeStayLogged = false;
+        uint32 ledgeStayLogMs = 0;
+        float ledgeStayX = 0.0f, ledgeStayY = 0.0f, ledgeStayZ = 0.0f; // the last step the line left out or refused
         void LogMineHold(ObjectGuid const& mine, float dist, float ringYd);
 
         // Creature aura keep-out (AiPlayerbot.AvoidCreatureAuras): the listed
@@ -629,6 +638,7 @@ namespace ai
         virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
         // A failed exit never silences the row for the cast stand-down's seconds: it retries from a new search after ai::kLeaveMagmaRetryMs.
         virtual bool ReactionExemptFromStandDown() const override { return true; }
+        virtual bool LeavesDamagingLiquid() const override { return true; }
         // The reaction lasts the walk out (its booked time) and ends when the bot stands dry.
         virtual bool ReactionEndsEarly() const override;
 

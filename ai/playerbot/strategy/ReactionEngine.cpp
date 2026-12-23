@@ -6,6 +6,8 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "../../../runtime/ReactionWorkPolicy.h"
+#include "../../../runtime/RunTrace.h"
+#include "MoveSpline.h"
 #include <iomanip>
 
 using namespace ai;
@@ -266,6 +268,9 @@ bool ReactionEngine::Update(uint32 elapsed, bool minimal, bool isStunned, bool& 
 bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
 {
     bool actionExecuted = false;
+    // A reaction's actions never reach the listeners' Outcome, so the run trace is told here of one that launched a walk.
+    Player* const bot = ai->GetBot();
+    uint32 const splineBefore = bot->movespline ? bot->movespline->GetId() : 0;
     if (actionExecutionListeners.Before(action, event))
     {
         actionExecuted = actionExecutionListeners.AllowExecution(action, event) ? action->Execute(event) : true;
@@ -275,6 +280,15 @@ bool ReactionEngine::ListenAndExecute(Action* action, Event& event)
                 incomingReaction.SetAction(action);
             ai->SetActionDuration(action);
         }
+    }
+
+    if (actionExecuted && TortoiseBots::RunTraceService::Instance().Active() && bot->movespline &&
+        bot->movespline->GetId() != splineBefore && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const to = bot->movespline->FinalDestination();
+        std::ostringstream detail;
+        detail << std::fixed << std::setprecision(1) << "to " << to.x << ' ' << to.y << ' ' << to.z;
+        TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, action->getName(), detail.str());
     }
 
     if (ai->HasStrategy("debug", BotState::BOT_STATE_NON_COMBAT))
