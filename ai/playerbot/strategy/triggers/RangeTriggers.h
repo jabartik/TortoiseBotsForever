@@ -473,6 +473,8 @@ namespace ai
                     return false;
                 bool const hasSlot = station.formation == formation->GetSerial() &&
                     station.slotMap == bot->GetMapId() &&
+                    // a refused slot with no spot in its place (yet) is none
+                    (station.slotRead == FormationSlotRead::Clear || station.slotRead == FormationSlotRead::Replaced) &&
                     (station.settled || station.walking || station.slotFresh);
                 float const masterDistance = AI_VALUE2(float, "distance", "master target");
                 float const slotDistance = hasSlot
@@ -555,7 +557,7 @@ namespace ai
                 bot->IsFlying() || followTarget->IsFlying() || followTarget->IsInFlight())
             {
                 memory.walking = false;
-                memory.slotRefused = false;
+                memory.slotRead = FormationSlotRead::Clear;
                 return false;
             }
             // The follow action owns a dead target's corpse walk; a shape round
@@ -589,6 +591,7 @@ namespace ai
                 FormationStationDistance(botX, botY, memory.settleBotX, memory.settleBotY) <=
                     kFormationStationExitYd;
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
+                memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
                 leaderStillSinceSettle && (memory.gaveUp || botStillSinceSettle))
                 return false;
 
@@ -606,7 +609,7 @@ namespace ai
                     FormationStationDistance(loc.x, loc.y, leaderX, leaderY)))
             {
                 memory.walking = false;
-                memory.slotRefused = false; // a far follower walks its ordinary way until the station reads the slot again
+                memory.slotRead = FormationSlotRead::Clear; // a far follower walks its ordinary way until the station reads the slot again
                 return false;
             }
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run only: nothing is read elsewhere).
@@ -620,13 +623,14 @@ namespace ai
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), WorldTimer::getMSTime(), [&](float& x, float& y, float& z) {
                     return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
-                        taken.data(), taken.size(), [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                        taken.data(), taken.size(), memory.sight,
+                        [&](StandPullIdlePack const& pack, float px, float py, float pz) {
                             return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
                         });
                 });
             if (!memory.wantWalk)
                 return false;
-            if (memory.slotRefused)
+            if (memory.slotRead == FormationSlotRead::Replaced)
             {
                 loc.x = memory.slotX;
                 loc.y = memory.slotY;

@@ -46,6 +46,8 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
                         station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
+        self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
+        self.assertIn("memory.slotRead != FormationSlotRead::Waiting", station)
         self.assertIn("return FormationPackSeen(bot, px, py, pz, pack);", station)
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
@@ -54,7 +56,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
         follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
-        self.assertIn("if (station.slotRefused && station.formation == formation->GetSerial())", follow)
+        self.assertIn("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())", follow)
         self.assertIn("FormationStationKeepsRefusedSpot(", follow)
 
     def test_stall_and_hold_share_dead_zone(self):

@@ -895,7 +895,7 @@ void ai::FormationTakenSpotsRead(Player* bot, std::vector<ai::FormationStationSp
             continue;
         FormationStationMemory const& station =
             memberAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
-        if (station.slotRefused)
+        if (station.slotRead == FormationSlotRead::Replaced)
             out.push_back(ai::FormationStationSpot{station.slotX, station.slotY});
     }
 }
