@@ -41074,11 +41074,13 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
     std::string const landing = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
     std::vector<std::uint64_t> members;
     std::size_t landed = 0;
-    std::string away; // the members not on the landing
+    bool across = false; // someone is on the landing's side already
+    std::string away;    // the members not on the landing
     for (MemberFact const& m : f.members)
     {
         members.push_back(m.portalGuid);
-        if (OnPortalLanding(m, s))
+        across = across || OnPortalLanding(m, s);
+        if (OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= kBringArriveYd)
             ++landed;
         else
             away += (away.empty() ? "" : ", ") + m.name;
@@ -41091,7 +41093,7 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
     bool const playersDown = std::all_of(f.players.begin(), f.players.end(),
         [](const PlayerFact& p) { return p.portalLanded; });
     if (together && landed == members.size() && playersDown &&
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= s.radius)
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kBringArriveYd)
     {
         PortalAnchor(r, f);
         NoteCheckpoint(r, r.step); // a wipe's return goes to the landing from here on
@@ -41121,13 +41123,13 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
             return;
         }
         Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " did not reach the landing" +
-            (r.bringRetried ? " (two tries)" : "") + ". Bring him to " + landing + " by hand, then .tb run resume");
+            (r.bringRetried ? " (two tries)" : "") + ". Bring the named to " + landing + " by hand, then .tb run resume");
         return;
     }
-    if (landed)
+    if (across)
     {
         // Part of the party is across already: nobody is walked or gathered back over the gap.
-        Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " still not at the landing. Bring him to " +
+        Pause(r, "bring: " + (away.empty() ? std::string("a member") : away) + " still not at the landing. Bring the named to " +
             landing + " by hand, then .tb run resume");
         return;
     }
@@ -41143,7 +41145,7 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
             return;
         if (r.autoRegroups >= kAutoRegroupsPerStep)
         {
-            Pause(r, "bring: a member is still dead. Raise him, then .tb run resume");
+            Pause(r, "bring: a member is still dead. Raise the dead, then .tb run resume");
             return;
         }
         ++r.autoRegroups;

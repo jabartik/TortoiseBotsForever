@@ -37377,11 +37377,11 @@ def test_lbrs_omokk_bring_1223():
         problems.append(f'leg 0 seq 87-94 are {kinds}')
     gate, hall, pull = rows.get((0, 93)) or {}, rows.get((0, 92)) or {}, rows.get((0, 90)) or {}
     # The two points and the radius are the second route of kBringRoutes (runtime/DungeonRunApi.h).
-    if not (_lbrs_at(gate, 57, -530, -4.3) and int(gate.get('flags', 0)) == 268435456 and float(gate.get('radius', 0)) == 3
+    if not (_lbrs_at(gate, 57, -530, -4.3) and int(gate.get('flags', 0)) == 268435456 and float(gate.get('radius', 0)) == 8
             and _lbrs_at(hall, -20, -352, 31.85)):
         problems.append(f'the portal row or the row before it is not on the listed route: {hall!r} {gate!r}')
     route = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunApi.h'), encoding='utf-8').read()
-    if '{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 3, 0, 0, true}' not in route:
+    if '{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}' not in route:
         problems.append('kBringRoutes does not list the route of this row')
     if str(pull.get('entries')) != '9198,9201' or int(pull.get('flags', 0)) != 67117056:
         problems.append(f'seq 90 is not the stand pull of the two adds: {pull!r}')

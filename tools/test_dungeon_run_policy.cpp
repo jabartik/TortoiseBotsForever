@@ -14291,7 +14291,7 @@ static DungeonPlan PitBringPlan()
     rest.flags = 1048576;
     PlanStep gate = Step(PlanStepKind::Portal, 57, -530, -4.3f);
     gate.flags = 268435456;
-    gate.radius = 3;
+    gate.radius = 8;
     plan.steps = {rest, gate, Step(PlanStepKind::Rest, 57, -530, -4.3f), Step(PlanStepKind::Move, 43, -530, -15.8f)};
     return plan;
 }
@@ -14333,6 +14333,14 @@ static void TestOpenBringRoute()
     CHECK(r.step == 2 && r.state == State::Running);
     CHECK(r.checkpoint == 1 && r.routeKnown && r.anchorZ == -4.3f);
     CHECK(WipeReturnReached(r) == 1); // a wipe's return goes to the landing, not back into the hall
+
+    // Landed means within 3 yd: 5 yd out is not there yet.
+    Run near = Start(&plan, 1);
+    CHECK(Tick(near, hall) == "portal");
+    Facts five = pit;
+    five.members[3].x += 4;
+    CHECK(Tick(near, five).empty() && near.step == 1 && near.state == State::Running);
+    CHECK(Tick(near, pit).empty() && near.step == 2);
 
     // Before the crossing no return point lies on the far side.
     Run before = Start(&plan, 1);
@@ -14389,13 +14397,13 @@ static void TestOpenBringRoute()
     CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
     Run up = dead;
     orders.clear();
-    run(plan, hall, up, 30, orders);
+    run(plan, hall, up, 8, orders);
     CHECK(up.state == State::Running && std::find(orders.begin(), orders.end(), "portal") != orders.end());
 
     // The party stands at the boss, 50 yd short of the start point: the run walks it there first.
     Facts atBoss = PitBringParty(-22.65f, -299.75f, 31.7f);
     Run walk = Start(&plan, 1);
-    CHECK(Tick(walk, atBoss).compare(0, 9, "move -20 ") == 0);
+    CHECK(Tick(walk, atBoss).compare(0, 10, "move -20.0") == 0);
     CHECK(walk.state == State::Running && walk.step == 1);
 
     // A real player in the party: the run pauses and says what he has to do.
@@ -14408,7 +14416,7 @@ static void TestOpenBringRoute()
     Run bound = Start(&plan, 1);
     CHECK(Tick(bound, mixed).empty());
     CHECK(bound.state == State::Paused && bound.note.find("Guesty") != std::string::npos);
-    CHECK(bound.note.find("57 -530") != std::string::npos);
+    CHECK(bound.note.find("57.0 -530.0") != std::string::npos);
 
     // A member who does not arrive: one more order after 10 s, then a pause naming him. Never a third order, and the
     // lead bot, down already, is never walked back up.

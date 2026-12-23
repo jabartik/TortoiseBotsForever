@@ -1719,7 +1719,8 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     auto down = [&](Player* bot)
     {
         return route->guarded && r.bringRetried && bot->FindMap() == map &&
-            (bot->IsBeingTeleported() || bot->GetExactDist(route->x, route->y, route->z) <= route->radius);
+            (bot->IsBeingTeleported() ||
+                bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringArriveYd);
     };
     auto ready = [&](Player* bot)
     {

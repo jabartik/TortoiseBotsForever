@@ -47,7 +47,7 @@ class BlackmawBring(unittest.TestCase):
         self.assertIn('false, false, route->guarded)', bring)
         self.assertIn('UnsummonPetTemporaryIfAny', bring)
         routes = (RUN.parents[2].parent / 'runtime/DungeonRunApi.h').read_text()
-        self.assertIn('{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 3, 0, 0, true}', routes)
+        self.assertIn('{229, -20, -352, 31.85f, 8, 57, -530, -4.3f, 8, 0, 0, true}', routes)
 
 
 if __name__ == '__main__':

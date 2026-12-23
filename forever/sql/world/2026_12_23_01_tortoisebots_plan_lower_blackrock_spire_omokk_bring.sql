@@ -29,7 +29,7 @@ INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`, `entry`, `x`, `y`, 
 ('lower_blackrock_spire', 0, 90, 'pull', 0, -22.955, -304.26, 31.8, 6, 0, 30, 0, 67117056, 0, '9198,9201', 'the two Omokk adds, he joins, fought back at seq 88', 0, 0, 0, 0),
 ('lower_blackrock_spire', 0, 91, 'boss', 9196, -22.652, -299.75, 31.702, 12, 0, 0, 0, 0, 0, '', 'boss', 0, 0, 0, 0),
 ('lower_blackrock_spire', 0, 92, 'rest', 0, -20, -352, 31.85, 0, 0, 0, 0, 1048576, 0, '', 'full rest after Omokk', 0, 0, 0, 0),
-('lower_blackrock_spire', 0, 93, 'portal', 0, 57, -530, -4.3, 3, 0, 0, 0, 268435456, 0, '', 'bring the bot party to the pit stairs, NOT PROVEN', 0, 0, 0, 0);
+('lower_blackrock_spire', 0, 93, 'portal', 0, 57, -530, -4.3, 8, 0, 0, 0, 268435456, 0, '', 'bring the bot party to the pit stairs, NOT PROVEN', 0, 0, 0, 0);
 INSERT INTO `ai_dungeon_step_unit` (`plan`, `leg`, `seq`, `idx`, `entry`, `x`, `y`, `z`, `role`, `comment`) VALUES
 ('lower_blackrock_spire', 0, 90, 0, 9198, -26.74, -304.02, 31.8, 'pack', ''),
 ('lower_blackrock_spire', 0, 90, 1, 9201, -19.17, -304.5, 31.8, 'pack', ''),
