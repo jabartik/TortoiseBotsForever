@@ -66,6 +66,20 @@ static void NoCastSpendsALentItem()
 }
 #endif
 
+#ifdef HAS_RUN_LENT
+static void AQuestsDropItemCountsAsHandedIn()
+{
+    Player* bot = Bot();
+    Quest quest;
+    quest.ItemDrop[1] = kPotion;
+    EXPECT(!HandsInLent(bot, &quest), "with nothing lent the quest was held back");
+    GiveRunItem(bot, kPotion, 5, 1, RunGivenItems::Kind::Potion);
+    EXPECT(HandsInLent(bot, &quest), "a lent stack the quest lists as a drop item was not seen");
+    Quest const plain;
+    EXPECT(!HandsInLent(bot, &plain), "a quest that names no lent item was held back");
+}
+#endif
+
 static constexpr uint32 kWater = 1179;       // the rations' current tier
 static constexpr uint32 kOldWater = 159;     // the tier below, thrown out when the current one is stocked
 
@@ -105,6 +119,7 @@ int main()
     ALentItemIsNotChosenForDisenchanting();
 #ifdef HAS_RUN_LENT
     NoCastSpendsALentItem();
+    AQuestsDropItemCountsAsHandedIn();
 #endif
     std::printf("%d check(s) failed\n", gFailed);
     return gFailed ? 1 : 0;

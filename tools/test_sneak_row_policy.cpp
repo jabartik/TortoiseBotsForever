@@ -432,6 +432,31 @@ void TestRefusedOrderPauses()
     CHECK(r2.state == State::Running);
 }
 
+// #1265 (Scholomance 171, two tries): the use order is refused for a cooldown that a member's own potion started: the row waits
+// for it (quiet given back), and goes on when it is over. Any other refusal of the use order still pauses.
+void TestDrinkRefusedForACooldownWaits()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    ToDrink(r, w);
+    OrderRefused(r, kDrink, "cooldown: Healy's item 9172 has 70 s of cooldown left.");
+    CHECK(r.state == State::Running);
+    w.cdMs[1] = 70000;
+    CHECK(T(r, w) == "sneak quiet off");
+    CHECK(Has(r.note, "Healy") && Has(r.note, "70 s"));
+    CHECK(T(r, w).empty());
+    CHECK(r.state == State::Running && r.step == 1 && !r.sneakState.quiet);
+    w.cdMs[1] = 0;
+    CHECK(T(r, w) == "sneak pets away");
+
+    Run n = Start(&plan, 1);
+    World other;
+    ToDrink(n, other);
+    OrderRefused(n, kDrink, "failed: Healy: the core did not start the item's use.");
+    CHECK(n.state == State::Paused && Has(n.note, "did not start"));
+}
+
 // ---- 6. a real player in the party: the bots do nothing; the row is done on a resume once the party stands there ----
 void TestRealPlayer()
 {
@@ -1030,6 +1055,7 @@ int main()
     RUN(TestRowLeftGivesBack);
     RUN(TestPauseThenResumeStartsOver);
     RUN(TestRefusedOrderPauses);
+    RUN(TestDrinkRefusedForACooldownWaits);
     RUN(TestRealPlayer);
     RUN(TestOtherTeamSkipped);
     RUN(TestResumeWithThePartyThereWalksNobodyBack);

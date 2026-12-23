@@ -22,6 +22,7 @@ namespace ai
         float x = 0.0f, y = 0.0f, z = 0.0f;
         uint32_t seenMs = 0; // WorldTimer ms of the last visible sighting
         bool flared = false; // a Flare already went to this spot since the sighting
+        bool hidden = false; // hidden at the last pass that saw the unit: Flare is for it, so it is dropped last
     };
 
     // The spot the cast reads, set by the trigger and consumed by the action.
@@ -52,7 +53,8 @@ namespace ai
         return nullptr;
     }
 
-    // Remember where a visible attacker stands. A known unit keeps its slot; a new one takes a free slot, else the oldest.
+    // Remember where a visible attacker stands. A known unit keeps its slot; a new one takes a free slot, else the oldest
+    // of the units not hidden (a hidden one only when every slot is hidden, or its spot is too old to be thrown at).
     inline void FlareRemember(FlareSightMemory& memory, uint64_t guid, uint32_t mapId, float x, float y, float z,
                               uint32_t nowMs)
     {
@@ -70,9 +72,11 @@ namespace ai
         }
         if (!slot)
         {
+            auto kept = [nowMs](FlareSighting const& s) { return s.hidden && uint32_t(nowMs - s.seenMs) <= kFlareAttackerMs; };
             slot = &memory.slots[0];
             for (FlareSighting& candidate : memory.slots)
-                if (uint32_t(nowMs - candidate.seenMs) > uint32_t(nowMs - slot->seenMs))
+                if (kept(candidate) != kept(*slot) ? kept(*slot)
+                        : uint32_t(nowMs - candidate.seenMs) > uint32_t(nowMs - slot->seenMs))
                     slot = &candidate;
         }
         slot->guid = guid;
@@ -82,6 +86,7 @@ namespace ai
         slot->z = z;
         slot->seenMs = nowMs;
         slot->flared = false;
+        slot->hidden = false;
     }
 
     inline void FlareForget(FlareSightMemory& memory, uint64_t guid)
@@ -109,6 +114,10 @@ namespace ai
                           float botY, float botZ, uint32_t nowMs)
     {
         memory.pending = false;
+        // Who is hidden now, before any new attacker may take a slot.
+        for (size_t i = 0; i < count; ++i)
+            if (FlareSighting* slot = FlareSlotOf(memory, views[i].guid))
+                slot->hidden = views[i].hidden;
         for (size_t i = 0; i < count; ++i)
         {
             FlareUnitView const& view = views[i];

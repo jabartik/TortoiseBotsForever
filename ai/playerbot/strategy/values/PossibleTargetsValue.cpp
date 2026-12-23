@@ -57,10 +57,14 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     // inside ShouldReuseSpatialScan() force full 100ms rate. Throttling only
     // delays *discovery* of new grind candidates: attackers/threat, current
     // targets and explicit commands bypass this value entirely.
+    // AiPlayerbot.SharedEnemyScan puts the same cadence on one raw scan per bot
+    // instead: with one clock for every list, all but the list that scanned
+    // kept their own old result.
     if (ai->IsSpatialScanIdle())
+    {
+        NoteCopy(WorldTimer::getMSTime());
         return std::list<ObjectGuid>();
-    if (ai->ShouldReuseSpatialScan())
-        return LazyGet();
+    }
 
     float rangeCheck = range;
     bool shouldIgnoreValidate = false;
@@ -71,7 +75,28 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     std::list<Unit*> targets;
-    FindPossibleTargets(bot, targets, rangeCheck);
+    if (sPlayerbotAIConfig.sharedEnemyScan)
+    {
+        if (!bot->IsInWorld() || bot->IsBeingTeleported())
+        {
+            // No search is possible: a result too old or from before a teleport is dropped, not served again.
+            if (EnemyScanKeepsWithoutScan(PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),
+                    WorldTimer::getMSTime())))
+                return LazyGet();
+            lastCheckTime = 0;  // stays due: the first read after landing searches
+            return std::list<ObjectGuid>();
+        }
+        SharedUnits(rangeCheck, targets);
+    }
+    else
+    {
+        if (ai->ShouldReuseSpatialScan())
+            return LazyGet();
+        FindPossibleTargets(bot, targets, rangeCheck);
+        NoteCopy(WorldTimer::getMSTime());
+        if (sPlayerbotAIConfig.perfMonEnabled)
+            EnemyScanWindow().Scan(ListKind());
+    }
 
     std::list<ObjectGuid> results;
     for (std::list<Unit*>::iterator i = targets.begin(); i != targets.end(); ++i)
@@ -84,8 +109,85 @@ std::list<ObjectGuid> PossibleTargetsValue::Calculate()
     }
 
     Set(results);
-    ai->NoteSpatialScan();
+    if (!sPlayerbotAIConfig.sharedEnemyScan)
+        ai->NoteSpatialScan();
     return results;
+}
+
+void PossibleTargetsValue::SharedUnits(float rangeCheck, std::list<Unit*>& targets)
+{
+    PlayerbotAI::EnemyScanStore& store = ai->EnemyScan();
+    EnemyScanRead read = ai->NewEnemyScanRead(rangeCheck);
+    read.refilter = refilter;
+    float const sharedRange = sPlayerbotAIConfig.sightDistance;
+    EnemyScanPlan const plan = PlanEnemyScan(store.stamp, read, sharedRange);
+    // The scan's own test, with where the units are and what they are now.
+    MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck inRange(bot, bot, rangeCheck);
+    if (plan == EnemyScanPlan::UseStored)
+    {
+        FilterStoredEnemies(store.guids, [this](ObjectGuid const& guid) { return ai->GetUnit(guid); }, bot->GetPhaseShift(),
+            inRange, targets);
+        NoteCopy(store.stamp.timeMs);
+        if (sPlayerbotAIConfig.perfMonEnabled)
+            EnemyScanWindow().Shared(ListKind());
+        return;
+    }
+
+    bool const keep = plan == EnemyScanPlan::ScanStored;
+    FindPossibleTargets(bot, targets, keep ? sharedRange : rangeCheck);
+    if (keep)
+    {
+        store.stamp = EnemyScanStamp{ read.nowMs, read.update, read.mapId, read.instanceId, sharedRange, read.transition };
+        store.guids.clear();
+        for (Unit* unit : targets)
+            store.guids.push_back(unit->GetGUID());
+        if (rangeCheck < sharedRange)
+            targets.remove_if([&inRange](Unit* unit) { return !inRange(unit); });
+    }
+    NoteCopy(read.nowMs);
+    if (sPlayerbotAIConfig.perfMonEnabled)
+        EnemyScanWindow().Scan(ListKind());
+}
+
+void PossibleTargetsValue::NoteCopy(uint32 dataMs)
+{
+    copy = EnemyScanCopy{ dataMs, ai->GetTransitionGeneration(), ai->EnemyScan().stamp };
+}
+
+void PossibleTargetsValue::Refresh()
+{
+    if (sPlayerbotAIConfig.sharedEnemyScan)
+    {
+        EnemyScanReuse const reuse = PlanEnemyScanReuse(copy, ai->EnemyScan().stamp, ai->GetTransitionGeneration(),
+            WorldTimer::getMSTime());
+        // Another list's newer scan within this value's own second is only filtered, so full rate searches no more often.
+        refilter = reuse == EnemyScanReuse::Refilter && !ValueNeedsRefresh(time(0), lastCheckTime, checkInterval,
+            ValueRefreshAtIntervalEnabled(), keepLegacyRefresh);
+        if (reuse != EnemyScanReuse::Serve)
+            lastCheckTime = 0;
+    }
+    NearestUnitsValue::Refresh();
+    refilter = false;
+}
+
+EnemyScanList PossibleTargetsValue::ListKind() const
+{
+    if (name == "nearest adds")
+        return EnemyScanList::Adds;
+    if (name == "all targets")
+        return EnemyScanList::All;
+    if (!qualifier.empty())
+        return EnemyScanList::Ranged;
+    return ignoreLos ? EnemyScanList::NoLos : EnemyScanList::Targets;
+}
+
+std::list<ObjectGuid> PossibleTargetsValue::Get()
+{
+    std::list<ObjectGuid> units = NearestUnitsValue::Get();
+    // A value left due held nothing to serve: it has no age.
+    if (sPlayerbotAIConfig.perfMonEnabled && lastCheckTime)
+        EnemyScanWindow().Served(ListKind(), WorldTimer::getMSTimeDiff(copy.dataMs, WorldTimer::getMSTime()));
+    return units;
 }
 
 void PossibleTargetsValue::FindUnits(std::list<Unit*> &targets)

@@ -89,6 +89,7 @@ constexpr int kLootNone = -1;                   // the policy's "no group / not 
 
 // ---- the words the policy matches (runtime/DungeonRunPolicy.h kLootRightsText, kLootEmptyText, TaskResendable, GoneIsDone) ----
 inline char const* LootRightsText() { return "nothing this bot may loot"; }
+inline char const* LootNobodyText() { return "(refused: nobody-has-quest)"; }
 inline char const* LootEmptyText() { return "Nothing is left to loot"; }
 
 // #940: a game object the loot code finds empty (ai::LootObject IsEmpty) either reads open now or is one the loot code will
@@ -104,6 +105,18 @@ inline bool ChestReadsOpen(bool isChest, bool spawned, uint32_t lootState, bool 
     if (!isChest || lootState == kLootStateNotReady)
         return false;
     return !spawned || lootState == kLootStateActivated || lootState == kLootStateJustDeactivated || inUse || !goStateReady;
+}
+// #1265: the run's all-at-once "nobody has the quest" for a quest-only row's chest. Only a ready chest with every member read is judged:
+// the core answers "no quest use" for a chest not ready yet, whatever the member's quests, and a member offline or on another map is unknown.
+struct QuestChestMember { bool read = false; bool alive = false; bool wants = false; };
+inline bool QuestChestNobodyCanUse(uint32_t lootState, std::vector<QuestChestMember> const& members)
+{
+    if (lootState != kLootStateReady)
+        return false;
+    for (QuestChestMember const& m : members)
+        if (!m.read || (m.alive && m.wants))
+            return false;
+    return true;
 }
 inline char const* LootChestOpenText() { return "The object cannot be looted right now: the chest is open already (used, or despawning)."; }
 inline char const* LootObjectSkippedText() { return "The object cannot be looted by this bot (on its skip list, not a chest, or a lock it has no way to open)."; }

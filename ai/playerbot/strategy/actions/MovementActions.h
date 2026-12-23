@@ -380,6 +380,8 @@ namespace ai
         // no hazard. Shared by point moves that must not end inside geometry.
         bool IsValidPosition(const WorldPosition& position, const WorldPosition& visibleFromPosition);
         bool IsHazardNearPosition(const WorldPosition& position, HazardPosition* outHazard = nullptr);
+        // Beside an instance exit: walks (or holds) a checked follow spot in place of the core follow. True when it did.
+        bool HoldFollowOutOfExit(Unit* target, float distance, float angle);
         // AiPlayerbot.AvoidCreatureAuras: when the follow goal lies inside a
         // listed creature's hazard, approach, hold or back off outside it
         // (PlanCreatureAuraFollow) instead of following in. True when it
@@ -589,6 +591,8 @@ namespace ai
         virtual bool ReactionDefersCastBreak() const override;
         // Under the pack guard staying is a planned answer: the engine's 5 s stand-down is not for it (isUseful's 1 s is).
         virtual bool ReactionExemptFromStandDown() const override;
+        // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk; this ends it early (AoeKeptJudge).
+        virtual bool ReactionEndsEarly() const override;
 
     private:
         // How a step-out ended, for the proximity mine's decision log.
@@ -620,6 +624,9 @@ namespace ai
         // Its own read of the enemies round the bot (AoeEnemyReadDue).
         std::vector<ObjectGuid> packEnemies;
         uint32 packEnemiesMs = 0, packEnemiesMap = 0, packEnemiesInstance = 0;
+        // The pack guard's enemies (packEnemies) that could still wake, with their wake range and height on this bot.
+        void PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const;
+        mutable AoeKeptStep keptStep;
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
         void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,

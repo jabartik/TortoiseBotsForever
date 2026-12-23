@@ -117,7 +117,8 @@ On ForeverCore 0.1.43 Overlord Mugg and his two Centurions hit 7 to 8 times hard
 now kill the Centurions first (`kill_first`) and rest the party to 90 % health and 95 % mana before the last two pulls
 (steps 131 and 132). Steps 128 to 133 were played 3 times of 3 at level 45 with these rows: 0 deaths, 0 wipes, 0 pauses.
 The margin is thin: the healer's mana fell to 0-15 % in the Mugg fight, and the party's lowest health was 7 % once.
-This is a segment proof; no full run has been played with these rows.
+A full run on core 0.1.44 with these rows then finished 134 of 134 steps at level 45 with all six bosses dead, 0 deaths,
+0 wipes and 0 pauses in 64 minutes.
 
 ## Known limits
 

@@ -348,6 +348,10 @@ const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t forma
 
 bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
+std::size_t FactStepIndex(const Run& r);
+
+BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t factStep);
+
 bool StepFightUnitHolds(Run const& r, OwnUnitFact const& u);
 
 bool StepFightUnitRan(Run const& r, std::uint64_t guid);
@@ -388,6 +392,8 @@ bool LootAheadTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt 
 bool LootAheadInCombatAllows(const Run& r, const std::string& order);
 
 bool LootAheadInCombatWalkLive(const Run& r, std::uint64_t guid);
+
+bool TorchRowNotNeeded(const Run& r, const PlanStep& s);
 
 std::size_t EventStartStep(const Run& r);
 

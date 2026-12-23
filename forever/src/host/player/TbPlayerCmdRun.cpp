@@ -23,6 +23,7 @@
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunMidBind.h"
+#include "host/run/TbRunOrders.h"
 #include "runtime/DungeonRunPolicy.h"
 #include "runtime/PlayerLedPolicy.h"
 
@@ -102,9 +103,9 @@ std::string RunText(run::RunRec const& rec)
     std::string const until = DungeonRun::UntilLabel(rec.run);
     if (!until.empty())
         line += "; " + until;
-    std::string const why = state == "stopped" ? rec.stopReason : state == "paused" ? rec.run.note : std::string();
+    std::string const why = RunStatusWhy(state, run::IsPlayerLed(rec), rec.stopReason, rec.run.note);
     if (!why.empty())
-        line += " - " + why;
+        line += " - " + PlayerStepNumbers(why);
     return PlayerWords(std::move(line));
 }
 
@@ -113,13 +114,13 @@ std::string EventText(run::RunRec const& rec, run::RunEvent const& event)
     std::string line = "TortoiseBots: run " + rec.leaderName + " #" + std::to_string(event.seq) + " +" +
         std::to_string(event.tMs / 1000u) + "s " + event.kind;
     if (event.step >= 0)
-        line += " step=" + std::to_string(event.step);
+        line += " step=" + std::to_string(event.step + 1);
     if (event.leg >= 0)
         line += " leg=" + std::to_string(event.leg);
     if (event.unit >= 0)
         line += " unit=" + std::to_string(event.unit);
     if (!event.why.empty())
-        line += " " + event.why;
+        line += " " + PlayerStepNumbers(event.why);
     return line;
 }
 
@@ -385,7 +386,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
 
     ChatHandler handler(player->GetSession());
     std::string const leaderName = tank->GetName();
-    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue, start.until);
+    run::StartPreflight const check = run::PreflightStart(&handler, tank, leaderName, plan->name, from, fromValue, start.until, nullptr, true);
     if (!check.code.empty())
     {
         RefuseRun(player, "run start", check.code, check.detail);
@@ -433,7 +434,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     std::uint32_t const nowMs = GameTime::GetGameTimeMS();
     run::StartOutcome const started = start.playerLed
         ? run::StartPlayerLedRun(player, tank, check.plan, nowMs, startFrom)
-        : run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom);
+        : run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom, false, nullptr, true);
     if (!started.code.empty())
     {
         RefuseRun(player, "run start", started.code, started.detail);
@@ -736,6 +737,25 @@ bool HandleRunCommand(Player* player, std::string_view tail)
                     Say(player, line);
             }
         } ops{ player, args.w, lead, members };
+        Group* const own = facts.bound ? player->GetGroup() : nullptr;
+        run::RunRec const* const held = own ? run::Find(lead) : nullptr;
+        bool const theseBots = own && own->IsMember(lead) &&
+            std::all_of(members.begin(), members.end(), [own](ObjectGuid const& guid) { return own->IsMember(guid); });
+        // A run of his own keyed by another tank holds the binding too.
+        std::vector<run::RunRec*> const runs = run::All();
+        bool const liveRun = (held && !run::Ended(*held)) || std::any_of(runs.begin(), runs.end(),
+            [player](run::RunRec const* rec) { return rec->commander == player->GetGUID() && !run::Ended(*rec); });
+        if (own && StaleStartBinding(own->IsLeader(player->GetGUID()), theseBots, run::LeadsRunParty(own, lead), liveRun,
+                AutoBindsParty(verb, false, true, facts.gates)))
+        {
+            if (!CheckStartWords(player, args.w))
+                return true;                                     // a typo keeps his binding
+            if (!ReleaseAutoBind(player).empty())
+            {
+                Say(player, "TortoiseBots: commander: your old binding no longer matched your party and is dropped");
+                facts.bound = false;
+            }
+        }
         DriveStart(facts, player->GetGroup() != nullptr, ops);
         return true;
     }

@@ -15,7 +15,7 @@ dungeon: "Scarlet Monastery: Graveyard"
 order: 24
 reference_order: 19
 level: 34
-status: "Full run to the end on 2026-12-08: 0 wipes, 0 pauses, 0 helps, 6 deaths."
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 34: 0 wipes, 0 pauses, 0 helps, 0 deaths."
 players_blurb: "The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run."
 guide_blurb: "the three legs, 37 pulls and 2 boss steps, run to the end at level 34"
 ---
@@ -27,7 +27,9 @@ The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_grav
 - **Recommended level:** 34 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_graveyard` (3 legs, 80 steps, 37 pulls, 2 boss steps).
-- **Time:** about 34.4 min in the run.
+- **Time:** about 29 min in the run on ForeverCore 0.1.44 (34.4 min in the earlier run).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 34): a full run of all 80 steps in 29 minutes, both bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -88,7 +90,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known limits
 
-- **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
+- **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
 - **Automatic crowd control was off in the run.** Set `AiPlayerbot.DungeonRunAutoCc = 0` as above; the run then places no automatic mark.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
 

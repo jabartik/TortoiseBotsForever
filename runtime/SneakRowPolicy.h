@@ -701,6 +701,11 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 if (worst)
                 {
                     s.who = worst->name;
+                    if (s.quiet)
+                    {
+                        o.act = Act::QuietOff; // #1265: a refused use order sent the row back here: nobody waits quiet
+                        s.quiet = false;
+                    }
                     if (s.phaseMs > kReadyCapMs)
                     {
                         o.pause = true;

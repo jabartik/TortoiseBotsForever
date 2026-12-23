@@ -114,6 +114,21 @@ int main()
         CHECK(FlareSlotOf(m, 1) == nullptr);              // the oldest went
         CHECK(FlareSlotOf(m, 2) != nullptr && FlareSlotOf(m, 100) != nullptr);
     }
+    // More attackers than slots: the hidden unit, the oldest sighting of all, keeps its spot.
+    {
+        FlareSightMemory m;
+        FlareUnitView first[] = {view(7, true, false, 10, 0)};
+        FlarePass(m, first, 1, 36, 0, 0, 0, 1000);
+        FlareUnitView crowd[kFlareSightSlots + 2];
+        crowd[0] = view(7, true, true, 10, 0);
+        for (size_t i = 1; i < kFlareSightSlots + 2; ++i)
+            crowd[i] = view(100 + i, true, false, 12, 0);
+        CHECK(FlarePass(m, crowd, kFlareSightSlots + 2, 36, 0, 0, 0, 2000));
+        CHECK(m.pendingGuid == 7);
+        // past the 30 s an attacker's spot stays good it is an ordinary oldest slot again
+        FlarePass(m, crowd, kFlareSightSlots + 2, 36, 0, 0, 0, 31001);
+        CHECK(FlareSlotOf(m, 7) == nullptr);
+    }
     std::cout << "  [PASS] flare spots\n";
     CHECK(kFlareRangeYd == 30.0f && kFlareRecentMs == 10000);
     return 0;

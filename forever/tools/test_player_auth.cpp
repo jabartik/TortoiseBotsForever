@@ -464,6 +464,17 @@ int main()
         CHECK(p::EncDecode("cut%2") == "cut%2");         // a trailing, unfinished escape too
     }
 
+    // case: refused_order_says_why -- an order refused because a run walks the bot names what works instead.
+    {
+        std::string const run = p::OrderRefusalText(p::Verdict::InRun, "Flpwar");
+        CHECK(run.find("Flpwar is in a running dungeon run") != std::string::npos);
+        CHECK(run.find(".bot run pause") != std::string::npos);
+        CHECK(run.find(".bot run resume") != std::string::npos);
+        CHECK(run.find(".bot run stop") != std::string::npos);
+        CHECK(run.find("player-led") != std::string::npos);
+        CHECK(p::OrderRefusalText(p::Verdict::NotYours, "Flpwar") == "you may not order that bot");
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

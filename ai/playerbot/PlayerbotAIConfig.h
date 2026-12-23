@@ -884,6 +884,9 @@ public:
     // its target off the tank (bot threat plus the spell's flat threat under 110 % of the tank's in melee, 130 %
     // ranged). Earth Shock and Death Coil interrupt rows stay gated. Off = as before (vetoed at the high line).
     bool interruptIgnoresThreat = false;
+    // AiPlayerbot.AoeIgnoresLooseTrash (#1265): the area-spell threat check leaves out a non-elite enemy that attacks
+    // somebody who is no tank of the group (ThreatCapPolicy.h AoeThreatIgnores). Off = as before.
+    bool aoeIgnoresLooseTrash = false;
     // A stun counts as an interrupt (InterruptCastingPolicy): Bash, Hammer of Justice, War Stomp, Repentance and
     // Intercept's triggered stun interrupt a cast the target is not stun-immune to, even where the spell has no
     // interrupt-cast effect and the victim's cast is not silence-prevented. Off = as before (only silence / interrupt
@@ -1389,6 +1392,8 @@ public:
     bool avoidCreatureAuras;
     // The step out of a ground effect neither lands by nor walks past a pack nobody has pulled (#1265).
     bool avoidAoePackGuard;
+    // A step out of a ground effect is walked to its end instead of being ordered again every pass (#1265).
+    bool avoidAoeKeepLanding;
     // Bots may fly the taxi paths a core repair fixes (TaxiPathPolicy.h).
     bool allowRepairedTaxiPaths;
     // Test shortcut: a bot that boards a taxi arrives at the destination
@@ -1569,6 +1574,8 @@ public:
     // Mirrored into ai::gValueRefreshAtInterval (strategy/ValueRefreshPolicy.h)
     // so the per-read check does no config lookup.
     bool valueRefreshAtInterval = false;
+    // One raw enemy scan per bot, filtered by every enemy list (SharedEnemyScanPolicy.h).
+    bool sharedEnemyScan = false;
     // Issue #84: bounded failure backoff tuning. Zero base/max disables.
     uint32 failedActionRetryBaseMs;
     uint32 failedActionRetryMaxMs;

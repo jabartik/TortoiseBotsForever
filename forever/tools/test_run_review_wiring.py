@@ -49,7 +49,7 @@ class Review(unittest.TestCase):
     def test_finish_cancels_before_the_stay(self):
         body = function_body(self.run, r"uint32 ReleaseParty\(RunRec& rec, uint32 nowMs, bool skipStay\)\s*\{")
         self.assertIn("CancelRunWork(rec, true)", body)
-        self.assertLess(body.index("CancelRunWork(rec, true)"), body.index("StayParty(rec)"))
+        self.assertLess(body.index("CancelRunWork(rec, true)"), body.index("StayParty(rec, skipStay)"))
         finish = function_body(self.run, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")
         self.assertIn("ReleaseParty(rec, nowMs)", finish)
 
@@ -94,7 +94,7 @@ class Review(unittest.TestCase):
     # 4
     def test_instance_is_remembered(self):
         # #225 (GM observer exemption and the run's self-recover) added `size_t fromStep` to StartRun.
-        start = function_body(self.run, r"StartOutcome StartRun\(Player\* leader, ai::DungeonPlan const\* plan, uint32 nowMs, size_t fromStep, size_t untilStep,\s*std::string const& untilText, size_t walkFrom, bool dry, RunRec const\* replacing\)\s*\{")
+        start = function_body(self.run, r"StartOutcome StartRun\(Player\* leader, ai::DungeonPlan const\* plan, uint32 nowMs, size_t fromStep, size_t untilStep,\s*std::string const& untilText, size_t walkFrom, bool dry, RunRec const\* replacing, bool playerSteps\)\s*\{")
         self.assertIn("rec->instanceId = leader->GetInstanceId()", start)
         tick = function_body(self.run, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("lead->GetInstanceId() != rec.instanceId", tick)
@@ -143,7 +143,9 @@ class Review(unittest.TestCase):
         finish2 = function_body(self.run, r"uint32 Finish\(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false\)\s*\{")
         self.assertIn("BaselineOrders(rec)", finish2)
         self.assertIn("stoppolicy::DecideRelease(inCombat, rec->releasePendingSinceMs, nowMs, handOrder)", update)
-        self.assertIn("skipStay ? 0 : StayParty(rec)", self.run)
+        # after a hand order only the bots still on the run's own stay are ordered
+        self.assertIn("StayParty(rec, skipStay)", self.run)
+        self.assertIn("(heldOnly && !ai->RunHoldActive())", self.run)
         # the mid-run joiner check reads the same predicate, and a leader's logout keeps a record whose release waits (Update removes it after the release)
         held = function_body(self.run, r"bool HeldByOtherRun\(RunRec const& rec, ObjectGuid bot\)\s*\{")
         self.assertIn("stoppolicy::RecordHoldsBots(Ended(*other), other->releasePending)", held)

@@ -10,7 +10,9 @@
 // player's bags and never an owned alt's.
 
 #include <cstdint>
+#include <vector>
 
+#include "runtime/policy/hire/HireBagPolicy.h"
 #include "runtime/policy/hire/HireTradePolicy.h"
 
 class Item;
@@ -43,11 +45,14 @@ void NoteHireReceived(Player* bot, Item* item);
 // The same question for money, asked by the trade and by every purchase: a hire hands over or buys with only what is above
 // the purse it began with (HireTradePolicy.h). Always yes for a bot that is not a hire.
 bool HireMoneyMayLeave(Player* bot, std::uint64_t copper);
-// PlayerScript::OnMoneyChanged, before the change applies: only what the server charges inside a HireServiceCharge lowers
-// the protected start money.
+// PlayerScript::OnMoneyChanged, before the change applies: only what the server charges inside a HireServiceCharge, or
+// as a later flight leg's fare, lowers the protected start money.
 void NoteHireMoneyChange(Player* bot, std::int64_t amount);
-// An item bought back is the hire's own purchase: it is not "received" any more.
-void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry);
+// An item bought back is the hire's own purchase: it is not "received" any more, and neither is a held stack it merged
+// into. `before` is HeldStacks of the entry, taken before the buyback.
+std::vector<hirebags::HeldStack> HeldStacks(Player* bot, std::uint32_t entry);
+void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry,
+    std::vector<hirebags::HeldStack> const& before);
 
 // While one lives, what the server charges `bot` is a service: a repair, a flight, a trainer's fee.
 class HireServiceCharge

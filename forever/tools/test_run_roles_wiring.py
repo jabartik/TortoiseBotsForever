@@ -49,7 +49,7 @@ def check_finish(run_cpp):
         raise AssertionError("Finish must put the start's roles back: " + call)
     if body.index(call) < body.index("h3::HoldRunLead(rec.leader, false);"):
         raise AssertionError("the restore comes after the lead is released")
-    if body.index(call) > body.index("StayParty(rec)"):
+    if body.index(call) > body.index("StayParty(rec, skipStay)"):
         raise AssertionError("the restore comes before the stay: SetBotRole sets follow, the stay that follows must win")
 
 

@@ -141,6 +141,8 @@ struct RunTuning
     bool pullShotStop = false;                           // TortoiseBots.Run.PullShotStop (off: only a kPlanFlagPullShotStop row stops a walking puller for his shot)
     bool standHoldOwnsTank = false;                      // TortoiseBots.Run.StandHoldOwnsTank (off: the run's own engage, pick-up and focus take a kept tank off its walk back)
     std::uint32_t restSettleMs = 0;                      // TortoiseBots.Run.RestSettleMs (0: a full-flag rest row ends the moment its lines are met)
+    bool ledgeLetGo = false;                             // TortoiseBots.Run.LedgeLetGo (off: a run's bots chase a fleeing enemy over a drop)
+    bool moveHealerGather = false;                       // TortoiseBots.Run.MoveHealerGather (off: a plain move row does not wait for a bot healer)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -171,7 +173,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.postClearTetherYd == b.postClearTetherYd && a.ledgeHold == b.ledgeHold && a.deferredOpenAnyStep == b.deferredOpenAnyStep &&
         a.torchBodyMarginYd == b.torchBodyMarginYd && a.respawnedPackClears == b.respawnedPackClears &&
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
-        a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs;
+        a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs && a.ledgeLetGo == b.ledgeLetGo &&
+        a.moveHealerGather == b.moveHealerGather;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

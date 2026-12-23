@@ -1,5 +1,6 @@
 // The owner of runtime/ClaimLifecycle.h on ForeverCore (see host/claim/TbClaim.h).
 #include "host/claim/TbClaim.h"
+#include "host/claim/TbClaimRead.h"
 
 #include "runtime/ClaimLifecycle.h"
 #ifdef TORTOISEBOTS_SLICE1
@@ -80,26 +81,25 @@ void ClaimLifecycle::Initialize()
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_initialized)
         return;
-    m_initialized = true;
-    m_claimedByBotGuid.clear();
-    if (!s_storeReady)
-        return;
-    if (QueryResult result = TbCharStore::Query(
-            "SELECT `bot_guid`, `owner_account_id`, `owner_player_guid`, `guild_id` FROM `tortoise_bots_claimed`"))
+    std::vector<claim::StoredClaim> rows;
+    if (!claim::ReadStoredClaims(rows))
     {
-        do
-        {
-            Field* fields = result->Fetch();
-            ClaimedBotRecord record;
-            record.botGuidLow = fields[0].GetUInt32();
-            record.ownerAccountId = fields[1].GetUInt32();
-            record.ownerPlayerGuidLow = fields[2].GetUInt32();
-            record.guildId = fields[3].GetUInt32();
-            if (record.botGuidLow)
-                m_claimedByBotGuid[record.botGuidLow] = record;
-        } while (result->NextRow());
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: the guild bot claims could not be read: no bot's items are sold or destroyed and no pool reset or purge runs until they are");
+        return;
     }
+    m_initialized = true;
+    // A store that was off because its probe got no answer at world start is usable again.
+    if (!s_storeReady)
+        s_storeReady = TbCharStore::HasColumns(kTable, kColumns);
+    for (claim::StoredClaim const& row : rows)
+        m_claimedByBotGuid[row.botGuidLow] = ClaimedBotRecord{ row.botGuidLow, row.ownerAccountId, row.ownerPlayerGuidLow, row.guildId };
     TC_LOG_INFO("tortoisebots", "TortoiseBots: loaded {} guild bot(s).", m_claimedByBotGuid.size());
+}
+
+bool ClaimLifecycle::ClaimsKnown() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_initialized;
 }
 
 bool ClaimLifecycle::Claim(uint32_t botGuidLow, uint32_t ownerAccountId, uint32_t ownerPlayerGuidLow, uint32_t guildId)
@@ -121,6 +121,7 @@ bool ClaimLifecycle::Claim(uint32_t botGuidLow, uint32_t ownerAccountId, uint32_
 
 bool ClaimLifecycle::Unclaim(uint32_t botGuidLow)
 {
+    claim::ReleaseStoredWhileUnknown(*this, "bot_guid", botGuidLow);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_claimedByBotGuid.count(botGuidLow))
@@ -209,6 +210,7 @@ void ClaimLifecycle::OnGuildDelMember(uint32_t botGuidLow)
 
 void ClaimLifecycle::OnGuildDisband(uint32_t guildId)
 {
+    claim::ReleaseStoredWhileUnknown(*this, "guild_id", guildId);
     std::vector<uint32_t> bots;
     {
         std::lock_guard<std::mutex> lock(m_mutex);

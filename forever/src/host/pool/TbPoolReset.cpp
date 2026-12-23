@@ -264,8 +264,9 @@ bool s_pausePaused = false;
 
 world::PoolPauseLatch ReadPauseLatch()
 {
-    if (!TbCharStore::HasColumns(kStateTable, { "pool_name", "pool_paused" }))
-        return world::PoolPauseLatchFromRead(true, false, false);
+    bool answered = false;    // an unanswered probe is no missing column: it reads as unreadable
+    if (!TbCharStore::HasColumns(kStateTable, { "pool_name", "pool_paused" }, &answered))
+        return world::PoolPauseLatchFromRead(answered, false, false);
     QueryResult result = TbCharStore::Query(Trinity::StringFormat(
         "SELECT COUNT(*) FROM `{}` WHERE `pool_name` = {} AND `pool_paused` = 1", kStateTable, SqlText(kPoolName)));
     if (!result)
@@ -502,9 +503,14 @@ GuildGoldDebt ReadGuildGoldDebt(std::uint64_t guid)
     };
     for (Probe const& probe : probes)
     {
-        // A table this install never made carries no debt.
-        if (!TbCharStore::HasColumns(probe.table, probe.columns))
+        // A table this install never made carries no debt; a probe without an answer does not say it was never made.
+        bool answered = false;
+        if (!TbCharStore::HasColumns(probe.table, probe.columns, &answered))
+        {
+            if (!answered)
+                return GuildGoldDebt::Unknown;
             continue;
+        }
         QueryResult result = TbCharStore::Query(Trinity::StringFormat(
             "SELECT COUNT(*) FROM `{}` WHERE `bot_guid` = {} AND {}", probe.table, guid, probe.condition));
         if (!result)
@@ -553,7 +559,9 @@ bool RecheckGuildsOfLeader(std::uint64_t guid, PoolScope const& scope, std::stri
     return true;
 }
 
-void DeleteModuleRows(std::uint64_t guid)
+// The deletes that clear one bot's module rows. Asked BEFORE its character is deleted: false when the database did not
+// say whether a table is there, so nothing is deleted and no row is left behind for the next character with this guid.
+bool ModuleRowDeletes(std::uint64_t guid, std::vector<std::string>& statements)
 {
     struct Table
     {
@@ -568,16 +576,37 @@ void DeleteModuleRows(std::uint64_t guid)
         { "tortoise_bots_guild_order", "bot_guid" },
         { "tortoise_bots_guild_order_refund", "bot_guid" },
         { "tortoise_bots_guild_disenchant", "bot_guid" },
+        // The gear store deletes its row only when its own first probe answered: this one does not depend on that.
+        { "tortoise_bots_gear_mode", "guid" },
     };
+    statements.clear();
     for (Table const& table : tables)
     {
-        if (!TbCharStore::HasColumns(table.table, { table.column }))
-            continue;
-        TbCharStore::Execute(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}",
-            table.table, table.column, guid));
+        bool answered = false;
+        bool const there = TbCharStore::HasColumns(table.table, { table.column }, &answered);
+        if (!answered)
+            return false;
+        if (there)
+            statements.push_back(Trinity::StringFormat("DELETE FROM `{}` WHERE `{}` = {}", table.table, table.column, guid));
     }
+    return true;
+}
+
+void DeleteModuleRows(std::uint64_t guid, std::vector<std::string> const& statements)
+{
+    for (std::string const& statement : statements)
+        TbCharStore::Execute(statement);
     // The recycled guid must not inherit the old character's gear mode, and the in-memory copy has to go with the row.
     gear::ForgetGearMode(static_cast<std::uint32_t>(guid));
+}
+
+// The registry's rows as the database answers them now. `ReadRows` also answers an empty list for a failed read and for
+// a pool a config reload has just turned off, so an empty list counts only when the database counted no row.
+bool ReadRegistry(std::vector<Character>& out)
+{
+    out = ReadRows().characters;
+    std::uint64_t count = 0;
+    return !out.empty() || (TbPoolDb::RowCount("tb_pool_character", count) && count == 0);
 }
 
 // The kept characters of the pool's accounts, one query: the reset reports them and never touches them.
@@ -928,13 +957,19 @@ Step DeleteOne(State& s, PoolScope const& scope, std::string& why)
             return Step::Stop;
     }
 
+    std::vector<std::string> moduleRows;
+    if (!ModuleRowDeletes(target.guid, moduleRows))
+    {
+        why = Trinity::StringFormat("character {} ({}) is not deleted: the database did not say which module tables hold its rows", target.name, target.guid);
+        return Step::Stop;
+    }
     Player::DeleteFromDB(guid, target.accountId, true, true);
     if (!pool::DeleteCharacterRow(target.name))
     {
         why = Trinity::StringFormat("character {} ({}) was deleted, but its pool row could not be removed", target.name, target.guid);
         return Step::Stop;
     }
-    DeleteModuleRows(target.guid);
+    DeleteModuleRows(target.guid, moduleRows);
     ++s.next;
     return Step::Deleted;
 }
@@ -986,6 +1021,14 @@ bool BuildPurgePlan(PurgePlan& plan, bool confirm, PurgeReport& report)
         return false;
     }
 
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+    {
+        report.lines.push_back("the guild bot claims could not be read, so a player's guild bot cannot be told apart; nothing is purged");
+        world::DecidePoolPurge(facts);
+        return false;
+    }
+
     // Every ready row is a target. A guild-claimed bot is included (not hidden) and counted, because the claim is a
     // player's guild obligation the purge must leave alone.
     std::set<std::uint32_t> accountIds;
@@ -1019,8 +1062,12 @@ bool BuildPurgePlan(PurgePlan& plan, bool confirm, PurgeReport& report)
 
     // Every ready row must be in the snapshot: a row whose account the module cannot prove (the auth database did not
     // answer, a stale row) is not a target, and purging around it would leave it behind on an account the purge believes empty.
+    std::vector<Character> registry;
+    facts.registryAnswered = ReadRegistry(registry);
+    if (!facts.registryAnswered)
+        report.lines.push_back("the pool registry could not be read; nothing is purged");
     std::size_t readyRows = 0;
-    for (Character const& row : ReadRows().characters)
+    for (Character const& row : registry)
         if (row.state == world::PoolRowState::Ready)
             ++readyRows;
     if (readyRows != plan.targets.size())
@@ -1030,7 +1077,6 @@ bool BuildPurgePlan(PurgePlan& plan, bool confirm, PurgeReport& report)
             "the pool registry holds {} ready row(s) but only {} could be proven the pool's (a stale row, or the auth database did not answer)",
             readyRows, plan.targets.size()));
     }
-    facts.registryAnswered = true;
 
     // Every account is re-proved from the account list; the username is kept for DeleteOne's VerifyAccount.
     std::vector<Account> const accounts = Accounts();
@@ -1234,6 +1280,10 @@ PairsFixReport FixPairs(bool dryRun)
         return fail("a pool creation is running: wait for it to finish before repairing pairs");
     if (!dryRun && !CreatePerMinute())
         return fail("TortoiseBots.Pool.CreatePerMinute is 0, so the repaired bots could not be re-created");
+
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+        return fail("the guild bot claims could not be read, so a player's guild bot cannot be told apart: nothing was changed");
 
     std::vector<Account> const accounts = Accounts();
     std::map<std::uint32_t, std::string> usernames;
@@ -1454,6 +1504,14 @@ void PlanAtStartup(std::string const& configuredValue)
         return;
     }
 
+    ClaimLifecycle::Instance().Initialize();   // a claims read without an answer at world start is tried again
+    if (!ClaimLifecycle::Instance().ClaimsKnown())
+    {
+        failure = "the guild bot claims could not be read, so a player's guild bot cannot be told apart; the next start tries again";
+        Abort(failure);
+        return;
+    }
+
     if (!ReadSavedGroupsWithPlayers(s.savedWithPlayer))
     {
         failure = "the saved groups could not be read, so a bot a player is grouped with cannot be told apart";
@@ -1492,8 +1550,15 @@ void PlanAtStartup(std::string const& configuredValue)
     // Every ready row must be in the snapshot. A ready row whose account the module cannot prove (the auth database did
     // not answer, a stale row) is not a target; recording the generation while it exists would burn the token without
     // resetting the pool. Fail closed: nothing is deleted and the next start plans again.
+    std::vector<Character> registry;
+    if (!ReadRegistry(registry))
+    {
+        failure = "the pool registry could not be read; reset aborted";
+        Abort(failure);
+        return;
+    }
     std::size_t readyRows = 0;
-    for (Character const& row : ReadRows().characters)
+    for (Character const& row : registry)
         if (row.state == world::PoolRowState::Ready && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(row.guid)))
             ++readyRows;
     if (readyRows != s.targets.size() + s.leftOut.size())
@@ -1810,17 +1875,9 @@ void Update(std::uint32_t diff)
                 return;
             }
             // The deleted characters' lineage rows and their memory go with them; a bot that stays (left out, or
-            // guild-claimed) still has its registry row and keeps its history. The registry also answers an empty list
-            // for a failed read and for a pool a config reload has just turned off, so an empty list counts only when
-            // the database counted no row.
+            // guild-claimed) still has its registry row and keeps its history.
             std::vector<Character> registry;
-            auto const readRegistry = [&registry]()
-            {
-                registry = ReadRows().characters;
-                std::uint64_t count = 0;
-                return !registry.empty() || (TbPoolDb::RowCount("tb_pool_character", count) && count == 0);
-            };
-            if (!readRegistry() && !readRegistry())     // one retry
+            if (!ReadRegistry(registry) && !ReadRegistry(registry))     // one retry
             {
                 Fail("the pool registry could not be read back; no lineage row is deleted");
                 return;

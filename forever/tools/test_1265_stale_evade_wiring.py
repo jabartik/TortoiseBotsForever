@@ -30,6 +30,13 @@ class StaleEvadeWiring(unittest.TestCase):
         self.assertLess(self.body.index("creature->HasSearchedAssistance()"), evade, "the walk home clears the flag")
         self.assertLess(restore, evade)
 
+    def test_a_scripted_passive_mob_is_judged_with_all_its_facts(self):
+        feed = self.body[:self.body.index("!ai::StaleCombatMobCandidate(f)")]
+        for token in ("f.passive = creature->HasReactState(REACT_PASSIVE);",
+                      "f.searchedAssistance = creature->HasSearchedAssistance();",
+                      "f.scripted = creature->GetScriptId() != 0;", "ai::kStaleScriptedNearYd", "member->IsAlive()"):
+            self.assertIn(token, feed)
+
 
 if __name__ == "__main__":
     unittest.main()

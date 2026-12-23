@@ -335,6 +335,7 @@ private:
         float sourceZ = 0.0f;
         float sourceO = 0.0f;
         bool direct = false;
+        bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
         uint32 stepMs = 0;
@@ -376,6 +377,7 @@ private:
         uint32 followBlockedMap = 0;
         uint32 followBlockedInstance = 0;
         uint32 followRetryMs = 0;
+        uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
         std::string followBlockedWhy;
@@ -426,6 +428,8 @@ private:
         bool practiceSawCombat = false;
     };
 
+    // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
+    bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
     void Think(Bot& bot, Player* me);
 public:
     // N1: the one guarded call of Map::PlayerCannotEnter: "" = no objection, else the reason (see TbBotMgr.cpp).
@@ -526,7 +530,6 @@ private:
     uint32 _loginsPerPass = 1;          // TortoiseBots.LoginsPerPass (BotSession::BeginLoginPass)
     // N1 (package N): NO decision is cached by instance id alone (the core hands out ids from one pool for all maps and reuses them): what is kept is keyed by
     // (map id, instance id), and a cached trigger is used only when its target is that map. The entrance itself is read from the instance script every time.
-    std::map<std::pair<uint32, uint32>, uint32> _entryTriggerByInstance;   // (map, instance) -> the area trigger the last entry into it used
     std::set<std::pair<uint32, uint32>> _entranceFailLogged;                // (map, instance) whose "no entrance" was logged (cleared on success): the log is bounded, the retry is not
 };
 }
