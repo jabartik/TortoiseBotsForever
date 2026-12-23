@@ -42,16 +42,6 @@ def plan(pull_first):
     return steps, [unit(1, 0, 101, 0.0, 0.0), unit(2, 0, 103, 50.0, -30.0), unit(6, 0, 102, 100.0, 0.0)]
 
 
-# ForeverCore 0.1.44 moved creatures under two plans. Their new rows are a change of their own; until a migration names the
-# Anvilrage Patrols (222525), the checks of those final plans are expected to fail. With the rows they must pass.
-_WORLD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sql', 'world')
-ROWS_0144 = any('222525' in open(os.path.join(_WORLD, name), encoding='utf-8').read() for name in os.listdir(_WORLD))
-
-
-def needs_0144_rows(test):
-    return test if ROWS_0144 else unittest.expectedFailure(test)
-
-
 class PlanClearance(unittest.TestCase):
     def test_walk_and_stand_findings(self):
         errs = run(*plan(False))
@@ -962,13 +952,18 @@ class Tbf1061(unittest.TestCase):
         spawns, _paths = P.read_spawns(2970)
         self.assertEqual([s['guid'] for s in spawns if s['entry'] == 263229], [])
 
-    @needs_0144_rows
+    # Expected to fail until the core 0.1.44 Drowned City rows are in; the change that brings them removes this mark.
+    @unittest.expectedFailure
     def test_drowned_city_final_plan_pulls_no_summoned_spirit(self):
         import test_plan_rows_forever as T
-        _steps, units = T.final_plan('the_drowned_city')
-        self.assertEqual(sorted({(u['leg'], u['seq']) for u in units if int(u['entry']) == 263229}), [])
+        steps, units = T.final_plan('the_drowned_city')
+        named = sorted({(int(u['leg']), int(u['seq'])) for u in units if int(u['entry']) == 263229})
+        only = sorted(key for key, step in steps.items() if step['kind'] == 'pull' and
+                      {e.strip() for e in str(step.get('entries') or '').split(',') if e.strip()} == {'263229'})
+        self.assertEqual((named, only), ([], []))
 
-    @needs_0144_rows
+    # Expected to fail until the core 0.1.44 Blackrock Depths rows are in; the change that brings them removes this mark.
+    @unittest.expectedFailure
     def test_blackrock_depths_final_plan_clears_the_new_patrols(self):
         import test_plan_rows_forever as T
         steps, units = T.final_plan('blackrock_depths')

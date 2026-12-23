@@ -416,10 +416,27 @@ void TestPartyConversionAndRefusals()
     CHECK(lowLevel.verdict == RaidVerdict::Ok && lowLevel.tier == 0);
 }
 
+// A refusal that arrives after its job has reported belongs to no job: the hirer's next one keeps its counts, fee and
+// state.
+void TestStoppingABatch()
+{
+    // Job 1 queued out and gone; job 2 of the same hirer is running.
+    std::vector<RaidTally> jobs(1);
+    jobs[0] = RaidTally{ 2, 4, 1, 1, 2, 400, std::string() };
+    CHECK(!StopRaidBatchIn(jobs, 1, "late", 1, 0, 3, 300));
+    CHECK(jobs[0].hired == 4 && jobs[0].tanks == 1 && jobs[0].healers == 1 && jobs[0].dps == 2 && jobs[0].fee == 400);
+    CHECK(jobs[0].stopWhy.empty());
+    // Its own batch: the queued hires that will not be charged leave the totals, once.
+    CHECK(StopRaidBatchIn(jobs, 2, "why", 0, 1, 1, 200));
+    CHECK(jobs[0].hired == 2 && jobs[0].healers == 0 && jobs[0].dps == 1 && jobs[0].fee == 200 && jobs[0].stopWhy == "why");
+    CHECK(!StopRaidBatchIn(jobs, 2, "again", 0, 0, 1, 100) && jobs[0].dps == 1 && jobs[0].stopWhy == "why");
+}
+
 } // namespace
 
 int main()
 {
+    TestStoppingABatch();
     TestCompositionGrammar();
     TestPresetsAndAliases();
     TestRosterAndQuote();

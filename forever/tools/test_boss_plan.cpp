@@ -173,8 +173,10 @@ static void Fights()
     CHECK(CurrentKey(3052, 8387025, standIns) == 8387025 && CurrentKey(3052, 259911, live) == 259911);
     CHECK(CurrentKey(2981, 8387015, live) == 250079 && CurrentKey(3052, 8387027, live) == 259913);
     CHECK(CurrentKey(2981, 8387004, live) == 257638 && CurrentKey(36, 639, live) == 639);
-    // Which fights belong together is not which row may move: the stand-in's own row stays on a core that still has it.
-    CHECK(CurrentKey(2981, 8387004, standIns) == 8387004 && CurrentKey(2981, 8387024, standIns) == 8387024);
+    // A stored row goes where the fight looks it up, on either core: a fight member's own row under the fight's key.
+    for (std::uint32_t stored : { 257638u, 8387004u, 250071u })
+        CHECK(CurrentKey(2981, stored, live) == FightKey(2981, stored) && CurrentKey(2981, stored, standIns) == 257638);
+    CHECK(CurrentKey(3052, 8387024, standIns) == 8387023 && CurrentKey(3052, 8387025, standIns) == FightKey(3052, 8387025));
     CHECK(CurrentKey(3052, 8387023, live) == 8387023);      // the pair keeps its first id as the key
     CHECK(FightKey(36, 639) == 639 && !MultiFightOf(36, 639) && !MultiFightOf(533, 0) && !MultiFightOf(36, 16063));
 }
@@ -189,16 +191,20 @@ static void CarryingOver()
     Plan stormwraith;
     stormwraith.noFear = true;
 
-    // Both Sylvestris and Stormwraith rows: untouched on the older core; on the newer one the fight's own row wins.
+    // Both Sylvestris and Stormwraith rows: one fight, and the row already under its key wins, on either core.
     std::map<std::uint32_t, Plan> const both = { { 257638, own }, { 8387004, stormwraith } };
-    Carried const older = CarryOver(2981, both, standIns);
-    CHECK(older.write.empty() && older.drop.empty() && older.plans.size() == 2 && older.plans.at(8387004).noFear);
-    Carried const newer = CarryOver(2981, both, live);
-    CHECK(newer.plans.size() == 1 && newer.plans.at(257638).noAoe && !newer.plans.at(257638).noFear);
-    CHECK(newer.write.empty() && newer.drop == std::vector<std::uint32_t>{ 8387004 });
-    // Stormwraith's alone moves to the fight.
-    Carried const alone = CarryOver(2981, { { 8387004, stormwraith } }, live);
-    CHECK(alone.plans.at(257638).noFear && alone.write == std::vector<std::uint32_t>{ 257638 });
+    for (Carried const& carried : { CarryOver(2981, both, standIns), CarryOver(2981, both, live) })
+    {
+        CHECK(carried.plans.size() == 1 && carried.plans.at(257638).noAoe && !carried.plans.at(257638).noFear);
+        CHECK(carried.write.empty() && carried.drop == std::vector<std::uint32_t>{ 8387004 });
+    }
+    // Stormwraith's alone, under the old or the live id, moves to where the fight looks.
+    for (std::uint32_t stored : { 8387004u, 250071u })
+    {
+        Carried const alone = CarryOver(2981, { { stored, stormwraith } }, live);
+        CHECK(alone.plans.at(FightKey(2981, 250071)).noFear && alone.write == std::vector<std::uint32_t>{ 257638 });
+        CHECK(alone.drop == std::vector<std::uint32_t>{ stored });
+    }
 
     // A renumbered boss in a saved custom order keeps its place among the adds.
     Plan custom;

@@ -53,7 +53,7 @@ void LogAt(char const* logger, LogLevel level, fmt::format_string<Args...> messa
 constexpr uint32_t kRaidStepMs = 250;
 constexpr uint32_t kRaidHiresPerStep = 2;
 
-struct RaidJob
+struct RaidJob : RaidTally
 {
     ObjectGuid master;
     std::vector<HireRaidSlot> roster;
@@ -65,16 +65,11 @@ struct RaidJob
     bool capped = false;
     uint32_t requested = 0;
     uint32_t planned = 0;
-    uint32_t hired = 0;
-    uint32_t tanks = 0;
-    uint32_t healers = 0;
-    uint32_t dps = 0;
-    uint64_t fee = 0;
     uint32_t map = 0;       // the raid the job is for (0: none named); its entry rule is judged before each fee
-    std::string stopWhy;    // set by StopRaidBatch: the next step reports it and ends the job
 };
 
 std::vector<RaidJob> g_raidJobs;
+uint32_t g_raidBatch = 0;   // the last job's batch id
 uint32_t g_raidElapsedMs = 0;
 
 bool IsGm(Player const* player)
@@ -239,6 +234,7 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
         selection.level = job.level;
         selection.raidSlot = true;
         selection.raidMap = job.map;
+        selection.raidBatch = job.batch;
         // The same role-only rule `.bot hire <class> <role>` uses: a druid tank is the bear row, a druid DPS the cat row
         // (DefaultHireSpecIndex); any other slot spends its first talents on one of its role's trees, picked by its guid.
         selection.roleGiven = true;
@@ -285,21 +281,9 @@ void StepRaidJob(RaidJob& job, bool& finished, std::string& stopped, uint32_t& b
 
 } // namespace
 
-bool StopRaidBatch(ObjectGuid master, std::string const& why, uint32_t tanks, uint32_t healers, uint32_t dps,
-    uint64_t fee)
+bool StopRaidBatch(uint32_t batch, std::string const& why, uint32_t tanks, uint32_t healers, uint32_t dps, uint64_t fee)
 {
-    for (RaidJob& job : g_raidJobs)
-        if (job.master == master && job.stopWhy.empty())
-        {
-            job.hired -= std::min(job.hired, tanks + healers + dps);
-            job.tanks -= std::min(job.tanks, tanks);
-            job.healers -= std::min(job.healers, healers);
-            job.dps -= std::min(job.dps, dps);
-            job.fee -= std::min<uint64_t>(job.fee, fee);
-            job.stopWhy = why;
-            return true;
-        }
-    return false;
+    return StopRaidBatchIn(g_raidJobs, batch, why, tanks, healers, dps, fee);
 }
 
 RaidOutcome Raid(Player* hirer, std::string_view args)
@@ -429,6 +413,7 @@ RaidOutcome Raid(Player* hirer, std::string_view args)
     RaidJob job;
     job.master = hirer->GetGUID();
     job.map = raidMap;
+    job.batch = ++g_raidBatch;
     job.roster = plan.roster;
     job.level = static_cast<uint8_t>(level);
     job.tier = plan.tier;

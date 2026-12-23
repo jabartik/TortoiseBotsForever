@@ -67,7 +67,11 @@ class HireAccessWiring(unittest.TestCase):
         check = create.index("AttunementRefusal(hirer, pending.raidMap)")
         for later in ("HireLifecycle::Instance().Claim(", "hirer->ModifyMoney("):
             self.assertLess(check, create.index(later))
-        self.assertIn("StopRaidBatch(pending.master, ", create[check:create.index("hirer->ModifyMoney(")])
+        self.assertIn("StopRaidBatch(pending.raidBatch, ", create[check:create.index("hirer->ModifyMoney(")])
+        self.assertIn("other.raidBatch == pending.raidBatch", create)
+        self.assertIn("pending.raidBatch = selection.raidBatch;", self.provision)
+        self.assertIn("selection.raidBatch = job.batch;", self.raid)
+        self.assertIn("job.batch = ++g_raidBatch;", self.raid)
         self.assertIn("pending.raidMap = selection.raidMap;", self.provision)
         self.assertIn("job.map = raidMap;", self.raid)
         self.assertIn("selection.raidMap = job.map;", self.raid)

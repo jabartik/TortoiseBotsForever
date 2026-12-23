@@ -289,8 +289,8 @@ inline std::uint32_t FightKey(std::uint32_t map, std::uint32_t entry)
 }
 
 // ---- plans stored before the core renumbered a boss ----
-// ForeverCore 0.1.44 gave these raid stand-ins their live ids. Which creatures make one fight is kMultiFights, on every
-// core; whether a stored row may move is this table, and only on a core that has the new creature and not the old one.
+// ForeverCore 0.1.44 gave these raid stand-ins their live ids. Which creatures make one fight is kMultiFights; a
+// creature's id is replaced by this table only on a core that has the new creature and not the old one.
 
 struct Renumbered
 {
@@ -321,12 +321,12 @@ inline std::uint32_t CurrentEntry(std::uint32_t map, std::uint32_t entry, Has ha
     return entry;
 }
 
-// The key a row stored under `stored` belongs under: its own unless the boss was renumbered here.
+// The key a row stored under `stored` belongs under: the one the fight looks its plan up by (FightKey of today's
+// creature), so storage and combat agree on every core. A stored row of one member of a fight is folded into it.
 template <class Has>
 inline std::uint32_t CurrentKey(std::uint32_t map, std::uint32_t stored, Has has)
 {
-    std::uint32_t const entry = CurrentEntry(map, stored, has);
-    return entry == stored ? stored : FightKey(map, entry);
+    return FightKey(map, CurrentEntry(map, stored, has));
 }
 
 struct Carried

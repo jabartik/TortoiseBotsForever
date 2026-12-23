@@ -113,6 +113,7 @@ struct Pending
     uint8_t level = 1;
     bool raidSlot = false;
     uint32_t raidMap = 0;     // the raid of the job this hire is from; 0: none named
+    uint32_t raidBatch = 0;   // that job's id
     bool batchStopped = false; // that job stopped before this hire was charged: the character is removed, nothing is said
     uint32_t cost = 0;
     ObjectGuid botGuid;
@@ -440,8 +441,7 @@ bool StepCreate(Pending& pending)
             uint32_t tanks = 0, healers = 0, dps = 0;
             uint64_t fee = 0;
             for (Pending& other : g_pending)
-                if (other.master == pending.master && other.raidMap == pending.raidMap && !other.claimed &&
-                    !other.batchStopped)
+                if (other.raidBatch == pending.raidBatch && !other.claimed && !other.batchStopped)
                 {
                     other.batchStopped = true;
                     if (other.role == kHireRoleTank)
@@ -454,7 +454,7 @@ bool StepCreate(Pending& pending)
                 }
             DeleteUnclaimed(guid, pending.characterAccountId);
             std::string const why = refusal + " No further companion of this raid hire is made or charged.";
-            if (!StopRaidBatch(pending.master, why, tanks, healers, dps, fee))
+            if (!StopRaidBatch(pending.raidBatch, why, tanks, healers, dps, fee))
                 Notify(pending.master, "TortoiseBots: hire raid: stopped: " + why);
             return true;
         }
@@ -920,6 +920,7 @@ Outcome Hire(Player* hirer, Selection const& selection, Creature* recruiter)
     pending.level = static_cast<uint8_t>(level);
     pending.raidSlot = selection.raidSlot;
     pending.raidMap = selection.raidMap;
+    pending.raidBatch = selection.raidBatch;
     pending.cost = cost;
     pending.started = time(nullptr);
     g_pending.push_back(pending);
