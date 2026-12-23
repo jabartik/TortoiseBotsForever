@@ -670,6 +670,26 @@ void TestLostOnTheWayGoesToTheNearerEnd()
     CHECK(T(r2, w2).empty());
 }
 
+// ---- 7l. one over halfway and one outside the instance: the row waits for him and pauses once, no pets-away / end loop ----
+void TestMemberOutsidePausesOnceWithoutLooping()
+{
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.offX[1] = -60.0f;              // the healer stands past halfway
+    Facts f = Read(w);
+    f.members[3].otherCopy = true;   // the rogue is outside
+    int sneakOrders = 0;
+    std::uint32_t ms = 0;
+    for (; ms <= sneak::kGatherCapMs + 5000 && r.state == State::Running; ms += kTickMs)
+        if (IsSneakOrder(Tick(r, f)))
+            ++sneakOrders;
+    CHECK(sneakOrders == 0);
+    CHECK(r.state == State::Paused);
+    CHECK(ms <= sneak::kGatherCapMs + 2 * kTickMs);
+    CHECK(Has(r.note, "Rogue"));
+}
+
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
 void TestClearIsTheWholeLine()
 {
@@ -830,6 +850,7 @@ int main()
     RUN(TestShortOfTheLandingWalksNobodyBack);
     RUN(TestDeathOrMapOnTheWayEndsQuiet);
     RUN(TestLostOnTheWayGoesToTheNearerEnd);
+    RUN(TestMemberOutsidePausesOnceWithoutLooping);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);

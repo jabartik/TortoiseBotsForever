@@ -190,6 +190,7 @@ struct State
     Phase phase = Phase::Off;
     std::size_t row = static_cast<std::size_t>(-1); // the plan row it belongs to
     std::uint32_t phaseMs = 0;                      // in this phase
+    std::uint32_t awayMs = 0;                       // since somebody has been off the map: across phases, over only when everybody is back
     std::uint32_t drinkMs = 0;                      // since the use order
     std::uint32_t walkMs = 0;                       // since the walk order
     std::uint32_t failures = 0;                     // drinks in a row that did not reach every member
@@ -209,7 +210,9 @@ struct State
     {
         bool const q = quiet, p = petsAway;
         std::size_t const r = row;
+        std::uint32_t const gone = awayMs;
         *this = State();
+        awayMs = gone;
         quiet = q;
         petsAway = p;
         row = r;
@@ -450,6 +453,11 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
         return o;
     }
     s.phaseMs += dt;
+    const Member* away = nullptr;
+    for (const Member& m : in.members)
+        if (!m.player && !m.onMap && !away)
+            away = &m;
+    s.awayMs = away ? s.awayMs + dt : 0;
     // A real player in the party: the bots do nothing here.
     if (in.realPlayer)
     {
@@ -491,6 +499,24 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
         case Phase::Ready:
         case Phase::Pets:
         {
+            // Nobody is played on while a member is off the map: wait for him, and pause once after the gather's cap. The clock is
+            // the member's time away, not this phase's: a row seen and gathered again must not start it over.
+            if (away)
+            {
+                if (s.phase != Phase::Gather)
+                {
+                    s.phase = Phase::Gather;
+                    s.phaseMs = 0;
+                }
+                if (s.awayMs >= kGatherCapMs)
+                {
+                    o.pause = true;
+                    o.text = "sneak: " + away->name + " is on another map after " + Secs(kGatherCapMs) + " s; bring it, then .bot run resume";
+                    return o;
+                }
+                o.note = "sneak: gathering: " + away->name + " is on another map";
+                return o;
+            }
             // The gather's conditions hold until the item is used: the party broken up (a fight, a death) goes back to Gather.
             if (in.dead > 0)
             {
@@ -765,7 +791,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             s.phase = Phase::Gather;
             s.phaseMs = 0;
             s.walkSent = false;
-            if (AnyAtEnd(in))
+            if (away || AnyAtEnd(in))
                 return o;       // some are over: nobody is walked back, the rest play the row from where they stand
             o.act = Act::GoStart;
             o.note = "sneak: seen: back to the start of the line";
