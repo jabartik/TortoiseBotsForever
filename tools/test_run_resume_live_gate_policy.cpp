@@ -185,13 +185,70 @@ static void TestHeldPointPausesAfterResume()
     CHECK(r.note.find("200") != std::string::npos);
     CHECK(r.note.find("pull it or skip") != std::string::npos);
     CHECK(!r.resumeGateOn);
-    // A second resume finds it held again and pauses again: the operator pulls it or skips.
+}
+
+// Calls the gate on plan point `idx` with a pack 10.4 yd off it until it lets the move go (true) or pauses the run.
+static bool GateLets(Run& r, Facts& f, DungeonPlan const& plan, std::size_t idx)
+{
+    ReadFor(f, plan.steps[idx], {10.4f});
+    for (int i = 0; i < 80 && r.state == State::Running; ++i)
+        if (!ResumeLiveGateTick(r, f, plan.steps[idx], idx, kTickMs))
+            return true;
+    return false;
+}
+
+// Held at point 1 once (the pause names the way on), then the player's resume.
+static Run HeldOnceAndResumed(DungeonPlan& plan)
+{
+    Run r = PausedAtMove(plan);
     CHECK(ResumeInPlace(r));
-    Facts g = Far();
-    CHECK(AsksForRead(r, g));
-    ReadFor(g, plan.steps[1], {10.4f});
-    TicksToPause(r, g);
-    CHECK(r.state == State::Paused && r.note.find("live pack") != std::string::npos);
+    Facts f = Far();
+    CHECK(!GateLets(r, f, plan, 1) && r.state == State::Paused);
+    CHECK(r.note.find("resume again to go on anyway") != std::string::npos);
+    CHECK(ResumeInPlace(r));
+    return r;
+}
+
+// #1265: the second resume passes the asked point alone; the gate stays armed, and another held point of the replay pauses.
+static void TestTheSecondResumePassesOnlyTheAskedPoint()
+{
+    DungeonPlan plan;
+    Run r = HeldOnceAndResumed(plan);
+    Facts f = Far();
+    CHECK(GateLets(r, f, plan, 1) && r.state == State::Running && r.resumeGateOn);
+    CHECK(GateLets(r, f, plan, 1)); // the passage holds until the walk to the point starts
+    CHECK(!GateLets(r, f, plan, 2) && r.state == State::Paused && r.note.find("live pack") != std::string::npos);
+}
+
+// ... and it is that point's and that place's: with the blocker gone and another point held, with the tank elsewhere, or with
+// a dead player in the party, the gate holds as the first time.
+static void TestTheSecondResumeIsForThatPointAndPlace()
+{
+    {
+        DungeonPlan plan;
+        Run r = HeldOnceAndResumed(plan);
+        Facts f = Far();
+        CHECK(!GateLets(r, f, plan, 2) && r.state == State::Paused);
+    }
+    {
+        DungeonPlan plan;
+        Run r = HeldOnceAndResumed(plan);
+        Facts f = Far();
+        f.leadX = 25.0f; // the tank came back to life somewhere else
+        CHECK(!GateLets(r, f, plan, 1) && r.state == State::Paused);
+    }
+    {
+        DungeonPlan plan;
+        Run r = HeldOnceAndResumed(plan);
+        Facts f = Far();
+        PlayerFact p;
+        p.name = "Player";
+        p.commander = true;
+        p.alive = false;
+        p.ghost = true;
+        f.players = {p};
+        CHECK(!GateLets(r, f, plan, 1) && r.state == State::Paused);
+    }
 }
 
 static void TestClearPointWalksAndOnlyTheFirstMoveIsGated()
@@ -1374,6 +1431,8 @@ static void TestTheSpeedLeashKeepsTheGateArmed()
 int main()
 {
     TestHeldPointPausesAfterResume();
+    TestTheSecondResumePassesOnlyTheAskedPoint();
+    TestTheSecondResumeIsForThatPointAndPlace();
     TestClearPointWalksAndOnlyTheFirstMoveIsGated();
     TestATransientUnitClearsOnTheReread();
     TestOneClearReadDoesNotLetTheMoveWalk();

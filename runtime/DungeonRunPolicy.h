@@ -5372,7 +5372,10 @@ struct Run
     // #1013 (AiPlayerbot.DungeonRunResumeLiveGate): set by Resume and by a landed wipe return; the first plain move after it reads the live
     // hostiles at its point before the walk (ResumeLiveGateTick) and pauses, naming the pack, when a live pack not yet pulled holds it. Used
     // by that move, or dropped when the run goes on to a step that is no move (NextStep). Not a per-step state: ResetStep keeps it.
-    std::uint8_t gateHold = 0; // #1265: a gate's hold of this step's resume (PauseGateHold)
+    std::uint8_t gateHold = 0; // #1265: a gate's hold of this step's resume (PauseGateHold), and what it held for:
+    std::size_t gateHoldStep = 0;
+    std::size_t gateHoldPoint = 0;
+    float gateHoldX = 0.0f, gateHoldY = 0.0f, gateHoldZ = 0.0f; // where the tank stood
     bool resumeGateOn = false;
     std::uint32_t resumeGateMs = 0;                                   // waited for the point's read
     std::uint32_t resumeGateHeldMs = 0;                               // the point read held, and read again (kResumeGateRecheckMs)
@@ -32081,6 +32084,7 @@ inline void WipeReturnLanded(Run& r, std::size_t target, const std::string& note
     if (fightBackStandStep != static_cast<std::size_t>(-1) && target + 1 < fightBackStandStep)
         r.standFightBackStandStep = fightBackStandStep;
     ResetStandPullHold(r); // a wipe return starts the row's wait over (not a resume: the answer keeps nothing)
+    r.gateHold = 0; // #1265: the run stands somewhere else now
     r.resumeGateOn = true; // #1013: the first move forward from the landing reads its point for a live pack (ResumeLiveGateTick)
     r.ResumeGateClear();
     r.resumeGateStandOn = false;
@@ -40864,19 +40868,28 @@ inline bool EscortClearAheadTick(Run& r, const Facts& f)
     return false;
 }
 
-// #1265: a gate's hold of a resume (Run::gateHold: 1 the walk's live-pack gate, 2 the fight-back gate; 3 and 4: the player
-// has resumed that hold) names the way on, and the player's second resume lifts that gate once, never with a dead member or a
-// fight on. Any other pause, a step done and a wipe start over.
-inline void PauseGateHold(Run& r, const std::string& why, std::uint8_t gate)
+// #1265: a gate's hold of a resume (Run::gateHold: 1 the walk's live-pack gate, 2 the fight-back gate; 3 and 4: the player has
+// resumed it; 5: that one point passes) names the way on. The player's second resume lifts it only for the same gate, plan step
+// and point, with the tank within kGateHoldSpotYd of where it was held, nobody dead (a player's ghost too) and no fight; anything
+// else holds as a first time. Any other pause, a step done and a wipe's landing start over.
+constexpr float kGateHoldSpotYd = 10.0f;
+inline void PauseGateHold(Run& r, const Facts& f, const std::string& why, std::uint8_t gate, std::size_t point)
 {
     Pause(r, why + "; resume again to go on anyway");
     r.gateHold = gate;
+    r.gateHoldStep = r.step;
+    r.gateHoldPoint = point;
+    r.gateHoldX = f.leadX;
+    r.gateHoldY = f.leadY;
+    r.gateHoldZ = f.leadZ;
 }
-inline bool GateHoldLifted(Run& r, const Facts& f, std::uint8_t gate)
+inline bool GateHoldLifted(Run& r, const Facts& f, std::uint8_t gate, std::size_t point)
 {
-    if (r.gateHold != gate + 2 || f.dead > 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+    if (r.gateHold != gate + 2 || r.gateHoldStep != r.step || r.gateHoldPoint != point || PartyDead(f) > 0 || !f.leadAlive ||
+        f.anyInCombat || f.leadInCombat ||
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.gateHoldX, r.gateHoldY, r.gateHoldZ) > kGateHoldSpotYd)
         return false;
-    r.gateHold = 0;
+    r.gateHold = 5;
     return true;
 }
 // The fight-back gate lifted: the walk goes on as after a pass, and the stand pull is the existing plain pull.
@@ -40885,6 +40898,7 @@ inline bool FightBackGateLifted(Run& r)
     r.standPullStep = r.standFightBackStandStep;
     MarkStandPullSpent(r);
     r.standFightBackStandStep = static_cast<std::size_t>(-1);
+    r.gateHold = 0;
     r.resumeGateOn = false;
     r.ResumeGateClear();
     r.rescueScanWanted = false;
@@ -40925,9 +40939,12 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
         r.resumeGateIdx = idx;
         r.ResumeGateClear();
     }
+    bool const lifted = r.gateHold == 5 && r.gateHoldStep == r.step && r.gateHoldPoint == idx; // #1265: GateHoldLifted
     if (r.phase == Phase::Walk && r.walkX == s.x && r.walkY == s.y && r.walkZ == s.z)
     {
         r.rescueScanWanted = false;
+        if (lifted)
+            r.gateHold = 0; // the point is passed
         // The test speed's leash holds the walk where it stands (no move of the party's): its point is still read, and a pack that
         // reaches it pauses the run before the leash lets the walk go.
         if (!r.speedLeash)
@@ -40948,6 +40965,14 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
     if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= arrive)
     {
         r.resumeGateStandOn = true;
+        if (lifted)
+            r.gateHold = 0;
+        return false;
+    }
+    if (lifted)
+    {
+        r.rescueScanWanted = false;
+        r.ResumeGateClear();
         return false;
     }
     std::string const point = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
@@ -40957,16 +40982,14 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
     if (r.resumeGateTotalMs > kResumeGateCapMs)
     {
         std::string const heldBy = r.resumeGateHeldBy;
-        r.resumeGateOn = false;
         r.ResumeGateClear();
         r.rescueScanWanted = false;
+        if (!heldBy.empty() && GateHoldLifted(r, f, 1, idx))
+            return false;
+        r.resumeGateOn = false;
         if (!heldBy.empty())
-        {
-            if (GateHoldLifted(r, f, 1))
-                return false;
-            PauseGateHold(r, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
-                "): pull it or skip (.tb run skip), or .tb run stop ends the run", 1);
-        }
+            PauseGateHold(r, f, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
+                "): pull it or skip (.tb run skip), or .tb run stop ends the run", 1, idx);
         else
             Pause(r, "resume: the walk to " + point + " (" + which + ") did not start within " + std::to_string(kResumeGateCapMs / 1000) +
                 " s of its live-pack check: resume again, or .tb run skip leaves the step out");
@@ -41047,16 +41070,16 @@ inline bool ResumeLiveGateTick(Run& r, const Facts& f, const PlanStep& s, std::s
         return true;
     }
     std::string const heldBy = r.resumeGateHeldBy;
-    r.resumeGateOn = false;
     r.ResumeGateClear();
     r.rescueScanWanted = false;
-    if (GateHoldLifted(r, f, 1))
+    if (GateHoldLifted(r, f, 1, idx))
     {
         r.note = "resumed again: going on past the pack that holds " + which;
-        return false;
+        return false; // the gate stays armed for the route's other points
     }
-    PauseGateHold(r, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
-        "): pull it or skip (.tb run skip), or .tb run stop ends the run", 1);
+    r.resumeGateOn = false;
+    PauseGateHold(r, f, "resume would walk into a live pack at " + point + " (" + which + ", held by " + heldBy +
+        "): pull it or skip (.tb run skip), or .tb run stop ends the run", 1, idx);
     return true;
 }
 
@@ -41296,13 +41319,13 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
         {
             const StandPackReach& held = directBlocker ? *directBlocker : *blocker;
             float const dist = ai::PlanDistance(s.x, s.y, s.z, held.x, held.y, held.z);
-            if (GateHoldLifted(r, f, 2))
+            if (GateHoldLifted(r, f, 2, r.step))
                 return FightBackGateLifted(r);
-            PauseGateHold(r, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
+            PauseGateHold(r, f, "fight-back move clear: the firing stand of step " + std::to_string(r.step + 1) +
                 " is held by entry " + std::to_string(held.entry) + " (handle " + GuidArg(held.guid) + ") at " +
                 Num(held.x) + " " + Num(held.y) + " " + Num(held.z) + ", " + Num(dist) +
                 " yd from the stand (reach " + Num(held.reachYd) + " + margin " + Num(kLiveHostileMarginYd) +
-                " yd): the party does not walk back into it", 2);
+                " yd): the party does not walk back into it", 2, r.step);
             r.rescueScanWanted = false;
             return true;
         }
@@ -41319,10 +41342,10 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
                     " " + Num(u.y) + " " + Num(u.z) + " beside it";
                 break;
             }
-        if (GateHoldLifted(r, f, 2))
+        if (GateHoldLifted(r, f, 2, r.step))
             return FightBackGateLifted(r);
-        PauseGateHold(r, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
-            " (the party does not walk back into it)" + standing, 2);
+        PauseGateHold(r, f, "fight-back move clear: a pack holds the way to the firing stand of step " + std::to_string(r.step + 1) +
+            " (the party does not walk back into it)" + standing, 2, r.step);
         return true;
     }
     if (StandPullReturnPatrol(r, f, s, StandPullClearYd(pull), returnPathYd, returnNearPath) != nullptr)
@@ -56439,8 +56462,6 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
     HopCrossingTick(r, raw); // issue #1265: the crossings noted per member (a fight on the landing never undoes them)
-    if (raw.dead >= kWipeDead)
-        r.gateHold = 0; // #1265: a wipe starts over
     // The reason a `bring` order goes out belongs to that order only (the revive bring's; the glue names it): every tick
     // starts without one, so a refused or superseded bring never labels another.
     r.bringWhy.clear();
