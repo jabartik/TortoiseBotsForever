@@ -475,7 +475,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 openerFacts.hasProwlSpell = ai->HasSpell("stealth");
                 openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 1784);
                 openerFacts.hasAura = ai->HasAura("stealth", bot) || stealthedStrategy;
-                openerFacts.inCombat = sServerFacade.IsInCombat(bot);
+                openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
                 openerFacts.hasFightTarget = target != nullptr;
                 openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
             }

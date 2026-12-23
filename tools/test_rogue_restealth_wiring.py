@@ -16,6 +16,12 @@ def body(text, start, end):
 
 
 class RogueRestealthWiringTest(unittest.TestCase):
+    def test_the_first_swing_is_not_held_in_a_party_fight(self):
+        attack = (ROGUE.parent / "actions/AttackAction.cpp").read_text()
+        rogue = body(attack, "bot->GetClass() == CLASS_ROGUE)", "const uint32_t nowMs")
+        self.assertIn("openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), "
+                      "ai->IsGroupMemberNearInCombat());", rogue)
+
     def test_the_stealth_row_reads_the_party(self):
         trigger = body((ROGUE / "RogueTriggers.h").read_text(), "class StealthTrigger", "\n    };")
         self.assertIn("!TortoiseBots::AutoStealthAllowed(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat())",
