@@ -822,7 +822,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (233 of its keys)
+    // the registry of TriggerContext (234 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
