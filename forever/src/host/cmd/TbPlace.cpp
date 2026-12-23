@@ -1336,6 +1336,11 @@ void Update()
     {
         uint32 const key = it->first;
         Player* commander = ObjectAccessor::FindPlayerByLowGUID(key);
+        if (!commander && ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(key)))
+        {
+            ++it;       // he is on a loading screen, not gone: his placement waits for him
+            continue;
+        }
         std::vector<std::pair<HoldRow, RowEnd>> ended;
         for (HoldRow& row : it->second.rows)
         {

@@ -51,11 +51,11 @@ class PortalFollow(unittest.TestCase):
             for path in sorted((ROOT / root).rglob("*.cpp")):
                 if ".NoteMovementOrder(" in path.read_text(errors="replace"):
                     writers.append(path.name)
-        self.assertEqual(sorted(writers), ["AttackAction.cpp", "ChangeStrategyAction.cpp", "ChatShortcutActions.cpp", "TbHostSummon.cpp", "TbOrders.cpp"])
+        self.assertEqual(sorted(writers), ["AttackAction.cpp", "ChangeStrategyAction.cpp", "ChatShortcutActions.cpp", "EmoteAction.cpp", "TbHostSummon.cpp", "TbOrders.cpp"])
         orders = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
-        self.assertIn("if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))\n        BotMgr::Instance().NoteMovementOrder(bot, o.verb);", orders)
+        self.assertIn("if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))\n        BotMgr::Instance().NoteMovementOrder(bot, OrderWord(o.verb, o.arg));", orders)
         actions = ROOT / "ai/playerbot/strategy/actions"
-        for name in ("AttackAction.cpp", "ChangeStrategyAction.cpp", "ChatShortcutActions.cpp"):    # a bot's word is no order
+        for name in ("AttackAction.cpp", "ChangeStrategyAction.cpp", "ChatShortcutActions.cpp", "EmoteAction.cpp"):    # a bot's word is no order
             self.assertIn("!TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID())", (actions / name).read_text())
         chat = (actions / "ChatShortcutActions.cpp").read_text()
         self.assertIn('source != "tb order" && source != "host summon"', chat)

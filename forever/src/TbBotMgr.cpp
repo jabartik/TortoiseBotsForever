@@ -64,6 +64,7 @@
 #include "DB2Stores.h"
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
+#include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
@@ -3308,7 +3309,7 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     // Told to stay or guard, or walking somewhere of its own: it stays outside. After the first pass the engine is gone (Think drops it).
     h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
     bool const onTrip = bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip;
-    bool const stays = StaysOutside(order.verb, order.result == "queued", bot.move.On(me->GetMapId())) || onTrip || me->IsInFlight() ||
+    bool const stays = StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId())) || onTrip || me->IsInFlight() ||
         tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
     bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
@@ -3382,6 +3383,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // No master: the bot only does what the console tells it (WalkBy, AttackNearest).
     if (bot.master.IsEmpty())
         return;
+    bot.move.WentAlong(me->GetMapId(), me->IsAlive());
     // H4: while the host walks the bot into an area trigger, nothing else steers it (the engine is down and is not built again until the entry ends).
     if (bot.entry.active)
         return;

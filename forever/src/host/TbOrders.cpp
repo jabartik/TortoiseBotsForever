@@ -2575,7 +2575,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
             ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::NewerMovementOrder);
     }
     if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
-        BotMgr::Instance().NoteMovementOrder(bot, o.verb);
+        BotMgr::Instance().NoteMovementOrder(bot, OrderWord(o.verb, o.arg));
     return result;
 }
 

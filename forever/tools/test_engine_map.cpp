@@ -12,6 +12,7 @@ using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
+using TortoiseBots::OrderWord;
 using TortoiseBots::PlayersMovementOrder;
 using TortoiseBots::SavedMovement;
 using TortoiseBots::StaysOutside;
@@ -53,7 +54,7 @@ struct Host
             engine = word;
         return engine;
     }
-    bool Outside() const { return StaysOutside("follow", false, order.On(0)); }
+    bool Outside() const { return StaysOutside("follow", false, false, order.On(0)); }
 };
 
 void TestThePlayersMovementOrder()
@@ -70,9 +71,39 @@ void TestThePlayersMovementOrder()
         Check(!h.Outside() && h.Rebuild() == "follow", "a newer follow: it walks in");
     }
     Check(!Host().Outside(), "a bot told nothing walks in");
-    Check(StaysOutside("stay", true, "") && StaysOutside("guard", true, "follow"), "a stay the engine has not run yet");
-    Check(!StaysOutside("follow", true, "stay"), "a follow the engine has not run yet");
-    Check(!StaysOutside("stay", false, "follow"), "an old host stay, then a chat follow");
+    Check(StaysOutside("stay", true, false, "") && StaysOutside("guard", true, false, "follow"), "a stay the engine has not run yet");
+    Check(!StaysOutside("follow", true, false, "stay"), "a follow the engine has not run yet");
+    Check(!StaysOutside("stay", false, false, "follow"), "an old host stay, then a chat follow");
+    Check(StaysOutside("come", false, true, "") && StaysOutside("come", false, true, "follow"), "a placed bot keeps its place at the door");
+    Check(!StaysOutside("follow", true, true, ""), "placed, then told to follow: it walks in");
+    {   // Told to stay on one map, it caught up with its player on another: the stay is over, also back on the first map.
+        MovementOrder order;
+        order.Given("stay", 0, 1.0f, 2.0f, 3.0f);
+        order.WentAlong(0, true);
+        Check(order.On(0) == "stay", "still there: it stays");
+        order.WentAlong(1, false);
+        Check(order.On(0) == "stay", "a dead bot's ghost on another map went along with nobody");
+        order.WentAlong(1, true);
+        Check(order.On(1) == "follow" && order.On(0) == "follow", "it went along: it follows there and back here");
+        MovementOrder none;
+        none.WentAlong(1, true);
+        Check(none.word.empty(), "nothing told, nothing written");
+    }
+    {   // An order by strategy edit (`nc`), as chat, `.bot` and an emote give it.
+        MovementOrder order;
+        order.Given(OrderWord("nc", "+stay"), 0, 1.0f, 2.0f, 3.0f);
+        Check(order.word == "stay", "nc +stay");
+        order.Given(OrderWord("nc", "+food,-stay"), 0, 1.0f, 2.0f, 3.0f);
+        Check(order.word == "follow", "an edit among others");
+        order.Given(OrderWord("nc", "-follow,+stay"), 0, 1.0f, 2.0f, 3.0f);
+        Check(order.word == "stay", "the emote's edit");
+        order.Given(OrderWord("nc", "+follow"), 0, 1.0f, 2.0f, 3.0f);
+        Check(order.word == "follow", "nc +follow");
+        order.Given(OrderWord("co", "+stay"), 0, 1.0f, 2.0f, 3.0f);
+        Check(order.word == "follow", "a combat edit moves nobody");
+        order.Given(OrderWord("stay", ""), 0, 1.0f, 2.0f, 3.0f);
+        Check(order.word == "stay", "any other order is its verb");
+    }
     {   // Review 1: giving a role back undid a newer stay; it ends on the one value.
         Host h;
         h.Tell("follow");
