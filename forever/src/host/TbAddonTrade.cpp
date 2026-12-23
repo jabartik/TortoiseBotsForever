@@ -9,6 +9,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "runtime/HireLifecycle.h"
+#include "host/hire/TbHireAccounts.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbEngineBrain.h"
@@ -111,7 +112,7 @@ player::Verdict CheckTradeVerdict(Player* requester, Player* bot)
         HireLifecycle const& life = HireLifecycle::Instance();
         ObjectGuid const guid = bot->GetGUID();
         facts.hirer = hiretrade::TradingHirer(life.IsHired(guid), life.IsDismissalPending(guid), !session->IsBot(),
-            life.GetMaster(guid).GetCounter());
+            life.GetMaster(guid).GetCounter(), life.StartMoney(guid));
     }
     return player::DecideOwnerOrHirer(caller, facts);
 }
@@ -583,9 +584,11 @@ public:
             bool const poolModeApplies = traderIsRealPlayer && IsMasterlessPoolBot(bot) &&
                 ownerVerdict == player::Verdict::NotYours;
             bool const traderInGroup = TraderInBotGroup(trader, bot);
-            // A hire on its way out trades with nobody (#1314).
+            // A hire not yet provisioned, or on its way out, trades with nobody (#1314).
             HireLifecycle const& hires = HireLifecycle::Instance();
-            bool const hireLeaving = hires.HireEnded(guid) || hires.IsDismissalPending(guid);
+            bool const ended = hires.HireEnded(guid);
+            bool const hireClosed = hiretrade::HireTradesNobody(hires.IsHired(guid), hires.IsDismissalPending(guid), ended,
+                ended && hire::IsHireAccount(sCharacterCache->GetCharacterAccountIdByGuid(guid)), hires.StartMoney(guid));
             // The conjured service fills the bot's side of the window, so it
             // may only run when the mode lets the bot give to this trader.
             bool const botMayGive = PoolBotTradeCompletionAllowed(tradeMode, poolModeApplies, traderTrusted,
@@ -596,7 +599,7 @@ public:
             in.hasPartnerTrade = hisTrade && hisTrade->GetTrader() == bot;
             in.serial = myTrade->GetSerial();
             in.awaitingProposerBusy = myTrade->IsAwaitingProposerBusy();
-            in.traderAllowed = trader && !hireLeaving &&
+            in.traderAllowed = trader && !hireClosed &&
                 PoolBotTradeWindowAllowed(tradeMode, poolModeApplies, traderTrusted, traderInGroup);
 
             // A locked box the player parks in the Do Not Trade slot is

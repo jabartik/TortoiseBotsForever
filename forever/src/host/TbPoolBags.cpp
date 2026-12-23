@@ -482,6 +482,16 @@ bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
     return hiretrade::MoneyMayLeave(life.IsHired(bot->GetGUID()), copper, bot->GetMoney(), life.StartMoney(bot->GetGUID()));
 }
 
+void NoteHireMoneyChange(Player* bot, std::int64_t amount)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || amount >= 0 || !life.IsHired(bot->GetGUID()))
+        return;
+    std::uint64_t const spent = std::uint64_t(-amount);
+    std::uint64_t const purse = bot->GetMoney() > spent ? bot->GetMoney() - spent : 0;
+    life.SetStartMoney(bot->GetGUID(), hiretrade::StartMoneyAfter(life.StartMoney(bot->GetGUID()), purse));
+}
+
 void NoteHireReceived(Player* bot, Item* item)
 {
     if (bot && item && HireLifecycle::Instance().IsHired(bot->GetGUID()))
@@ -800,6 +810,7 @@ void BindHireInventory(Player* /*bot*/) {}
 bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
 bool HireMoneyMayLeave(Player* /*bot*/, std::uint64_t /*copper*/) { return true; }
+void NoteHireMoneyChange(Player* /*bot*/, std::int64_t /*amount*/) {}
 void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}
 void OnMasterLootPacket(WorldSession* /*session*/, WorldPacket const& /*packet*/) {}
 void TickMasterGives() {}

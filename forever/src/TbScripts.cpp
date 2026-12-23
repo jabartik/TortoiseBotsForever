@@ -899,7 +899,11 @@ public:
         TortoiseBots::poolbags::NoteHireReceived(player, item);   // what a hire loots is its own to give (#1314)
         TortoiseBots::Dashboard::OnLootItem(player, item);
     }
-    void OnMoneyChanged(Player* player, int64& amount) override { TortoiseBots::Dashboard::OnMoneyChanged(player, amount); }
+    void OnMoneyChanged(Player* player, int64& amount) override
+    {
+        TortoiseBots::poolbags::NoteHireMoneyChange(player, amount);
+        TortoiseBots::Dashboard::OnMoneyChanged(player, amount);
+    }
     void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/) override
     {
         TortoiseBots::Dashboard::OnSpellCast(player, spell && !spell->IsTriggered() ? spell->GetSpellInfo() : nullptr);

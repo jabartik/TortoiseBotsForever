@@ -40,6 +40,8 @@ bool HireItemMayLeave(Player* bot, Item* item);
 void NoteHireReceived(Player* bot, Item* item);
 // The same question for money in a trade: a hire hands over only what is above the purse it began with (HireTradePolicy.h).
 bool HireMoneyMayLeave(Player* bot, std::uint64_t copper);
+// PlayerScript::OnMoneyChanged, before the change applies: a hire that spends its start money keeps that much less of it.
+void NoteHireMoneyChange(Player* bot, std::int64_t amount);
 void NoteHireReceivedEntry(Player* bot, std::uint32_t entry);   // every stack of an entry (a quest reward)
 
 // ServerScript::OnPacketReceive (world thread, right before the core's handler): a real player's CMSG_MASTER_LOOT_ITEM to a
