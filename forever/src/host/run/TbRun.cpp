@@ -2896,7 +2896,9 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         // Its own walk back or a queued bring owns it already.
         off.onPurpose = parted || run.reviveBring.count(m.name) || run.farBringDue.count(m.name) ||
             run.routeReturn.count(m.name) || run.routeReturnResumeFromSummon.count(m.name);
-        off.exempt = m.frozen || m.held || m.airborne || m.inWater || m.offPlanMap || m.otherCopy ||
+        off.afloat = m.inWater || member->GetTransport() != nullptr;
+        off.leadAfloat = f.leadInWater || f.leadOnTransport;
+        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
         off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
             m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;

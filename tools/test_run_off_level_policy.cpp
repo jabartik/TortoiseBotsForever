@@ -34,6 +34,12 @@ int main()
         changed = fell;
         changed.noWayToLead = false; // stairs or a ramp: it walks
         CHECK(!offlevel::Off(changed, others));
+        changed = fell;
+        changed.afloat = true; // swimming, or on a lift
+        CHECK(!offlevel::Off(changed, others));
+        changed = fell;
+        changed.leadAfloat = true; // Blackfathom Deeps: the lead bot dives, the last bot ashore reads no path
+        CHECK(!offlevel::Off(changed, others));
     }
     // Five: anybody else down there keeps it (the party is split, not one member lost).
     CHECK(!offlevel::Off(fell, { 80.0f, 80.0f, 80.0f, 60.0f }));

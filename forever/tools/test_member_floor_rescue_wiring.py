@@ -34,8 +34,14 @@ class MemberFloorRescueWiring(unittest.TestCase):
     def test_rows_that_part_the_party_and_members_placed_there_are_left(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         for part in ("PlanStepKind::MoveDirect", "PlanStepKind::Sneak", "PlanStepKind::Portal", "DungeonRun::InEvent(run)",
-                     "m.frozen || m.held || m.airborne || m.inWater", "m.staying && m.stayKnown", "run.routeReturn.count"):
+                     "m.frozen || m.held || m.airborne", "m.staying && m.stayKnown", "run.routeReturn.count"):
             self.assertIn(part, tick)
+
+    def test_nobody_swimming_or_aboard_is_judged(self):
+        # Blackfathom Deeps: the lead bot dives 12 yd and more, the last bot ashore reads no path and would swim.
+        tick = body(RUN_CPP, "void MemberFloorRescueTick(")
+        self.assertIn("off.leadAfloat = f.leadInWater || f.leadOnTransport;", tick)
+        self.assertIn("off.afloat = m.inWater || member->GetTransport() != nullptr;", tick)
 
     def test_the_teleport_goes_in_a_fight_too(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
