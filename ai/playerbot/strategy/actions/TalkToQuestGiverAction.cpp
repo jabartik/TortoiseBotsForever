@@ -1,4 +1,5 @@
 #include "host/TbLegacyConfig.h"
+#include "host/TbPoolBags.h"
 #include <utility>
 
 #include "playerbot/playerbot.h"

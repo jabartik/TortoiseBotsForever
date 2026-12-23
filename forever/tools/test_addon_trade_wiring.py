@@ -72,7 +72,7 @@ def check(mutate: bool = False) -> None:
         (HOST / "TbHostGuild.cpp", "poolbags::HireMoneyMayLeave(bot, sWorld->getIntConfig(CONFIG_CHARTER_COST_GUILD))", 1),
         (actions / "BuyAction.cpp", "poolbags::HireMoneyMayLeave(bot, price)", 1),
         (actions / "TalkToQuestGiverAction.cpp", "poolbags::HireMoneyMayLeave(bot, uint64(-money))", 1),
-        (HOST / "TbQuestHelpers.h", "poolbags::HireMoneyMayLeave(bot, uint64(-money))", 1),   # every hand-in
+        (HOST / "TbQuestHelpers.h", "poolbags::HireMoneyMayLeave(bot, std::uint64_t(-money))", 1),   # every hand-in
     ):
         found = path.read_text().count(token)
         assert found == count, f"{path.name}: {token} found {found}x, want {count}"
