@@ -23,6 +23,14 @@ class PlayerRaiseWiring(unittest.TestCase):
         self.assertIn('TellPlayer(rec, nowMs, playerwait::Told::Raise, "TortoiseBots: " + run.playerLine);', block)
         self.assertIn("run.playerLine.clear();", block)
 
+    def test_the_walk_back_to_the_body_is_checked_on_its_real_path(self):
+        orders = text("forever/src/host/run/TbRunOrders.cpp")
+        move = orders[orders.index("OrderAnswer DoMove("):orders.index("OrderAnswer DoWalkDirect(")]
+        self.assertIn("order.rfind(ctx.runRec->run.playerRaiseOrder, 0) == 0", move)
+        self.assertIn("check.pathRead", move)
+        self.assertIn("DungeonRun::kPlayerRaiseWayYd", move)
+        self.assertIn("WayPassesPack(check.way, ctx.runRec->run.corpseWayPacks)", move)
+
 
 if __name__ == "__main__":
     unittest.main()

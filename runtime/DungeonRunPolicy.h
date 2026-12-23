@@ -3857,6 +3857,8 @@ struct Run
     std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
     std::uint32_t playerRaiseWalkMs = 0;
     bool playerRaiseSaid = false;
+    bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove)
+    std::string playerRaiseOrder;         // ... that walk, the one DoMove checks against the read packs
     std::string playerLine;               // what the player is to be told now (the glue says and clears it)
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
     bool restDue = true;     // check the rest lines before the step
@@ -16629,6 +16631,13 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
+    // #1265: the walk back to the dead player refused: no step's move, the run's line says it.
+    if (!r.playerRaiseOrder.empty() && order == r.playerRaiseOrder)
+    {
+        r.playerRaiseBlocked = true;
+        r.note = order + " refused: " + answer;
+        return;
+    }
     if (IsSneakOrder(order))
     {
         SneakOrderRefused(r, order, answer);
@@ -55809,6 +55818,9 @@ TB_RUN_FN void ApplyPlayerFacts(Facts& f)
     }
 }
 
+// The glue's distance for a player on the map but in another copy of it.
+constexpr float kOtherCopyYd = 1000.0f;
+
 // Why the run holds the step for a real player, or "" (2026-10-23). Out of combat, outside an event, before an order
 // of the step goes out (Begin, Gather, Walk; never mid-pull, mid-task, in a rest or a wait):
 //   - a dead player (a body or a ghost) holds every step: the party stays where he fell, as it does for a fallen bot,
@@ -55844,22 +55856,19 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
     bool const bait = StealthBaitRow(&s) && ai::StepForTeam(s, f.team) && (StealthBaitActive(r) || StandPullStealthedDecision(r, f));
     for (const PlayerFact& p : f.players)
         if (p.yd > kPlayerPullYd && !bait)
-            return "holding the pull: " + p.name + " is " + PlayerWhere(p) + " (the pull goes out within " +
+            return "holding the pull: " + p.name + " is " + Num(p.yd) + " yd from the lead bot (the pull goes out within " +
                 Num(kPlayerPullYd) + " yd)";
     return std::string();
 }
 
-// #1265: where a player stands from the lead bot, in words: the glue reads 1000 for one on the map in another copy of it.
-constexpr float kOtherCopyYd = 1000.0f;
-inline std::string PlayerWhere(const PlayerFact& p)
-{
-    return p.yd >= kOtherCopyYd ? std::string("in another copy of the dungeon") : Num(p.yd) + " yd from the lead bot";
-}
-
-// #1265: a dead player of the party, nobody fighting. A bot that can resurrect is alive: the party goes back to his body when
-// no live pack is on the way (within kPlayerRaiseReachYd the raiser's own AI raises him). Else, or when kPlayerRaiseSayMs
-// brought no raise, one line says what he can do. A released ghost runs back by himself.
+// #1265: a dead player of the party, nobody fighting. A bot that can resurrect is alive: the run reads the live units round his
+// body (Run::corpseScanWanted, the dead lead's own read) and the party goes back when no pack holds the body or the straight
+// way and it is near enough; the host checks the path it really walks (DoMove, kPlayerRaiseWayYd). Within
+// kPlayerRaiseReachYd the raiser's own AI raises him. Else, or when kPlayerRaiseSayMs brought no raise, one line says what he
+// can do. A released ghost runs back by himself.
 constexpr float kPlayerRaiseReachYd = 30.0f;
+constexpr float kPlayerRaiseMaxYd = kCorpseScanYd - kLiveHostileMarginYd; // the read covers the way
+constexpr float kPlayerRaiseWayYd = 120.0f;                                // ... and the walked path at most this
 constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
 constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
 inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
@@ -55871,38 +55880,54 @@ inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
     if (!dead)
     {
         r.playerRaiseMs = r.playerRaiseWalkMs = 0;
-        r.playerRaiseSaid = false;
+        r.playerRaiseSaid = r.playerRaiseBlocked = false;
+        r.playerRaiseOrder.clear();
         return;
     }
+    bool const otherCopy = dead->yd >= kOtherCopyYd;
     std::string why;
-    if (dead->yd >= kOtherCopyYd)
-        why = "you are in another copy of the dungeon than your bots";
+    if (otherCopy)
+        why = "another copy";
     else if (f.raiserName.empty())
         why = "no bot alive can resurrect";
+    else if (dead->yd > kPlayerRaiseMaxYd)
+        why = "your body is too far for them to walk back";
     else if (dead->yd > kPlayerRaiseReachYd)
     {
-        float const span = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z);
-        for (float at = 5.0f; at <= span && why.empty(); at += 5.0f)
+        r.corpseScanWanted = true;
+        r.corpseScanX = dead->x;
+        r.corpseScanY = dead->y;
+        r.corpseScanZ = dead->z;
+        if (f.corpseRead)
         {
-            float const t = at / span;
-            if (PointNearLivePack(r, f.team, f.leadX + (dead->x - f.leadX) * t, f.leadY + (dead->y - f.leadY) * t,
-                    f.leadZ + (dead->z - f.leadZ) * t, &f))
-                why = "a live pack is between your bots and your body";
-        }
-        if (why.empty() && order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)
-        {
-            order = MoveOrder(dead->x, dead->y, dead->z, false);
-            r.RestartRegroupClock(); // the walk back is no gather that failed
-            r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseWalkEveryMs;
+            r.corpseWayPacks.clear();
+            for (const StandPackReach& pack : f.corpseReach)
+                if (!FightPackPulled(r, f, pack.guid))
+                    r.corpseWayPacks.push_back(pack);
+            auto const none = [](std::uint64_t) { return false; };
+            if (ai::RunnerBesidePack(0, dead->x, dead->y, dead->z, r.corpseWayPacks, none, kLiveHostileMarginYd) ||
+                PackOnTheWay(r, f, f.corpseReach, f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z))
+                why = "a live pack is by your body or on the way to it";
+            else if (r.playerRaiseBlocked)
+                why = "the way back to your body is not safe to walk";
+            else if (order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)
+            {
+                order = MoveOrder(dead->x, dead->y, dead->z, false);
+                r.playerRaiseOrder = order;
+                r.RestartRegroupClock(); // the walk back is no gather that failed
+                r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseWalkEveryMs;
+            }
         }
     }
     r.playerRaiseMs += dt;
-    if (!r.playerRaiseSaid && (!why.empty() || r.playerRaiseMs >= kPlayerRaiseSayMs))
-    {
-        r.playerRaiseSaid = true;
-        r.playerLine = (why.empty() ? std::string("your bots have not raised you yet") : "your bots cannot raise you: " + why) +
-            ". Release (you come back alive) and walk back in; .bot summon then brings your bots to you.";
-    }
+    if (r.playerRaiseSaid || (why.empty() && r.playerRaiseMs < kPlayerRaiseSayMs))
+        return;
+    r.playerRaiseSaid = true;
+    std::string const head = why.empty() ? std::string("your bots have not raised you yet") : "your bots cannot raise you: " + why;
+    // `.bot summon` is refused while the run goes; and in the wrong copy a summon there ends it.
+    r.playerLine = otherCopy
+        ? "you are in another copy of the dungeon: walk out and in again."
+        : head + ". Release (you come back alive) and walk to your bots, or type .bot run pause, then .bot summon, then .bot run resume.";
 }
 
 // The end of a regroup (the bots up and gathered): every living player on the plan's map comes within kGatherYd of the
@@ -55917,7 +55942,7 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
         {
             r.playerHoldMs += dt;
             std::string const why = p.name + (p.ghost ? " (a ghost, " : " (dead, ") +
-                (p.onMap ? PlayerWhere(p) + ")" : std::string("not in the instance)"));
+                (p.onMap ? Num(p.yd) + " yd from the lead bot)" : std::string("not in the instance)"));
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
