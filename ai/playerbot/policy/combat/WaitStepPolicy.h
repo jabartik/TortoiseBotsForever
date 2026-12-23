@@ -16,7 +16,7 @@ namespace ai
     constexpr float kWaitStepPackMarginYd = 3.0f;
     // One search per member per second.
     constexpr std::uint32_t kWaitStepSearchGapMs = 1000;
-    // A member inside the target's melee reach may come this much closer to its centre on the way out.
+    // A member inside the target's melee reach may fall back this much toward its centre on the way out.
     constexpr float kWaitStepTargetSlackYd = 0.5f;
     // Path searches one search may ask for.
     constexpr unsigned kWaitStepMaxRouteSearches = 8;
@@ -36,6 +36,7 @@ namespace ai
     {
         StandPullWalkPoint at;
         float meleeReachYd = 0.0f;
+        float faceX = 0.0f, faceY = 0.0f;   // the way it looks; 0, 0: not known
     };
 
     // The core wakes an enemy only inside its height limit and, in 3D, inside its waking range.
@@ -104,17 +105,48 @@ namespace ai
         return false;
     }
 
-    // From outside the target's melee reach the walk never enters it; from inside it, it only leads away from the target's
-    // centre (never through the middle into its front).
+    // The point one yard along the route (its end when the route is shorter).
+    inline StandPullWalkPoint WaitStepFirstStep(std::vector<StandPullWalkPoint> const& route)
+    {
+        float left = 1.0f;
+        for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            StandPullWalkPoint const& a = route[i - 1];
+            StandPullWalkPoint const& b = route[i];
+            float const length = StandPullLeashDistance(a.x, a.y, a.z, b.x, b.y, b.z);
+            if (length >= left)
+            {
+                float const t = left / length;
+                return StandPullWalkPoint{a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+            }
+            left -= length;
+        }
+        return route.back();
+    }
+
+    // From outside the target's melee reach the walk never enters it. From inside, it only leads out: until it is outside,
+    // the distance to the target's centre never falls more than the slack under the farthest reached so far. A member on the
+    // centre itself has no way "out" yet, so its first step must not go to the front. (The distance along a straight leg has
+    // one lowest point, so that point and the leg's end say all of it.)
     inline bool WaitStepRouteCrossesTarget(std::vector<StandPullWalkPoint> const& route, WaitStepTarget const& target)
     {
         if (route.empty())
             return false;
-        float const here = StandPullLeashDistance(route[0].x, route[0].y, route[0].z, target.at.x, target.at.y, target.at.z);
-        float const limit = here < target.meleeReachYd ? here - kWaitStepTargetSlackYd : target.meleeReachYd;
+        float farthest = StandPullLeashDistance(route[0].x, route[0].y, route[0].z, target.at.x, target.at.y, target.at.z);
+        if (farthest < kWaitStepTargetSlackYd)
+        {
+            StandPullWalkPoint const step = WaitStepFirstStep(route);
+            if ((step.x - target.at.x) * target.faceX + (step.y - target.at.y) * target.faceY > 0.0f)
+                return true;
+        }
         for (std::size_t i = 1; i < route.size(); ++i)
+        {
+            float const limit = farthest >= target.meleeReachYd ? target.meleeReachYd : farthest - kWaitStepTargetSlackYd;
             if (StandPullSegmentDistanceYd(route[i - 1], route[i], target.at) < limit)
                 return true;
+            float const end = StandPullLeashDistance(route[i].x, route[i].y, route[i].z, target.at.x, target.at.y, target.at.z);
+            farthest = end > farthest ? end : farthest;
+        }
         return false;
     }
 

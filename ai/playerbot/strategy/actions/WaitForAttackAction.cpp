@@ -79,7 +79,7 @@ bool WaitForAttackKeepSafeDistanceAction::GetBestPoint(Unit* target, Unit* enemy
     std::vector<WaitStepPack> packs;
     WaitStepIdlePacksRead(ai, bot, packs);
     WaitStepTarget const engaged{StandPullWalkPoint{enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ()},
-        enemy->GetMeleeRange(bot) + ATTACK_DISTANCE};
+        enemy->GetMeleeRange(bot) + ATTACK_DISTANCE, std::cos(enemy->GetOrientation()), std::sin(enemy->GetOrientation())};
 
     auto pointAt = [&](float angle, StandPullWalkPoint& found)
     {

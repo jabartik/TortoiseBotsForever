@@ -36,6 +36,7 @@ class WaitStepWiring(unittest.TestCase):
         self.assertIn("targetPosition.GetAngleTo(botPosition)", best)
         self.assertIn("ChooseWaitStep(startAngle, startDir, engaged, packs, pointAt, routeTo, chosen)", best)
         self.assertIn("botPosition.getPathTo(point, bot)", best)
+        self.assertIn("std::cos(enemy->GetOrientation()), std::sin(enemy->GetOrientation())", best)
         self.assertIn("botPosition.distance(point) > sPlayerbotAIConfig.sightDistance", best)
         self.assertIn("StandLeashJudgeDestination(ai, bot, StandLeashSource::SafeDistance", best)
         self.assertNotIn("return botPosition", best)

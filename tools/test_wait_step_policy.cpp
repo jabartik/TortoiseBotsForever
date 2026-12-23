@@ -128,6 +128,25 @@ int main()
         }
     }
 
+    // A boss looking east, reach 10. From inside, the way only leads out: the distance to its centre never falls more than
+    // half a yard under the farthest reached, and once outside the reach the way does not enter it again.
+    {
+        WaitStepTarget const boss{StandPullWalkPoint{0.0f, 0.0f, 0.0f}, 10.0f, 1.0f, 0.0f};
+        // Beside its centre: not through the middle into the front.
+        CHECK(WaitStepRouteCrossesTarget({{-0.4f, 0.0f, 0.0f}, {25.0f, 0.0f, 0.0f}}, boss));
+        CHECK(!WaitStepRouteCrossesTarget({{-0.4f, 0.0f, 0.0f}, {-25.0f, 0.0f, 0.0f}}, boss));
+        CHECK(!WaitStepRouteCrossesTarget({{-0.4f, 0.0f, 0.0f}, {-0.4f, 0.0f, 0.0f}, {-0.4f, 25.0f, 0.0f}}, boss));
+        // Out of the reach and then back into the front of it.
+        CHECK(WaitStepRouteCrossesTarget(
+            {{-4.0f, 0.0f, 0.0f}, {-12.0f, 0.0f, 0.0f}, {-12.0f, 5.0f, 0.0f}, {24.5f, 5.0f, 0.0f}}, boss));
+        // Out a way and then closer again, though never closer than the start.
+        CHECK(WaitStepRouteCrossesTarget({{-4.0f, 0.0f, 0.0f}, {-8.0f, 0.0f, 0.0f}, {-6.0f, 3.0f, 0.0f},
+            {-25.0f, 3.0f, 0.0f}}, boss));
+        // Round the outside afterwards is fine.
+        CHECK(!WaitStepRouteCrossesTarget(
+            {{-4.0f, 0.0f, 0.0f}, {-12.0f, 0.0f, 0.0f}, {-12.0f, 15.0f, 0.0f}, {24.5f, 15.0f, 0.0f}}, boss));
+    }
+
     // Above an idle enemy's height limit is not yet inside its reach: a way down into it is refused. A member really inside
     // (distance and height) may walk out.
     {
