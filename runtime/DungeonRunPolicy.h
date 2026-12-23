@@ -53584,6 +53584,80 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
     return true;
 }
 
+// #1265, Blackfathom Deeps step 349: a pool fish that joined at the surface held the row, was pulled again (the tank swam 130 yd after
+// it) and refused the wipe's return. A unit the current row does not list, no plan boss, at or under the surface of water too deep to
+// stand in (more than kWaterBandYd over its floor) is reached by nobody on foot. A listed swimmer and a unit in shallow water are not this.
+inline bool SwimmerOffFoot(const Run& r, const Facts& f, std::uint32_t entry, float x, float y, float z)
+{
+    const PlanStep* const s = Current(r);
+    if (!s || !entry || IsStepTarget(*s, entry) || PlanBossEntry(r, entry) || !f.pointLiquidSurfaceZ || !f.pointFloorZ)
+        return false;
+    float const surface = f.pointLiquidSurfaceZ(x, y, z);
+    if (!(z <= surface + kSurfaceBandYd))
+        return false; // above the liquid, or none there (NaN)
+    return surface - f.pointFloorZ(x, y, z) > kWaterBandYd; // no floor read (NaN): not proven deep
+}
+
+// The facts of a tick on which the party is on dry ground, with each such unit marked as one the group cannot attack, as CannotDieView
+// marks a held one (no pull, no guard order, no row held by it; a fight of such units alone is let go after the grace and the party walks
+// out of its reach), and left out of the read that holds a stand or a wipe's return. Unchanged (false) in an event, a boss's or hold
+// unit's fight, a player's fight, or with a member in the water.
+inline bool SwimmerOffFootView(const Run& r, const Facts& f, Facts& out)
+{
+    if (!f.pointLiquidSurfaceZ || !f.pointFloorZ || InEvent(r) || EscortEventOn(r) || PartyInTheWater(f) || EngagedPlanBossOrHold(r, f))
+        return false;
+    for (const PlayerFact& p : f.players)
+        if (p.alive && p.inCombat)
+            return false;
+    auto const off = [&r, &f](auto const& u) { return SwimmerOffFoot(r, f, u.entry, u.x, u.y, u.z); };
+    bool any = false;
+    auto const look = [&any, &off](auto const& units)
+    {
+        for (auto const& u : units)
+            any = any || off(u);
+    };
+    look(f.engagedUnits);
+    look(f.partyAttackers);
+    look(f.units);
+    look(f.packResidue);
+    look(f.patrollers);
+    look(f.hopUnits);
+    look(f.stepFightUnits);
+    look(f.ownFightUnits);
+    look(f.rescueReach);
+    for (const MemberFact& m : f.members)
+        look(m.engaged);
+    if (!any)
+        return false;
+    out = f;
+    auto const mark = [&off](auto& units)
+    {
+        for (auto& u : units)
+            if (off(u))
+                u.attackable = false;
+    };
+    mark(out.engagedUnits);
+    mark(out.partyAttackers);
+    mark(out.killFirst);
+    mark(out.units);
+    mark(out.packResidue);
+    mark(out.patrollers);
+    mark(out.hopUnits);
+    mark(out.nestUnits);
+    mark(out.ccHeld);
+    mark(out.raid.walkAttackers);
+    if (off(out.leadAttacker))
+        out.leadAttacker.attackable = false;
+    for (MemberFact& m : out.members)
+        mark(m.engaged);
+    for (std::vector<OwnUnitFact>* const own : {&out.stepFightUnits, &out.ownFightUnits})
+        for (OwnUnitFact& u : *own)
+            if (off(u))
+                u.attackable = u.evading = false; // StepFightUnitHolds holds an evading one too
+    out.rescueReach.erase(std::remove_if(out.rescueReach.begin(), out.rescueReach.end(), off), out.rescueReach.end());
+    return true;
+}
+
 // How many engaged units a note names; the rest are counted.
 constexpr std::size_t kEngagedNoteMax = 6;
 
@@ -55722,7 +55796,10 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // A bot outside the instance is no part of the party's fight (PlanMapFightView: Dire Maul West r38 slot B).
     Facts view;
     bool const offMap = PlanMapFightView(base, view);
-    const Facts& in = offMap ? view : base;
+    const Facts& onMap = offMap ? view : base;
+    // #1265: a joined swimmer nobody reaches on foot holds nothing and is no target (SwimmerOffFootView).
+    Facts swimView;
+    const Facts& in = SwimmerOffFootView(r, onMap, swimView) ? swimView : onMap;
     // The units a script holds at 1 hp (or 1 % or less) are watched first, on the party's own read: a unit held
     // long enough is no kill target (CannotDieNow), and a step that lets it go treats its fight as no fight.
     std::string const heldNote = CannotDieTick(r, in, dt);

@@ -117915,8 +117915,110 @@ static void TestKillOrderSheepInTheFight()
     CHECK(!RunAutoCcFightTick(one, idle, plan.steps[0], 1000, order));
 }
 
+// #1265, Blackfathom Deeps step 349: a pool fish that joined at the SURFACE (too shallow under it for the joined-unit rule) held the row
+// after its pack died, was pulled again (the tank swam 130 yd after it) and refused the wipe's return. A unit the row does not list,
+// swimming where it is too deep to stand while the party is dry, holds nothing and is never pulled; listed swimmers and a unit that
+// stands in shallow water are as before.
+static void PoolSpot(Facts& f, float bedZ)
+{
+    f.pointLiquid = [](float x, float, float z) { return x > 52.0f && z < -0.5f; };
+    f.pointLiquidSurfaceZ = [](float x, float, float) { return x > 52.0f ? -0.8f : std::numeric_limits<float>::quiet_NaN(); };
+    f.pointFloorZ = [bedZ](float x, float, float z) { return x > 52.0f ? bedZ : z; };
+}
+
+static std::string PoolFishRow(std::uint32_t listed, float bedZ, std::size_t& step)
+{
+    DungeonPlan plan;
+    PlanStep pull = Step(PlanStepKind::Pull, 40);
+    pull.entry = listed;
+    pull.radius = 7;
+    plan.steps = {pull, Step(PlanStepKind::Move, 80)};
+    Facts f = Party(40);
+    MemberFact war = Mem("Tanky", 0);
+    war.x = 40.0f;
+    f.members = {war};
+    OwnUnitFact rec = Held(7, 4827, 95);
+    rec.x = 56.0f;
+    rec.z = -1.0f; // at the surface, 0.2 yd under it
+    f.stepFightUnits = {rec};
+    f.stepFightRead = true;
+    PoolSpot(f, bedZ);
+    Run r = Start(&plan);
+    std::string orders;
+    for (int i = 0; i < 40 && r.step == 0 && r.state == State::Running; ++i)
+        orders += Tick(r, f) + ";";
+    step = r.step;
+    return orders;
+}
+
+static void TestJoinedSwimmerOffFootHoldsNoRowAndIsNotPulled()
+{
+    std::size_t step = 0;
+    std::string const joined = PoolFishRow(4810, -20.0f, step);
+    CHECK(step == 1);
+    CHECK(joined.find("pull") == std::string::npos);
+    PoolFishRow(4827, -20.0f, step); // the row lists it: its swimmer holds the row as before
+    CHECK(step == 0);
+    PoolFishRow(4810, -2.0f, step); // a bed 1.2 yd under the surface: a unit standing in shallow water, as before
+    CHECK(step == 0);
+}
+
+static void TestJoinedSwimmerOffFootLetsTheFightGo()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    PoolSpot(f, -20.0f);
+    UnitFact fish = DeepUnit(7, 4827, -1.0f);
+    fish.x = 56.0f;
+    fish.reachesTarget = true; // it bites from the water: the party walks out of its reach
+    CHECK(FightLetGoWith(f, fish, plan));
+    UnitFact ashore = fish;
+    ashore.x = 40.0f;
+    CHECK(!FightLetGoWith(f, ashore, plan));
+}
+
+// The wipe return's stand: a swimmer off foot does not hold it (before: "wipe return refused: ... still held by entry 4827").
+static std::string PoolFishStand(std::uint32_t listed, float bedZ)
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 30.0f),
+        Step(PlanStepKind::Move, 50.0f), PullStep(80.0f, {listed})};
+    Run r = Start(&plan, 3);
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    r.standRefused = true;
+    Pause(r, "wipe return refused: the stand of step 3 is still held (the party does not walk back into it)");
+    CHECK(Resume(r));
+    Facts on = StandRow1104Up(50.0f);
+    on.rescueRead = false;
+    PoolSpot(on, bedZ);
+    Tick(r, on);
+    Tick(r, on);
+    Facts held = ReadHeldAt(on, 50.0f);
+    held.rescueReach[0].entry = 4827;
+    held.rescueReach[0].guid = 7;
+    held.rescueReach[0].x = 56.0f;
+    held.rescueReach[0].z = -1.0f;
+    Tick(r, held);
+    return r.state == State::Paused ? r.note : std::string();
+}
+
+static void TestJoinedSwimmerOffFootHoldsNoStand()
+{
+    CHECK(PoolFishStand(1, -20.0f).empty());
+    CHECK(PoolFishStand(4827, -20.0f).find("wipe return refused: the stand of step 3 is still held") == 0);
+    CHECK(PoolFishStand(1, -2.0f).find("wipe return refused: the stand of step 3 is still held") == 0);
+}
+
 int main()
 {
+    TestJoinedSwimmerOffFootHoldsNoRowAndIsNotPulled();
+    TestJoinedSwimmerOffFootLetsTheFightGo();
+    TestJoinedSwimmerOffFootHoldsNoStand();
     TestFinalBossWithFallenMember();
     TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
