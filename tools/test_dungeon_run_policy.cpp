@@ -1913,6 +1913,29 @@ static void TestMoveHealerGather()
         under.dz = -12.0f;
         CHECK(Tick(w, party({Mem("Tanky", 0), under})) != walk && w.phase == Phase::Gather);
     }
+    // A healer 15 yd off behind a pillar: no gather order reaches him (he is not out of the gather), so he is walked to the
+    // tank by his own path, as the pull gate does; the gather ends when he sees the party, or the pause names him.
+    for (bool const sees : {true, false})
+    {
+        Run r = started();
+        MemberFact hidden = healer("Healy", 15);
+        hidden.healerSight = false;
+        CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 115)})) == "move 0.0 0.0 0.0");
+        bool walked = false;
+        for (int i = 0; i < 40 && r.state == State::Running; ++i)
+        {
+            std::string const order = Tick(r, party({Mem("Tanky", 0), hidden}));
+            CHECK(order != walk);
+            walked = walked || order == "walk Healy 0.0 0.0 0.0";
+            if (walked && sees)
+                break;
+        }
+        CHECK(walked);
+        if (sees)
+            CHECK(Tick(r, party({Mem("Tanky", 0), healer("Healy", 15)})) == walk);
+        else
+            CHECK(r.state == State::Paused && r.note.find("Healy has no line of sight to the tank") != std::string::npos);
+    }
     // 35 yd starts the walk; a walk under way is never stopped for the healer.
     {
         Run r = started();

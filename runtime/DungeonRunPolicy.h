@@ -41545,6 +41545,17 @@ inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
     return away;
 }
 
+// The near healer that lacks only the sight line (MoveWaitsForHealer): he is not out of the gather, so no order of the
+// gather reaches him.
+inline const MemberFact* MoveHealerNoSight(const Run& r, const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.healer && !m.name.empty() && m.name != f.carrier && !m.frozen && !m.held && !m.offPlanMap && !m.otherCopy &&
+            !OutOfGather(m) && !m.healerSight && !r.routeReturn.count(m.name) && !r.summonRouteDue.count(m.name))
+            return &m;
+    return nullptr;
+}
+
 inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
     // Issue #1265 round 5: every living member (and the lead bot) is noted across an exact hop (HopCrossingTick): the row is done at
@@ -41594,9 +41605,27 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
             EnterPhase(r, Phase::Gather);
             note("gathering before a move: the healer is far behind");
             SendGather(r, f, order);
+            r.healerSightWalkMs = 0;
+            r.healerSightWalks = 0;
         }
         else if (StragglerLadderTick(r, f, order))
         {
+        }
+        else if (const MemberFact* blind = MoveHealerNoSight(r, f))
+        {
+            // The pull gate's sight walk: the follow cannot get round a corner, the healer's own path can.
+            r.healerSightWalkMs += dt;
+            if (r.healerSightWalks < kHealerSightWalkMax &&
+                r.healerSightWalkMs >= kHealerSightWalkMs + r.healerSightWalks * kHealerSightWalkRepeatMs)
+            {
+                ++r.healerSightWalks;
+                order = WalkOrder(blind->name, f.leadX, f.leadY, f.leadZ);
+                note("gathering before a move: walking " + blind->name + " into the tank's sight (" +
+                    std::to_string(r.healerSightWalks) + " of " + std::to_string(kHealerSightWalkMax) + ")");
+            }
+            else if (r.healerSightWalkMs >= kGatherCapMs)
+                Pause(r, "the healer " + blind->name + " has no line of sight to the tank after " +
+                    std::to_string(kGatherCapMs / 1000) + " s before a move (bring him into sight, then .bot run resume)");
         }
         else if (r.phaseMs >= kGatherCapMs)
         {
