@@ -227,6 +227,69 @@ class ChaseOnlyWiring(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class HazardStepOut(unittest.TestCase):
+    """The step out of a ground effect or a mine asks the line too (#1265); the way out of a damaging liquid does not."""
+
+    MOVES = "ai/playerbot/strategy/actions/MovementActions.cpp"
+
+    def test_the_dispatch_tests_the_step_strictly_before_both_launches(self):
+        dispatch = body(text(self.MOVES), r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
+        lone = dispatch.index("ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX()")
+        self.assertLess(lone, dispatch.index("mm.MovePoint("))
+        self.assertLess(lone, dispatch.index("WalkChecked(movePosition"))
+        spline = dispatch.index("ai::LedgeHoldStepOutRefused(ai, bot, pointPath)")
+        self.assertLess(spline, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
+        for hook in (lone, spline):
+            self.assertIn("ledgeGate == ai::LedgeHoldGate::StepOut", dispatch[:hook][-80:])
+
+    def test_only_leave_magma_is_the_way_out_of_a_liquid(self):
+        header = text("ai/playerbot/strategy/actions/MovementActions.h")
+        self.assertIn("virtual bool LeavesDamagingLiquid() const { return false; }", header)
+        magma = body(header, r"class LeaveMagmaAction : public MovementAction")
+        self.assertIn("virtual bool LeavesDamagingLiquid() const override { return true; }", magma)
+        self.assertEqual(header.count("LeavesDamagingLiquid() const override"), 1)
+
+    def test_the_search_leaves_landings_over_the_line_out_before_the_pick(self):
+        strafe = body(text(self.MOVES), r"bool AvoidAoeAction::StrafeToSafety\(")
+        wide_at = strafe.index("float headings[kAoeFallbackHeadings]")
+        normal, wide = strafe[:wide_at], strafe[wide_at:]
+        self.assertLess(normal.index("routeOverLedge(route)"), normal.index("rememberMineExit(route, out, mineExitYd)"))
+        self.assertLess(normal.index("stepOverLedge(out)"), normal.index("MoveTo(bot->GetMapId(), out.getX()"))
+        self.assertLess(normal.index("!stepOverLedge(away)"), normal.index("MoveTo(bot->GetMapId(), away.getX()"))
+        self.assertLess(wide.index("routeOverLedge(route)"), wide.index("rememberMineExit(route, cand, exitYd)"))
+        for filtered in ("routeOverLedge(route)", "stepOverLedge(cand)"):
+            self.assertLess(wide.index(filtered), wide.index("landings.push_back("))
+        self.assertLess(wide.index("landings.push_back("), wide.index("ChooseClearAoeLanding("))
+        self.assertIn("AoeStepOutcome::LedgeHeld", wide)
+
+    def test_the_glue_reads_the_row_and_its_exemptions(self):
+        impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        read = body(impl, r"bool LedgeHoldStepOutRead\(")
+        for needle in ("TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)", "ai::LedgeHoldStepOutExempt(", "bot->IsAlive()",
+                       "UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED", "ai::LedgeHoldMemberInPit(", "ai::LedgeHoldMemberOnNoFloor(bot)"):
+            self.assertIn(needle, read)
+        verdict = body(impl, r"bool LedgeHoldStepOutVerdict\(")
+        for needle in ("ai::LedgeHoldStepOutCrosses(", 'NoteLedgeHold(bot, "hazard", 0, '):
+            self.assertIn(needle, verdict)
+        for sig in (r"bool ai::LedgeHoldStepOutRefused\(", r"bool ai::LedgeHoldStepOutWalkRefused\("):
+            self.assertIn("LedgeHoldStepOutRead(bot, hold)", body(impl, sig))
+
+    def test_a_held_step_and_a_reaction_step_are_named_in_the_trace(self):
+        moves = text(self.MOVES)
+        execute = body(moves, r"bool AvoidAoeAction::Execute\(Event& event\)")
+        self.assertIn("AoeStepOutcome::LedgeHeld", execute)
+        self.assertIn("LogLedgeStay()", execute)
+        stay = body(moves, r"void AvoidAoeAction::LogLedgeStay\(\)")
+        for needle in ("ai::LedgeHoldStayLineDue(", "sLog.outBasic(", "NoteReactionStep("):
+            self.assertIn(needle, stay)
+        engine = body(text("ai/playerbot/strategy/ReactionEngine.cpp"), r"bool ReactionEngine::ListenAndExecute\(")
+        for needle in ("movespline->GetId() != splineBefore", "movespline->Finalized()", "NoteReactionStep(ai, action->getName()"):
+            self.assertIn(needle, engine)
+        note = body(text("runtime/RunTrace.cpp"), r"void RunTraceService::NoteReactionStep\(")
+        for needle in ('e.ev = "reaction_step"', "e.a = guid", "e.s = action", "e.s2 = detail", "scopeGuids_.Contains(guid)"):
+            self.assertIn(needle, note)
+
+
 class V3NoReleaseEventPetAndPause(unittest.TestCase):
     """Ledge hold v3 (stage 1): no release on a ledge row, the pet, the `ledge-hold` event and the calm-fight pause."""
 
@@ -275,12 +338,13 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         dispatch = body(moves, r"bool MovementAction::DispatchMovement\(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute")
         hook = dispatch.index("ai::LedgeHoldRouteRefused(ai, bot, pointPath)")
         self.assertLess(hook, dispatch.index("mm.Add(new DispatchedPathPointGenerator("))
-        self.assertIn("!ledgeOutOfContract", dispatch[dispatch.rindex("if (", 0, hook):hook])
-        contract = dispatch[dispatch.index("bool const ledgeOutOfContract"):]
+        self.assertIn("ledgeGate == ai::LedgeHoldGate::Route", dispatch[dispatch.rindex("if (", 0, hook):hook])
+        contract = dispatch[dispatch.index("ai::LedgeHoldGateFor("):]
         contract = contract[:contract.index(";")]
-        for needle in ("exactRoute", "StandLeashSource::Hazard", "StandLeashSource::Blink", "StandPullPlayerOrdered(ai, leashOrderedTarget)"):
+        for needle in ("exactRoute", "StandLeashSource::Hazard", "LeavesDamagingLiquid()", "StandLeashSource::Blink",
+                       "StandPullPlayerOrdered(ai, leashOrderedTarget)"):
             self.assertIn(needle, contract)
-        self.assertIn("MOVE_FAIL_STAND_LEASH", dispatch[hook:hook + 300])
+        self.assertIn("MOVE_FAIL_STAND_LEASH", dispatch[hook:hook + 450])
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         refused = body(impl, r"bool ai::LedgeHoldRouteRefused\(")
         for needle in ("TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)", "LedgeHoldRouteVerdict(bot, hold, path)"):
@@ -342,7 +406,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         hook = dispatch.index("ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX()")
         self.assertLess(hook, dispatch.index("mm.MovePoint("))
         self.assertLess(hook, dispatch.index("WalkChecked(movePosition"))
-        self.assertIn("!ledgeOutOfContract", dispatch[dispatch.rindex("if (", 0, hook):hook])
+        self.assertIn("ledgeGate == ai::LedgeHoldGate::Route", dispatch[dispatch.rindex("if (", 0, hook):hook])
 
     def test_r2_a_member_on_the_link_is_never_stopped_and_the_pit_is_never_refused(self):
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")

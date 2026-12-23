@@ -1,5 +1,6 @@
 #include "../ai/playerbot/AvoidAoePolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"
+#include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 
 #include <array>
 #include <cmath>
@@ -46,8 +47,108 @@ using ai::TankDragFitsCap;
 using ai::TankDragStep;
 using ai::TankLandingDragsTargetOut;
 
+// #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.
+static ai::LedgeHold LedgeLine()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("190 115 215 115", line));
+    return line;
+}
+
+static bool StepCrosses(ai::LedgeHold const& line, float fx, float fy, float tx, float ty)
+{
+    ai::LedgeHoldXY const from{fx, fy};
+    return ai::LedgeHoldStepOutCrosses(line, from, std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{tx, ty}});
+}
+
+// The widened search as the host runs it: the ring at three step lengths, the landings over the line left out before the pick.
+static int SearchStepOut(ai::LedgeHold const& line, float bx, float by, AoeHazardCircle const& cloud,
+    std::vector<AoeLanding> const& offered, AoeLanding& out)
+{
+    std::vector<AoeLanding> landings;
+    for (AoeLanding const& l : offered)
+        if (!StepCrosses(line, bx, by, l.x, l.y))
+            landings.push_back(l);
+    int const pick = ChooseClearAoeLanding(std::vector<AoeHazardCircle>(), cloud, landings.data(), int(landings.size()));
+    if (pick >= 0)
+        out = landings[pick];
+    return pick;
+}
+
+static void TestLedgeStepOutStrictLine()
+{
+    ai::LedgeHold const line = LedgeLine();
+    CHECK(StepCrosses(line, 200.0f, 120.8f, 196.4f, 112.0f));      // the first step out of the cloud, 3 yd over the line
+    CHECK(StepCrosses(line, 196.4f, 112.0f, 196.9f, 101.4f));      // the second one: farther out from past the line
+    CHECK(!StepCrosses(line, 200.0f, 129.3f, 211.9f, 129.3f));     // along the line
+    CHECK(!StepCrosses(line, 196.4f, 112.0f, 200.0f, 121.0f));     // already over the line: the way back
+    CHECK(!StepCrosses(line, 196.4f, 112.0f, 206.0f, 112.0f));     // already over the line: not farther out
+    CHECK(StepCrosses(line, 196.4f, 112.0f, 196.4f, 111.4f));      // already over the line: 0.6 yd farther out
+    CHECK(!StepCrosses(line, 200.0f, 121.0f, 200.0f, 114.6f));     // 0.4 yd over
+    CHECK(StepCrosses(line, 200.0f, 121.0f, 200.0f, 114.4f));      // 0.6 yd over: strict, not the 3 yd route margin
+    // A route that dips over the line and comes back.
+    CHECK(ai::LedgeHoldStepOutCrosses(line, ai::LedgeHoldXY{200.0f, 121.0f},
+        std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{200.0f, 113.0f}, ai::LedgeHoldXY{205.0f, 121.0f}}));
+    // Key off or a row without a line: nothing is refused.
+    CHECK(!StepCrosses(ai::LedgeHold(), 200.0f, 120.8f, 196.4f, 112.0f));
+}
+
+static void TestLedgeStepOutSearch()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const cloud{200.0f, 121.0f, 0.0f, 8.0f};
+    // South landing first, north one clear: north is picked. Only south ones: none, he stays.
+    AoeLanding out;
+    CHECK(SearchStepOut(line, 200.0f, 121.0f, cloud, {{200.0f, 111.0f, 0.0f}, {200.0f, 131.0f, 0.0f}}, out) >= 0);
+    CHECK(out.y == 131.0f);
+    CHECK(SearchStepOut(line, 200.0f, 121.0f, cloud, {{200.0f, 111.0f, 0.0f}, {203.0f, 110.0f, 0.0f}}, out) == -1);
+    // The whole ring from 6 yd north of the line: every pick there is stays north of it.
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    std::vector<AoeLanding> ring;
+    for (int i = 0; i < kAoeFallbackHeadings; ++i)
+    {
+        int const h = (i + 3 * kAoeFallbackHeadings / 4) % kAoeFallbackHeadings;       // south first
+        ring.push_back({200.0f + kAoeFallbackStepYd * std::cos(headings[h]), 121.0f + kAoeFallbackStepYd * std::sin(headings[h]), 0.0f});
+    }
+    CHECK(kAoeFallbackStepYd > 8.0f);
+    CHECK(SearchStepOut(line, 200.0f, 121.0f, cloud, ring, out) >= 0);
+    CHECK(out.y >= 114.5f);
+}
+
+static void TestLedgeStepOutGate()
+{
+    using ai::LedgeHoldGate;
+    using ai::LedgeHoldGateFor;
+    //                     exact  hazard liquid blink  player
+    CHECK(LedgeHoldGateFor(false, true,  false, false, false) == LedgeHoldGate::StepOut);  // avoid aoe
+    CHECK(LedgeHoldGateFor(true,  true,  false, false, false) == LedgeHoldGate::StepOut);  // a mine's route
+    CHECK(LedgeHoldGateFor(true,  false, false, false, false) == LedgeHoldGate::StepOut);
+    CHECK(LedgeHoldGateFor(false, true,  true,  false, false) == LedgeHoldGate::None);     // leaving magma: at once, line or not
+    CHECK(LedgeHoldGateFor(false, false, false, true,  false) == LedgeHoldGate::None);     // Blink
+    CHECK(LedgeHoldGateFor(false, false, false, false, true)  == LedgeHoldGate::None);     // a player's order
+    CHECK(LedgeHoldGateFor(false, false, false, false, false) == LedgeHoldGate::Route);    // every other walk, as before
+    CHECK(ai::LedgeHoldStepOutExempt(false, false, false, false));   // dead
+    CHECK(ai::LedgeHoldStepOutExempt(true, true, false, false));     // feared or confused
+    CHECK(ai::LedgeHoldStepOutExempt(true, false, true, false));     // in the pit
+    CHECK(ai::LedgeHoldStepOutExempt(true, false, false, true));     // no floor under him
+    CHECK(!ai::LedgeHoldStepOutExempt(true, false, false, false));
+}
+
+static void TestLedgeStepOutStayLine()
+{
+    CHECK(ai::LedgeHoldStayLineDue(false, 0, 100));
+    CHECK(!ai::LedgeHoldStayLineDue(true, 1000, 2999));
+    CHECK(ai::LedgeHoldStayLineDue(true, 1000, 3000));
+    CHECK(ai::LedgeHoldStayLineDue(true, 0xFFFFFF00u, 2000u));       // a wrapped clock
+}
+
 int main()
 {
+    TestLedgeStepOutStrictLine();
+    TestLedgeStepOutSearch();
+    TestLedgeStepOutGate();
+    TestLedgeStepOutStayLine();
     std::cout << "Starting TortoiseBots avoid-aoe policy tests...\n";
 
     // Radius gate: positive and within the 15yd cap.

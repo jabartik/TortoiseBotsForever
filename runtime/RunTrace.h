@@ -99,6 +99,9 @@ public:
     void NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,
         std::string const& info2);
 
+    // A reaction step that launched a member's walk, or one held where he stands: the `reaction_step` event (a = the member,
+    // b = his victim, s = the action, s2 = `detail`). The reaction engine reports no action outcomes of its own.
+    void NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail);
     // PlayerbotAI::SpellInterrupted: one of the bot's own casts was cancelled.
     void NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId);
 
