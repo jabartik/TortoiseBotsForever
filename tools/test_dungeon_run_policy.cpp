@@ -117656,8 +117656,10 @@ static void TestBrdLyceumTorchHeldIsCurrent()
     PlanStep w = BrdRow(PlanStepKind::Move, 39, 1330.0f, -480.0f, -91.94f);
     PlanStep b = BrdRow(PlanStepKind::Loot, 46, 1331.28f, -462.23f, -91.935f, 9956, 11885);
     PlanStep t = BrdRow(PlanStepKind::Move, 47, 1900.0f, -400.0f, -90.0f);
+    // The brazier the torch is for: with nothing left that needs it the torch row is passed, not handed over.
+    PlanStep o = BrdRow(PlanStepKind::Open, 48, 1431.13f, -508.938f, -88.871f, 174745, 11885);
     DungeonPlan plan;
-    plan.steps = {a, w, b, t};
+    plan.steps = {a, w, b, t, o};
     auto facts = [&]()
     {
         Facts f = Party(a.x);
@@ -118643,7 +118645,7 @@ static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
     struct Case { bool brazierB; std::uint64_t litWith; bool seenOpen; bool skipped; };
     Case const cases[] = {
         {true, 9, false, false},  // a torch from an added keeper lights A, B still needs one: the row is played
-        {false, 10, false, false}, // another torch lit A: the row is played
+        {false, 10, false, false}, // another torch lit A: not "looted here", and with no brazier left the row is passed
         {false, 9, true, true},   // A reads open while the open order is out
     };
     for (Case const& c : cases)
@@ -118721,14 +118723,13 @@ static void TestBrdR3LootedAheadRowNeedsItsOwnTorch()
         h.leadY = -462.23f; h.leadZ = -91.935f;
         h.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
         std::string const atRow = Tick(r, h);
-        if (c.skipped)
+        if (c.skipped || !c.brazierB)
         {
             CHECK(r.state == State::Running && r.step == 4 && atRow.empty());
+            CHECK((r.note.find("torch already looted here") != std::string::npos) == c.skipped);
             continue;
         }
         CHECK(r.step == 3 && atRow.compare(0, 5, "loot ") == 0);
-        if (!c.brazierB)
-            continue;
         // The row's own keeper gives B its torch.
         h.carrier = "Healy";
         h.partyHasItem = true;
@@ -118847,6 +118848,73 @@ static void TestNoItemAnswerStillPausesAfterTheResends()
         CHECK(r.state == State::Paused && r.step == 0);
         CHECK(orders == 1 + c.resends);
         CHECK(r.note.find(c.pause) != std::string::npos);
+    }
+}
+
+// #1265: both braziers lit and the last torch row finds no body: nothing needs the torch any more, so the row is passed with no
+// order. A later or a deferred brazier, another item's row, an order already out and the key off leave the row as it was.
+static void TestLastTorchRowPassedWhenNoBrazierNeedsIt()
+{
+    TuningGuard guard;
+    struct Case { bool keyOn; std::uint32_t entry; std::uint32_t item; bool laterOpen; int deferred; bool orderOut; bool passed; };
+    Case const cases[] = {
+        {true, 9956, 11885, false, 0, false, true},   // nothing needs it
+        {true, 9956, 11885, true, 0, false, false},   // a later brazier
+        {true, 9956, 11885, false, 1, false, false},  // the deferred brazier
+        {true, 9956, 11885, false, 2, false, false},  // a second deferred brazier
+        {true, 9956, 12345, false, 0, false, false},  // another item
+        {true, 9999, 11885, false, 0, false, false},  // another body
+        {true, 9956, 11885, false, 0, true, false},   // the row's order is out: its answer decides
+        {false, 9956, 11885, false, 0, false, false}, // the key off
+    };
+    for (Case const& c : cases)
+    {
+        DungeonPlan plan;
+        plan.steps = {BrdRow(PlanStepKind::Move, 1, 1330.0f, -500.0f, -89.0f),
+            BrdRow(PlanStepKind::Open, 2, 1330.14f, -508.858f, -88.871f, 174744, 11885),
+            BrdRow(PlanStepKind::Loot, 7, 1331.28f, -462.23f, -91.935f, c.entry, c.item),
+            BrdRow(PlanStepKind::Move, 8, 1900.0f, -400.0f, -90.0f)};
+        if (c.laterOpen)
+            plan.steps.push_back(BrdRow(PlanStepKind::Open, 9, 1360.14f, -528.858f, -88.871f, 174745, 11885));
+        BrdKeys k; k.deferred = c.keyOn; BrdSet(k);
+        Run r = Start(&plan);
+        r.step = 2;
+        ResetStep(r);
+        if (c.deferred)
+        {
+            DeferOpenPair(r, 1, c.deferred == 1 ? 11885u : 999u, "A");
+            if (c.deferred == 2)
+            {
+                Run::DeferredOpen d = r.deferredOpen;
+                d.openStep = 0;
+                d.item = 11885;
+                r.deferredMore.push_back(d);
+            }
+        }
+        r.restDue = false;
+        if (c.orderOut)
+        {
+            r.orderSent = true;
+            EnterPhase(r, Phase::AwaitTask);
+        }
+        Facts f = Party(1331.28f);
+        f.leadY = -462.23f; f.leadZ = -91.935f;
+        f.members = {MemberAt("Tanky", 1331.28f, -462.23f, -91.935f, 0.0f)};
+        f.taskBagsRow = 2;
+        f.taskBagsComplete = true;
+        f.carrier = "Tanky";
+        f.carrierBusy = c.orderOut;
+        std::string const order = Tick(r, f);
+        if (c.passed)
+        {
+            CHECK(order.empty() && r.state == State::Running && r.step == 3);
+            CHECK(r.note.find("no brazier still needs it") != std::string::npos);
+        }
+        else
+        {
+            CHECK(r.state == State::Running && r.step == 2);
+            CHECK(c.orderOut ? order.empty() : order.compare(0, 5, "loot ") == 0);
+        }
     }
 }
 
@@ -122840,6 +122908,7 @@ int main()
     TestBrdR3LootedAheadRowNeedsItsOwnTorch();
     TestTorchBurnsOutOnTheWayToTheBrazier();
     TestNoItemAnswerStillPausesAfterTheResends();
+    TestLastTorchRowPassedWhenNoBrazierNeedsIt();
     TestKillOrderPicksAReaverOverTheWarlock();
     TestKillOrderNeverPicksTheSheepedReaver();
     TestKillOrderHeldSkull();

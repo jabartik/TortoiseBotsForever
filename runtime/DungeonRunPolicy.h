@@ -44589,6 +44589,16 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         NextStep(r, "loot " + std::to_string(s.entry) + ": torch already looted here and used at the brazier");
         return;
     }
+    // TortoiseBots.Run.DeferredOpenAnyStep: the last torch row, with no later and no deferred brazier: nothing needs the
+    // torch, so a missing body is no reason to pause.
+    if (!r.orderSent && Tuning().deferredOpenAnyStep && TorchChainRow(s) && !LaterStepNeedsItem(r, s.item) &&
+        !(r.deferredOpen.active && r.deferredOpen.item == s.item) &&
+        std::none_of(r.deferredMore.begin(), r.deferredMore.end(),
+            [&](Run::DeferredOpen const& d) { return d.item == s.item; }))
+    {
+        NextStep(r, "loot " + std::to_string(s.entry) + ": no brazier still needs it");
+        return;
+    }
     UpdateItemSighting(r, f, s);
     if (s.kind == PlanStepKind::Loot && r.lootFfa != LootFfa::Idle && LootFfaStep(r, f, s, order))
         return;

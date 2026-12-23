@@ -108,7 +108,8 @@ The shipped boss-tactic SQL carries no row for the bosses of this map: a boss st
 Leg 1 now fights pull group 14 on a point away from a patrol's lap after a full rest, and rests before the arena packs.
 Leg 8 opens brazier 174745 straight after 174744 with the same torch, which lives 300 seconds; the old rows between
 them stay behind as the fallback when the torch is missing, and the walk north after the braziers is gone. This order
-needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (it ships as `0`).
+needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (it ships as `0`). With the key on, a later torch row is passed once no
+brazier still needs a torch.
 
 The braziers and Magmus are proven in three tries of 3 at level 60 (both braziers lit, Magmus dead, 0 wipes, 0 pauses;
 the healer died twice in the third). The arena and group 14 rows were played twice each with 0 deaths, 0 wipes and
