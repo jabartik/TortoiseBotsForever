@@ -753,6 +753,23 @@ void TestWayOneTickUnderThePotion()
     CHECK(T(r, w) == "sneak pets away");
 }
 
+// A walker's own spot across a wall (98 yd against the end point's 71): he is sent to the end point, and that way is what counts.
+void TestOwnSpotAcrossAWallTakesTheCentre()
+{
+    CHECK(sneak::UseCentre(98.0f, 71.0f));
+    CHECK(sneak::UseCentre(-1.0f, 71.0f));
+    CHECK(!sneak::UseCentre(75.0f, 71.0f));
+    CHECK(!sneak::UseCentre(72.0f, -1.0f));
+    DungeonPlan plan = Plan();
+    Run r = Start(&plan, 1);
+    World w;
+    w.way[2] = sneak::UseCentre(98.0f, 71.0f) ? 71.0f : 98.0f;
+    ToDrink(r, w);
+    Everyone(w, 18000);
+    w.auraMs[2] = 12000;             // 11.2 s are needed for 71 yd, 15 s for 98
+    CHECK(T(r, w).compare(0, 10, "sneak walk") == 0);
+}
+
 // ---- 7e. "clear" is the whole walking line: every hostile within its waking reach + 5 yd of any point of it ----
 void TestClearIsTheWholeLine()
 {
@@ -918,6 +935,7 @@ int main()
     RUN(TestNoRouteNoStart);
     RUN(TestWayLongerThanThePotion);
     RUN(TestWayOneTickUnderThePotion);
+    RUN(TestOwnSpotAcrossAWallTakesTheCentre);
     RUN(TestClearIsTheWholeLine);
     RUN(TestOwedStaysUntilGivenBack);
     RUN(TestLoaderRefusals);

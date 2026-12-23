@@ -166,11 +166,11 @@ void Settle(std::map<ObjectGuid, std::map<ObjectGuid, Lent>>::iterator leader)
         Ledger().erase(leader);
 }
 
-// The length of the way `bot` will walk from where it stands to the row's end; < 0: no complete route.
-float WayYd(Player* bot, ai::PlanStep const& end)
+// The length of the way `bot` will walk from where it stands to a point; < 0: no complete route.
+float WayYd(Player* bot, float x, float y, float z)
 {
     PathGenerator path(bot);
-    if (!PathCalculateCompat(path, end.x, end.y, end.z, false))
+    if (!PathCalculateCompat(path, x, y, z, false))
         return -1.0f;
     if (PathTypeCompat(path) & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT | PATHFIND_NOT_USING_PATH))
         return -1.0f;
@@ -184,29 +184,40 @@ float WayYd(Player* bot, ai::PlanStep const& end)
     return yd;
 }
 
-// One way read a bot, kept while it stands where it was read (the gather), read again every tick of the use order (just before the start).
+// The walker's spot: a small side step from the end point by its place in the group, so nobody stacks; the end point itself when that
+// spot has no route or a much longer one (sneak::UseCentre).
+WalkerPoint Destination(Player* bot, float x, float y, float z)
+{
+    static float const kSideYd[5][2] = { { 0.0f, 0.0f }, { 1.5f, 0.0f }, { -1.5f, 0.0f }, { 0.0f, 1.5f }, { 0.0f, -1.5f } };
+    std::size_t index = 0;
+    if (Group* group = bot->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        {
+            if (slot.guid == bot->GetGUID())
+                break;
+            ++index;
+        }
+    float const ownX = x + kSideYd[index % 5][0], ownY = y + kSideYd[index % 5][1];
+    float const centre = WayYd(bot, x, y, z);
+    float const own = WayYd(bot, ownX, ownY, z);
+    if (DungeonRun::sneak::UseCentre(own, centre))
+        return WalkerPoint{ x, y, z, centre };
+    return WalkerPoint{ ownX, ownY, z, own };
+}
+
+// One read a bot, kept while it stands where it was read (the gather), read again every tick of the use order (just before the start).
 struct Way
 {
     std::size_t row = 0;
-    float x = 0.0f, y = 0.0f, z = 0.0f, yd = -1.0f;
-    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;    // the row's end point the way was read to: a changed row is read again
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;    // the row's end point the spot was chosen for: a changed row is read again
+    WalkerPoint to;
 };
 
 std::map<ObjectGuid, Way>& Ways()
 {
     static std::map<ObjectGuid, Way> ways;
     return ways;
-}
-
-float WayOf(Player* bot, ai::PlanStep const& end, std::size_t row, bool again)
-{
-    Way& way = Ways()[bot->GetGUID()];
-    float const x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
-    float const dx = x - way.x, dy = y - way.y, dz = z - way.z;
-    float const ex = end.x - way.endX, ey = end.y - way.endY, ez = end.z - way.endZ;
-    if (again || way.row != row || way.yd < 0.0f || dx * dx + dy * dy + dz * dz > 4.0f || ex * ex + ey * ey + ez * ez > 0.25f)
-        way = Way{ row, x, y, z, WayYd(bot, end), end.x, end.y, end.z };
-    return way.yd;
 }
 
 // The walk from the line's start to its end, and the hostiles whose waking reach comes within the margin of any point of it. False: not
@@ -376,6 +387,17 @@ void RestoreLeaving(ObjectGuid bot)
     }
 }
 
+WalkerPoint WalkerPointOf(Player* bot, float x, float y, float z, size_t row, bool again)
+{
+    Way& way = Ways()[bot->GetGUID()];
+    float const botX = bot->GetPositionX(), botY = bot->GetPositionY(), botZ = bot->GetPositionZ();
+    float const dx = botX - way.x, dy = botY - way.y, dz = botZ - way.z;
+    float const ex = x - way.endX, ey = y - way.endY, ez = z - way.endZ;
+    if (again || way.row != row || way.to.yd < 0.0f || dx * dx + dy * dy + dz * dz > 4.0f || ex * ex + ey * ey + ez * ez > 0.25f)
+        way = Way{ row, botX, botY, botZ, x, y, z, Destination(bot, x, y, z) };
+    return way.to;
+}
+
 void ForgetWays()
 {
     Ways().clear();
@@ -432,7 +454,7 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         if (!Ready(bot))
             continue;
         if (rec.run.sneakState.phase != DungeonRun::sneak::Phase::Walk)   // nothing asks for a way once they walk
-            m.sneakWayYd = WayOf(bot, row, rec.run.step, starting);
+            m.sneakWayYd = WalkerPointOf(bot, row.x, row.y, row.z, rec.run.step, starting).yd;
         m.sneakHasItem = bot->GetItemByEntry(row.item, ItemSearchLocation::Inventory) != nullptr;
         if (!m.sneakHasItem)
         {
@@ -465,6 +487,7 @@ Answer End(ObjectGuid) { return Answer(); }
 void Restore(ObjectGuid) {}
 void Retry() {}
 void ForgetWays() {}
+WalkerPoint WalkerPointOf(Player*, float, float, float, size_t, bool) { return WalkerPoint(); }
 void RestoreLeaving(ObjectGuid) {}
 void RestoreBot(ObjectGuid, ObjectGuid) {}
 void ReadFacts(RunRec&, Player*, DungeonRun::Facts&) {}

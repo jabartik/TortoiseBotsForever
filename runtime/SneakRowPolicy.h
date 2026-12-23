@@ -75,6 +75,13 @@ inline bool AtPoint(float x, float y, float z, float endX, float endY, float end
     return dx * dx + dy * dy <= radiusYd * radiusYd && std::fabs(z - endZ) <= heightYd;
 }
 
+// A walker is sent beside the end point; he gets the end point itself instead when his own spot has no route (< 0) or its way is
+// more than 5 yd longer than the end point's (a spot across a wall).
+inline bool UseCentre(float ownWayYd, float centreWayYd)
+{
+    return ownWayYd < 0.0f || (centreWayYd >= 0.0f && ownWayYd > centreWayYd + 5.0f);
+}
+
 // ---- the walking line ----
 struct LinePoint
 {
