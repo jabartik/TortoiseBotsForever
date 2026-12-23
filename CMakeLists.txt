@@ -65,6 +65,21 @@ endif()
 
 add_library(tortoisebots STATIC ${PRIVATE_SOURCES})
 
+# The auction-house buyer (host/TbHostAhBot.cpp) writes a purchase in one transaction and never reads it back: that needs a core
+# that runs a transaction whole or not at all after a lost connection (ForeverCore 0.1.41, _LostOpenTransaction). Without it the
+# buyer does not start.
+set(TB_CORE_MYSQL_CONNECTION "${CMAKE_SOURCE_DIR}/src/server/database/Database/MySQLConnection.cpp")
+set(TB_CORE_TRANSACTION_MARKER "")
+if(EXISTS "${TB_CORE_MYSQL_CONNECTION}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TB_CORE_MYSQL_CONNECTION}")
+  file(STRINGS "${TB_CORE_MYSQL_CONNECTION}" TB_CORE_TRANSACTION_MARKER REGEX "_LostOpenTransaction")
+endif()
+if(TB_CORE_TRANSACTION_MARKER)
+  target_compile_definitions(tortoisebots PRIVATE TB_CORE_WHOLE_TRANSACTIONS=1)
+else()
+  message(WARNING "TortoiseBots: the core has no MySQLConnection::_LostOpenTransaction; the offline auction-house buyer will not start.")
+endif()
+
 # runtime/DungeonRunPolicy.h is ~43,000 lines of inline functions; the module gives each TU its types and the
 # declarations instead (runtime/DungeonRunApi.h/.gen.h) and compiles the body once, in host/run/TbRunPolicyBody.cpp.
 target_compile_definitions(tortoisebots PRIVATE TB_RUN_POLICY_SPLIT=1)

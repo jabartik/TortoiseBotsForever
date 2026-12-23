@@ -296,6 +296,85 @@ static void TestRepopEntrance()
     CHECK(PickBothOrders({mc[0]}, 1080.0f, -470.0f, -100.0f, RepopEntranceRules(409, 230)) == 0);
 }
 
+static void TestGroupDoor()
+{
+    using namespace ai;
+    // Reference body: the leader's corpse, else his position; the bot's own body when it is the leader. A leader that cannot be
+    // found, is on another map or is being teleported: own body and NO memo.
+    CHECK(RepopDoorReference(true, true, true, false, true) == RepopRef::Self);
+    CHECK(RepopDoorReference(true, false, true, false, true) == RepopRef::LeaderCorpse);
+    CHECK(RepopDoorReference(true, false, true, false, false) == RepopRef::LeaderPosition);
+    CHECK(RepopDoorReference(false, false, false, false, false) == RepopRef::OwnBodyNoMemo);   // not found
+    CHECK(RepopDoorReference(true, false, false, false, false) == RepopRef::OwnBodyNoMemo);    // another map
+    CHECK(RepopDoorReference(true, false, true, true, false) == RepopRef::OwnBodyNoMemo);      // mid-teleport
+    CHECK(RepopDoorReference(true, false, true, true, true) == RepopRef::OwnBodyNoMemo);
+    CHECK(kRepopGroupDoorSec == 90 && kRepopDoorCalmMs == 10000);
+
+    constexpr std::uintptr_t kMapA = 0x1000, kMapB = 0x2000;
+    std::vector<RepopDoorMemo> memos;
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000) == 0);
+    // The first release fixes the door for one wipe; a later release of the same group and instance reads it.
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, 902, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000) == 902);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000 + kRepopGroupDoorSec - 1) == 902);
+    // Two bots releasing in the same tick: the first store wins, both read the same door.
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, 286, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000) == 902);
+    // Another group, another instance, and a zero door are separate.
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 101, 1000) == 0);
+    CHECK(RepopDoorMemoLookup(memos, 8, 70, kMapA, 100, 1000) == 0);
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 101, 0, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 101, 1000) == 0);
+    // A second wipe in the other wing after 2 minutes: the memo is gone, the door nearest the new leader body is picked.
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000 + 120) == 0);
+    CHECK(memos.empty());
+    std::vector<CorpseEntranceCandidate> const uld = FromInside({
+        Door(286, -228.859f, 46.1018f, -46.0186f, 0.0f),
+        Door(902, -212.95f, 382.427f, -38.7486f, 0.0f),
+    });
+    std::uint32_t const first = PickBothOrders(uld, -180.0f, 90.0f, -50.0f, RepopEntranceRules(70, 0));    // front-half leader body
+    CHECK(first == 286);
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, first, 1000);
+    std::uint32_t second = RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000 + 120);
+    CHECK(second == 0);
+    second = PickBothOrders(uld, -160.0f, 330.0f, -45.0f, RepopEntranceRules(70, 0));                      // back-half leader body
+    CHECK(second == 902);
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, second, 1000 + 120);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000 + 121) == 902);
+    // A leader mid-teleport fixes nothing: the caller does not store, so the next releaser finds no memo.
+    memos.clear();
+    CHECK(RepopDoorReference(true, false, true, true, false) == RepopRef::OwnBodyNoMemo);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1000) == 0);
+    // The wipe is over: a member alive and calm for 10 s drops the group's memo; combat or death resets the clock.
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, 902, 1000);
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 101, 286, 1000);
+    std::uint32_t calm = 0;
+    for (int i = 0; i < 19; ++i)
+        calm = RepopDoorCalmAdvance(calm, true, false, 500);
+    CHECK(!RepopDoorCalmReached(calm));   // 9.5 s
+    calm = RepopDoorCalmAdvance(calm, true, true, 500);
+    CHECK(calm == 0);                     // a fight restarts it
+    calm = RepopDoorCalmAdvance(calm, false, false, 500);
+    CHECK(calm == 0);                     // dead, or not in the group's instance
+    for (int i = 0; i < 20; ++i)
+        calm = RepopDoorCalmAdvance(calm, true, false, 500);
+    CHECK(RepopDoorCalmReached(calm));    // 10 s
+    RepopDoorMemoDrop(memos, 7, 100);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 100, 1001) == 0);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapA, 101, 1001) == 286);   // another group is untouched
+    // The group disbands: all its memos go, in every instance.
+    RepopDoorMemoStore(memos, 9, 70, kMapB, 101, 902, 1001);
+    RepopDoorMemoDropGroup(memos, 101);
+    CHECK(memos.empty());
+    // The instance id comes back as another map or another creation: the old door is not the group's any more.
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, 902, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 189, kMapA, 100, 1001) == 0);   // another map
+    CHECK(memos.empty());
+    RepopDoorMemoStore(memos, 7, 70, kMapA, 100, 902, 1000);
+    CHECK(RepopDoorMemoLookup(memos, 7, 70, kMapB, 100, 1001) == 0);    // another creation
+    CHECK(memos.empty());
+}
+
 int main()
 {
     std::cout << "Starting TortoiseBots corpse entrance policy tests...\n";
@@ -308,6 +387,7 @@ int main()
     TestTies();
     TestMissingTriggers();
     TestRepopEntrance();
+    TestGroupDoor();
     std::cout << "All corpse entrance policy tests passed.\n";
     return 0;
 }

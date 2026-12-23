@@ -6,7 +6,7 @@ the source; each assertion fails on the code before its fix.
 
   1 a skip cancels the skipped step's queued orders, tasks and pull before the next step is observed, and a skip is
     refused while the party is in a fight (a pull that is fighting is not cut under the bots)
-  2 (gone with the crash ledger: a given item lives in memory only, test_run_memory_items.py)
+  2 (gone: a given item lives in memory only, test_run_memory_items.py)
   3 a hand-out (and a re-grant) reaches only bots on the run's authorized roster, and the same roster decides which
     existing grants are reclaimed
 """

@@ -13,11 +13,12 @@
 // logs once and does nothing.
 //
 // The buyer (TBF #358, `AiPlayerbot.AhBot.Buyer.Enabled`, off by default) buys players' listings out at TB's
-// fair price with the same seller characters; round 1 is buyouts only (a Bid verdict waits for a core
-// PlaceBid) and pool bots' listings are skipped unless `Buyer.IncludeBotListings = 1`. A listing is taken only
-// while its poster and any bidder are offline, because the core hands their mail to a live mailbox before the
-// settlement commits; the settlement itself is one transaction whose result is confirmed by reading the auction
-// row back (see TbHostAhBot.cpp).
+// fair price with the same seller characters, or bids on them with `Buyer.BidAgainstPlayers`; pool bots' listings are
+// skipped unless `Buyer.IncludeBotListings = 1`. A listing is bought only while its poster and any bidder are
+// offline, because the core hands their mail to a live mailbox before the commit. The buyer compares a listing with
+// the database before it buys, one purchase at a time; a purchase is one characters transaction that only its answer
+// finishes: there is no journal and nothing is rebuilt after a crash (TbHostAhBotPurchase.h). A commit that is not
+// confirmed stops the buyer until the next server start.
 //
 // World thread only (WorldScript::OnBeforeMapsUpdate in TbScripts.cpp).
 
@@ -34,15 +35,14 @@ namespace tbhost
 namespace ahbot
 {
 
+// Once, with the module's other scripts: the buyer is told of every listing added to a house.
+void RegisterScripts();
+
 // On the ForeverCore build the seller is on by default (`AiPlayerbot.AhBot.Enabled`, shipped as 1); off is 0.
 bool Enabled();
 
 // True while the core's own AuctionHouseBot is configured to run.
 bool CoreAhBotConfigured();
-
-// Once at world startup, before any login and before this start hands out an auction id or item guid: the journal rows
-// earlier starts left are settled, whatever the service and buyer switches say. No later step works an older row.
-void SettleLeftoverSales();
 
 // One world tick. Cheap and inert while disabled or while the core AHBot is configured.
 void Update(std::uint32_t diff);

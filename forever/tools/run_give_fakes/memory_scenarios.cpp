@@ -9,29 +9,12 @@ using namespace TortoiseBots::run;
 
 static constexpr uint32 kKey = 5397;
 
-// The world-thread sweep that takes the marked items back, and what a login does about a character's old items.
-static void Sweep()
-{
-#ifdef HAS_RUN_ITEM_SWEEP
-    SweepRunItems();
-#endif
-}
-static void Login(Player* player)
-{
-#ifdef HAS_RUN_ITEM_SWEEP
-    ForgetGivenItems(player->GetGUID());
-#else
-    CleanupGivenOnLogin(player);
-#endif
-}
+// A login of the character: what its earlier Player object was given is forgotten.
+static void Login(Player* player) { ForgetGivenItems(player->GetGUID()); }
 // A new server process: its memory is empty.
 static void Restart()
 {
-#ifdef HAS_RUN_ITEM_SWEEP
     RunGivenItems::All().clear();
-#else
-    RunGivenItems::Guids().clear();
-#endif
     CoreStart();
     Records().clear();
 }
@@ -60,7 +43,7 @@ struct World
     void TakeBack()
     {
         TakeGiven(*rec);
-        Sweep();
+        SweepRunItems();
     }
 };
 
@@ -118,7 +101,7 @@ static void AStopDuringATeleportTakesOnArrival()
     w.TakeBack();
     EXPECT(w.bot->GetItemCount(kKey) == 1, "an item was taken between two places");
     w.bot->teleporting = false;
-    Sweep();
+    SweepRunItems();
     EXPECT(w.bot->GetItemCount(kKey) == 0, "the item stayed after the arrival");
 }
 
@@ -138,7 +121,7 @@ static void ALogoutAndLoginLeaveNoItem()
     w.bot->Save();
     Player* bot = Relog(w.bot);
     Login(bot);
-    Sweep();
+    SweepRunItems();
     EXPECT(bot->GetItemCount(kKey) == 0, "the item is there after a logout and a login");
 }
 
@@ -154,13 +137,12 @@ static void ARealItemUnderTheSameGuidIsUntouched()
     EXPECT(real && real->GetGUID().GetCounter() == guid, "the scenario needs the guid handed out again");
     bot->Save();
     Login(bot);
-    Sweep();
+    SweepRunItems();
     EXPECT(bot->GetItemCount(kKey) == 1, "a real item under the old guid was destroyed");
     EXPECT(gDb.items.count(guid) == 1, "a real item under the old guid was deleted");
     EXPECT(!RunGivenItems::Has(guid), "a real item under the old guid counts as the run's");
 }
 
-#ifdef HAS_RUN_ITEM_SWEEP
 static void ContainersLootItemsAndTooManyAreRefused()
 {
     World w;
@@ -189,7 +171,7 @@ static void AUsedUpItemIsDroppedAndAKeptOneStaysTheRuns()
     EXPECT(RunGivenItems::Has(item->GetGUID().GetCounter()), "the given item does not count as the run's");
     uint32 one = 1;
     w.bot->DestroyItemCount(item, one, true);
-    Sweep();
+    SweepRunItems();
     EXPECT(RunGivenItems::Holders(1, RunGivenItems::Kind::Needed).size() == 1, "a used item's entry went before the run took back");
     w.TakeBack();
     EXPECT(RunGivenItems::All().empty(), "the entry of a used up item stayed");
@@ -211,7 +193,7 @@ static void ARemovedRunsItemsStillGoBack()
     w.Give();
     TakeGiven(*w.rec);
     Records().clear();
-    Sweep();
+    SweepRunItems();
     EXPECT(w.bot->GetItemCount(kKey) == 0, "the item stayed after the record went");
 }
 
@@ -224,11 +206,10 @@ static void OneBotsTakeBackLeavesTheOthers()
     w.rec->bound[other->guid] = {};
     GiveNeeded(*w.rec, w.bot, { { w.bot->name, kKey }, { other->name, kKey } });
     TakeGiven(*w.rec, other->guid);
-    Sweep();
+    SweepRunItems();
     EXPECT(other->GetItemCount(kKey) == 0, "the leaver kept its item");
     EXPECT(w.bot->GetItemCount(kKey) == 1, "another bot's item was taken");
 }
-#endif
 
 int main()
 {
@@ -240,14 +221,12 @@ int main()
     TheTakeBackNeedsNoSecondTick();
     ALogoutAndLoginLeaveNoItem();
     ARealItemUnderTheSameGuidIsUntouched();
-#ifdef HAS_RUN_ITEM_SWEEP
     ContainersLootItemsAndTooManyAreRefused();
     FullBagsRefuseWithoutMerging();
     AUsedUpItemIsDroppedAndAKeptOneStaysTheRuns();
     TheLentStackIsFoundBesideAnOwnOne();
     ARemovedRunsItemsStillGoBack();
     OneBotsTakeBackLeavesTheOthers();
-#endif
     std::printf("%d check(s) failed\n", gFailed);
     return gFailed ? 1 : 0;
 }

@@ -19,7 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <regex>
+#include <mutex>
 #include <set>
 #include <string>
 #include <utility>
@@ -77,7 +77,6 @@ struct FakeDb
 {
     std::map<uint64, DbItem> items;          // item_instance, by item guid
     std::map<uint64, DbPos> inventory;       // character_inventory, by item guid
-    std::map<uint64, uint64> ledger;         // ai_run_given_item of the old module: item guid -> bot
 };
 inline FakeDb gDb;
 
@@ -153,8 +152,6 @@ struct FakeObjectMgr
 inline FakeObjectMgr gObjectMgr;
 inline FakeObjectMgr* const sObjectMgr = &gObjectMgr;
 
-struct Transaction;
-
 class Item
 {
 public:
@@ -180,6 +177,8 @@ public:
     bool IsInTrade() const { return false; }
     std::optional<uint32> GetDisenchantLootId() const;
     std::optional<uint16> GetDisenchantSkillRequired() const { return uint16(0); }
+    uint16 GetPos() const { return pos; }
+    bool IsBag() const { return false; }
     ItemUpdateState GetState() const { return uState; }
     ItemTemplate const* GetTemplate() const;
     void FSetState(ItemUpdateState state) { uState = state; }
@@ -195,8 +194,6 @@ public:
         item->count = count;
         return item;
     }
-    static void DeleteFromDB(std::shared_ptr<Transaction> const& trans, uint64 guidLow);
-    static void DeleteFromInventoryDB(std::shared_ptr<Transaction> const& trans, uint64 guidLow);
 };
 
 inline ItemTemplate const* Item::GetTemplate() const { return gObjectMgr.GetItemTemplate(entry); }
@@ -209,84 +206,6 @@ inline std::optional<uint32> Item::GetDisenchantLootId() const
 // Set by a save that finds an item in the world standing in no slot: the core deletes it there and then and the server
 // stops.
 inline bool gItemInNoSlot = false;
-
-// ---------------------------------------------------------------------------------- what the module's old code sends
-struct Transaction
-{
-    std::vector<std::pair<int, std::pair<uint64, std::string>>> ops;   // 0 = item row, 1 = inventory row, 2 = statement
-    void Append(char const* sql) { ops.push_back({ 2, { 0, sql } }); }
-};
-using CharacterDatabaseTransaction = std::shared_ptr<Transaction>;
-inline void Item::DeleteFromDB(CharacterDatabaseTransaction const& trans, uint64 guidLow) { trans->ops.push_back({ 0, { guidLow, "" } }); }
-inline void Item::DeleteFromInventoryDB(CharacterDatabaseTransaction const& trans, uint64 guidLow) { trans->ops.push_back({ 1, { guidLow, "" } }); }
-
-struct Field
-{
-    uint64 value = 0;
-    uint32 GetUInt32() const { return uint32(value); }
-    uint64 GetUInt64() const { return value; }
-};
-struct ResultSet
-{
-    std::vector<std::vector<Field>> rows;
-    std::size_t at = 0;
-    Field* Fetch() { return rows[at].data(); }
-    bool NextRow() { return ++at < rows.size(); }
-};
-using QueryResult = std::shared_ptr<ResultSet>;
-
-inline QueryResult RunSql(std::string const& sql)
-{
-    std::smatch m;
-    if (std::regex_match(sql, m, std::regex(R"(INSERT INTO `ai_run_given_item` \([^)]*\) VALUES \((\d+), (\d+), \d+\))")))
-    {
-        gDb.ledger[std::stoull(m[1])] = std::stoull(m[2]);
-        return nullptr;
-    }
-    if (std::regex_match(sql, m, std::regex(R"(DELETE FROM `ai_run_given_item` WHERE `item_guid` = (\d+))")))
-    {
-        gDb.ledger.erase(std::stoull(m[1]));
-        return nullptr;
-    }
-    if (std::regex_match(sql, m, std::regex(R"(SELECT `item_guid` FROM `ai_run_given_item` WHERE `guid` = (\d+))")))
-    {
-        auto result = std::make_shared<ResultSet>();
-        for (auto const& [item, bot] : gDb.ledger)
-            if (bot == std::stoull(m[1]))
-                result->rows.push_back({ Field{ item } });
-        return result->rows.empty() ? nullptr : result;
-    }
-    std::printf("FAIL unknown statement: %s\n", sql.c_str());
-    return nullptr;
-}
-
-struct FakeCharacterDatabase
-{
-    CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<Transaction>(); }
-    void CommitTransaction(CharacterDatabaseTransaction const& trans)
-    {
-        for (auto const& [kind, op] : trans->ops)
-            if (kind == 0)
-                gDb.items.erase(op.first);
-            else if (kind == 1)
-                gDb.inventory.erase(op.first);
-            else
-                RunSql(op.second);
-    }
-};
-inline FakeCharacterDatabase CharacterDatabase;
-
-namespace TbCharStore
-{
-inline bool HasColumns(char const*, std::initializer_list<char const*>, bool* answered = nullptr)
-{
-    if (answered)
-        *answered = true;
-    return true;
-}
-inline void Execute(std::string const& sql) { RunSql(sql); }
-inline QueryResult Query(std::string const& sql) { return RunSql(sql); }
-}
 
 // ---------------------------------------------------------------------------------------------------- players
 struct ItemPosCount
@@ -519,6 +438,12 @@ public:
             if (visit(item) == ItemSearchCallbackResult::Stop)
                 return;
     }
+    static bool IsBagPos(uint16) { return false; }
+    InventoryResult CanUnequipItem(uint16, bool) const { return EQUIP_ERR_OK; }
+    uint32 equipErrors = 0;                  // what the bot was told
+    void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
+
+    // The move question (CanStoreItem with the item): the loot mark is refused before any slot is looked at.
     InventoryResult CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& dest, Item* item, bool) const
     {
         return StoreAt(bag, slot, dest, item->entry, item->count, item);
@@ -813,11 +738,6 @@ struct RunRec
         ObjectGuid master;
         bool commanded = true;
     };
-    struct GivenItem
-    {
-        uint32 item = 0;
-        uint32 itemGuid = 0;
-    };
     uint32 runId = 1;
     ObjectGuid leader;
     std::string leaderName = "lead";
@@ -826,7 +746,6 @@ struct RunRec
     uint32 endedMs = 0;
     bool stopped = false;
     bool giveRun = false;
-    std::map<ObjectGuid, std::vector<GivenItem>> given;     // the old ledger's record (RunRec carried it before)
     std::set<ObjectGuid> bagsFullLogged;
     std::set<ObjectGuid> potionsRefusedLogged;
 };

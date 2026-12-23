@@ -192,6 +192,11 @@ public:
         uint32 guildid = 0;
         uint64 guid = 0;
     };
+    struct GroupMemberRow
+    {
+        uint32 guid = 0;        // the group
+        uint64 memberGuid = 0;
+    };
     struct StateRow
     {
         std::string poolName;
@@ -213,7 +218,12 @@ public:
         { "characters", { "guid", "account", "name", "online", "race", "class", "gender", "deleteDate" } }
     };
     bool failGuildReads = false;
+    std::string failSchemaMatch;     // an information_schema probe holding this text does not answer, `failSchemaTimes` times
+    int failSchemaTimes = 0;
     bool failAuctionReads = false;
+    std::vector<GroupMemberRow> groupMembers;   // the saved parties (`group_member`)
+    bool failGroupJoin = false;                 // the members joined with their accounts do not answer
+    bool failGroupReads = false;                // nothing of `group_member` answers
 
     std::set<std::string> accountColumns = { "username", "account_id", "stamp", "state", "created" };
     std::set<std::string> characterColumns = { "name", "guid", "account_id", "race", "class", "gender", "state", "created", "last_login", "last_logout", "lineage_parent", "lineage_founder" };
@@ -258,7 +268,14 @@ public:
             return MakeResult(std::move(out));
         }
         if (sql.find("information_schema.COLUMNS") != std::string::npos)
+        {
+            if (failSchemaTimes > 0 && sql.find(failSchemaMatch) != std::string::npos)
+            {
+                --failSchemaTimes;
+                return nullptr;
+            }
             return SchemaAnswer(sql);
+        }
         if (failPoolReads && sql.find("`tb_pool_") != std::string::npos)
             return nullptr;
         if (sql == "SELECT COUNT(*) FROM `tb_pool_account`" || sql == "SELECT COUNT(*) FROM `tb_pool_character`")
@@ -390,6 +407,29 @@ public:
             for (CoreCharacterRow const& row : coreCharacters)
                 if (ids.count(row.accountId))
                     out.push_back({ Num(row.guid), Num(row.accountId), Text(row.name), Num(row.race), Num(row.klass) });
+            return MakeResult(std::move(out));
+        }
+        if (sql.find("`group_member`") != std::string::npos)
+        {
+            bool const joined = sql.find("LEFT JOIN `characters`") != std::string::npos;
+            if (failGroupReads || (joined && failGroupJoin))
+                return nullptr;
+            if (sql == "SELECT COUNT(*) FROM `group_member`")
+                return MakeResult({ { Num(groupMembers.size()) } });
+            std::vector<std::vector<Field>> out;
+            for (GroupMemberRow const& row : groupMembers)
+            {
+                if (!joined)
+                {
+                    out.push_back({ Num(row.memberGuid) });
+                    continue;
+                }
+                Field account = Null();
+                for (CoreCharacterRow const& character : coreCharacters)
+                    if (character.guid == row.memberGuid)
+                        account = Num(character.accountId);
+                out.push_back({ Num(row.guid), Num(row.memberGuid), account });
+            }
             return MakeResult(std::move(out));
         }
         if (sql.rfind("SELECT COUNT(*) FROM `guild_member` WHERE `guid` = ", 0) == 0)
@@ -642,7 +682,19 @@ public:
             fakePoolEvents.push_back("DELETE tortoise_bots_lineage");
             if (!HasExtraTable("tortoise_bots_lineage"))
                 return false;
-            lineageRows.clear();
+            std::string const keepHead = " WHERE `guid` NOT IN (";
+            std::size_t const keepAt = sql.find(keepHead);
+            if (keepAt == std::string::npos)
+            {
+                lineageRows.clear();
+                return true;
+            }
+            std::set<uint64> keep;
+            std::size_t const from = keepAt + keepHead.size();
+            for (std::string const& part : Split(sql.substr(from, sql.find(')', from) - from)))
+                keep.insert(uint64(std::strtoull(part.c_str(), nullptr, 10)));
+            lineageRows.erase(std::remove_if(lineageRows.begin(), lineageRows.end(),
+                [&](LineageRow const& row) { return !keep.count(row.guid); }), lineageRows.end());
             return true;
         }
         if (sql.rfind("CREATE TABLE IF NOT EXISTS `tortoise_bots_lineage`", 0) == 0)

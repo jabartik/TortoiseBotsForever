@@ -16,11 +16,13 @@
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
+#include "playerbot/policy/class/MageFightClockPolicy.h"
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
@@ -965,6 +967,9 @@ public:
 
     bool IsStateActive(BotState state) const;
     time_t GetCombatStartTime() const;
+    // Mage area spells: the fight is past its opener (one clock per fight, not restarted by pull orders or re-entry).
+    bool MageAreaOpenerOver() const { return mageFightClock_.OpenerOver(time(0)); }
+    void ObserveMageFightClock();
 
     void OnCombatStarted();
     void OnCombatEnded();
@@ -1260,6 +1265,10 @@ public:
     SpellCastResult GetLastCastCheckFail() const { return lastCastCheckFail; }
     void ClearLastCastCheckFail() { lastCastCheckFail = SPELL_CAST_OK; }
     void NoteCastCheckFail(SpellCastResult result) { lastCastCheckFail = result; }
+    // A channel a player ordered: noted after the order ran (`before` is the channel that was running before it, so the
+    // bot's own channel is never taken for the player's), and read by the channel checks' target count.
+    void NoteOrderedChannel(Spell const* before);
+    bool OrderedChannelSpared(Spell const* channel) const;
     ai::Event& GetLastEvent() { return lastEvent; }
 
 #ifdef BUILD_ELUNA
@@ -1402,6 +1411,7 @@ protected:
     std::vector<std::string> m_recordedMessages;
     ai::Event lastEvent;
     SpellCastResult lastCastCheckFail = SPELL_CAST_OK;
+    ai::OrderedChannel orderedChannel;
     LastKillerInfo lastKiller_;
     LastKillerInfo lastDamager_; // last non-self damager (UNITHOOK_ON_DAMAGE); fallback for a death with no killer
     // Self-defence damage memory (NoteDamager): the last few units that damaged
@@ -1431,6 +1441,8 @@ protected:
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
+    ai::MageFightObserveGate mageFightObserveGate_;
+    ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)

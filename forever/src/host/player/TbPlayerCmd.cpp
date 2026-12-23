@@ -9,6 +9,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerCommanderPure.h"
+#include "host/player/TbLogoutHireReplyPure.h"
 #include "host/player/TbPlayerGotoPure.h"
 #include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerDungeonTele.h"
@@ -315,7 +316,7 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot tactics [boss] [adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset] | reset all - how the bots play a boss (the server's switch applies; the addon's Boss plans view does more)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
-    Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
+    Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out; a hire is dismissed and its character deleted (no fee is returned)");
     Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
     Say(player, "TortoiseBots: help: .bot role <self|bot> <tank|healer|dps|clear|spec> - the combat role and spec (the kit and gear follow)");
     Say(player, "TortoiseBots: help: .bot talents <bot> [reset] - spend the bot's free talent points, or reset and re-spend its build");
@@ -623,10 +624,24 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
     }
     // A hire is not a bot that may be parked: logging it out ends the hire and deletes its character,
     // and no fee is returned (the fee is for the hire that ran).
+    // A hire with no ledger row is no hire any more and is logged out like any bot.
+    if (HireLifecycle::Instance().DropUnrecorded(bot->GetGUID()))
+        Say(player, playercmd::HireLogoutReply(bot->GetName(), playercmd::HireLogoutOutcome::NoRecord));
     if (HireLifecycle::Instance().IsHired(bot->GetGUID()))
     {
-        HireLifecycle::Instance().DismissNow(bot->GetGUID(), "dismissed by its owner");
-        Say(player, "TortoiseBots: logout " + bot->GetName() + ": ok dismissed the hire (its character is deleted, no fee is returned)");
+        ObjectGuid const hireGuid = bot->GetGUID();
+        std::string const hireName = bot->GetName();
+        bool const joined = HireLifecycle::Instance().HasJoinedGroup(hireGuid);
+        if (!HireLifecycle::Instance().DismissNow(hireGuid, "dismissed by its owner"))
+        {
+            // Nothing was queued. A hire that is still on the books may be dismissed again; one that ended anyway is
+            // finished by the next server start (the ledger row outlives it).
+            Say(player, playercmd::HireLogoutReply(hireName, HireLifecycle::Instance().IsHired(hireGuid)
+                ? playercmd::HireLogoutOutcome::NotQueuedStays : playercmd::HireLogoutOutcome::NotQueuedEnded));
+            return true;
+        }
+        Say(player, playercmd::HireLogoutReply(hireName, joined ? playercmd::HireLogoutOutcome::Queued
+            : playercmd::HireLogoutOutcome::QueuedBeforeJoin));
         return true;
     }
     if (!BotMgr::Instance().Logout(bot->GetGUID(), "logged out by its owner"))

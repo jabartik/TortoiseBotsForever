@@ -1,9 +1,21 @@
 #pragma once
 
+#include <cstdint>
 #include <utility>
 
 namespace ai
 {
+
+// The travel purposes whose search reads Quest templates (TravelDestinationPurpose: giver, the four objectives, taker).
+constexpr std::uint32_t kQuestTravelPurposes = 0x3Fu;
+
+// Whether a travel search may run on a worker thread (#1301). A quest reload frees the Quest templates before any module
+// hook runs, so no wait in a hook can protect a worker: a search that reads them runs on the thread that asks for its
+// result. A purpose of 0 searches everything, quests included.
+inline bool TravelSearchMayUseWorker(bool asyncPartitions, std::uint32_t purposeFlag)
+{
+    return asyncPartitions && purposeFlag != 0 && (purposeFlag & kQuestTravelPurposes) == 0;
+}
 
 // The quest reload sequence (#1250), shared by production and the regression test so a test cannot pass while the
 // production order is broken. The callables are the host's real steps; nothing here knows about the database.

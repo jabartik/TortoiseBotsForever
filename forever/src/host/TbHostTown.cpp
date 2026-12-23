@@ -191,6 +191,15 @@ bool BuyItemFromVendorSlot(Player* bot, Creature* vendor, uint32_t vendorSlot, u
 
     if (!CheckVendorItemAllowed(bot, vendor, *vItem, refusalReason))
         return false;
+    // A hire buys only with what is above its start money. The list price: a discount only lowers it.
+    if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId))
+        if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot,
+                (uint64_t(proto->GetBuyPrice()) * count + proto->GetBuyCount() - 1) / proto->GetBuyCount()))
+        {
+            if (refusalReason)
+                *refusalReason = "kit-money";
+            return false;
+        }
 
     uint64_t const beforeMoney = bot->GetMoney();
     uint32_t const beforeCount = bot->GetItemCount(itemId, false);
@@ -217,11 +226,20 @@ bool BuyBackItem(Player* bot, ObjectGuid const& vendorGuid, uint32_t slot)
 {
     if (!bot || !bot->GetSession() || !bot->IsInWorld())
         return false;
+    Item* const item = bot->GetItemFromBuyBackSlot(slot);
+    if (item && !TortoiseBots::poolbags::HireMoneyMayLeave(bot,
+            bot->m_activePlayerData->BuybackPrice[slot - BUYBACK_SLOT_START]))
+        return false;
+    uint64_t const itemGuid = item ? item->GetGUID().GetCounter() : 0;
+    uint32_t const entry = item ? item->GetEntry() : 0;
     WorldPackets::Item::BuyBackItem packet{ WorldPacket(CMSG_BUY_BACK_ITEM) };
     packet.VendorGUID = vendorGuid;
     packet.Slot = slot;
     bot->GetSession()->HandleBuybackItem(packet);
-    return bot->GetItemFromBuyBackSlot(slot) == nullptr;
+    bool const bought = bot->GetItemFromBuyBackSlot(slot) == nullptr;
+    if (bought && itemGuid)
+        TortoiseBots::poolbags::NoteHireBoughtBack(bot, itemGuid, entry);
+    return bought;
 }
 
 uint32_t RepairAll(Player* bot, Creature* vendor, float discountMod)
@@ -230,6 +248,7 @@ uint32_t RepairAll(Player* bot, Creature* vendor, float discountMod)
         return 0;
 
     uint64_t const before = bot->GetMoney();
+    TortoiseBots::poolbags::HireServiceCharge const service(bot);
     bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_MAINHAND, true, discountMod);
     bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED, true, discountMod);
     bot->DurabilityRepair((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_OFFHAND, true, discountMod);
@@ -568,7 +587,10 @@ bool TeachTrainerSpell(Player* bot, Creature* creature, uint32_t spellId, std::s
 
     uint64_t const beforeMoney = bot->GetMoney();
     bool const hadBefore = bot->HasSpell(spellId);
-    trainer->TeachSpell(creature, bot, spellId);
+    {
+        TortoiseBots::poolbags::HireServiceCharge const service(bot);
+        trainer->TeachSpell(creature, bot, spellId);
+    }
     bool const hasAfter = bot->HasSpell(spellId);
     uint64_t const afterMoney = bot->GetMoney();
 
@@ -701,6 +723,10 @@ bool TakeMailItem(Player* bot, ObjectGuid const& mailboxGuid, uint64_t mailId, u
 {
     if (!bot || !bot->GetSession() || !bot->IsInWorld() || mailboxGuid.IsEmpty())
         return false;
+    // Paying cash on delivery is a purchase.
+    Mail const* const asked = bot->GetMail(mailId);
+    if (asked && asked->COD && !TortoiseBots::poolbags::HireMoneyMayLeave(bot, asked->COD))
+        return false;
     Item* it = bot->GetMItem(attachId);
     uint32_t const itemEntry = it ? it->GetEntry() : 0;
     uint32_t const beforeCount = itemEntry ? bot->GetItemCount(itemEntry, false) : 0;
@@ -711,7 +737,7 @@ bool TakeMailItem(Player* bot, ObjectGuid const& mailboxGuid, uint64_t mailId, u
         tbhost::playergiven::Note(bot, it);
     // An item from a PLAYER's mail is the hire's own to give (the hirer mails it); not system, auction or own mail (#1314).
     ObjectGuid const itemGuid = it ? it->GetGUID() : ObjectGuid::Empty;
-    bool const fromPlayer = mail && TortoiseBots::hirebags::MailItemReceived(mail->messageType == MAIL_NORMAL,
+    bool const fromPlayer = mail && !mail->COD && TortoiseBots::hirebags::MailItemReceived(mail->messageType == MAIL_NORMAL,
         mail->stationery == MAIL_STATIONERY_GM, mail->stationery == MAIL_STATIONERY_AUCTION,
         mail->sender == bot->GetGUID().GetCounter());
     WorldPackets::Mail::MailTakeItem packet{ WorldPacket(CMSG_MAIL_TAKE_ITEM) };

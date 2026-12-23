@@ -90,6 +90,7 @@ void Reset()
     fakeConfig.ints["TortoiseBots.Pool.CreatePerMinute"] = 600;
     fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 6;
     fakeConfig.strings["TortoiseBots.Pool.Reset"] = "off";
+    fakeInfoLogs.clear();
     CharacterDatabase.extraTables["tb_pool_state"] = { "pool_name", "applied_generation", "completed_at", "pool_paused" };
     CharacterDatabase.extraTables["ai_playerbot_db_store"] = { "guid" };
     CharacterDatabase.extraTables["ai_playerbot_custom_strategy"] = { "owner" };
@@ -158,6 +159,24 @@ bool HasCoreCharacter(uint64 guid)
         if (row.guid == guid)
             return true;
     return false;
+}
+
+bool Logged(char const* part)
+{
+    for (std::string const& line : fakeInfoLogs)
+        if (line.find(part) != std::string::npos)
+            return true;
+    return false;
+}
+
+void SeedLineageRow(uint64 guid, std::string const& name)
+{
+    CharacterDatabase.lineageRows.push_back(FakePoolDatabase::LineageRow{ guid, 100, 100, name, 1, 1, 5, 0 });
+}
+
+bool OnlyLineageRow(uint64 guid)
+{
+    return CharacterDatabase.lineageRows.size() == 1 && CharacterDatabase.lineageRows[0].guid == guid;
 }
 
 bool HasStateRow(std::string const& generation)
@@ -309,7 +328,10 @@ void TestOnceResetRunsOnceAndKeepsUntrackedCharacters()
     pool::LoadConfig();
     pool::LoadConfig();
     std::size_t const deletesBefore = fakeDeletes.size();
+    fakeInfoLogs.clear();
     pool::Reset::PlanAtStartup("once:t-ok");
+    CHECK(Logged("already applied; reset skipped"));
+    CHECK(Logged("the next reset needs a new token"));
     CHECK(!pool::Reset::Active());
     CHECK(pool::Reset::PoolAvailable());
     RunToCompletion();
@@ -321,14 +343,170 @@ void TestAnEmptyPoolStillRecordsTheGeneration()
 {
     Reset();
     SeedRealPlayer(900, "REALPLAYER", "Realchar", 900);
+    SeedLineageRow(500, "Gone");                  // a line left over in a pool that holds nobody
 
     pool::Reset::PlanAtStartup("once:t-empty");
     CHECK(pool::Reset::Active());
     RunToCompletion();
     CHECK(pool::Reset::StatusLine().find("phase=complete") != std::string::npos);
     CHECK(HasStateRow("t-empty"));
+    CHECK(CharacterDatabase.lineageRows.empty()); // the database counted no pool character: the history goes
     CHECK(fakeDeletes.empty());
     CHECK(HasCoreCharacter(900));
+}
+
+// The rows that stay are read from the registry when the deletions are done. An empty answer is only an empty pool when
+// the database counted no row; anything else must leave the lineages and the one-shot token alone.
+void StartTwoBotResetUpToTheRebuild(char const* setting)
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.groupMembers.push_back(FakePoolDatabase::GroupMemberRow{ 7, 101 });   // 101 stays
+    CharacterDatabase.groupMembers.push_back(FakePoolDatabase::GroupMemberRow{ 7, 900 });
+    SeedLineageRow(101, "Poolone");
+    SeedLineageRow(102, "Pooltwo");
+    pool::lineage::store::Load();                 // as at world start: both alts are in memory
+    pool::Reset::PlanAtStartup(setting);
+    for (int i = 0; i < 40 && pool::Reset::StatusLine().find("phase=rebuilding") == std::string::npos; ++i)
+        pool::Reset::Update(1000);
+    CHECK(pool::Reset::StatusLine().find("phase=rebuilding") != std::string::npos);
+}
+
+void TestAnUnreadableRegistryAtTheRebuildDeletesNoLineageAndKeepsTheToken()
+{
+    StartTwoBotResetUpToTheRebuild("once:t-blind");
+    CharacterDatabase.failPoolReads = true;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(CharacterDatabase.lineageRows.size() == 2);
+    CHECK(!HasStateRow("t-blind"));
+    CharacterDatabase.failPoolReads = false;
+}
+
+void TestAPoolTurnedOffAtTheRebuildDeletesNoLineageAndKeepsTheToken()
+{
+    StartTwoBotResetUpToTheRebuild("once:t-off");
+    fakeConfig.bools["TortoiseBots.Pool.Enable"] = false;
+    pool::LoadConfig();
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(CharacterDatabase.lineageRows.size() == 2);
+    CHECK(!HasStateRow("t-off"));
+}
+
+char const* const kGuidColumnProbe = "TABLE_NAME = 'tortoise_bots_lineage' AND COLUMN_NAME IN ('guid')";
+
+// A column probe without an answer is not "this table has no `guid`": nothing is cleared and the token stays unused.
+void TestAnUnansweredLineageColumnProbeKeepsTheLineagesAndTheToken()
+{
+    StartTwoBotResetUpToTheRebuild("once:t-column");
+    CharacterDatabase.failSchemaMatch = kGuidColumnProbe;
+    CharacterDatabase.failSchemaTimes = 100;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(CharacterDatabase.lineageRows.size() == 2);
+    CHECK(pool::lineage::store::IsAlt(101) && pool::lineage::store::IsAlt(102));
+    CHECK(!HasStateRow("t-column"));
+}
+
+void TestALineageColumnProbeThatAnswersTheRetryStillResets()
+{
+    StartTwoBotResetUpToTheRebuild("once:t-column2");
+    CharacterDatabase.failSchemaMatch = kGuidColumnProbe;
+    CharacterDatabase.failSchemaTimes = 1;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=complete") != std::string::npos);
+    CHECK(OnlyLineageRow(101));
+    CHECK(pool::lineage::store::IsAlt(101) && !pool::lineage::store::IsAlt(102));
+    CHECK(HasStateRow("t-column2"));
+}
+
+// The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
+void SeedGroup(uint32 group, std::initializer_list<uint64> members)
+{
+    for (uint64 const member : members)
+        CharacterDatabase.groupMembers.push_back(FakePoolDatabase::GroupMemberRow{ group, member });
+}
+
+bool ResetCompleted()
+{
+    return pool::Reset::StatusLine().find("phase=complete") != std::string::npos;
+}
+
+void TestASavedGroupWithAnOfflinePlayerKeepsTheBot()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedGroup(7, { 101, 900 });                   // the player is offline: only the saved party says so
+    SeedLineageRow(101, "Poolone");
+    SeedLineageRow(102, "Pooltwo");
+    pool::lineage::store::Load();
+
+    pool::Reset::PlanAtStartup("once:t-saved");
+    CHECK(pool::Reset::StatusLine().find("targets=1") != std::string::npos);
+    RunToCompletion();
+    CHECK(ResetCompleted());
+    CHECK(HasCoreCharacter(101));
+    CHECK(!HasCoreCharacter(102));
+    CHECK(HasCoreCharacter(900));
+    CHECK(fakeDeletes.size() == 1);
+    CHECK(OnlyLineageRow(101));                   // the bot that stays keeps its line, the deleted one's row goes
+    CHECK(pool::lineage::store::IsAlt(101) && !pool::lineage::store::IsAlt(102));
+    // The token is spent although a bot was left out: the line about that bot must not promise the next start.
+    CHECK(!Logged("left out of tonight's reset, the next reset looks again"));
+    CHECK(Logged("it is looked at again only by a reset with a new token"));
+}
+
+void TestABotOnlySavedGroupIsReset()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedGroup(7, { 101, 102 });
+
+    pool::Reset::PlanAtStartup("once:t-bots");
+    RunToCompletion();
+    CHECK(ResetCompleted());
+    CHECK(!HasCoreCharacter(101) && !HasCoreCharacter(102));
+}
+
+void TestAHireInTheSavedGroupIsNotAPlayer()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedRealPlayer(950, "TBHIRE", "Hired", 950);
+    TortoiseBots::hire::fakeHireAccounts.insert(950);
+    SeedGroup(7, { 101, 950 });
+
+    pool::Reset::PlanAtStartup("once:t-hire");
+    RunToCompletion();
+    CHECK(!HasCoreCharacter(101));
+    TortoiseBots::hire::fakeHireAccounts.clear();
+}
+
+void TestAFailedGroupReadKeepsEveryGroupedBot()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedPoolCharacter("TBPOOL0003", 3, "Poolthree", 103, kStampOne);
+    SeedGroup(7, { 101, 102 });                   // only bots, but who they are cannot be read
+    CharacterDatabase.failGroupJoin = true;
+
+    pool::Reset::PlanAtStartup("once:t-nojoin");
+    RunToCompletion();
+    CHECK(ResetCompleted());
+    CHECK(HasCoreCharacter(101) && HasCoreCharacter(102));
+    CHECK(!HasCoreCharacter(103));                // in no group
+
+    // Nothing of the groups answers: it is unknown who is grouped, so nothing at all is deleted.
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedGroup(7, { 101, 900 });
+    CharacterDatabase.failGroupReads = true;
+    pool::Reset::PlanAtStartup("once:t-noread");
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+    CHECK(CharacterDatabase.stateRows.empty());
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
 }
 
 // A lineage claim written before the character, a crash before its lineage row: the reconciliation finishes the character
@@ -336,7 +514,7 @@ void TestAnEmptyPoolStillRecordsTheGeneration()
 void TestAReconciledLineageClaimRecordsItsLineageRow()
 {
     Reset();
-    pool::lineage::store::Reset();                 // the store's memory matches the fresh fake database
+    pool::lineage::store::Reset({}, pool::lineage::store::kPoolIsEmpty);   // the store's memory matches the fresh fake database
     fakeAccounts.push_back(FakeAccount{ 1, "TBPOOL0001", kStampOne });
     FakePoolDatabase::AccountRow account;
     account.username = "TBPOOL0001";
@@ -507,6 +685,8 @@ void TestAGuildBotSurvivesTheReset()
     Reset();
     SeedTwoPoolCharacters();
     TortoiseBots::fakeClaimedBots = { 102 };
+    SeedLineageRow(101, "Poolone");
+    SeedLineageRow(102, "Pooltwo");
 
     pool::Reset::PlanAtStartup("once:t-guild");
     CHECK(pool::Reset::StatusLine().find("targets=1") != std::string::npos);
@@ -515,6 +695,7 @@ void TestAGuildBotSurvivesTheReset()
     CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 101);
     CHECK(!HasCoreCharacter(101));
     CHECK(HasCoreCharacter(102));                 // the guild bot stays
+    CHECK(OnlyLineageRow(102));                   // and so does its line
     TortoiseBots::fakeClaimedBots.clear();
 }
 
@@ -768,6 +949,10 @@ int main()
     TestHumanSessionRefuses();
     TestMovedAccountRefuses();
     TestOnceResetRunsOnceAndKeepsUntrackedCharacters();
+    TestASavedGroupWithAnOfflinePlayerKeepsTheBot();
+    TestABotOnlySavedGroupIsReset();
+    TestAHireInTheSavedGroupIsNotAPlayer();
+    TestAFailedGroupReadKeepsEveryGroupedBot();
     TestAGuildBotSurvivesTheReset();
     TestPurgePreviewIsReadOnly();
     TestPurgePreviewShowsGuildClaimedBotsAndBlocks();
@@ -778,6 +963,10 @@ int main()
     TestPurgeRefusesWhileAResetIsRunning();
     TestPurgeRefusesWhileACreationRuns();
     TestAnEmptyPoolStillRecordsTheGeneration();
+    TestAnUnreadableRegistryAtTheRebuildDeletesNoLineageAndKeepsTheToken();
+    TestAPoolTurnedOffAtTheRebuildDeletesNoLineageAndKeepsTheToken();
+    TestAnUnansweredLineageColumnProbeKeepsTheLineagesAndTheToken();
+    TestALineageColumnProbeThatAnswersTheRetryStillResets();
     TestAReconciledLineageClaimRecordsItsLineageRow();
     TestAnOldCharacterTableGetsTheClaimColumns();
     TestPairsFixRepairsOnlyEligiblePoolBots();

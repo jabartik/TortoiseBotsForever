@@ -14,9 +14,16 @@
 #include "playerbot/MagePortalPolicy.h"
 
 #include "Bag.h"
+#include "ByteBuffer.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Log.h"
+#include "Loot.h"
+#include "LootPackets.h"
+#include "ObjectAccessor.h"
+#include "Opcodes.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "SharedDefines.h"
@@ -446,15 +453,13 @@ void NoteHireReceivedEntry(Player* bot, std::uint32_t entry)
     }
 }
 
-bool HireItemMayLeave(Player* bot, Item* item)
+namespace
 {
-    HireLifecycle& life = HireLifecycle::Instance();
-    if (!bot || !item || !life.IsHired(bot->GetGUID()))
-        return true;
-    ItemTemplate const* proto = item->GetTemplate();
-    // What we stock, by ENTRY first: the one list the refills and start kits are read from (HireStockPolicy.h). The class
-    // test below is only a second net for an item the tables do not name (a drop of the same kind).
-    std::uint32_t const entry = item->GetEntry();
+// What we stock for a hire, by ENTRY first: the one list the refills and start kits are read from (HireStockPolicy.h). The
+// class test is only a second net for an item the tables do not name (a drop of the same kind).
+bool IsStockForHire(std::uint32_t entry)
+{
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(entry);
     bool stock = hirestock::IsStockEntry(entry);
     stock = stock || (proto && (proto->GetClass() == ITEM_CLASS_CONSUMABLE || proto->GetClass() == ITEM_CLASS_REAGENT ||
         proto->GetClass() == ITEM_CLASS_PROJECTILE ||
@@ -462,15 +467,199 @@ bool HireItemMayLeave(Player* bot, Item* item)
     stock = stock || entry == ai::PortalRuneItemId() || entry == ai::TeleportRuneItemId();
     for (auto const& totem : kShamanStarterTotems)
         stock = stock || entry == totem.itemId;
+    return stock;
+}
+} // namespace
+
+bool HireItemMayLeave(Player* bot, Item* item)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || !item || !life.IsHired(bot->GetGUID()))
+        return true;
+    bool const stock = IsStockForHire(item->GetEntry());
     bool const crafted = item->GetCreator() == bot->GetGUID();   // what the hire made itself is its own
     return hirebags::HireItemMayLeave(true, crafted || life.IsReceived(bot->GetGUID(), item->GetGUID().GetCounter()),
         stock, item->IsConjuredConsumable());
+}
+
+bool HireMoneyMayLeave(Player* bot, std::uint64_t copper)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot)
+        return true;
+    return hiretrade::MoneyMayLeave(life.IsHired(bot->GetGUID()), copper, bot->GetMoney(), life.StartMoney(bot->GetGUID()));
+}
+
+namespace
+{
+thread_local Player const* t_serviceCharge = nullptr;
+} // namespace
+
+HireServiceCharge::HireServiceCharge(Player const* bot) : _outer(t_serviceCharge) { t_serviceCharge = bot; }
+HireServiceCharge::~HireServiceCharge() { t_serviceCharge = _outer; }
+
+void NoteHireBoughtBack(Player* bot, std::uint64_t itemGuidCounter, std::uint32_t entry)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || !life.IsHired(bot->GetGUID()))
+        return;
+    life.ForgetReceived(bot->GetGUID(), itemGuidCounter);
+    // The bought-back stack merged into a held one: which part was bought cannot be told, so no stack of the entry counts.
+    if (bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidCounter)))
+        return;
+    auto forget = [&](Item* item)
+    {
+        if (item && item->GetEntry() == entry)
+            life.ForgetReceived(bot->GetGUID(), item->GetGUID().GetCounter());
+    };
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        forget(item);
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                forget(bag->GetItemByPos(i));
+    }
+}
+
+void NoteHireMoneyChange(Player* bot, std::int64_t amount)
+{
+    HireLifecycle& life = HireLifecycle::Instance();
+    if (!bot || amount >= 0 || !life.IsHired(bot->GetGUID()))
+        return;
+    std::uint64_t const spent = std::uint64_t(-amount);
+    std::uint64_t const purse = bot->GetMoney() > spent ? bot->GetMoney() - spent : 0;
+    hiretrade::HireSpend const spend =
+        t_serviceCharge == bot ? hiretrade::HireSpend::ServerCharge : hiretrade::HireSpend::Purchase;
+    life.SetStartMoney(bot->GetGUID(),
+        hiretrade::StartMoneyAfter(spend, life.StartMoney(bot->GetGUID()), bot->GetMoney(), purse));
 }
 
 void NoteHireReceived(Player* bot, Item* item)
 {
     if (bot && item && HireLifecycle::Instance().IsHired(bot->GetGUID()))
         HireLifecycle::Instance().NoteReceived(bot->GetGUID(), item->GetGUID().GetCounter());
+}
+
+namespace
+{
+// The hire's item guids of one entry, in the backpack and its bags.
+std::vector<std::uint64_t> HeldGuidsOfEntry(Player* bot, std::uint32_t entry)
+{
+    std::vector<std::uint64_t> guids;
+    for (std::uint8_t slot = 0; slot < BackpackSlotEnd(bot); ++slot)
+    {
+        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+        if (item && item->GetEntry() == entry)
+            guids.push_back(item->GetGUID().GetCounter());
+        if (Bag* bag = item ? item->ToBag() : nullptr)
+            for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
+                if (Item* inside = bag->GetItemByPos(i); inside && inside->GetEntry() == entry)
+                    guids.push_back(inside->GetGUID().GetCounter());
+    }
+    return guids;
+}
+
+// One master-loot item handed to a hire, waiting for the core's handler (it ran right after the hook) to be judged at the
+// next world update.
+struct PendingMasterGive
+{
+    ObjectGuid master;
+    ObjectGuid hire;
+    ObjectGuid lootObject;
+    std::uint8_t listId = 0;
+    std::uint32_t entry = 0;
+    std::vector<std::uint64_t> before;
+};
+
+std::vector<PendingMasterGive>& PendingMasterGives()
+{
+    static std::vector<PendingMasterGive> pending;
+    return pending;
+}
+
+LootItem* FindLootSlot(Player* master, ObjectGuid lootObject, std::uint8_t listId)
+{
+    auto const& view = master->GetAELootView();
+    auto const it = view.find(lootObject);
+    if (it == view.end() || !it->second || listId >= it->second->items.size())
+        return nullptr;
+    return &it->second->items[listId];
+}
+} // namespace
+
+void OnMasterLootPacket(WorldSession* session, WorldPacket const& packet)
+{
+    if (!session || session->IsBot() || packet.GetOpcode() != CMSG_MASTER_LOOT_ITEM)
+        return;
+    Player* master = session->GetPlayer();
+    if (!master || !master->IsInWorld())
+        return;
+    try
+    {
+        WorldPacket copy(packet);
+        if (copy.rpos() == 0 || copy.rpos() >= copy.size())
+            return;
+        WorldPackets::Loot::MasterLootItem give(std::move(copy));
+        give.Read();
+        Player* hire = ObjectAccessor::GetPlayer(*master, give.Target);
+        if (!hire || !HireLifecycle::Instance().IsHired(hire->GetGUID()))
+            return;
+        for (WorldPackets::Loot::LootRequest const& req : give.Loot)
+        {
+            LootItem const* slot = FindLootSlot(master, req.Object, req.LootListID);
+            if (!slot || slot->type != LootItemType::Item || slot->is_looted || !slot->itemid)
+                continue;
+            PendingMasterGive entry;
+            entry.master = master->GetGUID();
+            entry.hire = hire->GetGUID();
+            entry.lootObject = req.Object;
+            entry.listId = req.LootListID;
+            entry.entry = slot->itemid;
+            entry.before = HeldGuidsOfEntry(hire, slot->itemid);
+            PendingMasterGives().push_back(std::move(entry));
+        }
+    }
+    catch (ByteBufferException const&)
+    {
+    }
+}
+
+void TickMasterGives()
+{
+    std::vector<PendingMasterGive>& pending = PendingMasterGives();
+    if (pending.empty())
+        return;
+    std::vector<PendingMasterGive> due;
+    due.swap(pending);
+    // Judged per hire and entry: two equal drops handed over in one update make two new guids together.
+    std::vector<bool> judged(due.size(), false);
+    for (std::size_t i = 0; i < due.size(); ++i)
+    {
+        if (judged[i])
+            continue;
+        PendingMasterGive const& first = due[i];   // its `before` is the oldest: taken before any of these hand-overs
+        Player* hire = ObjectAccessor::FindConnectedPlayer(first.hire);
+        std::set<std::pair<ObjectGuid, std::uint8_t>> taken;   // each loot slot once, however often it was asked for
+        for (std::size_t j = i; j < due.size(); ++j)
+        {
+            PendingMasterGive const& give = due[j];
+            if (give.hire != first.hire || give.entry != first.entry)
+                continue;
+            judged[j] = true;
+            // The slot is read again from the master's loot view: a view that is gone, or a slot that is not looted, is no proof.
+            Player* master = ObjectAccessor::FindConnectedPlayer(give.master);
+            LootItem const* slot = master ? FindLootSlot(master, give.lootObject, give.listId) : nullptr;
+            if (slot && slot->itemid == give.entry && slot->is_looted)
+                taken.insert({ give.lootObject, give.listId });
+        }
+        if (!hire || !HireLifecycle::Instance().IsHired(first.hire))
+            continue;
+        std::vector<std::uint64_t> const fresh = hirebags::NewItemGuids(first.before, HeldGuidsOfEntry(hire, first.entry));
+        if (hirebags::MasterGivesAreReceived(IsStockForHire(first.entry), taken.size(), fresh.size()))
+            for (std::uint64_t guid : fresh)
+                HireLifecycle::Instance().NoteReceived(first.hire, guid);
+    }
 }
 
 std::uint32_t Sync(Player* bot, char const* why)
@@ -663,7 +852,14 @@ std::uint32_t Sync(Player* /*bot*/, char const* /*why*/) { return 0; }
 void BindHireInventory(Player* /*bot*/) {}
 bool HireItemMayLeave(Player* /*bot*/, Item* /*item*/) { return true; }
 void NoteHireReceived(Player* /*bot*/, Item* /*item*/) {}
+bool HireMoneyMayLeave(Player* /*bot*/, std::uint64_t /*copper*/) { return true; }
+void NoteHireMoneyChange(Player* /*bot*/, std::int64_t /*amount*/) {}
+void NoteHireBoughtBack(Player* /*bot*/, std::uint64_t /*itemGuidCounter*/, std::uint32_t /*entry*/) {}
+HireServiceCharge::HireServiceCharge(Player const* /*bot*/) : _outer(nullptr) {}
+HireServiceCharge::~HireServiceCharge() {}
 void NoteHireReceivedEntry(Player* /*bot*/, std::uint32_t /*entry*/) {}
+void OnMasterLootPacket(WorldSession* /*session*/, WorldPacket const& /*packet*/) {}
+void TickMasterGives() {}
 } // namespace poolbags
 } // namespace TortoiseBots
 

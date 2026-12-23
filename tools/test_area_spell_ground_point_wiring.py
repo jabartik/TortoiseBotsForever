@@ -9,6 +9,7 @@ SPELLS = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
 GENERIC = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.cpp").read_text()
 CHARM = (ROOT / "forever/src/slice/SliceCharmYield.cpp").read_text()
 TARGET = (ROOT / "ai/playerbot/strategy/values/TargetValue.cpp").read_text()
+ENEMY_AREA = (ROOT / "ai/playerbot/strategy/actions/EnemyAreaSpell.h").read_text()
 POLICY = (ROOT / "ai/playerbot/policy/combat/CcAreaGuardPolicy.h").read_text()
 
 
@@ -24,8 +25,9 @@ class AreaSpellGroundPointWiringTest(unittest.TestCase):
         self.assertNotIn('GetValue<WorldPosition>("aoe position")', cast)
         guard = body(GENERIC, "bool BreaksCcInArea(")
         self.assertIn("ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz)", guard)
-        self.assertIn("ccGuard.AreaSpellBlockedAt(gx, gy, gz, radius, info)", guard)
-        self.assertIn("ai::AreaGuardReach(info->Id, radius)", guard)
+        self.assertIn("ccGuard.AreaSpellBlockedAt(gx, gy, gz, reach, info)", guard)
+        self.assertIn("GuardedAreaOf(info, atTarget, radius, reach)", guard)
+        self.assertIn("ai::AreaGuardReach(spellInfo->Id, dataRadius)", ENEMY_AREA)
 
     def test_the_helper_is_the_pure_rule_over_the_aoe_position_value(self):
         helper = body(TARGET, "bool ai::AreaSpellGroundPoint(")

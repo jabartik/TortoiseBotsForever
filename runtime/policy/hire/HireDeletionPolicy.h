@@ -65,6 +65,10 @@ constexpr int kDeletionHoldRetrySeconds = 30;
 // A hold (the hire still sits in a party of others and taking him out could disband it) ends after this long counted from
 // dismissed_at, which the ledger keeps over a restart: after it he leaves the party as any member would.
 constexpr int kDeletionHoldLimitSeconds = 24 * 3600;
+// However old the hold is, it does not end in the first minutes of a server run.
+constexpr int kDeletionHoldStartGraceSeconds = 15 * 60;
+// The ledger recovery takes a hired_at further ahead than this for a leftover of a clock set back.
+constexpr int kRecoveryFutureLimitSeconds = 10 * 60;
 
 enum class DeletionPhase : uint8_t { Settle, Read, Verify };
 enum class RowRead : uint8_t { None, Pending, Failed, Answered };
@@ -105,11 +109,33 @@ struct DeletionFacts
     bool holdOver = false;          // kDeletionHoldLimitSeconds have passed since dismissed_at
 };
 
-// True once the hold limit has passed. The clock is the ledger's dismissed_at, so a restart keeps it; a missing or zero
-// time has no clock (the caller writes one at the first hold).
-inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now)
+// A dismissed_at is a clock only when it is set and not in the future (a time ahead of now, from a skewed clock or a
+// damaged row, counts as missing: the caller writes a fresh one at the first hold).
+inline bool DismissedAtIsClock(int64_t dismissedAt, int64_t now)
 {
-    return dismissedAt > 0 && now - dismissedAt >= kDeletionHoldLimitSeconds;
+    return dismissedAt > 0 && dismissedAt <= now;
+}
+
+// True once the hold has ended: at the later of (dismissed_at + kDeletionHoldLimitSeconds) and (this server start +
+// kDeletionHoldStartGraceSeconds). The grace lets real players log in and leave the party normally after a start; the
+// limit itself never starts again, so daily restarts cannot make a hold endless. dismissed_at survives a restart in the
+// ledger; a missing, zero or future one has no clock.
+inline bool DeletionHoldOver(int64_t dismissedAt, int64_t now, int64_t startedAt)
+{
+    if (!DismissedAtIsClock(dismissedAt, now))
+        return false;
+    return now - dismissedAt >= kDeletionHoldLimitSeconds && now - startedAt >= kDeletionHoldStartGraceSeconds;
+}
+
+// RecoverStaleHires runs a few seconds after the start and sees what the previous run left. It first skips the active
+// claims (the in-memory record: a live hire is protected by it, whatever its row says), then asks this about the rest.
+// A 'dismissed' row is over and is always taken, whatever its hired_at says: after a clock set back a leftover of the
+// previous run can look newer than this start and would keep its party slot until the next one. Only a row that is NOT
+// dismissed is left by time: claimed at or after this start it belongs to this run. A hired_at more than
+// kRecoveryFutureLimitSeconds ahead of now is no claim of this run but a leftover (the clock was set back).
+inline bool RecoveryLeavesRow(bool dismissed, int64_t hiredAt, int64_t startedAt, int64_t now)
+{
+    return !dismissed && hiredAt >= startedAt && hiredAt - now <= kRecoveryFutureLimitSeconds;
 }
 
 // The delete itself waits for the synchronous row read made right before it.

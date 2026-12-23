@@ -58,10 +58,50 @@ class CorpseEntranceWiringTest(unittest.TestCase):
     def test_the_repop_pick_answers_the_world_safe_locs_id_on_validated_maps(self):
         repop = func(ACTION, "uint32 ai::PickRepopEntrance(")
         self.assertIn("RepopDoorMapValidated(dungeonMapId)", repop)
-        self.assertIn("dungeonMap->CorpseMapID", repop)
-        self.assertIn("RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID)", repop)
-        self.assertIn("return at->ID;", repop)
+        at = func(ACTION, "static uint32 PickRepopEntranceAt(")
+        self.assertIn("dungeonMap->CorpseMapID", at)
+        self.assertIn("RepopEntranceRules(dungeonMapId, dungeonMap->CorpseMapID)", at)
+        self.assertIn("return at->ID;", at)
         # The id is the one the core's RepopAtGraveyard hands to GetWorldSafeLoc, not the trigger's.
+
+    def test_a_group_shares_one_door_for_one_wipe_nearest_its_leader(self):
+        repop = func(ACTION, "uint32 ai::PickRepopEntrance(")
+        # No group: the bot's own pick, as before.
+        self.assertIn("if (!group || !map)\n        return PickRepopEntranceAt(bot, dungeonMapId, corpseX, corpseY, corpseZ);", repop)
+        # A live memo for (instance, group) is answered before any pick.
+        lookup = repop.index("RepopDoorMemoLookup(g_repopDoorMemos, instanceId, mapId, identity, groupKey, now)")
+        pick = repop.index("PickRepopEntranceAt(bot, dungeonMapId, refX, refY, refZ)")
+        self.assertLess(lookup, pick)
+        self.assertIn("group->GetGUID().GetCounter()", repop)
+        self.assertIn("bot->GetInstanceId()", repop)
+        # The reference is the leader's body (corpse, else position); self when he is the bot or off the map.
+        self.assertIn("ObjectAccessor::FindPlayer(group->GetLeaderGUID())", repop)
+        self.assertIn("RepopDoorReference(leader != nullptr, leaderIsSelf, leaderOnMap,", repop)
+        self.assertIn("leaderCorpse->GetPositionX()", repop)
+        self.assertIn("leader->GetPositionX()", repop)
+        self.assertIn("RepopDoorMemoStore(g_repopDoorMemos, instanceId, mapId, identity, groupKey, door, now);", repop)
+        self.assertIn("std::lock_guard<std::mutex> lock(g_repopDoorMutex);", repop)
+        # A leader that cannot be read fixes nothing; the instance's creation is part of the key.
+        self.assertIn("leader && leader->IsBeingTeleported()", repop)
+        self.assertIn("if (door && ref != RepopRef::OwnBodyNoMemo)", repop)
+        self.assertIn("reinterpret_cast<std::uintptr_t>(map)", repop)
+
+    def test_the_group_door_is_dropped_when_the_wipe_is_over_or_the_group_is_gone(self):
+        watch = func(MGR, "void BotMgr::RepopDoorWatch(")
+        # A leaver ends nothing; only a disband does (played out in test_repop_door_leave.py).
+        self.assertNotIn("RepopDoorDropGroup", watch)
+        self.assertIn('#include "ai/playerbot/CorpseEntrancePolicy.h"', MGR)
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        self.assertIn("ai::RepopDoorDropGroup(group->GetGUID().GetCounter());", func(scripts, "void OnDisband(Group* group) override"))
+        # Declared before the file's unnamed namespace: inside it the call names a function nobody defines (a link error).
+        self.assertLess(scripts.index("namespace ai { void RepopDoorDropGroup(uint64 groupKey); }"), scripts.index("\nnamespace\n{"))
+        self.assertIn("RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs)", watch)
+        self.assertIn("ai::RepopDoorDrop(me->GetInstanceId(), key)", watch)
+        self.assertLess(MGR.index("DeadBackstop(bot, me);\n            RepopDoorWatch(bot, me);"), MGR.index("Think(bot, me);\n        }"))
+        # Every release path asks the one function: normal release, stale-corpse wake, the late rescue.
+        self.assertIn("PickRepopEntrance(bot, bot->GetMapId(),", RELEASE)
+        self.assertIn("repopDoor_ = PickRepopEntrance(bot,", RELEASE)
+        self.assertIn("ai::PickRepopEntrance(me, map->GetId(),", MGR)
 
     def test_the_cross_map_leg_walks_to_the_door_on_the_ghost_map(self):
         find = func(ACTION, "bool FindCorpseAction::Execute(")

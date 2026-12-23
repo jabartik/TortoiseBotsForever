@@ -41,6 +41,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Intervenes to intercept attacks aimed at focused group members.
   - Falls back to *Mocking Blow* (from Battle Stance, back to Defensive after) when *Taunt* is on cooldown and the mob left the tank.
   - Saves *Challenging Shout* for real emergencies: 3 or more loose mobs on non-tanks, not for a pack it already holds.
+  - Casts *Battle Shout* on itself for threat when 3 or more enemies are within 10 yards, in combat, with 40 or more rage and not more often than every 10 seconds; *Shield Slam*, *Revenge*, *Thunder Clap* and *Taunt* come first.
 - **Buffs:** Keeps *Battle Shout* on the party like the other specs, under the same *Blessing of Might* and 10-rage checks, and applies a sharpening or weight stone to its weapons between fights. It adds *Demoralizing Shout* on top.
 
 ### Arms & Fury (Melee DPS)

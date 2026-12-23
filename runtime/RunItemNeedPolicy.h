@@ -1,7 +1,7 @@
 #pragma once
 
 // Spec item-leg-skip C1 (+D glue contract, F1-6/6b/6c/15-21): which items a run
-// needs, who gets them at start, and the ledger glue.
+// needs, who gets them at start, and the per-tick glue.
 //
 // - NeedsFrom: every PlanLegNeed of a leg >= the leg of fromStep (one entry per
 //   (leg, item)), plus DERIVED Blocking needs: an open (item), use_on (item) or

@@ -39,6 +39,44 @@ def check(mutate: bool = False) -> None:
     ):
         assert token in cpp, f"TbAddonTrade.cpp missing {token}"
 
+    # A hire: the player who hired it may trade, nobody once it is leaving, and the bot's side is asked again at the settle.
+    for token in (
+        "hiretrade::TradingHirer(",
+        "player::DecideOwnerOrHirer(caller, facts)",
+        "in.traderAllowed = trader && !hireClosed &&",
+        "hiretrade::HireTradesNobody(",
+        "ended && hire::IsHireAccount(",
+        "life.GetMaster(guid).GetCounter(), life.StartMoney(guid));",
+        "value.botGives, value.playerGives) && BotSideMayLeave(bot, myTrade);",
+        "poolbags::HireMoneyMayLeave(bot, copper)",
+        "item->IsInTrade() || !poolbags::HireItemMayLeave(bot, item)",
+    ):
+        assert token in cpp, f"TbAddonTrade.cpp missing {token}"
+    provision = (HOST / "hire/TbHireProvision.cpp").read_text()
+    assert provision.index("BindHireInventory(bot)") < provision.index("SetStartMoney(bot->GetGUID(), bot->GetMoney())"), (
+        "the hire's start money is recorded after it is provisioned")
+    assert "poolbags::NoteHireMoneyChange(player, amount);" in scripts, "a hire's service charges must be seen"
+
+    # Every way a hire spends money at an order asks the one question; every server charge is marked as a service.
+    actions = ROOT / "ai/playerbot/strategy/actions"
+    for path, token, count in (
+        (HOST / "TbHostTown.cpp", "poolbags::HireMoneyMayLeave(bot,", 3),        # vendor buy, buyback, cash on delivery
+        (HOST / "TbHostTown.cpp", "poolbags::NoteHireBoughtBack(bot, itemGuid, entry)", 1),
+        (HOST / "TbHostTown.cpp", "bool const fromPlayer = mail && !mail->COD &&", 1),
+        (HOST / "TbHostTown.cpp", "poolbags::HireServiceCharge const service(bot);", 2),   # repair, training
+        (actions / "TaxiAction.cpp", "poolbags::HireServiceCharge const service(bot);", 2),  # flight
+        (HOST / "TbHostAuction.cpp", "poolbags::HireMoneyMayLeave(bot,", 4),     # two deposits, buyout, commodity
+        (HOST / "TbHostMail.cpp", "poolbags::HireMoneyMayLeave(bot,", 2),        # whispered mail, its send
+        (HOST / "TbHostGuild.cpp", "poolbags::HireMoneyMayLeave(sender, copper + postage)", 1),
+        (HOST / "TbHostGuild.cpp", "poolbags::HireMoneyMayLeave(bot, copper)", 1),          # guild bank
+        (HOST / "TbHostGuild.cpp", "poolbags::HireMoneyMayLeave(bot, sWorld->getIntConfig(CONFIG_CHARTER_COST_GUILD))", 1),
+        (actions / "BuyAction.cpp", "poolbags::HireMoneyMayLeave(bot, price)", 1),
+        (actions / "TalkToQuestGiverAction.cpp", "poolbags::HireMoneyMayLeave(bot, uint64(-money))", 1),
+        (HOST / "TbQuestHelpers.h", "poolbags::HireMoneyMayLeave(bot, std::uint64_t(-money))", 1),   # every hand-in
+    ):
+        found = path.read_text().count(token)
+        assert found == count, f"{path.name}: {token} found {found}x, want {count}"
+
     assert '#include "host/TbAddonTrade.h"' in scripts, "TbScripts.cpp missing TbAddonTrade.h include"
     assert "TortoiseBots::trade::RegisterAddonVerbsTrade();" in scripts, "TbScripts.cpp missing RegisterAddonVerbsTrade()"
     print("OK test_addon_trade_wiring")

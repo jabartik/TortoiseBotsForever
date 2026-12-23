@@ -845,6 +845,7 @@ public:
     bool hunterViperOnLowMana;
     // Hunters cast Carve only on a target already in melee reach, never walking in for it.
     bool hunterCarveInReachOnly;
+    bool hunterSummonHawk;
     // Paladin bots keep Judgement of Wisdom / Light up on the boss in groups (opt-in).
     bool paladinJudgementUpkeep;
     // Protection paladin tanks use Seal of Wisdom on 5-man dungeon trash and backfill Judgement of Wisdom.
