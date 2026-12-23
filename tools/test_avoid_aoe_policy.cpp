@@ -549,6 +549,25 @@ static void TestKeepLanding()
     std::cout << "  [PASS] a kept walk is judged by its own route and margin, stopped when unsafe, released when clear\n";
 }
 
+// The core reaches a unit whose centre is within the effect's radius plus its own combat reach (IsInRange2d): measured on a
+// ghoul cloud (radius 5.0), the tank stood 16.5 s at 5.0 yd and the rogue lost health at 5.8 yd while the run called them
+// clear. With AvoidAoeKeepLanding the circle carries the bot's reach (1.5 yd for a player).
+static void TestBodyReach()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, ai::AoeCircleRadius(5.0f, 1.5f, true)};
+    CHECK(ai::InsideAoeHazard(cloud, 5.0f, 0.0f, 0.0f)); // the tank
+    CHECK(ai::InsideAoeHazard(cloud, 5.8f, 0.0f, 0.0f)); // the rogue
+    CHECK(!ai::InsideAoeHazard(cloud, 6.6f, 0.0f, 0.0f));
+    // The same circle judges the landing, and the release asks its margin past it: trigger and release never flip.
+    CHECK(LandingInsideHazard({cloud}, 6.4f, 0.0f, 0.0f));
+    ai::AoeKeptStep step{1, {12.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};
+    CHECK(ai::AoeKeptJudge(step, true, {7.5f, 0.0f, 0.0f}, 1100, {cloud}, NoPack) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeKeptJudge(step, true, {8.6f, 0.0f, 0.0f}, 1200, {cloud}, NoPack) == ai::AoeKeptVerdict::Release);
+    // Without the key: the effect's radius alone, as every dungeon passed so far.
+    CHECK(ai::AoeCircleRadius(5.0f, 1.5f, false) == 5.0f);
+    std::cout << "  [PASS] the circle carries the bot's combat reach under the key\n";
+}
+
 static void TestPackGuard()
 {
     // 1. The real case (Scholomance 12-23): the tank at (180.8, 89.0) in a 5 yd cloud, an idle elite at (197.6, 79.6).
@@ -1198,6 +1217,7 @@ int main()
 
     TestPackGuard();
     TestKeepLanding();
+    TestBodyReach();
     TestPackLaunch();
     TestPackLastResort();
 

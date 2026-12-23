@@ -78,6 +78,13 @@ namespace ai
     constexpr int kAoeAtSourceTargetA = 22;
     constexpr int kAoeAtSourceTargetB = 15;
 
+    // The core's area test (WorldObjectSpellAreaTargetCheck -> IsInRange2d) reaches a unit whose centre is within the effect's
+    // radius plus its own combat reach, so a circle without it calls a bot clear that still takes every tick.
+    inline float AoeCircleRadius(float effectRadiusYd, float combatReachYd, bool bodyReach)
+    {
+        return bodyReach ? effectRadiusYd + combatReachYd : effectRadiusYd;
+    }
+
     inline bool InsideAoeHazard(const AoeHazardCircle& hazard, float x, float y, float z)
     {
         float const dx = hazard.x - x;

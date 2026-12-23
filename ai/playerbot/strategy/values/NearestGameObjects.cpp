@@ -272,7 +272,8 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.x = dyn->GetPositionX();
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
-    hazard.radius = radius;
+    // With AiPlayerbot.AvoidAoeKeepLanding the circle is what the core ticks on this bot (the dodge cap reads the effect's own).
+    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding);
     hazard.spellId = dyn->GetSpellId();
     hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
@@ -323,7 +324,9 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.x = info.x;
     hazard.y = info.y;
     hazard.z = info.z;
-    hazard.radius = hazardRadius;
+    // With AiPlayerbot.AvoidAoeKeepLanding the bot's own reach counts too, in place of a smaller caster's.
+    hazard.radius = std::max(hazardRadius,
+        AoeCircleRadius(info.radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding));
     hazard.spellId = info.spellId;
     hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
