@@ -60174,7 +60174,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.restMet && !rested)
                 r.restRepeatMs = kRestRepeatMs;
             r.restMet = rested;
-            settled = rested && ((quiet && r.restQuietMs >= Tuning().restSettleMs) || r.restSettleSpentMs >= kRestSettleMaxMs);
+            // Past the most it may add, the row ends as it would have without the key, whatever the readings say now.
+            settled = (quiet && r.restQuietMs >= Tuning().restSettleMs) || r.restSettleSpentMs >= kRestSettleMaxMs;
         }
         if (combatLetGo)
         {
@@ -60195,15 +60196,18 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 restEndNote = "rested on the light lines (" + partyReadings() + ")";
             else if (pullManaDone || pullManaWaitDone)
                 restEndNote = "rested to the healer's mana line (" + partyReadings() + ")";
+            else if (r.restSettling)
+                restEndNote = "rested, the settle wait is over (" + partyReadings() + ")";
             else
                 restEndNote = "rest cap, the party still short (" + partyReadings() + ")";
-            bool const capShort = fullRestRow && capNow && !eventHolds && !Rested(f, lines);
+            // (A row whose lines were met once is not short: what it lacks now the settle wait let the party spend.)
+            bool const capShort = fullRestRow && capNow && !eventHolds && !r.restSettling && !Rested(f, lines);
             r.fullRestCapShort = capShort;
             r.restForEating = false;
             r.restForPullMana = false;
             r.restLight = false;
             // A cap that pauses the row keeps the wipe's full-rest requirement: the resume rests again to the full lines.
-            if (Rested(f, lines) || (capHit && !capShort))
+            if (Rested(f, lines) || r.restSettling || (capHit && !capShort))
                 r.wipeFullRestDue = false;
             r.restWalkDue = true; // the next walk is watched for a lead bot left on its meal or stay
             if (eventHolds)

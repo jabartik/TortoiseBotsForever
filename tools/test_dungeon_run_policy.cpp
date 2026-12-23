@@ -1927,6 +1927,24 @@ static void TestRestSettle()
         CHECK(r.phase != Phase::Rest);
         CHECK(r.state == State::Running);
     }
+    // Met once, then buffed far under the lines and never back: the row still ends 30 s after it was first met, and it
+    // does not pause for a shortfall the wait itself made (today it had ended on that first tick).
+    {
+        setSettle(4000);
+        Facts f = Party(0);
+        Run r = started(f);
+        readings(f, 96);
+        Tick(r, f);
+        readings(f, 70);
+        for (int i = 0; i < 29; ++i)
+            Tick(r, f);
+        CHECK(r.phase == Phase::Rest);
+        Tick(r, f);
+        CHECK(r.phase != Phase::Rest);
+        CHECK(r.state == State::Running);
+        Tick(r, f);
+        CHECK(r.step == 1);
+    }
     // The key at 0, and a plain rest row with the key on: ended on the tick the lines are met, casting or not.
     {
         setSettle(0);
