@@ -1598,6 +1598,9 @@ OrderAnswer DoAttack(Party const& ctx, ResolvedParty const& party, od::Parsed co
             Unit* victim = bot->GetVictim();
             if (IsTankMember(bot) && victim && victim != target && victim->IsAlive() && victim->GetVictim() == bot)
                 continue;
+            // TortoiseBots.Run.StandHoldOwnsTank: nor does a lead bot on his walk back chase a fleeing mob.
+            if (ctx.fromRun && ctx.runRec && bot == party.lead && DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run))
+                continue;
         }
         batch.Add(bot, "attack", true, named != nullptr);
         batch.Back().unit = guid;

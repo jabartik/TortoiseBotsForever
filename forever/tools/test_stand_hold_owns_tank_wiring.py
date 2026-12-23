@@ -16,9 +16,13 @@ API = (ROOT / "runtime" / "DungeonRunApi.gen.h").read_text()
 LOADER = (ROOT / "forever" / "src" / "host" / "run" / "TbRunTuning.cpp").read_text()
 
 
-def focus_body():
-    start = ORDERS.index("OrderAnswer DoFocus(")
+def body(signature):
+    start = ORDERS.index(signature)
     return ORDERS[start:ORDERS.index("\n}\n", start)]
+
+
+def focus_body():
+    return body("OrderAnswer DoFocus(")
 
 
 class StandHoldOwnsTankWiringTest(unittest.TestCase):
@@ -36,9 +40,16 @@ class StandHoldOwnsTankWiringTest(unittest.TestCase):
                         lone.index('return Accept(OrderAnswer(), "party", 0);'))
         self.assertLess(body.index("if (batch.items.empty() && leftOut)"), body.index('Refuse("failed"'))
 
+    def test_a_party_wide_attack_of_the_run_leaves_him_out_a_named_one_does_not(self):
+        attack = body("OrderAnswer DoAttack(")
+        party_wide = attack[attack.index("if (!named)\n        {"):attack.index('batch.Add(bot, "attack"')]
+        self.assertIn("if (ctx.fromRun && ctx.runRec && bot == party.lead && "
+                      "DungeonRun::StandHoldOwnsTankNow(ctx.runRec->run))\n                continue;", party_wide)
+        self.assertEqual(attack.count("StandHoldOwnsTankNow"), 1)
+
     def test_the_condition_is_the_live_hold_and_the_key_reaches_it(self):
         self.assertIn("return r.standHoldOwnsTank && StandTankHoldKeeps(r);", POLICY)
-        self.assertIn("r.standHoldOwnsTank = Tuning().standHoldOwnsTank && !f.raid.on && !InEvent(r);", POLICY)
+        self.assertIn("r.standHoldOwnsTank = Tuning().standHoldOwnsTank && f.leadIsTank && !f.raid.on && !InEvent(r);", POLICY)
         self.assertIn("r.standHoldOwnsTank = false; // arrived", POLICY)
         self.assertIn("bool StandHoldOwnsTankNow(const Run& r);", API)
         self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank)', LOADER)

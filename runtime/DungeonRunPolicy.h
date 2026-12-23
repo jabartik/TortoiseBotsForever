@@ -21374,6 +21374,7 @@ inline bool RunCcBreakTick(Run& r, const Facts& f, std::uint32_t dt, std::string
         return true;
     r.ccBreakGuid = best->guid;
     r.ccBreakMs = 0;
+    // No StandHoldOwnsTankNow exception: this goes out once a unit, so a tank left out would leave the fight stalled.
     order = "attack " + std::to_string(best->guid) + " " + f.carrier;
     r.note = "fighting: only the run's crowd control holds this fight: breaking " + std::to_string(best->entry) +
         " one at a time (" + std::to_string(f.ccHeld.size()) + " held)";
@@ -22934,7 +22935,7 @@ inline void StandTankHoldTick(Run& r, const Facts& f, std::uint32_t dt)
         StandFightBackAtStand(f.leadX, f.leadY, f.leadZ, *st, *anchor);
     // TortoiseBots.Run.StandHoldOwnsTank: the run's own orders leave him on the walk until he has arrived (below, where no
     // walk is sent). A raid's guard is left as it is.
-    r.standHoldOwnsTank = Tuning().standHoldOwnsTank && !f.raid.on && !InEvent(r);
+    r.standHoldOwnsTank = Tuning().standHoldOwnsTank && f.leadIsTank && !f.raid.on && !InEvent(r);
     if (holdAway <= RowStepOffYd(Current(r) ? *Current(r) : *st))
     {
         if (!atStand)

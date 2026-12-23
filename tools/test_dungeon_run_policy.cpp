@@ -118116,6 +118116,29 @@ static void TestStandHoldOwnsTankArrivedEngages()
     CHECK(!IsTankAttack(Tick(side, OwnsTankEngaged(-3.5f))));
 }
 
+// A player tanks and a damage dealer leads: the hold owns nobody, so the lead keeps the run's focus orders.
+static void TestStandHoldOwnsTankNotALeadThatIsNoTank()
+{
+    DungeonPlan plan = OwnsTankPlan();
+    auto const orders = [&](bool on)
+    {
+        RecallTuningGuard guard;
+        SetStandHoldOwnsTank(on);
+        Run r = Start(&plan, 2);
+        std::vector<std::string> out{Tick(r, DmnEdgeFacts())};
+        for (int i = 0; i < 8; ++i)
+        {
+            Facts f = i == 0 ? OwnsTankFacts(28.0f) : OwnsTankEngaged(28.0f);
+            f.leadIsTank = false;
+            out.push_back(Tick(r, f));
+            CHECK(!StandHoldOwnsTankNow(r));
+        }
+        CHECK(StandTankHoldKeeps(r));
+        return out;
+    };
+    CHECK(orders(false) == orders(true));
+}
+
 // An event, a raid and a row without a stand pull: the key changes nothing.
 static void TestStandHoldOwnsTankLeavesOtherRunsAlone()
 {
@@ -119851,6 +119874,7 @@ int main()
     TestStandHoldOwnsTankHealerMobStillGoesOut();
     TestStandHoldOwnsTankReleaseGivesTheEngageBack();
     TestStandHoldOwnsTankArrivedEngages();
+    TestStandHoldOwnsTankNotALeadThatIsNoTank();
     TestStandHoldOwnsTankLeavesOtherRunsAlone();
     TestStandPullShotWalkRecalls_r29();
     TestStandPullShotWalkWithinBound_r29();
