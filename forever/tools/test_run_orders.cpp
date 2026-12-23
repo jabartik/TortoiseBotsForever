@@ -877,6 +877,32 @@ static void TestPlainCrossingDoesNotEndWithAFollowerBehind()
     }
 }
 
+// #1265: the refusal of a jump sent on an earlier pass of the same landing carries the same text; its number tells it apart.
+static void TestOldJumpRefusalOfAnEarlierPassIsDropped()
+{
+    ai::DungeonPlan const plan = HopPlan(14, 1, 5);
+    DR::Facts f;
+    DR::Run r = ProvedAtHop(plan, f);
+    f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2.0f;
+    CHECK(DR::Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    DR::NoteOrderWindow(r, 10);
+    f.leadX = 14.0f;
+    f.members = {HopMember("Tanky", 14, 1, 5, 0), HopMember("Roguey", 0, 1, 5, 14)};
+    f.maxMemberYd = 14.0f;
+    std::string const first = TickToJump(r, f);
+    CHECK(first == "walk Roguey 14.0 1.0 5.0 direct");
+    DR::ResetStep(r); // a resume: the same landing again
+    std::string const again = TickToJump(r, f);
+    DR::NoteOrderWindow(r, 20);
+    CHECK(again == first);
+    std::string const refused = "refused \"unreachable: no line\"";
+    DR::OrderRefused(r, first, refused, &f, 12);
+    CHECK(r.landingRefused.empty());
+    DR::OrderRefused(r, again, refused, &f, 21);
+    CHECK(r.landingRefused.count("Roguey") == 1);
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -993,6 +1019,7 @@ int main()
     TestExactHopLandingBoundaryRoundTrip();
     TestReplacedFollowerCrossingKeepsItsOwnAnswer();
     TestPlainCrossingDoesNotEndWithAFollowerBehind();
+    TestOldJumpRefusalOfAnEarlierPassIsDropped();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();

@@ -16566,7 +16566,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // Issue #1265: a member's own direct crossing of the exact hop (the landing hold's resend) the host refused: he is left out of
     // the rest of the hold's sends and named in its pause; the others' crossings go on.
     for (auto const& [member, jumpOrder] : r.landingJumpOrders)
-        if (jumpOrder == order)
+        if (jumpOrder == order && OrderStillOpen(r, orderNo))
         {
             r.landingRefused[member] = FirstSentence(answer);
             r.note = "the exact hop's landing hold: " + member + "'s own crossing was refused (" + FirstSentence(answer) + ")";
@@ -16575,7 +16575,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // Issue #1265: a member's walk to the exact hop's launch (HopGatherWalks) the host refused: counted, and asked again at most
     // kHopGatherWalkRefusals times; the gather's cap and pause stand.
     for (auto& [member, walk] : r.hopGatherWalks)
-        if (!walk.order.empty() && walk.order == order)
+        if (!walk.order.empty() && walk.order == order && OrderStillOpen(r, orderNo))
         {
             ++walk.refused;
             r.note = "the exact hop's gather: " + member + "'s walk to the launch was refused (" + answer + ")";
