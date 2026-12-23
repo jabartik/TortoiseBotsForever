@@ -81,6 +81,7 @@
 #include "host/TbPoolHelpers.h"
 #include "host/TbPetHelpers.h"
 #include "host/pool/TbPoolDb.h"
+#include "ai/playerbot/CorpseEntrancePolicy.h"   // the full path: also in a build without the engine
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
@@ -2174,6 +2175,25 @@ bool BotMgr::ReleaseHasEntrance(Player* bot) const
 #endif
 }
 
+// #1265: the group's fixed repop door belongs to one wipe. A bot alive and out of combat in its group's instance for 10 s says the wipe is over
+// (the group's door goes). A bot that leaves takes only its own link: the door stays for the others (a disband drops it: GroupScript::OnDisband)
+// and its calm clock starts again, so time alive in the old group never ends the new group's door.
+void BotMgr::RepopDoorWatch(Bot& bot, Player* me)
+{
+    Group* const group = me->GetGroup();
+    uint64 const key = group ? group->GetGUID().GetCounter() : 0;
+    if (bot.doorGroup != key)
+        bot.calmMs = 0;
+    bot.doorGroup = key;
+    Map const* const map = me->IsInWorld() ? me->GetMap() : nullptr;
+    bool const inGroupInstance = key && map && map->IsDungeon();
+    bot.calmMs = ai::RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1   // the door memo lives in the engine's release action
+    if (ai::RepopDoorCalmReached(bot.calmMs))
+        ai::RepopDoorDrop(me->GetInstanceId(), key);
+#endif
+}
+
 // N2/N3 (package N): the bounded wait. A dead commanded bot in a dungeon of its group that has lain for DeadBackstopMs releases itself through the core's own
 // repop handler (the typed RepopRequest, MiscHandler.cpp:63-93, what the engine's release action sends), but only when the instance has its entrance (the
 // release then revives it at the entrance INSIDE the instance; with none it would revive at a graveyard outside: held, retried). Not when a resurrection is
@@ -2660,6 +2680,7 @@ void BotMgr::Update(uint32 diff)
             TrackLife(bot, me);
             EnsureEntrance(bot, me);
             DeadBackstop(bot, me);
+            RepopDoorWatch(bot, me);
             Think(bot, me);
         }
 

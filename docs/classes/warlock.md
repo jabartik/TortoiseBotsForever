@@ -42,7 +42,7 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 - Delivers burst damage using *Conflagrate* (only while Immolate ticks with 7 seconds or less left) and *Shadowburn*.
 - Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range, the current target has at least 30% health and that mob at least 40%, carries no crowd control and no Agony or Doom of this warlock; it never recasts while a Bane is already out. Curses share one slot, so the *Curse of Agony* spread leaves a Bane in place.
 - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
-- Cancels *Rain of Fire* channels if fewer than 2 enemies remain in the target area, or a mob under the party's crowd control stands in it.
+- Cancels *Rain of Fire* channels if fewer than 2 enemies (not counting immune ones) remain in the target area, a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep), or no enemy that fights the group has stood in it for 1 second; the channel is looked at every half second. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
 
 <details>
 <summary>Soul Shard harvest and Life Tap safety</summary>

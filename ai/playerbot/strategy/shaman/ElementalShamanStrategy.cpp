@@ -154,7 +154,7 @@ void ElementalShamanAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
     ShamanAoeStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "ranged light aoe",
+        "ranged light aoe::chain lightning",
         NextAction::array(0, new NextAction("chain lightning", ACTION_HIGH), NULL)));
 
 }

@@ -248,6 +248,9 @@ namespace ai
 		{
 			if (!CastBuffSpellAction::isUseful())
 				return false;
+			// The copied swings would pull an idle creature in melee reach (not asked of a tank).
+			if (!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach())
+				return false;
 			return !BladeFlurryNearCc(ai, bot, CcBladeFlurryStartRadius);
 		}
 	};

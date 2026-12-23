@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/values/AoeValues.h"
 #include "Config.h"
 #include "Pet.h"
 #include "HunterTriggers.h"
@@ -415,11 +416,13 @@ bool VolleyChannelCheckTrigger::IsActive()
             if (id == 1510 || id == 14294 || id == 14295)
             {
                 // A unit under our crowd control inside the volley breaks the
-                // hold on its next tick: stop the channel at once.
+                // hold on its next tick, and a volley over no fighting enemy
+                // is wasted: both are looked at every 500 ms
+                // (CcGuard::AreaChannelStop). Immune units do not count.
                 CcGuard ccGuard(ai);
-                if (ccGuard.CcInRunningArea(spell))
+                if (ccGuard.AreaChannelStop(spell))
                     return true;
-                return AI_VALUE(uint8, "aoe count") < 2;
+                return AoeCountValue::CountFor(bot, spell->m_spellInfo) < 2;
             }
         }
     }

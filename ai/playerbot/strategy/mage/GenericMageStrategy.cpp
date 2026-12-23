@@ -52,7 +52,7 @@ private:
     {
         return new ActionNode("remove curse",
                               /*P*/ {},
-                              /*A*/ { NextAction("remove lesser curse") },
+                              /*A*/ {},
                               /*C*/ {});
     }
 
@@ -60,7 +60,7 @@ private:
     {
         return new ActionNode("remove curse on party",
                               /*P*/ {},
-                              /*A*/ { NextAction("remove lesser curse on party") },
+                              /*A*/ {},
                               /*C*/ {});
     }
     static ActionNode* fireball([[maybe_unused]] PlayerbotAI* botAI)

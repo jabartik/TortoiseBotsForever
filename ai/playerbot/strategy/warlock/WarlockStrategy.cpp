@@ -233,7 +233,7 @@ void WarlockAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("cancel channel", ACTION_HIGH + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::rain of fire",
         NextAction::array(0, new NextAction("rain of fire", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(

@@ -923,7 +923,7 @@ namespace slice
             creators["medium aoe heal"] = [](PlayerbotAI* ai) { return new AoeHealTrigger(ai, "medium aoe heal", "medium", 2); };
             creators["chain heal in reach"] = [](PlayerbotAI* ai) { return new AoeHealInReachTrigger(ai, "chain heal in reach", 12.5f, 2, false, true); };
             creators["wild growth in reach"] = [](PlayerbotAI* ai) { return new AoeHealInReachTrigger(ai, "wild growth in reach", 15.0f, 2); };
-            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe", "healer should attack"); };
+            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe::chain lightning", "healer should attack"); };
             creators["target of attacker close"] = [](PlayerbotAI* ai) { return new TargetOfAttackerClose(ai); };
             creators["loose adds near"] = [](PlayerbotAI* ai) { return new LooseAddsNearTrigger(ai); };
             creators["no pet"] = [](PlayerbotAI* ai) { return new NoPetTrigger(ai); };

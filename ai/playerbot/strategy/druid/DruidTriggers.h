@@ -564,7 +564,7 @@ namespace ai
 
     // Hurricane is a channel: a unit under the party's crowd control inside its
     // area breaks the hold on the next tick, so the channel is cancelled at once
-    // (CcGuard::CcInRunningArea; the cast-start guard only saw the area before
+    // (CcGuard::AreaChannelStop; the cast-start guard only saw the area before
     // the sheep landed). Defined in DruidTriggers.cpp.
     class HurricaneChannelCheckTrigger : public Trigger
     {

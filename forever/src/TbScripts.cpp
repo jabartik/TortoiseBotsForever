@@ -106,6 +106,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "Group.h"
 #include <algorithm>
 #include <bitset>
 #include <cctype>
@@ -205,6 +206,11 @@
 
 using namespace Trinity::ChatCommands;
 using TortoiseBots::BotMgr;
+
+#ifdef TORTOISEBOTS_SLICE1
+// #1265 (ReviveFromCorpseAction.cpp): declared here, outside the unnamed namespace below (inside it the name would be another function and the server would not link), the engine's action header does not compile in this unit.
+namespace ai { void RepopDoorDropGroup(uint64 groupKey); }
+#endif
 
 namespace
 {
@@ -847,6 +853,7 @@ public:
         TortoiseBots::HireLifecycle::Instance().OnGroupDisband(group);
         tbhost::altbots::QueueGroupDisband(group);
         tbhost::abandoned::NoteGroupDisband(group);
+        ai::RepopDoorDropGroup(group->GetGUID().GetCounter());   // #1265: a gone group leaves no fixed repop door behind
 #endif
         TortoiseBots::cmd::NoteGroupDisband(group);
         TortoiseBots::h3::ForgetLayout(group);

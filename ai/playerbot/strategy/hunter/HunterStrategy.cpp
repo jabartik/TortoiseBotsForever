@@ -291,7 +291,7 @@ void HunterAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::volley",
         NextAction::array(0, new NextAction("volley", ACTION_HIGH + 3), NULL)));
 
     // Volley is a channel: stop it once the pack is gone (warlock Rain of Fire model).
