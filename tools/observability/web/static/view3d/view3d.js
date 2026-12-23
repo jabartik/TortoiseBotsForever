@@ -230,8 +230,9 @@ const wmoClip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 60);
 const vmapClip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 60);
 
 const targetLine = makeDashedLine("#e8c46a");
+const spellLine = makeDashedLine("#5cc8ff");
 const pathLine = makeLine("#55d078", 0.9);
-lineGroup.add(targetLine, pathLine);
+lineGroup.add(targetLine, spellLine, pathLine);
 
 function makeLine(color, width) {
   const g = new THREE.BufferGeometry();
@@ -6473,23 +6474,83 @@ function tickRouteArrows(now) {
   }
 }
 
-// Calm scene (§4): show target line ONLY while hovering or inspecting a clicked unit.
+// Calm scene (§4): show target line ONLY while hovering or inspecting a clicked unit. A second, blue line shows whom
+// the spell in hand is aimed at when that is somebody else (a heal, a crowd control).
+function aimLine(line, src, dst, lift) {
+  const sm = markers.get(src.id), tm = markers.get(dst.id);
+  const sx = src.x + (sm ? sm.vis.x : 0), sz = src.z + (sm ? sm.vis.z : 0);
+  const tx = dst.x + (tm ? tm.vis.x : 0), tz = dst.z + (tm ? tm.vis.z : 0);
+  const p = line.geometry.attributes.position;
+  p.setXYZ(0, sx, src.y + lift, sz);
+  p.setXYZ(1, tx, dst.y + lift, tz);
+  p.needsUpdate = true;
+  line.geometry.computeBoundingSphere();
+  line.computeLineDistances();
+  line.visible = true;
+}
+
 function drawTargetLine(units, selected) {
   const focusId = state.hover || state.popoverUnitId;
   const src = focusId ? (units || []).find((u) => String(u.id) === String(focusId)) : null;
   const target = src ? Core.resolveTarget(src, units, state.unitsById) : null;
+  const aimId = src && src.cast ? src.cast.target : "";
+  const aim = aimId && aimId !== String(src.id) && (!target || aimId !== String(target.id)) ? state.unitsById.get(aimId) : null;
+  if (aim) aimLine(spellLine, src, aim, 0.95);
+  else spellLine.visible = false;
   if (!src || !target) { targetLine.visible = false; return; }
   targetLine.material.color.set(src.kind === "hostile" ? "#c0394b" : "#e6b450");
-  const sm = markers.get(src.id), tm = markers.get(target.id);
-  const sx = src.x + (sm ? sm.vis.x : 0), sz = src.z + (sm ? sm.vis.z : 0);
-  const tx = target.x + (tm ? tm.vis.x : 0), tz = target.z + (tm ? tm.vis.z : 0);
-  const p = targetLine.geometry.attributes.position;
-  p.setXYZ(0, sx, src.y + 0.5, sz);
-  p.setXYZ(1, tx, target.y + 0.5, tz);
-  p.needsUpdate = true;
-  targetLine.geometry.computeBoundingSphere();
-  targetLine.computeLineDistances();
-  targetLine.visible = true;
+  aimLine(targetLine, src, target, 0.5);
+}
+
+// A word at the feet of every unit that is under crowd control.
+const CC_WORDS = { s: "STUN", c: "CC", f: "FEAR", r: "ROOT" };
+const ccGroup = new THREE.Group();
+lineGroup.add(ccGroup);
+const ccTextures = new Map();
+
+function ccTexture(letter) {
+  let tex = ccTextures.get(letter);
+  if (tex) return tex;
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 48;
+  const g = c.getContext("2d");
+  g.font = "800 30px " + bodyFont;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 7;
+  g.strokeStyle = "rgba(6, 12, 26, 0.96)";
+  g.strokeText(CC_WORDS[letter], 64, 24);
+  g.fillStyle = "#7dd3fc";
+  g.fillText(CC_WORDS[letter], 64, 24);
+  tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  ccTextures.set(letter, tex);
+  return tex;
+}
+
+function updateCcTags() {
+  let n = 0;
+  for (const u of sceneUnitsArr) {
+    if (u.dead || !CC_WORDS[u.cc]) continue;
+    let sp = ccGroup.children[n];
+    if (!sp) {
+      sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+      sp.scale.set(1.6, 0.6, 1);
+      sp.renderOrder = 12;
+      ccGroup.add(sp);
+    }
+    const tex = ccTexture(u.cc);
+    if (sp.material.map !== tex) {
+      sp.material.map = tex;
+      sp.material.needsUpdate = true;
+    }
+    const m = markers.get(u.id);
+    sp.position.set(u.x + (m ? m.vis.x : 0), u.y + 0.2, u.z + (m ? m.vis.z : 0));
+    sp.visible = true;
+    n++;
+  }
+  for (; n < ccGroup.children.length; n++) ccGroup.children[n].visible = false;
 }
 
 function drawPath(path) {
@@ -7155,6 +7216,7 @@ function applyAnswer(raw) {
   const chosen = model.find((u) => u.id === state.selected) || model.find((u) => u.kind === "agent");
   drawTargetLine(model, chosen);
   updateThreatLines();
+  updateCcTags();
   updateRunRoute(ans.run);
   refreshOverlay(state.lastUnits, now);
   if (isDemo) {
@@ -7167,6 +7229,7 @@ function applyAnswer(raw) {
       state.lastUnits = [];
       state.agentUnit = null;
       targetLine.visible = false;
+      spellLine.visible = false;
     }
   }
   updateStatusPill();
@@ -7217,7 +7280,9 @@ async function pollLive(gen) {
       state.lastUnits = [];
       state.agentUnit = null;
       targetLine.visible = false;
+      spellLine.visible = false;
       updateThreatLines();
+      updateCcTags();
       overlay.update({ chat: [], events: [], notes: [String(err.message || err)] }, state.selected, { logLines: eventStore.lines });
       updateDebugPanels([]);
     }
@@ -7652,6 +7717,7 @@ function clearFeed() {
   clearRunRoute();
   drawPath([]);
   targetLine.visible = false;
+  spellLine.visible = false;
   state.answer = null;
   state.lastUnits = [];
   state.hover = state.popoverUnitId = "";
@@ -7859,6 +7925,7 @@ function tick() {
       const chosen = sceneUnitsArr.find((u) => u.id === state.selected) || sceneUnitsArr.find((u) => u.kind === "agent");
       drawTargetLine(sceneUnitsArr, chosen);
       updateThreatLines();
+      updateCcTags();
       updateOwnerTethers();
       if (now >= nextHud) {
         nextHud = now + 220;

@@ -82,7 +82,7 @@ export function mountView(options) {
     resize();
     ({ Core, applyAnswer, tick, state, camera, cam, setMode, setFollow, pollLive, markers, eventStore, overlay, npPlaced, npPool, fctObstacles,
        vmapClip, routeState, routeGroup, renderer, buildTiles, buildVmapInstances, sceneUnitsArr,
-       resize, perfStats, sun, spawnImpactFlash, applyQualityTier, loadScene, loadVmap, applyTileVisibility, clearNavTiles, clearVmap,
+       resize, perfStats, sun, targetLine, spellLine, ccGroup, spawnImpactFlash, applyQualityTier, loadScene, loadVmap, applyTileVisibility, clearNavTiles, clearVmap,
        sampleFrame: typeof sampleFrame === "function" ? sampleFrame : null })`,
     { THREE, SceneBuild, GLTFLoader, mergeGeometries, window, AbortController, setTimeout: noop, clearTimeout: noop, self: window, document, URLSearchParams, atob, btoa,
       Float32Array, Uint8Array, Uint16Array, Uint32Array, ArrayBuffer, DataView,

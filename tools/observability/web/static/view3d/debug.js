@@ -8,7 +8,7 @@
   const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
   const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
   const REST = { d: "drinking", e: "eating" };
-  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall" };
+  const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank" };
 
   const clean = (s, max) => Core.cleanText(s == null ? "" : s, max || 96);
   const isParty = (u) => !!u && (u.kind === "agent" || u.kind === "party");
@@ -103,15 +103,15 @@
   const GAP_MS = 10000;      // a longer hole in the feed (pause, lost serve) starts the comparisons afresh
   const DEATH_WHY_MS = 10000;
 
-  // Watches consecutive frames and keeps a mark for each death, wipe, pause, and stall.
+  // Watches consecutive frames and keeps a mark for each death, wipe, pause, stall, tank loss.
   function createWatcher(keep) {
     const max = keep || 40;
     let marks = [], version = 0, nextId = 1;
     let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
-    let still = null;
+    let still = null, switched = new Map();
 
     function reset() {
-      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = null;
+      prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = null; switched = new Map();
     }
     function add(kind, at, pos, title, reason) {
       const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
@@ -189,8 +189,29 @@
         add("stall", still.since, anchor(party), "No progress at step " + run.step, run.note || "No movement or step change for a minute");
       }
 
+      // Hostiles that fight the party now.
+      const engaged = [];
+      for (const u of units) {
+        if (u.kind !== "hostile" || u.dead || !u.target) continue;
+        const victim = Core.resolveTarget(u, units, byId);
+        if (victim && (isParty(victim) || victim.kind === "pet")) engaged.push([u, victim]);
+      }
+      // A mob that leaves a living tank for somebody else.
+      for (const [mob, victim] of engaged) {
+        const was = prev.get(String(mob.id));
+        if (!was || !was.target || victim.role === "tank" || !isParty(victim) || victim.dead) continue;
+        const old = byId.get(was.target);
+        if (!old || old === victim || old.dead || old.role !== "tank") continue;
+        if (nowMs - (switched.get(String(mob.id)) || -GAP_MS) < GAP_MS) continue;
+        switched.set(String(mob.id), nowMs);
+        add("switch", nowMs, posOf(victim), clean(mob.name, 48) + " left " + clean(old.name, 48), "Now on " + clean(victim.name, 48));
+      }
+
       const next = new Map();
-      for (const u of units) next.set(String(u.id), { dead: !!u.dead });
+      for (const u of units) {
+        const victim = u.target ? Core.resolveTarget(u, units, byId) : null;
+        next.set(String(u.id), { dead: !!u.dead, target: victim ? String(victim.id) : "" });
+      }
       prev = next;
     }
 

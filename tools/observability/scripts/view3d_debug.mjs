@@ -113,3 +113,31 @@ canvas.fire("pointerup", at);
 assert.match(boxText("v3d-marks-panel"), /Death: no reason reported/);
 console.log("PASS marks: death, wipe, pause, stall, reason on click");
 assert.deepEqual(view.errors, []);
+
+// ---- aggro leaving the tank, the spell's own target, crowd control
+const mob = (target, over) => ({ ...worm, target, ...over });
+const sw = Debug.createWatcher(40);
+sw.push({ units: [unit(), healer, mob("1")] }, 1000);
+sw.push({ units: [unit(), healer, mob("3")] }, 2000);
+assert.deepEqual(kinds(sw), ["switch"]);
+assert.equal(sw.marks()[0].title, "Murk Worm left Tank");
+assert.equal(sw.marks()[0].reason, "Now on Priest");
+sw.push({ units: [unit(), healer, mob("1")] }, 3000);
+sw.push({ units: [unit(), healer, mob("3")] }, 4000);
+assert.equal(sw.marks().length, 1, "one mark while it flickers");
+const dps = Debug.createWatcher(40);
+dps.push({ units: [unit({ role: "" }), healer, mob("1")] }, 1000);
+dps.push({ units: [unit({ role: "" }), healer, mob("3")] }, 2000);
+assert.equal(dps.marks().length, 0, "no tank named, no claim");
+
+const caster = { ...healer, target: "90", cast_info: { name: "Heal", left_ms: 900, total_ms: 2000, target: "1" } };
+api.state.popoverUnitId = "3";
+api.applyAnswer(frame([unit(), caster, mob("1", { cc: "r" })]));
+assert.equal(api.spellLine.visible, true, "a heal on somebody other than the target");
+assert.equal(api.targetLine.visible, true);
+assert.equal(api.ccGroup.children.filter((c) => c.visible).length, 1);
+api.applyAnswer(frame([unit(), { ...caster, cast_info: null }, mob("1")]));
+assert.equal(api.spellLine.visible, false);
+assert.equal(api.ccGroup.children.filter((c) => c.visible).length, 0);
+console.log("PASS targets: tank loss, spell target line, crowd control");
+assert.deepEqual(view.errors, []);
