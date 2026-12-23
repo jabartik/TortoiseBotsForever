@@ -77,7 +77,6 @@
 #include "host/TbHostCosmetic.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostAbandoned.h"
-#include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // RepopDoorDropGroup
 #include "host/TbHostMimic.h"
 #include "host/TbHostBehaviourFeed.h"
 #include "host/TbHostDowntime.h"
@@ -107,6 +106,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "Group.h"
 #include <algorithm>
 #include <bitset>
 #include <cctype>
@@ -815,6 +815,11 @@ public:
         }
     }
 };
+
+#ifdef TORTOISEBOTS_SLICE1
+// #1265 (ReviveFromCorpseAction.cpp): declared here, the engine's action header does not compile in this unit.
+namespace ai { void RepopDoorDropGroup(uint64 groupKey); }
+#endif
 
 // P2: the group events a commander binding ends on (the lead leaving, the group disbanding or losing its leader, another player joining). Called by the
 // core's Group methods, the same ones BotMgr uses to form a bot party, so robot groups fire them too.
