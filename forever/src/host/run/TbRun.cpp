@@ -1432,13 +1432,11 @@ void SyncBinding(RunRec& rec, Group* group, Player* lead)
                           [&] { h3::SetCommander(slot.guid, rec.leader); });
             continue;
         }
+        // #1265: a member a player took over keeps nothing a sneak row lent him.
+        if (boundByRun && BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader) == BindingEntry::Other)
+            sneakrow::RestoreBot(rec.leader, slot.guid);
         if (boundByRun)
-        {
-            // #1265: a member a player took over keeps nothing a sneak row lent him.
-            if (BindingEntryOf(h3::StoredCommander(slot.guid), rec.leader) == BindingEntry::Other)
-                sneakrow::RestoreBot(rec.leader, slot.guid);
             continue;
-        }
         // A roster transfer into the party is not the run's to take when another live run already holds the bot: that run's orders and
         // the role it set stay its own, and binding here would put two runs over one bot.
         if (Player* bot = InWorld(slot.guid))
