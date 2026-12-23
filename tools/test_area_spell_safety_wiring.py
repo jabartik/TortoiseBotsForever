@@ -92,6 +92,12 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         for path in ("rogue/RogueActions.h", "warrior/WarriorActions.h"):
             self.assertIn("!playerOrder && CcGuard(ai).UninvolvedEnemyInSwingReach()", (AI / "strategy" / path).read_text())
 
+    def test_a_players_order_skips_the_fight_clock_of_blizzard(self):
+        # The bot's own Blizzard waits ten seconds into a fight; `do blizzard` outside one or right at its start does not.
+        useful = body((AI / "strategy/mage/MageActions.h").read_text(), "class CastBlizzardAction", "\n\t};")
+        self.assertRegex(useful, r"CastSpellAction::isUseful\(\) &&\s*\(playerOrder \|\|",
+                         "a player's direct order is still held by the fight clock")
+
     def test_the_fight_counts_master_and_controlled_units(self):
         fights = body(TARGET, "bool CcGuard::FightsGroup(")
         self.assertIn("ai->GetMaster()", fights)
