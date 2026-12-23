@@ -13666,7 +13666,7 @@ inline void PausePlayerHold(Run& r, const std::string& cause, const std::string&
 }
 // The cause gone, for kPlayerHoldBackSettleMs in a row: every player of the party up, online, within kGatherYd of the lead bot (the
 // regroup's own gather line) on its floor, and nobody fighting. Once per step; never a player's pause.
-inline bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt)
+TB_RUN_FN bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (r.state != State::Paused || !r.playerHoldPaused || PausedByPlayer(r) || r.playerHoldResumedStep == r.step)
         return false;
@@ -55875,7 +55875,6 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
 // can do. A released ghost runs back by himself.
 constexpr float kPlayerRaiseReachYd = 30.0f;
 constexpr float kPlayerRaiseMaxYd = kCorpseScanYd - kLiveHostileMarginYd; // the read covers the way
-constexpr float kPlayerRaiseWayYd = 120.0f;                                // ... and the walked path at most this
 constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
 constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
 inline void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)

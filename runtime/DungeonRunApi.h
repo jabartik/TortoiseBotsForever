@@ -57,6 +57,8 @@ constexpr float kLiveHostileMarginYd = 8.0f;
 // kFleeScanYd of the body, and the core caps a creature's aggro radius at 45 yd (Creature::GetAttackDistance), so a
 // pack within its reach plus kLiveHostileMarginYd of any point on that walk is read.
 constexpr float kCorpseScanYd = kFleeScanYd + 45.0f + kLiveHostileMarginYd;
+// The walk back to a dead player's body (PlayerRaiseTick, DoMove): the walked path at most this.
+constexpr float kPlayerRaiseWayYd = 120.0f;
 // The glue's scan around a rescue point for those hostiles: a pack's units stand a few tens of yards off it, and the
 // widest aggro reach stays inside this.
 constexpr float kRescueScanYd = 80.0f;
