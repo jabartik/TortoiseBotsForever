@@ -1019,8 +1019,20 @@ static void RepullBindingAfterReload()
     CHECK(BoundSpawnsFrom(checkAfter, &bound, 7, 6).size() == 1 && BoundSpawnsFrom(checkAfter, &bound, 7, 6)[0].spawnId == 9010);   // a row with its own match owns that match, never the old binding
 }
 
+// h-test5-m-1223: Bruegal Ironknuckle's pooled-out spawn 20079090 read alive (no creature, no respawn time) while the
+// other member of its pool was out.
+static void APooledOutSpawnIsNotAlive()
+{
+    CHECK(!UnloadedSpawnAlive(false, true, false));  // pooled out
+    CHECK(UnloadedSpawnAlive(false, true, true));    // the pool's member out, its grid not loaded
+    CHECK(UnloadedSpawnAlive(false, false, false));  // no pool: as before
+    CHECK(!UnloadedSpawnAlive(true, false, false));  // waiting to respawn
+    CHECK(!UnloadedSpawnAlive(true, true, true));
+}
+
 int main()
 {
+    APooledOutSpawnIsNotAlive();
     MatcherOrder();
     PatrolTakesAFreeSpawn();
     PatrolNeverTakesAnotherMembersSpawn();

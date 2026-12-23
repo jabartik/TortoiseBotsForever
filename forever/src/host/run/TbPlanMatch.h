@@ -861,6 +861,13 @@ struct PrekillPoolPick
     bool kept = false;           // a protected creature stands there instead: the run still meets it
 };
 
+// A spawn with no creature loaded: dead while its respawn waits, and not there at all when its pool has another member out
+// (a pooled-out spawn has no respawn time).
+inline bool UnloadedSpawnAlive(bool respawnPending, bool pooled, bool poolSpawned)
+{
+    return !respawnPending && (!pooled || poolSpawned);
+}
+
 // The live pool member standing at a pooled-out spawn's point: alive, of the same pool (poolId != 0, and equal to
 // `poolId`), its spawn point within kPrekillPoolSpotYd (3D) of `at`; nearest first, ties by lower spawnId. 0 = none. Never
 // a spawn in `protectedIds`, and never one whose point is within kPrekillPoolSpotYd of any point in `protectedPoints` (a

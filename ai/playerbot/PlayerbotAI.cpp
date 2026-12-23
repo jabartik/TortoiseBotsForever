@@ -531,6 +531,14 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.immuneToPc = creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) ||
             creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
         f.evading = creature->IsInEvadeMode();
+        f.passive = creature->HasReactState(REACT_PASSIVE);
+        f.searchedAssistance = creature->HasSearchedAssistance();
+        f.scripted = creature->GetScriptId() != 0;
+        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever).
+        if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                    f.partyNear = f.partyNear || (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd));
         if (!ai::StaleCombatMobCandidate(f))
             continue;
         auto const it = staleCombatNoVictimSince.find(creature->GetGUID());
@@ -3372,12 +3380,19 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.exit", bot ? bot->GetName().c_str() : "(null)");
 }
 
+void PlayerbotAI::NoteTeleportAcked()
+{
+    ++transitionGeneration;
+    // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
+    m_enemyScan.stamp = {};
+}
+
 void PlayerbotAI::HandleTeleportAck()
 {
     // Issue #84 (P2): the single choke point every BotManager-driven ack
     // flows through (UpdateBots skips AI updates this tick). Engines compare
     // this counter to drain stale queues on arrival, however short the hop.
-    ++transitionGeneration;
+    NoteTeleportAcked();
     // Phase 2: 15s full-rate scan grace after any teleport (spawn-camp guard).
     m_teleportGraceUntilMs = WorldTimer::getMSTime() + PlayerbotAI::kReviveTeleportGraceMs;
     if (IsRealPlayer() && bot->IsBeingTeleportedFar())

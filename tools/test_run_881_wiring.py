@@ -18,6 +18,8 @@ FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 FACTS_PURE = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
 UNITS = (ROOT / "forever/src/host/run/TbPlanUnits.cpp").read_text()
 UNITS_HEADER = (ROOT / "forever/src/host/run/TbPlanUnits.h").read_text()
+# an unloaded spawn's life asks its pool (`.tb plan check`, the loot-ahead pack rows)
+assert "UnloadedSpawnAlive(" in UNITS and "GetPoolData().IsSpawnedObject<Creature>(spawnId)" in UNITS
 POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
 COMMANDS_DOC = (ROOT / "forever/docs/TB-COMMANDS.md").read_text()
 

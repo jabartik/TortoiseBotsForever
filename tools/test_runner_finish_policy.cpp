@@ -228,6 +228,7 @@ int main()
         CHECK(!RunnerStaysLetGo(true, 31000, 31000, 12.0f));     // the mark ran out
         CHECK(!RunnerStaysLetGo(true, 1000, 31000, 6.0f));       // back up on the bot's floor
         CHECK(!RunnerStaysLetGo(false, 1000, 31000, 12.0f));     // never let go
+        CHECK(!RunnerStaysLetGo(true, 1000, 31000, 12.0f, true)); // it stands and fights the party from below
         CHECK(kRunnerLetGoMs == 30000 && kRunnerLedgeReadMs == 1000 && kRunnerCliffRunYd == 5.0f);
         std::cout << "  [PASS] chases stop at ledges (run bots, cliffs)\n";
     }

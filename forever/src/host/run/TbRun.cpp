@@ -11,6 +11,8 @@
 
 #include "ai/playerbot/BossTacticsMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "ai/playerbot/DungeonFollowHoldPolicy.h"
+#include "ai/playerbot/policy/move/FloorLevelPolicy.h"
 #include "ai/playerbot/SurvivePolicy.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbCc.h"
@@ -347,6 +349,19 @@ RunRec* Find(ObjectGuid leader)
 {
     auto const it = Table().find(leader);
     return it == Table().end() ? nullptr : it->second.get();
+}
+
+bool PlanStartFor(uint32 mapId, uint32 instanceId, float& x, float& y, float& z)
+{
+    for (auto const& [leader, rec] : Table())
+        if (rec && rec->instanceId == instanceId && rec->run.plan && rec->run.plan->map == mapId && !rec->run.plan->steps.empty() &&
+            rec->run.state != DungeonRun::State::Done)
+        {
+            ai::PlanStep const& first = rec->run.plan->steps.front();
+            x = first.x, y = first.y, z = first.z;
+            return true;
+        }
+    return false;
 }
 
 bool CheckRunRecord(RunRec* rec, char const* site, bool stopRun)
@@ -751,6 +766,28 @@ bool GhostOwnedByRun(RunRec const& rec, Player* lead, ObjectGuid guid)
     return ghostrescue::OwnedByRun(isBot, inGroup, isLeader, recorded, commandedByLeader);
 }
 
+// #1265: a raise by teleport goes out dead: this core raises a same-map mover where it stood before the teleport is
+// acknowledged. ApplyGhostRescueArrivals resurrects it once it has landed on `point`. False: refused, nothing moved.
+bool SendDeadRaise(RunRec& rec, Player* bot, Player* beside, WorldLocation const& point, std::string const& where, uint32 nowMs)
+{
+    if (!rec.run.plan || !ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
+        !ai::InRunInstance(beside->GetMapId(), beside->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
+        (beside->IsInCombat() && !CombatLetGoFor(beside->GetGUID())) || !bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId))
+        return false;
+    RunRec::GhostRescuePending pending;
+    pending.guid = bot->GetGUID();
+    pending.name = bot->GetName();
+    pending.mapId = rec.run.plan->map;
+    pending.instanceId = rec.instanceId;
+    pending.x = point.GetPositionX();
+    pending.y = point.GetPositionY();
+    pending.z = point.GetPositionZ();
+    pending.sentMs = nowMs;
+    pending.raise = where;
+    rec.ghostRescuePending[bot->GetGUID()] = pending;
+    return true;
+}
+
 // Review r1 H2: the pending full-wipe entrance recoveries. A ghost was teleported WITHOUT resurrecting; it is
 // resurrected only after arrival is confirmed in the intended instance at a still-clear entrance, and success is
 // reported only when the bot is alive.
@@ -777,6 +814,7 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
         t.owned = bot && GhostOwnedByRun(rec, lead, pending.guid);
         t.ghost = bot && bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
         t.bodyAllowed = rec.run.entranceWay || !pending.raise.empty(); // #1265
+        t.anyLanding = pending.anyLanding;
         t.alive = bot && bot->IsAlive();
         t.teleporting = bot && bot->IsBeingTeleported();
         t.inRunInstance = bot && rec.run.plan &&
@@ -801,7 +839,7 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
             bool const alive = bot->IsAlive();
             Note(rec, nowMs, "revive", int32(at), ghostrescue::ReportSuccess(alive)
                 ? pending.name + (pending.raise.empty() ? std::string(": revived at the instance entrance by the teleport (the full wipe's return)")
-                                                        : ": raised by the teleport " + pending.raise + " (the lead bot lay dead)")
+                                                        : ": raised by the teleport " + pending.raise + ", once it had landed")
                 : pending.name + ": still a ghost, its corpse kept (the entrance resurrection did not raise it)");
             it = rec.ghostRescuePending.erase(it);
             continue;
@@ -809,7 +847,10 @@ void ApplyGhostRescueArrivals(RunRec& rec, uint32 nowMs)
         if (verdict == ghostrescue::Arrival::Drop)
         {
             if (!pending.raise.empty() && !t.alive)
+            {
                 DungeonRun::DeadLeadRaiseRefused(rec.run, "the raise of " + pending.name + " " + pending.raise + " did not land");
+                Note(rec, nowMs, "revive", int32(at), pending.name + ": still dead, its corpse kept (the teleport " + pending.raise + " did not land)");
+            }
             it = rec.ghostRescuePending.erase(it);
             continue;
         }
@@ -835,7 +876,7 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
         // would leave it alive there with its corpse gone. It keeps its corpse run.
         if (lead && bot != lead && bot->GetMapId() == lead->GetMapId() && bot->GetInstanceId() != lead->GetInstanceId())
             continue;
-        // #1265: the lead bot lies dead (the policy's DeadLeadRaiseTick): raised BY the teleport onto the spot the policy
+        // #1265: the lead bot lies dead (the policy's DeadLeadRaiseTick): raised by a teleport onto the spot the policy
         // read clear (a member's place as read, or a plan point), in that member's copy. A refused
         // teleport leaves the body where it lay, and the 240 s pause names the refusal.
         DungeonRun::RaiseSpot const& spot = rec.run.ghostRescueAt;
@@ -855,33 +896,18 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
             }
             WorldLocation const point(rec.run.plan->map, spot.x, spot.y, spot.z, anchor->GetOrientation());
             std::string const where = spot.atPoint ? "onto the last clear point" : "beside " + spot.anchor;
-            // Dead over the teleport: this core raises a same-map mover where it stood before the teleport is acknowledged.
-            // The entrance recovery's pending state resurrects it once it has landed on the spot (ApplyGhostRescueArrivals).
-            if (!ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec.run.plan->map, rec.instanceId) ||
-                !bot->TeleportTo(point, TELE_TO_NONE, rec.instanceId))
+            if (!SendDeadRaise(rec, bot, anchor, point, where, nowMs))
             {
                 DungeonRun::DeadLeadRaiseRefused(rec.run, "the teleport of " + name + " " + where + " was refused");
                 Note(rec, nowMs, "revive", int32(at), name + ": still dead, its corpse kept (the teleport " + where + " was refused)");
                 continue;
             }
-            RunRec::GhostRescuePending pending;
-            pending.guid = guid;
-            pending.name = name;
-            pending.mapId = rec.run.plan->map;
-            pending.instanceId = rec.instanceId;
-            pending.x = spot.x;
-            pending.y = spot.y;
-            pending.z = spot.z;
-            pending.sentMs = nowMs;
-            pending.raise = where;
-            rec.ghostRescuePending[guid] = pending;
             Note(rec, nowMs, "revive", int32(at), name + ": teleported dead " + where + ", raised once it has landed");
             continue;
         }
         // #1045: a released member whose corpse lies far from the living lead bot (the policy's FarGhostRaise; a full wipe's
-        // return owns its own ghosts) is raised BY the teleport (the core's revive at the teleport), so a teleport the host
-        // refuses (a fight, an entry refusal) leaves the ghost and its corpse as they were and the policy tries again later:
-        // a bot raised first and then refused would stand alive where its ghost was, with its corpse gone.
+        // return owns its own ghosts) is teleported as it is and raised once it has landed (SendDeadRaise, #1265), so a
+        // teleport refused (a fight) or lost leaves the ghost and its corpse and the policy tries again later.
         bool const farBody = lead && bot != lead && lead->IsAlive() && !rec.run.wipeReturnOwed && !rec.run.wipeReturnDue;
         // Eligibility by GUID: the bot's own guid, party membership and run ownership, alive/teleporting, and the
         // released-ghost state for the entrance teleport.
@@ -903,12 +929,15 @@ void ApplyGhostRescues(RunRec& rec, uint32 nowMs)
             if (!GhostOwnedByRun(rec, lead, guid) || bot->GetGUID() != guid || bot->IsAlive() ||
                 bot->IsBeingTeleported())
                 continue;
-            h3::Rec line("teleport");
-            h4::TeleportResult const moved = h4::TeleportBotNextTo(bot, lead, true, line, nullptr, false, false, true, false, false);
-            Note(rec, nowMs, "revive", int32(at), moved
-                ? name + ": raised by the teleport to the lead bot (its corpse lay far from the lead bot)"
-                : name + ": still a ghost, its corpse kept (the teleport to the lead bot was refused: " +
-                    (moved.code.empty() ? std::string("no answer") : moved.code) + ")");
+            if (lead->GetTransport() || !SendDeadRaise(rec, bot, lead, lead->GetWorldLocation(), "to the lead bot", nowMs))
+            {
+                Note(rec, nowMs, "revive", int32(at), name + ": still a ghost, its corpse kept (the teleport to the lead bot was refused)");
+                continue;
+            }
+            // Held beside the lead bot it would lie by a pack, where no revive takes it: raised on landing, as before.
+            rec.ghostRescuePending[guid].anyLanding = true;
+            Note(rec, nowMs, "revive", int32(at),
+                name + ": teleported dead to the lead bot, raised once it has landed (its corpse lay far from the lead bot)");
             continue;
         }
         // #1265: a full wipe's ghost is teleported as a ghost to the run's own instance door, in the run's map and
@@ -1039,27 +1068,36 @@ RunRec* RunOfGroupLeader(ObjectGuid groupLeader)
 
 // ---- what the run leader's order executor (package O6, TbRunOrders.h) does not cover: the end of a run and the run's own skull mark ----
 
-// `stay` for the leader and every member at the end of a run, by the action `.tb order <bot> stay` runs (TbOrders.cpp `Run`: "stay chat shortcut"), called here
-// at once on the world thread (the engines tick in BotMgr::Update before this tick, never inside it). Returns how many bots it worked on: the reply says so.
-uint32 StayParty(RunRec const& rec)
+// #1265: whether the commander a bot gets back stands beside it: within the follow walk's own reach and on its floor.
+bool MasterNear(RunRec const& rec, Player* bot)
 {
-    // A player-led run ends with the bots following the player again (their commander), not standing where the run left them.
+    auto const bound = rec.bound.find(bot->GetGUID());
+    Player* const master = InWorld(bound != rec.bound.end() ? bound->second.master : BotMgr::Instance().MasterOf(bot->GetGUID()));
+    return master && master->FindMap() == bot->FindMap() && bot->GetExactDist2d(master) <= ai::kDungeonFollowHoldLeaderDistanceYd &&
+        ai::FloorHeightOnSameLevel(bot->GetPositionZ(), master->GetPositionZ());
+}
+
+// The order the leader and every member end a run with, by the action `.tb order <bot> follow|stay` runs (TbOrders.cpp `Run`), called here at once on the
+// world thread (the engines tick in BotMgr::Update before this tick, never inside it). A player-led end is `follow`. A bot-led one follows only a
+// commander nearby, never at `until`; else it stays, marked as the run's hold so it is never saved (the player's own stay is kept, unmarked).
+// `heldOnly` (a hand order came in): only the bots still on the run's hold. Returns how many bots it worked on: the reply says so.
+uint32 StayParty(RunRec const& rec, bool heldOnly)
+{
     bool const playerLed = IsPlayerLed(rec);
     Player* const owner = InWorld(playerLed ? rec.commander : rec.leader);
-    char const* const action = playerLed ? "follow chat shortcut" : "stay chat shortcut";
     uint32 stayed = 0;
     for (ObjectGuid guid : PartyGuids(rec))
     {
         Player* bot = InWorld(guid);
         PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
-        if (!ai || !ai->GetAiObjectContext())
+        if (!ai || !ai->GetAiObjectContext() || (heldOnly && !ai->RunHoldActive()))
             continue;
-        if (ai->DoSpecificAction(action, Event("tb order", std::string(), owner ? owner : bot), true))
-        {
-            // #846: a bot-led run's last stay is the run's hold; the player-led follow is not.
-            ai->SetRunHoldActive(!playerLed);
+        bool const own = !playerLed && stoppolicy::EndKeepsStay(rec.ownStay.count(guid) != 0,
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !ai->RunHoldActive(), ai->HasPullWindow());
+        bool const follows = playerLed || stoppolicy::EndFollows(own, rec.run.untilHit, MasterNear(rec, bot));
+        if (ai->DoSpecificAction(follows ? "follow chat shortcut" : "stay chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
             ++stayed;
-        }
+        ai->SetRunHoldActive(!follows && !own);
     }
     return stayed;
 }
@@ -1420,6 +1458,14 @@ void NoteDeath(RunRec& rec, uint32 nowMs, int32 step, std::string const& member)
             fallen ? fallen->GetPositionX() : 0.0f, fallen ? fallen->GetPositionY() : 0.0f, fallen ? fallen->GetPositionZ() : 0.0f));
 }
 
+// #1265: a stay a bot stands on as the run takes it up, not one a run gave, is the player's: the run's end keeps it.
+void NoteOwnStay(RunRec& rec, Player* bot)
+{
+    PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (ai && !ai->RunHoldActive() && ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT))
+        rec.ownStay.insert(bot->GetGUID());
+}
+
 // ---- the binding (decision D1): the tank is every other member's commander for the run; `.tb run stop` and the end of the run restore the old one ----
 bool BindMember(RunRec& rec, Player* bot, Player* tank)
 {
@@ -1429,6 +1475,7 @@ bool BindMember(RunRec& rec, Player* bot, Player* tank)
     previous.commanded = !h3::CommanderGuid(guid).IsEmpty();
     if (!BotManager::Instance().BindBotMaster(guid, tank->GetGUID()))
         return false;
+    NoteOwnStay(rec, bot);
     h3::SetCommander(guid, tank->GetGUID());
     rec.bound[guid] = previous;
     rec.orderSeen[guid] = h3::LastOrder(guid).seq;
@@ -1894,9 +1941,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));
     if (wipe && !rec.seenWipe)
     {
-        ++rec.wipes;
-        Note(rec, nowMs, "wipe", current);
-        TellPlayer(rec, nowMs, playerwait::Told::Wipe, playerwait::WipeLine());
+        ++rec.wipesSeen;
         // The spot is the centroid of the party's dead, and the role of the first one in the run's own order.
         float x = 0.0f, y = 0.0f, z = 0.0f;
         uint32 fallen = 0;
@@ -1916,6 +1961,12 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             NoteSpot(rec.wipeSpots, rec, nowMs, x / fallen, y / fallen, z / fallen, firstRole);
     }
     rec.seenWipe = wipe;
+    if (uint32 const wipes = run::ReportedWipes(rec.wipesSeen, run.wipes); wipes > rec.wipes)
+    {
+        rec.wipes = wipes;
+        Note(rec, nowMs, "wipe", current);
+        TellPlayer(rec, nowMs, playerwait::Told::Wipe, playerwait::WipeLine());
+    }
     // An escort event's NPC health, every kEscortHpEventMs: the run's own fights are what protect him (a healer cannot
     // heal him), so a live run's events show the damage curve. The event's first read logs at once.
     if (f->eventNpcRead && f->eventNpcAlive && f->eventNpcHealthPct >= 0.0f && plan)
@@ -1931,13 +1982,15 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
             Note(rec, nowMs, "event-hp", current, why);
         }
     }
-    // The boss the run stands at: read dead or alive only from what the facts really read (a boss never read is not listed).
-    if (current >= 0 && plan->steps[current].kind == ai::PlanStepKind::Boss && plan->steps[current].entry)
+    // The boss the run stands at: read dead or alive only from what the facts really read (a boss never read is not listed),
+    // and only when those facts are this row's (a tick that just ended a row or a walk back read an earlier row).
+    DungeonRun::BossReading const bossReading = DungeonRun::ReadingOfCurrentBoss(run, *f, rec.factStep);
+    if (bossReading != DungeonRun::BossReading::None)
     {
-        uint32 const entry = plan->steps[current].entry;
-        if (f->bossOwnDead || f->bossDeadNearSpot)
+        uint32 const entry = plan->steps[run.step].entry;
+        if (bossReading == DungeonRun::BossReading::Dead)
             NoteBossKilled(rec, nowMs, entry);
-        else if (f->bossSearchRead && f->bossSearchAlive)
+        else
         {
             auto const it = rec.bossDead.find(entry);
             if (it == rec.bossDead.end() || !it->second)
@@ -1963,9 +2016,9 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     CancelRunWork(rec, true);               // R6: queued run orders and a run pull die before the final stay
     ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the run (a hand order after the stop keeps its own)
     h3::HoldRunLead(rec.leader, false);
-    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the stay below must come after it
-    // skipStay: a hand order came in after the stop; the roles still go back, the `stay` that would override that order does not.
-    uint32 const stayed = skipStay ? 0 : StayParty(rec);
+    RestoreStartRoles(rec.roleChanges, "run end");   // #331: SetBotRole sets follow, so the order below must come after it
+    // skipStay: a hand order came in after the stop; only the bots still on the run's hold get the end's order, the ordered ones keep theirs.
+    uint32 const stayed = StayParty(rec, skipStay);
     if (rec.run.focusIconClear)
     {
         DropFocusMark(rec, rec.run.focusIconClear);
@@ -2163,6 +2216,9 @@ bool BagsFullForStep(RunRec const& rec, DungeonRun::Facts const& f, std::string&
         return false;
     ai::PlanStep const& step = plan->steps[rec.run.step];
     if (step.kind != ai::PlanStepKind::Loot || !step.item || f.carrierHasItem || f.partyHasItem || f.carrier.empty())
+        return false;
+    // #1265: a row the policy passes with no order leaves nothing on a corpse.
+    if (DungeonRun::TorchRowNotNeeded(rec.run, step))
         return false;
     Player* carrier = ObjectAccessor::FindPlayerByName(f.carrier);
     if (!carrier || !carrier->IsInWorld())
@@ -2963,6 +3019,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         Observe(rec, nowMs, nullptr);
         return;
     }
+    rec.factStep = DungeonRun::FactStepIndex(run);   // the row those facts are of, before the tick moves the run
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
     {
@@ -3629,6 +3686,14 @@ void OnBotLogout(ObjectGuid leader)
     RunRec* rec = Find(leader);
     if (rec && stoppolicy::RemoveOnLeaderLogout(Ended(*rec), rec->releasePending))     // #805: a stop that waits for a fight keeps its record until the release has run (Update removes it then)
         Remove(leader);
+}
+
+bool KeepsOwnStay(ObjectGuid bot)
+{
+    for (RunRec* rec : All())
+        if (stoppolicy::RecordHoldsBots(Ended(*rec), rec->releasePending) && rec->ownStay.count(bot) && (rec->leader == bot || rec->bound.count(bot)))
+            return true;
+    return false;
 }
 
 // A newer assignment (an accepted `cc` or `cc clear`) takes the bot over: the old run's pending clear must not touch it.
@@ -4415,6 +4480,11 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
             party.push_back(GuidKeyCompat(member->GetGUID()));
         ReleasePendingOver(party, nowMs);       // #805
     }
+    // #1265: before the role change: SetBotRole ends on `follow`, which would hide a stay the player had given.
+    RunRec staging;
+    NoteOwnStay(staging, leader);
+    for (Player* member : others)
+        NoteOwnStay(staging, member);
     auto changes = CommitStartRoles(leader, others);
     bool const tankRoleSet = !changes.empty() && changes.front().set == roles::kTank;
     // The executor's own question (O6): a host bot with an engine that leads its party, the tank role set, every member a host bot with an engine.
@@ -4428,7 +4498,6 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     }
     // The binding is made first, on a staging record: a refused bind or bag re-check then leaves the previous run's record and its orders in
     // place (a finished run stays in status until the leader really starts the next one).
-    RunRec staging;
     staging.leader = leader->GetGUID();
     staging.leaderName = name;
     staging.raid = verdict.raidRun;
@@ -4471,6 +4540,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->run.untilStep = untilStep;
     rec->run.untilText = untilText;
     rec->bound = std::move(staging.bound);
+    rec->ownStay = std::move(staging.ownStay);
     rec->orderSeen = std::move(staging.orderSeen);
     rec->raidRoles = std::move(staging.raidRoles);
     rec->roleChanges = std::move(changes);

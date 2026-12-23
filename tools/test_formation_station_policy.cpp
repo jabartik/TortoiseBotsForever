@@ -9,6 +9,7 @@
 //   /tmp/test_formation_station_policy
 
 #include "../ai/playerbot/FormationStationPolicy.h"
+#include "../ai/playerbot/ExitTriggerSpotPolicy.h"
 
 #include <cmath>
 #include <cstdio>
@@ -469,6 +470,49 @@ static bool Replaced(float& x, float& y, float& z, float leaderX, float leaderY,
         FormationSlotRead::Replaced;
 }
 
+// #1265: an exit 7.15 yd from the leader on bearing 0. The formation's spot was moved from 20 to 65 degrees off it, clear;
+// the leader has turned 30 degrees since the settled facing, so the tick turns the slot back to 35, in the exit.
+static void TestExitSlotDroppedAfterTheTurn()
+{
+    float const degree = 3.14159265f / 180.0f;
+    auto const inExit = [](float x, float y, float z) {
+        return ExitSpotHit(x, y, z, [](float px, float py, float) {
+            return (px - 7.15f) * (px - 7.15f) + py * py <= 5.5f * 5.5f;
+        });
+    };
+    float const spotX = 4.39f * std::cos(65.0f * degree), spotY = 4.39f * std::sin(65.0f * degree);
+    CHECK(!inExit(spotX, spotY, 0.0f));
+
+    auto const clear = [](float&, float&, float&, bool) { return FormationSlotRead::Clear; };
+    FormationStationMemory memory;
+    FormationStationTick(memory, 3, -6.0f, 0.0f, 0.0f, 0.0f, 0.0f, spotX, spotY, 0.0f, 0, false, 1000, false, clear);
+    CHECK(!FormationStationDropExitSlot(memory, inExit) && memory.slotRead == FormationSlotRead::Clear);
+    FormationStationTick(memory, 3, -6.0f, 0.0f, 0.0f, 0.0f, 30.0f * degree, spotX, spotY, 0.0f, 0, false, 2000, false, clear);
+    CHECK(memory.slotRead == FormationSlotRead::Clear && inExit(memory.slotX, memory.slotY, memory.slotZ));
+    CHECK(FormationStationDropExitSlot(memory, inExit));
+    CHECK(memory.slotRead == FormationSlotRead::NoSpot && !memory.wantWalk && !memory.walking);
+}
+
+// #1265: an exit of radius 3.5 at (5, 0). The slot (0, 4), turned by 30 degrees back to the settled facing, ends at
+// (2, 3.46), clear of it; the bot at (2, -6) would walk through it, so that slot is none either.
+static void TestExitWalkToTheTurnedSlot()
+{
+    auto const shape = [](float x, float y, float) { return (x - 5.0f) * (x - 5.0f) + y * y <= 3.5f * 3.5f; };
+    auto const refuses = [&](float x, float y, float z) {
+        return ExitRefusesWalk(2.0f, -6.0f, 0.0f, x, y, z, shape);
+    };
+
+    auto const clear = [](float&, float&, float&, bool) { return FormationSlotRead::Clear; };
+    FormationStationMemory memory;
+    FormationStationTick(memory, 3, 2.0f, -6.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f, 0.0f, 0, false, 1000, false, clear);
+    FormationStationTick(memory, 3, 2.0f, -6.0f, 0.0f, 0.0f, 3.14159265f / 6.0f, 0.0f, 4.0f, 0.0f, 0, false, 2000, false,
+        clear);
+    CHECK(Near(memory.slotX, 2.0f, 0.01f) && Near(memory.slotY, 3.4641f, 0.01f));
+    CHECK(!ExitSpotHit(memory.slotX, memory.slotY, memory.slotZ, shape));
+    CHECK(FormationStationDropExitSlot(memory, refuses));
+    CHECK(memory.slotRead == FormationSlotRead::NoSpot && !memory.wantWalk && !memory.walking);
+}
+
 // #1265: try 1 of the stand pull at the boss: the tank on the stand (112, 171), the mage's slot (113.9, 164.2), an idle
 // construct 12 yd from the slot (taken straight past it from the tank, waking range 13 yd).
 static void TestIdleEnemyRefusesSlot()
@@ -791,6 +835,8 @@ int main()
     TestSightFromTheReplacement();
     TestFarEnemyBlocksNothing();
     TestNeverNearerThanTheSlot();
+    TestExitSlotDroppedAfterTheTurn();
+    TestExitWalkToTheTurnedSlot();
     TestIdleEnemyRefusesSlot();
     std::printf("Starting TortoiseBots formation station policy tests...\n");
 

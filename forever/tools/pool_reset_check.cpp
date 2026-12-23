@@ -77,6 +77,7 @@ void Reset()
     fakeOwnedBots.clear();
     fakeBotMasters.clear();
     TortoiseBots::fakeClaimedBots.clear();
+    TortoiseBots::fakeClaimsKnown = false;
     TortoiseBots::fakeHiredBots.clear();
     TortoiseBots::hire::fakeHireAccounts.clear();
     TortoiseBots::fakeBotNames.clear();
@@ -419,6 +420,179 @@ void TestALineageColumnProbeThatAnswersTheRetryStillResets()
     CHECK(OnlyLineageRow(101));
     CHECK(pool::lineage::store::IsAlt(101) && !pool::lineage::store::IsAlt(102));
     CHECK(HasStateRow("t-column2"));
+}
+
+// A probe without an answer is never read as "no". The pause column: the pool stays paused.
+void TestAnUnansweredPauseColumnProbeReadsAsPaused()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.failSchemaMatch = "'pool_name', 'pool_paused'";
+    CharacterDatabase.failSchemaTimes = 100;
+    CHECK(pool::Reset::PurgePaused());
+    pool::Reset::PlanAtStartup("once:t-pause");
+    CHECK(!pool::Reset::Active());
+    CHECK(fakeDeletes.empty());
+}
+
+// A module table's probe: the character is not deleted, or its rows would stay for the next character with its guid.
+void TestAnUnansweredModuleTableProbeDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.moduleCommanderGuids = { 101 };
+    CharacterDatabase.failSchemaMatch = "TABLE_NAME = 'tb_commander_binding'";
+    CharacterDatabase.failSchemaTimes = 100;
+    pool::Reset::PlanAtStartup("once:t-rows");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(HasCoreCharacter(101) && HasCoreCharacter(102));
+    CHECK(CharacterDatabase.moduleCommanderGuids.size() == 1);
+    CHECK(!HasStateRow("t-rows"));
+}
+
+// A guild gold table's probe: it is not "this install has no such table, so nothing is owed".
+void TestAnUnansweredGuildGoldProbeDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.failSchemaMatch = "'bot_guid', 'guild_gold_held'";
+    CharacterDatabase.failSchemaTimes = 100;
+    pool::Reset::PlanAtStartup("once:t-gold");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(!HasStateRow("t-gold"));
+}
+
+// Both registry reads empty because neither answered: that is no empty pool. The token is not used up.
+void TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.failPoolCharacterReads = true;
+    pool::Reset::PlanAtStartup("once:t-empty");
+    CharacterDatabase.failPoolCharacterReads = false;
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(!HasStateRow("t-empty"));
+}
+
+void TestAPurgeRefusesARegistryThatDoesNotAnswer()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    SeedLineageRow(101, "Poolone");
+    CharacterDatabase.failPoolCharacterReads = true;
+    pool::Reset::PurgeReport const report = pool::Reset::StartPurge();
+    CharacterDatabase.failPoolCharacterReads = false;
+    CHECK(!report.started);
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+    CHECK(CharacterDatabase.lineageRows.size() == 1);
+    CHECK(!pool::Reset::PurgePaused());
+}
+
+std::set<std::string> const kClaimColumns = { "bot_guid", "owner_account_id", "owner_player_guid", "guild_id" };
+
+// The claims read got no answer: a player's guild bot cannot be told apart, so nothing is deleted, by the reset, the
+// purge or the pair repair. The next attempt asks again, and then the guild bot stays.
+void TestAFailedClaimsReadDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    CharacterDatabase.claimedBotGuids = { 101 };
+    CharacterDatabase.failClaimSelect = true;
+    pool::Reset::PlanAtStartup("once:t-claims");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+    CHECK(!HasStateRow("t-claims"));
+    pool::Reset::Shutdown();
+    pool::Reset::PurgeReport const purge = pool::Reset::StartPurge();
+    CHECK(!purge.started);
+    CHECK(!pool::Reset::FixPairs(false).ok);
+    RunToCompletion();
+    CHECK(fakeDeletes.empty());
+
+    CharacterDatabase.failClaimSelect = false;
+    pool::Reset::PlanAtStartup("once:t-claims");
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 1 && fakeDeletes[0] == 102);
+    CHECK(HasCoreCharacter(101));
+}
+
+// An empty claims answer that the count does not confirm is no empty table.
+void TestAnUnconfirmedEmptyClaimsReadDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    CharacterDatabase.failClaimCount = true;
+    pool::Reset::PlanAtStartup("once:t-count");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+}
+
+void TestNoClaimsAtAllStillResets()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    pool::Reset::PlanAtStartup("once:t-none");
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 2);
+    CHECK(HasStateRow("t-none"));
+}
+
+// The gear mode row goes with the character, also when the gear store never found its table earlier in this process.
+void TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.extraTables["tortoise_bots_gear_mode"] = { "guid", "tier", "ilvl_cap", "updated" };
+    CharacterDatabase.moduleGearModeGuids = { 101 };
+    CharacterDatabase.failSchemaMatch = "TABLE_NAME = 'tortoise_bots_gear_mode'";
+    CharacterDatabase.failSchemaTimes = 100;
+    pool::Reset::PlanAtStartup("once:t-gear");
+    RunToCompletion();
+    CHECK(pool::Reset::StatusLine().find("phase=failed") != std::string::npos);
+    CHECK(fakeDeletes.empty());
+
+    CharacterDatabase.failSchemaTimes = 0;
+    pool::Reset::Shutdown();
+    pool::Reset::PlanAtStartup("once:t-gear");
+    RunToCompletion();
+    CHECK(fakeDeletes.size() == 2);
+    CHECK(CharacterDatabase.moduleGearModeGuids.empty());
+}
+
+// A bot released from its guild while the claims could not be read stays released once they are read.
+void TestAReleaseWhileTheClaimsAreUnknownStaysReleased()
+{
+    TortoiseBots::ClaimLifecycle& claims = TortoiseBots::ClaimLifecycle::Instance();
+    for (bool const disband : { false, true })
+    {
+        Reset();
+        CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+        CharacterDatabase.claimedBotGuids = { 101, 102 };
+        CharacterDatabase.failClaimSelect = true;
+        claims.Initialize();
+        CHECK(!claims.ClaimsKnown());
+        if (disband)
+            claims.OnGuildDisband(5);
+        else
+            claims.OnGuildDelMember(101);
+        CharacterDatabase.failClaimSelect = false;
+        claims.Initialize();
+        CHECK(claims.ClaimsKnown());
+        CHECK(!claims.IsClaimed(101));
+        CHECK(claims.IsClaimed(102) != disband);
+    }
 }
 
 // The reset runs at server start, when nobody is online: the saved groups say who plays with whom.
@@ -970,6 +1144,16 @@ int main()
     TestAReconciledLineageClaimRecordsItsLineageRow();
     TestAnOldCharacterTableGetsTheClaimColumns();
     TestPairsFixRepairsOnlyEligiblePoolBots();
+    TestAnUnansweredPauseColumnProbeReadsAsPaused();
+    TestAnUnansweredModuleTableProbeDeletesNothing();
+    TestAnUnansweredGuildGoldProbeDeletesNothing();
+    TestARegistryThatDoesNotAnswerAtPlanningKeepsTheToken();
+    TestAPurgeRefusesARegistryThatDoesNotAnswer();
+    TestAFailedClaimsReadDeletesNothing();
+    TestAnUnconfirmedEmptyClaimsReadDeletesNothing();
+    TestNoClaimsAtAllStillResets();
+    TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing();
+    TestAReleaseWhileTheClaimsAreUnknownStaysReleased();
 
     if (g_fail)
     {
