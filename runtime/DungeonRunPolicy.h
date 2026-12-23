@@ -2146,6 +2146,43 @@ struct HazardInsideClock
     std::uint32_t readMs = 0; // the last read: the glue reads no member in a fight, dead or on another map
 };
 
+// The walk reads of one world tick, for every party (kPerTick). A member whose chosen way waits for its last check is owed the first read
+// of a coming tick, in the order owed; past kPerTick owed, the rest stays owed for the tick after.
+struct HazardReadBudget
+{
+    static constexpr std::size_t kPerTick = 12;
+    std::uint32_t stampMs = 0;
+    std::size_t reads = 0;
+    std::vector<std::uint64_t> owed, held;
+
+    bool Take(std::uint32_t nowMs, std::uint64_t who)
+    {
+        if (stampMs != nowMs)
+        {
+            stampMs = nowMs;
+            reads = 0;
+            auto const end = owed.begin() + static_cast<std::ptrdiff_t>(std::min(owed.size(), kPerTick));
+            held.assign(owed.begin(), end);
+            owed.erase(owed.begin(), end);
+        }
+        auto const mine = std::find(held.begin(), held.end(), who);
+        if (mine != held.end())
+            held.erase(mine); // the read held for this member
+        else if (reads + held.size() >= kPerTick)
+            return false;
+        if (reads >= kPerTick)
+            return false;
+        ++reads;
+        return true;
+    }
+
+    void Owe(std::uint64_t who)
+    {
+        if (std::find(owed.begin(), owed.end(), who) == owed.end())
+            owed.push_back(who);
+    }
+};
+
 struct MemberFact
 {
     std::string name;
@@ -55397,15 +55434,13 @@ TB_RUN_FN int HazardRestChoosePoint(const std::vector<HazardRestCandidate>& poin
 // One tick's exit search over the points of a scan. Walks are read in their order until a clean one is known (`read(i)`: that point's walk,
 // false when the tick has no read left), one a tick for a member only near the effect. Then the LAST CHECK: a chosen point not read this
 // tick is looked at again (`recheck(i)`: its end's clearances now; then its walk), and if it is no longer clean the reading goes on. With
-// no read left for that walk there is no order this tick (`checkOwed`: the glue gives this member the next tick's first read), unless he
-// has been inside for kHazardRestFallbackWaitMs already: then the end's clearances decide. `allRead` is always "no point left unread",
-// never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
+// no read left for that walk there is no order this tick (`checkOwed`: the glue owes this member a first read, HazardReadBudget).
+// `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
     const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed)
 {
     checkOwed = false;
-    std::vector<bool> checked(points.size(), false);
     std::uint32_t reads = 0;
     for (;;)
     {
@@ -55422,23 +55457,21 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
         }
         bool const allRead = next >= points.size();
         int const pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
-        if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs || checked[static_cast<std::size_t>(pick)])
+        if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs)
         {
             pending = pick < 0 && !allRead;
             return pick;
         }
         std::size_t const at = static_cast<std::size_t>(pick);
         recheck(at);
-        if (read(at))
-            readMs[at] = nowMs;
-        else if (insideMs < kHazardRestFallbackWaitMs)
+        if (!read(at))
         {
-            // The way itself was not read again (a patrol may stand in its middle): wait for the read, one tick.
+            // The way itself was not read again (a patrol may stand in its middle): no order, the read comes first next tick.
             pending = true;
             checkOwed = true;
             return -1;
         }
-        checked[at] = true;
+        readMs[at] = nowMs;
     }
 }
 

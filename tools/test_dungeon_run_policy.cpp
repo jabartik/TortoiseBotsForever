@@ -114934,24 +114934,46 @@ static void TestHazardRestSlowTicksAreNoGap()
     CHECK(left == 1);
 }
 
-// Other members used every read of the tick: a cached clean way whose end is still clear (a patrol stands in its middle) cannot be read
-// again, so no order goes this tick, and he is owed the next tick's first read; after a second inside the end's clearances decide.
+// Other members used every read of the tick: a cached clean way cannot be read again (a patrol stands in its middle, its end still
+// clear), so however long he has been inside no order goes this tick; the next tick's read finds the patrol and takes the other way.
 static void TestHazardRestAnUnreadLastCheckWaitsOneTick()
 {
-    for (std::uint32_t insideMs : {0u, 1000u})
+    std::vector<HazardRestCandidate> points = {HazardPoint(8.5f, 1000.0f), HazardPoint(8.5f, 1000.0f, true, false, 0.0f)};
+    std::size_t next = 1;
+    std::vector<std::uint32_t> readMs = {1000, 0};
+    bool left = true; // the tick's reads are used up
+    auto const read = [&](std::size_t at)
     {
-        std::vector<HazardRestCandidate> points = {HazardPoint(8.5f, 1000.0f)};
-        std::size_t next = 1;
-        std::vector<std::uint32_t> readMs = {1000};
-        auto const read = [](std::size_t) { return false; }; // no read left this tick
-        auto const recheck = [](std::size_t) {};             // the end is still clear
-        bool pending = false, checkOwed = false;
-        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, insideMs, read, recheck, pending, checkOwed);
-        if (insideMs == 0)
-            CHECK(pick < 0 && pending && checkOwed);
-        else
-            CHECK(pick == 0); // a second inside: he leaves
-    }
+        if (left)
+            return false;
+        points[at].pathOk = true;
+        points[at].pathLenYd = 12.0f;
+        points[at].routeSlackYd = at == 0 ? -4.0f : 1000.0f;
+        return true;
+    };
+    auto const recheck = [](std::size_t) {}; // the end is still clear
+    bool pending = false, checkOwed = false;
+    int pick = HazardRestScanTick(points, next, readMs, 9000, true, 1000, read, recheck, pending, checkOwed);
+    CHECK(pick < 0 && pending && checkOwed);
+    left = false;
+    pick = HazardRestScanTick(points, next, readMs, 10000, true, 2000, read, recheck, pending, checkOwed);
+    CHECK(pick == 1);
+}
+
+// Fourteen members owed a read: all served within two ticks, twelve in the first, in the order owed; nobody else gets in between.
+static void TestHazardRestOwedReadsAreServedInOrder()
+{
+    HazardReadBudget budget;
+    for (std::uint64_t who = 1; who <= 14; ++who)
+        budget.Owe(who);
+    budget.Owe(3); // owed once, not twice
+    CHECK(!budget.Take(5000, 99)); // the tick's reads are held for the owed
+    for (std::uint64_t who = 14; who >= 1; --who)
+        CHECK(budget.Take(5000, who) == (who <= 12));
+    budget.Owe(13);
+    budget.Owe(14);
+    CHECK(budget.Take(6000, 13) && budget.Take(6000, 14));
+    CHECK(budget.Take(6000, 99));
 }
 
 // ROUND6-TESTS-END
@@ -117381,6 +117403,7 @@ int main()
     TestHazardRestADirtiedCachedExitReadsOn();
     TestHazardRestSlowTicksAreNoGap();
     TestHazardRestAnUnreadLastCheckWaitsOneTick();
+    TestHazardRestOwedReadsAreServedInOrder();
     TestBrdLyceumKeysDefaultOff();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
