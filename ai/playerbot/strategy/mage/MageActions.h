@@ -141,11 +141,12 @@ namespace ai
 	public:
 		CastBlizzardAction(PlayerbotAI* ai) : CastSpellAction(ai, "blizzard") {}
         virtual ActionThreatType getThreatType() { return ActionThreatType::ACTION_THREAT_AOE; }
-        // Ten seconds into a fight for the bot's own choice; a player's direct order (`do blizzard`) does not wait.
+        // Once the fight is past its opener (one clock per fight of the whole group); a player's direct order
+        // (`do blizzard`) does not wait.
         virtual bool isUseful() override
         {
             return CastSpellAction::isUseful() &&
-                (playerOrder || (ai->GetCombatStartTime() && (time(0) - ai->GetCombatStartTime()) > 10));
+                (playerOrder || ai->MageAreaOpenerOver());
         }
 	};
 
