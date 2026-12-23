@@ -65320,6 +65320,67 @@ static void TestPatrolGateEndReleasesALaterRowsPatrol()
     }
 }
 
+// The count is read again before the shot: a third pack unit that arrived since, or a boss in the patrol, pauses the run
+// naming them, never a pull. The player's resume then pulls the row without a second pause.
+static void TestPatrolGateEndReadsTheCountAgainAtTheShot()
+{
+    for (bool const grown : {true, false})
+    {
+        PatrolGateEndKeys const keys(true);
+        DungeonPlan plan = PatrolPullPlan();
+        Run r = Start(&plan, 1);
+        Facts f = GateEndFacts();
+        f.units.push_back(PatrolUnit(10, 11368, 23.0f, 100));
+        f.units.front().packGuids = {10};
+        f.standPatrols = {GatePatrol(20, -15.0f), GatePatrol(21, -16.0f)};
+        GateEndFirstHold(r, f);
+        for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+            CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.standPullCounted.size() == 2);
+        if (grown)
+            f.units.push_back(PatrolUnit(11, 11368, 23.0f, 100));
+        else
+        {
+            // A formation mate past the clearance: it holds nothing, so only the count at the shot sees it.
+            UnitFact boss = GatePatrol(22, -55.0f);
+            boss.coreBoss = true;
+            f.standPatrols.push_back(boss);
+        }
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.pulls == 0);
+        CHECK(Has(r.note, grown ? "5 units would come with this pull, over the row's limit of 4"
+                                : "10471 0x0000000000000016 is never counted into a pull"));
+        CHECK(Has(r.note, "0x0000000000000014"));
+        CHECK(r.standPullCounted.empty());
+        CHECK(Resume(r));
+        f.pullStand = false; // the plain pull needs no firing stand read here
+        std::string order;
+        for (std::uint32_t i = 0; i < 30 && order.compare(0, 4, "pull") != 0 && r.state == State::Running; ++i)
+            order = Tick(r, f);
+        CHECK(r.state == State::Running && order.compare(0, 4, "pull") == 0);
+    }
+}
+
+// The patrol read is cut on the shot's tick: nothing is counted from it, the shot is not sent and the patrol is waited
+// for again.
+static void TestPatrolGateEndSendsNothingOnACutReadAtTheShot()
+{
+    PatrolGateEndKeys const keys(true);
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = GateEndFacts();
+    f.standPatrols = {GatePatrol(20, -15.0f)};
+    GateEndFirstHold(r, f);
+    for (std::uint32_t i = 0; i < 180000 / kTickMs; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.standPullCounted.size() == 1);
+    f.standPatrolsCut = true;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Running && r.pulls == 0 && r.standPullCounted.empty());
+    CHECK(Tick(r, f).empty());
+    CHECK(Has(r.note, "waiting for 10471"));
+}
+
 // Four patrol units with the pack's two: 6 units, over the row's 4: the pause names the sum and the units.
 static void TestPatrolGateEndPausesOverTheLimit()
 {
@@ -120872,6 +120933,8 @@ int main()
     TestPatrolGateEndReleasesThePlainPull();
     TestPatrolGateEndWithoutAPatrol();
     TestPatrolGateEndKeyOffPausesAsBefore();
+    TestPatrolGateEndReadsTheCountAgainAtTheShot();
+    TestPatrolGateEndSendsNothingOnACutReadAtTheShot();
     TestPatrolGateEndReleasesALaterRowsPatrol();
     TestPatrolGateEndNarrowsTheFightBackReturn();
     TestPatrolWalksAwayReadsTheWay();

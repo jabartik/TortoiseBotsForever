@@ -5567,11 +5567,13 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
             ++c.R().gridScans;
             Cell::VisitAllObjects(c.lead, searcher, range);
             std::vector<fx::StandPatrolObs> seen;
+            bool seenCut = false;
             for (Unit* unit : around)
             {
                 if (seen.size() >= 4 * fx::kMaxListed)
                 {
                     ++c.R().listsCut;
+                    seenCut = true;
                     break;
                 }
                 Creature* const creature = unit->ToCreature();
@@ -5618,7 +5620,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                     return 0;
                 return PatrolLapMs(c.state, ObjectAccessor::GetCreature(*c.lead, guid));
             };
-            fx::FillStandPatrols(f, rec.run, row->z, seen, lapOf);
+            fx::FillStandPatrols(f, rec.run, row->z, seen, lapOf, seenCut);
             // #1265: the party's lowest level, the measure of an elite too high to count in.
             f.standPartyLevel = c.lead->GetLevel();
             for (Player* bot : c.bots)
