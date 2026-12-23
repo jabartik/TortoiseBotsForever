@@ -461,6 +461,7 @@ struct StandPackReach
     // #1265: it only stands: idle (no fight, no victim, not evading), not moving, on no walking or wandering path. False: not read.
     bool standing = false;
     std::uint64_t formation = 0;         // #1265: the formation it walks in (UnitFact::formation's handle); 0: not read
+    bool aquatic = false; // a true fish (UnitFact::aquatic)
 };
 
 // A dead member's body and the live units the glue read around it (Facts::rezBodies): no revive and no resurrection
@@ -1660,6 +1661,7 @@ struct UnitFact
     // (ScriptChangedEntry; 0: none). His guid still carries the spawn's entry, so a boss that
     // changes entry mid-fight (Thekal 14599 -> 14509) is still the boss.
     std::uint32_t formOf = 0;
+    bool aquatic = false; // a true fish (Creature::IsAquatic: it lives only in liquid)
     float distLead = 0.0f;
     float x = 0.0f, y = 0.0f; // hold units and patrollers: where it stands (HoldStands: the side the event comes from);
                               // a raid boss fight's attackers: where the add stands (RaidHealerGuard's nearest dps);
@@ -2569,6 +2571,7 @@ struct OwnUnitFact
     bool fleeing = false;        // running from the fight (UnitFact::fleeing's rule)
     bool evading = false;        // running home (UnitFact::evading's rule): alive and still the row's, just not attackable now
     bool summon = false;         // a summoned creature (the core's IsSummon): one that leaves the map is never held
+    bool aquatic = false;        // a true fish (UnitFact::aquatic)
     // A dead body's time left before its corpse is removed, from the host's read of the creature's decay and respawn
     // timers: -1 when unread or not a dead creature. A loot-ahead skips a body with under 5 s left.
     std::int32_t corpseRemainSec = -1;
@@ -19934,12 +19937,50 @@ inline bool UnitStalledOutOfReach(const Facts& f, const UnitFact& u)
     return UnitStalledPositionOutOfReach(f, u);
 }
 
-// Facts::hopUnits without the units deep under the water (UnitDeepUnderWater): a walk's hop pull never pulls them.
-inline std::vector<UnitFact> HopUnitsAtReach(const Facts& f)
+// #1265, Blackfathom Deeps step 349: a pool fish joined, held the row after its pack died, was pulled again (the tank swam 130 yd after it)
+// and refused the wipe's return. A true fish (it lives only in liquid: a murloc or naga can walk out and is not one) that the current row
+// does not list and hurting nobody now holds no row, stand or wipe return, and the run does not send the tank after it. It is marked
+// nothing: whoever it bites fights it as always. No liquid read on the fish: a fish is one wherever it reads (over the surface too).
+inline bool IsStepTarget(const PlanStep& s, std::uint32_t entry);
+template <class Unit> inline bool IdleFish(const Run& r, const Facts& f, const Unit& fish)
 {
+    const PlanStep* const s = Current(r);
+    if (!fish.aquatic || !s || IsStepTarget(*s, fish.entry))
+        return false;
+    auto const hurts = [&fish](const std::vector<UnitFact>& units)
+    {
+        for (const UnitFact& u : units)
+            if (u.guid == fish.guid && (u.reachesTarget || u.hitting || u.castingAtRange))
+                return true;
+        return false;
+    };
+    if (hurts(f.engagedUnits) || hurts(f.partyAttackers) || hurts(f.raid.walkAttackers))
+        return false;
+    for (const MemberFact& m : f.members)
+        if (hurts(m.engaged))
+            return false;
+    return true;
+}
+
+// Whether the run is walking into liquid: the point it walks to (the walk back's own, else the current row's) lies in it, or a swim
+// flag says the way does. A fish can bite there, so no fish is left out of the guards of that move, hop or landing.
+inline bool WalkIntoLiquid(const Run& r, const Facts& f)
+{
+    const PlanStep* const s = Current(r);
+    if (!s)
+        return false;
+    const PlanStep& to = r.walkBack && r.plan && r.walkBackIdx < r.plan->steps.size() ? r.plan->steps[r.walkBackIdx] : *s;
+    return ((s->flags | to.flags) & ai::kPlanFlagSwimOk) != 0 || PointInLiquid(&f, to.x, to.y, to.z);
+}
+
+// Facts::hopUnits without the units deep under the water (UnitDeepUnderWater) and, on a dry walk, the fish hurting nobody (IdleFish): a
+// walk's hop pull never pulls them.
+inline std::vector<UnitFact> HopUnitsAtReach(const Run& r, const Facts& f)
+{
+    bool const wet = WalkIntoLiquid(r, f);
     std::vector<UnitFact> out;
     for (const UnitFact& u : f.hopUnits)
-        if (!UnitDeepUnderWater(f, u))
+        if (!UnitDeepUnderWater(f, u) && (wet || !IdleFish(r, f, u)))
             out.push_back(u);
     return out;
 }
@@ -33791,7 +33832,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         if (r.phase == Phase::AwaitPull)
             return true;
     }
-    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(f);
+    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(r, f);
     if (const UnitFact* hopUnit = PickPull(r, f, hopAtReach, 0, true))
     {
         PullUnit(r, f, *hopUnit, order, nullptr, true, dt);
@@ -38436,6 +38477,8 @@ inline bool StepFightRecordHolds(Run const& r, Facts const& f, OwnUnitFact const
         return false;
     if (StepFightReleasedForeign(r, f, u))
         return false;
+    if (!f.anyInCombat && IdleFish(r, f, u))
+        return false;
     if (StepFightUnitHolds(r, u))
     {
         if (WaterReleasedOutOfReach(r, f, u))
@@ -38897,6 +38940,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             : r.unreachable.count(u.guid) ? "unreachable"
             : WaterReleasedOutOfReach(r, f, u) ? "out of the party's reach at the water's surface (released)"
             : JoinedUnitUnderWater(r, f, u) ? "a joined unit out of reach under the water"
+            : IdleFish(r, f, u) ? "a fish in the water that hurts nobody"
             : "left for the step";
         if (list.size() < 200)
             list += (list.empty() ? "" : ", ") + std::to_string(u.entry) + " " + GuidArg(u.guid) + " " +
@@ -39088,7 +39132,7 @@ inline OwnUnitFact const* StepFightHoldPick(Run const& r, Facts const& f)
         // A joined unit out of reach under the water is no re-pull's target (#1265): the pull would send the tank
         // swimming at a fish nobody can hit. A unit whose water release still stands (or a survivor let go this step
         // through a rest) is the same: pulling it again is the fight the release just ended.
-        if (WaterReleasedOutOfReach(r, f, u) || JoinedUnitUnderWater(r, f, u))
+        if (WaterReleasedOutOfReach(r, f, u) || JoinedUnitUnderWater(r, f, u) || IdleFish(r, f, u))
             continue;
         float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z);
         if (!pick || yd < best)
@@ -41327,7 +41371,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     // first on every phase of the event).
     if (EscortClearAheadTick(r, f))
         return;
-    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(f);
+    std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(r, f);
     if (const UnitFact* hopUnit = PickPull(r, f, hopAtReach, 0, true))
     {
         PullUnit(r, f, *hopUnit, order, nullptr, false, dt, true);
@@ -54261,6 +54305,22 @@ inline bool CannotDieView(const Run& r, const Facts& f, Facts& out)
     return true;
 }
 
+// The stand's and the wipe return's live read without the fish that hold nothing (IdleFish). Only for a dry read point of a row with no
+// swim flag: a landing that lies in liquid, or a swum way, is judged on the whole read, as a fish can reach it. False (out untouched):
+// nothing to leave out.
+inline bool IdleFishReadView(const Run& r, const Facts& f, Facts& out)
+{
+    const PlanStep* const s = Current(r);
+    if (!f.rescueRead || !s || (s->flags & ai::kPlanFlagSwimOk) != 0 || PointInLiquid(&f, f.rescueReadX, f.rescueReadY, f.rescueReadZ))
+        return false;
+    auto const idle = [&r, &f](const StandPackReach& u) { return IdleFish(r, f, u); };
+    if (std::none_of(f.rescueReach.begin(), f.rescueReach.end(), idle))
+        return false;
+    out = f;
+    out.rescueReach.erase(std::remove_if(out.rescueReach.begin(), out.rescueReach.end(), idle), out.rescueReach.end());
+    return true;
+}
+
 // How many engaged units a note names; the rest are counted.
 constexpr std::size_t kEngagedNoteMax = 6;
 
@@ -54565,6 +54625,8 @@ inline const UnitFact* FleeFinishTarget(const Run& r, const Facts& f)
             return;
         if (FleeRunnerInLiquid(f, u))
             return; // a runner in a damaging liquid (or whose way is) is no chase (the host's reach action stops there too)
+        if (IdleFish(r, f, u))
+            return; // #1265: nor a fish that hurts nobody
         if (!best)
         {
             best = &u;
@@ -55374,7 +55436,7 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
                 (p.onMap ? Num(p.yd) + " yd from the lead bot" : std::string("not in the instance")) + "): " +
                 (p.ghost ? "back to the body (or a resurrection) first" : "a resurrection in the party or a release first");
     // A walk whose next point has hostiles near it pulls them first (Facts::hopUnits): that is a pull too.
-    bool const hopPull = (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect) && !HopUnitsAtReach(f).empty();
+    bool const hopPull = (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect) && !HopUnitsAtReach(r, f).empty();
     if (s.kind != PlanStepKind::Pull && s.kind != PlanStepKind::Boss && !hopPull)
         return std::string();
     for (const PlayerFact& p : f.players)
@@ -56399,7 +56461,10 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // A bot outside the instance is no part of the party's fight (PlanMapFightView: Dire Maul West r38 slot B).
     Facts view;
     bool const offMap = PlanMapFightView(base, view);
-    const Facts& in = offMap ? view : base;
+    const Facts& onMap = offMap ? view : base;
+    // #1265: a fish hurting nobody holds no stand and no wipe's return (IdleFishReadView).
+    Facts fishView;
+    const Facts& in = IdleFishReadView(r, onMap, fishView) ? fishView : onMap;
     // The units a script holds at 1 hp (or 1 % or less) are watched first, on the party's own read: a unit held
     // long enough is no kill target (CannotDieNow), and a step that lets it go treats its fight as no fight.
     std::string const heldNote = CannotDieTick(r, in, dt);

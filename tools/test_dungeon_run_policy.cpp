@@ -6504,7 +6504,7 @@ static void TestHopReadKeepsReleasedSurfaceSwimmerProtected()
     Facts view;
     CHECK(WaterReleaseView(probe, hop, view));
     CHECK(!view.hopUnits.empty() && !view.hopUnits[0].attackable);
-    CHECK(PickPull(probe, view, HopUnitsAtReach(view), 0, true) == nullptr);
+    CHECK(PickPull(probe, view, HopUnitsAtReach(probe, view), 0, true) == nullptr);
     for (int i = 0; i < 6 && r.state == State::Running && r.step == 0; ++i)
     {
         std::string const order = Tick(r, hop);
@@ -119390,8 +119390,179 @@ static void TestStandHoldOwnsTankLeavesOtherRunsAlone()
     CHECK(std::any_of(raidOrders.begin(), raidOrders.end(), IsTankAttack));
 }
 
+// #1265, Blackfathom Deeps step 349: a pool fish (4827, a true fish: it cannot leave the water) joined, held the row after its pack died,
+// was pulled again (the tank swam 130 yd after it) and refused the wipe's return. A fish the row does not list, in liquid and hurting nobody,
+// holds no row, stand or wipe return and is not pulled by the run. Nothing else changes: it is still a target for whom it bites, and a
+// unit that can leave the water (a murloc) is as before wherever it swims.
+static void PoolSpot(Facts& f)
+{
+    f.pointLiquid = [](float x, float, float z) { return x > 52.0f && z < -0.5f; };
+    f.pointLiquidSurfaceZ = [](float x, float, float) { return x > 52.0f ? -0.8f : std::numeric_limits<float>::quiet_NaN(); };
+    f.pointFloorZ = [](float x, float, float z) { return x > 52.0f ? -20.0f : z; };
+}
+
+static std::string PoolFishRow(std::uint32_t listed, bool aquatic, bool biting, std::size_t& step)
+{
+    DungeonPlan plan;
+    PlanStep pull = Step(PlanStepKind::Pull, 40);
+    pull.entry = listed;
+    pull.radius = 7;
+    plan.steps = {pull, Step(PlanStepKind::Move, 80)};
+    Facts f = Party(40);
+    MemberFact war = Mem("Tanky", 0);
+    war.x = 40.0f;
+    f.members = {war};
+    OwnUnitFact rec = Held(7, 4827, 95);
+    rec.x = 56.0f;
+    rec.z = -1.0f; // at the surface
+    rec.aquatic = aquatic;
+    f.stepFightUnits = {rec};
+    f.stepFightRead = true;
+    if (biting)
+    {
+        UnitFact bite = DeepUnit(7, 4827, -1.0f);
+        bite.hitting = true;
+        f.engagedUnits = {bite};
+    }
+    PoolSpot(f);
+    Run r = Start(&plan);
+    std::string orders;
+    for (int i = 0; i < 40 && r.step == 0 && r.state == State::Running; ++i)
+        orders += Tick(r, f) + ";";
+    step = r.step;
+    return orders;
+}
+
+static void TestIdleFishHoldsNoRowAndIsNotPulled()
+{
+    std::size_t step = 0;
+    std::string const idle = PoolFishRow(4810, true, false, step);
+    CHECK(step == 1);
+    CHECK(idle.find("pull") == std::string::npos);
+    PoolFishRow(4827, true, false, step); // the row lists it
+    CHECK(step == 0);
+    PoolFishRow(4810, false, false, step); // it can leave the water: a murloc in deep water is still the row's to finish
+    CHECK(step == 0);
+    PoolFishRow(4810, true, true, step); // it bites
+    CHECK(step == 0);
+}
+
+static void TestBitingFishIsFoughtAsBefore()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+    Facts f = Party(0);
+    f.anyInCombat = true;
+    f.leadInCombat = true;
+    f.engagedRead = true;
+    PoolSpot(f);
+    UnitFact fish = DeepUnit(7, 4827, -1.0f);
+    fish.x = 56.0f;
+    fish.aquatic = true;
+    fish.reachesTarget = true;
+    CHECK(!FightLetGoWith(f, fish, plan)); // no let-go: whoever is bitten defends himself
+}
+
+static std::string PoolFishStand(std::uint32_t listed, bool aquatic)
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), Step(PlanStepKind::Move, 30.0f),
+        Step(PlanStepKind::Move, 50.0f), PullStep(80.0f, {listed})};
+    Run r = Start(&plan, 3);
+    r.checkpoint = 2;
+    r.routeKnown = true;
+    r.standRefused = true;
+    Pause(r, "wipe return refused: the stand of step 3 is still held (the party does not walk back into it)");
+    CHECK(Resume(r));
+    Facts on = StandRow1104Up(50.0f);
+    on.rescueRead = false;
+    PoolSpot(on);
+    Tick(r, on);
+    Tick(r, on);
+    Facts held = ReadHeldAt(on, 50.0f);
+    held.rescueReach[0].entry = 4827;
+    held.rescueReach[0].guid = 7;
+    held.rescueReach[0].x = 56.0f;
+    held.rescueReach[0].z = -1.0f;
+    held.rescueReach[0].aquatic = aquatic;
+    Tick(r, held);
+    return r.state == State::Paused ? r.note : std::string();
+}
+
+static void TestIdleFishHoldsNoStand()
+{
+    CHECK(PoolFishStand(1, true).empty());
+    CHECK(PoolFishStand(4827, true).find("wipe return refused: the stand of step 3 is still held") == 0);
+    CHECK(PoolFishStand(1, false).find("wipe return refused: the stand of step 3 is still held") == 0); // a murloc beside the landing
+}
+
+// The run's own hop pull does not send the tank after such a fish into the water.
+static void TestIdleFishIsNoHopPull()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 80)};
+    for (bool const aquatic : {true, false})
+    {
+        Facts f = Party(0);
+        PoolSpot(f);
+        UnitFact fish = Unit(7, 4827, 30);
+        fish.x = 56.0f;
+        fish.z = -1.0f;
+        fish.attackable = true;
+        fish.aquatic = aquatic;
+        f.hopUnits = {fish};
+        Run r = Start(&plan);
+        std::string orders;
+        for (int i = 0; i < 4; ++i)
+            orders += Tick(r, f) + ";";
+        CHECK((orders.find("pull") == std::string::npos) == aquatic);
+    }
+}
+
+// Where the run walks into liquid (the point lies in it, or the row is swim-flagged) the old guard stays whole: the hop pull holds the move
+// back for a fish there as before. And a fish is a fish wherever it reads: one a yard over the surface holds nothing either.
+static void TestWetWayKeepsTheHopPullOfAFish()
+{
+    for (bool const flagged : {true, false})
+    {
+        DungeonPlan plan;
+        PlanStep wet = Step(PlanStepKind::Move, 56.0f, 0.0f, -1.0f);
+        if (flagged)
+            wet.flags = ai::kPlanFlagSwimOk;
+        plan.steps = {wet, Step(PlanStepKind::Move, 80)};
+        Facts f = Party(30);
+        f.swim = true;
+        PoolSpot(f);
+        UnitFact fish = Unit(7, 4827, 26);
+        fish.x = 56.0f;
+        fish.z = -1.0f;
+        fish.attackable = true;
+        fish.aquatic = true;
+        f.hopUnits = {fish};
+        Run r = Start(&plan);
+        std::string const order = Tick(r, f);
+        CHECK(order.compare(0, 4, "pull") == 0);
+    }
+    Run r;
+    DungeonPlan plan;
+    plan.steps = {PullStep(40.0f, {4810})};
+    r = Start(&plan);
+    Facts f = Party(40);
+    PoolSpot(f);
+    OwnUnitFact rec = Held(7, 4827, 95);
+    rec.x = 56.0f;
+    rec.z = 0.2f; // a yard over the surface
+    rec.aquatic = true;
+    CHECK(!StepFightRecordHolds(r, f, rec));
+}
+
 int main()
 {
+    TestIdleFishHoldsNoRowAndIsNotPulled();
+    TestBitingFishIsFoughtAsBefore();
+    TestIdleFishHoldsNoStand();
+    TestIdleFishIsNoHopPull();
+    TestWetWayKeepsTheHopPullOfAFish();
     TestFinalBossWithFallenMember();
     TestSelfAdjustW1PolicyTags();
     TestWipeReturnOwnStandKeyOffRefusesTheOwnStandOnEveryResume();
