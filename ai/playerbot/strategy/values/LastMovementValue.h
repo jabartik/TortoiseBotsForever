@@ -11,6 +11,7 @@
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
 
 namespace ai
@@ -40,6 +41,7 @@ namespace ai
         MOVE_FAIL_NO_LAND_PATH = 15,  // WalkChecked: no real navmesh path (NOPATH/shortcut/no progress)
         MOVE_FAIL_SUPPORT_WALK_PACK = 16, // DispatchMovement: the member's route crosses an idle pack during a stand pull (StandPullLeashPolicy.h)
         MOVE_FAIL_STAND_LEASH = 17,   // MoveTo2: the stand-leash policy holds this move (StandLeashJudgeMove)
+        MOVE_FAIL_EXIT_LATCH = 18,    // MoveTo2/DispatchMovement: the way out of a damaging liquid is under way and is not replaced (ExitLatch)
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -63,6 +65,7 @@ namespace ai
             case MOVE_FAIL_NO_LAND_PATH: return "no-land-path";
             case MOVE_FAIL_SUPPORT_WALK_PACK: return "support-walk-pack";
             case MOVE_FAIL_STAND_LEASH: return "stand-leash";
+            case MOVE_FAIL_EXIT_LATCH: return "exit-latch";
             default: return "none";
         }
     }
@@ -89,6 +92,7 @@ namespace ai
             plannedRouteSplineId = other.plannedRouteSplineId;
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
+            directFollowerSplineId = other.directFollowerSplineId;
             routeCache = other.routeCache;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
@@ -115,6 +119,9 @@ namespace ai
             routePending = other.routePending;
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
+            playerOrderMs = other.playerOrderMs;
+            exitLatch = other.exitLatch;
+            magmaTurnBacks = other.magmaTurnBacks;
             swimHandoffLogAt = other.swimHandoffLogAt;
             swimSettleWindowMs = other.swimSettleWindowMs;
             swimSettleTries = other.swimSettleTries;
@@ -144,6 +151,7 @@ namespace ai
             plannedRouteSplineId = 0;
             plannedRouteSplineEnd = WorldPosition();
             plannedRouteSplineEndSet = false;
+            directFollowerSplineId = 0;
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
@@ -238,6 +246,9 @@ namespace ai
         uint32 plannedRouteSplineId = 0;
         WorldPosition plannedRouteSplineEnd;
         bool plannedRouteSplineEndSet = false;
+        // Spline id a direct step's follower launched across the hole: a woken follow must not clear it before the follower lands
+        // (RemoteCommander::DirectFollowerSplineRunning, checked in FollowAction::Execute).
+        uint32 directFollowerSplineId = 0;
         // What the last long-route rebuild was asked and produced (TravelRouteCachePolicy.h):
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.
@@ -283,6 +294,13 @@ namespace ai
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
+        // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
+        // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
+        uint32 playerOrderMs = 0;
+        // #1265: the exit latch of the leave-the-magma rule and the personal chase-route wait after it (RunnerLiquidPolicy.h ExitLatch). clear() leaves it alone.
+        ai::ExitLatch exitLatch;
+        // #1265: where the leave-the-magma reaction turned the bot back, for the retry cap (MagmaHazardPolicy.h). clear() leaves it alone.
+        ai::MagmaTurnBacks magmaTurnBacks;
         // Wall-clock of the last "swim hand-off" log line (one per bot per 10 s, MovementActions.cpp);
         // clear() leaves it alone.
         time_t swimHandoffLogAt = 0;

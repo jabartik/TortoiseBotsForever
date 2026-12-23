@@ -54,8 +54,12 @@ class RescueReadWiring(unittest.TestCase):
         self.assertIn("fx::RescueUnitIgnored(o, partyLowest)", body("RescueCreatureIgnored"))
         self.assertIn("lowest, c.rec ? c.rec->run.plan : nullptr}", body("ReadRescueFacts"))
         self.assertIn("lowest, plan}", body("NearestPointHostile"))
+        self.assertIn("lowest = fx::RescueLowestWithMember(lowest, extraLevel);", body("NearestPointHostile"))
         run = open(os.path.join(ROOT, "forever/src/host/run/TbRun.cpp"), encoding="utf-8").read()
         self.assertIn("NearestPointHostile(lead, p.x, p.y, p.z, unit, &read, run.plan, /*loneTrashGate=*/false)", run)
+        self.assertIn("NearestPointHostile(lead, pending.x, pending.y, pending.z, unit, &read, rec.run.plan, false,", run)
+        self.assertIn("bot ? bot->GetLevel() : 0u", run)
+        self.assertIn("rec.run.plan, /*loneTrashGate=*/false, bot->GetLevel())", run)
 
     def test_lone_trash_is_dropped_only_for_the_resume_gate(self):
         # #1021: the lone-trash drop is the resume gate's check only. ReadRescueFacts drops it behind loneTrashGate, and the glue passes
@@ -77,7 +81,7 @@ class RescueReadWiring(unittest.TestCase):
         self.assertEqual(note.count("DropLoneTrash(found"), 1)
         with open(os.path.join(ROOT, "forever/src/host/run/TbRunFacts.h"), encoding="utf-8") as f:
             header = f.read()
-        self.assertIn("ai::DungeonPlan const* plan = nullptr, bool loneTrashGate = false);", header)
+        self.assertIn("ai::DungeonPlan const* plan = nullptr, bool loneTrashGate = false, std::uint32_t extraLevel = 0);", header)
 
     def test_scan_is_wider_than_the_filter(self):
         self.assertEqual(SRC.count("Cell::VisitAllObjects(x, y, map, searcher, DungeonRun::kRescueEvadeVisitYd)"), 2)

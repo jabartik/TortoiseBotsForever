@@ -1613,6 +1613,58 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             std::printf("hold read radius: at-least data holds read 50 yd, others their radius: ok\n");
     }
     {
+        // #1265: a row that owns its pack through the run's binding (Dire Maul West leg 2 seq 44: own patrol 20300218, another patrol
+        // 20300213 passes 0.33 yd from its centre). A fresh target must be a bound spawn (or one of its formation, which the host
+        // sets on authoredSpawn); one already in the fight is handled as before; a row without a binding is unchanged.
+        fx::CreatureObs own, foreign, fighting, plain;
+        own.stepAuthoredSpawn = true; own.authoredSpawn = true; own.sharedStrict = true;
+        foreign.stepAuthoredSpawn = true; foreign.authoredSpawn = false; foreign.sharedStrict = true;
+        fighting = foreign;
+        fighting.engaged = true; fighting.inCombat = true;
+        plain = foreign;
+        plain.sharedStrict = false;
+        bool ok = !fx::SharedRowForeign(own, false) && fx::SharedRowForeign(foreign, false) &&
+            !fx::SharedRowForeign(foreign, true) && !fx::SharedRowForeign(fighting, false) && !fx::SharedRowForeign(plain, false);
+        // The bound pack as the pull read lists it: dead own spawn (the foreign patrol is not among them) reads dead; an alive
+        // patrol 186 yd away or an unread spawn is not dead and is named; an inactive pool slot is absent.
+        DungeonRun::PackSpawnFact dead, alive, unread, pooledOut;
+        dead.spawnId = 20300218; dead.entry = 11000;
+        alive.spawnId = 20300219; alive.entry = 11000; alive.alive = true;
+        unread.spawnId = 20300220; unread.entry = 11001; unread.unread = true;
+        pooledOut.spawnId = 20300221; pooledOut.poolInactive = true; pooledOut.unread = true;
+        ok = ok && fx::SharedPackReadsDead({ dead }) && fx::SharedPackReadsDead({ dead, pooledOut }) &&
+            !fx::SharedPackReadsDead({}) && !fx::SharedPackReadsDead({ dead, alive }) && !fx::SharedPackReadsDead({ dead, unread });
+        ok = ok && fx::SharedPackLeftText({ dead, pooledOut }).empty() &&
+            fx::SharedPackLeftText({ dead, alive }) == "11000 spawn 20300219 alive" &&
+            fx::SharedPackLeftText({ dead, unread }) == "11001 spawn 20300220 not read";
+        // The early finish of a dead shared pack (round 5): a wipe's recovery still to run holds it, as does a dead member.
+        ok = ok && fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(false, false, 0, 0, true, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 1, false, false, { dead }) && !fx::SharedPackEarlyDone(false, true, 0, 0, false, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 1, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(true, false, 0, 0, false, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead, alive });
+        if (fx::SharedPackEarlyDone(false, false, 0, 0, false, true, { dead }))   // a living escort of the entry stands in the row
+            failures.push_back("living escort: a dead bound pack with a living unit of the row open must not finish early");
+        // The row is strict as a whole (round 6): an entry of no bound spawn (B) has no authored spawn, so its idle patrol is foreign; the
+        // escort of a bound leader (authoredSpawn set by the host) is the pack's and may be fought.
+        fx::CreatureObs entryB, escort;
+        entryB.stepAuthoredSpawn = true; entryB.authoredSpawn = false; entryB.sharedStrict = true;
+        escort = entryB;
+        escort.authoredSpawn = true;
+        ok = ok && !fx::SharedRowForeign(escort, false);
+        if (!fx::SharedRowForeign(entryB, false))
+            failures.push_back("foreign B patrol: an entry of no bound spawn must be foreign on a binding row");
+        // The leader's body is gone (the core nulls its pointer, only its spawn id stays): the escort still follows a bound spawn.
+        struct Bound { std::uint32_t spawnId; };
+        std::vector<Bound> boundLeaders{ { 20300218 } };
+        ok = ok && !fx::LeaderIsBoundSpawn(20300213, boundLeaders) && !fx::LeaderIsBoundSpawn(0, boundLeaders);
+        if (!fx::LeaderIsBoundSpawn(20300218, boundLeaders))
+            failures.push_back("leader's body gone: a bound leader's spawn id must still bind its escort");
+        if (!ok)
+            failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
+        else
+            std::printf("binding row foreign target and dead pack: ok\n");
+    }
+    {
         // TBF #1055: a crew-guard hold (Zul'Farrak's pyramid, key NPC Weegli 7607). The glue's unit read keeps whom a unit is on and where
         // that friendly creature stands; the key NPC is searched on every step from the hold to his gossip row (alive, a corpse, nobody).
         ai::PlanStep hold;
@@ -3199,6 +3251,43 @@ void StandPullAwayLocateChecks(std::vector<std::string>& failures)
 // The compiled ReadTaskFacts -> TaskStep probe: the task bag read's completeness, row, holder guids and remaining
 // lifetimes reach the policy; an omitted member retries before pausing; a dead holder keeps its distinct split note;
 // a fresh Open prefers the longest-lived available holder and a pinned order keeps its carrier.
+// Which unit rows assign a spawn to a later step (fx::LaterRowAssignsSpawn, behind OwnUnitFact::spawnOfLaterRow): only an
+// exact match, only after the current step, only for a step the party's faction plays.
+void LaterRowSpawnChecks(std::vector<std::string>& failures)
+{
+    ai::PlanStep current;
+    current.leg = 4;
+    current.seq = 4;
+    ai::PlanStep later;
+    later.leg = 4;
+    later.seq = 6;
+    ai::PlanStep earlier;
+    earlier.leg = 4;
+    earlier.seq = 2;
+    ai::PlanStep otherLeg;
+    otherLeg.leg = 5;
+    otherLeg.seq = 1;
+    ai::PlanStep horde = later;
+    horde.flags |= ai::kPlanFlagHorde;
+    ai::PlanStep alliance = later;
+    alliance.flags |= ai::kPlanFlagAlliance;
+    std::uint32_t const spawn = 24668345;
+    auto check = [&](bool got, bool want, char const* what)
+    {
+        if (got != want)
+            failures.push_back(std::string("later-row spawn assignment: ") + what);
+    };
+    check(fx::LaterRowAssignsSpawn(current, &later, true, spawn, ai::kPlanFlagAlliance), true, "an exact match in a later step");
+    check(fx::LaterRowAssignsSpawn(current, &later, false, spawn, ai::kPlanFlagAlliance), false, "a Near spawn is no assignment");
+    check(fx::LaterRowAssignsSpawn(current, &current, true, spawn, ai::kPlanFlagAlliance), false, "the current step");
+    check(fx::LaterRowAssignsSpawn(current, &earlier, true, spawn, ai::kPlanFlagAlliance), false, "an earlier step");
+    check(fx::LaterRowAssignsSpawn(current, &otherLeg, true, spawn, ai::kPlanFlagAlliance), true, "a later leg");
+    check(fx::LaterRowAssignsSpawn(current, &horde, true, spawn, ai::kPlanFlagAlliance), false, "the other faction's row");
+    check(fx::LaterRowAssignsSpawn(current, &alliance, true, spawn, ai::kPlanFlagAlliance), true, "the party's own faction's row");
+    check(fx::LaterRowAssignsSpawn(current, &later, true, 0, ai::kPlanFlagAlliance), false, "no spawn id");
+    check(fx::LaterRowAssignsSpawn(current, nullptr, true, spawn, ai::kPlanFlagAlliance), false, "no step for the row");
+}
+
 void TaskBagProbeChecks(std::vector<std::string>& failures)
 {
     ai::DungeonPlan plan;
@@ -3393,6 +3482,7 @@ int main(int argc, char** argv)
         ChaseRowOwnChecks(bad);
         LootCorpseChecks(bad);
         TaskBagProbeChecks(bad);
+        LaterRowSpawnChecks(bad);
         for (std::string const& b : bad)
             fail(b);
         std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");

@@ -83,6 +83,9 @@ struct StayWalkBackoff
     // farther than this from the point, when that is under the follow range. 0: the follow range alone. It belongs to the keyed point
     // above: a new stay point (StayWalkTrack) or an explicit order (StayWalkOrdered) starts the whole struct over, range included.
     float rangeYd = 0.0f;
+    // #1265: whether the stay point itself lies in a damaging liquid (magma, a liquid that names a damage spell): -1 not read yet, 0 no, 1 yes.
+    // Read once per stay point: it belongs to the keyed point, so a new stay point (StayWalkTrack) or an order (StayWalkOrdered) starts it over.
+    std::int8_t pointWet = -1;
 };
 
 // The stay point of the counts: a different point starts them over.

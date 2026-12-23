@@ -240,7 +240,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
         o.x = step.x;
         o.y = step.y;
         o.z = step.z;
-        if (step.kind == PlanStepKind::Move || step.kind == PlanStepKind::MoveDirect)
+        if (step.kind == PlanStepKind::Move || step.kind == PlanStepKind::MoveDirect || step.kind == PlanStepKind::Sneak)
         {
             if (step.x != 0.0f || step.y != 0.0f || step.z != 0.0f)
                 o.walkPoint = true;

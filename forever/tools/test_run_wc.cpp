@@ -3305,7 +3305,8 @@ void TestEscortReadRules(ai::DungeonPlan const* plan)
         CHECK(escortOrders == DungeonRun::kGuardOrdersPerUnit);  // its own retries, no more
         CHECK(at.guardUnitOrders[7845] == DungeonRun::kGuardOrdersPerUnit);
         CHECK(picked);
-        CHECK(at.guardOrders == 1);             // only the pick-up's own order: the escort orders charged nothing
+        CHECK(at.guardPicks == 1);              // only the pick-up's own order, in the pick-ups' own budget
+        CHECK(at.guardOrders == 0);             // the engage budget: the escort orders charged nothing
     }
 }
 

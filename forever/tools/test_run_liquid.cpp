@@ -2,8 +2,10 @@
 //   g++ -std=c++17 -Wall -Wextra -I. forever/tools/test_run_liquid.cpp -o /tmp/t && /tmp/t
 // Each case names what it would have been on the code before the fix.
 #include "forever/src/host/run/TbRunLiquid.h"
+#include "ai/playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -458,6 +460,141 @@ int main()
     CHECK(DR::TeleportLandingLiquidOk(true, false, false, false, false));        // dry stays a landing
     CHECK(!DR::TeleportLandingLiquidOk(true, true, false, false, false));        // a damaging liquid at the point
     CHECK(!DR::TeleportLandingLiquidOk(true, false, true, false, false));        // ... or at the landing height
+
+    // ---- #1265: the run's own walk out of a damaging liquid (ExitPrefix): a 12 yd way out is taken, a step move over it is not ----
+    {
+        // A pool at x 0..12 (the lead bot stands in it), dry from there on: the exit order accepts it, the step rules (kStartPrefixMaxYd 10) refuse it.
+        auto pool = [](float x, float, float) { return x <= 12.0f; };
+        std::vector<P> out12 = { {0, 0, 0}, {30, 0, 0} };
+        CHECK(!L::PathExitRefused(out12, out12.size(), pool));                          // exit order: 12 yd of magma, accepted
+        auto swimPool = [](float x, float, float) { return x <= 12.0f ? L::SwimWay::Refused : L::SwimWay::Dry; };
+        L::SwimState step;
+        step.startPrefixOk = true;
+        CHECK(L::PathSwimRefused(out12, out12.size(), swimPool, &step));               // a step move: refused, as before (kStartPrefixMaxYd stays 10)
+        CHECK(L::kStartPrefixMaxYd == 10.0f && L::kExitPrefixMaxYd == 30.0f);
+        // 31 yd of magma before the dry floor is refused, 28 yd is not.
+        auto pool31 = [](float x, float, float) { return x <= 31.0f; };
+        auto pool28 = [](float x, float, float) { return x <= 28.0f; };
+        std::vector<P> long40 = { {0, 0, 0}, {60, 0, 0} };
+        CHECK(L::PathExitRefused(long40, long40.size(), pool31));
+        CHECK(!L::PathExitRefused(long40, long40.size(), pool28));
+        // wet -> dry -> wet is refused (a second pool on the way), and a wet end is refused, a route that never leaves it too.
+        auto twoPools = [](float x, float, float) { return x <= 5.0f || (x >= 20.0f && x <= 24.0f); };
+        CHECK(L::PathExitRefused(long40, long40.size(), twoPools));
+        auto wetEnd = [](float x, float, float) { return x <= 5.0f || x >= 50.0f; };
+        CHECK(L::PathExitRefused(long40, long40.size(), wetEnd));
+        auto allWet = [](float, float, float) { return true; };
+        CHECK(L::PathExitRefused(out12, out12.size(), allWet));
+        // A dry start is the old rule: any wet sample after it refuses.
+        auto ahead = [](float x, float, float) { return x >= 10.0f && x <= 12.0f; };
+        CHECK(L::PathExitRefused(out12, out12.size(), ahead));
+        // Where it was refused: the first sample past the prefix's length.
+        L::ExitPrefix where;
+        CHECK(L::PathExitRefused(long40, long40.size(), pool31, &where));
+        float wx = 0, wy = 0, wz = 0;
+        where.Where(wx, wy, wz);
+        CHECK(wx > 29.0f && wx < 33.0f);
+        // The point rule: a 0x01 sample (over the surface) 0.7 yd above the surface is dry, 0.5 yd above is wet; contact bits are wet whatever the level.
+        CHECK(!L::ExitPointWet(0x01, 10.0f, 10.7f, L::kWadeTypeMagma, false));
+        CHECK(L::ExitPointWet(0x01, 10.0f, 10.5f, L::kWadeTypeMagma, false));
+        CHECK(L::ExitPointWet(0x02, 10.0f, 10.0f, L::kWadeTypeMagma, false));
+        CHECK(L::ExitPointWet(0x04, 5.0f, 10.0f, L::kWadeTypeMagma, false));
+        CHECK(!L::ExitPointWet(0, 99.0f, 0.0f, L::kWadeTypeMagma, false));
+        // Water and plain slime (no damage spell) are no damage: nothing changes for them, in a pool or a cave (entry 21, flags 0x0).
+        CHECK(!L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeWater, false));
+        CHECK(!L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeSlime, false));
+        CHECK(!L::ExitPointWet(0x08, 10.0f, 10.0f, 0x0, false));
+        CHECK(L::ExitPointWet(0x04, 10.0f, 10.0f, L::kWadeTypeSlime, true));            // slime with a damage spell
+        CHECK(L::ExitPointWet(0x08, 10.0f, 10.0f, L::kWadeTypeDarkWater, false));       // dark water
+    }
+
+    // ---- #1265: the leave-the-magma exit is chosen by its real way, judged as the run's walk out ----
+    {
+        // Dry ground only at (6, 0) and (-9, 0). The way to the near one is 38 yd through the magma, the way to the far one straight.
+        auto const dryAt = [](float px, float py) { return std::fabs(py) < 1.0f && (std::fabs(px - 6.0f) < 1.0f || std::fabs(px + 9.0f) < 1.0f); };
+        auto const wet = [dryAt](float px, float py, float) { return !dryAt(px, py); };
+        auto const floorAt = [](float, float, float) { return 0.0f; };
+        auto const visible = [](float, float, float) { return true; };
+        float nearWayBend = 16.0f;
+        auto const wayYd = [wet, &nearWayBend](float px, float, float)
+        {
+            std::vector<P> way = { {0, 0, 0} };
+            if (px > 0.0f)
+                way.insert(way.end(), { {0, nearWayBend, 0}, {6, nearWayBend, 0}, {6, 0, 0} });
+            else
+                way.push_back({-9, 0, 0});
+            return L::ExitWayYd(way, way.size(), wet);
+        };
+        float x = 0, y = 0, z = 0;
+        std::uint32_t next = 0;
+        ai::ExitRejects none;
+        CHECK(wayYd(6.0f, 0.0f, 0.0f) < 0.0f);                          // 38 yd: more than the 30 the exit judge takes
+        float const straight = wayYd(-9.0f, 0.0f, 0.0f);
+        CHECK(straight > 8.9f && straight < 9.1f);
+        CHECK(ai::FindNearestExitByWay(0, 0, 0, floorAt, wet, visible, wayYd, ai::DryExitPrefer(), none, 0, ai::kLeaveExitMaxQueries,
+            x, y, z, next));
+        CHECK(x < -8.9f);
+        // A way the judge takes (20 yd) still loses to a shorter one further off.
+        nearWayBend = 7.0f;
+        CHECK(wayYd(6.0f, 0.0f, 0.0f) > 19.9f);
+        CHECK(ai::FindNearestExitByWay(0, 0, 0, floorAt, wet, visible, wayYd, ai::DryExitPrefer(), none, 0, ai::kLeaveExitMaxQueries,
+            x, y, z, next));
+        CHECK(x < -8.9f);
+        // Out of queries with a way in hand: it is taken.
+        CHECK(ai::FindNearestExitByWay(0, 0, 0, floorAt, wet, visible, wayYd, ai::DryExitPrefer(), none, 0, 1, x, y, z, next));
+        CHECK(x > 5.9f);
+        // A wet end and a second pool after dry floor are refused, and a route of one point is none.
+        std::vector<P> const wetEnd = { {0, 0, 0}, {20, 0, 0} };
+        CHECK(L::ExitWayYd(wetEnd, wetEnd.size(), wet) < 0.0f);
+        CHECK(L::ExitWayYd(wetEnd, 1, wet) < 0.0f);
+    }
+
+    // ---- the second look: a sample refused for depth over a floor the read missed (City of Dalaran) ----
+    // The room's floor is 0.2 yd under water at 58.1 with stone islands at 58.6; the walking path lies just under an island's
+    // top, the read from there finds the void below. `scene` answers the core's read: from above the island it finds the stone.
+    struct Scene
+    {
+        float level = 58.1f, voidZ = 45.0f, floorZ = 58.6f;
+        std::uint32_t status = 0x01, flags = L::kWadeTypeWater;
+        int floorAsked = 0;
+    };
+    auto look = [](Scene& s, float z)
+    {
+        auto read = [&s](float, float, float pz)
+        {
+            L::LiquidRead r;
+            if (s.floorZ > -1000.0f && pz >= s.floorZ && s.level <= s.floorZ)
+                return r;                                               // over the stone: no liquid
+            r.status = s.status;
+            r.level = s.level;
+            r.depthLevel = s.voidZ;
+            r.typeFlags = s.flags;
+            return r;
+        };
+        auto floorAt = [&s](float, float, float, float) { ++s.floorAsked; return s.floorZ; };
+        return L::WadeSampleOf(214.8f, 312.5f, z, read, floorAt);
+    };
+    // (a) the three refused points of the run: depth 13.1, 8.9 and 62.2 yd, the stone 0.2-0.3 above: dry.
+    CHECK(L::WadePointOf(0x01, 58.1f, 45.0f, 58.4f, L::kWadeTypeWater) == L::WadeWay::Refused);   // the first read alone
+    { Scene s; CHECK(look(s, 58.4f) == L::WadeWay::Dry); }
+    { Scene s; s.voidZ = 49.2f; CHECK(look(s, 58.4f) == L::WadeWay::Dry); }
+    { Scene s; s.voidZ = -4.1f; CHECK(look(s, 58.3f) == L::WadeWay::Dry); }
+    // (b) the trench at the Circle, 14.9 deep from both heights: no floor above, refused.
+    { Scene s; s.voidZ = 43.2f; s.floorZ = -100000.0f; CHECK(look(s, 58.4f) == L::WadeWay::Refused && s.floorAsked == 1); }
+    // (c) a floor 1.0 yd above is not the walked floor: refused.
+    { Scene s; s.floorZ = 59.4f; CHECK(look(s, 58.4f) == L::WadeWay::Refused); }
+    // (d) magma, slime, dark water: never looked at again.
+    for (std::uint32_t const flags : { L::kWadeTypeMagma, L::kWadeTypeSlime, L::kWadeTypeDarkWater })
+    { Scene s; s.flags = flags; CHECK(look(s, 58.4f) == L::WadeWay::Refused && s.floorAsked == 0); }
+    // (e) a sample in the liquid stays refused, whatever stands above it (a way in the water under a pier): under water, in
+    // water, walking on the surface.
+    for (std::uint32_t const status : { 0x08u, 0x04u, 0x02u })
+    { Scene s; s.status = status; CHECK(look(s, 57.9f) == L::WadeWay::Refused && s.floorAsked == 0); }
+    // (f) liquid over the floor found (the read from it sees a surface above it): refused.
+    { Scene s; s.level = 58.8f; s.floorZ = 58.6f; s.status = 0x01; CHECK(look(s, 58.4f) == L::WadeWay::Refused); }
+    // (g) a sample that is not refused is not looked at again.
+    { Scene s; s.voidZ = 57.9f; CHECK(look(s, 58.4f) == L::WadeWay::Shallow && s.floorAsked == 0); }
+    { Scene s; s.status = 0; CHECK(look(s, 58.4f) == L::WadeWay::Dry && s.floorAsked == 0); }
 
     if (failures)
         return 1;

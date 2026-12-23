@@ -83,7 +83,7 @@ class Review(unittest.TestCase):
 
     def test_straight_moves_read_the_line(self):
         self.assertIn("liquid::SegmentPrefixRefusedOnMap(lead->GetMap()", self.runorders)
-        check = function_body(self.runorders, r"MoveCheck CheckLeadMove\(Player\* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,\s*bool keepWay = false\)\s*\{")
+        check = function_body(self.runorders, r"MoveCheck CheckLeadMove\(Player\* mover, MovePoint point, bool fromRun, bool gather, bool wade, bool swim,\s*bool keepWay = false, bool exitOrder = false\)\s*\{")
         self.assertIn("liquid::PathPrefixRefused", check)
         self.assertIn("liquidOnWay", check)
         # round 2: no blanket exemption for a wet origin, validation and execution use the same prefix rule
@@ -94,7 +94,7 @@ class Review(unittest.TestCase):
     # 4
     def test_instance_is_remembered(self):
         # #225 (GM observer exemption and the run's self-recover) added `size_t fromStep` to StartRun.
-        start = function_body(self.run, r"StartOutcome StartRun\(Player\* leader, ai::DungeonPlan const\* plan, uint32 nowMs, size_t fromStep, size_t untilStep,\s*std::string const& untilText, size_t walkFrom\)\s*\{")
+        start = function_body(self.run, r"StartOutcome StartRun\(Player\* leader, ai::DungeonPlan const\* plan, uint32 nowMs, size_t fromStep, size_t untilStep,\s*std::string const& untilText, size_t walkFrom, bool dry, RunRec const\* replacing\)\s*\{")
         self.assertIn("rec->instanceId = leader->GetInstanceId()", start)
         tick = function_body(self.run, r"void TickRun\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("lead->GetInstanceId() != rec.instanceId", tick)

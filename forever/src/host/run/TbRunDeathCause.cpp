@@ -36,6 +36,12 @@ bool Take(std::uint64_t victim, std::uint32_t nowMs, DeathCause& out)
     return TakeDeathCause(victim, nowMs, out);
 }
 
+bool Peek(std::uint64_t victim, std::uint32_t nowMs, DeathCause& out)
+{
+    std::lock_guard<std::mutex> lock(TableMutex());
+    return PeekDeathCause(victim, nowMs, out);
+}
+
 } // namespace deathcause
 } // namespace run
 } // namespace TortoiseBots

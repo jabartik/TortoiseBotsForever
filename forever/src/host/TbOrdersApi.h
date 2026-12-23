@@ -7,6 +7,8 @@
 #include "ObjectGuid.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 
 class Player;
@@ -46,14 +48,19 @@ struct OrderSpec
     uint32 map = 0;
     uint32 instance = 0;        // move-direct: the Map instance the point was made in (0 = not recorded); two copies of a dungeon share the map id
     // move-direct: a direct step's follower crossing (see DirectFollowerJoin), and the launch it walks to first: the lead bot's spot on the navmesh.
+    // Its x/y/z carry the verified landing point (z its resolved floor); the executor re-checks landing before sending the route.
     uint8 directJoin = DirectJoinNone;
     float launchX = 0, launchY = 0, launchZ = 0;
+    // stay: a direct step's landed follower hold (review r5 H2). x/y/z carry the verified landing point (z its floor) and
+    // map/instance its copy; the executor re-checks landing before applying the hold and reports fail:not-landed if it moved.
+    bool directHold = false;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;
     bool precisePoint = false; // come: the item circle is smaller than the stay arrival range
     bool disengage = false;     // come: a fall back. Stops the swing, the cast and the pet's attack, and holds the bot passive on the way.
     bool placed = false;        // come: a placement's own order (`.tb cmd place`). Only this one keeps the combat-time behaviour: no Reset mid-fight and no `stay` in the combat state.
     bool keepCombatStay = false; // come: keep `stay` in the combat state too (a combat-time walk that still needs the stay trigger, e.g. the fight-back member retreat)
+    std::uint64_t combatLootGuid = 0; // come: the in-combat loot body this walk serves (0: not a combat loot walk)
     uint32 retreatRunId = 0;     // come: the fight-back member retreat's run id, step and pull generation (0: not a retreat)
     size_t retreatStep = size_t(-1);
     uint32 retreatGen = 0;       // DungeonRun::StandFightBackRetreatToken
@@ -68,6 +75,10 @@ struct OrderSpec
     // come: the tighter stay range this walk's order asked for (DungeonRun::WithStayRange; 0 = the follow range). The bot's stay walk judges arrival
     // by it for this order's stay point only (TortoiseBots::StayWalkSetRange).
     float stayRangeYd = 0.0f;
+    // come: a bot that holds `passive` when the order runs keeps it through the walk. The `stay` movement mode takes `passive` off in all
+    // three states, which would end a sneak row's quiet the moment the walk starts. A bot without it gets none, so a walk that runs after the
+    // quiet was given back never turns anybody passive again.
+    bool keepPassive = false;
     uint32 losSerial = 0;       // the line-of-sight pull's move number (DungeonRun::Run::losMoveSerial): the hold this order places carries it
 };
 
@@ -178,7 +189,8 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how);
 // (a hand-typed `.tb order` stays); the bot's last result becomes `fail:cancelled`. Returns how many. `EndRunPull` ends a pull the run started on this bot: the
 // pull strategy's "end pull" (tank) and the bot's own pull join window / hold (every member), so no pull hold or pullback return outlives the run.
 // Both are safe on a bot with no queue, no engine or no pull. World thread only.
-uint32 CancelRunOrders(ObjectGuid bot);
+// Supply onlySeq to roll back one dispatch while preserving earlier run orders.
+uint32 CancelRunOrders(ObjectGuid bot, std::optional<uint32> onlySeq = std::nullopt);
 void EndRunPull(Player* bot);
 
 // Automatic placement movement must not undo a successful guard. World thread only.
@@ -209,5 +221,10 @@ bool ReleasePlaceHold(Player* bot, float x, float y, float z);
 // R6 (review item 5): registers (on) or drops (off) a run's leader: while registered, the bot's engine hook keeps it from following its commander when it is out of
 // combat with no pull under way (it holds on `stay` where it stands). The run calls it at start and at its end.
 void HoldRunLead(ObjectGuid bot, bool on);
+
+// Issue #1265: the stay a walk of the exact hop's gather or landing hold left on a bot is given back when its run pauses, is skipped or ends: the bot follows
+// `owner` again (the run leader when the run is bot-led) and the hold remembered for it is forgotten, so a fight's end never replays it. A sight pull's own
+// hold is left alone. False with no engine or no follow taken.
+bool ReleaseHopStay(Player* bot, Player* owner);
 }
 }

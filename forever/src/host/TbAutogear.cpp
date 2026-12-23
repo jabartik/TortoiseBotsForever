@@ -17,6 +17,7 @@
 #include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "runtime/ReplacedGear.h"
 
 #include "Bag.h"
@@ -45,9 +46,11 @@ inline void LogPlayerAutogear(std::string const& line)
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "World.h"
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 #include "runtime/GearItemLevelCapPolicy.h"
 
 #include <algorithm>
@@ -299,6 +302,12 @@ void RunAutogearPass(Player* target,
         for (ai::GearItemCandidate const& cand : candidates)
         {
             RangedAmmoKind const candRanged = RangedKindOf(cand.itemClass, cand.subClass);
+            // The shared judgement (RangedUpgradePolicy.h): a bot pass never takes the pull's weapon for one the bot
+            // cannot shoot. Skipped like a cap; it never ends the slot's search.
+            if (ammoAwareRanged && !variety.regear && isRanged &&
+                !ai::ItemUsageValue::ShootsAfterRangedSwap(target, PlayerbotAIStorage::Instance().GetAI(target),
+                    sObjectMgr->GetItemTemplate(cand.itemId)))
+                continue;
             if (variety.on)
             {
                 // A bow or gun the bags cannot feed is skipped; it never ends the slot's search.

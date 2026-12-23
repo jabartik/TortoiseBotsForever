@@ -8,11 +8,15 @@
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
+#include "playerbot/FormationStationPolicy.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
 #include "host/TbGuidKey.h"
 #include "MotionMaster.h"
+#include "Pet.h"
 #include "MoveSpline.h"
 #include "PathGenerator.h"
 #include "PointMovementGenerator.h"
@@ -20,6 +24,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
 #include <atomic>
+#include <cstring>
 #include <list>
 #include <unordered_map>
 #include <vector>
@@ -141,6 +146,9 @@ bool StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPull
     float stalledYd = 0.0f;
     if (ai::StandPullHoldStallsPull(leash, facts, stalledYd))
         TortoiseBots::run::NoteStandPullHold(bot, target, blocker);
+    // #1265: a tank with no floor within a few yards below it (on the link over the pit) finishes its walk: a stop ends it over the pit.
+    if (ai::LedgeHoldKeepsWalk(bot))
+        return true;
     MotionMaster& mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
     {
@@ -503,10 +511,12 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
 
 bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)
 {
-    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld() || !bot->IsInCombat())
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())
         return false;
     if (PlayerbotAI::IsTank(bot, true))
     {
+        if (!bot->IsInCombat())
+            return false;
         // The tank is never walked back, but a chase it already runs (a unit inside the chase edge that then moved off, the
         // tank staying in melee reach so its reach never asks again) ends once the unit stands past the edge (#949 review).
         MotionMaster& mm = *bot->GetMotionMaster();
@@ -535,6 +545,11 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
     StandPullSuperviseFacts facts;
     uint64_t tankTarget = 0;
     if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.reach.tankFighting, tankTarget))
+        return false;
+    // #1265: a member not in combat himself is read too while the party's pull is under way, unless he eats, drinks or loots.
+    bool const busy = ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false) || bot->HasUnitFlag(UNIT_FLAG_LOOTING) ||
+        !bot->GetLootGUID().IsEmpty();
+    if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting, busy))
         return false;
     leash.on = true;
     StandPullReachFacts& reach = facts.reach;
@@ -846,9 +861,68 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || !unit->IsInWorld())
             continue;
-        out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
+        out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+            TortoiseBots::guid::Key(guid)});
     }
     return true;
+}
+
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
+// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
+void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
+{
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
+        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return;
+    StandLeashIdlePacksOf(ai, bot, out);
+}
+
+// Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
+bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
+{
+    return PointSeesPoint(bot, x, y, z, pack.x, pack.y, pack.z);
+}
+
+// The spots that replaced the refused slots of the other members on this map (the same map thread ticks them).
+void ai::FormationTakenSpotsRead(Player* bot, std::vector<ai::FormationStationSpot>& out)
+{
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
+            continue;
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        if (!memberAi || !memberAi->GetAiObjectContext())
+            continue;
+        FormationStationMemory const& station =
+            memberAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
+        if (station.slotRead == FormationSlotRead::Replaced)
+            out.push_back(ai::FormationStationSpot{station.slotX, station.slotY});
+    }
+}
+
+// The slot was just taken away (FormationStationDropsSlot): a follow started toward it, or the station's own walk to it, ends.
+// The follow action then takes the bot by the leader himself.
+void ai::FormationEndSlotMove(Player* bot, Unit* leader, ai::FormationStationMemory const& station)
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    bool const follows = mm.GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == leader;
+    bool walks = false;
+    if (bot->movespline && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        walks = FormationWalkInFlight(station, true, end.x, end.y);
+    }
+    if (!follows && !walks)
+        return;
+    bot->StopMoving();
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
 }
 
 // The party-wait walk's read (WaitStepPolicy.h): the same idle units, each with the height gap the core's aggro check allows
@@ -1793,32 +1867,74 @@ static bool RunnerLiquidWalkOutDue(Player* bot, Unit* target)
 
 // #1265: the ledge hold v2 (LedgeHoldPolicy.h): only the chase of a hostile unit beyond the current row's ledge
 // line is refused/ended. Targets stay, attacks from where the member stands stay, and nothing else moves differently.
-bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::LedgeHoldBeyondFor(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!ai || !bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
         sServerFacade.IsFriendlyTo(bot, target))
         return false;
+    // Read for the row in and out of combat (a chase before the pull is as much a walk over the pit as one in the fight). The pet's
+    // order is read on the pets' row, which lasts until the marked row's fight is over.
     ai::LedgeHold hold;
-    if (!TortoiseBots::run::LedgeHoldOfMember(bot, hold))
+    bool const forPet = source && std::strcmp(source, "pet") == 0;
+    if (!(forPet ? TortoiseBots::run::LedgeHoldPetRowOfMember(bot, hold) : TortoiseBots::run::LedgeHoldRowOfMember(bot, hold)))
+        return false;
+    // A member already in the pit (the line ignores height) is never refused: he must be able to come back.
+    if (ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()))
         return false;
     // Player control first: an explicit player's or GM's attack order is not the run's automation (the same distinction
     // the stand-pull leash makes; the run's own orders carry its automated mark).
     if (StandPullPlayerOrdered(ai, target))
         return false;
-    return ai::LedgeHoldBeyond(hold, target->GetPositionX(), target->GetPositionY());
+    bool const beyond = ai::LedgeHoldBeyond(hold, target->GetPositionX(), target->GetPositionY());
+    if (beyond && source)
+        LedgeHoldNote(bot, target, source);
+    return beyond;
 }
 
-bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target)
+void ai::LedgeHoldNote(Player* bot, Unit* target, char const* source)
+{
+    if (!bot || !target || !source)
+        return;
+    TortoiseBots::run::NoteLedgeHold(bot, source, target->GetEntry(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+}
+
+bool ai::LedgeHoldReachBlocked(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!LedgeHoldBeyondFor(ai, bot, target))
         return false;
-    return ai::LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target));
+    if (!ai::LedgeHoldChaseBlocked(true, RunnerLiquidWalkOutDue(bot, target)))
+        return false;
+    LedgeHoldNote(bot, target, source);
+    return true;
 }
 
-bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+bool ai::LedgeHoldMemberOnNoFloor(Player* bot)
 {
-    if (!LedgeHoldReachBlocked(ai, bot, target))
+    if (!bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
+    float const z = bot->GetPositionZ();
+    float const floorZ = GetHeightCompat(bot->GetMap(), bot->GetPositionX(), bot->GetPositionY(), z);
+    return !ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
+}
+
+bool ai::LedgeHoldKeepsWalk(Player* bot)
+{
+    if (!bot)
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    return LedgeHoldMemberOnNoFloor(bot);
+}
+
+bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
+{
+    if (!LedgeHoldReachBlocked(ai, bot, target, source))
+        return false;
+    // A member with no floor within a few yards below him stands on the link over the pit: the chase is refused but his walk is
+    // never cut short there (a stop ends it over the pit); he finishes it.
+    if (LedgeHoldMemberOnNoFloor(bot))
+        return true;
     MotionMaster& mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
     {
@@ -1838,7 +1954,278 @@ void ai::LedgeHoldSupervise(PlayerbotAI* ai, Player* bot)
         return;
     Unit* const chaseTarget = sServerFacade.GetChaseTarget(bot);
     if (chaseTarget)
-        LedgeHoldReachHeld(ai, bot, chaseTarget);
+        LedgeHoldReachHeld(ai, bot, chaseTarget, "chase");
+}
+
+namespace
+{
+// Whether a unit has a floor within a few yards below its feet (the glue's floor read; ai::LedgeHoldFloorBelow).
+bool LedgeHoldUnitHasFloor(Unit* unit)
+{
+    if (!unit || !unit->IsInWorld() || !unit->GetMap())
+        return false;
+    float const z = unit->GetPositionZ();
+    float const floorZ = GetHeightCompat(unit->GetMap(), unit->GetPositionX(), unit->GetPositionY(), z);
+    return ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
+}
+
+// The net's read of one mover's motion: the launched spline's remaining points; with none live, the target spot of a chase or follow
+// generator. `name` is the generator's name for the event; false when there is no motion to read.
+bool LedgeHoldNetRemaining(Unit* mover, char const*& name, std::vector<ai::LedgeHoldXY>& remaining, float& endX, float& endY, float& endZ)
+{
+    MotionMaster* const mm = mover->GetMotionMaster();
+    if (!mm)
+        return false;
+    uint32 const type = mm->GetCurrentMovementGeneratorType();
+    name = type == CHASE_MOTION_TYPE ? "chase" : type == FOLLOW_MOTION_TYPE ? "follow" : type == POINT_MOTION_TYPE ? "point" : "spline";
+    remaining.clear();
+    if (mover->movespline && mover->movespline->Initialized() && !mover->movespline->Finalized())
+    {
+        if (mover->movespline->isFalling())
+            return false;
+        auto const& spline = mover->movespline->_Spline();
+        for (int32 i = std::max(0, mover->movespline->_currentSplineIdx()) + 1; i <= spline.last() && i < spline.getPointCount(); ++i)
+        {
+            G3D::Vector3 const& p = spline.getPoint(i);
+            remaining.push_back(ai::LedgeHoldXY{p.x, p.y});
+            endX = p.x;
+            endY = p.y;
+            endZ = p.z;
+        }
+        return !remaining.empty();
+    }
+    // A chase generator without a spline yet walks to its target. A follow generator without one is not moving (its slot is the formation's,
+    // not the followed unit's centre): no motion, nothing to read; the spline it launches is read on the next check.
+    if (type == CHASE_MOTION_TYPE)
+    {
+        Unit* const target = sServerFacade.GetChaseTarget(mover);
+        if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId() &&
+            ai::LedgeHoldChaseWaitingMotion(mover->ToPlayer() != nullptr, target->GetPositionX(), target->GetPositionY(), remaining))
+        {
+            endX = target->GetPositionX();
+            endY = target->GetPositionY();
+            endZ = target->GetPositionZ();
+            return true;
+        }
+    }
+    return false;
+}
+
+// The route test's verdict on a walk that starts at the member's OWN spot (never the route's first vertex, which the dispatch may
+// have placed elsewhere) and visits `vertices` in order (ai::LedgeHoldRouteCrosses). Named in the `ledge-hold` event (source "route",
+// the last vertex as the end point) when refused.
+bool LedgeHoldRouteVerdict(Player* bot, ai::LedgeHold const& hold, std::vector<G3D::Vector3> const& vertices)
+{
+    if (vertices.empty() || ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()))
+        return false;
+    std::vector<ai::LedgeHoldXY> route;
+    route.reserve(vertices.size() + 1);
+    route.push_back(ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()});
+    for (G3D::Vector3 const& p : vertices)
+        route.push_back(ai::LedgeHoldXY{p.x, p.y});
+    if (!ai::LedgeHoldRouteCrosses(hold, route))
+        return false;
+    TortoiseBots::run::NoteLedgeHold(bot, "route", 0, vertices.back().x, vertices.back().y, vertices.back().z);
+    return true;
+}
+
+// The vertices of the walk from the member's own spot to (x, y, z): the navmesh route (what the core walks), completed with the
+// point itself when the mesh read has none or ends short of it (the read seeds its result with the start point and may be partial).
+std::vector<G3D::Vector3> LedgeHoldWalkVertices(Player* bot, float x, float y, float z)
+{
+    std::vector<WorldPosition> const route = WorldPosition(bot).GetPathTo(WorldPosition(bot->GetMapId(), x, y, z), bot);
+    std::vector<G3D::Vector3> vertices;
+    vertices.reserve(route.size() + 1);
+    for (WorldPosition const& p : route)
+        vertices.push_back(G3D::Vector3(p.getX(), p.getY(), p.getZ()));
+    if (vertices.empty() ||
+        ai::LedgeHoldRouteEndsShort(vertices.size(), vertices.back().x, vertices.back().y, x, y))
+        vertices.push_back(G3D::Vector3(x, y, z));
+    return vertices;
+}
+
+// The hold a step out is judged by; false when nothing is to be refused (no row read, or an exempt member).
+bool LedgeHoldStepOutRead(Player* bot, ai::LedgeHold& hold)
+{
+    if (!bot || !bot->IsInWorld() || !TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    return !ai::LedgeHoldStepOutExempt(bot->IsAlive(), bot->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED),
+        ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()), ai::LedgeHoldMemberOnNoFloor(bot));
+}
+
+// The strict test of `vertices`, walked from the member's own spot: with more than one, the first is that spot (the dispatch
+// replaces it at launch) and is not judged.
+bool LedgeHoldStepOutVerdict(Player* bot, ai::LedgeHold const& hold, std::vector<G3D::Vector3> const& vertices)
+{
+    if (vertices.empty())
+        return false;
+    std::vector<ai::LedgeHoldXY> route;
+    route.reserve(vertices.size());
+    for (std::size_t i = vertices.size() > 1 ? 1 : 0; i < vertices.size(); ++i)
+        route.push_back(ai::LedgeHoldXY{vertices[i].x, vertices[i].y});
+    return ai::LedgeHoldStepOutCrosses(hold, ai::LedgeHoldXY{bot->GetPositionX(), bot->GetPositionY()}, route);
+}
+}
+
+void ai::LedgeHoldNet(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMotionMaster())
+        return;
+    // The key and the row first: nothing else is read without them. The pets' row reaches further than the member's.
+    ai::LedgeHold hold;
+    bool const onRow = TortoiseBots::run::LedgeHoldRowOfMember(bot, hold);
+    ai::LedgeHold petHold = hold;
+    if (!onRow && !TortoiseBots::run::LedgeHoldPetRowOfMember(bot, petHold))
+        return;
+    // The member. Out of the net's contract: a charge, an effect motion (Blink, a knockback), a flight, a movement the guard exempted
+    // (a hazard step-out, a player's ordered walk and the exact routes the dispatch sends unchanged) and the chase of a player's target.
+    MotionMaster& mm = *bot->GetMotionMaster();
+    uint32 const type = mm.GetCurrentMovementGeneratorType();
+    bool member = onRow && bot->IsAlive() && !bot->HasUnitState(UNIT_STATE_CHARGING) && type != EFFECT_MOTION_TYPE && !bot->IsFlying() &&
+        !bot->IsInFlight();
+    if (member)
+    {
+        auto& exempt = StandLeashExemptMoves();
+        auto const ignored = exempt.find(TortoiseBots::guid::Key(bot->GetGUID()));
+        if (ignored != exempt.end() &&
+            ((ignored->second.splineId != 0 && bot->movespline && ignored->second.splineId == bot->movespline->GetId()) ||
+             (ignored->second.generator && ignored->second.generator == mm.GetCurrentMovementGenerator())))
+            member = false;
+    }
+    if (member && (type == CHASE_MOTION_TYPE || type == FOLLOW_MOTION_TYPE))
+    {
+        Unit* const chased = sServerFacade.GetChaseTarget(bot);
+        if (chased && StandPullPlayerOrdered(ai, chased))
+            member = false;
+    }
+    char const* name = "spline";
+    std::vector<ai::LedgeHoldXY> remaining;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+    if (member && LedgeHoldNetRemaining(bot, name, remaining, endX, endY, endZ) &&
+        ai::LedgeHoldNetStops(hold, bot->GetPositionX(), bot->GetPositionY(), LedgeHoldUnitHasFloor(bot),
+            ai::LedgeHoldMemberInPit(hold, bot->GetPositionZ()), remaining))
+    {
+        mm.Clear();
+        mm.Clear(MOTION_SLOT_DEFAULT);
+        mm.MoveIdle();
+        bot->StopMoving();
+        std::string const source = std::string("net:") + name;
+        TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
+    }
+    // Every pet and guardian of his, the same way and whatever ordered it (the owner's pet order, the core's pet AI, the bot's own
+    // action). A totem does not walk; a possessed unit is the player's own to steer.
+    std::vector<Unit*> const controlled(bot->m_Controlled.begin(), bot->m_Controlled.end());
+    for (Unit* const pet : controlled)
+    {
+        if (!pet || !pet->ToCreature() || pet->IsTotem() || pet->isPossessed() || !pet->IsAlive() || !pet->IsInWorld() ||
+            pet->GetMapId() != bot->GetMapId() || !pet->GetMotionMaster() || pet->HasUnitState(UNIT_STATE_CHARGING) ||
+            pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE ||
+            (pet->movespline && pet->movespline->Initialized() && !pet->movespline->Finalized() && pet->movespline->isFalling()))
+            continue;
+        char const* petName = "spline";
+        remaining.clear();
+        bool const moving = LedgeHoldNetRemaining(pet, petName, remaining, endX, endY, endZ);
+        Unit* target = pet->GetVictim();
+        if (!target && pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+            target = sServerFacade.GetChaseTarget(pet);
+        if (!moving && !target)
+            continue;
+        if (!ai::LedgeHoldPetNetStops(petHold, pet->GetPositionX(), pet->GetPositionY(), LedgeHoldUnitHasFloor(pet),
+                ai::LedgeHoldMemberInPit(petHold, pet->GetPositionZ()), bot->GetPositionX(), bot->GetPositionY(), target != nullptr,
+                target ? target->GetPositionX() : 0.0f, target ? target->GetPositionY() : 0.0f, remaining))
+            continue;
+        if (!moving)
+        {
+            petName = "idle";
+            endX = target->GetPositionX();
+            endY = target->GetPositionY();
+            endZ = target->GetPositionZ();
+        }
+        // The recall sends the pet to follow its owner: when that walk is itself a way over the line (the owner stands past it) the pet
+        // only ends its attack and holds where it stands.
+        ai::LedgeHoldNetPetRecall(ai, bot, pet,
+            ai::LedgeHoldPetRecallAllowed(petHold, pet->GetPositionX(), pet->GetPositionY(), bot->GetPositionX(), bot->GetPositionY()));
+        std::string const source = std::string("net:pet-") + petName;
+        TortoiseBots::run::NoteLedgeHold(bot, source.c_str(), 0, endX, endY, endZ);
+    }
+}
+
+bool ai::LedgeHoldRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    if (!ai || !bot || path.empty())
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    return LedgeHoldRouteVerdict(bot, hold, path);
+}
+
+bool ai::LedgeHoldWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!ai || !bot || !bot->IsInWorld())
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldRowOfMember(bot, hold))
+        return false;
+    // The navmesh route to the point (what the core walks), the straight line when it has none.
+    std::vector<WorldPosition> const route = WorldPosition(bot).GetPathTo(WorldPosition(bot->GetMapId(), x, y, z), bot);
+    std::vector<G3D::Vector3> vertices;
+    vertices.reserve(route.size() + 1);
+    for (WorldPosition const& p : route)
+        vertices.push_back(G3D::Vector3(p.getX(), p.getY(), p.getZ()));
+    // The mesh read seeds its result with the start point and may be partial: with no route, or one that ends short of the point,
+    // the straight line to the point is what the walk is tested as (the target is appended).
+    if (vertices.empty() ||
+        ai::LedgeHoldRouteEndsShort(vertices.size(), vertices.back().x, vertices.back().y, x, y))
+        vertices.push_back(G3D::Vector3(x, y, z));
+    return LedgeHoldRouteVerdict(bot, hold, vertices);
+}
+
+bool ai::LedgeHoldStepOutArmed(PlayerbotAI* ai, Player* bot)
+{
+    ai::LedgeHold hold;
+    return ai && LedgeHoldStepOutRead(bot, hold) && hold.on;
+}
+
+void ai::LedgeHoldStepOutNote(Player* bot, float x, float y, float z)
+{
+    if (bot)
+        TortoiseBots::run::NoteLedgeHold(bot, "hazard", 0, x, y, z);
+}
+
+bool ai::LedgeHoldStepOutRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path, bool note)
+{
+    ai::LedgeHold hold;
+    if (!ai || !LedgeHoldStepOutRead(bot, hold) || !LedgeHoldStepOutVerdict(bot, hold, path))
+        return false;
+    if (note)
+        ai::LedgeHoldStepOutNote(bot, path.back().x, path.back().y, path.back().z);
+    return true;
+}
+
+bool ai::LedgeHoldStepOutWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z, bool note)
+{
+    ai::LedgeHold hold;
+    if (!ai || !LedgeHoldStepOutRead(bot, hold))
+        return false;
+    if (!LedgeHoldStepOutVerdict(bot, hold, {G3D::Vector3(x, y, z)}) &&
+        !LedgeHoldStepOutVerdict(bot, hold, LedgeHoldWalkVertices(bot, x, y, z)))
+        return false;
+    if (note)
+        ai::LedgeHoldStepOutNote(bot, x, y, z);
+    return true;
+}
+
+bool ai::LedgeHoldPetOnNoFloor(PlayerbotAI* ai, Player* bot, Unit* pet)
+{
+    if (!ai || !bot || !pet || !pet->IsInWorld() || !pet->GetMap())
+        return false;
+    ai::LedgeHold hold;
+    if (!TortoiseBots::run::LedgeHoldOfMember(bot, hold))
+        return false;
+    float const z = pet->GetPositionZ();
+    float const floorZ = GetHeightCompat(pet->GetMap(), pet->GetPositionX(), pet->GetPositionY(), z);
+    return !ai::LedgeHoldFloorBelow(floorZ > INVALID_HEIGHT, z, floorZ);
 }
 
 namespace

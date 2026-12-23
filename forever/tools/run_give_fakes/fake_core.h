@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ai/playerbot/DungeonPlanPolicy.h"
+#include "runtime/SneakRowPolicy.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -785,6 +786,7 @@ struct Run
     ai::DungeonPlan const* plan = nullptr;
     std::size_t step = 0;
     std::string note;
+    struct { sneak::Phase phase = sneak::Phase::Off; } sneakState;
 };
 struct Facts
 {

@@ -31,7 +31,7 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
         self.assertIn("startPos.loadMapAndVMaps(goalPos, lead->GetInstanceId());", read)
         self.assertIn("DungeonRun::kStandPullStepOffArriveYd", read)
         # every verdict: Skip goes on, Snap re-tests sight from the path's end and stores that end, Accept stores the point
-        self.assertIn("case orders::StepOffMeshPick::Skip:\n                continue;", read)
+        self.assertIn("case orders::StepOffMeshPick::Skip:\n                return reject(p, \"path\", yd);", read)
         self.assertIn("if (ai::PlanDistance(end.x, end.y, end.z, stand.x, stand.y, stand.z) > DungeonRun::kBodyPullStepOffYd)", read)
         # the shared sight lambda: current sight to the unit, and for an ahead probe also the blocked ahead sample; each ray counted
         self.assertIn("auto const seesUnit = [&](float cx, float cy, float cz)", read)
@@ -75,7 +75,17 @@ class BodyPullStepOffMeshWiringTest(unittest.TestCase):
                       "                        !o.aheadBlockLead;", FACTS)
         self.assertIn("if (!o.losStand || aheadProbe)\n"
                       "                        ReadStepOffPoint(c.lead, *sightStand, creature->GetPositionX(), creature->GetPositionY(),\n"
-                      "                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries);", FACTS)
+                      "                            creature->GetPositionZ(), bodyRow, aheadProbe, o, c.R().losQueries, c.R().pathQueries,\n"
+                      "                            handle, c.rec->run.plan && DungeonRun::Current(c.rec->run) ? DungeonRun::Current(c.rec->run)->flags : 0u);", FACTS)
+        # round 2: a body row's search turns -12 then +12 deg once the straight ray found nothing, and traces the read
+        read2 = body(FACTS, "bool ReadStepOffPoint(Player* lead,", "\n}\n")
+        self.assertIn("fx::ScanStepOffProbes(stand.x, stand.y, dx, dy, limitYd, bodyRow,", read2)
+        self.assertNotIn("continue;", read2)
+        self.assertIn("step-off read unit=%llx flags=0x%x", read2)
+        self.assertIn("step-off point unit=%llx", read2)
+        pure = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
+        self.assertIn("{0.0f, -kStepOffProbeTurnDeg, kStepOffProbeTurnDeg}", pure)
+        self.assertIn("a < (bodyRow ? 3 : 1)", pure)
 
     def test_pure_helpers_are_declared_with_the_accept_snap_skip_rule(self):
         self.assertIn("enum class StepOffMeshPick : std::uint8_t", ORDERS_PURE)

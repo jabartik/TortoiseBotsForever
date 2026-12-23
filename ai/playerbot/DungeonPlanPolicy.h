@@ -52,6 +52,9 @@ namespace ai
                      // `vendor` (`vendor_count` total, shared over the repeats) first; then wait for object `door` to read `object_state`
         Portal,      // click a nearby portal as a party and verify the same-map landing at x,y,z
         Lua,         // raise the named Tortulua run hook in `hook`, then wait `param` seconds (0-60) without ordering a bot
+        Sneak,       // #1265: the whole party uses item `item` (an invisibility potion) and walks the line from the row before to x,y,z
+                     // (`radius`: arrival, 0 = 3 yd; `timeout_s`: the walk's limit, 0 = 16 s); `entries` are the creatures it is about
+                     // (none of them within 40 yd of the line's start: the party walks without the item). runtime/SneakRowPolicy.h
     };
 
     inline PlanStepKind ParsePlanStepKind(const std::string& text)
@@ -65,6 +68,7 @@ namespace ai
             {"ritual", PlanStepKind::Ritual}, {"hold", PlanStepKind::Hold},
             {"gossip", PlanStepKind::Gossip}, {"use_on", PlanStepKind::UseOn},
             {"quest", PlanStepKind::Quest}, {"lua", PlanStepKind::Lua}, {"portal", PlanStepKind::Portal},
+            {"sneak", PlanStepKind::Sneak},
         };
         for (const auto& k : kinds)
             if (text == k.name)
@@ -121,6 +125,7 @@ namespace ai
             case PlanStepKind::Quest: return "quest";
             case PlanStepKind::Portal: return "portal";
             case PlanStepKind::Lua: return "lua";
+            case PlanStepKind::Sneak: return "sneak";
             default: return "none";
         }
     }
@@ -166,7 +171,7 @@ namespace ai
     constexpr std::uint32_t kPlanFlagNoDefer = 1024;
     // open_proof only: the proof entry is a creature (alive). Taken: 128 kPlanFlagStandPullPathParam, 4194304 kPlanFlagWaitForNpc, 8388608 kPlanFlagQuestOnlyOk, 16777216 kPlanFlagStandPullNoWalk (open PRs), 33554432 kPlanFlagCrewGuard, 67108864 kPlanFlagStandPullFightBack, 134217728 kPlanFlagLandingOnly, 268435456 kPlanFlagPartyBring, 536870912 kPlanFlagStandPullBody, 1073741824 kPlanFlagDoneAttackable, 2147483648 kPlanFlagStealthBait; no free bit left (2097152 is kPlanFlagDoneDataAtLeast; 8192 is kPlanFlagStandPull, a boss or a
     // pull; 16384 is kPlanFlagResetToGossip and 32768 kPlanFlagDeadGossipOk, both a units hold; 65536 kPlanFlagEscortNpc;
-    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull).
+    // 524288 kPlanFlagSwimOk; 1048576 kPlanFlagRestFull on a rest row and kPlanFlagStandPullAssistClear on a pull row).
     constexpr std::uint32_t kPlanFlagProofCreature = 2048;
     // boss only: the boss may stand out of the party's reach by design (Stormwrought Ruins' Eldermaw 62661 swims a
     // pool whose bed is the only navmesh, cut off from the shore; specs/sw-eldermaw.md). Where the step would pause on
@@ -247,6 +252,12 @@ namespace ai
     // Gnomeregan's wall needs the party actually full after the healer reached it at 2-15 % mana in live runs.
     // Any other kind with this flag is refused (BadParam); a rest row with any other flag is refused too.
     constexpr std::uint32_t kPlanFlagRestFull = 1048576;
+    // pull only, together with kPlanFlagStandPull and kPlanFlagStandPullNoWalk, without kPlanFlagStandPullBody or
+    // kPlanFlagStealthBait (the same bit as kPlanFlagRestFull; the loader and every reader check the row's kind): with
+    // TortoiseBots.Run.StandPullAssistClear on, the stand pull holds its shot while another eligible creature outside
+    // the authored pack (not an exact row member) can assist the target now or at its predicted impact, and pauses
+    // after 120 s blocked. Any other kind, or a pull without those two flags or with body/stealth-bait, is refused.
+    constexpr std::uint32_t kPlanFlagStandPullAssistClear = 1048576;
     // hold with kPlanFlagDoneData, no kPlanFlagEncounter: the data's own value only ever rises through the script's phases
     // (Zul'Farrak's pyramid event, data 1: 3 wave 1 ... 7 wave 3, 8 all trolls dead), so the hold is done when the data reads
     // `param` OR MORE, not only exactly `param`. Without it a hold that is entered after the event already passed its phase
@@ -934,7 +945,12 @@ namespace ai
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagProofCreature) && !step.openProof)
             return PlanStepRefusal::BadParam;
-        if ((step.flags & kPlanFlagRestFull) && step.kind != PlanStepKind::Rest)
+        if ((step.flags & kPlanFlagStandPullAssistClear) && step.kind != PlanStepKind::Rest &&
+            step.kind != PlanStepKind::Pull)
+            return PlanStepRefusal::BadParam;
+        if ((step.flags & kPlanFlagStandPullAssistClear) && step.kind == PlanStepKind::Pull &&
+            (!(step.flags & kPlanFlagStandPull) || !(step.flags & kPlanFlagStandPullNoWalk) ||
+             (step.flags & kPlanFlagStandPullBody) || (step.flags & kPlanFlagStealthBait)))
             return PlanStepRefusal::BadParam;
         if ((step.flags & kPlanFlagDoneDataAtLeast) &&
             (step.kind != PlanStepKind::Hold || !(step.flags & kPlanFlagDoneData) || (step.flags & kPlanFlagEncounter)))
@@ -1033,6 +1049,16 @@ namespace ai
                     return PlanStepRefusal::BadParam;
                 if (!step.entries.empty())
                     return PlanStepRefusal::BadEntries;
+                break;
+            case PlanStepKind::Sneak:
+                // The item everybody uses and the creatures the row is about; the end point is the row's x y z (the line starts at the
+                // row before). Only the team flags are read: any other flag, a param or an entry is refused, not ignored.
+                if (step.item == 0 || step.entries.empty())
+                    return PlanStepRefusal::MissingEntry;
+                if (step.x == 0.0f && step.y == 0.0f && step.z == 0.0f)
+                    return PlanStepRefusal::BadPoint;
+                if (step.entry != 0 || step.param != 0 || (step.flags & ~(kPlanFlagAlliance | kPlanFlagHorde)) != 0)
+                    return PlanStepRefusal::BadParam;
                 break;
             case PlanStepKind::WaitObject:
                 if (step.entry == 0)
@@ -1604,6 +1630,11 @@ namespace ai
         const PlanStep* last = nullptr;
         for (const PlanStep& step : plan.steps)
         {
+            if (step.kind == PlanStepKind::Sneak)
+            {
+                last = &step; // #1265: a sneak row's line is long by design (the party passes a room unseen); the move after it counts from its end
+                continue;
+            }
             if (step.kind != PlanStepKind::Move && step.kind != PlanStepKind::MoveDirect)
                 continue;
             if (last && PlanDistance(last->x, last->y, last->z, step.x, step.y, step.z) > maxYd)

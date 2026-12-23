@@ -8,6 +8,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/RandomBotFacade.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
+#include "playerbot/policy/combat/MealGatePolicy.h"
 #include "SpellAuraDefines.h"
 #include "DungeonTriggers.h"
 
@@ -1400,6 +1401,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return AI_VALUE(Unit*, "party member without food") && AI_VALUE2(uint32, "item count", item);
         }
     };
@@ -1411,6 +1421,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return AI_VALUE(Unit*, "party member without water") && AI_VALUE2(uint32, "item count", item);
         }
     };
@@ -1473,6 +1492,15 @@ namespace ai
     {
     public:
         AoeThreatNearbyTrigger(PlayerbotAI* ai) : Trigger(ai, "aoe threat nearby", 1) {}
+        virtual bool IsActive() override;
+    };
+
+    // #1265: the bot stands in magma (or a liquid that names a damage spell) and nothing in the leave-the-magma rule's yield list holds it
+    // (ai::LeaveMagmaWantedNow). The first read of a dry bot is the core's cached liquid status: no terrain query.
+    class StandingInMagmaTrigger : public Trigger
+    {
+    public:
+        StandingInMagmaTrigger(PlayerbotAI* ai) : Trigger(ai, "standing in magma", 1) {}
         virtual bool IsActive() override;
     };
 

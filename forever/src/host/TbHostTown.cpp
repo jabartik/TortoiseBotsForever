@@ -5,6 +5,7 @@
 #include "host/TbAutoProfs.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbPetHelpers.h"
+#include "host/TbPlayerGiven.h"
 #include "host/TbSpellChains.h"
 #include "runtime/policy/pet/PetSpellRankPolicy.h"
 
@@ -730,8 +731,11 @@ bool TakeMailItem(Player* bot, ObjectGuid const& mailboxGuid, uint64_t mailId, u
     uint32_t const itemEntry = it ? it->GetEntry() : 0;
     uint32_t const beforeCount = itemEntry ? bot->GetItemCount(itemEntry, false) : 0;
     uint64_t const before = bot->GetMoney();
-    // An item from a PLAYER's mail is the hire's own to give (the hirer mails it); not system, auction or own mail (#1314).
     Mail const* const mail = it ? bot->GetMail(mailId) : nullptr;
+    // What a player's mail hands the bot is kept by the rest clean-up (noted before the take: the stack may merge).
+    if (mail && mail->messageType == MAIL_NORMAL && mail->sender != bot->GetGUID().GetCounter())
+        tbhost::playergiven::Note(bot, it);
+    // An item from a PLAYER's mail is the hire's own to give (the hirer mails it); not system, auction or own mail (#1314).
     ObjectGuid const itemGuid = it ? it->GetGUID() : ObjectGuid::Empty;
     bool const fromPlayer = mail && !mail->COD && TortoiseBots::hirebags::MailItemReceived(mail->messageType == MAIL_NORMAL,
         mail->stationery == MAIL_STATIONERY_GM, mail->stationery == MAIL_STATIONERY_AUCTION,

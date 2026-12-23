@@ -15,8 +15,10 @@
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
+#include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunPlayerLedPure.h"
 #include "host/run/TbRunReplanPure.h"
+#include "host/run/TbRunSneak.h"
 #include "host/run/TbRunStands.h"
 #include "runtime/DecisionCapture.h"
 
@@ -42,6 +44,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -935,6 +938,119 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::size_t const oldSize = rec->run.plan ? rec->run.plan->steps.size() : 0;
         std::uint8_t const oldLeg = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].leg : 0;
         std::uint16_t const oldSeq = rec->run.plan && requested < oldSize ? rec->run.plan->steps[requested].seq : 0;
+        bool const placed = parsed.from != DungeonRun::StartFrom::Beginning;
+        // A plan's rows by (leg, seq).
+        auto const keysOf = [](ai::DungeonPlan const& of)
+        {
+            std::vector<replanpolicy::StepKey> keys;
+            keys.reserve(of.steps.size());
+            for (ai::PlanStep const& step : of.steps)
+                keys.push_back(replanpolicy::StepKey{ step.leg, step.seq });
+            return keys;
+        };
+        // No `from`: restart the row, not the index. A changed list size, or a missing (leg, seq), would restart at another step and report a
+        // success for a route the party never walked.
+        auto const restartRow = [&](ai::DungeonPlan const& of)
+        {
+            return replanpolicy::DefaultRestartStep(keysOf(of), oldSize, replanpolicy::StepKey{ oldLeg, oldSeq });
+        };
+        // A corrupt record is never replanned: its containers are cyclic.
+        if (rec->corrupt)
+            return Fail(handler, args, "run", "corrupt-run", "the run's record failed its integrity check: nothing to replan");
+        // The run's own `until` limit stays unless the line types another. It names a ROW: its (leg, seq) on the rows the run has is looked up
+        // in the new rows.
+        std::string const kept = replanpolicy::KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText);
+        if (!kept.empty())
+        {
+            DungeonRun::UntilArgs const again = DungeonRun::TakeUntil(Lower(kept));
+            if (again.ok && again.given)
+                untilArgs = again;
+        }
+        bool const keptRow = !kept.empty() && rec->run.plan && rec->run.untilStep < rec->run.plan->steps.size();
+        replanpolicy::StepKey const untilAt = keptRow ?
+            replanpolicy::StepKey{ rec->run.plan->steps[rec->run.untilStep].leg, rec->run.plan->steps[rec->run.untilStep].seq } : replanpolicy::StepKey{};
+        std::string const planName = rec->planName;
+        // Every way in asks the whole restart of the new rows BEFORE the live run is stopped: the plan, the until row, the restart step, the
+        // start's preflight and everything StartRun can refuse (WouldStart). A refusal leaves the run going.
+        std::string refusal;          // the refusal's code ("" = the start would go through)
+        std::size_t current = requested;
+        DungeonRun::UntilArgs stop;   // the until the restart gets
+        auto const refusalOn = [&](ai::DungeonPlanTable const& table) -> std::string
+        {
+            refusal.clear();
+            ai::DungeonPlan const* next = FindPlan(table, planName);
+            if (!next || next->steps.empty())
+            {
+                refusal = "no-plan";
+                return planName + " is not a plan with steps in the new rows";
+            }
+            stop = untilArgs;
+            if (keptRow)
+            {
+                std::vector<replanpolicy::StepKey> const keys = keysOf(*next);
+                std::size_t const row = replanpolicy::RowOf(keys, untilAt);
+                if (row >= keys.size())
+                {
+                    refusal = "until-row-gone";
+                    return "the run's until row (leg " + std::to_string(int(untilAt.leg)) + " seq " + std::to_string(untilAt.seq) +
+                        ") is not in the new plan rows; type an until on the replan line";
+                }
+                if (untilArgs.kind == DungeonRun::UntilKind::Step)
+                    stop.text = "until step " + std::to_string(row + 1);
+                stop.kind = DungeonRun::UntilKind::Step;
+                stop.value = std::to_string(row + 1);
+            }
+            current = requested;
+            if (!placed)
+            {
+                replanpolicy::RestartStep const settled = restartRow(*next);
+                if (settled.code[0] != '\0')
+                {
+                    refusal = settled.code;
+                    return "the reload changed the step list: pass from step " + std::to_string(requested) + " or from leg " +
+                        std::to_string(int(oldLeg));
+                }
+                current = settled.index;
+            }
+            Player* const bot = FindOnline(leaderName);
+            StartPreflight const check = PreflightStart(handler, bot, rec->leaderName, planName,
+                placed ? parsed.from : DungeonRun::StartFrom::Step, placed ? parsed.value : std::to_string(current), stop, &table);
+            if (!check.code.empty())
+            {
+                refusal = check.code;
+                return check.detail;
+            }
+            StartOutcome const would = WouldStart(bot, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText, rec);
+            refusal = would.code;
+            return would.detail;
+        };
+        // The swap installs the one unit table every run reads: with another live run it may only install the rows already in place (`may.unitKeeper`).
+        PlanSwap const swap = ReloadPlansNow(may.unitKeeper, refusalOn);
+        if (!swap.swapped)
+        {
+            // Nothing was swapped and the run goes on: the operator fixes what `why` names and types replan again.
+            Rec end("run");
+            end.S("verb", "replan").B("swapped", false).B("restarted", false).T("why", swap.why);
+            if (!refusal.empty())
+                end.S("code", refusal);
+            ReplyRun(handler, args, *rec, nowMs, end);
+            handler->SetSentErrorMessage(true);
+            return true;
+        }
+        sneakrow::ForgetWays();     // #1265: a sneak row's walked ways were read for the old rows
+        // The swap stands from here on: a refused start names why, on the new rows.
+        auto const notRestarted = [&](char const* startCode, std::string const& why, RunRec const& shown)
+        {
+            Rec end("run");
+            end.S("verb", "replan").B("swapped", true).N("changes", int64(swap.changes)).B("restarted", false).S("code", startCode).T("why", why);
+            ReplyRun(handler, args, shown, nowMs, end);
+            handler->SetSentErrorMessage(true);
+            return true;
+        };
+        // A database without the unit table does not ask during the reload: ask the installed rows, still before the stop.
+        std::string const late = refusalOn(ai::GetDungeonPlans());
+        if (!refusal.empty())
+            return notRestarted(refusal.c_str(), late, *rec);
         if (!Ended(*rec))
         {
             StopOutcome const stopped = StopRun(*rec, nowMs, "replan");
@@ -948,51 +1064,12 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         // Codex follow-up (1215): a corrupt record is never replanned or copied: its containers are cyclic and the copy below walks them.
         if (rec->corrupt)
             return Fail(handler, args, "run", "corrupt-run", "the run's record failed its integrity check and stays stopped: nothing to replan");
-        // The swap installs the one unit table every run reads: with another live run it may only install the rows already in place (`may.unitKeeper`).
-        PlanSwap const swap = ReloadPlansNow(may.unitKeeper);
-        if (!swap.swapped)
-        {
-            // Nothing was swapped: the run stays stopped, the operator fixes the rows and types replan again.
-            Rec end("run");
-            end.S("verb", "replan").B("swapped", false).B("restarted", false).T("why", swap.why);
-            ReplyRun(handler, args, *rec, nowMs, end);
-            handler->SetSentErrorMessage(true);
-            return true;
-        }
-        // The swap stands from here on: a refused start leaves the run stopped on the new rows and names why.
-        auto const notRestarted = [&](char const* startCode, std::string const& why, RunRec const& shown)
-        {
-            Rec end("run");
-            end.S("verb", "replan").B("swapped", true).N("changes", int64(swap.changes)).B("restarted", false).S("code", startCode).T("why", why);
-            ReplyRun(handler, args, shown, nowMs, end);
-            handler->SetSentErrorMessage(true);
-            return true;
-        };
-        ai::DungeonPlan const* plan = FindPlan(ai::GetDungeonPlans(), rec->planName);
-        if (!plan || plan->steps.empty())
-            return notRestarted("no-plan", rec->planName + " is not a loaded plan with steps after the reload", *rec);
-        bool const placed = parsed.from != DungeonRun::StartFrom::Beginning;
-        std::size_t current = requested;
-        if (!placed)
-        {
-            // No `from`: restart the row, not the index. A changed list size, or a missing (leg, seq), would restart at another step and report a
-            // success for a route the party never walked.
-            std::vector<replanpolicy::StepKey> steps;
-            steps.reserve(plan->steps.size());
-            for (ai::PlanStep const& step : plan->steps)
-                steps.push_back(replanpolicy::StepKey{ step.leg, step.seq });
-            replanpolicy::RestartStep const settled = replanpolicy::DefaultRestartStep(steps, oldSize, replanpolicy::StepKey{ oldLeg, oldSeq });
-            if (settled.code[0] != '\0')
-                return notRestarted(settled.code, "the reload changed the step list: pass from step " + std::to_string(requested) + " or from leg " +
-                    std::to_string(int(oldLeg)), *rec);
-            current = settled.index;
-        }
         DungeonRun::StartFrom const from = placed ? parsed.from : DungeonRun::StartFrom::Step;
         std::string const fromValue = placed ? parsed.value : std::to_string(current);
         // The start's own preflight against the NEW table (the access rules, the plan, the step N), then the start: it removes the ended record and
         // binds the party. `rec` is gone after StartRun; a refused start replies from the copy taken before it.
         Player* const leader = FindOnline(leaderName);
-        StartPreflight const check = PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, untilArgs);
+        StartPreflight const check = PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, stop);
         if (!check.code.empty())
             return notRestarted(check.code.c_str(), check.detail, *rec);
         if (rec->corrupt)

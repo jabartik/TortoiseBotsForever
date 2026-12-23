@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace TortoiseBots
@@ -49,6 +50,25 @@ inline RestartStep DefaultRestartStep(std::vector<StepKey> const& steps, std::si
             return RestartStep{ "", i };
     return RestartStep{ "step-moved" };
 }
+// The index of the row (leg, seq) `at` in `steps`, or the list's size when no row has it: a row inserted or removed before it changes its
+// number, not its key.
+inline std::size_t RowOf(std::vector<StepKey> const& steps, StepKey at)
+{
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        if (steps[i].leg == at.leg && steps[i].seq == at.seq)
+            return i;
+    return steps.size();
+}
+// The `until` limit a replan carries over: the old run's clause ("until boss", "until step N", "until leg L") when the replan line typed none and
+// the old run had a limit (`oldUntilStep` set); empty otherwise. The start's preflight resolves it again against the new plan from the restart
+// step, exactly as a typed clause is. A clause typed on the replan line replaces it.
+inline std::string KeptUntilClause(bool typedOnTheLine, std::size_t oldUntilStep, std::string const& oldUntilText)
+{
+    if (typedOnTheLine || oldUntilStep == static_cast<std::size_t>(-1))
+        return std::string();
+    return oldUntilText;
+}
+
 // What the decision reads of the run and of the run table (the caller gathers it: the record, the party's fight, the other runs).
 struct Obs
 {

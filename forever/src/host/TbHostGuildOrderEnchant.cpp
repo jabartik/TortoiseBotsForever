@@ -1,3 +1,4 @@
+#include "host/TbPlayerGiven.h"
 #include "runtime/GuildOrderNeedPolicy.h"
 // Enchant orders on the ForeverCore build (TBF #155).
 //
@@ -500,6 +501,7 @@ void AcceptTrade(Player* bot, Player* giver)
         return;
     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
     accept.StateIndex = giver->GetTradeData()->GetServerStateIndex();
+    tbhost::playergiven::NoteTradeOffer(bot);
     bot->GetSession()->HandleAcceptTradeOpcode(accept);
 }
 

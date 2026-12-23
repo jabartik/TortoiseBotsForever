@@ -9,6 +9,8 @@ Run: python3 -m unittest forever/tools/test_slice9_doors_wiring.py
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -195,6 +197,114 @@ class StartChecks(unittest.TestCase):
         body = func(RUNCPP, "void TickRun(")
         self.assertLess(body.index("BagsFullForStep("), body.index("DungeonRun::Tick(run, facts, dt)"))
         self.assertLess(body.index("SnapshotStepFacts(rec, facts)"), body.index("DungeonRun::Tick(run, facts, dt)"))
+
+    def test_a_plan_item_may_use_the_last_free_slot_before_the_bags_floor_pauses(self):
+        check = func(RUNCPP, "bool BagsFullForStep(")
+        ask = check.index("CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, step.item, 1)")
+        self.assertLess(check.index("if (freeSlots > tasks::kFreeSlotsFloor)"), ask)
+        self.assertLess(ask, check.index('why = "bags-full:'))
+        self.assertIn("== EQUIP_ERR_OK", check)
+        self.assertNotIn("DestroyItem", check)
+
+        cpp = """
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using uint32 = uint32_t;
+enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_INV_FULL = 1, EQUIP_ERR_ITEM_MAX_COUNT = 34 };
+struct ItemPosCountVec {};
+#define NULL_BAG 0
+#define NULL_SLOT 0
+namespace ai {
+enum class PlanStepKind { Loot, Open };
+struct PlanStep { PlanStepKind kind = PlanStepKind::Open; uint32 item = 0; };
+struct DungeonPlan { std::vector<PlanStep> steps; };
+}
+namespace tasks { constexpr uint32_t kFreeSlotsFloor = 2; }
+struct Player {
+    uint32 freeSlots = 0;
+    InventoryResult storeResult = EQUIP_ERR_OK;
+    mutable int storeCalls = 0;
+    mutable uint32 lastItem = 0;
+    bool IsInWorld() const { return true; }
+    uint32 GetFreeInventorySlotCount() const { return freeSlots; }
+    InventoryResult CanStoreNewItem(int, int, ItemPosCountVec&, uint32_t itemId, uint32_t count) const {
+        ++storeCalls; lastItem = itemId; return storeResult;
+    }
+};
+namespace ObjectAccessor {
+static Player* g_player = nullptr;
+inline Player* FindPlayerByName(std::string const&) { return g_player; }
+}
+namespace DungeonRun {
+struct Facts { bool carrierHasItem = false; bool partyHasItem = false; std::string carrier = "tank"; };
+}
+struct RunRec {
+    struct {
+        ai::DungeonPlan const* plan = nullptr;
+        std::size_t step = 0;
+        bool orderSent = false;
+    } run;
+};
+
+""" + check + """
+
+int main()
+{
+    ai::DungeonPlan plan;
+    plan.steps.push_back(ai::PlanStep{ai::PlanStepKind::Loot, 11885});
+    RunRec rec;
+    rec.run.plan = &plan;
+    DungeonRun::Facts f;
+    Player bot;
+    ObjectAccessor::g_player = &bot;
+    std::string why;
+
+    bot.freeSlots = 2; bot.storeResult = EQUIP_ERR_OK;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == 1 && bot.lastItem == 11885);
+
+    bot.freeSlots = 1; bot.storeResult = EQUIP_ERR_OK;
+    assert(!BagsFullForStep(rec, f, why));
+
+    bot.freeSlots = 2; bot.storeResult = EQUIP_ERR_INV_FULL; why.clear();
+    assert(BagsFullForStep(rec, f, why));
+    assert(why.find("bags-full: tank has 2 free bag slots") == 0);
+    assert(why.find("item 11885 would be left on the corpse") != std::string::npos);
+
+    bot.freeSlots = 1; bot.storeResult = EQUIP_ERR_ITEM_MAX_COUNT; why.clear();
+    assert(BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == 4);
+
+    bot.freeSlots = 3; bot.storeResult = EQUIP_ERR_INV_FULL;
+    int const before = bot.storeCalls;
+    assert(!BagsFullForStep(rec, f, why));
+    assert(bot.storeCalls == before);
+
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
 
     def test_the_state_record_has_the_bag_and_loot_keys(self):
         self.assertIn('rec.N("bagfree", bot->GetFreeInventorySlotCount())', STATE)

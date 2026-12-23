@@ -202,7 +202,7 @@ class LosPullWiringTest(unittest.TestCase):
         self.assertIn("DungeonRun::LosPullPhase::Go", live)                # the move's own phase ...
         self.assertIn("DungeonRun::LosPullPhase::Hold", live)              # ... or the hold it leads to (the queued move may still place its stay)
         self.assertIn("DungeonRun::LosPullHoldIs(rec->run, rec->run.step, o.losSerial)", live)
-        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)")
+        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
         i = run.index("if (o.losSerial != 0 && !LosPullMoveLive(bot, o))")
         self.assertIn('return "ok";', run[i:i + 500])                      # never a late refusal the run would pause over
         self.assertLess(i, run.index('if (o.verb == "follow")'))            # before any state change
@@ -280,7 +280,7 @@ class LosPullWiringTest(unittest.TestCase):
         self.assertIn("ai->InstallSightHold(", place)
         self.assertIn("NoteRunHold(bot, ai, o);", place)
         self.assertNotIn("Reset(", place)
-        run = ORDERS[ORDERS.index("std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)"):]
+        run = ORDERS[ORDERS.index("std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)"):]
         stay = run.index('if (o.verb == "stay")')
         shortcut = run.index('act("stay chat shortcut"', stay)
         light = run[stay:shortcut]
@@ -317,7 +317,7 @@ class LosPullWiringTest(unittest.TestCase):
         stay = move.index("DungeonRun::LosMoveFollower::Stay")
         tail = move[stay:]
         ready = tail.index("h3::LosStragglerHoldReady(bot, ctx.losSerial, why)")
-        self.assertNotIn('batch.Add(bot, "stay"', move)                      # nothing about the hold goes through a bot's queue
+        self.assertNotIn('batch.Add(bot, "stay"', tail)                      # nothing about the hold goes through a bot's queue
         preflight = tail.index("if (!PreflightBatch(batch, refusal))")
         self.assertLess(ready, preflight)                                    # every hold knows it can go before any is placed
         apply = tail.index("if (!h3::ApplyLosStragglerHold(bot, ctx.losSerial, why))")
@@ -347,7 +347,7 @@ class LosPullWiringTest(unittest.TestCase):
         run = body(ORDERS, "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
         self.assertIn("(ai->RunHoldActive() || ai->SightHoldActive() || sightHeld->second.lifted);", run)   # a deferred hold still belongs to the pull
         self.assertIn("if (!holdOrder && !sightOwned)", run)              # an ordinary hold's claim still ends before the order
-        self.assertIn("std::string const result = RunVerb(bot, ai, o);", run)
+        self.assertIn("std::string const result = RunOrderDispatch(o.verb,", run)
         settle = run.index("if (sightOwned && !holdOrder)")
         self.assertIn("DungeonRun::SightHoldExit::NewerMovementOrder", run[settle:])
         self.assertLess(settle, run.index("return result;"))

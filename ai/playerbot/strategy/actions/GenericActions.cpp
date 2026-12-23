@@ -9,6 +9,7 @@
 #include "playerbot/PlayerbotFactory.h"
 #include "host/TbPetHelpers.h"
 #include "host/run/TbRunPlan.h"   // fu-pet-stays-at-stand-1215: the member's stand-pull leash read
+#include "playerbot/LedgeHoldGlue.h" // #1265 ledge hold v3: the pet is not sent past the ledge line nor recalled off the bridge
 #include <algorithm>
 #include <vector>
 #include <unordered_map>
@@ -785,10 +786,60 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     return true;
 }
 
+void ai::LedgeHoldNetPetRecall(PlayerbotAI* ai, Player* bot, Unit* pet, bool follow)
+{
+    if (!ai || !bot || !pet)
+        return;
+    pet->StopMoving();
+    if (!follow)
+    {
+        // The walk to the owner would cross the line: the pet's attack ends, it holds here, and its own motion is cleared so
+        // nothing walks it on.
+        pet->AttackStop();
+        pet->GetMotionMaster()->Clear();
+        pet->GetMotionMaster()->MoveIdle();
+        return;
+    }
+    // One follow command per pet per 2 s: the net may look every AI tick, and a recall that repeats gets no more than that.
+    thread_local std::unordered_map<ObjectGuid, uint32> lastNetRecall;
+    uint32 const now = WorldTimer::getMSTime();
+    auto const last = lastNetRecall.find(pet->GetGUID());
+    if (last != lastNetRecall.end() && now - last->second < 2000)
+    {
+        // A chase paths again on the target's next step: between two recalls it is ended, not only stopped, or the pet creeps over.
+        if (pet->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE || pet->GetVictim())
+        {
+            pet->AttackStop();
+            pet->GetMotionMaster()->Clear();
+            pet->GetMotionMaster()->MoveIdle();
+        }
+        return;
+    }
+    if (lastNetRecall.size() > 4096)
+        lastNetRecall.clear();
+    lastNetRecall[pet->GetGUID()] = now;
+    if (pet != bot->GetPet())
+    {
+        // A guardian has no pet bar to order: the same end of its attack, and the walk back to the owner.
+        pet->AttackStop();
+        pet->GetMotionMaster()->Clear();
+        pet->GetMotionMaster()->MoveFollow(bot, PET_FOLLOW_DIST, pet->GetFollowAngle());
+        return;
+    }
+    // A pet ordered to stay keeps that order: the same stay ends its attack where it stands.
+    bool const stays = pet->GetCharmInfo() && pet->GetCharmInfo()->HasStayCommand();
+    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(stays ? COMMAND_STAY : COMMAND_FOLLOW);
+    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+}
+
 void ai::StandLeashPetSupervise(PlayerbotAI* ai, Player* bot)
 {
     constexpr uint32 kStandLeashPetRecallMs = 2000;
     thread_local std::unordered_map<uint64, uint32> lastRecall;
+    // #1265 ledge hold v3: a pet with no floor under it (crossing the bridge) is neither stopped nor recalled: either would drop it
+    // on the span. Only for a member the hold is armed for; everyone else takes the paths below as before.
+    if (bot && bot->GetPet() && ai::LedgeHoldPetOnNoFloor(ai, bot, bot->GetPet()))
+        return;
     if (StandLeashPetStayStep(ai, bot, lastRecall, kStandLeashPetRecallMs))
         return;
     Pet* const pet = bot ? bot->GetPet() : nullptr;
@@ -822,6 +873,10 @@ bool PetAttackAction::isUseful()
 {
     Pet* pet = bot->GetPet();
     Unit* target = GetTarget();
+    // #1265 ledge hold v3: a pet is not sent at a unit beyond the active row's ledge line (it ran after the hunter's own target over
+    // the bridge and into the pit); the owner's explicit order is exempt inside the verdict.
+    if (target && ai::LedgeHoldBeyondFor(ai, bot, target, "pet"))
+        return false;
     return AttackAction::CanPetAttack(ai, pet, target);
 }
 

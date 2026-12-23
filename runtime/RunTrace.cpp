@@ -578,6 +578,24 @@ void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     EmitEvent(e);
 }
 
+void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+{
+    if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
+        return;
+    Player* bot = ai->GetBot();
+    uint64_t const guid = GuidKeyCompat(bot->GetGUID());
+    if (!scopeGuids_.Contains(guid))
+        return;
+    RunTrace::Event e;
+    e.ev = "reaction_step";
+    e.a = guid;
+    if (Unit* const victim = bot->GetVictim())
+        e.b = GuidKeyCompat(victim->GetGUID());
+    e.s = action;
+    e.s2 = detail;
+    EmitEvent(e);
+}
+
 void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())

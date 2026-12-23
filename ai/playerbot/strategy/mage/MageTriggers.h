@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/class/MageFightClockPolicy.h"
 
 namespace ai
@@ -400,6 +401,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return !ai->HasCheat(BotCheatMask::item) && AI_VALUE2(std::list<Item*>, "inventory items", "conjured food").empty();
         }
     };
@@ -411,6 +421,15 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            // The key first: with it off (the default) no inventory lookup runs on a trigger check.
+            bool const drinkFirst = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestDrinkFirst", false, true);
+            if (drinkFirst && UpkeepWaitsForDrink(
+                    drinkFirst,
+                    ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false),
+                    AI_VALUE(bool, "rest to full"),
+                    bot->GetPower(POWER_MANA) < bot->GetMaxPower(POWER_MANA),
+                    !AI_VALUE2(std::list<Item*>, "inventory items", "drink").empty()))
+                return false;
             return !ai->HasCheat(BotCheatMask::item) && AI_VALUE2(std::list<Item*>, "inventory items", "conjured water").empty();
         }
     };

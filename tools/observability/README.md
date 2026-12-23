@@ -253,6 +253,8 @@ use a fake SOAP server (`internal/control/*_test.go`); never a real one.
 
 ## Validation
 
+Boss panel phase cycles: a phase re-entered after another records its new entry and marks that phase repeated, restarting its `from=` timers (the repeated-phase exception to the first-entry behavior), while the first report showing a phase keeps casts already observed in that cycle; the panel's previous phase is remembered apart from the map's latch and both use fight-relative milliseconds (`bosspanel_check.js`, `bossui_check.js`).
+
 From the repository root, run `node tools/observability/scripts/view3d_perf.mjs` with Node 22 or newer to check the 3D fight view offline. It uses the bundled Three.js renderer with a stub WebGL context to count main and shadow draws for 186 synthetic props and a building. It checks partial exports and rotated models, camera collision, sightlines through faded walls, unit heights on hidden floors and over gaps in the navmesh, moving unit decals, cutaways, stacked waypoints, late tiles and route arrows on ramps. It times moving route updates on a slope with 100,352 collision triangles. Check visual quality and frame time in a browser.
 
 Run `node tools/observability/scripts/view3d_review.mjs` for camera and keyboard input, map and mode changes, live pause, party and combat controls, scene layers and local replay controls. See the [3D debugging review](scripts/VIEW3D-REVIEW.md) for the feature matrix and data sources. In Free, W moves forward. In the other cameras W cycles walls. The Taken meter uses full-fight totals when the short window only reports damage dealt and healing. If neither source provides damage taken during combat, the meter shows “Damage taken unavailable”.

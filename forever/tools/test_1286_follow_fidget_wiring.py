@@ -40,6 +40,38 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("followTarget->GetOrientation(), loc.x, loc.y", RANGE_TRIGGERS)
         self.assertIn("kFormationStationOwnYd = kFollowDeadZoneYd", STATION)
 
+    def test_a_slot_by_an_idle_enemy_is_refused_in_a_server_led_dungeon_run(self):
+        # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
+        station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
+        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
+                        station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
+        self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
+        self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
+        self.assertIn("memory.slotRead != FormationSlotRead::Waiting", station)
+        # while the leader walks no spot is looked for, and what moves toward a slot just taken away is ended
+        self.assertIn("sServerFacade.isMoving(followTarget),", station)
+        self.assertIn("return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);", station)
+        self.assertEqual(station.count("FormationEndSlotMove(bot, followTarget, memory);"), 2)
+        self.assertIn("return FormationPackSeen(bot, px, py, pz, pack);", station)
+        reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+        read = reach[reach.index("void ai::FormationIdlePacksRead("):]
+        read = read[:read.index("\n}\n")]
+        self.assertIn("!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()", read)
+        self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
+        self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
+        end = reach[reach.index("void ai::FormationEndSlotMove("):]
+        end = end[:end.index("\n}\n")]
+        self.assertIn("FOLLOW_MOTION_TYPE", end)
+        self.assertIn("FormationWalkInFlight(station, true, end.x, end.y)", end)
+        follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
+        self.assertIn("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())", follow)
+        self.assertIn("FormationStationKeepsRefusedSpot(", follow)
+        # the refused slot's follow is behind the leader at the ordinary distance: angle 0 is in front of him
+        at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
+        call = follow[at:follow.index("else", at)]
+        self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', call)
+        self.assertNotIn("Follow(followTarget, 0, 0)", call)
+
     def test_stall_and_hold_share_dead_zone(self):
         self.assertIn("FollowWithinDeadZone(leaderDistance, followRange + kDungeonFollowStallSlackYd)", STALL)
         self.assertIn("kDungeonFollowHoldReleaseDistanceYd > kFollowDeadZoneYd", HOLD)

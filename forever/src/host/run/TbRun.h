@@ -8,6 +8,7 @@
 #pragma once
 
 #include "host/TbH3.h"
+#include "host/run/TbPlanMatch.h"
 #include "host/run/TbRunGatherPure.h"
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
@@ -63,6 +64,21 @@ constexpr size_t kMaxSummarySpots = 200;
 
 struct RunRec
 {
+    // Review r1 H2/H5: full-wipe entrance recoveries in flight, by the bot's GUID. The ghost was teleported without
+    // resurrecting; it is resurrected only after arrival is confirmed in the intended instance at a clear entrance.
+    struct GhostRescuePending
+    {
+        ObjectGuid guid;
+        std::string name;
+        uint32 mapId = 0;
+        uint32 instanceId = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        uint32 sentMs = 0;
+    };
+    std::map<ObjectGuid, GhostRescuePending> ghostRescuePending;
+    // Review r8: the one entrance (world safe loc id) the whole party of this full wipe is teleported to, chosen from the lead
+    // bot's corpse (else the first valid corpse) and kept until the regroup ends (ApplyGhostRescueArrivals); 0 = not chosen yet.
+    uint32 ghostRescueDoor = 0;
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;
@@ -147,6 +163,7 @@ struct RunRec
     std::string fightEndWhy;
     bool seenWipe = false;
     std::set<std::string> seenDead;             // #809: the members whose current death is counted; an absent member keeps its mark
+    std::set<std::string> killedByUnit;         // #1265: the dead whose last blow came from a unit (the death-cause table), not the environment: given to the policy each tick
     std::set<std::string> seenAbsent;           // #809: the members really out of the world, the connected only between maps left out (a 'left' event is written once per absence)
     gather::Extension gatherExt;                 // G8: the regroup gather's bounded extensions at the current step (TbRunGatherPure.h)
     recover::State recover;                     // proof-1 B: the self-recover after "regroups did not hold" pauses, per step and per run (TbRunRecoverPure.h)
@@ -170,6 +187,11 @@ struct RunRec
     std::map<std::string, std::string> ccOwned;
     size_t pullChecked = size_t(-1);             // the pull step whose unit rows were counted (StepMatchedMembers), and the pass it was counted on
     uint32 pullCheckedPass = 0;
+    // #1265: the spawns an earlier row claimed that a zero-match pull row owns, taken at the run's start with the key on and never
+    // changed during the run (TbPlanMatch.h RepullBinding). Empty with the key off.
+    RepullBinding repullShared;
+    bool repullOn = false;       // the key was on at the run's start
+    unsigned repullGen = 0;      // the unit store generation the binding was taken from (UnitStoreGeneration)
     // #313 (c): the members last seen alive off the plan's map (one `off-map` event per sighting): the datum a live run needs
     // to explain bots leaving the instance.
     std::set<std::string> offPlanSeen;
@@ -209,6 +231,7 @@ struct RunRec
     // or AiPlayerbot.DungeonRunBotKeysForPlayers = 1). What it handed out is in runtime/RunGivenItemRegistry.h, by runId.
     bool giveRun = false;
     std::set<ObjectGuid> bagsFullLogged;        // a bot whose bags refused a needed item: one note per run
+    bool restJunkDone = false;                   // TortoiseBots.Run.JunkAtRests: this rest already had its clean-up (cleared when the phase leaves Rest)
     std::set<ObjectGuid> potionsRefusedLogged;  // TortoiseBots.Run.StockPotions: a bot that could take no stack, one log line per run
 
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
@@ -305,7 +328,12 @@ struct StartOutcome
 // `fromStep` (`.tb run start <leader> <plan> from step N|leg L`): a placed start; the run begins at that plan index and a walk back never goes before it.
 // `untilStep`/`untilText` (`.tb run start ... until boss|step N|leg L`, resolved by PreflightStart): the step the run stops before.
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0, size_t untilStep = size_t(-1),
-    std::string const& untilText = {}, size_t walkFrom = size_t(-1));
+    std::string const& untilText = {}, size_t walkFrom = size_t(-1), bool dry = false, RunRec const* replacing = nullptr);
+// Everything StartRun can refuse, asked without changing anything: StartRun itself in its dry mode, so a new refusal there is asked here too.
+// `plan` may be a plan table that is not installed yet. `replacing`: the run the start will replace (`.tb run replan` stops it first), which
+// is no "already running".
+StartOutcome WouldStart(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep, std::string const& untilText,
+    RunRec const* replacing);
 
 // Issue #139: the opt-in player-led start. `commander` is the player who typed `lead=player` (he leads the party), `tank` the bot named on the command.
 // Nothing is bound (every bot of the party is commanded by the player already, `not-commanded` otherwise); nothing changes when a code is returned.
@@ -356,7 +384,8 @@ struct StartPreflight
 };
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
                               DungeonRun::StartFrom from, std::string const& fromValue,
-                              DungeonRun::UntilArgs const& until = DungeonRun::UntilArgs());
+                              DungeonRun::UntilArgs const& until = DungeonRun::UntilArgs(),
+                              ai::DungeonPlanTable const* rows = nullptr);   // the plan table to ask; null = the installed one (replan asks the new rows)
 
 // The one preflight of `.tb run stop|pause|resume` and of the provider's `stoprun`/`pauserun`/`resumerun`: the run (`rec` null = no-run;
 // the command looks it up by the leader's name, the provider by the leader's guid) and the access rule `.tb run` applies to its leader.

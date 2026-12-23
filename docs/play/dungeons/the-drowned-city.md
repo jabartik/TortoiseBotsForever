@@ -119,8 +119,9 @@ named.
   22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23); the party never climbs the shaft:
   `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The proof run passed this step with no pause.
 - **Tank needs a bow or gun in slot 17.** Step 133 (leg 3 seq 23, group 13) is the one stand pull on the route, and the
-  tank shoots it, so it needs a bow or gun in slot 17 and ammunition. Autogear can take it out: in run 4 it swapped the bow for a weapon with no ammunition at this step. The fix
-  (keep the ranged weapon in slot 17) is pending. If a run pauses with "the tank has no ranged opener", put the bow back
+  tank shoots it, so it needs a bow or gun in slot 17 and ammunition. In earlier runs the bot swapped the bow for a weapon
+  with no ammunition; it no longer does that by itself, and the run puts a weapon he can shoot back on from his bags
+  before a stand pull. If a run still pauses with "the tank has no ranged opener", put the bow back
   (`.tb equip <tank> <bow item> replace`), check the tank has ammunition, and resume with `.tb run resume <tank>`.
 - **The review fixes.** Zin'aka (263742, in no combat log) is out of the route, the two off-mesh packs 268462 and
   258804 are dropped, and Captain Dreadrise is fought right after the south pack:

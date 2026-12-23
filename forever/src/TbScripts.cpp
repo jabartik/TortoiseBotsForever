@@ -167,6 +167,7 @@
 #include "host/TbIgnore.h"
 #include "host/TbEmoteIn.h"      // a player's text emote aimed at a bot reaches the bot's engine
 #include "host/TbLosQuery.h"     // #308: `.tb los <a> <b> [map=<id>]`, the server line-of-sight query
+#include "host/TbProbeQuery.h"   // `.tb probe <character> <x,y,z> [<x,y,z>]`, the plan scout's floor/liquid/path query
 #include "host/TbChatLinkCmd.h"
 #include "host/TbText.h"
 #include "host/TbTextCatalog.h"
@@ -355,10 +356,16 @@ public:
             TortoiseBots::questspells::BuildIndex();
             TortoiseBots::school::BuildIndex();
         }
-        // A reload gives a failed engine config load (a missing aiplayerbot.conf, now present) another try at once; the first load is
-        // made by OnWorldInitialized, when the stores the engine reads are there.
+        // A reload re-reads aiplayerbot.conf: the run's reloadable keys (including AiPlayerbot.DungeonRunMaxMinutes) when the engine
+        // config is already loaded, and otherwise gives a failed engine config load (a missing aiplayerbot.conf, now present)
+        // another try at once; the first load is made by OnWorldInitialized, when the stores the engine reads are there.
         if (reload && BotMgr::Instance().Enabled() && TortoiseBots::engine::Built())
-            LoadEngineConfig();
+        {
+            if (TortoiseBots::engine::ConfigReady())
+                TortoiseBots::engine::ReloadRunKeys();
+            else
+                LoadEngineConfig();
+        }
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
         TortoiseBots::cmd::LoadFeeds();            // P4: the map layers' keys and ranges (the boss roster is built by the world start, below)
@@ -1320,6 +1327,7 @@ public:
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "los",    TortoiseBots::losq::HandleLos,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #308: `.tb los <a> <b> [map=<id>]` (host/TbLosQuery.cpp)
+            { "probe",  TortoiseBots::probeq::HandleProbe, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // `.tb probe <character> <x,y,z> [<x,y,z>]` (host/TbProbeQuery.cpp)
             { "free",   HandleFree,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "link",   TortoiseBots::chatlink::HandleLink, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // S1-R1: `.tb link <text> [#token]` (host/TbChatLinkCmd.cpp, both builds)
             { "text",   HandleText, rbac::RBAC_PERM_COMMAND_GM, Console::No },

@@ -47,6 +47,21 @@ class StandPullLeashWiringTest(unittest.TestCase):
         fn = body(ORDERS, "void BeforeEngineTick(Player* bot, PlayerbotAI* ai)", "\n}\n")
         self.assertIn("SuperviseStandLeash(bot, ai);", fn)
 
+    def test_walk_back_reads_a_member_out_of_combat_while_the_pull_is_under_way(self):
+        # #1265: the member's own combat no longer gates the supervision; only the tank's chase end needs its combat.
+        fn = body(REACH, "bool ai::StandPullLeashSupervise(")
+        self.assertIn("if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld())", fn)
+        tank = fn.index("if (PlayerbotAI::IsTank(bot, true))")
+        read = fn.index("StandLeashOfMember(bot, leash, facts.reach.tankFighting, tankTarget)")
+        rule = fn.index("if (!StandPullSupervisesMember(bot->IsInCombat(), facts.reach.tankFighting, busy))")
+        busy = fn.index("bool const busy = ai->HasSeatedMeal(true) || ai->HasSeatedMeal(false)")
+        self.assertLess(busy, rule)
+        self.assertIn("bot->HasUnitFlag(UNIT_FLAG_LOOTING)", fn[busy:rule])
+        self.assertEqual(fn[:read].count("!bot->IsInCombat()"), 1)
+        self.assertLess(tank, fn.index("if (!bot->IsInCombat())"))
+        self.assertLess(read, rule)
+        self.assertLess(rule, fn.index("StandPullLeashWalkBack("))
+
     def test_walk_back_needs_a_point_that_sees_the_target(self):
         fn = body(REACH, "bool ai::StandPullLeashSupervise(")
         self.assertIn("StandPullPointSees(bot, target, wx, wy, wz)", fn)
@@ -81,7 +96,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         # #949 review H1: the run's give-up (tankReleased) and the members' suspension are fields of the leash the run builds
         # (StandLeashFor); the bridge hands the leash whole to every reader, never field by field (a copy of x/y/z/fightMs alone
         # left the release in the run: it logged `hold released` while the tank kept holding).
-        self.assertIn("l.tankReleased = r.standLeashReleased;", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
+        self.assertIn("l.tankReleased = released;", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         self.assertIn("l.membersSuspended =", body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor("))
         bridge = body(RUN, "bool StandLeashOfMember(")
         self.assertIn("out = leash;", bridge)
@@ -131,7 +146,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         # ... and the release is not the give-up alone: the stand hold's routine release suspends the members too (tankReleased is
         # false there), so StandLeashFor tells which suspension it is (the roam and a sight pull free every member).
         bridge_for = body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor(", "\n}\n")
-        self.assertIn("l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || r.standLeashReleased);", bridge_for)
+        self.assertIn("l.suspendedByRelease = l.membersSuspended && (routineRelease || fightBackSplit || released);", bridge_for)
         self.assertIn("bool const routineRelease = holdReleased && !r.standHoldEmergency;", bridge_for)
         # the read is the support walk's own list and asks every unit but the target itself
         self.assertIn('GetValue<std::list<ObjectGuid>>("possible targets no los")',
@@ -854,9 +869,10 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
     def test_a_refused_walk_leaves_the_active_cast_alone(self):
         # Codex r10 medium: the guarded walk's cast interrupt waits for the dispatch to launch; a refused walk returns without it.
         fn = body(self.MOVE, "bool MovementAction::MoveTo2(", "\n}\n")
-        before = fn.index("if (!supportWalkRouteGuard && bot->IsNonMeleeSpellCast(true, false, true))")
+        self.assertIn("bool const castCutWaits = supportWalkRouteGuard ||", fn)    # and a ledge row's step out (#1265)
+        before = fn.index("if (!castCutWaits && bot->IsNonMeleeSpellCast(true, false, true))")
         dispatch = fn.index("if (!DispatchMovement(movePath, generatePath, masterWalking, exactPath, supportWalkRouteGuard,")
-        after = fn.index("if (supportWalkRouteGuard && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))")
+        after = fn.index("if (castCutWaits && dispatchLaunched && bot == mover && bot->IsNonMeleeSpellCast(true, false, true))")
         refused = fn.index("return false; // nowhere to go", dispatch)
         self.assertLess(before, dispatch)
         self.assertGreater(after, refused)                  # the guarded interrupt comes only after the dispatch refusal returned
@@ -1022,7 +1038,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # Maraudon orange step 286: members keep the stand-edge leash when the tank hold is lifted by an emergency.
         leash = body(RUN_POLICY, "TB_RUN_FN ai::StandPullLeash StandLeashFor(const Run& r)")
         self.assertIn("bool const holdReleased = r.standHoldReleased && r.standHoldStep == r.standLeashStep;", leash)
-        self.assertIn("routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || r.standLeashReleased) && !tankFreedByEmergency)", leash)
+        self.assertIn("routineRelease || fightBackSplit || ((r.standLeashRoamMs > 0 || released) && !tankFreedByEmergency)", leash)
         self.assertIn("LosPullKeepsHold(r);", leash)
         # dmn-full2b: only a fight-back row past the roam edge is split off the leash by an emergency release
         self.assertIn("bool const fightBackSplit = tankFreedByEmergency && r.standLeashRoamMs > 0 && leashRow &&", leash)

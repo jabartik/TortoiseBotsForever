@@ -348,6 +348,16 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
             sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers);
         GiveNeeded(rec, lead, again.give);
     }
+    // #1265: a sneak row gets one instance per bot and row, given shortly before it: while the row gathers and waits for the item
+    // (the start's give may have been used up by an earlier sneak row). A bot that holds one keeps it; the take-back ends it with the run.
+    if (rec.giveRun && rec.run.plan && !plan.takeAll && rec.run.state == DungeonRun::State::Running && !rec.stopped &&
+        rec.run.step < rec.run.plan->steps.size() &&
+        rec.run.plan->steps[rec.run.step].kind == ai::PlanStepKind::Sneak &&
+        (rec.run.sneakState.phase == DungeonRun::sneak::Phase::Gather || rec.run.sneakState.phase == DungeonRun::sneak::Phase::Ready))
+    {
+        std::vector<uint32> const items{ rec.run.plan->steps[rec.run.step].item };
+        GiveNeeded(rec, lead, RunItemNeed::SneakGiveOrders(*rec.run.plan, rec.run.step, ReadNeedParty(lead, items)));
+    }
     return plan.takeAll && plan.pauseForPlayer;
 }
 }

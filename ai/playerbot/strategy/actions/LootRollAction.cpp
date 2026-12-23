@@ -7,6 +7,7 @@
 #include "LootAddonPush.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
+#include "../../policy/loot/RunRestJunkPolicy.h"
 #include "../../policy/loot/LootSpecPriorityPolicy.h"
 #include "../../policy/loot/LootRollNeedFitPolicy.h"
 #include "../../policy/world/PoolRegistryPolicy.h"
@@ -20,6 +21,9 @@
 #include "../../../runtime/HireLifecycle.h"
 #include "../../../runtime/policy/hire/HireLootPolicy.h"
 #include "../../../../runtime/AltBotService.h"
+#include "../../../../runtime/RunGivenItemRegistry.h"
+#include "../../../../runtime/PlayerGivenItemRegistry.h"
+#include "../../../../runtime/ClaimLifecycle.h"
 #include "../../../../runtime/AltBotPolicy.h"
 #include "../../../../runtime/policy/provision/GatherToolPolicy.h"
 #include "playerbot/GroupMembers.h"
@@ -1589,6 +1593,97 @@ uint32 ai::DestroyRunBagPicks(PlayerbotAI* ai, Player* bot, std::vector<RunBagPi
     ai->TellPlayerNoFacing(ai->GetMaster() ? ai->GetMaster() : bot, note,
         PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false);
     sLog.outDetail("[BOT BAGS] %s", note.c_str());
+    return destroyed;
+}
+
+namespace
+{
+    // One grey stack of the bags with the facts a rest keeps it for (RunRestJunkPolicy.h). Read fresh for every item: the pick
+    // list only names stacks, the destroy pass asks again.
+    RestJunkCandidate BuildRestJunkCandidate(PlayerbotAI* ai, Player* bot, Item* item, TradeData* trade)
+    {
+        RestJunkCandidate c;
+        c.base = BuildReliefCandidate(ai, bot, item, true);
+        ItemTemplate const* proto = item->GetTemplate();
+        c.extra.conjured = proto->HasFlag(ITEM_FLAG_CONJURED);
+        c.extra.runGiven = TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter());
+        c.extra.playerGiven = TortoiseBots::PlayerGivenItems::Has(uint32(bot->GetGUID().GetCounter()), item->GetEntry(),
+            uint32(item->GetGUID().GetCounter()));
+        c.extra.equipped = item->IsEquipped();
+        c.extra.inTrade = trade && trade->HasItem(item->GetGUID());
+        return c;
+    }
+
+    // Every grey stack in the plain bags (the backpack and general-purpose bags; never a quiver, ammo pouch or profession bag).
+    void RestJunkStacks(PlayerbotAI* ai, Player* bot, std::vector<RestJunkCandidate>& candidates, std::vector<ObjectGuid>& guids)
+    {
+        TradeData* trade = bot->GetTradeData();
+        auto visit = [&](Item* item)
+        {
+            ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+            if (!proto || proto->GetQuality() != ITEM_QUALITY_POOR || !ItemInPlainBag(bot, item))
+                return;
+            candidates.push_back(BuildRestJunkCandidate(ai, bot, item, trade));
+            guids.push_back(item->GetGUID());
+        };
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+            visit(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+        for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        {
+            Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+            if (!bag || !bag->GetTemplate())
+                continue;
+            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                visit(bag->GetItemByPos(slot));
+        }
+    }
+}
+
+uint32 ai::ClearRunRestJunk(PlayerbotAI* ai, Player* bot, bool hostBot, bool playersBot, std::vector<uint32> const& protectedItems)
+{
+    if (!ai || !bot)
+        return 0;
+    RestJunkBotFacts who;
+    who.hostBot = hostBot;
+    who.playersBot = playersBot;
+    who.alive = bot->IsAlive();
+    who.hired = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
+    who.claimed = TortoiseBots::ClaimLifecycle::Instance().IsClaimed(uint32(bot->GetGUID().GetCounter()));
+    who.autonomous = TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID());
+    if (!hostBot || playersBot || !who.alive || who.hired || who.claimed || who.autonomous)
+        return 0;                                   // the account read below only for a bot that may be cleaned at all
+    who.testOrPoolAccount = BotOnTestOrPoolAccount(bot);
+    if (!RestJunkBotMayBeCleaned(who))
+        return 0;
+    uint32 const free = FreePlainBagSlots(bot);
+    uint32 const need = RestJunkSlotsToFree(free);
+    if (!need)
+        return 0;
+
+    std::vector<RestJunkCandidate> candidates;
+    std::vector<ObjectGuid> guids;
+    RestJunkStacks(ai, bot, candidates, guids);
+    std::vector<std::size_t> const plan = PlanRestJunk(candidates, free, protectedItems);
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    TradeData* trade = bot->GetTradeData();
+    uint32 destroyed = 0;
+    for (std::size_t index : plan)
+    {
+        if (destroyed >= need)
+            break;
+        // The same stack, asked again just before it goes: it must still be that instance, still grey, still eligible.
+        Item* item = bot->GetItemByGuid(guids[index]);
+        if (!item || !item->GetTemplate() || item->GetEntry() != candidates[index].base.itemId ||
+            item->GetTemplate()->GetQuality() != ITEM_QUALITY_POOR || !ItemInPlainBag(bot, item))
+            continue;
+        RestJunkCandidate const fresh = BuildRestJunkCandidate(ai, bot, item, trade);
+        if (!IsRestJunkEligible(fresh, protectedItems.data(), protectedItems.size()))
+            continue;
+        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        RESET_AI_VALUE(uint8, "bag space");
+        ++destroyed;
+    }
     return destroyed;
 }
 

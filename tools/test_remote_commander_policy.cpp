@@ -8,6 +8,7 @@
 //   /tmp/test_remote_commander_policy
 
 #include "../runtime/RemoteCommanderPolicy.h"
+#include "../forever/src/host/TbOrderDispatchPure.h"
 
 #include <cmath>
 #include <cstdio>
@@ -626,6 +627,79 @@ static void TestDirectVerdict()
     CHECK(ChooseDirectJoin(std::nanf(""), 0.0f, true, false, -1.0f) == DirectJoin::None);
     CHECK(ChooseDirectJoin(10.0f, 0.0f, false, true, std::nanf("")) == DirectJoin::None);
     CHECK(kDirectMaxSleepMs == 4000);
+
+    // A direct step's sleep covers the whole straight spline: a 9 s follower
+    // crossing (63 yd at 7 yd/s) keeps the follower on its spline until it
+    // lands, capped at 10 s; the lead's walk still caps at 4 s.
+    CHECK(kDirectFollowerMaxSleepMs == 10000);
+    CHECK(DirectMoveSleepMs(63.0f, 7.0f, 100, true) == 9100);
+    CHECK(DirectMoveSleepMs(63.0f, 7.0f, 100, false) == 4000);
+    CHECK(DirectMoveSleepMs(80.0f, 7.0f, 100, true) == 10000);
+    // The woken follow stays off the spline the follower's direct step launched.
+    CHECK(DirectFollowerSplineRunning(true, false, 42, 42));
+    CHECK(!DirectFollowerSplineRunning(true, true, 42, 42));   // landed
+    CHECK(!DirectFollowerSplineRunning(true, false, 43, 42));  // another spline
+    CHECK(!DirectFollowerSplineRunning(true, false, 42, 0));   // not a direct follower
+    // The direct step's sleep must survive Run's wake cleanup: a sleep set before the wake
+    // is erased (OrderWakesBot accepts every nonempty verb), so the direct sleep is applied
+    // after it. The follower keeps 9100 ms, the lead 4000 ms, and combat keeps zero.
+    CHECK(DirectMoveClockAfterWake(true, 9100, 0, false) == 0);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, true), false) == 9100);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, false), false) == 4000);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, true), true) == 0);
+    CHECK(DirectMoveClockAfterWake(true, 0, DirectMoveSleepMs(63.0f, 7.0f, 100, false), true) == 0);
+    // A zero launch did not replace the old spline: it is not tagged and starts no crossing sleep.
+    DirectFollowerLaunch const launched = DirectFollowerLaunchResult(1000, 42, 9100);
+    CHECK(launched.splineId == 42 && launched.sleepMs == 9100);
+    DirectFollowerLaunch const refused = DirectFollowerLaunchResult(0, 42, 9100);
+    CHECK(refused.splineId == 0 && refused.sleepMs == 0);
+}
+
+// Drive the order wrapper's shared dispatch with a stub RunVerb and a fake action clock:
+// the direct step's sleep the verb records must reach the clock after the wake cleanup.
+static void TestDirectMoveRunDispatch()
+{
+    struct FakeClock
+    {
+        uint32_t durationMs = 0;
+        int cleared = 0;
+        int stood = 0;
+    };
+
+    // A follower crossing: 63 yd at 7 yd/s plus the 100 ms reaction = 9100 ms.
+    FakeClock follower;
+    follower.durationMs = 5000; // a leftover clock the wake cleanup must clear
+    std::string const followerResult = TortoiseBots::h3::RunOrderDispatch("move-direct",
+        [&](uint32_t& directSleepMs) { directSleepMs = DirectMoveSleepMs(63.0f, 7.0f, 100, true); return std::string("ok"); },
+        [] { return false; }, [] { return true; },
+        [&] { ++follower.stood; },
+        [&] { ++follower.cleared; follower.durationMs = 0; },
+        [&](uint32_t ms) { follower.durationMs = ms; });
+    CHECK(followerResult == "ok");
+    CHECK(follower.stood == 1 && follower.cleared == 1 && follower.durationMs == 9100);
+
+    // The lead's own walk caps at 4000 ms.
+    FakeClock lead;
+    std::string const leadResult = TortoiseBots::h3::RunOrderDispatch("move-direct",
+        [&](uint32_t& directSleepMs) { directSleepMs = DirectMoveSleepMs(63.0f, 7.0f, 100, false); return std::string("ok"); },
+        [] { return false; }, [] { return true; },
+        [&] { ++lead.stood; },
+        [&] { ++lead.cleared; lead.durationMs = 0; },
+        [&](uint32_t ms) { lead.durationMs = ms; });
+    CHECK(leadResult == "ok");
+    CHECK(lead.cleared == 1 && lead.durationMs == 4000);
+
+    // In combat the bot keeps no sleep (and the waking stand-up does not happen).
+    FakeClock combat;
+    combat.durationMs = 5000;
+    std::string const combatResult = TortoiseBots::h3::RunOrderDispatch("move-direct",
+        [&](uint32_t& directSleepMs) { directSleepMs = DirectMoveSleepMs(63.0f, 7.0f, 100, true); return std::string("ok"); },
+        [] { return true; }, [] { return true; },
+        [&] { ++combat.stood; },
+        [&] { ++combat.cleared; combat.durationMs = 0; },
+        [&](uint32_t ms) { combat.durationMs = ms; });
+    CHECK(combatResult == "ok");
+    CHECK(combat.stood == 0 && combat.cleared == 1 && combat.durationMs == 0);
 }
 
 static void TestMoveVerdict()
@@ -1511,6 +1585,7 @@ int main()
     TestMoveVerdict();
     TestSnapToFloorZ();
     TestDirectVerdict();
+    TestDirectMoveRunDispatch();
     TestParseItemId();
     TestParseTargetSpec();
     TestSplitKeepsEntryPoint();

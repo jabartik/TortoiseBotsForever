@@ -63,6 +63,12 @@ namespace ai
         float y = 0.0f;
         float z = 0.0f;
         float radius = 0.0f;
+        // The spell that lays it (a dynamic object's or ring's own spell id), 0 when the reader does not know it.
+        // Only the run's hazard rest names it in its event; no circle test reads it.
+        unsigned spellId = 0;
+        // Its caster is a friend of the reader (a dynamic object or ring a friendly creature or player laid). Only the run's hazard rest
+        // reads it (an own side's effect never holds a rest); no circle test does.
+        bool friendlyCaster = false;
     };
 
     // Implicit target pair of an effect that hits enemies around its source
@@ -110,6 +116,7 @@ namespace ai
         float x = 0.0f;
         float y = 0.0f;
         float z = 0.0f;
+        std::size_t route = 0;      // the caller's index of the route scored for it (a mine's)
     };
 
     // A step-out's landing must clear every damaging circle, not only the one it
@@ -144,6 +151,50 @@ namespace ai
                 !LandingInsideHazard(hazards, landings[i].x, landings[i].y, landings[i].z))
                 return i;
         return -1;
+    }
+
+    // How a picked landing's dispatch ended: OverLine = refused by a ledge line (the path the launch got was rewritten across it);
+    // NotLaunched = the core dropped the walk (Launch() returned 0) where only a launched step counts.
+    enum class AoeDispatch { Moved, Refused, OverLine, NotLaunched };
+    constexpr float kAoeLineShortStepsYd[2] = { 3.0f, 6.0f };
+    constexpr int kAoeLineDispatchTries = 3;            // picks of one ring refused over the line before it is given up
+
+    // The widened search: `collect(stepYd, landings)` adds one ring, `dispatch(landing)` walks a pick (ChooseClearAoeLanding).
+    // Without a ledge line (`lineLeftOut` false and no OverLine) it is one ring of the three steps and one pick. A pick refused over
+    // the line gives way to the next, at most kAoeLineDispatchTries a ring. When the line left landings out and none was walked, the
+    // ring is searched again at the short steps (a mine's too: `collect` puts them through the same exit checks).
+    template <class Collect, class Dispatch>
+    inline bool AoeRingSearch(const std::vector<AoeHazardCircle>& hazards, const AoeHazardCircle& current, const float (&steps)[3],
+        bool& lineLeftOut, Collect collect, Dispatch dispatch)
+    {
+        std::vector<AoeLanding> landings;
+        for (int ring = 0; ring < 2; ++ring)
+        {
+            if (ring == 1 && !lineLeftOut)
+                break;
+            landings.clear();
+            if (ring == 0)
+                for (float stepYd : steps)
+                    collect(stepYd, landings);
+            else
+                for (float stepYd : kAoeLineShortStepsYd)
+                    collect(stepYd, landings);
+            for (int tries = 0; tries < kAoeLineDispatchTries; ++tries)
+            {
+                int const pick = ChooseClearAoeLanding(hazards, current, landings.data(), int(landings.size()));
+                if (pick < 0)
+                    break;
+                AoeDispatch const result = dispatch(landings[pick]);
+                if (result == AoeDispatch::Moved)
+                    return true;
+                if (result == AoeDispatch::Refused)
+                    return false;
+                if (result == AoeDispatch::OverLine)
+                    lineLeftOut = true;
+                landings.erase(landings.begin() + pick);
+            }
+        }
+        return false;
     }
 
     // The trap hold (the avoid_cast CastHoldsMove shape): a move whose destination

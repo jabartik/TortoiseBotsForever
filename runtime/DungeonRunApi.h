@@ -14,6 +14,26 @@
 namespace TortoiseBots {
 namespace DungeonRun {
 
+// A crossing the run may make with no walkable way: a portal row with kPlanFlagPartyBring brings the bot party, but only
+// between a listed (map, from point, landing) pair. A third route is one line below; plan rows cannot add one.
+constexpr float kBringArriveYd = 3.0f; // a guarded bring has landed a member only this near the landing
+constexpr float kBringRetryYd = 8.0f;  // a second order only with every member at the start point or on the landing (the row radius)
+struct BringRoute
+{
+    std::uint32_t map;
+    float fromX, fromY, fromZ, fromYd; // the start point and how far from it a member may stand
+    float x, y, z, radius;             // the landing: the portal row's point and radius
+    std::uint32_t boss;                // the row before is this boss, fought at the start point; 0: a rest or move row on it
+    std::uint32_t bossState;           // the instance script's boss that must be done (boss != 0 only)
+    bool guarded;                      // waits for the party, reads the landing, one retry, pets follow
+};
+inline constexpr BringRoute kBringRoutes[] = {
+    // Blackmaw Hold: Behemoth's room to the cave.
+    {2974, 3479.572f, 2961.972f, 136.644f, 60, 3508, 3030, -60.687f, 8, 247207, 5, false},
+    // Lower Blackrock Spire: the hall past Omokk to the pit stairs (steep: the floor probed at 57 -530 is -5.88).
+    {229, -20, -352, 31.85f, 8, 57, -530, -5.88f, 8, 0, 0, true},
+};
+
 // ---- The rescue's landing: ONE value object ----
 // An ordinary rescue teleport puts the bot on the floor under the order's coordinates plus kSkipFloorAboveYd. The order
 // carries its coordinates rounded to 0.1 yd, and the host resolves the floor again from those, so every check of a
@@ -43,6 +63,21 @@ constexpr float kRescueScanYd = 80.0f;
 // #1013: the scan visits this far round the point, so a creature running home in evade mode is found by its home (within kRescueScanYd of the
 // point) even while it still stands up to this far out; one that chased the party past it is beyond any leash this read can see.
 constexpr float kRescueEvadeVisitYd = kRescueScanYd + 60.0f;
+
+// TortoiseBots.Run.HazardRest, the glue's walk-out point choice. One candidate per point the glue tried: its floor read, its navmesh walk,
+// its clearance from every effect (yards past the nearest edge) and from every unpulled hostile (yards past that unit's real aggro reach;
+// 1000 when none can reach it).
+struct HazardRestCandidate
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool floorOk = false;     // a floor at the bot's own level lies under it
+    bool pathOk = false;      // a complete navmesh path leads to it
+    float pathLenYd = 0.0f;   // that path's length
+    float cloudClearYd = 0.0f; // the smallest distance past any effect's edge
+    float hostileSlackYd = 1000.0f; // the smallest distance past any hostile's reach (HazardRestHostileSlack)
+    float routeSlackYd = 1000.0f;   // the same, the smallest over every point of the walk (the route can bend past an idle pack)
+};
+
 
 struct StartArgs
 {
@@ -420,6 +455,14 @@ constexpr float kLootAheadOnDeathLeadYd = 60.0f;      // act bound (lead to body
 constexpr std::size_t kLootAheadDeathRecordsMax = 4;  // records kept; a 5th death of a wanted entry is ignored (note once)
 constexpr std::size_t kLootAheadDeathEntriesMax = 4;  // distinct (entry,item) pairs the glue scans for
 constexpr std::uint32_t kLootAheadDeathMaxAgeMs = 180000; // hard bound when the body's remain is unread (-1)
+// Loot-ahead in combat (TortoiseBots.Run.LootAheadInCombat): a death record near decay is looted during a fight by one
+// DPS bot with no attacker on it, within 30 yd of the lead and 8 yd clear of live hostiles; one order per fight per body,
+// capped at 15 s, then the fight goes on.
+constexpr float kLootAheadInCombatLeadYd = 30.0f;
+constexpr float kLootAheadInCombatHostileYd = 8.0f;
+constexpr std::int32_t kLootAheadInCombatRemainSec = 25;
+constexpr std::uint32_t kLootAheadInCombatAgeMs = 35000;
+constexpr std::uint32_t kLootAheadInCombatOrderCapMs = 15000;
 
 } // namespace DungeonRun
 } // namespace TortoiseBots

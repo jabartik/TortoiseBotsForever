@@ -87,6 +87,20 @@ inline bool TakeDeathCause(std::uint64_t victim, std::uint32_t nowMs, DeathCause
     return true;
 }
 
+// Reads the recorded cause of the victim's death without taking it (#1265: the policy tick reads the cause of a death the observer has not
+// taken yet, so a death by a unit is known on the tick that first sees the corpse). Same age rule as TakeDeathCause.
+inline bool PeekDeathCause(std::uint64_t victim, std::uint32_t nowMs, DeathCause& out)
+{
+    auto const& table = DeathCauseTable();
+    auto const it = table.find(victim);
+    if (it == table.end())
+        return false;
+    if (nowMs < it->second.atMs || nowMs - it->second.atMs > kDeathCauseMaxAgeMs)
+        return false;
+    out = it->second;
+    return true;
+}
+
 // A wipe: no member in the world is alive (`alive` counts the living members in the world), and at least one member is in the world.
 // `total` counts every member of the party, `absent` the ones out of the world.
 inline bool PartyWiped(std::uint32_t total, std::uint32_t absent, std::uint32_t alive)

@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "TortoiseBots.Run.LootAheadOnDeath"
+KEY_IN_COMBAT = "TortoiseBots.Run.LootAheadInCombat"
 
 
 def text(rel):
@@ -54,6 +55,17 @@ class KeyIsReadAndDefaultsOff(unittest.TestCase):
     def test_docs_row_present(self):
         docs = text("docs/server/configuration.md")
         self.assertIn(f"| `{KEY}` | `0` |", docs)
+
+    def test_in_combat_key_is_read_copied_shipped_and_documented(self):
+        glue = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn(f'c.lootAheadInCombat = sConfigMgr->GetBoolDefault("{KEY_IN_COMBAT}", false);', glue)
+        pure = text("forever/src/host/run/TbRunFactsPure.h")
+        self.assertIn("bool lootAheadInCombat = false;", pure)
+        self.assertIn("f.lootAheadInCombat = c.lootAheadInCombat;", pure)
+        conf = text("forever/conf/tortoisebots.conf.dist")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY_IN_COMBAT)} = 0$")
+        docs = text("docs/server/configuration.md")
+        self.assertIn(f"| `{KEY_IN_COMBAT}` | `0` |", docs)
 
 
 class GlueOverride(unittest.TestCase):
@@ -132,7 +144,7 @@ class PolicyWiring(unittest.TestCase):
         tick = function_body(self.policy, r"TB_RUN_FN std::string Tick\(Run& r, const Facts& raw,")
         self.assertIn("RetireLootAheadOnDeathState(r);", tick)
         self.assertIn("HasLootAheadOnDeathState(r)", tick)
-        self.assertLess(tick.index("RetireLootAheadOnDeathState(r);"), tick.index("TickBody(r,"))
+        self.assertLess(tick.index("RetireLootAheadOnDeathState(r);"), tick.index("TickBodyGuarded(r,"))
 
     def test_death_mark_is_held_by_a_regroup_before_the_loot_tick(self):
         self.assertIn("bool const deathHeld = r.lootAhead.fromDeath && !r.lootAhead.ordered && (r.regroup || r.walkBack);",
@@ -152,8 +164,41 @@ class PolicyWiring(unittest.TestCase):
     def test_constants_live_in_the_api_header(self):
         api = text("runtime/DungeonRunApi.h")
         for name in ("kLootAheadDeathScanYd", "kLootAheadOnDeathLeadYd", "kLootAheadDeathRecordsMax",
-                     "kLootAheadDeathEntriesMax", "kLootAheadDeathMaxAgeMs"):
+                     "kLootAheadDeathEntriesMax", "kLootAheadDeathMaxAgeMs",
+                     "kLootAheadInCombatLeadYd", "kLootAheadInCombatHostileYd", "kLootAheadInCombatRemainSec",
+                     "kLootAheadInCombatAgeMs", "kLootAheadInCombatOrderCapMs"):
             self.assertIn(name, api)
+
+    def test_in_combat_tick_is_wired_and_the_host_allows_its_loot_task(self):
+        self.assertIn("LootAheadInCombatTick(r, f, dt, order)", self.tick)
+        self.assertIn("LootAheadInCombatAllows(runRec->run", text("forever/src/host/run/TbRunTasks.cpp"))
+        self.assertIn("TB_RUN_FN bool LootAheadInCombatAllows(", self.policy)
+
+    def test_in_combat_state_runs_every_tick_and_the_loot_walk_is_combat_capable(self):
+        self.assertIn("LootAheadInCombatMaintenance(r, f, dt);", self.tick)
+        self.assertIn("TB_RUN_FN bool LootAheadInCombatWalkLive(", self.policy)
+        tasks = text("forever/src/host/run/TbRunTasks.cpp")
+        walk = function_body(tasks, r"bool OrderWalk\(RunTasks& rt, Task& task")
+        self.assertIn("spec.placed = combatLootGuid != 0;", walk)
+        self.assertIn("spec.combatLootGuid = combatLootGuid;", walk)
+        look = function_body(tasks, r"bool Look\(ObjectGuid owner, RunTasks& rt")
+        self.assertIn('"The looter came under attack."', look)
+        self.assertIn("OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid)", look)
+        orders = text("forever/src/host/TbOrders.cpp")
+        lift = function_body(orders, r"void LiftRunHoldInFight\(Player\* bot, PlayerbotAI\* ai\)")
+        self.assertIn("CombatLootWalkLiveFor(bot, runHold->second.spec.combatLootGuid)", lift)
+        self.assertIn("SuperviseCombatLootHold(bot, ai);", orders)
+        self.assertIn("o.keepCombatStay || o.combatLootGuid != 0", orders)
+
+    def test_dead_turn_holder_is_never_asked(self):
+        self.assertIn("!LootAheadMemberDead(f, m.name)", self.policy)
+        self.assertIn("turn holder ", self.policy)
+
+    def test_loot_ahead_outcomes_are_queued_as_run_events(self):
+        self.assertIn('out.name = "loot-ahead";', self.policy)
+        self.assertIn("r.runEvents.push_back(std::move(out));", self.policy)
+        self.assertIn("TakeRunEvents(run)", text("forever/src/host/run/TbRun.cpp"))
+        self.assertNotIn("seenLootAheadNote", text("forever/src/host/run/TbRun.h"))
 
 
 class GeneratedHeadersAreCurrent(unittest.TestCase):
@@ -173,8 +218,12 @@ class FactsTableRows(unittest.TestCase):
         script = text("forever/tools/facts_f6_table.py")
         tsv = text("forever/docs/RUN-S6-F-FIELDS.tsv")
         self.assertIn('put("lootAheadOnDeath", C,', script)
+        self.assertIn('put("lootAheadInCombat", C,', script)
         self.assertIn('put("lootAheadDeadRead lootAheadDead", F,', script)
-        for field in ("lootAheadOnDeath", "lootAheadDeadRead", "lootAheadDead"):
+        for field in ("lootAheadOnDeath", "lootAheadInCombat", "lootAheadDeadRead", "lootAheadDead",
+                      "lootAheadInCombatRead", "lootAheadInCombatItemHeld", "lootAheadInCombatHolder",
+                      "lootAheadInCombatLootersRead", "lootAheadInCombatLooters", "lootAheadInCombatReply",
+                      "lootAheadInCombatText", "lootAheadInCombatLost"):
             self.assertRegex(tsv, rf"(?m)^{field}\t")
 
 

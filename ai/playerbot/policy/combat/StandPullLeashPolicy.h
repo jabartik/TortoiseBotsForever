@@ -136,6 +136,7 @@ namespace ai
         float y = 0.0f;
         float radius = 0.0f; // the range it wakes on the member (PullAggroEstimatePolicy.h AggroWakeRangeYd)
         float z = 0.0f;      // the unit's own height: the reach is measured in 3D, as the core's is
+        std::uint64_t id = 0; // the unit's guid key, for a reader that keeps what it learnt about this one unit
     };
 
     // The pull window's exemption lets a healer's support walk through, and the reach keeps its chosen casting point even when the
@@ -1189,6 +1190,15 @@ namespace ai
         bool underAttack = false;    // a hostile is on the member itself: it answers it where it stands
         bool pointSees = true;       // the walk-back point sees the member's current target (the glue reads it from the point this returns)
     };
+
+    // Whether the per-tick supervision reads a member (never the tank): in combat, and out of combat too while the party's
+    // pull is under way (tankFighting, StandPullTankHolds). #1265: a ranged member walked past the edge before the fight
+    // reached him, and nothing walked him back until it did. busy: at his food or drink, or at a loot window; out of
+    // combat he is not walked off it.
+    inline bool StandPullSupervisesMember(bool inCombat, bool tankFighting, bool busy)
+    {
+        return inCombat || (tankFighting && !busy);
+    }
 
     // A member past its edge whose target is in range never calls its reach (nothing out of range to walk to): nobody
     // walks it back (DME 12-08 seq 25: the priest, mage, rogue and hunter 13-17 yd out for 35 s). True: the member is

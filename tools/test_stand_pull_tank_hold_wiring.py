@@ -49,7 +49,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         # the walk goes out after the body, never as an early return that skips the rest of the tick
         self.assertNotIn("if (StandTankHoldTick(", tick)
         after = POLICY.index("StandHoldWalkCommit(r, order);")
-        self.assertLess(POLICY.index("order = TickBody(r, f, dt, lines, combatForRounds);"), after)
+        self.assertLess(POLICY.index("order = TickBodyGuarded(r, f, dt, lines, combatForRounds);"), after)
         pull = body(POLICY, "inline void PullUnit(", "\n}\n\n// The step's pull is out")
         self.assertLess(pull.index("ArmStandLeash(r, f,"), pull.index("ArmStandTankHold(r, f,"))
         self.assertIn("StandPullNoLosCheck(r, f, u, hop, body, dt, order)", pull)
@@ -84,7 +84,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("order == ctx.runRec->run.standHoldSentWalk", walk)
         self.assertIn("batch.Back().standHoldToken = DungeonRun::StandHoldWalkToken(ctx.runRec->run);", walk)
         # ... and the host drops it at execution when the hold is no longer the run's live one, before it resets anything
-        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)")
+        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
         self.assertIn("StandHoldWalkLiveFor(bot, o)", run)
         self.assertIn('return "fail:cancelled";', run[run.index("o.standHoldToken"):])
         self.assertLess(run.index("StandHoldWalkLiveFor(bot, o)"), run.index("ai->Reset();"))
@@ -120,7 +120,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         # it runs nothing and keeps the word the run's answer relies on
         self.assertIn('staleHoldWalk ? "fail:cancelled"', loop)
         # the verb dispatch itself still answers a stale walk through the same check
-        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)")
+        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
         self.assertIn("StandHoldWalkLiveFor(bot, o)", run)
         self.assertIn('return "fail:cancelled";', run[run.index("o.standHoldToken"):])
 
@@ -202,16 +202,20 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("kStandHoldRecallDz", POLICY)
         self.assertIn("Tuning().standHoldRecallMs > 0", hold)
         self.assertIn("f.players.empty()", hold)
-        self.assertIn("WalkOrder(hitMember->name, st->x, st->y, st->z)", hold)
+        self.assertIn("WalkOrder(hitMember->name, anchor->x, anchor->y, anchor->z)", hold)
         self.assertIn('event.name = "stand-pull-member-recall";', POLICY)
         commit = body(POLICY, "inline void StandHoldRecallCommit(Run& r, std::string& order)")
         self.assertIn("if (!order.empty() || r.state != State::Running || !StandTankHoldKeeps(r))", commit)
-        tick = POLICY[POLICY.index("inline std::string TickBody("):]
-        self.assertLess(tick.index("StandHoldWalkCommit(r, order);"), POLICY.index("StandHoldRecallCommit(r, order);"))
+        # the recall takes the tick's one order first; it gives way only when it is the tank's turn
+        self.assertLess(POLICY.index("StandHoldRecallCommit(r, order);"), POLICY.index("StandHoldWalkCommit(r, order);"))
+        self.assertIn("r.standHoldRecallWentLast && !r.standHoldWalkOrder.empty() && r.standHoldWalkOrderAwayYd > kHoldReturnYd", commit)
+        members = body(POLICY, "inline bool StandPullFightBackMembersTick(Run& r, const Facts& f, std::string& order)")
+        self.assertIn("!r.standHoldRecallOrder.empty() && StandTankHoldKeeps(r)", members)
 
     def test_every_recall_field_is_cleared_on_hold_clear_and_step_reset(self):
         fields = ("standHoldRecallMs", "standHoldRecallName", "standHoldRecallWalkMs", "standHoldRecallAwayYd",
-            "standHoldRecallCount", "standHoldRecallOrder", "standHoldRecallWhy", "standHoldRecallSentWalk")
+            "standHoldRecallCount", "standHoldRecallOrder", "standHoldRecallWhy", "standHoldRecallSentWalk",
+            "standHoldRecallWentLast", "standHoldHitMs", "standHoldOffHitMs")
         cleared = body(POLICY, "inline void ClearStandTankHold(Run& r)\n{")
         step_reset = body(POLICY, "TB_RUN_FN void ResetStep(Run& r)")
         for f in fields:
@@ -314,6 +318,11 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("DungeonRun::kBodyPullScanYd", block)
         self.assertIn("if (p.inert || p.evading)", block)
         self.assertIn("f.bodyPullReachFor = rec.run.bodyScanGuid;", block)
+        # Both patrol sources feed reach.patrols (the stand rule): its own waypoint path or a distinct living waypoint leader.
+        self.assertIn("ObjectAccessor::GetCreature(*c.lead, p.guid)", block)
+        self.assertIn("WalksWaypointPath(creature)", block)
+        self.assertIn("leader != creature && leader->IsAlive() && WalksWaypointPath(leader)", block)
+        self.assertIn("reach.patrols = ownWaypoint || followsWaypointLeader;", block)
         self.assertIn("TankWalkOrder", POLICY)
         self.assertIn("StandFightBackPartyNotAtFight", POLICY)
         self.assertIn("BodyPullPartyAtFight", POLICY)

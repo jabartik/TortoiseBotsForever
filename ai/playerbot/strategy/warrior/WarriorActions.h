@@ -339,7 +339,7 @@ namespace ai
         CastInterceptOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "intercept") {}
         bool isUseful() override
         {
-            if (LedgeHoldBeyondFor(ai, bot, GetTarget()))
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
                 return false;
             return CastSpellOnEnemyHealerAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
@@ -439,7 +439,7 @@ namespace ai
         CastInterceptOnSnareTargetAction(PlayerbotAI* ai) : CastSnareSpellAction(ai, "intercept") {}
         bool isUseful() override
         {
-            if (LedgeHoldBeyondFor(ai, bot, GetTarget()))
+            if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
                 return false;
             return CastSnareSpellAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));

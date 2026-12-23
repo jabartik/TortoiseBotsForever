@@ -85,7 +85,7 @@ class MidBindWiring(unittest.TestCase):
         run = text("forever/src/host/run/TbRun.cpp")
         start = func(run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         self.assertIn("StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,", start)
-        self.assertIn("std::string const& untilText, size_t walkFrom)", start)
+        self.assertIn("std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing)", start)
         self.assertIn("size_t const distanceStep = walkFrom != size_t(-1) ? walkFrom : fromStep;", start)
         self.assertIn("StartDistanceStep(*plan, distanceStep,", start)
         self.assertLess(start.index("StartDistanceStep(*plan, distanceStep"), start.index("Group* group = leader->GetGroup();"))

@@ -105,6 +105,9 @@ BOSS_DEFAULT_RADIUS_YD = 30.0
 # (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
 # ambient creatures and DNT triggers that are not hostile packs (`neutral`).
 MAP_OPTIONS = {
+    289: {
+        'neutral': (4075,),   # adult rat critter (type 8, not trash; data/sql/world/20261023150200_world.sql)
+    },
     3001: {
         'neutral': (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
                     263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
@@ -458,6 +461,9 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
             if s_pull is not None and (inscope or in_scope(s_pull)):
                 own, own_lanes = own_of(s_pull)
                 check(q, [here], (stand_yd, stand_yd, stand_lane_yd, stand_lane_yd), own, own_lanes, 'stand')
+            pos, pos_row, alt_pos, alt_row = here, q, None, None
+        elif kind == 'sneak':
+            # the party drinks and walks to the end point unseen (no walk is checked); the next walk starts there
             pos, pos_row, alt_pos, alt_row = here, q, None, None
         elif kind == 'rest':
             if inscope and stand_pull(i) is None:   # a rest before a stand pull is the stand, checked on its move row

@@ -24,7 +24,7 @@ guide_blurb: "the five legs, 79 pulls and four bosses, proven at level 34"
 # Gnomeregan Guide
 
 Gnomeregan is a five-man instance on map 90. The `gnomeregan` plan is proven end to end: a full self-driven run
-finished all 180 steps (the last is step 179) and cleared all 79 pulls, with 0 wipes, 0 pauses, 0 helps and no
+finished all 180 steps of the plan as it was then (the last is step 179) and cleared all 79 pulls, with 0 wipes, 0 pauses, 0 helps and no
 ASSERT, in 4177 seconds (about 70 minutes). Three members died and the priest revived them; the run never paused.
 
 - **Recommended level:** 34 (29-38 range). The proof ran a level-34 party.
@@ -92,9 +92,9 @@ listed trash unit when it joins a pull.
   mark, so the plan's crowd-control priority list was not used.
 - **The stand-before-pull search was off** (`AiPlayerbot.DungeonRunStandPullPreCc = 0`). The approach row of a stand
   pull walks to the plan's point instead of holding outside the pack's reach for pre-pull crowd control.
-- **The two side packs below pull group 7's stand are pulled from the stand, with a plain-pull fallback.** When the
-  stand cannot see them, the row pulls them as a plain pull from the pack's point instead of pausing; a resume of a
-  paused row does the same.
+- **The two side packs below pull group 7's stand are plain pulls (steps 151 and 153).** The stand cannot see them and
+  on the newer core the run paused there, so the party now walks to each pack and pulls it. That stretch was tried twice
+  on its own, with no death and no pause; there is no full run with the change.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
 - **Three deaths are not a wipe.** The proof lost the tank and the mage in one fight after a fleeing Agent and the

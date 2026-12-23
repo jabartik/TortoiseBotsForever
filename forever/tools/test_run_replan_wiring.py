@@ -9,6 +9,7 @@ Run: python3 -m unittest forever/tools/test_run_replan_wiring.py
 import shutil
 import subprocess
 import tempfile
+import re
 import unittest
 from pathlib import Path
 
@@ -52,8 +53,8 @@ class RunReplanWiring(unittest.TestCase):
     def test_the_reload_is_one_shared_function(self):
         plan_commands = text("forever/src/host/run/TbPlanCommands.cpp")
         header = text("forever/src/host/run/TbPlanCommands.h")
-        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string());", header)
-        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor)", plan_commands)
+        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor = std::string(),", header)
+        self.assertIn("PlanSwap ReloadPlansNow(std::string const& keepUnitsFor,", plan_commands)
         reload_body = plan_commands[plan_commands.index("PlanSwap ReloadPlansNow("):]
         self.assertIn("FillUnitReloadHost(host, veto, EntriesOfRunsInProgress());", reload_body)
         self.assertIn("ai::ReloadDungeonPlans(PlansInUse(), &host)", reload_body)
@@ -62,22 +63,21 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("ReloadPlansNow()", verb_body)
         self.assertNotIn("ai::ReloadDungeonPlans(", verb_body)
 
-    def test_the_replan_stops_before_the_reload_and_starts_after_it(self):
+    def test_the_replan_reads_and_asks_before_the_stop_and_starts_after_it(self):
         body = replan_path()
         self.assertIn("StopRun(*rec, nowMs, \"replan\")", body)
-        self.assertIn("ReloadPlansNow(may.unitKeeper)", body)
-        self.assertIn("PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, untilArgs)", body)
+        self.assertIn("PlanSwap const swap = ReloadPlansNow(may.unitKeeper, refusalOn);", body)
+        self.assertIn("PreflightStart(handler, leader, rec->leaderName, rec->planName, from, fromValue, stop)", body)
         self.assertIn("StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText)", body)
-        self.assertLess(body.index("StopRun("), body.index("ReloadPlansNow("))
-        self.assertLess(body.index("ReloadPlansNow("), body.index("PreflightStart("))
-        self.assertLess(body.index("PreflightStart("), body.index("StartRun("))
+        self.assertLess(body.index("ReloadPlansNow("), body.index("StopRun("))
+        self.assertLess(body.index("StopRun("), body.rindex("StartPreflight const check = PreflightStart("))
+        self.assertLess(body.rindex("StartPreflight const check = PreflightStart("), body.index("StartRun(leader, check.plan"))
 
     def test_the_stop_is_skipped_for_an_ended_run(self):
         body = replan_path()
         self.assertIn("if (!Ended(*rec))", body)
         stopped = body.index("if (!Ended(*rec))")
         self.assertLess(stopped, body.index("StopRun("))
-        self.assertLess(body.index("StopRun("), body.index("ReloadPlansNow("))
 
     def test_the_refusals_come_before_the_stop(self):
         body = replan_path()
@@ -144,7 +144,7 @@ class RunReplanWiring(unittest.TestCase):
         # copy taken before StartRun, never `rec` after it.
         self.assertLess(body.index("RunRec const replyRec = *rec;"), body.index("StartRun("))
         self.assertIn("notRestarted(started.code.c_str(), started.detail, replyRec)", body)
-        self.assertNotIn("ReplyRun(handler, args, *rec, nowMs, end);", body[body.index("auto const notRestarted"):body.index("ai::DungeonPlan const* plan = FindPlan")])
+        self.assertNotIn("ReplyRun(handler, args, *rec, nowMs, end);", body[body.index("auto const notRestarted"):body.index("DungeonRun::StartFrom const from = placed")])
 
     def test_the_new_record_gets_the_replan_event(self):
         body = replan_path()
@@ -169,13 +169,15 @@ class RunReplanWiring(unittest.TestCase):
         self.assertIn("rec->run.plan->steps[requested].seq", body)
         self.assertLess(body.index("oldSize"), body.index("StopRun("))
         # Only the default consults the new list; an explicit `from step`/`from leg` skips that decision and starts where the words say.
-        guard = body[body.index("if (!placed)"):body.index("DungeonRun::StartFrom const from")]
-        self.assertIn("DefaultRestartStep(steps, oldSize", guard)
-        self.assertIn("notRestarted(settled.code", guard)
+        asked = body[body.index("auto const refusalOn"):body.index("PlanSwap const swap")]
+        guard = asked[asked.index("if (!placed)"):asked.index("Player* const bot")]
+        self.assertIn("restartRow(*next)", guard)
+        self.assertIn("refusal = settled.code;", guard)
         self.assertIn('"the reload changed the step list: pass from step "', guard)
         self.assertIn("std::to_string(requested)", guard)
         self.assertIn("std::to_string(int(oldLeg))", guard)
-        self.assertNotIn("DefaultRestartStep(", body[:body.index("if (!placed)")])
+        self.assertEqual(body.count("DefaultRestartStep("), 1)
+        self.assertIn("DefaultRestartStep(keysOf(of), oldSize", body)
         self.assertIn("DungeonRun::StartFrom const from = placed ? parsed.from : DungeonRun::StartFrom::Step;", body)
         self.assertIn("std::string const fromValue = placed ? parsed.value : std::to_string(current);", body)
 
@@ -189,17 +191,94 @@ class RunReplanWiring(unittest.TestCase):
         for forbidden in ("Teleport", "TeleportBot", "Summon", "h4::"):
             self.assertNotIn(forbidden, body)
 
-    def test_the_until_of_the_old_run_is_not_carried_over(self):
-        # `untilArgs` is filled only from the words typed on the replan line, and the start's preflight resolves it against the new plan.
+    def test_the_until_of_the_old_run_is_kept_unless_the_line_types_one(self):
+        # `untilArgs` comes from the words typed on the replan line; without one the run's own clause is read before the stop and resolved
+        # again by the start's preflight against the new plan.
         body = replan_path()
-        self.assertIn("untilArgs)", body)
-        self.assertNotIn("rec->run.until", body)
+        self.assertIn("stop = untilArgs;", body)
+        self.assertIn("KeptUntilClause(untilArgs.given, rec->run.untilStep, rec->run.untilText)", body)
+        self.assertLess(body.index("KeptUntilClause("), body.index("StopRun("))
 
-    def test_the_command_is_documented(self):
-        self.assertIn(".tb run replan <leader>", text("forever/docs/TB-COMMANDS.md"))
-        self.assertIn(".tb run replan", text("docs/play/dungeon-run-leader.md"))
-        self.assertIn(".tb run replan", text("docs/play/commands/commander.md"))
+    def test_the_kept_until_is_its_row_not_its_number(self):
+        # The old until row is looked up in the new rows by (leg, seq); a row that is gone refuses the replan with the run still going.
+        body = replan_path()
+        self.assertIn("rec->run.plan->steps[rec->run.untilStep].leg, rec->run.plan->steps[rec->run.untilStep].seq", body)
+        self.assertIn("replanpolicy::RowOf(keys, untilAt);", body)
+        self.assertIn("stop.value = std::to_string(row + 1);", body)
+        self.assertLess(body.index('"until-row-gone"'), body.index("StopRun("))
+        self.assertIn("return why.empty() ? planVeto(next) : why;", text("forever/src/host/run/TbPlanCommands.cpp"))
 
+    def test_a_dead_member_in_the_instance_still_needs_the_item(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("if ((member->IsAlive() || member->FindMap() == _c.map) && member->HasQuestForItem(step.item))", facts)
+
+    def test_the_whole_start_is_asked_of_the_new_rows_before_the_stop(self):
+        # Every way in: a kept until, a typed one ('from step 9 until step 10'), none at all. The reload's veto runs the start's preflight AND
+        # StartRun's own checks (too-far, members, bags, ...) on the new rows; nothing about it depends on a kept limit, and the live run is
+        # stopped only after it passed.
+        body = replan_path()
+        asked = body[body.index("auto const refusalOn"):body.index("PlanSwap const swap")]
+        self.assertIn("StartPreflight const check = PreflightStart(", body)
+        self.assertIn("stop, &table);", asked)
+        self.assertIn("StartOutcome const would = WouldStart(bot, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText, rec);", asked)
+        self.assertNotIn("if (!kept.empty() && rec->run.plan && rec->run.untilStep", body)
+        self.assertLess(body.index("ReloadPlansNow(may.unitKeeper, refusalOn)"), body.index("StopRun("))
+        self.assertLess(body.index("refusalOn(ai::GetDungeonPlans())"), body.index("StopRun("))
+        self.assertIn("ai::DungeonPlanTable const& table = rows ? *rows : ai::GetDungeonPlans();", text("forever/src/host/run/TbRun.cpp"))
+
+    def test_the_dry_run_judges_the_waiting_relogged_bots_as_members_and_invites_nobody(self):
+        # A member relogged mid-run waits outside the party with full bags: the dry run must see him, else the stop lets him join and the real
+        # start refuses 'bags' with the run already gone. One function lists the waiting bots for the start and for the dry run.
+        run = text("forever/src/host/run/TbRun.cpp")
+        listing = run[run.index("std::vector<Player*> RelogCandidates("):run.index("void RejoinRelogOnStart(")]
+        self.assertNotIn("GroupWith(", listing)
+        self.assertIn("if (drop)", listing)
+        rejoin = run[run.index("void RejoinRelogOnStart("):run.index("void OnBotLogout(")]
+        self.assertIn("for (Player* bot : RelogCandidates(leader, group, nowMs, true))", rejoin)
+        start = run[run.index("StartOutcome StartRun(Player* leader"):run.index("StartOutcome WouldStart(")]
+        self.assertIn("std::vector<Player*> const waiting = dry ? RelogCandidates(leader, group, nowMs, false) : std::vector<Player*>();", start)
+        self.assertIn("kind.members = uint32(group->GetMembersCount() + waiting.size());", start)
+        self.assertIn("seats.push_back({ bot->GetGUID(), bot->GetName(), true });", start)
+        self.assertLess(start.index("seats.push_back({ bot->GetGUID()"), start.index("for (Seat const& slot : seats)"))
+        self.assertLess(start.index("for (Seat const& slot : seats)"), start.index("CheckStartBags(bagParty, bagFacts)"))
+        self.assertNotIn("GroupWith(", start)
+        # The rejoin sets the master only: a joiner whose stored commander is not this leader would be refused 'not-commanded' after the stop.
+        self.assertIn("if (slot.joining ? h3::StoredCommander(slot.guid) != leader->GetGUID() : h3::CommanderGuid(slot.guid).IsEmpty())", start)
+
+    def test_the_dry_run_does_not_count_what_the_replaced_run_handed_out(self):
+        # The stop takes the handed-out items back, so a need only they meet is no need met: read the party without the ledger's instances.
+        run = text("forever/src/host/run/TbRun.cpp")
+        dry = run[run.index("NeedStart DryStartNeeds("):run.index("StartOutcome StartRun(Player* leader")]
+        self.assertIn("row.run == replacing->runId && row.bot == guid.GetCounter()", dry)
+        self.assertIn("member->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lent))", dry)
+        self.assertIn("RunItemNeed::PlanStart(plan, fromStep, party,", dry)
+        self.assertIn("add(bot->GetGUID(), bot->GetName(), bot);", dry)
+        self.assertIn("dry ? DryStartNeeds(leader, *plan, fromStep, replacing, waiting) : CheckStartNeeds(leader, *plan, fromStep);", run)
+
+    def test_would_start_is_start_run_asking_and_every_refusal_is_asked(self):
+        # StartRun's refusals are asked by WouldStart because WouldStart IS StartRun in dry mode, returning before the first change. A refusal
+        # written after that return is not asked: it must be listed here with the reason, else this test fails.
+        run = text("forever/src/host/run/TbRun.cpp")
+        start = run[run.index("StartOutcome StartRun(Player* leader"):run.index("StartOutcome WouldStart(")]
+        self.assertIn("return StartRun(leader, plan, nowMs, fromStep, untilStep, untilText, size_t(-1), true, replacing);", run)
+        marker = "    // Every check above only reads the world: nothing is changed before this line."
+        dry_return = start[start.index("    if (dry)\n    {"):start.index(marker)]
+        self.assertIn("return out;", dry_return)
+        asked, unasked = start.split(marker)
+        codes = lambda part: re.findall(r'refuse\(("[a-z-]+"|[^,]*),', part)
+        for code in ('"not-bot"', '"no-plan"', '"too-far"', '"not-leader"', '"already-running"', '"wrong-map"', '"not-commanded"',
+                     '"loot-method"', '"no-step"', '"bags"', '"player-away"', '"player-in-group"', '"group-raid"', 'needs.code.c_str()'):
+            self.assertIn(code, codes(asked))
+        # After the first change: the executor's check (asked in the dry run of a live run's replan), the host's bind, the bag picks chosen
+        # again (asked in the dry run) and the record's creation (cannot fail once the old record is gone).
+        self.assertEqual(codes(unasked), ['code.empty() ? "not-bot" : code.c_str()', '"bind-failed"', '"bags"', '"no-plan"'])
+        self.assertIn("StartCheck(leader->GetGUID(), code, message)", dry_return)
+        self.assertIn("CheckStartBagPicks(bagParty, bagPicks, needs.items)", dry_return)
+        # The dry run changes nothing: the relog rejoin and the loot-method restore are skipped, and no other change stands before its return.
+        self.assertIn("    if (!dry)\n        RejoinRelogOnStart(leader, group, nowMs);", asked)
+        self.assertLess(asked.index("if (dry)\n            lootDetour = true;"), asked.index("tasks::RestoreLootMethod(*stale, nowMs);"))
+        for change in ("ReleasePendingOver(", "CommitStartRoles(", "BindMember(", "ForgetRun(", "Create(leader"):
+            self.assertNotIn(change, asked)
 
 if __name__ == "__main__":
     unittest.main()

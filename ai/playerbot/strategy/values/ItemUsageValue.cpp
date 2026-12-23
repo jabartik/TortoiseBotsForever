@@ -14,6 +14,8 @@
 #include "host/TbHostGuildOrders.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
+#include "runtime/PlayerGivenItemRegistry.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "../../../../runtime/policy/provision/ClassConsumablePolicy.h"
 #include "../../../../runtime/policy/ah/AhReadModelPolicy.h"
@@ -835,6 +837,59 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemTemplate const* pro
     return !better;
 }
 
+namespace
+{
+static_assert(kRangedSubBow == ITEM_SUBCLASS_WEAPON_BOW && kRangedSubGun == ITEM_SUBCLASS_WEAPON_GUN &&
+    kRangedSubThrown == ITEM_SUBCLASS_WEAPON_THROWN && kRangedSubCrossbow == ITEM_SUBCLASS_WEAPON_CROSSBOW,
+    "ranged weapon subclass moved");
+
+RangedFacts ReadRangedFacts(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto)
+{
+    RangedFacts facts;
+    facts.newSubClass = proto->GetSubClass();
+    Item* const worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (worn && worn->GetTemplate() && worn->GetTemplate()->GetClass() == ITEM_CLASS_WEAPON)
+        facts.wornSubClass = worn->GetTemplate()->GetSubClass();
+    if (ai)
+    {
+        PullRangedBlocker const blocker = PullStrategy::GetWeaponBlocker(ai, proto);
+        facts.trained = blocker != PullRangedBlocker::Untrained;
+        facts.canShoot = bot->GetClass() == CLASS_HUNTER || blocker != PullRangedBlocker::NoSpell;
+    }
+    auto count = [bot, &facts](Item* item)
+    {
+        ItemTemplate const* ammo = item ? item->GetTemplate() : nullptr;
+        if (!ammo || ammo->GetClass() != ITEM_CLASS_PROJECTILE || bot->CanUseItem(ammo) != EQUIP_ERR_OK)
+            return;
+        if (ammo->GetSubClass() == ITEM_SUBCLASS_ARROW)
+            facts.arrows += item->GetCount();
+        else if (ammo->GetSubClass() == ITEM_SUBCLASS_BULLET)
+            facts.bullets += item->GetCount();
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        count(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* container = bot->GetBagByPos(bag))
+            for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+                count(container->GetItemByPos(slot));
+    return facts;
+}
+}
+
+bool ItemUsageValue::ShootsAfterRangedSwap(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto)
+{
+    // Most usage queries are not about a pull weapon: answer those without reading the bags.
+    if (!bot || !proto || proto->GetClass() != ITEM_CLASS_WEAPON || !IsShotWeaponSub(proto->GetSubClass()))
+        return true;
+    return ai::ShootsAfterRangedSwap(ReadRangedFacts(bot, ai, proto));
+}
+
+bool ItemUsageValue::RangedShootsNow(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto)
+{
+    return bot && proto && proto->GetClass() == ITEM_CLASS_WEAPON && IsShotWeaponSub(proto->GetSubClass()) &&
+        ai::RangedShootsNow(ReadRangedFacts(bot, ai, proto));
+}
+
 ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
 {
     PlayerbotAI* ai = facade ? facade : PlayerbotAIStorage::Instance().GetAI(bot);
@@ -846,6 +901,12 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         return ItemUsage::ITEM_USAGE_NONE;
 
     if (itemProto->GetInventoryType() == INVTYPE_NON_EQUIP)
+        return ItemUsage::ITEM_USAGE_NONE;
+
+    // A weapon the bot could not open a pull with is no upgrade (a looted gun over the tank's bow, arrows only). What
+    // a player handed the bot is the player's order.
+    if (!ShootsAfterRangedSwap(bot, ai, itemProto) &&
+        !TortoiseBots::PlayerGivenItems::Has(uint32(bot->GetGUID().GetCounter()), itemProto->GetId(), 0))
         return ItemUsage::ITEM_USAGE_NONE;
 
     // Forever rows often store RequiredLevel 0 (or the 1 placeholder) up to high item levels, so the core says a

@@ -42,6 +42,10 @@ apply, and joining is a normal group invite. There is no queue, role check or te
   even when the bot you removed is the one that listed it; the listing ends when you leave the group or log out, not when
   you teleport, change map, enter an instance or a battleground. A bot you remove while
   it is in a battleground or battlefield raid stays in that match and is handed back to the free pool when it ends.
+- The listing belongs to the real player who joined it and took the group over. A second real player you invite, or a party
+  turned into a raid, stays a member without taking over: when you leave the party or log out, the listing ends and its bots
+  are released even though the other player or the raid keeps the group. If another feature makes a real player the leader of
+  a still bot-led group before a player applies, that player takes the listing over the same way.
 - While bots still lead it, a bot-led listing disappears when the group fills, the group enters the instance, a member is
   lost, the group breaks up, or the fill is switched off. The number listed per faction never exceeds the bound above.
 
