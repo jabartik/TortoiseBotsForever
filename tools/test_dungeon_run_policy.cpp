@@ -14498,11 +14498,18 @@ static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
     {
         bool resume;
         float leadX;
+        bool held; // every point lies in a later pack's outline until it is read: the return waits
     };
-    for (Case const c : {Case{false, 80.0f}, Case{true, 80.0f}, Case{true, 40.0f}})
+    DungeonPlan outlined = plan;
+    PlanStep later = Step(PlanStepKind::Boss, 50.0f, 5.0f);
+    later.entry = 4274;
+    later.radius = 70.0f;
+    outlined.steps.push_back(later);
+    for (Case const c : {Case{false, 80.0f, false}, Case{true, 80.0f, false}, Case{true, 40.0f, false}, Case{false, 80.0f, true}})
     {
         float leadX = c.leadX;
-        Run r = c.resume ? Start(&plan, 3) : BossSkipRun(plan, true);
+        bool waited = false;
+        Run r = c.resume ? Start(&plan, 3) : BossSkipRun(c.held ? outlined : plan, true);
         if (c.resume)
         {
             Facts wiped = BossSkipFacts(80.0f, true);
@@ -14548,6 +14555,7 @@ static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
             CHECK(order.compare(0, 6, "bring ") != 0);
             CHECK(r.note.find("gathering on the lead bot") == std::string::npos);
             CHECK(r.note.find("did not start") == std::string::npos);
+            waited = waited || r.note.find("return waits") != std::string::npos;
             for (std::string const& name : r.ghostRescues)
                 if (!upAt.count(name))
                 {
@@ -14565,6 +14573,7 @@ static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
             }
         }
         CHECK(upAt.size() == 2 && returned && leadX == 40.0f && at["Ann"] == 40.0f && at["Bo"] == 40.0f);
+        CHECK(waited || !c.held);
         if (!c.resume)
             CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
         else
