@@ -780,6 +780,8 @@ void BotMgr::BindMaster(Bot& bot, ObjectGuid master)
         Player* me = bot.session->GetPlayer();
         TC_LOG_INFO("tortoisebots", "BotMgr: {} is no longer a free bot (a master is bound)", me ? me->GetName() : bot.session->GetCharacterGuid().ToString());
     }
+    if (bot.master != master)
+        bot.held = HeldMovement();      // the old master's word
     bot.master = master;
     bot.masterAway = false;
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -910,6 +912,10 @@ std::vector<std::string> BotMgr::DescribeBrain(ObjectGuid characterGuid) const
 
 void BotMgr::DropBrain(Bot& bot)
 {
+    engine::ForgetMovedStay(bot.brain.get());
+    if (bot.brain)
+        if (Player* me = bot.session->GetPlayer())
+            bot.held.Dropped(engine::HeldMovement(bot.brain.get()), me->GetMapId());
     // The engine's registry entry and the AI go before the Player does (see PlayerbotAIAdapter::Shutdown).
     bot.brain.reset();
 }
@@ -3282,9 +3288,11 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // Told to stay or guard (an order, or a chat word only the engine knows) or walking somewhere of its own: it stays outside.
-    std::string const verb = h3::LastOrder(me->GetGUID()).verb;
-    bool const stays = verb == "stay" || verb == "guard" || engine::ToldToStay(me) || engine::HasPinnedTravelTarget(me) ||
-        me->IsInFlight() || tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    // After the first pass the engine is gone (Think drops it): what it held is kept in bot.held.
+    h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
+    std::string const held = engine::ToldToStay(me) ? "stay" : bot.brain ? engine::HeldMovement(bot.brain.get()) : bot.held.movement;
+    bool const stays = StaysOutside(order.verb, order.result == "queued", held) || me->IsInFlight() ||
+        tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
     bool const tried = bot.portalTriedInstance == master->GetInstanceId();
     bool const inHisParty = me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID());
     auto const follows = [&](float portalYd)
@@ -3611,7 +3619,7 @@ void BotMgr::Think(Bot& bot, Player* me)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
                     rideHoldsMove = tbhost::ride::HoldsMovement(me);
 #endif
-                    kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove);
+                    kept = EngineKeptOnOtherMap(me->IsAlive(), inInstance, partyHere, rideHoldsMove, me->IsInCombat());
                 }
                 if (!me->IsAlive() && IsCommandedHere(bot, me))
                 {
@@ -3619,6 +3627,7 @@ void BotMgr::Think(Bot& bot, Player* me)
                     {
                         std::string error;
                         bot.brain.reset(engine::Create(me, master, error));
+                        engine::HoldMovement(bot.brain.get(), bot.held.Rebuilt(me->GetMapId()));
                         if (!bot.brain)
                         {
                             bot.deadEngineFailed = true;       // once per death
@@ -3655,6 +3664,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     {
         std::string error;
         bot.brain.reset(engine::Create(me, master, error));
+        engine::HoldMovement(bot.brain.get(), bot.held.Rebuilt(me->GetMapId()));
         if (!bot.brain)
         {
             bot.engineFailed = true;

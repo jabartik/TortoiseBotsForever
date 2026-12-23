@@ -320,6 +320,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql` | Razorfen Kraul: the way as it is walked, gaps crossed by direct steps (TBF #1265); 449 -> 486 steps; one full run, 486 of 486, 0 deaths. |
 | `world/2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql` | Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge (TBF #1265); no step added; proven by a full run. |
 | `world/2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql` | Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still (TBF #1265); no step added; proven by a full run. |
+| `world/2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql` | Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls (TBF #1265); 83 -> 91 steps; proven by a full run. |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 

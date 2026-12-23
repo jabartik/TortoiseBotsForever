@@ -3571,6 +3571,9 @@ int main(int argc, char** argv)
             fail("boss fought early: an earlier loot row wants no body of this kill");
     }
 
+    if (fx::LowKillFirstPct(35, false) != 35 || fx::LowKillFirstPct(35, true) != 0)
+        fail("kill-first threshold: a five-man run takes the setting, a raid run none");
+
     // ---- the scenarios ----
     for (char const* scn : { "happy", "rest", "death", "wipe", "pack", "hop", "critter" })
     {
