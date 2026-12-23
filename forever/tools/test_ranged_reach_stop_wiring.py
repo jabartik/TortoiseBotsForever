@@ -2,7 +2,7 @@
 
 The reach trigger goes quiet once the target is seen and in range, a cast bar is refused while walking and the
 engine sleeps through the walk, so without a per-tick check the bot walks on to its booked end: with the chase
-fallback, to the target itself. The stop rule is RangedApproachInPosition (tools/test_ranged_approach_policy.cpp);
+fallback, to the target itself. The stop rule is RangedReachWalkStops (tools/test_ranged_approach_policy.cpp);
 these pins prove the host code asks it during the walk.
 """
 import pathlib
@@ -35,15 +35,19 @@ class RangedReachStopWiringTest(unittest.TestCase):
     def test_walk_stops_once_in_sight_and_in_reach(self):
         fn = body(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("bot->movespline->GetId() != lm.reachWalkSplineId", fn)
-        self.assertIn("RangedApproachInPosition(bot->GetDistance(target), lm.reachWalkRange, true)", fn)
-        self.assertIn("bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", fn)
+        # The rule itself and its cases: tools/test_ranged_approach_policy.cpp. A hunter gives it Auto Shot's minimum.
+        self.assertIn('if (bot->GetClass() == CLASS_HUNTER)\n        ai->GetSpellRange("auto shot", &shotMax, &shotMin);', fn)
+        self.assertIn("RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun)", fn)
+        self.assertIn("RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,\n"
+                      "            inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun)", fn)
+        self.assertIn("bool const inRun = TortoiseBots::run::BotInLiveRun(bot);", fn)
         self.assertIn("ai->StopMoving();", fn)
         # The engine booked a sleep for the whole walk: it wakes to cast.
         self.assertIn("ai->ClearActionClock();", fn)
 
-    def test_every_tick_asks_outside_dungeon_runs_only(self):
+    def test_every_tick_asks(self):
         tick = body(ORDERS_CPP, "void BeforeEngineTick(Player* bot, PlayerbotAI* ai)")
-        self.assertIn("if (!run::BotInLiveRun(bot))\n        ai::RangedReachWalkSupervise(ai, bot);", tick)
+        self.assertIn("\n    ai::RangedReachWalkSupervise(ai, bot);\n", tick)
 
 
 if __name__ == "__main__":

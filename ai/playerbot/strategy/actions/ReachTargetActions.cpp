@@ -20,6 +20,7 @@
 #include "MoveSpline.h"
 #include "PathGenerator.h"
 #include "PointMovementGenerator.h"
+#include "host/run/TbRunHooks.h"       // BotInLiveRun
 #include "host/run/TbRunPlan.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
@@ -1443,9 +1444,15 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
         lm.reachWalkSplineId = 0;
         return;
     }
-    // Distance first: the sight ray only once the bot is near enough.
-    if (!RangedApproachInPosition(bot->GetDistance(target), lm.reachWalkRange, true) ||
-        !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+    float shotMax = 0.0f, shotMin = 0.0f;
+    if (bot->GetClass() == CLASS_HUNTER)
+        ai->GetSpellRange("auto shot", &shotMax, &shotMin);
+    bool const inRun = TortoiseBots::run::BotInLiveRun(bot);
+    float const dist = bot->GetDistance(target);
+    // The sight ray only once everything else says stop.
+    bool const inReach = RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun);
+    if (!RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,
+            inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun))
         return;
     lm.reachWalkSplineId = 0;
     ai->StopMoving();
