@@ -94,6 +94,12 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 - **Proof run (2026-12-07, level 60):** 183 of 183 steps in about 57 minutes, all 141 pulls, the four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
+## The patrol waits of leg 2
+
+Run steps 104 and 106 now wait up to 180 seconds for their patrol, a whole lap, instead of 60. Steps 100 to 109 were
+played 3 times of 3 at level 60 on core 0.1.43 with these rows: 0 deaths, 0 wipes, 0 pauses. This is a segment proof; no
+full run has been played with these rows.
+
 ## Known limits
 
 - **One run.** This is one run on one build; a different party or a slower machine can meet the weak spots above.
