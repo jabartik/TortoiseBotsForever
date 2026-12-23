@@ -93,6 +93,8 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertIn('#include "ai/playerbot/CorpseEntrancePolicy.h"', MGR)
         scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
         self.assertIn("ai::RepopDoorDropGroup(group->GetGUID().GetCounter());", func(scripts, "void OnDisband(Group* group) override"))
+        # Declared before the file's unnamed namespace: inside it the call names a function nobody defines (a link error).
+        self.assertLess(scripts.index("namespace ai { void RepopDoorDropGroup(uint64 groupKey); }"), scripts.index("\nnamespace\n{"))
         self.assertIn("RepopDoorCalmAdvance(bot.calmMs, inGroupInstance && me->IsAlive(), me->IsInCombat(), ThinkIntervalMs)", watch)
         self.assertIn("ai::RepopDoorDrop(me->GetInstanceId(), key)", watch)
         self.assertLess(MGR.index("DeadBackstop(bot, me);\n            RepopDoorWatch(bot, me);"), MGR.index("Think(bot, me);\n        }"))
