@@ -2157,6 +2157,30 @@ inline PatrolPoint PatrolWalkPoint(const PatrolPoint& at, const std::vector<Patr
     return loops || ahead.empty() ? stretch : ahead.back();
 }
 
+// Whether boss step `s` (of the run's plan) names a boss this run already fought on an earlier row (Run::bossFoughtEarly).
+// The host then asks the instance: an encounter it holds as done is that boss down, body or no body. A script-summoned
+// boss leaves none by his own row (Lower Blackrock Spire's Gizrul, killed with Halycon 11 minutes before). Never for a
+// boss with an earlier boss row of the same entry: a second kill is not proven by the first. Nor when a later loot row
+// wants his body: the row's own reads and search find where it lies, and ending first would lose the place.
+inline bool BossFoughtBeforeHisRow(const DungeonRun::Run& r, const DungeonRun::PlanStep& s)
+{
+    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry || !r.bossFoughtEarly.count(s.entry))
+        return false;
+    bool later = false;
+    for (const DungeonRun::PlanStep& other : r.plan->steps)
+    {
+        if (&other == &s)
+        {
+            later = true;
+            continue;
+        }
+        if (other.entry == s.entry &&
+            other.kind == (later ? DungeonRun::PlanStepKind::Loot : DungeonRun::PlanStepKind::Boss))
+            return false;
+    }
+    return true;
+}
+
 // Whether the glue scans for Facts::standPatrols this tick: a stand-pull PULL row (the gate's row; boss rows never read
 // the list) with a shot (fx::LeadShotYd past the margin), the lead bot alive, nobody fighting (the gate returns at once).
 inline bool StandPatrolsWanted(const Facts& f, const DungeonRun::Run& r)

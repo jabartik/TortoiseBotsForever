@@ -3538,6 +3538,39 @@ int main(int argc, char** argv)
             fail("patrol walk spot: a looping walk is never judged by its end");
     }
 
+    // A boss fought before his own row (Lower Blackrock Spire's Gizrul, killed with Halycon): only then is the instance asked.
+    {
+        auto const row = [](ai::PlanStepKind kind, std::uint32_t entry)
+        {
+            ai::PlanStep s;
+            s.kind = kind;
+            s.entry = entry;
+            return s;
+        };
+        ai::DungeonPlan two;
+        two.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Boss, 10268),
+            row(ai::PlanStepKind::Pull, 10268), row(ai::PlanStepKind::Boss, 10220) };
+        TortoiseBots::DungeonRun::Run r;
+        r.plan = &two;
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[1]))
+            fail("boss fought early: a boss this run never fought is not asked about");
+        r.bossFoughtEarly = { 10220, 10268 };
+        if (!fx::BossFoughtBeforeHisRow(r, two.steps[1]) || !fx::BossFoughtBeforeHisRow(r, two.steps[0]))
+            fail("boss fought early: his own row asks the instance");
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[2]))
+            fail("boss fought early: a pull row is not a boss row");
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[3]))
+            fail("boss fought early: a second kill of one entry is not proven by the first");
+        ai::DungeonPlan looted;
+        looted.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Loot, 10220),
+            row(ai::PlanStepKind::Loot, 10268), row(ai::PlanStepKind::Boss, 10268) };
+        r.plan = &looted;
+        if (fx::BossFoughtBeforeHisRow(r, looted.steps[0]))
+            fail("boss fought early: a later loot row of his keeps the body search");
+        if (!fx::BossFoughtBeforeHisRow(r, looted.steps[3]))
+            fail("boss fought early: an earlier loot row wants no body of this kill");
+    }
+
     // ---- the scenarios ----
     for (char const* scn : { "happy", "rest", "death", "wipe", "pack", "hop", "critter" })
     {

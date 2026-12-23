@@ -4,6 +4,7 @@
 // the numbers are in TbRunFactsPure.h (run by forever/tools/test_run_facts.cpp); this file only asks the world and fills the plain structs.
 #include "host/TbCoreGlue.h"
 #include "host/TbPerfGuard.h"
+#include "host/run/TbRunMidBind.h"
 #include "host/run/TbRunFacts.h"
 #include "Log.h"
 
@@ -4836,6 +4837,13 @@ void ReadStep(Ctx& c, Facts& f)
     }
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
+    auto const* bossRow = DungeonRun::FactStep(run);
+    if (bossRow && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
+        fx::BossFoughtBeforeHisRow(run, *bossRow) && BossRecordOf(c.map, bossRow->entry) == midbind::BossRecord::Done)
+    {
+        f.bossOwnDead = true;
+        f.bossOwnDeadEntry = bossRow->entry;
+    }
     // classic_instance_city_of_dalaran: the script removes the doors as
     // soon as the square clears, usually long before we see this wait row.
     auto const* step = DungeonRun::FactStep(run);
