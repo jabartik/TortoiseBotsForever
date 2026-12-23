@@ -794,7 +794,7 @@ bool ai::StandLeashChasePathCacheOn()
 {
     static std::atomic<bool> quiet{false};
     bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", false, quietRead);
+    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", true, quietRead);
 }
 
 bool ai::StandLeashHoldsMember(PlayerbotAI* ai, Player* bot)

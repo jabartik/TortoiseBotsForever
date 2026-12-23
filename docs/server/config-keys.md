@@ -35,12 +35,12 @@ relates_to:
 | `AiPlayerbot.DungeonRunRaidHealerGuard` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.InterruptIgnoresThreat` | `0` | bool | yes | `ai/playerbot/ThreatCapPolicy.h`, `ai/playerbot/strategy/generic/ThreatStrategy.cpp` |
 | `AiPlayerbot.InterruptAllowStun` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
-| `AiPlayerbot.DungeonRunInterruptOrder` | `0` | bool | yes | `ai/playerbot/DungeonPlanMgr.cpp`, `ai/playerbot/strategy/values/InterruptTargetValue.cpp` |
+| `AiPlayerbot.DungeonRunInterruptOrder` | `1` | bool | yes | `ai/playerbot/DungeonPlanMgr.cpp`, `ai/playerbot/strategy/values/InterruptTargetValue.cpp` |
 | `AiPlayerbot.SpellFacingPrecheck` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.FankrissSwapStacks` | `5` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.PatchwerkOpeningDelay` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunLinkedDeath` | `0` | bool | yes | `ai/playerbot/strategy/values/AoeValues.cpp`, `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/host/run/TbRunFacts.cpp` +1 more |
-| `AiPlayerbot.DungeonRunAuraTactics` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunAuraTactics` | `1` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAuraGatedTargets` | `0` | bool | yes | `ai/playerbot/strategy/actions/AttackAction.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRespawnNest` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunKillFirstGrid` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
@@ -116,7 +116,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunFactJudgeCharmedLead` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunTauntGate` | `0` | bool | yes | `ai/playerbot/strategy/values/AttackerOfNonTankTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTauntAfterSkipsMain` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `180` | int | yes | `forever/src/host/run/TbRun.cpp` |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | int | yes | `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.DungeonRunAggroEstimate` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunAggroCeiling` | `6` | int | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunAggroWalkRing` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
@@ -136,15 +136,15 @@ relates_to:
 | `AiPlayerbot.DungeonRunStandPullLosPause` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunStandPullLeash` | `1` | bool | yes | `forever/src/host/run/TbRun.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunStandPullPetStay` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericActions.cpp` |
-| `AiPlayerbot.DungeonRunAutoCc` | `1` | bool | yes | `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/AttackerWithoutAuraTargetValue.cpp`, `ai/playerbot/strategy/values/CcTargetValue.cpp` +2 more |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/AttackerWithoutAuraTargetValue.cpp`, `ai/playerbot/strategy/values/CcTargetValue.cpp` +2 more |
 | `AiPlayerbot.DungeonRunAutoCcAbove` | `2` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
-| `AiPlayerbot.DungeonRunLowKillFirstPct` | `0` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
+| `AiPlayerbot.DungeonRunLowKillFirstPct` | `35` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunAutoCcRisky` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunWalkBackAfterWonFight` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunRetreatAt2Dead` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
-| `AiPlayerbot.DungeonRunLosPull` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunWalkBackRescue` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
-| `AiPlayerbot.DungeonRunStallGuards` | `0` | bool | yes | `forever/src/host/run/TbRun.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | bool | yes | `forever/src/host/run/TbRun.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunResumeLiveGate` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunDryWalk` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSwim` | `0` | bool | yes | `ai/playerbot/DungeonPlanMgr.cpp`, `forever/src/host/run/TbRunFacts.cpp` |

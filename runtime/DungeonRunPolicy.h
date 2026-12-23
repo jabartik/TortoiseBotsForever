@@ -1044,8 +1044,8 @@ constexpr float kBodyPullIdleMarginYd = 3.0f;
 // TortoiseBots.Run.BodyPullFloorFilter: a body-pull scan unit more than this far above or below the scanned step-off
 // point with no direct path or reachable read is on another floor and cannot wake on the way (not counted).
 constexpr float kBodyPullFloorDz = 6.0f;
-static_assert(RunTuning{}.bodyPullFloorFilter == false, "TortoiseBots.Run.BodyPullFloorFilter default is off");
-static_assert(RunTuning{}.bodyPullAfterLap == false, "TortoiseBots.Run.StandPullBodyAfterLap default is off");
+static_assert(RunTuning{}.bodyPullFloorFilter == true, "TortoiseBots.Run.BodyPullFloorFilter default is on");
+static_assert(RunTuning{}.bodyPullAfterLap == true, "TortoiseBots.Run.StandPullBodyAfterLap default is on");
 constexpr float kBodyPullStepOffMoveYd = 1.0f;
 // ... and the glue looks for that point this far along the way from the stand to the unit (UnitFact::stepOff*): the first point there
 // that sees it lets the row tell how far the tank's own step would be, not only that the stand cannot see the unit.
@@ -1609,15 +1609,15 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // before a step, and ends when everybody is at the "end" line (or at kRestCapMs).
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
-static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.StandPullAdoptArrival default is off");
+static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.StandPullAdoptArrival default is on");
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
-static_assert(RunTuning{}.patrolGateDirection == false, "TortoiseBots.Run.PatrolGateDirection default is off");
-static_assert(RunTuning{}.patrolGateEndPull == false, "TortoiseBots.Run.PatrolGateEndPull default is off");
-static_assert(RunTuning{}.repullSharedSpawns == false, "TortoiseBots.Run.RepullSharedSpawns default is off");
-static_assert(RunTuning{}.deferredOpenAnyStep == false, "TortoiseBots.Run.DeferredOpenAnyStep default is off");
+static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
+static_assert(RunTuning{}.patrolGateEndPull == true, "TortoiseBots.Run.PatrolGateEndPull default is on");
+static_assert(RunTuning{}.repullSharedSpawns == true, "TortoiseBots.Run.RepullSharedSpawns default is on");
+static_assert(RunTuning{}.deferredOpenAnyStep == true, "TortoiseBots.Run.DeferredOpenAnyStep default is on");
 static_assert(RunTuning{}.torchBodyMarginYd == 8.0f, "TortoiseBots.Run.TorchBodyMarginYd default is 8 (kLiveHostileMarginYd)");
 static_assert(RunTuning{}.respawnedPackClears == false, "TortoiseBots.Run.RespawnedPackClears default is off");
 static_assert(RunTuning{}.pullStepCapMs == 0, "TortoiseBots.Run.PullStepCapSec default is off");
@@ -1626,11 +1626,11 @@ static_assert(RunTuning{}.standPullShotLosAhead == false, "TortoiseBots.Run.Stan
 static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallShortStepOff default is off");
 static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreUnattackable default is off");
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
-static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
-static_assert(RunTuning{}.hazardRest == false, "TortoiseBots.Run.HazardRest default is off");
+static_assert(RunTuning{}.postClearTetherYd == 12.0f, "TortoiseBots.Run.PostClearTetherYd default is 12");
+static_assert(RunTuning{}.hazardRest == true, "TortoiseBots.Run.HazardRest default is on");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
-static_assert(RunTuning{}.ledgeHold == false, "TortoiseBots.Run.LedgeHold default is off");
+static_assert(RunTuning{}.ledgeHold == true, "TortoiseBots.Run.LedgeHold default is on");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -22559,9 +22559,9 @@ constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than 
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
 constexpr std::uint32_t kStandHoldRecallCapMs = 12000;   // somebody hit off the stand this long without a break: let the tank go
-static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
+static_assert(RunTuning{}.standHoldRecallMs == 6000, "TortoiseBots.Run.StandHoldRecallSec default is 6");
 static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off");
-static_assert(RunTuning{}.standPullWanderWaitMs == 0, "TortoiseBots.Run.StandPullWanderWaitSec default is 0 (off)");
+static_assert(RunTuning{}.standPullWanderWaitMs == 20000, "TortoiseBots.Run.StandPullWanderWaitSec default is 20");
 constexpr std::uint32_t kStandFightBackTankWaitMs = 4000; // a fight-back tank waits this long for the party still on the firing stand's side, per pull
 
 // The pull row's pack has a member that attacks a party member (UnitFact::hitsParty of the engaged read, or on the party's attackers list).
@@ -34794,7 +34794,7 @@ constexpr std::uint32_t kPatrolLapMarginMs = 10000;
 constexpr std::uint32_t kPatrolLapMaxWaitMs = 1800000;
 static_assert(RunTuning{}.patrolLapMaxWaitMs == kPatrolLapMaxWaitMs, "TortoiseBots.Run.PatrolWaitCapSec default is kPatrolLapMaxWaitMs");
 static_assert(RunTuning{}.twoLapRowTimeout == false, "TortoiseBots.Run.TwoLapRowTimeout default is off");
-static_assert(RunTuning{}.fightBackRangedFollow == false, "TortoiseBots.Run.FightBackRangedFollow default is off");
+static_assert(RunTuning{}.fightBackRangedFollow == true, "TortoiseBots.Run.FightBackRangedFollow default is on");
 inline std::uint32_t PatrolLapWaitMs(std::uint32_t lapMs)
 {
     std::uint32_t const capMs = Tuning().patrolLapMaxWaitMs;

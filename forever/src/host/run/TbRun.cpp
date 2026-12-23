@@ -5365,7 +5365,7 @@ bool FightTetherOfMember(Player* member, ai::FightTether& out)
         // their live config without this new key: only the first read is non-quiet (one missing-key warning), all later reads are quiet.
         static std::atomic<bool> idleGuardQuiet{false};
         bool const quiet = idleGuardQuiet.exchange(true, std::memory_order_relaxed);
-        out.idleGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherIdleGuard", false, quiet);
+        out.idleGuard = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherIdleGuard", true, quiet);
         // TortoiseBots.Run.TetherHoldAfterChecks (default 0): the target hold is stamped only after the host's walk checks pass
         // (SuperviseFightTether, FightTetherHoldCurrentTarget). Read with the tether's own read, so a conf reload counts on the next read.
         out.holdAfterChecks = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TetherHoldAfterChecks", false);
