@@ -47,6 +47,13 @@ namespace ai
         return false;
     }
 
+    // A spot a walker is not sent to: it lies in (or a margin beside) an exit, or the short walk there leads through one.
+    template <class InExit>
+    bool ExitRefusesWalk(float fromX, float fromY, float fromZ, float x, float y, float z, InExit const& inExit)
+    {
+        return ExitSpotHit(x, y, z, inExit) || ExitWalkCrosses(fromX, fromY, fromZ, x, y, z, inExit);
+    }
+
     // The replacement of a refused spot, nearest first: the wanted spot's distance from the leader on bearings stepping away
     // from it to both sides, then half that distance, then beside the leader (which is his side away from the trigger).
     // `tryAt(x, y)` judges and takes a candidate; false when none is free.
@@ -75,14 +82,15 @@ namespace ai
         return false;
     }
 
-    // A moving leader's core follow aims its spline this far ahead of the spot (FollowMovementGenerator).
-    constexpr float kExitFollowLeadYd = 7.0f;
+    // How far ahead of the spot a moving leader's core follow may aim (FollowMovementGenerator looks ahead by time).
+    constexpr float kExitFollowLeadYd = 10.0f;
 
-    // Whether an exit (its centre and the radius round its shape) reaches into the disc a core follow of `reach` round the
-    // leader can put a bot in.
-    inline bool ExitWithinFollow(float leadX, float leadY, float reach, float exitX, float exitY, float footprint)
+    // Whether an exit (its centre, the radius round its shape and the bot's combat reach the core adds) reaches into the
+    // disc a core follow of `reach` round the leader can put a bot in.
+    inline bool ExitWithinFollow(float leadX, float leadY, float reach, float exitX, float exitY, float footprint,
+        float unitReach)
     {
         float const dx = exitX - leadX, dy = exitY - leadY;
-        return std::sqrt(dx * dx + dy * dy) <= reach + kExitFollowLeadYd + kExitSpotMarginYd + footprint;
+        return std::sqrt(dx * dx + dy * dy) <= reach + kExitFollowLeadYd + kExitSpotMarginYd + footprint + unitReach;
     }
 }

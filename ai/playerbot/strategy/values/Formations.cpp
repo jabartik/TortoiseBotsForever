@@ -147,19 +147,13 @@ bool ai::FinalizeFollowSpot(Player* bot, Map* map, float fromX, float fromY, flo
     if (!settle(spotX, spotY, z))
         return false;
 
-    auto const takes = [&](float x, float y, float height)
-    {
-        return ai::SpotInExitTrigger(bot, map, x, y, height) ||
-            (bot->GetMap() == map && ai::ExitWalkCrosses(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                x, y, height, [&](float sx, float sy, float sz) { return InExitShape(bot, map, sx, sy, sz); }));
-    };
-    if (!takes(spotX, spotY, z))
+    if (!ai::ExitRefusesSpot(bot, map, spotX, spotY, z))
         return true;
 
     return ai::SpotOutsideExit(fromX, fromY, spotX, spotY, [&](float x, float y)
     {
         float height = wantZ;
-        if (!settle(x, y, height) || takes(x, y, height))
+        if (!settle(x, y, height) || ai::ExitRefusesSpot(bot, map, x, y, height))
             return false;
         spotX = x;
         spotY = y;
@@ -173,11 +167,20 @@ bool ai::SpotInExitTrigger(Player* bot, Map* map, float x, float y, float z)
     return ai::ExitSpotHit(x, y, z, [&](float px, float py, float pz) { return InExitShape(bot, map, px, py, pz); });
 }
 
+bool ai::ExitRefusesSpot(Player* bot, Map* map, float x, float y, float z)
+{
+    if (!bot || bot->GetMap() != map)
+        return ai::SpotInExitTrigger(bot, map, x, y, z);
+    return ai::ExitRefusesWalk(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y, z,
+        [&](float px, float py, float pz) { return InExitShape(bot, map, px, py, pz); });
+}
+
 bool ai::FollowNearExit(Player* bot, WorldObject* target, float radius)
 {
     if (!bot || !target || !target->IsInWorld() || target->GetMap() != bot->GetMap() || !bot->GetMap()->IsDungeon())
         return false;
-    return TortoiseBots::h4::ExitTriggerWithin(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), radius);
+    return TortoiseBots::h4::ExitTriggerWithin(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), radius,
+        bot->GetCombatReach());
 }
 
 bool IsSameLocation(WorldPosition const &a, WorldPosition const &b)

@@ -26,6 +26,9 @@ namespace ai
     // Whether the point of an instance lies in (or a margin beside) a trigger that teleports out of it.
     bool SpotInExitTrigger(Player* bot, Map* map, float x, float y, float z);
 
+    // Whether the bot is not sent to the point: it lies in such a trigger, or the short walk there leads through one.
+    bool ExitRefusesSpot(Player* bot, Map* map, float x, float y, float z);
+
     // Whether such a trigger lies where a follow of `radius` around `target` may put the bot.
     bool FollowNearExit(Player* bot, WorldObject* target, float radius);
 

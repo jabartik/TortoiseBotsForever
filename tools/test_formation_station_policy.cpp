@@ -493,6 +493,26 @@ static void TestExitSlotDroppedAfterTheTurn()
     CHECK(memory.slotRead == FormationSlotRead::NoSpot && !memory.wantWalk && !memory.walking);
 }
 
+// #1265: an exit of radius 3.5 at (5, 0). The slot (0, 4), turned by 30 degrees back to the settled facing, ends at
+// (2, 3.46), clear of it; the bot at (2, -6) would walk through it, so that slot is none either.
+static void TestExitWalkToTheTurnedSlot()
+{
+    auto const shape = [](float x, float y, float) { return (x - 5.0f) * (x - 5.0f) + y * y <= 3.5f * 3.5f; };
+    auto const refuses = [&](float x, float y, float z) {
+        return ExitRefusesWalk(2.0f, -6.0f, 0.0f, x, y, z, shape);
+    };
+
+    auto const clear = [](float&, float&, float&, bool) { return FormationSlotRead::Clear; };
+    FormationStationMemory memory;
+    FormationStationTick(memory, 3, 2.0f, -6.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f, 0.0f, 0, false, 1000, false, clear);
+    FormationStationTick(memory, 3, 2.0f, -6.0f, 0.0f, 0.0f, 3.14159265f / 6.0f, 0.0f, 4.0f, 0.0f, 0, false, 2000, false,
+        clear);
+    CHECK(Near(memory.slotX, 2.0f, 0.01f) && Near(memory.slotY, 3.4641f, 0.01f));
+    CHECK(!ExitSpotHit(memory.slotX, memory.slotY, memory.slotZ, shape));
+    CHECK(FormationStationDropExitSlot(memory, refuses));
+    CHECK(memory.slotRead == FormationSlotRead::NoSpot && !memory.wantWalk && !memory.walking);
+}
+
 // #1265: try 1 of the stand pull at the boss: the tank on the stand (112, 171), the mage's slot (113.9, 164.2), an idle
 // construct 12 yd from the slot (taken straight past it from the tank, waking range 13 yd).
 static void TestIdleEnemyRefusesSlot()
@@ -816,6 +836,7 @@ int main()
     TestFarEnemyBlocksNothing();
     TestNeverNearerThanTheSlot();
     TestExitSlotDroppedAfterTheTurn();
+    TestExitWalkToTheTurnedSlot();
     TestIdleEnemyRefusesSlot();
     std::printf("Starting TortoiseBots formation station policy tests...\n");
 

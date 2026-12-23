@@ -649,7 +649,7 @@ namespace ai
                         taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
                 });
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
-                return SpotInExitTrigger(bot, bot->GetMap(), x, y, z);
+                return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
             });
             if (exitSlot || FormationStationDropsSlot(before, memory.slotRead))
                 FormationEndSlotMove(bot, followTarget, memory);

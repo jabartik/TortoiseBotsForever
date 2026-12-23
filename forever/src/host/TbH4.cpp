@@ -299,7 +299,7 @@ bool InExitTrigger(uint32 mapId, float x, float y, float z, float reach)
     return false;
 }
 
-bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach)
+bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach, float unitReach)
 {
     if (!g_serverAtIndexBuilt)
         BuildServerAtIndex();
@@ -311,7 +311,8 @@ bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach)
         AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
         enterpure::AtShape shape;
         if (spawn && BuildServerAtShape(*spawn, shape) &&
-            ai::ExitWithinFollow(x, y, reach, shape.origin.x, shape.origin.y, enterpure::ShapeFootprintRadius(shape)))
+            ai::ExitWithinFollow(x, y, reach, shape.origin.x, shape.origin.y, enterpure::ShapeFootprintRadius(shape),
+                unitReach))
             return true;
     }
     return false;
@@ -1644,7 +1645,7 @@ bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { re
 // the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
 void BuildServerAtIndex() { }
 bool InExitTrigger(uint32, float, float, float, float) { return false; }
-bool ExitTriggerWithin(uint32, float, float, float) { return false; }
+bool ExitTriggerWithin(uint32, float, float, float, float) { return false; }
 bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
 {
     spawnId = 0;
