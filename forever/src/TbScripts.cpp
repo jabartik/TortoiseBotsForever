@@ -35,6 +35,7 @@
 #include "host/TbPet.h"
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/TbPetHelpers.h"
+#include "host/TbHostPortalLandings.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/TbHostRelocate.h"
 #include "host/TbHostTaxi.h"
@@ -562,6 +563,9 @@ public:
                 // on a reload. Only with the gather index on.
                 if (TortoiseBots::engine::ConfigReady())
                     tbhost::travel::FillGatherSpawnAreasAtBoot();
+                // Where each exit portal lands, read now: the first read of a destination map can take seconds.
+                if (TortoiseBots::engine::ConfigReady())
+                    tbhost::portals::ReadLandingsAtBoot();
 #endif
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised

@@ -10,6 +10,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Druid bots in bear, cat, moonkin or tree form no longer shift out in combat to cast Mark of the Wild (tortoisebots/TortoiseBots#1725)
 - Outside dungeon runs (your own party, free bots) a ranged bot that walks to get sight of its target now stops as soon as it sees it from casting range, instead of walking on towards the target and the enemies behind it. Dungeon runs are unchanged.
 - Hired companions and server bots: a druid in bear or cat form no longer misses most of its swings; its Feral Combat skill is now raised to its level like its weapon skills. Your own characters still train it by fighting
+- Short freezes of the whole server should be gone: the check whether a lone bot should leave its map through a portal no longer reads other maps from disk while the server runs. It looks at the bot first, and where the portals land is read once when the server starts.
 - Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
 - Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
 - Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
