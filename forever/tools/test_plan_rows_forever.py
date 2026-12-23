@@ -324,6 +324,9 @@ def read_plan(path):
     for stmt in _split_sql_statements(text):
         if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
             continue
+        guarded = _GUARDED_INSERT.match(stmt.rstrip('; \t\r\n'))
+        if guarded:   # INSERT ... SELECT <one row> FROM DUAL WHERE <guard>: the row it writes where the guard holds
+            stmt = "%s VALUES (%s)" % (guarded.group(1), guarded.group(2))
         table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
         if table not in out:
             out[table] = (cols, rows)
