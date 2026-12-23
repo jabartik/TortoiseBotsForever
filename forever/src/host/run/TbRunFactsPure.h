@@ -1310,11 +1310,12 @@ struct PathObs
     float lengthYd = 0.0f;
 };
 
-// #1265: whether a path read leaves a unit of another floor counted in the fight-back return. A way that could not be read (no
-// query, no result, an incomplete one) counts as reaching, as an unread fact does elsewhere.
+// #1265: whether a path read leaves a unit of another floor counted in the fight-back return. Only a read that did not happen (no
+// query, no result) counts as reaching; any answer, an incomplete one too (what an unconnected floor gives), is judged as the
+// body scan judges it (DungeonRun::NavPathReaches).
 inline bool FloorPathReaches(PathObs const& p, float x, float y, float z)
 {
-    return !p.valid || !p.calculated || p.incomplete ||
+    return !p.valid || !p.calculated ||
         DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
 }
 

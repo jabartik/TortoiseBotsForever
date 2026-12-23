@@ -73575,13 +73575,22 @@ static void TestStandFightBackLeavesOutAnotherFloor()
     CHECK(Has(play(true, 17.4f, false), "is held by entry 260386"));  // the stand's own floor
     // A rising return: the party stands below, level with the unit: the unit is within the way's heights and holds.
     CHECK(Has(play(true, 5.86f, false, 5.86f), "is held by entry 260386"));
-    // A way that could not be read counts as reaching: no query, a failed or an incomplete one; a read "no path" does not.
+    // Only a read that did not happen counts as reaching. An incomplete way (what an unconnected floor answers) goes through
+    // NavPathReaches, as the body scan's: ending on the upper floor it reaches nothing, ending on the unit it does.
     namespace fx = TortoiseBots::run::facts;
     fx::PathObs way;
+    CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f)); // no query
     way.valid = true;
     CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f)); // the query gave no result
     way.calculated = true;
     way.incomplete = true;
+    way.endX = -8800.5f; // the way stops on the stand's floor
+    way.endY = 2972.0f;
+    way.endZ = 17.4f;
+    CHECK(!fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
+    way.endX = -8808.0f; // ... and here by the unit
+    way.endY = 2979.0f;
+    way.endZ = 5.9f;
     CHECK(fx::FloorPathReaches(way, -8808.46f, 2979.09f, 5.86f));
     way.incomplete = false;
     way.noPath = true;
