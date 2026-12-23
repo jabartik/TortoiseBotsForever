@@ -4946,6 +4946,13 @@ StopOutcome StopRun(RunRec& rec, uint32 nowMs, std::string const& reason)
 StateOutcome PauseRun(RunRec& rec, uint32 nowMs)
 {
     StateOutcome out;
+    // His own pause while the run waits for him to come back: it must not end by itself then. No PauseWith here: the run was paused
+    // already, and Observe clears the code only at a state change.
+    if (!Ended(rec) && rec.run.state == State::Paused && rec.run.playerHoldPaused)
+    {
+        DungeonRun::PausePlayer(rec.run, "paused by .tb run pause");
+        return out;
+    }
     if (Ended(rec) || rec.run.state != State::Running)
     {
         out.code = "not-running";

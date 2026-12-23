@@ -40,6 +40,13 @@ class PlayerBack(unittest.TestCase):
         wait = func(POLICY, "inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)", "const PlayerFact* farthest")
         self.assertIn("false);", wait)
 
+    def test_his_own_pause_holds_a_run_that_waits_for_him(self):
+        pause = func(RUN, "StateOutcome PauseRun(RunRec& rec, uint32 nowMs)\n{", "StateOutcome ResumeRun(")
+        branch = pause[:pause.index('out.code = "not-running";')]
+        self.assertIn("rec.run.state == State::Paused && rec.run.playerHoldPaused", branch)
+        self.assertIn('DungeonRun::PausePlayer(rec.run, "paused by .tb run pause");', branch)
+        self.assertNotIn("PauseWith(", branch)     # Observe clears the code at a state change only: it would label the next pause
+
 
 if __name__ == "__main__":
     unittest.main()

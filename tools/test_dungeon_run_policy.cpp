@@ -48339,7 +48339,8 @@ static void TestPlayerHoldPauseResumesByItself()
         Run r = held(away);
         CHECK(r.state == State::Paused && r.playerHoldPaused);
         CHECK(r.note.find("97.1 yd") != std::string::npos);
-        CHECK(r.note.find("goes on by itself once you are back") != std::string::npos);
+        CHECK(r.note.find("goes on by itself once you are within 20 yd of the lead bot, on its floor") != std::string::npos);
+        CHECK(r.resumesByItself);
         CHECK(r.note.find(".bot run resume") == std::string::npos);
         CHECK(!PlayerHoldBackWhilePaused(r, away, 10000) && r.state == State::Paused);
         CHECK(!PlayerHoldBackWhilePaused(r, back, 3000) && r.state == State::Paused);
@@ -48350,7 +48351,7 @@ static void TestPlayerHoldPauseResumesByItself()
         CHECK(r.note.find("the player is back with the party") != std::string::npos);
         // A second such pause on the same step waits for him to type it, and says so.
         PausePlayerHold(r, "waited 5 min", "; .bot run resume", true);
-        CHECK(!r.playerHoldPaused && r.note == "waited 5 min; .bot run resume");
+        CHECK(!r.playerHoldPaused && !r.resumesByItself && r.note == "waited 5 min; .bot run resume");
         CHECK(!PlayerHoldBackWhilePaused(r, back, 10000) && r.state == State::Paused);
     }
     // He comes back during a fight: the 5 s count only out of it.
@@ -48391,7 +48392,7 @@ static void TestPlayerHoldPauseResumesByItself()
     {
         Run r = Start(&plan);
         PausePlayerHold(r, "waited 5 min: a ghost", "; .bot run resume", false);
-        CHECK(!r.playerHoldPaused && r.note == "waited 5 min: a ghost; .bot run resume");
+        CHECK(!r.playerHoldPaused && !r.resumesByItself && r.note == "waited 5 min: a ghost; .bot run resume");
         CHECK(!PlayerHoldBackWhilePaused(r, back, 60000) && r.state == State::Paused);
         Run other = held(away);
         Pause(other, "a wipe loop");
@@ -48399,7 +48400,21 @@ static void TestPlayerHoldPauseResumesByItself()
         CHECK(!PlayerHoldBackWhilePaused(other, back, 60000) && other.state == State::Paused);
         Run own = held(away);
         PausePlayer(own, "paused by .bot run pause");
+        CHECK(!own.playerHoldPaused);
         CHECK(!PlayerHoldBackWhilePaused(own, back, 60000) && own.state == State::Paused);
+        // ... and his pause blocks it on its own, even if the mark were left set.
+        own.playerHoldPaused = true;
+        CHECK(!PlayerHoldBackWhilePaused(own, back, 60000) && own.state == State::Paused);
+    }
+    // A typed resume and a skip leave no mark; a running run is untouched.
+    {
+        Run typed = held(away);
+        CHECK(Resume(typed) && !typed.playerHoldPaused);
+        CHECK(!PlayerHoldBackWhilePaused(typed, back, 60000));
+        Run skipped = held(away);
+        CHECK(Skip(skipped) && !skipped.playerHoldPaused && skipped.step == 1);
+        Run going = Start(&plan);
+        CHECK(!PlayerHoldBackWhilePaused(going, back, 60000) && going.state == State::Running);
     }
 }
 

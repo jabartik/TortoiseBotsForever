@@ -13652,9 +13652,10 @@ TB_RUN_FN bool LeadBackWhilePaused(Run& r, bool leadBack, std::uint32_t dt)
 inline void PausePlayerHold(Run& r, const std::string& cause, const std::string& manual, bool awayOnly)
 {
     bool const selfEnds = awayOnly && r.playerHoldResumedStep != r.step;
-    Pause(r, cause + (selfEnds ? "; the run goes on by itself once you are back with your bots" : manual));
+    Pause(r, cause + (selfEnds ? "; the run goes on by itself once you are within " + std::to_string(int(kGatherYd)) +
+        " yd of the lead bot, on its floor" : manual));
     r.playerHoldPaused = selfEnds;
-    r.resumesByItself = true;
+    r.resumesByItself = selfEnds; // one that waits for a typed resume is not taken over by a later lead-off-map name
 }
 // The cause gone, for kPlayerHoldBackSettleMs in a row: every player of the party up, online, within kGatherYd of the lead bot (the
 // regroup's own gather line) on its floor, and nobody fighting. Once per step; never a player's pause.
