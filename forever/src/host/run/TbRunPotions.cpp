@@ -68,8 +68,9 @@ uint32 InStack(Player* bot, RunRec::GivenItem const& stack)
     return item ? item->GetCount() : 0;
 }
 
-// What the bot drank since the last look counts against the run's potions first, so in doubt it keeps one too many and
-// never loses one of its own. A stack with fewer in it than the run still had there was drunk from; any further drop of
+// What the bot drank since the last look counts against the run's potions first, so in doubt it keeps one too many. One
+// case goes the other way: a drink and a loot into the same stack within one tick look like nothing was drunk, and the
+// take-back can then cost one looted potion. A stack with fewer in it than the run still had there was drunk from; any further drop of
 // the bot's count of that potion (it drank from another stack) counts against the run too.
 void CountDrunk(Player* bot, Stacks& stacks)
 {

@@ -501,10 +501,11 @@ uint32 GiveRunStack(Player* bot, uint32 item, uint32 count)
     Item* stored = bot->StoreItem(dest, given, true);
     if (!stored || stored->GetGUID().GetCounter() != itemGuidLow)
         return 0;
-    // The row and the stack reach the database together.
+    // The row and the stack reach the database together. REPLACE: a row left under this guid belongs to an item that is
+    // gone, and it must not take the bot's inventory save down with it.
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     bot->SaveInventoryAndGoldToDB(trans);
-    std::string const sql = "INSERT INTO `ai_run_given_item` (`item_guid`, `guid`, `item`, `left_count`) VALUES (" +
+    std::string const sql = "REPLACE INTO `ai_run_given_item` (`item_guid`, `guid`, `item`, `left_count`) VALUES (" +
         std::to_string(itemGuidLow) + ", " + std::to_string(bot->GetGUID().GetCounter()) + ", " + std::to_string(item) +
         ", " + std::to_string(count) + ")";
     trans->Append(sql.c_str());

@@ -177,6 +177,19 @@ static void TheLastFourBagSlotsStayFree()
     EXPECT(p->healer->slots.size() == 1, "with 5 free slots one stack goes in, not the second");
 }
 
+// A leftover row under the guid the core hands the healer's next stack (another bot's, after a crash): the stack still
+// gets its row, and reaches the database with it.
+static void ALeftoverRowDoesNotCostTheGive()
+{
+    Party* p = MakeParty();
+    Item::NextGuid() = 500;     // the tank's healing stack is 500, the healer's healing stack 501
+    gDb.ledger[501] = LedgerRow{ 99, kHealing, 5 };
+    StockRunPotions(p->rec, true);
+    EXPECT(StackOf(p->healer, kHealing) == 501, "the healer's stack did not get the leftover row's guid");
+    EXPECT(gDb.ledger[501].bot == p->healer->guid.GetCounter(), "the new stack has no ledger row of its own");
+    EXPECT(gDb.items.count(501) == 1, "the stack did not reach the database");
+}
+
 int main()
 {
     LootJoinedTheStackStaysWithTheBot();
@@ -188,6 +201,7 @@ int main()
     ALogoutWhileWaitingIsSettledAtTheNextLogin();
     ATankGetsNoManaPotions();
     TheLastFourBagSlotsStayFree();
+    ALeftoverRowDoesNotCostTheGive();
     std::printf("potion scenarios: %d failed\n", gFailed);
     return gFailed ? 1 : 0;
 }
