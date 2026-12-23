@@ -86,7 +86,7 @@ TortoiseBots.Raid.Enable = 0
 #    TortoiseBots.Slice.MasterGraceSeconds
 #        Description: How long a bot waits when its master logs out. The bot stays in the world and in its party, stops acting, and follows
 #                     again when the master is back in the world within this time; after it the bot logs out. 0 = the bots log out with
-#                     their master at once. Capped at 3600.
+#                     their master at once. Capped at 3600. The owner's own `.bot add` characters never wait: they log out with him.
 #        Default:     300 (the hire lifecycle's own default: AiPlayerbot.HireDisconnectGracePeriod)
 #
 

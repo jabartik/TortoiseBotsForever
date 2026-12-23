@@ -5,6 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Bots no longer walk or follow out of an instance while you stand near its exit: a running follow is stopped there, and no path of theirs leads through it (#1265)
+- Run: on a sneak step a rogue in Stealth (or a druid in Prowl) leaves it first and walks with the others instead of standing still (#1265)
 - Dungeon runs: with `TortoiseBots.Run.MoveHealerGather` the tank waits for a healer that can reach him (same floor, in sight, not still walking back), and no teleport lands a bot on a lead bot that is falling, over an unread floor or in lava (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Razorfen Kraul: the way as it is walked, gaps crossed by direct steps; proven by a full run (#1265)
 - Run: a bot raised by a teleport (the lead bot dead, or its own body far off) is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)
@@ -36,6 +37,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - The hire recruiters and the hire contract quests now write the player's name as it is spelled, not in capitals
 - New key `AiPlayerbot.AoeIgnoresLooseTrash` (default off): one loose non-elite enemy no longer keeps the bots from casting area spells on a pack (#1265)
 - Run: when a bot-led dungeon run ends or is stopped, your bots follow you if you stand close by on the same floor; otherwise they wait where they are, and they follow again after their next login. A bot you had told to stay still stays. A run that stops at `until` waits there (#1265)
+- `.bot run status` now says what a player-led run waits for and why a run is paused; a player-led run says a wait of 20 s on you in chat once, and a pack a floor away is named `one floor down` or `up`
+- A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way)
+- `.bot stay` / `follow` / `attack` / `flee` refused because of a dungeon run now say why and what works (`.bot run pause` or `stop`)
+- `.bot run start` after bots were logged out and added again no longer answers `not-leader` for the old binding's lead: that binding is dropped and your party is bound anew
+- Docs: your own `.bot add` characters log out with you at once; only hired companions wait for you
+- `.bot run`: `from step N` now takes the step number the status line shows (it started one step later and skipped that step), and its `too-far` refusal, notes and events count from 1 too; `.tb run` is unchanged
 - Run: after a full wipe the return teleports each bot from where it stands once all are alive, instead of gathering on the lead bot first (#1265)
 - Dungeon bots: in an instance with several doors (Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire) that nobody recorded walking into, a dead bot now comes back at the door of its own wing, not at the map's first one (#1265)
 - Run: a bot raised while the lead bot lies dead is teleported dead and raised only once it has landed; skipping a living boss raises nobody where he lies, and warns when the way on passes him (#1265)

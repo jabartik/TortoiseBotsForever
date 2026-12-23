@@ -13,6 +13,7 @@
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlayerWaitPure.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
@@ -97,6 +98,7 @@ struct RunRec
     ObjectGuid commander;
     std::string commanderName;
     PlayerLed::State pl;
+    playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
     // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core
     // turned back into a party mid-run reads the party rules again (the facts test the group, not this flag alone).
     bool raid = false;
@@ -337,7 +339,8 @@ struct StartOutcome
 // `fromStep` (`.tb run start <leader> <plan> from step N|leg L`): a placed start; the run begins at that plan index and a walk back never goes before it.
 // `untilStep`/`untilText` (`.tb run start ... until boss|step N|leg L`, resolved by PreflightStart): the step the run stops before.
 StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0, size_t untilStep = size_t(-1),
-    std::string const& untilText = {}, size_t walkFrom = size_t(-1), bool dry = false, RunRec const* replacing = nullptr);
+    std::string const& untilText = {}, size_t walkFrom = size_t(-1), bool dry = false, RunRec const* replacing = nullptr,
+    bool playerSteps = false);   // `.bot run`: a refusal names the step from 1
 // Everything StartRun can refuse, asked without changing anything: StartRun itself in its dry mode, so a new refusal there is asked here too.
 // `plan` may be a plan table that is not installed yet. `replacing`: the run the start will replace (`.tb run replan` stops it first), which
 // is no "already running".
@@ -394,7 +397,8 @@ struct StartPreflight
 StartPreflight PreflightStart(ChatHandler* handler, Player* leader, std::string const& leaderLabel, std::string const& planName,
                               DungeonRun::StartFrom from, std::string const& fromValue,
                               DungeonRun::UntilArgs const& until = DungeonRun::UntilArgs(),
-                              ai::DungeonPlanTable const* rows = nullptr);   // the plan table to ask; null = the installed one (replan asks the new rows)
+                              ai::DungeonPlanTable const* rows = nullptr,    // the plan table to ask; null = the installed one (replan asks the new rows)
+                              bool playerSteps = false);   // `.bot run`: `from step N` counts from 1, as its status line
 
 // The one preflight of `.tb run stop|pause|resume` and of the provider's `stoprun`/`pauserun`/`resumerun`: the run (`rec` null = no-run;
 // the command looks it up by the leader's name, the provider by the leader's guid) and the access rule `.tb run` applies to its leader.
