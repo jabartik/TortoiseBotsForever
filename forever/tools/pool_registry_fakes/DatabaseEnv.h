@@ -94,6 +94,15 @@ private:
 
 using QueryResult = std::shared_ptr<ResultSet>;
 
+// The core's QueryCallback (Database/QueryCallback.h) as far as the module's TbCharStore::QueryAsync names it: the fake
+// never runs a queued read, so the callback is dropped (#1314).
+class QueryCallback
+{
+public:
+    template <typename F>
+    QueryCallback&& WithCallback(F&&) { return std::move(*this); }
+};
+
 struct FakeAccount
 {
     uint32 id = 0;
@@ -516,6 +525,7 @@ public:
 
     // The real worker queues it; the fake applies it at once, which is what the queue does by the next read.
     void Execute(char const* text) { DirectExecute(text); }
+    QueryCallback AsyncQuery(char const*) { return QueryCallback(); }
 
     bool DirectExecute(char const* text)
     {

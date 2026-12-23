@@ -63,6 +63,7 @@
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
 #include "host/travel/TbAsyncTravelPath.h"
@@ -94,6 +95,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
 #endif
+#include <limits>
 #include <cmath>
 #include <algorithm>
 #include <chrono>
@@ -1070,6 +1072,9 @@ void BotMgr::OnPlayerLogout(Player* player)
 #endif
     // A bot that leaves the world leaves its party too (a dismissed hire): the core keeps a logged-out member in the saved group, which
     // would count against the party's five seats at the next login and re-form a party nobody asked for.
+    // Dismissing is leaving (#1314): the core disbands a party whenever a member leaves and fewer than two stay linked
+    // (Group.cpp, RemoveMember), for a real third player as well. A party of the owner, an offline friend and one hire
+    // therefore ends with that hire's dismissal; the deletion policy (HireDeletionPolicy.h) does not promise more.
     if (player->GetGroup())
         player->RemoveFromGroup(GROUP_REMOVEMETHOD_LEAVE);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -1211,7 +1216,15 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     });
     Player* const player = pending->player.get();
     player->GetMotionMaster()->Initialize();
-    if (!player->Create(sObjectMgr->GetGenerator<HighGuid::Player>().Generate(), &info))
+    // The core hands a guid out again after its character was deleted: a hire ledger row, a queued deletion or a cached
+    // group row of the OLD character must not name the new one (#1314), so the lifecycle drops them before it exists.
+    ObjectGuid::LowType const newGuid = sObjectMgr->GetGenerator<HighGuid::Player>().Generate();
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    // The ledger keys are 32 bit: a larger guid must not be cut to the number of another character.
+    if (newGuid <= std::numeric_limits<uint32_t>::max())
+        HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
+#endif
+    if (!player->Create(newGuid, &info))
         return "the core refused to create it";
 
     player->setCinematic(1);

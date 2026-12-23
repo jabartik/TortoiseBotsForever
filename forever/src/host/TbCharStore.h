@@ -173,6 +173,12 @@ inline void ExecuteAsync(std::string const& sql)
     CharacterDatabase.Execute(sql.c_str());
 }
 
+// A read through the async queue: queued after every statement queued before it (with one database worker, in order).
+inline QueryCallback QueryAsync(std::string const& sql)
+{
+    return CharacterDatabase.AsyncQuery(sql.c_str());
+}
+
 // The settlement journal (TBF #358): one row per listing the buyer settled, written before any money moves. A
 // committed transaction can lose its head at a lost connection (the core retries a statement on a new autocommit
 // connection), and a restart loses the in-memory settlement; with the row, the deletion, the seller's sold mail,
