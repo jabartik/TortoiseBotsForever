@@ -8,6 +8,8 @@
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/WarriorWwStancePolicy.h"
 #include "playerbot/WarriorRageGatePolicy.h"
+#include "playerbot/BattleShoutPolicy.h"
+#include "playerbot/GroupMembers.h"
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -103,14 +105,24 @@ namespace ai
             if (!bot->IsInCombat() || ai->GetTalentSpec() != PlayerTalentSpec::TALENT_SPEC_WARRIOR_PROTECTION)
                 return false;
             uint32 enemiesNear = 0;
+            bool looseEnemy = false, otherThreatReady = false;
             for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
             {
                 Unit* enemy = ai->GetUnit(guid);
                 if (enemy && enemy->IsAlive() && bot->GetDistance(enemy) <= WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD)
+                {
                     ++enemiesNear;
+                    if (enemy->GetVictim() && enemy->GetVictim() != bot)
+                    {
+                        looseEnemy = true;
+                        otherThreatReady = otherThreatReady || ai->CanCastSpell("taunt", enemy) ||
+                            ai->CanCastSpell("thunder clap", enemy);
+                    }
+                }
             }
             return ShouldBattleShoutForThreat(true, true, enemiesNear, AI_VALUE2(uint8, "rage", "self target"),
                        BattleShoutThreatGapElapsed(lastCastMs, WorldTimer::getMSTime())) &&
+                ShouldThreatShoutOver(OtherShoutAp(), OwnShoutAp(), looseEnemy, otherThreatReady) &&
                 CastSpellAction::isUseful();
         }
         virtual bool Execute(Event& event) override
@@ -122,6 +134,31 @@ namespace ai
         }
 
     private:
+        // Attack power this bot's shout would give, its talents included.
+        int32 OwnShoutAp()
+        {
+            SpellInfo const* info = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", "battle shout"), DIFFICULTY_NONE);
+            if (info)
+                for (SpellEffectInfo const& effect : info->GetEffects())
+                    if (effect.ApplyAuraName == SPELL_AURA_MOD_ATTACK_POWER)
+                        return int32(effect.CalcValue(bot));
+            return 0;
+        }
+        // The strongest Battle Shout of somebody else on a group member the shout reaches (30 yd with Booming Voice).
+        int32 OtherShoutAp()
+        {
+            int32 strongest = 0;
+            for (Player* member : LiveGroupMembers(bot->GetGroup()))
+            {
+                if (!member->IsAlive() || !bot->IsWithinDistInMap(member, 30.0f))
+                    continue;
+                for (AuraEffect const* effect : member->GetAuraEffectsByType(SPELL_AURA_MOD_ATTACK_POWER))
+                    if (BattleShoutAttackPower(effect->GetId()) && effect->GetCasterGUID() != bot->GetGUID())
+                        strongest = std::max<int32>(strongest, int32(effect->GetAmount()));
+            }
+            return strongest;
+        }
+
         uint32 lastCastMs = 0; // WorldTimer ms of the last threat cast, 0 for never
     };
     MELEE_DEBUFF_ACTION_R(CastDemoralizingShoutAction, "demoralizing shout", 8.0f); // low range debuff
