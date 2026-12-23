@@ -378,6 +378,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
 
     if (!bot || !bot->GetSession() || !item || count == 0)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))   // stacks too: a hire sells only what it received (#1314)
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() <= 1)

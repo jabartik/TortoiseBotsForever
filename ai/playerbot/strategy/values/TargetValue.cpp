@@ -22,10 +22,93 @@
 #include "host/TbIgnore.h"
 #include "runtime/BossPlanQuery.h"
 
+#include <atomic>
 #include <ctime>
 #include <mutex>
 
 using namespace ai;
+
+namespace
+{
+    std::mutex g_autoCcHoldsLock;
+    ai::autocc::AutoCcHolds g_autoCcHolds;
+    // The last time any reservation was confirmed: every target pick asks, and outside a crowd-controlled fight the
+    // answer needs no lock.
+    std::atomic<std::uint32_t> g_autoCcConfirmedMs{ 0 };
+
+    uint64 GroupKey(Group* group)
+    {
+        return group ? TortoiseBots::guid::Key(group->GetGUID()) : 0;
+    }
+}
+
+bool ai::autocc::FindReservation(Group* group, Unit* mob, AutoCcHold& hold)
+{
+    if (!group || !mob)
+        return false;
+    if (WorldTimer::getMSTimeDiff(g_autoCcConfirmedMs.load(std::memory_order_relaxed), WorldTimer::getMSTime()) >
+        HoldFreshMs)
+        return false;
+    {
+        std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+        AutoCcHold const* const found = g_autoCcHolds.Find(TortoiseBots::guid::Key(mob->GetGUID()), GroupKey(group),
+            WorldTimer::getMSTime());
+        if (!found)
+            return false;
+        hold = *found;
+    }
+    for (uint8 icon = 0; icon < 8; ++icon)
+        if (group->GetTargetIcon(icon) == mob->GetGUID())
+            return false;
+    return true;
+}
+
+bool ai::autocc::ReservedBy(Player* caster, Unit* mob)
+{
+    AutoCcHold hold;
+    return caster && FindReservation(caster->GetGroup(), mob, hold) &&
+        hold.caster == TortoiseBots::guid::Key(caster->GetGUID());
+}
+
+std::uint64_t ai::autocc::ReservedMob(Player* caster)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    return g_autoCcHolds.MobOf(TortoiseBots::guid::Key(caster->GetGUID()), WorldTimer::getMSTime());
+}
+
+bool ai::autocc::ReservesAnother(Player* caster, Unit* mob)
+{
+    std::uint64_t const reserved = ReservedMob(caster);
+    return reserved && reserved != TortoiseBots::guid::Key(mob->GetGUID());
+}
+
+bool ai::autocc::Reserve(Player* caster, Unit* mob)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    g_autoCcConfirmedMs.store(WorldTimer::getMSTime(), std::memory_order_relaxed);
+    return g_autoCcHolds.Take(TortoiseBots::guid::Key(caster->GetGUID()), TortoiseBots::guid::Key(mob->GetGUID()),
+        GroupKey(caster->GetGroup()), WorldTimer::getMSTime());
+}
+
+void ai::autocc::ReservationLanded(Player* caster, Unit* mob, std::uint32_t leftMs)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    g_autoCcConfirmedMs.store(WorldTimer::getMSTime(), std::memory_order_relaxed);
+    g_autoCcHolds.Landed(TortoiseBots::guid::Key(caster->GetGUID()), TortoiseBots::guid::Key(mob->GetGUID()), leftMs,
+        WorldTimer::getMSTime());
+}
+
+void ai::autocc::ReleaseReservation(Player* caster, bool auraUp)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    g_autoCcHolds.Release(TortoiseBots::guid::Key(caster->GetGUID()), WorldTimer::getMSTime(), auraUp);
+}
+
+std::uint8_t ai::autocc::ReservationBreaks(Unit* mob)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    return g_autoCcHolds.Breaks(TortoiseBots::guid::Key(mob->GetGUID()), WorldTimer::getMSTime());
+}
 
 Unit* TargetValue::FindTarget(FindTargetStrategy* strategy)
 {
@@ -202,8 +285,9 @@ bool CcGuard::IsHeldCcMark(Unit* unit)
 
 bool CcGuard::IsOwnReadyCcMark(Unit* unit)
 {
-    // Cheap test first: only this bot's own assigned mark qualifies.
-    if (!unit || ai->GetAiObjectContext()->GetValue<Unit*>("rti cc target")->Get() != unit)
+    // Cheap test first: only this bot's own mark or reserved mob qualifies.
+    if (!unit || (ai->GetAiObjectContext()->GetValue<Unit*>("rti cc target")->Get() != unit &&
+        !autocc::ReservedBy(ai->GetBot(), unit)))
         return false;
     return IsCcBotReadyFor(ai, ai->GetBot(), unit);
 }
@@ -355,7 +439,7 @@ bool CcGuard::ReadyCcMarkNear(WorldObject* center, float radius)
                 player->GetMapId() != unit->GetMapId())
                 continue;
             PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(player);
-            if (memberAi && PAI_VALUE(Unit*, "rti cc target") == unit &&
+            if (memberAi && (PAI_VALUE(Unit*, "rti cc target") == unit || autocc::ReservedBy(player, unit)) &&
                 IsCcBotReadyFor(memberAi, player, unit))
                 return true;
         }
@@ -585,6 +669,10 @@ bool FindNonCcTargetStrategy::IsCcProtected(Unit* unit)
     if (creature)
         state.combatSeconds = static_cast<long>(CombatTime(creature));
     bool const inWindow = state.combatSeconds >= 0 && state.combatSeconds <= CcMarkHoldSeconds;
+    // A reserved mob waits from its reservation, not from its first combat second: an add can be picked late.
+    autocc::AutoCcHold hold;
+    bool const reserved = autocc::FindReservation(group, unit, hold) && !hold.landed &&
+        WorldTimer::getMSTime() - hold.waitingSinceMs <= autocc::HoldLandMs;
 
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
@@ -607,6 +695,9 @@ bool FindNonCcTargetStrategy::IsCcProtected(Unit* unit)
         }
 
         if (CcMarkHeld(state))
+            return true;
+        if (reserved && hold.caster == TortoiseBots::guid::Key(player->GetGUID()) &&
+            IsCcBotReadyFor(PlayerbotAIStorage::Instance().GetAI(player), player, unit))
             return true;
     }
 
@@ -649,6 +740,10 @@ bool FindNonCcTargetStrategy::IsCcMark(Unit* attacker)
     Group* group = ai->GetBot()->GetGroup();
     if (group)
     {
+        autocc::AutoCcHold hold;
+        if (autocc::FindReservation(group, attacker, hold))
+            return true;
+
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
