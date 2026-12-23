@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A dead lead bot no longer ends your run: it pauses after three minutes, a body beside a live pack is brought back to the entrance once the fight is over, and your chat says what happened (#1265)
 - `.bot run status` now says what a player-led run waits for and why a run is paused; a player-led run says a wait of 20 s on you in chat once, and a pack a floor away is named `one floor down` or `up`
 - A bot that stands by the dungeon portal you go through now walks in after you instead of being left outside (it entered only when it was already on its way)
 - `.bot stay` / `follow` / `attack` / `flee` refused because of a dungeon run now say why and what works (`.bot run pause` or `stop`)

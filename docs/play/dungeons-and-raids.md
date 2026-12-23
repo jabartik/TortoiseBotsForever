@@ -61,7 +61,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 ## Dead bots {#dead-bots}
 
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` refuses a dead bot.
-- A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance.
+- A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, once nobody of the party is fighting and no boss encounter runs.
 - A GameMaster can raise a bot directly with `.tb revive`.
 - Free bots (not commanded by you) handle their own death: they release, run back as a ghost and reclaim their body.
 - **Release inside a dungeon:** the bot comes back at the instance entrance. In Scarlet Monastery and Uldaman it comes back at the door nearest its body, so a wipe in the Library does not raise the party in the Graveyard wing. A party's bots all use the same door: the first bot to release fixes it, nearest the party leader's body, for that party and instance for that wipe (at most 90 seconds, and dropped as soon as a member is alive and out of combat for 10 seconds; a disband drops it too, while a member leaving or a new leader does not change it); other dungeons keep the instance's own entrance. City of Dalaran, the Drowned City, Blackmaw Hold, Alcaz Prison, Ruins of Lordaeron, the Shaper's Terrace, Krol'dok Stronghold and the Hall of Thanes name no entrance in the game's own data; a party you command releases there at the dungeon's own way-in landing.

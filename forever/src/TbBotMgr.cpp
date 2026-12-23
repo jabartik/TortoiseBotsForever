@@ -3,6 +3,7 @@
 #include "host/TbHostTravelPurposes.h"
 #include "host/TbHostCatchUpPure.h"
 #include "host/TbEntrancePure.h"
+#include "host/TbBackstopPure.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
@@ -99,6 +100,9 @@
 #include "BattlenetAccountMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"   // PickRepopEntrance: the door of a release inside a dungeon
+#include "playerbot/PlayerbotAI.h"
+#include "playerbot/strategy/Event.h"
+#include "PlayerbotAIStorage.h"
 #endif
 #include <limits>
 #include <cmath>
@@ -2225,11 +2229,52 @@ void BotMgr::DeadBackstop(Bot& bot, Player* me)
     if (bot.deadMs < _deadBackstopMs)
         return;
     Map* map = me->GetMap();
-    if (!map || !map->ToInstanceMap() || !map->IsDungeon() || !IsCommandedHere(bot, me))
+    if (!map || !map->ToInstanceMap() || !map->IsDungeon())
+        return;
+    bool const commanded = IsCommandedHere(bot, me);
+    // #1265: or the player's own party, his bots' master (his run cannot raise a body by a live pack, and he may fight on).
+    Player* master = nullptr;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!commanded && !bot.master.IsEmpty())
+    {
+        master = ObjectAccessor::FindPlayer(bot.master);
+        Group* const group = me->GetGroup();
+        tbhost::PartyBackstopFacts facts;
+        facts.deadMs = bot.deadMs;
+        facts.limitMs = _deadBackstopMs;
+        facts.masterInGroup = master && group && group->IsMember(bot.master);
+        facts.masterIsBot = IsBot(bot.master);
+        facts.sameInstance = master && master->FindMap() == map;
+        InstanceScript* const encounter = me->GetInstanceScript();
+        facts.encounter = encounter && encounter->IsEncounterInProgress();
+        facts.raisePending = me->IsResurrectRequested();
+        if (group)
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member->FindMap() == map)
+                    facts.partyFights = facts.partyFights || (member->IsAlive() && member->IsInCombat());
+        if (!tbhost::PlayerPartyReleaseDue(facts))
+            master = nullptr;
+    }
+#endif
+    if (!commanded && !master)
         return;
     if (me->HasPlayerFlag(PLAYER_FLAGS_GHOST) || me->IsResurrectRequested() || me->IsBeingTeleported() || !me->GetSession() || !ReleaseHasEntrance(me) ||
         tbhost::pet::PetLoadPending(me) || RunReleaseHold::HeldByRun(me)) // #1265: the run's entrance way has it
         return;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (master)
+    {
+        // The engine's own release: only it completes the move to the entrance (#1296).
+        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(me))
+        {
+            TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in {}'s party: it releases (the bounded wait)",
+                me->GetName(), bot.deadMs / 1000, master->GetName());
+            ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);
+        }
+        bot.deadMs = 0;
+        return;
+    }
+#endif
     TC_LOG_INFO("tortoisebots", "BotMgr: {} has lain dead for {} s in map {} (instance {}) with nothing raising it: it releases (the bounded wait); it comes back at the entrance",
         me->GetName(), bot.deadMs / 1000, map->GetId(), me->GetInstanceId());
     WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };

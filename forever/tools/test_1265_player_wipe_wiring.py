@@ -57,6 +57,18 @@ class PlayerWipeWiring(unittest.TestCase):
         self.assertIn("ReviveCombatText(live.callerInCombat)", cmd)
         self.assertIn('code == "in-run" || code == "in-combat" ? " - " + text', cmd)
 
+    def test_the_backstop_releases_in_a_players_own_party_by_the_engine_action(self):
+        mgr = text("forever/src/TbBotMgr.cpp")
+        backstop = mgr[mgr.index("void BotMgr::DeadBackstop("):]
+        backstop = backstop[:backstop.index("\n}\n")]
+        self.assertIn("tbhost::PlayerPartyReleaseDue(", backstop)
+        self.assertIn("IsBot(bot.master)", backstop)
+        self.assertIn("member->IsAlive() && member->IsInCombat()", backstop)
+        self.assertIn("IsEncounterInProgress()", backstop)
+        self.assertIn('ai->DoSpecificAction("release", Event("tb order", std::string(), master), true);', backstop)
+        # the guards that exist stay in front of it
+        self.assertLess(backstop.index("RunReleaseHold::HeldByRun(me)"), backstop.index('DoSpecificAction("release"'))
+
 
 if __name__ == "__main__":
     unittest.main()

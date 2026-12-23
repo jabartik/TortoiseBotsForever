@@ -3,6 +3,7 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_stop_policy.cpp -o /tmp/test_run_stop_policy && /tmp/test_run_stop_policy
 #include "forever/src/host/run/TbRunStopPure.h"
 #include "forever/src/host/run/TbRunPlayerWaitPure.h"
+#include "forever/src/host/TbBackstopPure.h"
 
 #include <cstdio>
 
@@ -219,6 +220,29 @@ static void TestPlayerIsTold()
         "Get out of the fight, type .bot revive all, then .bot run resume.");
 }
 
+// #1265: a dead bot in a real player's own party releases after the bounded wait, once nobody fights.
+static void TestPlayerPartyBackstop()
+{
+    namespace th = TortoiseBots::tbhost;
+    th::PartyBackstopFacts f;
+    f.deadMs = f.limitMs = 180000;
+    f.masterInGroup = f.sameInstance = true;
+    CHECK(th::PlayerPartyReleaseDue(f));
+    auto no = [f](auto change)
+    {
+        th::PartyBackstopFacts g = f;
+        change(g);
+        return !th::PlayerPartyReleaseDue(g);
+    };
+    CHECK(no([](th::PartyBackstopFacts& g) { g.deadMs = 179999; }));
+    CHECK(no([](th::PartyBackstopFacts& g) { g.masterIsBot = true; }));   // a bot-only run: the lead bot is the master
+    CHECK(no([](th::PartyBackstopFacts& g) { g.masterInGroup = false; })); // a parked commander: IsCommandedHere's case
+    CHECK(no([](th::PartyBackstopFacts& g) { g.sameInstance = false; }));
+    CHECK(no([](th::PartyBackstopFacts& g) { g.encounter = true; }));
+    CHECK(no([](th::PartyBackstopFacts& g) { g.partyFights = true; }));    // no release while a member fights
+    CHECK(no([](th::PartyBackstopFacts& g) { g.raisePending = true; }));
+}
+
 int main()
 {
     TestStop();
@@ -229,6 +253,7 @@ int main()
     TestLeadDead();
     TestDeadLeadPause();
     TestPlayerIsTold();
+    TestPlayerPartyBackstop();
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
