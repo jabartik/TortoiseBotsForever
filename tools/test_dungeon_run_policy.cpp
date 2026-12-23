@@ -114921,6 +114921,49 @@ static void TestHazardRestFarthestPointOnTheAllowedSide()
     CHECK(HazardRestFarthestPoint(unreachable, -5.0f) == 2);
 }
 
+// Every clear exit lies past the line: the one clear-looking point's walk crosses it, the two near the edge (1 yd out, never read
+// for their own sake) are what is left. With a line the scan reads them too; without one its reads are what they were.
+static void TestHazardRestScanReadsTheNearEdgeWithALine()
+{
+    float const here = -4.0f;
+    for (bool line : {true, false})
+    {
+        std::vector<HazardRestCandidate> points = {LedgeExit(8.0f, 0.0f, 9.0f), LedgeExit(1.0f, 0.0f, 1.0f), LedgeExit(2.0f, 0.0f, 1.0f)};
+        for (HazardRestCandidate& c : points)
+            c.pathOk = false;                                   // no walk read yet
+        std::size_t next = 0;
+        std::vector<std::uint32_t> readMs(points.size(), 0);
+        std::vector<std::size_t> reads;
+        auto const read = [&](std::size_t at) { reads.push_back(at); points[at].pathOk = at != 0; return true; };
+        auto const recheck = [](std::size_t) {};
+        bool pending = false, checkOwed = false;
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed,
+            line ? &here : nullptr);
+        if (line)
+            CHECK(pick == 1 && !pending && reads == std::vector<std::size_t>({0, 1}));
+        else
+            CHECK(pick == -1 && !pending && reads == std::vector<std::size_t>({0}));
+    }
+    // Within the tick's reads: none left for the near point, so he is owed it the next tick.
+    std::vector<HazardRestCandidate> points = {LedgeExit(1.0f, 0.0f, 1.0f)};
+    points[0].pathOk = false;
+    std::size_t next = 0;
+    std::vector<std::uint32_t> readMs(1, 0);
+    bool budget = false;
+    auto const read = [&](std::size_t at) { if (!budget) return false; points[at].pathOk = true; return true; };
+    auto const recheck = [](std::size_t) {};
+    bool pending = false, checkOwed = false;
+    CHECK(HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed, &here) == -1 && pending);
+    budget = true;
+    CHECK(HazardRestScanTick(points, next, readMs, 9500, true, 500, read, recheck, pending, checkOwed, &here) == 0 && !pending);
+    // Only near the effect, not in it: nothing extra is read.
+    std::vector<std::uint32_t> none(1, 0);
+    points[0].pathOk = false;
+    next = 0;
+    budget = false;
+    CHECK(HazardRestScanTick(points, next, none, 9000, false, 0, read, recheck, pending, checkOwed, &here) == -1 && !pending);
+}
+
 // Between rows the row just fought still holds: the rest rows in between are passed over, any other row without a line takes over.
 struct LedgeRowStub { std::string ledge; bool rest; };
 static void TestHazardRestLedgeRowBefore()
@@ -117105,7 +117148,7 @@ static void TestHazardRestADirtiedCachedExitReadsOn()
         };
         auto const recheck = [&](std::size_t at) { points[at].routeSlackYd = at == 0 ? -4.0f : points[at].routeSlackYd; };
         bool pending = false, checkOwed = false;
-        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed);
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, 0, read, recheck, pending, checkOwed, nullptr);
         if (budget)
             CHECK(pick == 1); // never the first
         else
@@ -117141,7 +117184,7 @@ static void TestHazardRestAnUnreadLastCheckWaitsOneTick()
         auto const read = [](std::size_t) { return false; }; // no read left this tick
         auto const recheck = [](std::size_t) {};             // the end is still clear
         bool pending = false, checkOwed = false;
-        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, insideMs, read, recheck, pending, checkOwed);
+        int const pick = HazardRestScanTick(points, next, readMs, 9000, true, insideMs, read, recheck, pending, checkOwed, nullptr);
         if (insideMs == 0)
             CHECK(pick < 0 && pending && checkOwed);
         else
@@ -119580,6 +119623,7 @@ int main()
     TestHazardRestExitKeepsToTheLedgeLine();
     TestHazardRestFarthestPointOnTheAllowedSide();
     TestHazardRestLedgeRowBefore();
+    TestHazardRestScanReadsTheNearEdgeWithALine();
     TestHazardRestNoPointRestsAtOnce();
     TestHazardRestGivesUpAfterTwentyFiveSeconds();
     TestHazardRestWalksOutOfCombatMembersWhileOthersFightAndInEveryPhase();
