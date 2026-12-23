@@ -57009,6 +57009,8 @@ TB_RUN_FN int HazardRestNearEdge(std::vector<HazardRestCandidate>& points, std::
 // `allRead` is always "no point left unread", never "a clean one is known". -1: no point; `pending`: points or a check are still to be read.
 // `lineHereClearYd`: null without a ledge line; with one, the member's distance past the effect's edge, and once every point is read
 // with none to take, the near-edge points are read too (HazardRestNearEdge).
+// A scan is kept while the member moves, so with a line no pick goes out without its walk read this tick from where he stands now,
+// however long he has been inside.
 TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::size_t& next, std::vector<std::uint32_t>& readMs,
     std::uint32_t nowMs, bool inside, std::uint32_t insideMs, const std::function<bool(std::size_t)>& read,
     const std::function<void(std::size_t)>& recheck, bool& pending, bool& checkOwed, const float* lineHereClearYd)
@@ -57029,12 +57031,16 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
             clean = HazardRestIsClean(points[next]);
         }
         bool const allRead = next >= points.size();
-        int const pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
+        int pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
+        if (pick < 0 && allRead && inside && lineHereClearYd)
+        {
+            pick = HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);
+            if (pick < 0)
+                return -1;
+        }
         if (pick < 0 || readMs[static_cast<std::size_t>(pick)] == nowMs)
         {
             pending = pick < 0 && !allRead;
-            if (pick < 0 && allRead && inside && lineHereClearYd)
-                return HazardRestNearEdge(points, readMs, nowMs, *lineHereClearYd, read, pending);
             return pick;
         }
         std::size_t const at = static_cast<std::size_t>(pick);
