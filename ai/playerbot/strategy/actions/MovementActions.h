@@ -578,8 +578,11 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
-        // With a ledge line the step may be refused: the cast is broken by the launched step, not by the pick.
+        // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
+        // step, not by the pick.
         virtual bool ReactionDefersCastBreak() const override;
+        // Under the pack guard staying is a planned answer: the engine's 5 s stand-down is not for it (isUseful's 1 s is).
+        virtual bool ReactionExemptFromStandDown() const override;
 
     private:
         // How a step-out ended, for the proximity mine's decision log.
@@ -608,6 +611,8 @@ namespace ai
         // AiPlayerbot.AvoidAoePackGuard: the last search that found no way, and the last `cloud-step` line.
         uint32 packNoWayMs = 0;
         uint32 packStepLogMs = 0;
+        bool PackGuardOn() const;        // for the effect isUseful last found
+        bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
         void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,
             std::vector<AoeSleeper> const& sleepers, std::vector<Creature*> const& units);
         // The hazard this step-out leaves is a proximity mine: its escape must

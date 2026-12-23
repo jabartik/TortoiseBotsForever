@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 #include <vector>
 
 #define CHECK(x) do { \
@@ -308,6 +309,60 @@ static bool RingPick(AoePoint const& bot, AoeHazardCircle const& cloud, std::vec
 
 static bool SeesAll(std::size_t, AoePoint const&) { return true; }
 
+static void TestPackLastResort()
+{
+    AoePoint const from{0.0f, 0.0f, 0.0f};
+    // (a) A party member outside every effect: the tank first, else the nearest, within 30 yd.
+    std::vector<ai::AoeMember> const party{{{8.0f, 0.0f, 0.0f}, false}, {{20.0f, 0.0f, 0.0f}, true}, {{0.0f, 40.0f, 0.0f}, false}};
+    auto const any = [](ai::AoeMember const&) { return true; };
+    CHECK(ai::AoePickMember(party, from, any) == 1);
+    CHECK(ai::AoePickMember(party, from, [](ai::AoeMember const& m) { return !m.tank; }) == 0);
+    CHECK(ai::AoePickMember(party, from, [](ai::AoeMember const& m) { return m.pos.y > 30.0f; }) == -1); // 40 yd
+    CHECK(ai::AoePickMember(party, from, [](ai::AoeMember const&) { return false; }) == -1);
+
+    // (b) The same ways without the 2 yd margin, still outside every real wake range.
+    std::vector<ai::AoeSleeper> const sleeper{{16.0f, 0.0f, 0.0f, 9.0f}};
+    std::vector<AoePoint> const band{from, AoePoint{6.0f, 0.0f, 0.0f}}; // 10 yd from it: in the margin
+    CHECK(ai::AoeWalkWakes(sleeper, band, SeesAll));
+    CHECK(!ai::AoeWalkWakes(sleeper, band, SeesAll, 0.0f));
+    CHECK(ai::AoeWalkWakes(sleeper, {from, AoePoint{8.0f, 0.0f, 0.0f}}, SeesAll, 0.0f)); // 8 yd: it wakes
+
+    // The order: in a fight a member, then the margin-less ways, then the own trail; out of one the trail first.
+    std::string tried;
+    auto const run = [&tried](bool inFight, bool member, bool noMargin, bool trail)
+    {
+        tried.clear();
+        return ai::AoeLastResortRun(inFight, [&] { tried += 'm'; return member; }, [&] { tried += 'n'; return noMargin; },
+            [&] { tried += 't'; return trail; });
+    };
+    CHECK(run(true, true, true, true) == ai::AoeLastResort::Member && tried == "m");
+    CHECK(run(true, false, true, true) == ai::AoeLastResort::NoMargin && tried == "mn");
+    CHECK(run(true, false, false, true) == ai::AoeLastResort::Trail && tried == "mnt");
+    CHECK(run(false, true, true, true) == ai::AoeLastResort::Trail && tried == "t");
+    CHECK(run(false, false, true, false) == ai::AoeLastResort::NoMargin && tried == "tmn");
+    // (c) Nothing: it stays.
+    CHECK(run(true, false, false, false) == ai::AoeLastResort::Stays);
+
+    // The shortest exit is shortest by half a yard or it is not: the 6 yd step is not given up for rounding.
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    std::vector<AoeLanding> rounding{{6.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}, {0.0f, 6.0f, 0.0f}};
+    rounding[0].exitYd = 5.000001f;
+    rounding[1].exitYd = 5.0f;
+    rounding[2].exitYd = 2.0f;
+    CHECK(ChooseClearAoeLanding({cloud}, cloud, rounding.data(), 2) == 0);
+    CHECK(ChooseClearAoeLanding({cloud}, cloud, rounding.data(), 3) == 2); // a real shorter exit still wins
+    int long_steps = 0;
+    for (int n = 0; n < 200; ++n)
+    {
+        AoePoint const bot{std::fmod(n * 0.37f, 4.0f) - 2.0f, std::fmod(n * 0.59f, 4.0f) - 2.0f, 0.0f};
+        AoePoint to;
+        if (!RingPick(bot, cloud, {}, true, SeesAll, to) || std::hypot(to.x - bot.x, to.y - bot.y) > 6.1f)
+            ++long_steps;
+    }
+    CHECK(long_steps == 0);
+    std::cout << "  [PASS] the last resort: a member, then no margin, then stay; the 6 yd step holds\n";
+}
+
 static void TestPackGuard()
 {
     // 1. The real case (Scholomance 12-23): the tank at (180.8, 89.0) in a 5 yd cloud, an idle elite at (197.6, 79.6).
@@ -339,7 +394,8 @@ static void TestPackGuard()
     // cloud's centre, so west is the way out.
     AoeHazardCircle const offCentre{3.0f, 0.0f, 0.0f, 5.0f};
     CHECK(RingPick(from, offCentre, {}, false, SeesAll, to) && to.x > 0.0f);
-    CHECK(RingPick(from, offCentre, {}, true, SeesAll, to) && to.x < 0.0f && std::fabs(to.y) < 0.01f);
+    CHECK(RingPick(from, offCentre, {}, true, SeesAll, to) && to.x < 0.0f);
+    CHECK(ai::AoeExitYd(offCentre, {from, to}) <= 2.5f); // within half a yard of the shortest, which is 2
     CHECK(std::fabs(ai::AoeExitYd(offCentre, {from, AoePoint{-6.0f, 0.0f, 0.0f}}) - 2.0f) < 0.6f);
 
     // 4. No clean landing: the bot's own trail, newest first, at most kAoePackTrailBackYd back; nothing passes: it stays.
@@ -356,6 +412,9 @@ static void TestPackGuard()
     CHECK(!ai::AoeWalkWakes({{10.0f, 0.0f, 12.0f, 9.0f}}, {from, AoePoint{6.0f, 0.0f, 0.0f}}, SeesAll));
     CHECK(!ai::AoeWalkWakes(near, {from, AoePoint{6.0f, 0.0f, 0.0f}}, [](std::size_t, AoePoint const&) { return false; }));
     CHECK(!ai::AoeWalkWakes({{10.0f, 0.0f, 0.0f, 0.0f}}, {from, AoePoint{9.0f, 0.0f, 0.0f}}, SeesAll)); // never wakes
+
+    // Inside the margin the half yard of slack stops at the wake range: repeated steps cannot creep into it.
+    CHECK(ai::AoeWalkWakes({{8.9f, 0.0f, 0.0f, 9.0f}}, {from, AoePoint{0.3f, 0.0f, 0.0f}}, SeesAll));
 
     // 7. Mines and creature keep-outs keep their own picks.
     CHECK(ai::AoePackGuardOn(true, false, false));
@@ -952,6 +1011,7 @@ int main()
     }
 
     TestPackGuard();
+    TestPackLastResort();
 
     std::cout << "All avoid-aoe policy tests passed.\n";
     return 0;

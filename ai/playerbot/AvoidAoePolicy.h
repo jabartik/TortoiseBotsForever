@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace ai
@@ -151,7 +152,8 @@ namespace ai
     {
         int best = -1;
         for (int i = 0; i < count; ++i)
-            if ((best < 0 || landings[i].exitYd < landings[best].exitYd) &&
+            // Shorter by half a yard, or not at all: the 6, 12 and 20 yd steps of one heading leave at the same yard.
+            if ((best < 0 || landings[i].exitYd + 0.5f < landings[best].exitYd) &&
                 !InsideAoeHazard(current, landings[i].x, landings[i].y, landings[i].z) &&
                 !LandingInsideHazard(hazards, landings[i].x, landings[i].y, landings[i].z))
                 best = i;
@@ -243,9 +245,11 @@ namespace ai
     }
 
     // Whether standing at `p` wakes a sleeper the bot at `from` is not already as near to: a bot inside a margin may walk out
-    // of it, never deeper. `sees(index, p)` is the sleeper's sight of the point, asked only for one near enough.
+    // of it, never deeper (half a yard of slack outside the wake range only, so that repeated steps cannot creep into it).
+    // `sees(index, p)` is the sleeper's sight of the point, asked only for one near enough.
     template <class Sees>
-    inline bool AoePointWakes(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& p, Sees sees)
+    inline bool AoePointWakes(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& p, Sees sees,
+        float marginYd)
     {
         for (std::size_t i = 0; i < sleepers.size(); ++i)
         {
@@ -253,8 +257,8 @@ namespace ai
             if (s.wakeYd <= 0.0f || std::fabs(p.z - s.z) > kAoePackFloorDzYd)
                 continue;
             float const dist = AoePointDistance(p.x, p.y, p.z, s.x, s.y, s.z);
-            if (dist >= s.wakeYd + kAoePackMarginYd ||
-                dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - 0.5f)
+            float const slack = dist >= s.wakeYd ? 0.5f : 0.01f;
+            if (dist >= s.wakeYd + marginYd || dist >= AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - slack)
                 continue;
             if (sees(i, p))
                 return true;
@@ -264,7 +268,8 @@ namespace ai
 
     // `way`: the walk's points, the bot's own first. Every kAoePackSampleYd of it, each corner and the end are judged.
     template <class Sees>
-    inline bool AoeWalkWakes(std::vector<AoeSleeper> const& sleepers, std::vector<AoePoint> const& way, Sees sees)
+    inline bool AoeWalkWakes(std::vector<AoeSleeper> const& sleepers, std::vector<AoePoint> const& way, Sees sees,
+        float marginYd = kAoePackMarginYd)
     {
         if (sleepers.empty())
             return false;
@@ -277,7 +282,7 @@ namespace ai
             {
                 float const t = float(k) / float(samples);
                 AoePoint const p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
-                if (AoePointWakes(sleepers, way.front(), p, sees))
+                if (AoePointWakes(sleepers, way.front(), p, sees, marginYd))
                     return true;
             }
         }
@@ -327,6 +332,52 @@ namespace ai
                 return int(i - 1);
         }
         return -1;
+    }
+
+    // The last resort, when no landing and no way is free: a party member who stands outside every effect, within this reach.
+    constexpr float kAoePackMemberYd = 30.0f;
+
+    struct AoeMember
+    {
+        AoePoint pos;
+        bool tank = false;
+    };
+
+    // The member to walk to: the tank first, else the nearest, of those within kAoePackMemberYd that `passes`. -1: none.
+    template <class Passes>
+    inline int AoePickMember(std::vector<AoeMember> const& members, AoePoint const& bot, Passes passes)
+    {
+        std::vector<std::pair<float, int>> order;
+        for (std::size_t i = 0; i < members.size(); ++i)
+        {
+            AoePoint const& p = members[i].pos;
+            float const yd = AoePointDistance(bot.x, bot.y, bot.z, p.x, p.y, p.z);
+            if (yd <= kAoePackMemberYd)
+                order.emplace_back(members[i].tank ? yd - 1000.0f : yd, int(i));
+        }
+        std::sort(order.begin(), order.end());
+        for (auto const& candidate : order)
+            if (passes(members[std::size_t(candidate.second)]))
+                return candidate.second;
+        return -1;
+    }
+
+    // In a fight the party (a member, then the ways without the margin) comes before the bot's own trail; out of one the trail
+    // is first. Stays: none of them, and nothing is walked.
+    enum class AoeLastResort { Member, NoMargin, Trail, Stays };
+
+    template <class ToMember, class NoMargin, class Trail>
+    inline AoeLastResort AoeLastResortRun(bool inFight, ToMember member, NoMargin noMargin, Trail trail)
+    {
+        if (!inFight && trail())
+            return AoeLastResort::Trail;
+        if (member())
+            return AoeLastResort::Member;
+        if (noMargin())
+            return AoeLastResort::NoMargin;
+        if (inFight && trail())
+            return AoeLastResort::Trail;
+        return AoeLastResort::Stays;
     }
 
     // Radius gate shared by all three sensor cases.
