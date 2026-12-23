@@ -516,8 +516,16 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.alive = creature->IsAlive();
         f.inCombat = creature->IsInCombat();
         f.hasVictim = creature->GetVictim() != nullptr;
-        f.crowdControlled = creature->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_STUNNED) ||
+        f.crowdControlled = creature->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED) ||
             creature->HasBreakableByDamageCrowdControlAura();
+        // #1265: the flee state, or the run for help and the wait after it (they set no unit state of their own). Asked of
+        // the whole movement stack: a knock-back on top does not end the flight.
+        f.fleeing = creature->HasUnitState(UNIT_STATE_FLEEING) ||
+            creature->GetMotionMaster()->HasMovementGenerator([](MovementGenerator const* gen)
+            {
+                MovementGeneratorType const type = gen->GetMovementGeneratorType();
+                return type == ASSISTANCE_MOTION_TYPE || type == ASSISTANCE_DISTRACT_MOTION_TYPE;
+            });
         f.boss = creature->IsDungeonBoss() || creature->isWorldBoss();
         f.immuneToPc = creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) ||
             creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
@@ -539,7 +547,16 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
             creature->GetPositionZ());
         staleCombatNoVictimSince.erase(creature->GetGUID());
         if (creature->IsAIEnabled() && creature->AI())
+        {
+            // Read before the evade: the walk home clears the searched-for-help flag. Before it too, so a script's reset
+            // on evade has the last word.
+            ai::StaleCombatMobFacts react;
+            react.passive = creature->HasReactState(REACT_PASSIVE);
+            react.searchedAssistance = creature->HasSearchedAssistance();
+            if (ai::StaleCombatMobRestoresReact(react))
+                creature->InitializeReactState();
             creature->AI()->EnterEvadeMode(EvadeReason::NoHostiles);
+        }
     }
 }
 
