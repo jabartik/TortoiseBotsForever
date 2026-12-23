@@ -1426,7 +1426,10 @@ TortoiseBots.Run.WadeDepthYd = 2.03128
 #    TortoiseBots.Run.StandHoldRecallSec
 #        Description: On a stand-pull row's engaged fight, a member other than the tank that has had attackers for 3 s
 #                     while off the stand is walked back to the stand instead of letting the tank go at once, for up
-#                     to this many seconds (0-20) from its first recall walk; 0 keeps the old release. Scholomance leg
+#                     to this many seconds (0-20) from its first recall walk, and never past 12 s from the first
+#                     hit on the party (members hit in turn share those 12 s); 0 keeps the old release. The recall takes the run's next order ahead of the party's walks
+#                     and the tank's walk back (a tank more than 8 yd out takes turns with it). With a firing stand within
+#                     8 yd of the fight point, a member is back on the fight point's side of it, within 6 yd of it. Scholomance leg
 #                     instructor_malicia step 10: the mage stood at the shaft 15.9 yd from the stand and 8.3 yd below it
 #                     under attackers, the tank left the stand and the run wiped. A member under 50% hp, a healer hit
 #                     out of the tank's heal reach and the tank under 50% hp still release at once. Re-read by
