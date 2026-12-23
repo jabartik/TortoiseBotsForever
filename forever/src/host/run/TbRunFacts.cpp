@@ -733,8 +733,10 @@ void ReadRaiseLandings(Ctx& c, DungeonRun::Facts& f)
         Map* const map = anchor ? anchor->FindMap() : nullptr;
         if (!map || !c.rec->run.plan || map->GetId() != c.rec->run.plan->map)
             continue; // no read for this spot: the policy asks again
+        // An anchor on a moving platform is no spot (its coordinates can be over a shaft): the policy takes the next one.
         f.raiseLandings.push_back({spot.anchor, spot.x, spot.y, spot.z,
-            tasks::LandingHostileAt(party, map, spot.x, spot.y, spot.z)});
+            !spot.atPoint && anchor->GetTransport() ? spot.anchor + " is on a moving platform"
+                                                    : tasks::LandingHostileAt(party, map, spot.x, spot.y, spot.z)});
     }
 }
 

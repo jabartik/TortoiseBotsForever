@@ -50422,8 +50422,9 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             continue;
         }
         // Back beside the lead bot, or the old walk owns it now (a real player joined, another copy of the instance).
-        // Outside the instance the bring still owns it: its teleport crosses the entrance (an alive member there).
-        if (!f.players.empty() || m->otherCopy ||
+        // Outside the instance the bring still owns it: its teleport crosses the entrance (an alive member there). A full
+        // wipe's return owed or due owns it too: the lead bot may stand beside what killed it, the return gathers both.
+        if (!f.players.empty() || m->otherCopy || WipeReturnRaisesAtEntrance(r) ||
             (!m->offPlanMap && m->yd <= kReviveBringOutYd && std::fabs(m->dz) <= kReviveBringOutDzYd))
         {
             it = r.reviveBring.erase(it);

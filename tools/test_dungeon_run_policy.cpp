@@ -14488,37 +14488,54 @@ static void TestSkipOfALivingBossReturnsFirst()
 }
 
 // #1265: a skip of a living boss with two dead beside him and a living resurrector: the return it owes takes the entrance
-// way like a resume's, so no `revive party` raises the bodies where the boss stands.
+// way like a resume's, so no `revive party` raises the bodies where the boss stands. The raised stand at the entrance and
+// are not brought back to the lead bot beside him: the return itself takes the party to the clear point.
 static void TestSkipOfALivingBossWithDeadTakesTheEntranceWay()
 {
     DungeonPlan const plan = BossSkipPlan(120.0f);
     Run r = BossSkipRun(plan, true);
     CHECK(Skip(r));
-    std::vector<std::string> dead = {"Ann", "Bo"};
-    std::set<std::string> raised;
-    for (std::uint32_t ms = 0; ms <= 60000 && !dead.empty() && r.state == State::Running; ms += kTickMs)
+    float leadX = 80.0f;
+    std::map<std::string, std::uint32_t> upAt; // the raise lands late, one member long after the other
+    std::map<std::string, float> at = {{"Ann", 80.0f}, {"Bo", 80.0f}};
+    bool returned = false;
+    for (std::uint32_t ms = 0; ms <= 120000 && r.state == State::Running && r.step == 3; ms += kTickMs)
     {
-        Facts f = BossSkipFacts(80.0f, true);
+        Facts f = BossSkipFacts(leadX, true);
         f.reviveRouteReturn = true;
         f.rezzer = true;
         f.rezzerAlive = true;
-        f.members = {Mem("Cy", 5), Mem("Di", 5)};
-        for (std::string const& name : {std::string("Ann"), std::string("Bo")})
-            if (std::find(dead.begin(), dead.end(), name) == dead.end())
-                f.members.push_back(Mem(name, 5));
-        f.dead = static_cast<std::uint32_t>(dead.size());
+        f.members = {MemberAt("Cy", leadX, 0.0f, 0.0f, 3.0f), MemberAt("Di", leadX, 0.0f, 0.0f, 3.0f)};
+        for (auto const& one : at)
+            if (upAt.count(one.first) && ms >= upAt[one.first])
+                f.members.push_back(MemberAt(one.first, one.second, 0.0f, 0.0f, std::fabs(leadX - one.second)));
+            else
+                f.deadNames.push_back(one.first);
+        f.dead = static_cast<std::uint32_t>(f.deadNames.size());
         f.alive = 5 - f.dead;
-        f.deadNames = dead;
         if (r.rescueScanWanted)
             RescueReadAt(f, r.rescueScanX, r.rescueScanY, r.rescueScanZ);
-        CHECK(Tick(r, f) != "revive party");
+        std::string const order = Tick(r, f);
+        CHECK(order != "revive party");
+        CHECK(order.compare(0, 6, "bring ") != 0);
         for (std::string const& name : r.ghostRescues)
+            if (!upAt.count(name))
+            {
+                upAt[name] = ms + (name == "Ann" ? 2000u : 30000u);
+                at[name] = 0.0f; // the entrance
+            }
+        if (order.compare(0, 7, "rescue ") == 0)
         {
-            raised.insert(name);
-            dead.erase(std::remove(dead.begin(), dead.end(), name), dead.end());
+            returned = true;
+            for (auto& one : at)
+                if (order.find(one.first) != std::string::npos)
+                    one.second = 40.0f;
+            if (order.compare(0, 12, "rescue from ") == 0)
+                leadX = 40.0f;
         }
     }
-    CHECK(raised.size() == 2 && dead.empty());
+    CHECK(upAt.size() == 2 && returned && leadX == 40.0f && at["Ann"] == 40.0f && at["Bo"] == 40.0f);
+    CHECK(r.state == State::Paused && r.note.find("kill him, or skip again") != std::string::npos);
 }
 
 // #1265 (live Dire Maul North, Kromcrush): every later point is clear of him, the straight way to the next one is not: it
