@@ -903,6 +903,46 @@ static void TestOldJumpRefusalOfAnEarlierPassIsDropped()
     CHECK(r.landingRefused.count("Roguey") == 1);
 }
 
+// #1265: once a plain crossing's hold is armed (a not-landed refusal, a member left behind), a member is landed only strictly: a
+// follower on a separate floor 2.5 yd under the landing is not. On a slope of the same floor a walking route to the landing counts.
+static void TestArmedPlainCrossingJudgesTheFloorStrictly()
+{
+    ai::DungeonPlan const plan = PlainPlan();
+    std::string const lost = od::FailureOf("fail:not-landed");
+    auto const crossed = [&](DR::Facts& f, DR::Run& r, float x, float z, float pathYd)
+    {
+        r = AtPlainCrossing(plan, f);
+        std::string const order = "move 14.0 1.0 5.0 direct";
+        f.leadX = 14.0f;
+        f.pointFloorZ = [](float, float, float pz) { return pz < 4.0f ? pz : 5.0f; }; // each stands on the floor read under him
+        DR::MemberFact m = HopMember("Roguey", x, 1, z, 1);
+        if (pathYd > 0.0f)
+        {
+            m.landPathRead = true;
+            m.landPathReaches = true;
+            m.landPathLenYd = pathYd;
+        }
+        f.members = {HopMember("Tanky", 14, 1, 5, 0), m};
+        DR::OrderRefused(r, order, lost, &f);
+        DR::Tick(r, f);
+    };
+    DR::Facts f;
+    DR::Run r;
+    float lx = 0, ly = 0, lz = 0;
+    bool fresh = false;
+    crossed(f, r, 14.0f, 2.5f, 0.0f); // under the landing, no way up
+    CHECK(r.step == 1 && r.note.find("waiting for the party on the landing") != std::string::npos);
+    CHECK(DR::HopLandingPathWanted(r, "Roguey", 2.5f, lx, ly, lz, fresh) && lx == 14.0f && lz == 5.0f);
+    crossed(f, r, 14.0f, 2.5f, 30.0f); // ... or only a long way round
+    CHECK(r.step == 1);
+    crossed(f, r, 12.0f, 3.0f, 0.0f); // lower, no route read yet
+    CHECK(r.step == 1);
+    crossed(f, r, 12.0f, 3.0f, 3.0f); // a slope of the same floor: he walks to the landing
+    CHECK(r.step == 2);
+    crossed(f, r, 13.0f, 5.0f, 0.0f); // on the landing's floor within the radius
+    CHECK(r.step == 2);
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -1020,6 +1060,7 @@ int main()
     TestReplacedFollowerCrossingKeepsItsOwnAnswer();
     TestPlainCrossingDoesNotEndWithAFollowerBehind();
     TestOldJumpRefusalOfAnEarlierPassIsDropped();
+    TestArmedPlainCrossingJudgesTheFloorStrictly();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();
