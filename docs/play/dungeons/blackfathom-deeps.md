@@ -32,7 +32,7 @@ alone, not killed. The run needs the swimmer-bring run fix (it ships with this r
   a priest, a mage, a rogue and a hunter.
 - **Plan:** `blackfathom_deeps` (7 legs, 388 steps, 142 pulls).
 
-Played on ForeverCore 0.1.44 (2026-12-23, level 26): a full run of all 384 steps in 106 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps, with plan rows that are not in this version yet.
+Played on ForeverCore 0.1.44 (2026-12-23, level 26): a full run of all 384 steps in 106 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
