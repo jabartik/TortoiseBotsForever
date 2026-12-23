@@ -46374,35 +46374,46 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
 
 // A member stuck on terrain at a gathering point (#1265, Shaper's Terrace step 3: a hunter on the cliff's drop; a path
 // walk and two summons did not move it): before the gather's ceiling pauses, the run's own `bring` teleports it to the
-// lead bot. Only a member this step summoned that has moved under kStuckBringYd since, once a member a step (a pause and
-// resume keeps that), and only as the far bring may: a run no player leads, bots only, no raid, the teleport key on,
-// nobody in combat, the lead bot alive, on its floor and on safe footing. True: `order` is the bring, or the run paused
-// on the far bring's own keeps-falling-behind cap.
+// lead bot. Only the ONE member out of the gather, with another member beside the lead bot (a party that did not arrive
+// means the lead bot is the problem: that stays a pause), one this step summoned that has moved under kStuckBringYd since,
+// once a member a step (a pause and resume keeps that). Only as the far bring may (a run no player leads, the teleport key
+// on, none of FarBringPartyHeld's holds), nobody in combat, the lead bot alive, on a floor that was read and on safe
+// footing. True: `order` is the bring, or the run paused on the far bring's own keeps-falling-behind cap.
 inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order)
 {
-    if (!order.empty() || !f.reviveRouteReturn || r.playerLed || f.raid.on || !f.players.empty() || f.unreadMemberSlots != 0)
+    if (!order.empty() || !f.reviveRouteReturn || r.playerLed)
         return false;
-    if (!f.leadAlive || f.leadOffFloor || f.leadFalling || f.leadInCombat || f.anyInCombat || LeadInOtherPart(r, f) ||
-        EngagedPlanBoss(r, f) || PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ))
+    // An unread floor is no verdict (leadOffFloor is false then because nothing judged it): no teleport onto it.
+    if (!f.leadAlive || f.leadFloorUnread || f.leadOffFloor || f.leadFalling || f.leadInCombat || f.anyInCombat ||
+        LeadInOtherPart(r, f) || FarBringPartyHeld(r, f) || EngagedPlanBoss(r, f) ||
+        PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ))
         return false;
     const MemberFact* pick = nullptr;
+    std::size_t out = 0, with = 0; // the lead bot's own fact is one of those with it
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || m.frozen || m.held || m.inCombat || m.attackers || m.offPlanMap ||
-            m.otherCopy || !OutOfGather(m) || OnCcWait(r, m.name) || r.stuckBrought.count(m.name) ||
-            r.reviveBring.count(m.name) || r.routeReturn.count(m.name) || r.farBringDue.count(m.name) ||
-            MemberQualifiesForRouteReturn(r, f, m))
+        if (m.name.empty())
             continue;
-        auto const s = r.stepSummons.find(m.name);
-        if (s == r.stepSummons.end() || !s->second.spotRead)
-            continue;
-        float const dx = m.x - s->second.x, dy = m.y - s->second.y, dz = m.z - s->second.z;
-        if (dx * dx + dy * dy + dz * dz >= kStuckBringYd * kStuckBringYd)
-            continue;
-        if (!pick || m.yd > pick->yd)
+        if (m.offPlanMap || m.otherCopy || OutOfGather(m))
+        {
+            ++out;
             pick = &m;
+        }
+        else
+            ++with;
     }
-    if (!pick)
+    if (out != 1 || with < 2)
+        return false;
+    const MemberFact& m = *pick;
+    if (m.name == f.carrier || m.frozen || m.held || m.inCombat || m.attackers || m.offPlanMap || m.otherCopy ||
+        OnCcWait(r, m.name) || r.stuckBrought.count(m.name) || r.reviveBring.count(m.name) || r.routeReturn.count(m.name) ||
+        r.farBringDue.count(m.name) || MemberQualifiesForRouteReturn(r, f, m))
+        return false;
+    auto const s = r.stepSummons.find(m.name);
+    if (s == r.stepSummons.end() || !s->second.spotRead)
+        return false;
+    float const dx = m.x - s->second.x, dy = m.y - s->second.y, dz = m.z - s->second.z;
+    if (dx * dx + dy * dy + dz * dz >= kStuckBringYd * kStuckBringYd)
         return false;
     r.stuckBrought.insert(pick->name);
     if (FarBringStepLimit(r, pick->name))
