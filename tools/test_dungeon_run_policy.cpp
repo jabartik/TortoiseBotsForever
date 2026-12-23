@@ -14280,6 +14280,160 @@ static void TestPrismaticDoorRemovedBeforeArrival()
     CHECK(!WaitObjectGoneIsDone(r, door, f));
 }
 
+// Issue #1265 (Lower Blackrock Spire, step 93): there is no walkable way from the hall past Omokk to the pit stairs, so the
+// plan's portal row with the bring flag brings the bot party there. Only a listed (map, from point, landing) pair may.
+static DungeonPlan PitBringPlan()
+{
+    DungeonPlan plan;
+    plan.name = "lower_blackrock_spire";
+    plan.map = 229;
+    PlanStep rest = Step(PlanStepKind::Rest, -20, -352, 31.85f);
+    rest.flags = 1048576;
+    PlanStep gate = Step(PlanStepKind::Portal, 57, -530, -4.3f);
+    gate.flags = 268435456;
+    gate.radius = 3;
+    plan.steps = {rest, gate, Step(PlanStepKind::Rest, 57, -530, -4.3f), Step(PlanStepKind::Move, 43, -530, -15.8f)};
+    return plan;
+}
+
+static Facts PitBringParty(float x, float y, float z)
+{
+    Facts f = Party(x);
+    f.leadY = y;
+    f.leadZ = z;
+    char const* const names[] = {"Tanky", "Healy", "Magey", "Roguey", "Hunty"};
+    for (int i = 0; i < 5; ++i)
+    {
+        MemberFact m = MemberAt(names[i], x + 0.4f * i, y, z, 0.4f * i);
+        m.portalGuid = 11 * (i + 1);
+        f.members.push_back(m);
+    }
+    return f;
+}
+
+static void TestOpenBringRoute()
+{
+    DungeonPlan const plan = PitBringPlan();
+    PlanStep gate = plan.steps[1];
+    CHECK(ai::NormalizePlanStep(gate) == ai::PlanStepRefusal::None);
+    Facts const hall = PitBringParty(-20, -352, 31.85f);
+    Facts const pit = PitBringParty(57, -530, -4.3f);
+    auto run = [](DungeonPlan const& p, Facts const& f, Run& r, int ticks, std::vector<std::string>& orders)
+    {
+        (void)p;
+        for (int i = 0; i < ticks && r.state == State::Running; ++i)
+            orders.push_back(Tick(r, f));
+    };
+
+    // The listed pair: one bring order, the whole party lands, the run's checkpoint is the landing.
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, hall) == "portal");
+    CHECK(r.state == State::Running && r.portalMembers == std::vector<std::uint64_t>({11, 22, 33, 44, 55}));
+    CHECK(Tick(r, pit).empty());
+    CHECK(r.step == 2 && r.state == State::Running);
+    CHECK(r.checkpoint == 1 && r.routeKnown && r.anchorZ == -4.3f);
+    CHECK(WipeReturnReached(r) == 1); // a wipe's return goes to the landing, not back into the hall
+
+    // Before the crossing no return point lies on the far side.
+    Run before = Start(&plan, 1);
+    CHECK(WipeReturnReached(before) != 1 && WipeReturnReached(before) != 2);
+
+    // A pair that is not listed: another map, another from point, another landing.
+    for (int bad = 0; bad < 3; ++bad)
+    {
+        DungeonPlan changed = plan;
+        if (bad == 0) changed.map = 230;
+        if (bad == 1) changed.steps[0].x = -40;
+        if (bad == 2) changed.steps[1].z = -14.3f;
+        Run refused = Start(&changed, 1);
+        CHECK(Tick(refused, hall) != "portal");
+        CHECK(refused.state == State::Paused && refused.step == 1 && refused.portalMembers.size() == 5);
+    }
+
+    // A member 20 yd off the start point: the run waits for him, then brings.
+    Facts far = hall;
+    far.members[3].x -= 20;
+    far.members[3].yd = 20;
+    Run late = Start(&plan, 1);
+    std::vector<std::string> orders;
+    run(plan, far, late, 8, orders);
+    CHECK(late.state == State::Running && late.step == 1);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    CHECK(late.note.find("Roguey") != std::string::npos);
+    CHECK(Tick(late, hall) == "portal");
+
+    // ... and after a minute of it the run pauses naming him.
+    Run never = Start(&plan, 1);
+    orders.clear();
+    run(plan, far, never, 90, orders);
+    CHECK(never.state == State::Paused && never.note.find("Roguey") != std::string::npos);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+
+    // A fight and a dead member wait too: no bring, and no pause on the spot.
+    Facts fight = hall;
+    fight.anyInCombat = true;
+    fight.members[1].inCombat = true;
+    Run fighting = Start(&plan, 1);
+    orders.clear();
+    run(plan, fight, fighting, 8, orders);
+    CHECK(fighting.state == State::Running && fighting.step == 1);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    Facts down = hall;
+    down.dead = 1;
+    down.alive = 4;
+    down.members.pop_back();
+    Run dead = Start(&plan, 1);
+    orders.clear();
+    run(plan, down, dead, 3, orders);
+    CHECK(dead.state == State::Running && dead.step == 1);
+    CHECK(std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    Run up = dead;
+    orders.clear();
+    run(plan, hall, up, 30, orders);
+    CHECK(up.state == State::Running && std::find(orders.begin(), orders.end(), "portal") != orders.end());
+
+    // The party stands at the boss, 50 yd short of the start point: the run walks it there first.
+    Facts atBoss = PitBringParty(-22.65f, -299.75f, 31.7f);
+    Run walk = Start(&plan, 1);
+    CHECK(Tick(walk, atBoss).compare(0, 9, "move -20 ") == 0);
+    CHECK(walk.state == State::Running && walk.step == 1);
+
+    // A real player in the party: the run pauses and says what he has to do.
+    Facts mixed = hall;
+    PlayerFact guest;
+    guest.name = "Guesty";
+    guest.portalGuid = 77;
+    guest.portalAtSource = true;
+    mixed.players.push_back(guest);
+    Run bound = Start(&plan, 1);
+    CHECK(Tick(bound, mixed).empty());
+    CHECK(bound.state == State::Paused && bound.note.find("Guesty") != std::string::npos);
+    CHECK(bound.note.find("57 -530") != std::string::npos);
+
+    // A member who does not arrive: one more order after 10 s, then a pause naming him. Never a third order, and the
+    // lead bot, down already, is never walked back up.
+    Run lag = Start(&plan, 1);
+    CHECK(Tick(lag, hall) == "portal");
+    Facts partial = pit;
+    partial.members[2] = hall.members[2];
+    partial.members[2].yd = 196;
+    orders.clear();
+    run(plan, partial, lag, 9, orders);
+    CHECK(lag.state == State::Running && std::find(orders.begin(), orders.end(), "portal") == orders.end());
+    run(plan, partial, lag, 3, orders);
+    CHECK(lag.state == State::Running && std::count(orders.begin(), orders.end(), "portal") == 1);
+    run(plan, partial, lag, 20, orders);
+    CHECK(lag.state == State::Paused && lag.step == 1 && lag.note.find("Magey") != std::string::npos);
+    CHECK(std::count(orders.begin(), orders.end(), "portal") == 1);
+    for (std::string const& o : orders)
+        CHECK(o.compare(0, 5, "move ") != 0);
+    // Resumed with everyone brought there by hand: the run goes on.
+    CHECK(Resume(lag));
+    orders.clear();
+    run(plan, pit, lag, 5, orders);
+    CHECK(lag.step >= 2);
+}
+
 static void TestPortalLanding()
 {
     PlanStep s = Step(PlanStepKind::Portal, 440, 360, 294);
@@ -116051,6 +116205,7 @@ int main()
     TestTorchOpenReadCompletenessExpiryAndFreshPickup();
     TestPrismaticDoorRemovedBeforeArrival();
     TestPortalLanding();
+    TestOpenBringRoute();
     TestOpenProofDoneWhenTheProofShows();
     TestOpenProofWaitsForTheTaskToAnswer();
     TestOpenProofAckWithoutProofPauses();
