@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: a melee dealer or the tank is released from an idle-pack hold only when its own walk to its hit spot stays outside every sleeping pack's waking range (plus 1.5 yd); the tank's walk is measured at the 1.5 yd hit spot, and a hold from the route alone pauses the run like the target-spot hold. Otherwise the hold stays with no time limit. A melee dealer whose own target cannot be reached or seen for 5 s takes the enemy the tank fights only when it passes every filter (the idle-pack hold included)
+- Dungeon runs: a recalled damage dealer walks back after at most the cast it was running (remembered by cast id); a healer's heal or resurrect chain is never cut while somebody is under 60 %
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
 - Dungeon runs: a pull target the tank cannot hit, or one that never fights back (the Plagued Insects of Stratholme), is passed after one try, a few seconds after his first swing, instead of after two waits of 25 s; a pack with nothing else left is reported as skipped, not cleared; a row the plan never defers pauses instead of skipping it

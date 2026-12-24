@@ -155,14 +155,86 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
     return false;
 }
 
+// Whether the bot's OWN way to its hit spot (the side of `target` that lies toward him, its own reach short of it) enters an
+// idle unit's waking range plus kStandPullIdlePackRouteMarginYd: the whole navmesh route (the straight segment where none is
+// found), every idle unit of the read asked. This is the safer rule instead of the target's spot alone and instead of the old
+// bounded hold: a bot already inside the range may walk out, never closer (StandPullSupportWalkPassesIdlePack).
+bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool* targetNear = nullptr,
+    ObjectGuid* packGuid = nullptr)
+{
+    if (targetNear)
+        *targetNear = false;
+    if (packGuid)
+        *packGuid = ObjectGuid();
+    if (!ai || !ai->GetAiObjectContext() || !bot || !target || !target->IsInWorld() || !bot->GetMap())
+        return false;
+    std::vector<ai::StandPullIdlePack> packs;
+    std::vector<ObjectGuid> guids;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+    {
+        if (guid == target->GetGUID())
+            continue;
+        float const radius = StandPullIdlePackRadius(ai, bot, guid);
+        if (radius <= 0.0f)
+            continue;
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsInWorld())
+            continue;
+        packs.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
+        guids.push_back(guid);
+    }
+    if (packs.empty())
+        return false;
+    if (targetNear)
+        *targetNear = ai::StandPullTargetNearIdlePack(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+            packs.data(), packs.size(), reachYd);
+    ai::StandPullWalkPoint const hit = ai::StandPullMeleeHitSpot(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), reachYd);
+    if (ai::StandPullLeashDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), hit.x, hit.y, hit.z) <= 0.01f)
+        return false; // already at its hit spot: no walk to judge
+    // The route the walk really takes: the navmesh path to the hit spot, with the hit spot its last point (a path that stops
+    // short still has its end judged); the straight segment where the mesh gives none.
+    WorldPosition const from(bot);
+    WorldPosition const to(bot->GetMapId(), hit.x, hit.y, hit.z);
+    std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
+    std::vector<ai::StandPullWalkPoint> points;
+    if (route.size() >= 2)
+    {
+        points.reserve(route.size() + 1);
+        for (WorldPosition const& step : route)
+            points.push_back(ai::StandPullWalkPoint{step.getX(), step.getY(), step.getZ()});
+        ai::StandPullWalkPoint const& end = points.back();
+        if (ai::StandPullLeashDistance(end.x, end.y, end.z, hit.x, hit.y, hit.z) > 0.01f)
+            points.push_back(hit);
+    }
+    else
+    {
+        points.push_back(ai::StandPullWalkPoint{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+        points.push_back(hit);
+    }
+    for (std::size_t p = 0; p < packs.size(); ++p)
+        if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), packs[p],
+                ai::kStandPullIdlePackRouteMarginYd))
+        {
+            if (packGuid)
+                *packGuid = guids[p];
+            return true;
+        }
+    return false;
+}
+
 // The tank's reach toward `target` under the leash (StandPullTankReach: a unit past the chase edge that is on nobody else, for
 // the whole fight, is held; one on another member past kStandPullTankPickupYd too, and one standing inside an idle pack's waking
 // range whatever else): true when held, and then a chase of THIS target under way ends (the tank stands where it is; a dodge, a
 // follow or a run walk is left alone). `facts` already holds the leash's tank read. A hold the give-up cannot free
 // (StandPullHoldStallsPull) is reported to the run, which pauses: the party is shot at from past an idle pack and nothing will
 // move it by itself.
-bool StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullLeash const& leash, ai::StandPullReachFacts& facts)
+ai::StandPullReach StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullLeash const& leash,
+    ai::StandPullReachFacts& facts, float& wx, float& wy, float& wz)
 {
+    wx = 0.0f;
+    wy = 0.0f;
+    wz = 0.0f;
     facts.tx = target->GetPositionX();
     facts.ty = target->GetPositionY();
     facts.tz = target->GetPositionZ();
@@ -171,32 +243,39 @@ bool StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPull
     // Another member of the party: a unit on the tank itself is where the tank stands.
     facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner);
     facts.fleeing = TortoiseBots::run::UnitIsFleeing(target); // a runner is the tank's to go after
-    // The tank's walk ends at the core's own melee range: a unit already inside it is fought where the tank stands (the core's reach is
-    // not asked for it), so a stall is read only for a unit the tank cannot hit. The walk spacing (AiPlayerbot.MeleeDistance, 1.5 yd) is
-    // no attack range: the core's melee range counts both bodies' combat reaches and is never below 5 yd.
+    // The tank's walk ends at the core's walk spacing (AiPlayerbot.MeleeDistance, 1.5 yd), the hit spot its move stops at; the
+    // core's melee range counts both bodies' reaches (never below 5 yd) and is kept for tankReaches and the stall report only.
     facts.bx = bot->GetPositionX();
     facts.by = bot->GetPositionY();
     facts.bz = bot->GetPositionZ();
     float const meleeRange = bot->GetMeleeRange(target);
-    facts.reachYd = meleeRange;
+    facts.reachYd = sPlayerbotAIConfig.meleeDistance;
     facts.tankReaches = bot->IsWithinMeleeRange(target);
     // Every distance: a target inside the chase edge is no safe approach by itself (an idle unit just outside the edge wakes on the
     // few yards to such a target, and the give-up frees the hold only away from the pack), so the read is asked whenever a leash holds
     // the tank. The hold comes before the give-up and the edge in StandPullTankReach.
     ObjectGuid blocker;
     if (leash.on)
+    {
+        ObjectGuid routeBlocker;
         facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);
-    if (ai::StandPullTankReach(leash, facts) == ai::StandPullReach::Free)
-        return false;
+        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance, nullptr,
+            &routeBlocker);
+        if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)
+            blocker = routeBlocker; // a route hold names the unit the walk enters
+    }
+    ai::StandPullReach const verdict = ai::StandPullTankReach(leash, facts, wx, wy, wz);
+    if (verdict == ai::StandPullReach::Free)
+        return verdict;
     // The report names this unit and the idle unit that held the walk; the run reads both on its own tick, after refreshing the leash's
     // clocks, and pauses only while the hold still stands there (a unit that came or was hurt since is no stall, and neither is a
     // patrol that walked off the unit's spot).
     float stalledYd = 0.0f;
-    if (ai::StandPullHoldStallsPull(leash, facts, stalledYd))
+    if (verdict == ai::StandPullReach::Hold && ai::StandPullHoldStallsPull(leash, facts, stalledYd))
         TortoiseBots::run::NoteStandPullHold(bot, target, blocker);
     // #1265: a tank with no floor within a few yards below it (on the link over the pit) finishes its walk: a stop ends it over the pit.
     if (ai::LedgeHoldKeepsWalk(bot))
-        return true;
+        return ai::StandPullReach::Hold;
     MotionMaster& mm = *bot->GetMotionMaster();
     if (mm.GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE && sServerFacade.GetChaseTarget(bot) == target)
     {
@@ -204,7 +283,7 @@ bool StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPull
         mm.Clear(MOTION_SLOT_DEFAULT);
         mm.MoveIdle();
     }
-    return true;
+    return verdict;
 }
 
 // gnome-full-1517: the stand chase veto (DungeonRun::StandChaseVetoedUnit). The tank past its stand's 40 yd edge and within 50 yd of one of the row's next
@@ -468,10 +547,15 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     leash.on = true;
     if (tank)
     {
-        if (StandPullTankHeld(ai, bot, target, leash, facts))
+        ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);
+        if (tankVerdict == ai::StandPullReach::Free)
+            return HoldTankHeld(bot, target) ? 1 : 0;
+        if (tankVerdict == ai::StandPullReach::Hold)
             return 1;
-        return HoldTankHeld(bot, target) ? 1 : 0;
+        // EdgeMove: the hit-spot point move shares the members' throttle and safety checks below.
     }
+    else
+    {
     facts.melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot, true);
     facts.bx = bot->GetPositionX();
     facts.by = bot->GetPositionY();
@@ -480,11 +564,11 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     facts.ty = target->GetPositionY();
     facts.tz = target->GetPositionZ();
     // Only a melee member walks to the unit (a ranged one shoots it from the edge, pack or no pack); the policy reads the fact for
-    // that half alone, at any distance: a target inside the chase edge can stand by an idle unit too, and the walk's first yards are
-    // already in its waking range. During a give-up release the same fact keeps the member with a tank the pack still holds. The
-    // margin is the reach its walk ends at.
+    // that half alone, at any distance: a target inside the chase edge can stand by an idle unit too, and the walk's own route to
+    // its hit spot is asked, whole and with a margin, not the target's spot. During a give-up release the same fact keeps the
+    // member with a tank the pack still holds.
     if (facts.melee)
-        facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, reachYd);
+        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);
     facts.reachYd = reachYd;
     facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
     Unit* const victim = target->GetVictim();
@@ -528,6 +612,7 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     }
     if (verdict == StandPullReach::Hold)
         return 1;
+    }
     // A point move (to the edge toward the target, or back to it): one per member per kStandPullWalkBackMs (the map's
     // own thread owns its bots: one table per thread), held in between.
     thread_local std::unordered_map<uint64, uint32> lastMove;
@@ -578,12 +663,21 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
         facts.tx = target->GetPositionX();
         facts.ty = target->GetPositionY();
         facts.tz = target->GetPositionZ();
+        facts.bx = bot->GetPositionX();
+        facts.by = bot->GetPositionY();
+        facts.bz = bot->GetPositionZ();
+        facts.reachYd = sPlayerbotAIConfig.meleeDistance;
         Unit* const victim = target->GetVictim();
         Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
         facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner);
         facts.fleeing = TortoiseBots::run::UnitIsFleeing(target);
-        if (StandPullTankReach(leash, facts) != StandPullReach::Free)
+        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance,
+            &facts.targetNearIdlePack);
+        ai::StandPullReach const tankVerdict = StandPullTankReach(leash, facts);
+        if (tankVerdict == StandPullReach::Hold)
             return true;
+        if (tankVerdict == StandPullReach::EdgeMove)
+            return false;
         ai::HoldTankLeash hold;
         if (!TortoiseBots::run::HoldLeashOfTank(bot, hold))
             return false;
@@ -601,6 +695,8 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    if (facts.melee)
+        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
     StandPullReach verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
     if (verdict == StandPullReach::Free)
@@ -653,7 +749,8 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
             if (TortoiseBots::run::StandLeashOfMember(bot, tankLeash, tankFacts.tankFighting, tankTank))
             {
                 tankLeash.on = true;
-                StandPullTankHeld(ai, bot, chased, tankLeash, tankFacts);
+                float mx = 0.0f, my = 0.0f, mz = 0.0f;
+                StandPullTankHeld(ai, bot, chased, tankLeash, tankFacts, mx, my, mz);
             }
             HoldTankHeld(bot, chased); // fu-holdleash: a chase that started inside the hold's edge ends once the unit is past it
         }
@@ -702,7 +799,7 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
         if (chased && chased->IsInWorld() && chased->GetMapId() == bot->GetMapId() && !sServerFacade.IsFriendlyTo(bot, chased) &&
             !StandPullPlayerOrdered(ai, chased) &&
             ai::StandPullReleaseChaseHeld(leash, reach.tankFighting, reach.melee,
-                StandPullTargetNearIdlePackRead(ai, bot, chased, sPlayerbotAIConfig.meleeDistance)))
+                StandPullWalkEntersIdlePackRead(ai, bot, chased, sPlayerbotAIConfig.meleeDistance)))
         {
             mm.Clear();
             mm.Clear(MOTION_SLOT_DEFAULT);

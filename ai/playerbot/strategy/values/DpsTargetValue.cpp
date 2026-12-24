@@ -19,6 +19,9 @@
 #include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/policy/combat/PackSafeKillPolicy.h"
+#include "playerbot/policy/combat/MeleeTankFallbackPolicy.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "Map.h"
 #include "PhasingHandler.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
@@ -1040,6 +1043,64 @@ Unit* DpsTargetValue::Calculate()
             return linkedScan.units[pick];
         if (linkedHold)
             return nullptr; // a held group with no member above param % in reach: wait for the equalise
+    }
+
+    // A melee damage dealer whose own target cannot be reached or seen for more than about 5 s takes the enemy the tank
+    // fights, but only when that enemy passes every filter below (CC/sheep, wasted, held/hold_kill incl. the fight tether,
+    // runner, wakes-pack, linked-death hold); no filter is weakened. An idle-pack hold counts as stuck too (it has no time
+    // limit, so this fires for it now). The clock is per bot AND target and resets on a fight end, target change, step or
+    // wipe (fightKey). Explicit orders, the boss plan and player raid marks already returned above.
+    if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot) && !ai->IsRanged(bot))
+    {
+        Unit* const own = AI_VALUE(Unit*, "current target");
+        Unit* const tankEnemy = GetGroupTankTarget(ai);
+        ai::StandPullLeash leash;
+        bool tankFighting = false;
+        std::uint64_t tankTargetGuid = 0;
+        bool const leashRead = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTargetGuid);
+        std::uint64_t fightKey = 0;
+        TortoiseBots::run::RunClockOfMember(bot, fightKey);
+        bool stuck = false;
+        if (own && own->IsInWorld() && own->GetMapId() == bot->GetMapId() && own->IsAlive() &&
+            !bot->IsWithinMeleeRange(own))
+        {
+            stuck = !bot->IsWithinLOSInMap(own) ||
+                (own->IsCreature() && own->ToCreature()->CanNotReachTarget());
+            if (!stuck && leashRead)
+                stuck = ai::StandPullLeashHoldsTarget(ai, bot, own, sPlayerbotAIConfig.meleeDistance, true, leash,
+                    tankFighting, tankTargetGuid);
+        }
+        std::uint32_t const nowMs = WorldTimer::getMSTime();
+        if (!own || !stuck || !bot->IsInCombat())
+        {
+            stuckTarget = ObjectGuid();
+            stuckSinceMs = 0;
+            stuckFightKey = 0;
+        }
+        else if (stuckTarget != own->GetGUID() || stuckFightKey != fightKey)
+        {
+            stuckTarget = own->GetGUID();
+            stuckFightKey = fightKey;
+            stuckSinceMs = nowMs;
+        }
+        ai::MeleeTankFallbackFacts fallback;
+        fallback.meleeDamageDealer = true;
+        fallback.hasOwnTarget = own != nullptr;
+        fallback.ownTargetStuck = stuck;
+        fallback.tankTargetUsable = tankEnemy && tankEnemy->IsAlive() && tankEnemy->IsInWorld() &&
+            tankEnemy->GetMapId() == bot->GetMapId();
+        fallback.tankTargetAllowed = tankEnemy && !ccProbe.IsCcTarget(tankEnemy) &&
+            !FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, tankEnemy) &&
+            !IsWastedDpsTarget(ai, tankEnemy) && !HeldDpsTarget(ai, bot, tankEnemy) &&
+            !RunnerNotPicked(ai, bot, tankEnemy) &&
+            !KillWakesPack(ai, bot, tankEnemy) &&
+            !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members,
+                                               TortoiseBots::guid::Key(tankEnemy->GetGUID())));
+        fallback.tankTargetIsOwn = tankEnemy && own && tankEnemy == own;
+        fallback.stuckMs = (stuck && own && stuckTarget == own->GetGUID() && stuckFightKey == fightKey && stuckSinceMs != 0)
+            ? nowMs - stuckSinceMs : 0;
+        if (ai::MeleeTakesTankTarget(fallback))
+            return tankEnemy;
     }
 
     if (!tankTargetRead)

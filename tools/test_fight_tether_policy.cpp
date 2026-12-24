@@ -1010,7 +1010,7 @@ int main()
         r.melee = r.tanksTarget = true;
         l.fightMs = kStandPullComeMs;
         CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Free);
-        r.targetNearIdlePack = true; // the idle pack's hold stays
+        r.idlePackWalkEnters = true; // the idle pack's hold stays
         CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Hold);
     }
 
