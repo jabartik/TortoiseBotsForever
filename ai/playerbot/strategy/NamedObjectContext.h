@@ -456,7 +456,9 @@ namespace ai
 
         void Erase(std::string_view name)
         {
-            lookupCache.erase(name);
+            auto const cached = lookupCache.find(name);
+            if (cached != lookupCache.end())
+                lookupCache.erase(cached);
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
                 (*i)->Erase(name);
