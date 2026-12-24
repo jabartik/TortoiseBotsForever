@@ -44,6 +44,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <string>
 
 namespace pool = TortoiseBots::pool;
@@ -102,6 +103,13 @@ void ManyNames(int count)
 void RunJob()
 {
     for (int i = 0; i < 200 && pool::Creating(); ++i)
+        pool::CreateUpdate(1000000);
+}
+
+// Runs the per-tick creation steps up to the tick that calls the core's CreateCharacter.
+void RunUntilCreateCharacter()
+{
+    for (int i = 0; i < 40 && pool::Creating() && fakeBotMgrState.createCalls == 0; ++i)
         pool::CreateUpdate(1000000);
 }
 
@@ -673,10 +681,11 @@ void TestAQueuedCommitIsNotReady()
 
     pool::CreateStart const start = pool::StartCreate(1);
     CHECK(start.started);
-    pool::CreateUpdate(100);                                  // the tick that creates and queues
-    pool::CreateUpdate(100);                                  // the first read-back: too early, nothing has landed
-
+    RunUntilCreateCharacter();                                // the steps that write the claims and queue the saves
     CHECK(fakeBotMgrState.createCalls == 1);
+    pool::CreateUpdate(100);                                  // the first read-back: too early, nothing has landed
+    pool::CreateUpdate(100);
+
     CHECK(CharacterDatabase.accounts.size() == 1);
     CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
     CHECK(CharacterDatabase.characters.size() == 1);
@@ -687,7 +696,7 @@ void TestAQueuedCommitIsNotReady()
 
     // The commit lands: the read-back finds the row on the account and the creation becomes ready.
     fakeCommitPendingCharacters();
-    pool::CreateUpdate(500);
+    RunJob();
 
     CHECK(CharacterDatabase.characters.size() == 1);
     CHECK(At(CharacterDatabase.characters, 0).state == "ready");
@@ -1228,7 +1237,7 @@ void TestAJobSnapshotsItsConfigAndStopsWhenTheKeyIsTurnedOff()
     TortoiseBots::fakeBotNames = { "Alarick", "Bromley", "Cedric" };
     TortoiseBots::fakeBotNameIndex = 0;
     CHECK(pool::StartCreate(3).started);
-    pool::CreateUpdate(1000000);                               // the first character is queued
+    RunUntilCreateCharacter();                                 // the first character is queued on its claim
     CHECK(fakeBotMgrState.createCalls == 1);
     fakeConfig.bools["TortoiseBots.Pool.Enable"] = false;
     pool::LoadConfig();                                        // `.reload config` turns the pool off
@@ -1257,7 +1266,7 @@ void TestACacheReloadDuringAJobKeepsOneAccountPerCharacter()
     TortoiseBots::fakeBotNames = { "Alarick", "Bromley", "Cedric" };
     TortoiseBots::fakeBotNameIndex = 0;
     CHECK(pool::StartCreate(3).started);
-    pool::CreateUpdate(1000000);                               // the first account is made and its character queued
+    RunUntilCreateCharacter();                                 // the first account is made and its character queued
     pool::LoadConfig();                                        // a reload clears the registry's cache mid-job
     RunJob();
     CHECK(fakeAccounts.size() == 3);
@@ -1428,6 +1437,265 @@ void TestARowIsNotReadyUntilTheLoginCommitRan()
     CHECK(fakeCharacterCache.size() == 1);
     CHECK(!pool::Creating());
 }
+
+// One creation tick holds the world for at most one waited database write: the pool row writes are spread over ticks.
+void TestOneCreationMakesOneWaitedPoolWritePerTick()
+{
+    Reset();
+    Name("Alarick");
+    CHECK(pool::StartCreate(1).started);
+    fakePoolEvents.clear();
+    int writes = 0;
+    int maxPerTick = 0;
+    for (int i = 0; i < 80 && pool::Creating(); ++i)
+    {
+        std::size_t const before = fakePoolEvents.size();
+        pool::CreateUpdate(1000000);
+        int tickWrites = 0;
+        for (std::size_t j = before; j < fakePoolEvents.size(); ++j)
+        {
+            std::string const& event = fakePoolEvents[j];
+            if (event.rfind("INSERT tb_pool_", 0) == 0 || event.rfind("UPDATE tb_pool_", 0) == 0
+                || event.rfind("DELETE tb_pool_", 0) == 0 || event.rfind("CreateAccount ", 0) == 0
+                || event.rfind("CreateCharacter ", 0) == 0 || event.rfind("INSERT tortoise_bots_lineage", 0) == 0)
+                ++tickWrites;
+        }
+        writes += tickWrites;
+        maxPerTick = std::max(maxPerTick, tickWrites);
+    }
+    CHECK(!pool::Creating());
+    CHECK(maxPerTick <= 1);
+    CHECK(writes >= 6);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+}
+
+// Neither row is published, and the character is never made ready, before both rows are committed.
+void TestACharacterIsNotPublishedBeforeBothRowsAreReady()
+{
+    Reset();
+    Name("Alarick");
+    CHECK(pool::StartCreate(1).started);
+    RunUntilCreateCharacter();
+    CHECK(fakeBotMgrState.createCalls == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(fakeCharacterCache.empty());
+    CHECK(pool::Characters().empty());
+
+    // The confirmation hands the two ready writes to the step machine: neither row is ready yet.
+    pool::CreateUpdate(1000000);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(fakeCharacterCache.empty());
+    CHECK(pool::Characters().empty());
+
+    // The account row commits first; the character row and its cache entry wait for their own tick.
+    pool::CreateUpdate(1000000);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(fakeCharacterCache.empty());
+    CHECK(pool::Characters().empty());
+
+    pool::CreateUpdate(1000000);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(At(CharacterDatabase.characters, 0).hasGuid);
+    CHECK(fakeCharacterCache.size() == 1);
+    CHECK(pool::Characters().size() == 1);
+    CHECK(!pool::Creating());
+}
+
+// A stop between any two ticks leaves no half character: the next start finishes what exists or marks what does not,
+// and no second character of the same name or guid is ever made.
+void TestAStopBetweenTicksIsCleanedAndNeverDuplicates()
+{
+    auto const uniqueRows = []()
+    {
+        std::set<std::string> poolNames;
+        std::set<uint64> poolGuids;
+        for (FakePoolDatabase::CharacterRow const& row : CharacterDatabase.characters)
+        {
+            CHECK(poolNames.insert(row.name).second);
+            if (row.hasGuid)
+                CHECK(poolGuids.insert(row.guid).second);
+        }
+        std::set<std::string> coreNames;
+        std::set<uint64> coreGuids;
+        for (FakePoolDatabase::CoreCharacterRow const& row : CharacterDatabase.coreCharacters)
+        {
+            CHECK(coreNames.insert(row.name).second);
+            CHECK(coreGuids.insert(row.guid).second);
+        }
+        std::set<std::string> accountNames;
+        std::set<uint32> accountIds;
+        for (FakeAccount const& account : fakeAccounts)
+        {
+            CHECK(accountNames.insert(account.name).second);
+            CHECK(accountIds.insert(account.id).second);
+        }
+        std::set<std::string> rowAccounts;
+        for (FakePoolDatabase::AccountRow const& row : CharacterDatabase.accounts)
+            CHECK(rowAccounts.insert(row.username).second);
+    };
+
+    for (int steps = 0; steps < 10; ++steps)
+    {
+        Reset();
+        Name("Alarick");
+        CHECK(pool::StartCreate(1).started);
+        for (int i = 0; i < steps && pool::Creating(); ++i)
+            pool::CreateUpdate(1000000);
+        if (pool::Creating())
+        {
+            fakeConfig.bools["TortoiseBots.Pool.Enable"] = false;
+            pool::LoadConfig();
+            pool::CreateUpdate(1000000);
+            CHECK(pool::StopReason().find("turned off") != std::string::npos);
+        }
+        CHECK(!pool::Creating());
+
+        fakeConfig.bools["TortoiseBots.Pool.Enable"] = true;
+        pool::LoadConfig();                                    // a restart re-reads the rows
+        pool::Reconcile();
+        for (FakePoolDatabase::AccountRow const& row : CharacterDatabase.accounts)
+            CHECK(row.state != "creating");
+        for (FakePoolDatabase::CharacterRow const& row : CharacterDatabase.characters)
+            CHECK(row.state != "creating");
+        CHECK(CharacterDatabase.characters.size() <= 1);
+        if (CharacterDatabase.characters.size() == 1)
+        {
+            // A character that exists is ready with its guid; a claim whose character was never made is marked failed.
+            bool const ready = At(CharacterDatabase.characters, 0).state == "ready";
+            CHECK(ready || At(CharacterDatabase.characters, 0).state == "failed");
+            CHECK(At(CharacterDatabase.characters, 0).hasGuid == ready);
+        }
+        uniqueRows();
+
+        Name("Bromley");
+        CHECK(pool::StartCreate(1).started);
+        RunJob();
+        CHECK(!pool::Creating());
+        CHECK(CharacterDatabase.characters.size() <= 2);
+        CHECK(pool::PoolCharacters() == CharacterDatabase.characters.size());
+        uniqueRows();
+    }
+}
+
+// A failed registry write stops the job with the row counts still true; the next start cleans up and continues.
+void TestAFailedWriteStopsTheJobAndKeepsTheCountsTrue()
+{
+    // The account claim cannot be written: no account and no row is left behind.
+    Reset();
+    Name("Alarick");
+    CharacterDatabase.failAccountInserts = true;
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(!pool::Creating());
+    CHECK(pool::StopReason().find("could not be written") != std::string::npos);
+    CHECK(fakeAccounts.empty());
+    CHECK(CharacterDatabase.accounts.empty());
+    CHECK(CharacterDatabase.characters.empty());
+    CHECK(pool::PoolCharacters() == 0);
+    CharacterDatabase.failAccountInserts = false;
+    Name("Bromley");
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(pool::PoolCharacters() == 1);
+
+    // The account id write fails after the auth account exists: the claim stays for the next start, which marks it failed
+    // and reuses the proved empty account for the next character.
+    Reset();
+    Name("Alarick");
+    CharacterDatabase.failUpdateNumber = 1;
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(!pool::Creating());
+    CHECK(pool::StopReason().find("not registered") != std::string::npos);
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+    CHECK(!At(CharacterDatabase.accounts, 0).hasId);
+    CHECK(CharacterDatabase.characters.empty());
+    CHECK(fakeCharacterCache.empty());
+    CHECK(pool::PoolCharacters() == 0);
+    CharacterDatabase.failUpdateNumber = 0;
+    Name("Bromley");
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).name == "Bromley");
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(pool::PoolCharacters() == 1);
+
+    // The account's ready write fails after the character landed: nothing is published, and the next start finishes both rows.
+    Reset();
+    Name("Alarick");
+    CharacterDatabase.failUpdateNumber = 2;                    // 1 = account id; 2 = account ready
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(!pool::Creating());
+    CHECK(pool::StopReason().find("account row") != std::string::npos);
+    CHECK(CharacterDatabase.coreCharacters.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "creating");
+    CHECK(At(CharacterDatabase.accounts, 0).state == "creating");
+    CHECK(fakeCharacterCache.empty());
+    CHECK(pool::Characters().empty());
+    CHECK(pool::PoolCharacters() == 1);
+    CharacterDatabase.failUpdateNumber = 0;
+    Name("Bromley");
+    CHECK(pool::StartCreate(1).started);
+    RunJob();
+    CHECK(CharacterDatabase.characters.size() == 2);
+    for (FakePoolDatabase::CharacterRow const& row : CharacterDatabase.characters)
+    {
+        CHECK(row.state == "ready");
+        CHECK(row.hasGuid);
+    }
+    CHECK(At(CharacterDatabase.accounts, 0).state == "ready");
+    CHECK(pool::PoolCharacters() == 2);
+}
+
+// `.reload config` and a stop in the middle leave the claims to the next tick/start; a running job keeps its account and
+// the completion still finishes exactly one character per account.
+void TestAReloadInTheMiddleKeepsTheJobSafe()
+{
+    Reset();
+    Name("Alarick");
+    CHECK(pool::StartCreate(1).started);
+    pool::CreateUpdate(1000000);                               // the account claim is written
+    pool::LoadConfig();                                        // `.reload config` mid-step
+    pool::CreateUpdate(1000000);                               // CreateAccount
+    pool::LoadConfig();
+    RunJob();
+    CHECK(!pool::Creating());
+    CHECK(fakeAccounts.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).state == "ready");
+    CHECK(pool::PoolCharacters() == 1);
+
+    // A second request while the first is between steps is refused, so two characters never share a name or guid.
+    Reset();
+    TortoiseBots::fakeBotNames = { "Alarick", "Bromley" };
+    TortoiseBots::fakeBotNameIndex = 0;
+    CHECK(pool::StartCreate(2).started);
+    pool::CreateUpdate(1000000);                               // the first step only
+    pool::CreateStart const second = pool::StartCreate(1);
+    CHECK(!second.started);
+    CHECK(second.message.find("already running") != std::string::npos);
+    RunJob();
+    CHECK(CharacterDatabase.characters.size() == 2);
+    CHECK(At(CharacterDatabase.characters, 0).accountId != At(CharacterDatabase.characters, 1).accountId);
+    CHECK(CharacterDatabase.coreCharacters.size() == 2);
+    CHECK(CharacterDatabase.coreCharacters[0].name != CharacterDatabase.coreCharacters[1].name);
+    CHECK(CharacterDatabase.coreCharacters[0].guid != CharacterDatabase.coreCharacters[1].guid);
+}
 } // namespace
 
 int main()
@@ -1477,6 +1745,11 @@ int main()
     TestStaleAccountRowsDoNotBlockANewAccountAndAFailedReadIsUnknown();
     TestAHalfFailedAccountLookupIsNeverAStaleMark();
     TestARowIsNotReadyUntilTheLoginCommitRan();
+    TestOneCreationMakesOneWaitedPoolWritePerTick();
+    TestACharacterIsNotPublishedBeforeBothRowsAreReady();
+    TestAStopBetweenTicksIsCleanedAndNeverDuplicates();
+    TestAFailedWriteStopsTheJobAndKeepsTheCountsTrue();
+    TestAReloadInTheMiddleKeepsTheJobSafe();
 
     if (g_fail)
         std::printf("pool_registry_check: %d checks, %d FAILED\n", g_checks, g_fail);
