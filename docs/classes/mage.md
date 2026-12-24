@@ -74,7 +74,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 ## Custom abilities
 
 - **Arcane Power:** The bot enforces a 70% mana floor and requires a live hostile target before activating, and never cancels the buff once active.
-- **Evocation:** Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
+- **Evocation:** Not started while an enemy attacks the mage (a mana potion is tried instead). Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
 - **Arcane Rupture:** Not on ForeverCore yet.
 - **Icicles:** Not on ForeverCore yet.
 - **Hot Streak:** Not on ForeverCore yet; Forever's version of the proc is *Heating Up* above.
