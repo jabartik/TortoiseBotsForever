@@ -19274,6 +19274,27 @@ static void TestDeadDoorOpenerSkipped()
     CHECK(pd.note.find("open it with Shadowforge Key") != std::string::npos);
 }
 
+// The door open attempts start over on a resume (ResetStep), a step change or a wipe; a door already handled stays
+// handled for the run; the run end clears both.
+static void TestDoorOpenStateResets()
+{
+    DungeonPlan plan = DoorPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(true);
+    f.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    CHECK(r.doorOpenLeg == 1 && r.doorOpenObject == 170560 && r.doorOpenBot == "Tanky" && r.doorOpenTries == 1);
+    Pause(r, "test pause");
+    CHECK(Resume(r));
+    CHECK(r.doorOpenLeg == -1 && r.doorOpenObject == 0 && r.doorOpenBot.empty() && r.doorOpenTries == 0 &&
+        r.doorOpenMs == 0);
+    r.doorsPassed.insert(170560);
+    ResetStep(r);
+    CHECK(r.doorOpenLeg == -1 && r.doorOpenTries == 0 && r.doorsPassed.count(170560) == 1);
+    EndRunEarly(r, "test end");
+    CHECK(r.state == State::Done && r.doorOpenLeg == -1 && r.doorsPassed.empty());
+}
+
 // `.bot run skip` from the door hold walks the party past the closed door by hand: the leg is decided.
 static void TestSkipPastClosedDoorDecidesLeg()
 {
@@ -124068,6 +124089,7 @@ int main()
     TestSeveralDoorsOneLegBotsAlone();
     TestSeveralDoorsOneLegPlayer();
     TestDeadDoorOpenerSkipped();
+    TestDoorOpenStateResets();
     TestUseOnPausesNamingPlayerCarrier();
     TestUseOnWithoutTheItemPauses();
     TestUseOnResendsOnceThenPauses();

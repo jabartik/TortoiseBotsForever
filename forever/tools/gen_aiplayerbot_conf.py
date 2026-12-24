@@ -100,9 +100,14 @@ TEMPLATE_NOTES = {
         "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",
     "AiPlayerbot.DungeonRunRaidAuraTactics":
         "1 (with DungeonRunAuraTactics on): the aura rules act in raids too. Off by default: they are unproven there",
+    "AiPlayerbot.DungeonRunGiveItems":
+        "1 (default): a bot-only start hands the plan's needed keys and items to the bots that lack them, and the run hands them again if used; "
+        "0: a bot-only start is refused when a needed item or door key is not carried. Bots alone open a locked leg door with a living key holder, "
+        "else a living rogue with enough Lockpicking: up to three open orders 20 s apart, then one door-not-opened run event and the run goes on",
     "AiPlayerbot.DungeonRunBotKeysForPlayers":
-        "only about handing out the plan's key items (and letting a player's tactical .bot order reach a bot of a running run, which then pauses): "
-        "0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key",
+        "only about handing out the plan's key items when a real player is in the party (and letting a player's tactical .bot order reach a bot of "
+        "a running run, which then pauses): 0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key. "
+        "With bots alone a living bot carrying the key opens a locked leg door first and a dead bot is never chosen as opener",
     "AiPlayerbot.HunterSummonHawk":
         "off until the core checks that the hawk's target is still in the world; it can stop the server",
     "AiPlayerbot.HireBagsByLevel":
