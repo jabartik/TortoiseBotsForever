@@ -102,6 +102,10 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 - **Proof run (2026-12-08, level 22):** 184 of 184 steps in 57.9 minutes, 122 of 122 pulls, six bosses dead, 0 pauses, 0 helps and 0 counted wipes, with 6 member deaths (the run's own words: 1 near wipe, 3 lead deaths).
 
+## Rows for core 0.1.44
+
+Deadmines: the stand before step 167 moves off the lip of the ship's stair. Not tried live yet.
+
 ## Known limits
 
 - **Few runs.** Each full run is one party on one build; a different party or a slower machine can meet the weak spots above.
