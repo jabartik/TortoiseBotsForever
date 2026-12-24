@@ -336,6 +336,7 @@ constexpr std::uint32_t kRestWalkResendMs = 3000; // the first walk after a rest
 // the gap, over a 47 yd drop. Same numbers as turtle-agent's remote driver
 // (internal/dungeon/remote.go tightenTo: directArrive, tightenStillYd,
 // tightenProofHold, tightenBack).
+constexpr float kExactStayRangeYd = 1.0f;          // an order to an exact point: a stay counts ~4 yd as arrived without it
 constexpr float kExactArriveYd = 1.5f;            // the lead bot stands this close to the point ...
 constexpr float kExactStillYd = 0.5f;             // ... and moved less than this from one spot ...
 constexpr std::uint32_t kExactProofMs = 2000;     // ... for this long (2 s of looks, the lead not moving): proved
@@ -4622,6 +4623,8 @@ struct Run
     // out of the tank's shot when first seen): never waited for nor picked by PatrolStandPullGate again this step, left
     // to the plain pull (ResetStep clears it).
     std::unordered_set<std::uint64_t> standPullStatic;
+    std::uint32_t standReturnFirstMs = 0; // StandReturnFirst: the step's way back so far
+    bool standReturnRestarted = false;    // ... and the row's wait started over once he was back
     // The stand-pull wander wait (WanderHoldTick): a step change (ResetStep), EndRunEarly, a wipe return and a lead death clear it.
     WanderHold wanderHold;
     // #945, a stand-pull pull row (StandPullPullRow): the members held at the stand. standHoldGatherMs: how long the
@@ -8648,6 +8651,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standApproachReached = false;
     r.ccOrderMs = 0;
     r.standPullStatic.clear();
+    r.standReturnFirstMs = 0;
+    r.standReturnRestarted = false;
     // The wander wait is cumulative across the pauses and resumes of its step, as standPullMs is (Resume calls ResetStep on the
     // same step): a spent wait stays spent, a holding one keeps its clock. A new step starts it over.
     if (r.wanderHold.step != r.step)
@@ -20077,7 +20082,10 @@ inline bool ExactWalkTo(Run& r, const Facts& f, std::size_t idx, std::uint32_t d
     if (!r.exactOn)
     {
         if (!WalkTo(r, f, p.x, p.y, p.z, false, dt, order))
+        {
+            order = WithStayRange(order, kExactStayRangeYd);
             return false;
+        }
         ResetExact(r);
         r.exactOn = true;
         EnterPhase(r, Phase::Walk);
@@ -20151,7 +20159,7 @@ inline bool ExactWalkTo(Run& r, const Facts& f, std::size_t idx, std::uint32_t d
         ++r.exactRounds;
         r.exactStage = 2;
         r.exactWaitMs = 0;
-        order = MoveOrder(p.x, p.y, p.z, false);
+        order = WithStayRange(MoveOrder(p.x, p.y, p.z, false), kExactStayRangeYd);
         r.note = "walking onto " + what + " from the point behind it";
         return false;
     }
@@ -20168,7 +20176,7 @@ inline bool ExactWalkTo(Run& r, const Facts& f, std::size_t idx, std::uint32_t d
         r.exactBackY = by;
         r.exactBackZ = bz;
         r.exactWaitMs = 0;
-        order = MoveOrder(bx, by, bz, false);
+        order = WithStayRange(MoveOrder(bx, by, bz, false), kExactStayRangeYd);
         r.note = what + ": the lead bot stands " + Num(dist) + " yd off it, too near for a move onto it: back to " +
             Num(bx) + " " + Num(by) + " " + Num(bz) + " on the plan's way first";
         return false;
@@ -20176,7 +20184,7 @@ inline bool ExactWalkTo(Run& r, const Facts& f, std::size_t idx, std::uint32_t d
     ++r.exactRounds;
     r.exactStage = 2;
     r.exactWaitMs = 0;
-    order = MoveOrder(p.x, p.y, p.z, false);
+    order = WithStayRange(MoveOrder(p.x, p.y, p.z, false), kExactStayRangeYd);
     r.note = "walking onto " + what + " again (" + Num(dist) + " yd away)";
     return false;
 }
@@ -37550,6 +37558,33 @@ inline bool BodyPullStepOffEligible(const Run& r, const Facts& f, const PlanStep
 // walks back to the stand, walks to the step-off point or paused; null with `held` false when the gate is off or has
 // nothing to pull. `wanderReleased` is this tick's WanderHoldTick verdict (Released): the wanderers still out of shot are
 // no static pause this tick, so the shot goes out without judging them.
+constexpr std::uint32_t kStandReturnFirstMs = 20000; // a step's "cannot be shot" verdicts wait this long for the tank's way back
+
+// Sight and range decide against a unit only from the stand. With the lead bot off it (past the arrive radius: the last
+// fight left him there, and only a fight-back row walks him back) a no-walk row walks him back first (LBRS step 256,
+// Scholomance step 83, 12-24). One budget a step: a stand he cannot reach, or one a patrol holds, ends in the pause.
+inline bool StandReturnOpen(const Run& r, const Facts& f, const PlanStep& s, const PlanStep& st)
+{
+    if (!StandPullNoWalk(s) || !f.leadAlive || r.standReturnFirstMs >= kStandReturnFirstMs ||
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st.x, st.y, st.z) <= kArriveYd)
+        return false;
+    float approachYd = -1.0f;
+    bool nearApproach = false;
+    return StandPullReturnPatrol(r, f, st, StandPullClearYd(s), approachYd, nearApproach) == nullptr;
+}
+inline bool StandReturnFirst(Run& r, const Facts& f, const PlanStep& s, const PlanStep& st, std::uint32_t dt,
+    std::string& order)
+{
+    if (!StandReturnOpen(r, f, s, st))
+        return false;
+    if (r.standReturnFirstMs % 3000 < dt)
+        order = WithStayRange(TankWalkOrder(f, st.x, st.y, st.z), kExactStayRangeYd);
+    r.standReturnFirstMs += dt;
+    r.standPullShotGuid = 0;
+    r.note = "back to the stand before judging the shot";
+    return true;
+}
+
 inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt,
     std::string& order, bool& held, bool wanderReleased = false)
 {
@@ -37567,6 +37602,14 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     float const inShot = f.leadShotYd - kStandPullMarginYd;
     auto inShotOf = [&](const UnitFact& u) { return u.losLead && shotYdOf(u) <= inShot && StandPullLosAheadOk(u); };
     NoteStandPullAheadBlocked(r, f, st);
+    // Back on the stand after StandReturnFirst: the row's wait starts over, once a step.
+    if (st && r.standReturnFirstMs && !r.standReturnRestarted &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) <= kArriveYd)
+    {
+        r.standPullMs = 0;
+        r.standPullOtherMs = 0;
+        r.standReturnRestarted = true;
+    }
     // The party's spot against the stand: a unit is judged unable to come only from the stand (off it, the walk back
     // brings the party there first and the unit is judged there), and the clearance is read at the stand.
     float const fromStand = st ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st->x, st->y, st->z) : 0.0f;
@@ -37959,6 +38002,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         if (verdict.verdict == StandPullVerdict::Pause)
         {
             held = true;
+            if (st && StandReturnFirst(r, f, s, *st, dt, order))
+                return nullptr;
             MarkStandPullSpent(r);
             std::string const unit = std::to_string(best->entry) + " " + GuidArg(best->guid);
             std::string const capS = std::to_string(StandPullCapMs(r) / 1000);
@@ -38094,6 +38139,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         return text;
     };
     std::string staticList; // units first judged unable to come this tick (the one-tick note)
+    bool backFor = false; // ... or, with the tank off his stand, one is to be judged again from it
     auto judge = [&](const UnitFact& u)
     {
         if (!Pullable(r, f, u) || r.standPullStatic.count(u.guid))
@@ -38106,6 +38152,12 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             bool const bodyStepOff = BodyPullStepOffEligible(r, f, s, u);
             if (!bodyStepOff && wanderReleased)
                 return; // the release tick: the unit in shot is shot, this one is judged later
+            // A verdict that would pause is the stand's: off it the unit is left unjudged while the way back has time.
+            if (!bodyStepOff && st && StandReturnOpen(r, f, s, *st))
+            {
+                backFor = true;
+                return;
+            }
             if (!bodyStepOff)
             {
                 r.standPullStatic.insert(u.guid);
@@ -38129,6 +38181,11 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     for (const UnitFact& u : f.patrollers)
         if (PatrollerToWaitFor(r, f, u) && !PatrolShotGateWaits(r, u))
             judge(u);
+    if (backFor && (!pick || !inShotOf(*pick)) && StandReturnFirst(r, f, s, *st, dt, order))
+    {
+        held = true;
+        return nullptr;
+    }
     if (!staticList.empty())
     {
         held = true;

@@ -12,6 +12,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs, off by default: with `TortoiseBots.Run.RangedWalkForSight` a ranged damage dealer who cannot see a target in range walks until he does, within what the run holds him to; with `TortoiseBots.Run.TankHoldsKillFirstBoss` a tank stays on a kill-first boss that is on him (#1265)
 - Dungeon runs: the gather before an exact hop waits for a member who is still drinking or walking in (90 s and 10 s at most), and nobody over 60 % mana starts a drink during a gather
 - Dungeon runs: before a bring to a landing, a member who just stands outside the start point is walked to it instead of the run waiting a minute and pausing
+- Dungeon runs: a tank a step or two off an exact point now walks onto it instead of standing until the run pauses
+- Dungeon runs: a stand pull no longer pauses with 'cannot be shot from the stand' while the tank is not yet back on it after a fight; he walks back first and the shot is judged from the stand
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - When your bots are left far behind in a dungeon and stop coming, you are now told who and how far (`.bot summon` brings them)
 - Bots that come to you inside a dungeon with several wings now take the entrance of your wing, and are summoned next to you when the way is over 150 yd and nobody is fighting; a run that starts with members far away says who it waits for
