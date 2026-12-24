@@ -163,12 +163,17 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
     // the single-target builders (Demoralizing Shout HIGH+6, Sunder HIGH+5).
     // At HIGH+1 Sunder took every 15 rage first and the clap almost never
     // fired: 2 claps in 175 pack frames, ZF hires-2 run 6. The action is a
-    // debuff, so it is recast only once the current target lost the clap.
+    // debuff, so it is recast only once the current target lost the clap
+    // (3 or more enemies: the pack row below casts it whenever it is ready).
     // Donor TankWarriorStrategy puts it higher still ("thunder clap and
     // rage", ACTION_MOVE + 11, on one mob too).
     triggers.push_back(new TriggerNode(
         "melee light aoe",
         NextAction::array(0, new NextAction("thunder clap", ACTION_HIGH + 7), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "thunder clap on pack",
+        NextAction::array(0, new NextAction("thunder clap on pack", ACTION_HIGH + 7), NULL)));
 
     // Forever's kill-window strike: threat plus a heal for free inside 402975,
     // below Shield Block/Revenge so the tank kit keeps the shared band.

@@ -33,7 +33,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Uses *Revenge* as soon as a block, dodge or parry opens it, before *Sunder Armor* and *Shield Slam*.
   - Stacks *Sunder Armor* to 5 stacks, refreshing before expiry. With [`AiPlayerbot.AnnounceSunderStacks`](../server/settings/class-behaviour.md#aiplayerbotannouncesunderstacks) on (off by default), says "5 Sunders on <target>" once per elite or boss target when a real player is in the group; damage-dealing warriors do the same.
   - Casts *Shield Slam* on cooldown (or when procced by Improved Shield Slam).
-  - Uses *Thunder Clap* against 2 or more melee attackers. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
+  - Uses *Thunder Clap* against 2 or more melee attackers, again once the target lost it. With 3 or more enemies within its 8 yards it is cast whenever it is ready and paid; those extra casts are held back when an idle enemy stands in the blast, and none happen in a battleground. On Forever the spell needs Battle or Defensive Stance; the tank stays in Defensive, so it can cast it.
   - Opens with *Shield Slam* when it is ready and treats *Sunder Armor* as the filler while the stack builds.
   - On Forever, presses *Victory Rush* whenever a killing blow opens its window: a free hit that also heals the warrior and builds threat, above the plain rotation while *Shield Block* and *Revenge* keep their higher band. The core grants the window aura (402975) on the killing blow, so the row fires inside it; bots learn the spell at level 20 with the rest of the class trainer's list. The row exists only in the Forever build.
 - **Mitigation & Taunts:**

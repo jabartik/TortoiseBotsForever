@@ -52,5 +52,32 @@ class SwiftJudgementSecondTauntTest(unittest.TestCase):
         self.assertNotIn('"seal of fury"', body)
 
 
+class ThunderClapOnPackTest(unittest.TestCase):
+    def test_pack_row_stands_beside_the_debuff_row(self):
+        rows = block(source("warrior/ProtectionWarriorStrategy.cpp"),
+                     "void ProtectionWarriorStrategy::InitCombatTriggers")
+        self.assertRegex(rows, r'"thunder clap on pack",\s*NextAction::array\(0, '
+                               r'new NextAction\("thunder clap on pack", ACTION_HIGH \+ 7\), NULL')
+        self.assertRegex(rows, r'"melee light aoe",\s*NextAction::array\(0, '
+                               r'new NextAction\("thunder clap", ACTION_HIGH \+ 7\), NULL')
+
+    def test_registered(self):
+        context = source("warrior/WarriorAiObjectContext.cpp")
+        self.assertRegex(context, r'creators\["thunder clap on pack"\][^\n]*new ThunderClapOnPackTrigger\(ai\)')
+        self.assertRegex(context, r'creators\["thunder clap on pack"\][^\n]*new CastThunderClapOnPackAction\(ai\)')
+
+    def test_trigger_counts_the_radius_and_asks_the_rule(self):
+        body = block(source("warrior/WarriorTriggers.cpp"), "bool ThunderClapOnPackTrigger::IsActive()")
+        for call in ('"attackers"', "WARRIOR_THUNDER_CLAP_RADIUS_YD", "ShouldThunderClapPack(",
+                     "InBattleground()", "SpellCanBeCastedTrigger::IsActive()"):
+            self.assertIn(call, body)
+
+    def test_action_skips_the_debuff_rule_but_not_the_guards(self):
+        body = block(source("warrior/WarriorActions.h"), "class CastThunderClapOnPackAction")
+        for call in ("StanceAndSpecAllow()", "CastSpellAction::isUseful()", "UninvolvedEnemyNear("):
+            self.assertIn(call, body)
+        self.assertNotIn("DebuffSpellAction::isUseful", body)
+
+
 if __name__ == "__main__":
     unittest.main()

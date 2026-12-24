@@ -175,5 +175,13 @@ int main()
     std::cout << "  [PASS] cost constants pinned\n";
 
     std::cout << "All TortoiseBots warrior rage gate policy tests passed.\n";
+    // Protection's Thunder Clap on a pack: 3 or more in its radius, whatever the target's debuff; never in a battleground.
+    CHECK(ShouldThunderClapPack(3, false));
+    CHECK(ShouldThunderClapPack(12, false));
+    CHECK(!ShouldThunderClapPack(2, false)); // below it the "target lost the debuff" row is the only one
+    CHECK(!ShouldThunderClapPack(1, false));
+    CHECK(!ShouldThunderClapPack(3, true));
+    std::cout << "  [PASS] thunder clap on a pack\n";
+
     return 0;
 }

@@ -53,6 +53,18 @@ bool BerserkerStanceTrigger::IsActive()
     return !ai->IsTank(bot) && BuffTrigger::IsActive();
 }
 
+bool ThunderClapOnPackTrigger::IsActive()
+{
+    uint32 enemies = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (enemy && enemy->IsAlive() && bot->GetDistance(enemy) <= WARRIOR_THUNDER_CLAP_RADIUS_YD)
+            ++enemies;
+    }
+    return ShouldThunderClapPack(enemies, bot->InBattleground()) && SpellCanBeCastedTrigger::IsActive();
+}
+
 bool ShieldBlockTrigger::IsActive()
 {
     Unit* target = AI_VALUE(Unit*, "current target");

@@ -152,6 +152,7 @@ namespace ai
                 creators["mortal strike"] = [](PlayerbotAI* ai) { return new MortalStrikeTrigger(ai); };
                 creators["thunder clap on snare target"] = [](PlayerbotAI* ai) { return new ThunderClapSnareTrigger(ai); };
                 creators["thunder clap"] = [](PlayerbotAI* ai) { return new ThunderClapTrigger(ai); };
+                creators["thunder clap on pack"] = [](PlayerbotAI* ai) { return new ThunderClapOnPackTrigger(ai); };
                 creators["bloodthirst"] = [](PlayerbotAI* ai) { return new BloodthirstTrigger(ai); };
                 creators["whirlwind"] = [](PlayerbotAI* ai) { return new WhirlwindTrigger(ai); };
                 creators["heroic strike"] = [](PlayerbotAI* ai) { return new HeroicStrikeTrigger(ai); };
@@ -215,6 +216,7 @@ namespace ai
                 creators["battle shout"] = [](PlayerbotAI* ai) { return new CastBattleShoutAction(ai); };
                 creators["battle shout taunt"] = [](PlayerbotAI* ai) { return new CastBattleShoutTauntAction(ai); };
                 creators["thunder clap"] = [](PlayerbotAI* ai) { return new CastThunderClapAction(ai); };
+                creators["thunder clap on pack"] = [](PlayerbotAI* ai) { return new CastThunderClapOnPackAction(ai); };
                 creators["taunt"] = [](PlayerbotAI* ai) { return new CastTauntAction(ai); };
                 creators["revenge"] = [](PlayerbotAI* ai) { return new CastRevengeAction(ai); };
                 creators["slam"] = [](PlayerbotAI* ai) { return new CastSlamAction(ai); };

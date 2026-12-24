@@ -175,4 +175,14 @@ namespace ai
         return !knowsMortalStrike || (mortalStrikeLeftMs >= busyMs && rage >= WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE);
     }
 
+    // Protection's Thunder Clap on a pack: with 3 or more enemies inside its radius it is cast whenever it is ready and paid,
+    // also on a target that still has the debuff - it is the tank's threat on all of them, and the "lost the debuff" rule
+    // alone leaves it unused for as long as the debuff lasts. Below 3 that rule stays the only one. Not in a battleground.
+    constexpr float WARRIOR_THUNDER_CLAP_RADIUS_YD = 8.0f;
+    constexpr std::uint32_t WARRIOR_THUNDER_CLAP_PACK = 3;
+    inline bool ShouldThunderClapPack(std::uint32_t enemiesInRadius, bool battleground)
+    {
+        return !battleground && enemiesInRadius >= WARRIOR_THUNDER_CLAP_PACK;
+    }
+
 } // namespace ai

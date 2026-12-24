@@ -130,6 +130,14 @@ namespace ai
     };
     SNARE_TRIGGER(ThunderClapSnareTrigger, "thunder clap");
     DEBUFF_TRIGGER(ThunderClapTrigger, "thunder clap");
+    // Enough enemies inside the clap's radius for it to be cast whenever it is ready (ShouldThunderClapPack).
+    class ThunderClapOnPackTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        ThunderClapOnPackTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "thunder clap") {}
+        std::string getName() override { return "thunder clap on pack"; }
+        bool IsActive() override;
+    };
     SNARE_TRIGGER(TauntSnareTrigger, "taunt");
     // The gap closer DecideWarriorGapCloser picks this tick is `kind`.
     class WarriorGapCloserTrigger : public Trigger
