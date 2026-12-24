@@ -993,6 +993,9 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         bool const bossEntry = boss && (c.entry == step.entry || (c.formOf != 0 && c.formOf == step.entry));
         if (!c.alive)
         {
+            // A body already taken as a kill is passed over once a living one was read on the row: the next body is seen.
+            if (bossEntry && run.bossTakenCorpses.count(c.handle) && run.bossReadAliveRows.count(run.step))
+                continue;
             if (bossEntry && fromPoint <= step.radius + kSeeYd)
                 f.bossDeadNearSpot = true;
             if (bossEntry && c.distLead <= kSeeYd)

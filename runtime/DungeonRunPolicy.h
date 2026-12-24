@@ -4511,6 +4511,8 @@ struct Run
     // Boss rows on which a living one of the entry was read (Facts::bossReadAlive) and no kill has been taken since. Kept
     // over a resume and a wipe of the row: no earlier kill proves this one (the replay's 'already down', an old corpse).
     std::set<std::size_t> bossReadAliveRows;
+    // The bodies this run took as a boss's kill, by guid: a loot row or a second kill never drops one, and a replan keeps them.
+    std::set<std::uint64_t> bossTakenCorpses;
     bool replanStandWalked = false;      // TortoiseBots.Run.ReplanWalkToStand: a placed pull row has been at its stand row
     // A boss step past BossAwayWaitMs with the boss neither alive nor dead in sight asked the glue for the
     // instance-wide search (Facts::bossSearchRead, next tick); one per window (ResetStep clears it).
@@ -38497,13 +38499,9 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
     // A corpse is no proof while another of the entry reads alive: it may be an earlier life's (a script summoned him again).
     if (f.bossReadAlive)
         return false;
-    // Nor is the corpse this run already took as a kill, once a living one was read on the row again and has gone without one.
-    if (const PlanStep* const s = Current(r); s && f.bossCorpseGuid && r.bossReadAliveRows.count(r.step))
-    {
-        auto const kill = r.corpses.find(s->entry);
-        if (kill != r.corpses.end() && kill->second.guid == f.bossCorpseGuid)
-            return false;
-    }
+    // Nor is a corpse this run already took as a kill, once a living one was read on the row again and has gone without one.
+    if (f.bossCorpseGuid && r.bossReadAliveRows.count(r.step) && r.bossTakenCorpses.count(f.bossCorpseGuid))
+        return false;
     return f.bossDeadNearSpot || (r.bossSeenAlive && f.bossDeadNearLead);
 }
 
@@ -39920,6 +39918,7 @@ inline void BossSearchDown(Run& r, const Facts& f, const PlanStep& s, std::uint3
         return;
     }
     r.corpses[s.entry] = CorpseMark{f.bossSearchCorpseGuid, f.bossSearchCorpseX, f.bossSearchCorpseY, f.bossSearchCorpseZ};
+    r.bossTakenCorpses.insert(f.bossSearchCorpseGuid);
     NextStep(r, "boss down: his corpse lies at " + Num(f.bossSearchCorpseX) + " " + Num(f.bossSearchCorpseY) + " " +
         Num(f.bossSearchCorpseZ) + ", " +
         Num(ai::PlanDistance(f.bossSearchCorpseX, f.bossSearchCorpseY, f.bossSearchCorpseZ, s.x, s.y, s.z)) +
@@ -40098,7 +40097,10 @@ inline void FinishBossRow(Run& r, const Facts& f, const PlanStep& s)
     // Remember where he fell: a later `loot` step for this entry goes to the
     // corpse by its guid (TaskStep), not to the plan's spawn point.
     if (f.bossCorpseGuid)
+    {
         r.corpses[s.entry] = CorpseMark{f.bossCorpseGuid, f.bossCorpseX, f.bossCorpseY, f.bossCorpseZ};
+        r.bossTakenCorpses.insert(f.bossCorpseGuid);
+    }
     // The step's own spawn died in an entry a script changed it to: the note names it, so the pause line and the
     // walk's report say what the fight's last frames showed.
     std::string const diedAs = f.bossOwnDead && f.bossOwnDeadEntry && f.bossOwnDeadEntry != s.entry
@@ -57071,8 +57073,11 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // A summoned creature can appear and die entirely during combat.
     // Capture proof before any combat, task-busy or regroup early return.
     PlanStep const* pointUse = Current(r);
-    // A living boss of the row's entry, the same way: seen only while the party fights or rests, he is remembered all the same.
-    if (raw.bossReadAlive && pointUse && pointUse->kind == PlanStepKind::Boss && pointUse == FactStep(r))
+    // A living boss of the row's entry, the same way: seen only while the party fights or rests, he is remembered all the same,
+    // and so is one fought too far from the point for the creature scan.
+    if (pointUse && pointUse->kind == PlanStepKind::Boss && pointUse == FactStep(r) &&
+        (raw.bossReadAlive || std::any_of(raw.engagedUnits.begin(), raw.engagedUnits.end(),
+            [pointUse](UnitFact const& u) { return IsStepBoss(*pointUse, u); })))
         r.bossReadAliveRows.insert(r.step);
     if (raw.proofRead && raw.proofUp && pointUse && pointUse == FactStep(r) &&
         pointUse->kind == PlanStepKind::UseItem && pointUse->openProof)
