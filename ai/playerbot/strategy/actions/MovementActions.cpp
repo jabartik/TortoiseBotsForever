@@ -8091,6 +8091,16 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // pack's aggro radius; only then he stays.
     bool anchorFailed = false;
     float anchorX = 0.0f, anchorY = 0.0f, anchorZ = 0.0f;
+    // The way the bot came, judged alike by the anchored step and the walk back after it: a few path reads of its own, each kept.
+    AoeTrailWalks trailWalks;
+    std::map<std::size_t, std::vector<WorldPosition>> trailWays;
+    auto readTrail = [&](std::size_t k, float x, float y, float z)
+    {
+        WorldPosition const to(bot->GetMapId(), x, y, z);
+        std::vector<WorldPosition>& route = trailWays[k];
+        route = botPos.getPathTo(to, bot);
+        return to.isPathTo(route) ? AoeWayLength(wayTo(route)) : -1.0f;
+    };
     if (packGuard && !hazardIsMine && keepoutSource.IsEmpty() && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
         TortoiseBots::aoe::KeepLandingOn(bot) &&
         TortoiseBots::run::TankFightAnchorOfMember(bot, anchorX, anchorY, anchorZ))
@@ -8107,6 +8117,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         };
         for (float const outYd : { 1.0f, 4.0f })
             ring(hazardCenter.getX(), hazardCenter.getY(), botPos.getZ(), radius + outYd);
+        std::size_t const trailFirst = spots.size();
         for (FollowTrailPoint const& point : ai->GetOwnTrail()) // the way he came
             spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, true, true });
         spots.push_back(AoeLineExit{ anchorX, anchorY, anchorZ, 0.0f, true });
@@ -8129,20 +8140,13 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             spot.z = z;
             return true;
         };
-        // The way the bot came: its own few path reads, each path kept for this decision.
-        AoeTrailWalks trail{ botPos.getX(), botPos.getY(), botPos.getZ(), anchorX, anchorY, radius, PlayerbotAI::IsTank(bot) };
-        std::map<std::size_t, std::vector<WorldPosition>> trailWays;
+        trailWalks = AoeTrailWalks{ botPos.getX(), botPos.getY(), botPos.getZ(), anchorX, anchorY, radius, PlayerbotAI::IsTank(bot) };
         auto const walk = [&](std::size_t i)
         {
             if (!clear(i))
                 return -1.0f;
-            return trail.Of(i, spots[i], [&]
-            {
-                WorldPosition const to(bot->GetMapId(), spots[i].x, spots[i].y, spots[i].z);
-                std::vector<WorldPosition>& route = trailWays[i];
-                route = botPos.getPathTo(to, bot);
-                return to.isPathTo(route) ? AoeWayLength(wayTo(route)) : -1.0f;
-            });
+            std::size_t const k = i - trailFirst;
+            return trailWalks.Of(k, spots[i], [&] { return readTrail(k, spots[i].x, spots[i].y, spots[i].z); });
         };
         // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one try. A spot that failed
         // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
@@ -8153,7 +8157,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             AoeLineExit& spot = spots[i];
             WorldPosition const to(bot->GetMapId(), spot.x, spot.y, spot.z);
             if (spot.trail)
-                way = trailWays[i]; // read by walk
+                way = trailWays[i - trailFirst]; // read by walk
             else if (!reads.Take())
                 return false; // not asked: the next try may
             else
@@ -8602,7 +8606,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             auto alongTrail = [&]()
             {
                 std::vector<FollowTrailPoint> const& trail = ai->GetOwnTrail();
-                int const back = AoeTrailStep(trail, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() },
+                int const back = AoeTrailBack(trail, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() },
+                    anchorFailed ? &trailWalks : nullptr,
+                    [&](std::size_t k) { return readTrail(k, trail[k].x, trail[k].y, trail[k].z); },
                     [&](FollowTrailPoint const& point) { return walkTo(point.x, point.y, point.z); });
                 if (back >= 0)
                     NotePackStep("trail", hazardCenter, radius, trail[back].x, trail[back].y, sleepers, sleeperUnits);
@@ -9303,6 +9309,8 @@ bool JumpAction::Execute(ai::Event &event)
     std::string qualify = getQualifier();
     std::string options = !param.empty() ? param : !qualify.empty() ? qualify : "";
     std::string const asked = options;
+    // Any new order of a player replaces a kept one, whatever it asks for.
+    ai->HearJumpOrder(event.GetOwner() != nullptr, event.getSource() == "jump order");
     bool jumpInPlace = false;
     bool jumpBackward = false;
     bool showLanding = false;

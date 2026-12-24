@@ -119,8 +119,9 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertIn("if (!reads.Take())", moves)
         # the way the bot came is judged by its floor and walk (AoeTrailWalks), its path kept
         self.assertIn("AoeLineExit{ point.x, point.y, point.z, 0.0f, true, true }", moves)
-        self.assertIn("return trail.Of(i, spots[i], [&]", moves)
-        self.assertIn("way = trailWays[i]; // read by walk", moves)
+        self.assertIn("return trailWalks.Of(k, spots[i], [&]", moves)
+        self.assertIn("anchorFailed ? &trailWalks : nullptr,", moves)
+        self.assertIn("way = trailWays[i - trailFirst]; // read by walk", moves)
         self.assertIn("free, crosses, walk)) >= 0)", moves)
         self.assertIn("reads.NextTry();", moves)
         self.assertIn("spots[static_cast<std::size_t>(pick)].free = false; // the launch refused it", moves)
