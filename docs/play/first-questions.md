@@ -77,7 +77,7 @@ The number of bots in the world is the main cost in processor time and memory. T
 
 ### Which version do I install?
 
-A plain `git clone` gives you the development branch, `dev`. For a released version, check out its tag, for example `git checkout v0.4.1`; the tags are listed on the [releases page](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases). `.bot version` shows which one a server runs: the release alone (for example `0.4.1`) for a build of a release tag, the last release plus a short commit (for example `0.4.1+0123456789`) for any other build, or `0.4.1+unknown` when the commit could not be read, as in a downloaded source archive.
+A plain `git clone` gives you the development branch, `dev`. For a released version, check out its tag, for example `git checkout v1.0.0`; the tags are listed on the [releases page](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases). `.bot version` shows which one a server runs: the release alone (for example `1.0.0`) for a build of a release tag, the last release plus a short commit (for example `1.0.0+0123456789`) for any other build, or `1.0.0+unknown` when the commit could not be read, as in a downloaded source archive.
 
 ### How do I update?
 

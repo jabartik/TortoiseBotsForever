@@ -19,7 +19,7 @@ Only the Sewer Grate supports object entry. Gather in click range before startin
 
 `.tb run` lets a bound party of bots clear a stored dungeon plan by itself. It needs `AiPlayerbot.DungeonSelfClear = 1` (default `1`, on) and a party of host bots that one bot leads; every other member must already be bound with `.tb master party <leader> <commander>` (or `.tb master <bot> <commander>`). `start` sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends, so the leader needs no separate role step. A `.tb role` someone changed during the run is kept, and a member that leaves the party gets the role the run set back at once. A member that relogs between two runs rejoins its leader's party at its next login, once, when that is still the same party, its leader is a bot standing out of combat and out of a dungeon, battleground or run, no real player is in the party and there is a free seat; a leader that was fighting, inside a dungeon or in a run gets its bot back at the next `.tb run start`, and an old logout is forgotten after 30 minutes. A party led by a real player is never touched. The run sends at most one order per second, through the same order judge as a commander's own orders.
 
-The command is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
+A player starts a run for their own party with [`.bot run start`](dungeons-and-raids.md). The `.tb run` command described here is a GameMaster command: in game, on the console, over remote access or over SOAP. Its shape:
 
 ```text
 .tb run start <leader> <plan> [from step <N> | from leg <leg>] [until boss|step <N>|leg <leg>] [lead=player]
@@ -292,7 +292,7 @@ The run leads the bound party and nobody else's.
 - `.tb run skip <leader>` leaves the current step out (see Controls while the run goes on).
 - `.tb run list [<leader>]`, `.tb run mode <leader>` and `.tb run here [<leader>]` list the plans and the run's legs, print the run's mode and the plan nearest a character.
 
-The commands below are GameMaster commands; a normal player does not start, pause or stop a run.
+The `.tb` commands below are GameMaster commands. A player controls their own run with `.bot run status`, `pause`, `resume` and `stop`.
 
 ### Reading the decisions (`.tb run decisions`)
 

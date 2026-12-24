@@ -12,7 +12,7 @@ relates_to:
 
 # ForeverCore 5-Man Dungeon Reference
 
-Companion bots follow you through a dungeon; they do not explore or clear it on their own. The exception is the [dungeon run leader](dungeon-run-leader.md) (`.tb run`, a GameMaster command, on by default but still work in progress): it walks a stored dungeon route by itself ([settings](../server/settings/dungeons-raids.md)).
+Companion bots follow you through a dungeon; they do not explore or clear it on their own. The exception is the [dungeon run leader](dungeon-run-leader.md) (a player starts it with `.bot run start`, GameMasters also with `.tb run`; on by default but still work in progress): it walks a stored dungeon route by itself ([settings](../server/settings/dungeons-raids.md)).
 
 - Every route is a plan in the world database; the table below lists the plans the Forever install ships.
 - Creature entries are Forever world-database entries, not Turtle WoW entries.

@@ -61,5 +61,5 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 - Follow you across magma in a dungeon or raid. A bot refuses even a narrow strip with no dry way round (Molten Core, Blackrock Depths, Blackrock Spire, Ragefire Chasm) and joins you again when you come back to its side.
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
 - Chat with players on their own. They answer orders and the questions the engine knows; there is no conversation model.
-- Hold a raid together without a player or a GameMaster: the run leader is a GameMaster command, and the boss rules it would need are not ported.
+- Run a raid as it runs a five-player dungeon. `.bot run start` refuses a raid group unless the server sets `AiPlayerbot.DungeonRunRaid = 1` (off by default), and not every raid has boss rules yet (see the table above).
 - Play on the opposite faction's side of a battleground queue. Warsong Gulch's flags, Arathi Basin's nodes and (when `av` is enabled) Alterac Valley's towers and graveyards are played; Alterac Valley's tactics can be turned off with `TortoiseBots.Bg.Av.Tactics = 0`.
