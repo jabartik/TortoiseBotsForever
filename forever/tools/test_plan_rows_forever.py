@@ -37932,6 +37932,7 @@ def test_zulfarrak_camp():
     return problems
 
 
+    ('2026_12_23_59_tortoisebots_plan_deadmines_stair_lip.sql', 'deadmines', 184, 184, 171),
 # (migration, plan, steps before, steps after, unit rows after) of the core 0.1.43 rows of 2026-12-23 (TBF #1265)
 CORE0143_PLAYED_ROWS = (
     ('2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql', 'city_of_dalaran', 175, 175, 137),
