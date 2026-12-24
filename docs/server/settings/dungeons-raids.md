@@ -406,7 +406,8 @@ The fight's progress ceiling waits for a member that is still walking back from 
 <details>
 <summary>How it works in detail</summary>
 
-A fight that lasts more than 180 s with no engaged unit losing hp in the last 60 s pauses the run. After a wipe the revived members walk back from the
+A fight that lasts more than 180 s with no engaged unit losing hp in the last 60 s pauses the run. An enemy that healed itself and is taken down again
+by 50 points or more counts as losing hp; a fight that keeps losing hp pauses after 30 minutes. After a wipe the revived members walk back from the
 graveyard (in Dire Maul East 600 yd) while the rest stand at the pack, and that clock used to run out before they arrived. While a member that came back
 alive is still farther than the gather distance from the lead bot and the run is bringing it back, that time is not counted against the ceiling, for at
 most this many seconds in one fight; a member that never comes is then left to the ceiling and to the return's own pauses. The same time is not counted
