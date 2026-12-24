@@ -562,11 +562,6 @@ bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer)
     return FriendlyQuestGiverOffLimits(FriendlyQuestGiverTargetFacts(target, viewer));
 }
 
-bool AttackersValue::FriendlyQuestGiverBlocksPull(Unit* target, Player* player)
-{
-    return PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player));
-}
-
 std::mutex g_charmBreakRecoveryMutex;
 std::unordered_map<std::uint64_t, ai::CharmBreakRecoveryState> g_charmBreakRecovery;
 std::unordered_map<std::uint64_t, ai::CharmBreakSoleTrackerState> g_charmBreakSoleTracker;
@@ -679,6 +674,11 @@ bool RecoveryOpenLocked(Player* ally, std::uint32_t breakBelowPct, std::uint32_t
         g_charmBreakRecovery.erase(it);
     return open;
 }
+}
+
+bool AttackersValue::FriendlyQuestGiverBlocksPull(Unit* target, Player* player)
+{
+    return PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player));
 }
 
 void AttackersValue::CharmedAllyNoteSpellCast(Unit* target, Player* attacker, uint32 spellId)
