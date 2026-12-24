@@ -925,6 +925,10 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 {
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->ClearPartyReturnWait();
+#endif
 }
 
 // A new engine starts on the player's word, over what its saved settings say. In a bot-led run the run leads: a hold from before it waits.

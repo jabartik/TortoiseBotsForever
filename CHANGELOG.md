@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- In a party you lead in a five-man dungeon, a healer bot walks to a dead member even far from the group, never through a pack that would wake; it says in party chat when it is low on mana or enemies are in the way. A body still down after 300 seconds releases regardless of fights, unless a raiser is on the way. After a wipe the bots wait up to 60 seconds for you to release so you all come back together; a bot revived at the entrance waits there until you are alive and the way is clear (or `.bot summon`), does not pull, and does not follow your body through a pack. Outdoors a bot of yours waits at most 60 seconds beside enemies before reviving and never takes the spirit healer
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)

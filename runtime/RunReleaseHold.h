@@ -55,9 +55,21 @@ enum class AutoRelease : std::uint8_t
     Stock,   // not the module's call: the stock rules decide
 };
 
+// A party led by a real player in a five-man dungeon releases a dead body after this total time dead,
+// whatever fights go on, unless another member is on the way to raise it (#1299).
+inline constexpr std::uint32_t kPlayerLedDeadBoundMs = 300000;
+// With nobody able to raise and no fight, a dead player's body holds the crew this long so that
+// all of them release together (R2).
+inline constexpr std::uint32_t kPlayerWipeWaitMs = 60000;
+
 inline AutoRelease Decide(BotActivity lease, bool heldByRun, bool crewHasLivingRezzer, bool crewInCombat,
-    bool onInstanceMap)
+    bool onInstanceMap, bool playerLedParty = false, std::uint32_t deadMs = 0, bool raiserOnWay = false,
+    bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs)
 {
+    if (playerLedParty && deadMs >= kPlayerLedDeadBoundMs && !raiserOnWay)
+        return AutoRelease::Release;
+    if (playerLedParty && playerIsBody && !crewHasLivingRezzer && !crewInCombat && wipeMs < kPlayerWipeWaitMs)
+        return AutoRelease::Wait;
     if (lease == BotActivity::Dungeon && onInstanceMap)
         return !heldByRun && !crewHasLivingRezzer && !crewInCombat ? AutoRelease::Release : AutoRelease::Wait;
     if (lease == BotActivity::PlayerMaster && heldByRun)
@@ -74,9 +86,14 @@ inline AutoRelease Decide(BotActivity lease, bool heldByRun, bool crewHasLivingR
 // every non-raid dungeon release, Player::RepopAtGraveyard), and a near teleport revives at the body before it moves the bot:
 // in Blackfathom Deeps the tank released three times in three minutes and died each time in the same fight (deaths=8).
 // It now waits for the fight to end (won or wiped), then revives at the entrance with nothing left to kill it.
-inline AutoRelease PlayerMasterInstanceRelease(bool livingRezzerOnMap, bool crewInCombat = false)
+inline AutoRelease PlayerMasterInstanceRelease(bool livingRezzerOnMap, bool crewInCombat = false,
+    bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs)
 {
-    return livingRezzerOnMap || crewInCombat ? AutoRelease::Wait : AutoRelease::Release;
+    if (livingRezzerOnMap || crewInCombat)
+        return AutoRelease::Wait;
+    if (playerIsBody && wipeMs < kPlayerWipeWaitMs)
+        return AutoRelease::Wait;
+    return AutoRelease::Release;
 }
 
 } // namespace RunReleaseHold

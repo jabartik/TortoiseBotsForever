@@ -21,6 +21,10 @@
 #include "host/TbBackpackSlots.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbSpellHelpers.h"
+#include "host/run/TbRunHooks.h"
+#include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "host/TbSpellTargetingPure.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "host/TbGridHelpers.h"
@@ -7546,6 +7550,287 @@ bool PlayerbotAI::PlayAttackEmote(float chanceMultiplier)
 void PlayerbotAI::QueuePacket(WorldPacket& pkt)
 {
     bot->GetSession()->QueuePacket(WorldPacket(pkt));
+}
+
+namespace
+{
+char const* PartyRaiseSpellFor(Player* player)
+{
+    if (!player)
+        return nullptr;
+    switch (player->GetClass())
+    {
+        case CLASS_PRIEST: return "resurrection";
+        case CLASS_PALADIN: return "redemption";
+        case CLASS_SHAMAN: return "ancestral spirit";
+        case CLASS_DRUID: return "revive";
+        default: return nullptr;
+    }
+}
+
+}
+
+bool PlayerbotAI::InPlayerLedDungeon()
+{
+    if (!bot || !bot->IsInWorld())
+        return false;
+    if (bot->InBattleground())
+        return false;
+    Player* const master = GetLiveMaster();
+    if (!master || !master->IsInWorld() || !master->GetSession() || !HasNetworkTransportCompat(master->GetSession()))
+        return false;
+    if (!bot->GetGroup() || !bot->GetGroup()->IsMember(master->GetGUID()))
+        return false;
+    if (TortoiseBots::run::BotInLiveRun(bot))
+        return false;
+    Map* const map = bot->FindMap();
+    return map && map->IsDungeon() && !map->IsRaid();
+}
+
+bool PlayerbotAI::InPlayerLedOutdoors()
+{
+    if (!bot || !bot->IsInWorld())
+        return false;
+    if (bot->InBattleground())
+        return false;
+    Player* const master = GetLiveMaster();
+    if (!master || !master->IsInWorld() || !master->GetSession() || !HasNetworkTransportCompat(master->GetSession()))
+        return false;
+    if (!bot->GetGroup() || !bot->GetGroup()->IsMember(master->GetGUID()))
+        return false;
+    if (TortoiseBots::run::BotInLiveRun(bot))
+        return false;
+    Map* const map = bot->FindMap();
+    return map && !map->IsDungeon() && !map->IsRaid();
+}
+
+bool PlayerbotAI::PartyRaiseCanRaise()
+{
+    if (!bot || bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
+        return false;
+    char const* const name = PartyRaiseSpellFor(bot);
+    return name && HasSpell(name);
+}
+
+bool PlayerbotAI::PartyRaiseManaShort(Unit* target)
+{
+    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return false;
+    if (!InPlayerLedDungeon() && !InPlayerLedOutdoors())
+        return false;
+    if (bot->IsInCombat() || !PartyRaiseCanRaise())
+        return false;
+    char const* const name = PartyRaiseSpellFor(bot);
+    if (!name || !aiObjectContext)
+        return false;
+    uint32 const spellId = aiObjectContext->GetValue<uint32>("spell id", name)->Get();
+    SpellInfo const* const info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!info)
+        return false;
+    uint32 const cost = TbSpellHelpers::PowerCost(info, bot);
+    bool const shortMana = TortoiseBots::partyraise::RaiseManaShort(int(bot->GetPower(POWER_MANA)), int(cost));
+    uint64 const key = uint64(target->GetGUID().GetCounter());
+    if (shortMana)
+    {
+        if (raiseManaBodyKey_ != key)
+        {
+            raiseManaBodyKey_ = key;
+            raiseManaSinceMs_ = WorldTimer::getMSTime();
+        }
+    }
+    else if (raiseManaBodyKey_ == key)
+    {
+        raiseManaBodyKey_ = 0;
+        raiseManaSinceMs_ = 0;
+    }
+    return shortMana;
+}
+
+bool PlayerbotAI::PartyRaiseManaHoldActive(Unit* target)
+{
+    if (!PartyRaiseManaShort(target))
+        return false;
+    uint64 const key = uint64(target->GetGUID().GetCounter());
+    return TortoiseBots::partyraise::RaiseManaHoldActive(true, WorldTimer::getMSTime(), raiseManaBodyKey_ == key, raiseManaSinceMs_);
+}
+
+void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target)
+{
+    if (!target)
+        return;
+    if (raiseBlockedUntilMs_.size() > 64)
+        raiseBlockedUntilMs_.clear();
+    raiseBlockedUntilMs_[uint64(target->GetGUID().GetCounter())] =
+        WorldTimer::getMSTime() + TortoiseBots::partyraise::kBlockedMs;
+}
+
+bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
+{
+    if (!target)
+        return false;
+    uint64 const key = uint64(target->GetGUID().GetCounter());
+    auto itr = raiseBlockedUntilMs_.find(key);
+    if (itr == raiseBlockedUntilMs_.end())
+        return false;
+    if (!TortoiseBots::partyraise::RaiseSkipActive(WorldTimer::getMSTime(), itr->second))
+    {
+        raiseBlockedUntilMs_.erase(itr);
+        return false;
+    }
+    return true;
+}
+
+void PlayerbotAI::PartyRaiseSayManaOnce(Unit* target)
+{
+    if (!target)
+        return;
+    uint64 const key = uint64(target->GetGUID().GetCounter());
+    uint8& said = raiseLinesSaid_[key];
+    if (said & 1)
+        return;
+    said |= 1;
+    if (Player* master = GetLiveMaster())
+        TellPlayer(master, TortoiseBots::partyraise::RaiseManaLine(target->GetName()),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
+void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
+{
+    if (!target)
+        return;
+    uint64 const key = uint64(target->GetGUID().GetCounter());
+    uint8& said = raiseLinesSaid_[key];
+    if (said & 2)
+        return;
+    said |= 2;
+    if (Player* master = GetLiveMaster())
+        TellPlayer(master, TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName()),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
+bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
+{
+    if (!bot || !bot->IsAlive() || bot->IsInCombat())
+        return false;
+    if (!InPlayerLedDungeon() && !InPlayerLedOutdoors())
+        return false;
+    if (!PartyRaiseCanRaise() || !aiObjectContext)
+        return false;
+    Unit* const target = aiObjectContext->GetValue<Unit*>("party member to resurrect")->Get();
+    if (!target || PartyRaiseBlocked(target))
+        return false;
+    if (PartyRaiseManaShort(target))
+        return PartyRaiseManaHoldActive(target);
+    return true;
+}
+
+bool PlayerbotAI::PartyRaiserOnWay()
+{
+    if (!bot)
+        return false;
+    if (bot->IsResurrectRequested())
+        return true;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
+            member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
+            continue;
+        if (PlayerbotAI* const other = PlayerbotAIStorage::Instance().GetAI(member))
+        {
+            if (!other->InPlayerLedDungeon() && !other->InPlayerLedOutdoors())
+                continue;
+            if (!other->PartyRaiseCanRaise() || !other->GetAiObjectContext())
+                continue;
+            Unit* const target = other->GetAiObjectContext()->GetValue<Unit*>("party member to resurrect")->Get();
+            if (target == bot && !member->IsInCombat() && !other->PartyRaiseManaShort(target))
+                return true;
+            continue;
+        }
+        // A real player in the group: a raising class, alive here and close enough to come to the body.
+        if (!member->GetSession() || !HasNetworkTransportCompat(member->GetSession()) || !PartyRaiseSpellFor(member))
+            continue;
+        if (member->IsInCombat())
+            continue;
+        if (bot->GetDistance(member) <= sPlayerbotAIConfig.reactDistance)
+            return true;
+    }
+    return false;
+}
+
+bool PlayerbotAI::PartyReturnMarkActive()
+{
+    if (!partyReturnWait_)
+        return false;
+    bool clear = false;
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+        clear = true;
+    else if (!InPlayerLedDungeon())
+        clear = true;
+    else if (bot->GetMapId() != partyReturnMapId_ || bot->GetInstanceId() != partyReturnInstanceId_)
+        clear = true;
+    else if (Player* const master = GetLiveMaster())
+    {
+        if (master->IsInWorld() && master->GetMapId() == bot->GetMapId() &&
+            master->GetInstanceId() == bot->GetInstanceId() && bot->GetDistance(master) <= TortoiseBots::partyreturn::kClearYd)
+            clear = true;
+    }
+    if (clear)
+    {
+        ClearPartyReturnWait();
+        return false;
+    }
+    return true;
+}
+
+bool PlayerbotAI::PartyReturnWayWakes(Unit* target)
+{
+    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+        return false;
+    return ai::HealSightWalkWakes(this, bot, WorldPosition(target), nullptr);
+}
+
+bool PlayerbotAI::PartyReturnHoldsMovement()
+{
+    if (!PartyReturnMarkActive())
+        return false;
+    Player* const master = GetLiveMaster();
+    if (!master || !master->IsAlive())
+        return true;
+    bool const wayFree = !PartyReturnWayWakes(master);
+    if (!TortoiseBots::partyreturn::Hold(true, true, wayFree))
+        return false;
+    uint32 const now = WorldTimer::getMSTime();
+    if (TortoiseBots::partyreturn::MessageDue(now, partyReturnToldMs_))
+    {
+        partyReturnToldMs_ = now;
+        TellPlayer(master, TortoiseBots::partyreturn::EntranceLine(),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    }
+    return true;
+}
+
+void PlayerbotAI::SetPartyReturnWait()
+{
+    if (!bot)
+        return;
+    partyReturnWait_ = true;
+    partyReturnMapId_ = bot->GetMapId();
+    partyReturnInstanceId_ = bot->GetInstanceId();
+    partyReturnToldMs_ = WorldTimer::getMSTime();
+    if (Player* const master = GetLiveMaster())
+        TellPlayer(master, TortoiseBots::partyreturn::EntranceLine(),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
+void PlayerbotAI::ClearPartyReturnWait()
+{
+    partyReturnWait_ = false;
+    partyReturnMapId_ = 0;
+    partyReturnInstanceId_ = 0;
+    partyReturnToldMs_ = 0;
 }
 
 float PlayerbotAI::GetLevelFloat() const

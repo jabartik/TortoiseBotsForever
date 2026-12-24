@@ -226,7 +226,7 @@ void AttackersValue::AddTargetsOf(Group* group, std::set<Unit*>& targets, std::s
     Player* const master = GetMaster();
     ObjectGuid const leaderGuid = group->GetLeaderGUID();
     bool const joinAllowed = ai::LeaderFightJoinAllowed(
-        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) && !ai->PartyReturnMarkActive();
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
@@ -268,7 +268,7 @@ bool AttackersValue::IsValidForGroup(Unit* target)
         Player* const master = GetMaster();
         ObjectGuid const leaderGuid = group->GetLeaderGUID();
         bool const joinAllowed = ai::LeaderFightJoinAllowed(
-            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) && !ai->PartyReturnMarkActive();
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {

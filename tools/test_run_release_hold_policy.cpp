@@ -91,6 +91,27 @@ int main()
     CHECK(PlayerMasterInstanceRelease(true, true) == AutoRelease::Wait);
     CHECK(PlayerMasterInstanceRelease(false, false) == AutoRelease::Release);
 
+    // Player-led five-man party: the total time dead releases the body after 300 s,
+    // whatever fights, unless the raiser is on the way.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 299999, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 300000, false) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, true, true, true, true, 300000, false) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, true, true, true, true, 300000, true) == AutoRelease::Wait);
+    // Not a player-led party (bots alone, a raid or a run): unchanged, no bound.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, false, 300000, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::PlayerMaster, false, true, false, true, true, 300000, false) == AutoRelease::Release);
+    // R2: with nobody able to raise and no fight, a dead player's body holds the crew 60 s
+    // so everyone releases together; at 60 s, or as soon as he releases or is alive, they release.
+    CHECK(PlayerMasterInstanceRelease(false, false, true, 0) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(false, false, true, 59000) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(false, false, true, 60000) == AutoRelease::Release);
+    CHECK(PlayerMasterInstanceRelease(false, false, false, 0) == AutoRelease::Release);
+    CHECK(PlayerMasterInstanceRelease(true, false, true, 60000) == AutoRelease::Wait);
+    // The same wipe wait reaches a Dungeon-lease crew through Decide; releasing together at 60 s.
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 59000) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, false, 0) == AutoRelease::Release);
+
     Register(nullptr);
     std::cout << "run release hold policy: ok\n";
     return 0;

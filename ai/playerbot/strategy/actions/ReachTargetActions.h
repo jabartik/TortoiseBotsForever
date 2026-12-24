@@ -85,6 +85,9 @@ namespace ai
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
+    struct RaiseWalkLeg { bool blocked = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -1971,6 +1974,60 @@ namespace ai
         ReachPartyMemberToResurrectAction(PlayerbotAI* ai)
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
+
+        // R1: the walk to a dead member in a player-led party checks the way in short legs
+        // so it never steps into an idle pack; a blocked body is skipped for 10 s and a
+        // raiser short of mana does not walk.
+        virtual bool isUseful() override
+        {
+            Unit* const target = GetTarget();
+            if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
+            {
+                if (ai->PartyRaiseBlocked(target))
+                    return false;
+                if (ai->PartyRaiseManaShort(target))
+                {
+                    ai->PartyRaiseSayManaOnce(target);
+                    return false;
+                }
+                float const stopYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                if (bot->GetDistance(target) > stopYd)
+                {
+                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd);
+                    if (leg.blocked)
+                    {
+                        ai->PartyRaiseNoteBlocked(target);
+                        ai->PartyRaiseSayEnemiesOnce(target);
+                        if (sServerFacade.isMoving(bot))
+                            ai->StopMoving();
+                        return false;
+                    }
+                    raiseLeg_ = leg;
+                    raiseLegTarget_ = target->GetGUID();
+                    raiseLegMs_ = WorldTimer::getMSTime();
+                }
+            }
+            return ReachTargetAction::isUseful();
+        }
+
+        virtual bool MoveIntoRange(Unit* target, float distance) override
+        {
+            if (target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
+                static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000)
+                return MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z, false, false, false, false, "move_raise");
+            return ReachTargetAction::MoveIntoRange(target, distance);
+        }
+
+    private:
+        bool RaiseTargetInScope(Unit* target) const
+        {
+            if (!target || !target->IsPlayer() || target->IsAlive())
+                return false;
+            return ai->InPlayerLedDungeon() || ai->InPlayerLedOutdoors();
+        }
+        RaiseWalkLeg raiseLeg_;
+        ObjectGuid raiseLegTarget_;
+        uint32 raiseLegMs_ = 0;
     };
 
     class ReachPartyMemberForTotemAction : public ReachTargetAction

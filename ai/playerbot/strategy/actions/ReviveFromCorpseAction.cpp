@@ -9,6 +9,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/DeadValues.h"
 #include "playerbot/policy/death/SafeRevivePolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "DB2Structure.h"
 #include "playerbot/policy/dungeon/GhostStallPolicy.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
@@ -857,7 +858,9 @@ bool ReviveFromCorpseAction::Execute(Event& event)
         return false;
     }
 
-    if (!master && !ai->HasActivePlayerMaster())
+    bool const freeReviveCheck = !master && !ai->HasActivePlayerMaster();
+    bool const playerMasterOutdoor = ai->InPlayerLedOutdoors();
+    if (freeReviveCheck || playerMasterOutdoor)
     {
         std::list<ObjectGuid> nearUnits = AI_VALUE(std::list<ObjectGuid>, "possible targets no los");
         uint32 const aggro = WorldPosition(bot).GetUnitsAggro(nearUnits, bot);
@@ -868,7 +871,19 @@ bool ReviveFromCorpseAction::Execute(Event& event)
             float rx, ry, rz;
             safePointInReach = manager.CalculateDestination(&rx, &ry, &rz);
         }
-        TortoiseBots::SafeReviveDecision const decision = TortoiseBots::DecideSafeRevive(aggro, safePointInReach);
+        TortoiseBots::SafeReviveDecision decision = TortoiseBots::DecideSafeRevive(aggro, safePointInReach);
+        if (playerMasterOutdoor && decision != TortoiseBots::SafeReviveDecision::Revive)
+        {
+            if (!ai->safeReviveUnsafeSinceMs_ || ai->safeReviveCorpseGhostTime_ != corpse->GetGhostTime())
+            {
+                ai->safeReviveUnsafeSinceMs_ = WorldTimer::getMSTime();
+                ai->safeReviveCorpseGhostTime_ = corpse->GetGhostTime();
+            }
+            // A player's bot waits at most 60 s for the pack to clear and never takes the spirit healer.
+            if (decision == TortoiseBots::SafeReviveDecision::SpiritHealer &&
+                TortoiseBots::partyreturn::OutdoorReviveWaitExpired(true, ai->safeReviveUnsafeSinceMs_, WorldTimer::getMSTime()))
+                decision = TortoiseBots::SafeReviveDecision::Revive;
+        }
         if (decision != TortoiseBots::SafeReviveDecision::Revive)
         {
             if (!ai->safeReviveUnsafeSinceMs_ || ai->safeReviveCorpseGhostTime_ != corpse->GetGhostTime())
@@ -876,9 +891,10 @@ bool ReviveFromCorpseAction::Execute(Event& event)
                 ai->safeReviveUnsafeSinceMs_ = WorldTimer::getMSTime();
                 ai->safeReviveCorpseGhostTime_ = corpse->GetGhostTime();
             }
-            ai->safeReviveNoSafePoint_ = decision == TortoiseBots::SafeReviveDecision::SpiritHealer;
+            ai->safeReviveNoSafePoint_ = !playerMasterOutdoor && decision == TortoiseBots::SafeReviveDecision::SpiritHealer;
             sLog.outDetail("[BOT CORPSE] %s: revive from corpse - BLOCKED: %u hostile(s) would aggro here, %s",
-                (bot->GetName().c_str()), aggro, safePointInReach ? "moving to a safe point" : "no safe point, spirit healer");
+                (bot->GetName().c_str()), aggro,
+                safePointInReach ? "moving to a safe point" : (playerMasterOutdoor ? "waiting for it to clear" : "no safe point, spirit healer"));
             return false;
         }
     }

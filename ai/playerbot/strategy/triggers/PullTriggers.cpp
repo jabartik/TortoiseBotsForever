@@ -116,6 +116,17 @@ bool ShouldPullTrigger::IsActive()
     if (!group)
         return false;
 
+    // R3: never pull while a bot waits at the entrance, while the player is dead, or while he is on another map.
+    if (ai->InPlayerLedDungeon())
+    {
+        if (ai->PartyReturnMarkActive())
+            return false;
+        Player* const master = ai->GetLiveMaster();
+        if (!master || !master->IsAlive() || master->GetMapId() != bot->GetMapId() ||
+            master->GetInstanceId() != bot->GetInstanceId())
+            return false;
+    }
+
     for (Player* member : LiveGroupMembers(group))
     {
         if (!member || !member->IsInWorld() || member->GetMapId() != bot->GetMapId())

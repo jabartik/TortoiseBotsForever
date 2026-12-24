@@ -21,6 +21,7 @@
 #include "PathGenerator.h"
 #include "PointMovementGenerator.h"
 #include "host/run/TbRunHooks.h"       // BotInLiveRun
+#include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "host/run/TbRunPlan.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
@@ -1427,6 +1428,105 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
     }
     StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);
     return crosses;
+}
+
+// R1: one leg of the walk to a dead party member, checked against the idle packs in the read. The route is cut at the
+// reach's stopping point (not at the body) and into short legs so every pack a leg could wake is already in the read.
+ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd)
+{
+    RaiseWalkLeg out;
+    if (!ai || !bot || !target || !ai->GetAiObjectContext())
+        return out;
+    WorldPosition const from(bot);
+    WorldPosition const to(target);
+    std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+    if (route.empty() || route.front().distance(from) > 2.0f)
+        route.insert(route.begin(), from);
+    if (route.back().distance(to) > 0.5f)
+        route.push_back(to);
+
+    // Cut the path stopYd before the target: the reach walks no closer than that.
+    std::vector<WorldPosition> prefix;
+    WorldPosition stopPoint = route.back();
+    int cut = int(route.size()) - 1;
+    float remain = stopYd > 0.0f ? stopYd : 0.0f;
+    if (remain > 0.0f)
+    {
+        for (int i = int(route.size()) - 2; i >= 0; --i)
+        {
+            float const seg = route[i].distance(route[i + 1]);
+            if (seg <= 0.001f)
+            {
+                cut = i;
+                stopPoint = route[i];
+                continue;
+            }
+            if (seg >= remain)
+            {
+                float const t = remain / seg;
+                stopPoint = WorldPosition(route[i].GetMapId(),
+                    route[i + 1].getX() + (route[i].getX() - route[i + 1].getX()) * t,
+                    route[i + 1].getY() + (route[i].getY() - route[i + 1].getY()) * t,
+                    route[i + 1].getZ() + (route[i].getZ() - route[i + 1].getZ()) * t);
+                cut = i;
+                break;
+            }
+            remain -= seg;
+            cut = i;
+            stopPoint = route[i];
+        }
+    }
+    for (int i = 0; i <= cut && i < int(route.size()); ++i)
+        prefix.push_back(route[i]);
+    if (prefix.empty())
+        prefix.push_back(from);
+    if (prefix.back().distance(stopPoint) > 0.5f)
+        prefix.push_back(stopPoint);
+
+    // One leg at most kRaiseWalkLegYd long; a shorter way is walked whole.
+    float const legYd = TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
+    std::vector<WorldPosition> legRoute;
+    legRoute.push_back(prefix[0]);
+    WorldPosition legEnd = prefix[0];
+    float acc = 0.0f;
+    bool gotLeg = false;
+    for (size_t i = 1; i < prefix.size(); ++i)
+    {
+        float const seg = prefix[i - 1].distance(prefix[i]);
+        if (seg <= 0.001f)
+            continue;
+        if (acc + seg >= legYd)
+        {
+            float const t = (legYd - acc) / seg;
+            legEnd = WorldPosition(prefix[i - 1].GetMapId(),
+                prefix[i - 1].getX() + (prefix[i].getX() - prefix[i - 1].getX()) * t,
+                prefix[i - 1].getY() + (prefix[i].getY() - prefix[i - 1].getY()) * t,
+                prefix[i - 1].getZ() + (prefix[i].getZ() - prefix[i - 1].getZ()) * t);
+            legRoute.push_back(legEnd);
+            gotLeg = true;
+            break;
+        }
+        acc += seg;
+        legEnd = prefix[i];
+        legRoute.push_back(prefix[i]);
+    }
+    if (!gotLeg)
+        legRoute = prefix;
+    if (legEnd.distance(prefix[0]) < 0.5f)
+        return out;
+
+    bool anyIdle = false, crosses = false;
+    StandLeashScanIdlePacks(ai, bot, &legRoute, anyIdle, crosses);
+    if (crosses)
+    {
+        out.blocked = true;
+        return out;
+    }
+    out.hasLeg = true;
+    out.x = legEnd.getX();
+    out.y = legEnd.getY();
+    out.z = legEnd.getZ();
+    return out;
 }
 
 // Every segment of the route the move would take is checked, not only its end point: around a wall or a ramp the straight line to the

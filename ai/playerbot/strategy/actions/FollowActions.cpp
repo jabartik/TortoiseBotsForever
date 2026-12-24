@@ -297,6 +297,16 @@ bool FollowAction::isUseful()
         return false;
     if (!ai->CanMove())
         return false;
+    // R1: a raiser stays with its body (walk or wait for mana) instead of following the player away.
+    if (ai->PartyRaiseShouldSuppressFollow())
+        return false;
+    // R3: a bot revived at the entrance waits there until the player is alive and the way to him is free.
+    if (ai->PartyReturnHoldsMovement())
+    {
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        return false;
+    }
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
         return false;
@@ -312,6 +322,14 @@ bool FollowAction::isUseful()
         return true;
     float distance = 0;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
+    // R3: without the entrance mark a living bot never follows a dead player through a pack.
+    if (ai->InPlayerLedDungeon() && bot->IsAlive() && followTarget && followTarget->IsPlayer() &&
+        !followTarget->IsAlive() && ai->PartyReturnWayWakes(followTarget))
+    {
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        return false;
+    }
     Formation* formation = AI_VALUE(Formation*, "formation");
 
     // The formation station owns a bot that stands off its slot: it walks to
@@ -973,6 +991,8 @@ bool FormationStationAction::isUseful()
     if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     if (!ai->CanMove())
+        return false;
+    if (ai->PartyReturnHoldsMovement())
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))

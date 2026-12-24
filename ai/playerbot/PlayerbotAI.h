@@ -863,6 +863,28 @@ public:
     uint64_t GetTransitionGeneration() const { return transitionGeneration; }
     //Get the group leader or the master of the bot.
     Player* GetGroupMaster();
+    // Player-led party scope (design 24 Dec): a real player master online and in the bot's group,
+    // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
+    bool InPlayerLedDungeon();
+    bool InPlayerLedOutdoors();
+    // R1: raise a dead party member far from the fight.
+    bool PartyRaiseCanRaise();
+    bool PartyRaiseManaShort(Unit* target);
+    bool PartyRaiseManaHoldActive(Unit* target);
+    void PartyRaiseNoteBlocked(Unit* target);
+    bool PartyRaiseBlocked(Unit* target);
+    void PartyRaiseSayManaOnce(Unit* target);
+    void PartyRaiseSayEnemiesOnce(Unit* target);
+    bool PartyRaiseShouldSuppressFollow();
+    // R2: is a living member walking to raise this dead bot (or a cast/request pending)?
+    bool PartyRaiserOnWay();
+    // R3: come back together at the entrance.
+    bool PartyReturnMarkActive();
+    bool PartyReturnHoldsMovement();
+    bool PartyReturnWayWakes(Unit* target);
+    void SetPartyReturnWait();
+    bool PartyReturnWaitMarked() const { return partyReturnWait_; }
+    void ClearPartyReturnWait();
 
     bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
     ai::BotPartyFacts BuildBotPartyFacts();
@@ -1194,6 +1216,16 @@ public:
     uint32 safeReviveUnsafeSinceMs_ = 0;
     time_t safeReviveCorpseGhostTime_ = 0;
     bool safeReviveNoSafePoint_ = false;
+    // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
+    // one-line-per-body notes; R3 the entrance return mark.
+    std::map<uint64, uint32> raiseBlockedUntilMs_;
+    uint64 raiseManaBodyKey_ = 0;
+    uint32 raiseManaSinceMs_ = 0;
+    std::map<uint64, uint8> raiseLinesSaid_;
+    bool partyReturnWait_ = false;
+    uint32 partyReturnMapId_ = 0;
+    uint32 partyReturnInstanceId_ = 0;
+    uint32 partyReturnToldMs_ = 0;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse

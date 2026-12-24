@@ -1,0 +1,148 @@
+// Player-led parties in five-man dungeons: raising (design WO1) and coming
+// back together (design WO2). Pure rules only; the core glue is pinned in
+// forever/tools/test_party_res_wiring.py.
+#include "../../ai/playerbot/policy/death/PartyRaisePolicy.h"
+#include "../../ai/playerbot/policy/death/PartyReturnPolicy.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#define CHECK(x) do { \
+    if (!(x)) { \
+        std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; \
+        std::exit(1); \
+    } \
+} while (0)
+
+using namespace TortoiseBots;
+
+static void TestRaiseScope()
+{
+    using namespace partyraise;
+    CHECK(RaiseScopeFor(true, true, true, false, false, false) == RaiseScope::Dungeon);
+    CHECK(RaiseScopeFor(true, true, false, false, false, false) == RaiseScope::Outdoors);
+    // Bots alone, no real player master in the group, a live dungeon run, a raid or a battleground: today's rules stay.
+    CHECK(RaiseScopeFor(false, true, true, false, false, false) == RaiseScope::None);
+    CHECK(RaiseScopeFor(true, false, true, false, false, false) == RaiseScope::None);
+    CHECK(RaiseScopeFor(true, true, true, false, false, true) == RaiseScope::None);
+    CHECK(RaiseScopeFor(true, true, true, true, false, false) == RaiseScope::None);
+    CHECK(RaiseScopeFor(true, true, true, false, true, false) == RaiseScope::None);
+}
+
+static void TestRaisePick()
+{
+    using namespace partyraise;
+    RaiseFacts f;
+    f.scope = RaiseScope::Dungeon;
+    f.sightYd = 60.0f;
+    f.outdoorYd = 150.0f;
+
+    // A body at 198 yd is chosen inside a five-man dungeon when no living member fights.
+    CHECK(PickRaiseTarget(f, {{11, false, 198.0f, true, false, true}}) == 11);
+    // The player goes before a nearer bot.
+    CHECK(PickRaiseTarget(f, {{21, false, 30.0f, true, false, true}, {22, true, 80.0f, true, false, true}}) == 22);
+    // Among bots, the nearest; a skipped body is passed over and comes back after its 10 s.
+    CHECK(PickRaiseTarget(f, {{31, false, 70.0f, true, false, true}, {32, false, 40.0f, true, false, true}}) == 32);
+    CHECK(PickRaiseTarget(f, {{31, false, 70.0f, true, false, true}, {32, false, 40.0f, true, true, true}}) == 31);
+    CHECK(RaiseSkipActive(1000, 11000));
+    CHECK(!RaiseSkipActive(11000, 11000));
+    CHECK(!RaiseSkipActive(11001, 11000));
+
+    // In combat the raise rule is off; the base picker keeps 60 yd.
+    RaiseFacts combat = f;
+    combat.botInCombat = true;
+    CHECK(!RaiseRuleActive(combat.scope, combat.botInCombat));
+    CHECK(RaiseLimitYd(combat) == 60.0f);
+    CHECK(PickRaiseTarget(combat, {{41, false, 198.0f, true, false, true}}) == 0);
+    CHECK(PickRaiseTarget(combat, {{41, false, 50.0f, true, false, true}}) == 0);
+
+    // A living member fighting keeps a far healer at home but still lets it raise within 60 yd.
+    RaiseFacts fight = f;
+    fight.livingMemberFighting = true;
+    CHECK(RaiseLimitYd(fight) == 60.0f);
+    CHECK(PickRaiseTarget(fight, {{51, false, 198.0f, true, false, true}}) == 0);
+    CHECK(PickRaiseTarget(fight, {{51, false, 55.0f, true, false, true}, {52, false, 20.0f, true, false, true}}) == 52);
+
+    // Outdoors: ReactDistance (150 yd) is the limit.
+    RaiseFacts out = f;
+    out.scope = RaiseScope::Outdoors;
+    CHECK(RaiseLimitYd(out) == 150.0f);
+    CHECK(PickRaiseTarget(out, {{61, false, 149.0f, true, false, true}}) == 61);
+    CHECK(PickRaiseTarget(out, {{61, false, 151.0f, true, false, true}}) == 0);
+    CHECK(PickRaiseTarget(out, {{61, false, 198.0f, true, false, true}}) == 0);
+
+    // Wrong instance copy or not dead/unreleased: never a candidate.
+    CHECK(PickRaiseTarget(f, {{71, false, 30.0f, true, false, false}}) == 0);
+    CHECK(PickRaiseTarget(f, {{71, false, 30.0f, false, false, true}}) == 0);
+
+    // Mana: below the spell cost, and the hold ends at 60 s for one body.
+    CHECK(RaiseManaShort(90, 100));
+    CHECK(!RaiseManaShort(100, 100));
+    CHECK(!RaiseManaShort(10, 0));
+    CHECK(RaiseManaHoldActive(true, 99999, true, 40000));
+    CHECK(RaiseManaHoldActive(true, 159999, true, 100000));
+    CHECK(!RaiseManaHoldActive(true, 160000, true, 100000));
+    CHECK(!RaiseManaHoldActive(false, 150000, true, 100000));
+    CHECK(!RaiseManaHoldActive(true, 150000, false, 100000));
+
+    // A leg stays inside the 60 yd read of the idle-pack scan (a pack wakes from up to ~50 yd).
+    CHECK(RaiseWalkLegYd(60.0f) == 8.0f);
+    CHECK(RaiseWalkLegYd(45.0f) == 5.0f);
+
+    CHECK(RaiseManaLine("Plchun") == "I need mana first, then I raise Plchun.");
+    CHECK(RaiseEnemiesLine("Plchun") == "I cannot reach Plchun, there are enemies in between.");
+}
+
+static void TestReturnPolicy()
+{
+    using namespace partyreturn;
+
+    CHECK(!Hold(false, true, true));
+    CHECK(!Hold(true, true, true));
+    CHECK(Hold(true, true, false));
+    CHECK(Hold(true, false, true));
+    CHECK(Hold(true, false, false));
+
+    CHECK(!Clears(false, true, true, true, true, true));
+    CHECK(Clears(true, true, false, false, false, false));
+    CHECK(Clears(true, false, true, false, false, false));
+    CHECK(Clears(true, false, false, true, false, false));
+    CHECK(Clears(true, false, false, false, true, false));
+    CHECK(Clears(true, false, false, false, false, true));
+    CHECK(!Clears(true, false, false, false, false, false));
+
+    CHECK(!MayFollowDeadPlayer(true, false, false));
+    CHECK(MayFollowDeadPlayer(false, false, true));
+    CHECK(MayFollowDeadPlayer(false, true, false));
+    CHECK(!MayFollowDeadPlayer(false, true, true));
+
+    CHECK(PullAllowed(false, true, true));
+    CHECK(!PullAllowed(true, true, true));
+    CHECK(!PullAllowed(false, false, true));
+    CHECK(!PullAllowed(false, true, false));
+
+    CHECK(JoinAllowed(false));
+    CHECK(!JoinAllowed(true));
+
+    CHECK(MessageDue(1000, 0));
+    CHECK(!MessageDue(120999, 1000));
+    CHECK(MessageDue(121000, 1000));
+    CHECK(!MessageDue(119999, 1000));
+
+    CHECK(EntranceLine() == "I am at the entrance, enemies are between us. Come here or use .bot summon.");
+
+    CHECK(!OutdoorReviveWaitExpired(false, 0, 59999));
+    CHECK(!OutdoorReviveWaitExpired(true, 1000, 60999));
+    CHECK(OutdoorReviveWaitExpired(true, 1000, 61000));
+}
+
+int main()
+{
+    TestRaiseScope();
+    TestRaisePick();
+    TestReturnPolicy();
+    std::cout << "party res policy: ok\n";
+    return 0;
+}
