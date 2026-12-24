@@ -2,6 +2,8 @@
 #include "playerbot/playerbot.h"
 #include "Player.h"
 #include "PaladinActions.h"
+#include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "PaladinBlessingOrderPolicy.h"
@@ -813,4 +815,19 @@ std::vector<std::string> CastRaidBlessingOnPartyAction::GetPossibleBlessingsForT
     }
 
     return blessings;
+}
+
+bool CastHammerOfJusticeOnCastingEnemyAction::Execute(Event& event)
+{
+    // The cast ends the pick (the stun goes on cooldown), so the enemy is read first.
+    Unit* const target = GetTarget();
+    if (!target)
+        return false;
+    ObjectGuid const guid = target->GetGUID();
+    if (!CastSpellAction::Execute(event))
+        return false;
+    // One stopper a cast.
+    if (bot->GetGroup())
+        BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey());
+    return true;
 }

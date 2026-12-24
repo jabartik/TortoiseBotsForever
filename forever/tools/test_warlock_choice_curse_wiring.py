@@ -110,8 +110,12 @@ class WarlockChoiceCurse(unittest.TestCase):
         self.assertIn('ai->HasAura(curse, target, false, true)', guard)
         # A running curse that is itself an order for the same slot stays, so
         # two equal orders do not swap the aura every cast.
-        self.assertIn('sameSlot && CurseCastPlayerOrdered(ai, curse)', guard)
-        self.assertIn('WarlockCurseSwapsRunning', guard)
+        self.assertIn('WarlockCurseRunningBlocks(', guard)
+        self.assertIn('curse, GetSpellName(), playerOrdered, CurseCastPlayerOrdered(ai, curse)', guard)
+        blocks = function(read(POLICY), 'inline bool WarlockCurseRunningBlocks(')
+        # Only the slot the cast lands in can hold it back.
+        self.assertIn('WarlockCurseIsBane(running) != WarlockCurseIsBane(castCurse)', blocks)
+        self.assertIn('return !WarlockCurseSwapsRunning(castPlayerOrdered, runningPlayerOrdered);', blocks)
         self.assertNotIn('MayReplaceOwnCurse', read(ACTIONS))
         # Elements is one ordered curse among several; it gets no separate rule.
         ordered = klass(read(ACTIONS), 'class CastCurseOfTheElementsAction')
@@ -151,7 +155,10 @@ class WarlockChoiceCurse(unittest.TestCase):
         self.assertIn('return !anyOrder || castPlayerOrdered;', spread)
 
         helper = function(read(ORDER), 'inline bool CurseSpreadCastAllowed(PlayerbotAI* ai')
-        self.assertIn('!OrderedCurseFor(ai).empty()', helper)
+        self.assertIn('std::string const ordered = OrderedCurseFor(ai);', helper)
+        self.assertIn('!ordered.empty()', helper)
+        # A Curse-slot order leaves the Agony spread alone; a Bane-slot order does not.
+        self.assertIn('if (spell == "curse of agony" && ShouldNoCurseTriggerFire(ordered))', helper)
         self.assertIn('CurseCastPlayerOrdered(ai, spell)', helper)
 
         trig = read(TRIGGERS)

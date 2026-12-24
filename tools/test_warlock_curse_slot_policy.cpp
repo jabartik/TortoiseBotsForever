@@ -157,8 +157,27 @@ static void TestCapAllowsOnlyInPlaceReplacement()
     CHECK(WarlockCurseReplacesAtCap(false, false) == false);
 }
 
+// A running curse stands in the way only of a cast into its own slot: our own
+// Elements never stops Bane of Agony, and Agony never stops a Curse.
+static void TestOtherSlotNeverBlocks()
+{
+    CHECK(!WarlockCurseRunningBlocks("curse of the elements", "curse of agony", false, false));
+    CHECK(!WarlockCurseRunningBlocks("curse of weakness", "curse of doom", false, false));
+    CHECK(!WarlockCurseRunningBlocks("curse of agony", "curse of the elements", false, false));
+    CHECK(!WarlockCurseRunningBlocks("curse of the elements", "curse of agony", false, true));
+
+    // Same slot: as before, only a player's order replaces a running curse
+    // that is not itself an order.
+    CHECK(WarlockCurseRunningBlocks("curse of doom", "curse of agony", false, false));
+    CHECK(WarlockCurseRunningBlocks("curse of weakness", "curse of the elements", false, false));
+    CHECK(!WarlockCurseRunningBlocks("curse of weakness", "curse of the elements", true, false));
+    CHECK(WarlockCurseRunningBlocks("curse of weakness", "curse of the elements", true, true));
+    CHECK(!WarlockCurseRunningBlocks("curse of agony", "curse of agony", false, false));
+}
+
 int main()
 {
+    TestOtherSlotNeverBlocks();
     TestManualRows();
     TestOrderSelectsOnlyItsOwnCast();
     TestOneOrderPerSlot();

@@ -10,12 +10,12 @@ void MarksmanshipHunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     HunterStrategy::InitCombatTriggers(triggers);
 
-    // Forever's MM shot: above Aimed Shot (NORMAL+2) because Aimed has no
-    // cooldown on this data, so a shared band always loses the tie to the row
-    // pushed first. The shot's own 15 s cooldown leaves Aimed the rest.
+    // Forever's MM shot, a 4 s cast on a 15 s cooldown: below Aimed Shot
+    // (NORMAL+2, 6 s cooldown shared with Multi-Shot) and Arcane Shot
+    // (NORMAL+1), which do more per second of casting. It fills their gap.
     triggers.push_back(new TriggerNode(
         "sniper shot",
-        NextAction::array(0, new NextAction("sniper shot", ACTION_NORMAL + 3), NULL)));
+        NextAction::array(0, new NextAction("sniper shot", ACTION_NORMAL + 0.5f), NULL)));
 }
 
 void MarksmanshipHunterStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
