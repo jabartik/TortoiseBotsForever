@@ -2972,6 +2972,54 @@ void GuideRunWeakClock(Group* group)
                 GuideOnWeakMs(member, attacker);
 }
 
+// The creature, object or item a step is about, by name; empty when the data has none.
+std::string GuideName(ai::PlanStep const& step, std::uint32_t entry)
+{
+    using K = ai::PlanStepKind;
+    if (step.kind == K::UseItem)
+    {
+        ItemTemplate const* const item = sObjectMgr->GetItemTemplate(entry ? entry : step.item);
+        return item ? std::string(item->GetName(LOCALE_enUS)) : std::string();
+    }
+    if (entry && (step.kind == K::Open || step.kind == K::UseOn || step.kind == K::WaitObject || step.kind == K::Loot ||
+            step.kind == K::Ritual))
+        if (GameObjectTemplate const* const object = sObjectMgr->GetGameObjectTemplate(entry))
+            return object->name;
+    if (entry && step.kind != K::Open && step.kind != K::WaitObject && step.kind != K::Ritual)
+        if (CreatureTemplate const* const creature = sObjectMgr->GetCreatureTemplate(entry))
+            return creature->Name;
+    return std::string();
+}
+
+// The player's words for a step (guide::What). `entry` 0: the step's own.
+std::string GuideWhat(ai::PlanStep const& step, std::uint32_t entry = 0)
+{
+    if (!entry)
+        entry = step.entry ? step.entry : step.entries.empty() ? 0u : step.entries.front();
+    GameObjectTemplate const* const object = step.kind == ai::PlanStepKind::WaitObject && entry ?
+        sObjectMgr->GetGameObjectTemplate(entry) : nullptr;
+    return guide::What(step.kind, GuideName(step, entry), object && object->type == GAMEOBJECT_TYPE_DOOR);
+}
+
+// A wait_clear row's room: the nearest living hostile in its radius ("" none). `read` false: that part of the map is not loaded.
+std::string GuideLeftInRoom(Player* player, ai::PlanStep const& step, bool& read)
+{
+    Map* const map = player->GetMap();
+    read = map->IsGridLoaded(step.x, step.y);
+    float const radius = step.radius > 0.0f ? step.radius : 15.0f;
+    Creature const* nearest = nullptr;
+    for (auto const& loaded : map->GetCreatureBySpawnIdStore())
+    {
+        Creature* const creature = loaded.second;
+        if (creature && creature->IsAlive() && creature->GetCreatureType() != CREATURE_TYPE_CRITTER &&
+                creature->IsHostileTo(player) && player->IsValidAttackTarget(creature) &&
+                creature->GetDistance(step.x, step.y, step.z) <= radius &&
+                (!nearest || player->GetDistance(creature) < player->GetDistance(nearest)))
+            nearest = creature;
+    }
+    return nearest ? nearest->GetName() : std::string();
+}
+
 // What really stands at a fight step now.
 guide::Pack GuidePack(RunRec const& rec, Player* player, ai::PlanStep const& step)
 {
@@ -3001,10 +3049,12 @@ std::string GuideLine(RunRec const& rec, Player* player, std::size_t i)
     if (step.item)
     {
         ItemTemplate const* const proto = sObjectMgr->GetItemTemplate(step.item);
-        item = proto ? std::string(proto->GetName(LOCALE_enUS)) : "item " + std::to_string(step.item);
+        item = proto ? std::string(proto->GetName(LOCALE_enUS)) : std::string("an item");
     }
-    return guide::Line(MidBindStepName(named), i, count, where,
-        guide::Todo(PlayerLed::IsFight(step), step.kind == ai::PlanStepKind::Loot, item));
+    bool const room = step.kind == ai::PlanStepKind::WaitClear;
+    bool read = false;
+    return guide::Line(room ? guide::What(step.kind, GuideLeftInRoom(player, step, read), false) : GuideWhat(step, named.entry),
+        i, count, where, guide::Todo(PlayerLed::IsFight(step) || room, step.kind == ai::PlanStepKind::Loot, item));
 }
 
 // While he is dead or away, a bot that comes back in waits where it came in (StayParty's run hold: not saved, his own stay or
@@ -3078,12 +3128,22 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     {
         ai::PlanStep const& step = run.plan->steps[i];
         guide::Sight& s = sights[i];
-        s.shown = PlayerLed::Pickable(*run.plan, i) && obs[i].state != midbind::StepState::Ignored;
+        s.shown = PlayerLed::Pickable(*run.plan, i) && obs[i].state != midbind::StepState::Ignored &&
+            guide::Asks(step.kind, true);      // Pickable has judged a loot row's need
         s.fight = PlayerLed::IsFight(step);
         s.needed = !s.fight && (step.door || step.kind == ai::PlanStepKind::Open ||
             step.kind == ai::PlanStepKind::WaitObject || step.kind == ai::PlanStepKind::Loot);
         s.done = obs[i].state == midbind::StepState::Done;
-        s.named = !s.fight || step.kind == ai::PlanStepKind::Boss;
+        s.named = (!s.fight && step.kind != ai::PlanStepKind::WaitClear) || step.kind == ai::PlanStepKind::Boss;
+        s.room = step.kind == ai::PlanStepKind::WaitClear;
+        if (s.shown && s.room && (i >= rec.tankGuide.mark.size() || rec.tankGuide.mark[i] == guide::Mark::Open))
+        {
+            bool read = false;
+            std::string const left = GuideLeftInRoom(player, step, read);
+            s.done = false;
+            s.clear = read && left.empty();
+            s.absent = !read;              // not loaded: not judged yet, not named
+        }
         s.beside = std::fabs(player->GetPositionZ() - step.z) < PlayerLed::kFloorWordDz &&
             player->GetDistance2d(step.x, step.y) <= guide::kWalkedPastYd;
         if (s.shown && s.fight && (i >= rec.tankGuide.mark.size() || rec.tankGuide.mark[i] == guide::Mark::Open))
@@ -3104,7 +3164,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     {
         std::vector<std::string> names;
         for (std::size_t const i : news.named)
-            names.push_back(MidBindStepName(run.plan->steps[i]));
+            names.push_back(GuideWhat(run.plan->steps[i]));
         say(guide::PassedLine(names));
     }
     if (news.passed && !g.saidSkip)

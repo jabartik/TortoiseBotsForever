@@ -8,6 +8,7 @@
 #include "forever/src/host/run/TbRunPlayerLedPure.h"
 #include "forever/src/host/run/TbRunPlayerWaitPure.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -579,6 +580,64 @@ void TestGuideEndLineNamesThePlan()
     CHECK(pw::EndLine("x") == "TortoiseBots: the run has ended: x. Start again with .bot run start."); // every other run: as it was
 }
 
+// Live (Deadmines, after the Shredder): 'next: wait_clear (wait until no hostile: Killing ... (642) ... spell 5) (step 62)'
+// stood in an empty room until a skip. Every row kind: what the player reads, and when it closes.
+void TestGuideSpeaksToThePlayerForEveryRowKind()
+{
+    using K = ai::PlanStepKind;
+    struct Row { K kind; bool door; char const* text; };
+    Row const rows[] = {
+        // "" : asks nothing, never named, closes at once
+        { K::None, false, "" }, { K::Move, false, "" }, { K::MoveDirect, false, "" }, { K::Rest, false, "" },
+        { K::Hold, false, "" }, { K::Portal, false, "" }, { K::Sneak, false, "" }, { K::Lua, false, "" },
+        // closes when its units are dead
+        { K::Pull, false, "pull Scarlet Soldier" }, { K::Boss, false, "boss Scarlet Soldier" },
+        // closes when the world reads it done
+        { K::Open, true, "open Scarlet Soldier" }, { K::UseOn, false, "use Scarlet Soldier" },
+        { K::UseItem, false, "use Scarlet Soldier" }, { K::WaitObject, true, "open Scarlet Soldier" },
+        { K::WaitObject, false, "use Scarlet Soldier" }, { K::Ritual, false, "use Scarlet Soldier" },
+        { K::Gossip, false, "talk to Scarlet Soldier" }, { K::Quest, false, "talk to Scarlet Soldier" },
+        { K::Loot, false, "loot Scarlet Soldier" },
+        // closes by itself when its radius is clear
+        { K::WaitClear, false, "clear the room, Scarlet Soldier is left" },
+    };
+    for (Row const& row : rows)
+    {
+        bool const asks = *row.text != '\0';
+        CHECK(gd::Asks(row.kind, true) == asks);
+        if (!asks)
+            continue;
+        for (std::string const& name : { std::string("Scarlet Soldier"), std::string() })
+        {
+            std::string const what = gd::What(row.kind, name, row.door);
+            CHECK(name.empty() || what == row.text);
+            std::string const line = gd::Line(what, 61, 0, "5.0 yd N", gd::Todo(row.kind == K::Pull || row.kind == K::Boss ||
+                row.kind == K::WaitClear, row.kind == K::Loot, std::string()));
+            CHECK(line.find('_') == std::string::npos && line.find("spell") == std::string::npos);
+            for (std::size_t at = line.find('('); at != std::string::npos; at = line.find('(', at + 1))
+                CHECK(!std::isdigit(static_cast<unsigned char>(line[at + 1])));
+        }
+    }
+    CHECK(!gd::Asks(K::Loot, false));
+    // a room closes by itself at its turn when nothing lives in it, and is named while something does
+    gd::Sight room{ true, false, false, false, false, false, true, true, true };
+    gd::State s;
+    std::vector<gd::Sight> steps{ Pack(), room, Pack() };
+    CHECK(gd::Update(s, steps, false).current == 0);
+    steps[0].done = true;
+    gd::News n = gd::Update(s, steps, false);
+    CHECK(n.current == 2 && s.mark[1] == gd::Mark::Done);
+    gd::State t;
+    steps = { Pack(), room, Pack() };
+    steps[1].clear = false;
+    gd::Update(t, steps, false);
+    steps[0].done = true;
+    CHECK(gd::Update(t, steps, false).current == 1);
+    steps[1].clear = true;
+    n = gd::Update(t, steps, false);
+    CHECK(n.current == 2 && n.changed);
+}
+
 void TestGuideSkip()
 {
     gd::State s;
@@ -639,6 +698,7 @@ int main()
     TestGuideBotsWaitAtTheDoor();
     TestGuideNamesAllTheDead();
     TestGuideEndLineNamesThePlan();
+    TestGuideSpeaksToThePlayerForEveryRowKind();
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();

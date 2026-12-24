@@ -86,7 +86,7 @@ std::string StepText(run::RunRec const& rec)
     std::size_t const steps = plan ? plan->steps.size() : 0;
     std::string out = "step " + std::to_string(steps && rec.run.step < steps ? rec.run.step + 1 : std::min(rec.run.step, steps)) +
         "/" + std::to_string(steps);
-    if (plan && rec.run.step < steps)
+    if (plan && rec.run.step < steps && !rec.pl.guide)     // the guide shows no row kind or leg name
     {
         ai::PlanStep const& step = plan->steps[rec.run.step];
         out += " (" + std::string(ai::PlanStepKindName(step.kind));

@@ -748,7 +748,8 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   reads from where you stand). A step is done when its units are dead, whoever pulled them; one that is not spawned closes by
   itself. Kill a later pack and the steps you walked past (within 30 yd, same floor) count as passed (a door or a key is never
   passed); passed bosses and objects are named in chat. A pack you never came near stays the next one. `.bot run skip` goes on
-  by hand. While anybody of the party is dead nothing moves.
+  by hand. While anybody of the party is dead nothing moves. Only steps that ask something of you are named; a room that must be
+  clear is named by the nearest enemy left in it and closes by itself, walks and waits close at once.
 - **Objects:** doors, levers, keys, talks and events are yours: do them (or order a bot), then `.bot run skip` if the run
   still names the step.
 - **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.

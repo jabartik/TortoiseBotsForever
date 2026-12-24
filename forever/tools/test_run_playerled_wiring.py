@@ -104,6 +104,15 @@ class PlayerTankGuide(unittest.TestCase):
         cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
         self.assertIn("if (!rec->pl.guide)\n            outcome.lines.push_back(RunText(*rec));", cmd)
 
+    def test_the_guide_never_prints_a_rows_comment_or_kind_name(self):
+        for name in ("std::string GuideLine(", "void GuideRunTick("):
+            self.assertNotIn("MidBindStepName(", func(RUN_CPP, name))
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("guide::Asks(step.kind, true)", tick)
+        self.assertIn("s.clear = read && left.empty();", tick)
+        cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
+        self.assertIn("if (plan && rec.run.step < steps && !rec.pl.guide)", cmd)
+
     def test_the_guides_end_lines_name_the_plan(self):
         self.assertIn("playerwait::EndLine(note, rec.pl.guide ? rec.planName : std::string())", RUN_CPP)
         self.assertIn("playerwait::EndLine(run.note, rec.planName)", func(RUN_CPP, "void GuideRunTick("))
@@ -121,7 +130,7 @@ class PlayerTankGuide(unittest.TestCase):
         line = func(RUN_CPP, "std::string GuideLine(")
         self.assertIn("sObjectMgr->GetItemTemplate(step.item)", line)
         self.assertIn("GetName(LOCALE_enUS)", line)
-        self.assertIn("guide::Todo(PlayerLed::IsFight(step), step.kind == ai::PlanStepKind::Loot, item)", line)
+        self.assertIn("guide::Todo(PlayerLed::IsFight(step) || room, step.kind == ai::PlanStepKind::Loot, item)", line)
 
     def test_the_bots_do_not_see_the_run(self):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))

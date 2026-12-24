@@ -3,6 +3,8 @@
 // pull and no walk. Pure half; forever/tools/test_run_playerled.cpp runs it standalone, the host is TbRun.cpp.
 #pragma once
 
+#include "../../../../ai/playerbot/DungeonPlanPolicy.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -40,6 +42,8 @@ struct Sight
     bool named = false;  // a boss or an object: said by name when a kill passes it
     bool absent = false; // a pack or boss that is not there now (not spawned): not named, and not a kill
     bool beside = false; // he stands within kWalkedPastYd of it now, on its floor
+    bool room = false;   // a wait_clear row: it closes by itself, at its turn, when `clear`
+    bool clear = false;  // ... nothing hostile lives in its radius
 };
 
 // The wait at the door: what to do with one bot while its player is dead or away.
@@ -158,6 +162,45 @@ inline std::string DeadNames(std::vector<std::string> const& names)
     return out;
 }
 
+// Whether a row asks anything of the player. The rest (walks, rests, holds) are never named and close at once; a loot row
+// asks only when something later needs its item.
+inline bool Asks(ai::PlanStepKind kind, bool neededLater)
+{
+    using K = ai::PlanStepKind;
+    switch (kind)
+    {
+        case K::Pull: case K::Boss: case K::Open: case K::UseOn: case K::UseItem: case K::WaitObject: case K::WaitClear:
+        case K::Ritual: case K::Gossip: case K::Quest:
+            return true;
+        case K::Loot:
+            return neededLater;
+        default:
+            return false;
+    }
+}
+
+// The player's words for a row, from what it is about (`name`, may be empty): never the row's comment or kind name.
+inline std::string What(ai::PlanStepKind kind, std::string const& name, bool door)
+{
+    using K = ai::PlanStepKind;
+    auto const of = [&name](char const* verb, char const* unnamed)
+    {
+        return verb + (name.empty() ? std::string(unnamed) : name);
+    };
+    switch (kind)
+    {
+        case K::Pull: return of("pull ", "the pack");
+        case K::Boss: return of("boss ", "of this place");
+        case K::Open: return of("open ", "the door");
+        case K::WaitObject: return door ? of("open ", "the door") : of("use ", "it");
+        case K::UseOn: case K::UseItem: case K::Ritual: return of("use ", "it");
+        case K::Gossip: case K::Quest: return of("talk to ", "them");
+        case K::Loot: return of("loot ", "it");
+        case K::WaitClear: return name.empty() ? std::string("clear the room") : "clear the room, " + name + " is left";
+        default: return std::string();
+    }
+}
+
 enum class Mark : std::uint8_t { Open, Done, Passed, Skipped };
 
 struct State
@@ -227,7 +270,12 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
             }
     for (std::size_t i = 0; i < steps.size() && n.current == kNone; ++i)
         if (steps[i].shown && !steps[i].absent && s.mark[i] == Mark::Open)
-            n.current = i;
+        {
+            if (steps[i].room && steps[i].clear)
+                s.mark[i] = Mark::Done;     // its turn, and nothing is left in it
+            else
+                n.current = i;
+        }
     n.changed = !s.read || n.current != s.current;
     n.finished = n.current == kNone;
     s.current = n.current;
