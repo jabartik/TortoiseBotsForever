@@ -2134,7 +2134,7 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
 void AnswerNoPathStepBack(RunRec& rec)
 {
     DungeonRun::Run& run = rec.run;
-    if (run.noPathBack.phase != NoPathBack::Phase::Read)
+    if (run.noPathBack.phase != NoPathBack::StepPhase::Read)
         return;
     perfguard::ScopedWork perfStepBack("pass", "run", "nopath-step-back");
     NoPathBack::Found const found = FindNoPathStepBack(ObjectAccessor::FindPlayer(rec.leader), run.noPathBack);

@@ -78,7 +78,7 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
 OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather = false, uint32 losSerial = 0);
 
 // TortoiseBots.Run.NoPathStepBack: call after DungeonRun::OrderRefused. A run that now waits for the spot of its one step
-// back (NoPathBack::Phase::Read) gets it at once, or none and pauses; any other run is left alone.
+// back (NoPathBack::StepPhase::Read) gets it at once, or none and pauses; any other run is left alone.
 void AnswerNoPathStepBack(RunRec& rec);
 
 // Orders accepted earlier whose queued work FAILED when the bot's engine ran it (or never ran within 20 s). Each is reported once, with the order text the

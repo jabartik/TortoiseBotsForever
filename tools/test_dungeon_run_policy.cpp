@@ -122192,7 +122192,7 @@ static void TestNoPathStepBackPlaysOneStepAndReaches()
         Run r = AtTheLip(plan, f, move);
         CHECK(move == "move 40.0 0.0 0.0");
         OrderRefused(r, move, kNoRouteAnswer, &f);
-        CHECK(r.state == State::Running && r.noPathBack.phase == NoPathBack::Phase::Read);
+        CHECK(r.state == State::Running && r.noPathBack.phase == NoPathBack::StepPhase::Read);
         std::vector<NoPathBack::Spot> const spots = NoPathBack::Candidates(r.noPathBack, {0, 0, 0}, {40, 0, 0});
         CHECK(!spots.empty() && spots.front().x == -4.0f && spots.front().y == 0.0f);
         NoPathStepBackRead(r, true, spots.front().x, spots.front().y, spots.front().z);
@@ -122203,7 +122203,7 @@ static void TestNoPathStepBackPlaysOneStepAndReaches()
         CHECK(Tick(r, f).empty()); // still on the way: nothing else goes out
         f.leadX = -3.6f;           // on the spot
         CHECK(Tick(r, f) == move); // the same order, once more
-        CHECK(r.state == State::Running && r.noPathBack.phase == NoPathBack::Phase::Idle && r.step == 0);
+        CHECK(r.state == State::Running && r.noPathBack.phase == NoPathBack::StepPhase::Idle && r.step == 0);
         // Accepted: the walk goes on as ever, no second step, and the row is reached.
         std::string order;
         for (float x : {0.0f, 10.0f, 25.0f, 40.0f, 40.0f, 40.0f})
@@ -122228,7 +122228,7 @@ static void TestNoPathStepBackPausesAsBefore()
         std::string move;
         Run r = AtTheLip(plan, f, move);
         OrderRefused(r, move, kNoRouteAnswer, &f);
-        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::Phase::Idle);
+        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
         CHECK(r.noPathBack.trail.empty()); // key off: nothing is even remembered
         today = r.note;
         CHECK(today.find("cmd move 40.0 0.0 0.0 refused: unreachable") == 0);
@@ -122252,7 +122252,7 @@ static void TestNoPathStepBackPausesAsBefore()
         f.leadX = -4.0f;
         CHECK(Tick(r, f) == move);
         OrderRefused(r, move, kNoRouteAnswer, &f);
-        CHECK(r.state == State::Paused && r.note == today && r.noPathBack.phase == NoPathBack::Phase::Idle);
+        CHECK(r.state == State::Paused && r.note == today && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
         CHECK(Resume(r, ResumeKind::Automatic));
         OrderRefused(r, move, kNoRouteAnswer, &f);
         CHECK(r.state == State::Paused);
@@ -122270,7 +122270,7 @@ static void TestNoPathStepBackPausesAsBefore()
         f.leadInWater = why == 4;
         f.leadOnTransport = why == 5;
         OrderRefused(r, move, kNoRouteAnswer, why == 6 ? nullptr : &f);
-        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::Phase::Idle);
+        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
     }
     // Other refusals are not NOPATH.
     for (char const* answer : {
@@ -122283,7 +122283,7 @@ static void TestNoPathStepBackPausesAsBefore()
         std::string move;
         Run r = AtTheLip(plan, f, move);
         OrderRefused(r, move, answer, &f);
-        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::Phase::Idle);
+        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
     }
 }
 
@@ -122312,7 +122312,7 @@ static void TestNoPathStepBackIsBounded()
         NoPathStepBackRead(r, true, -4, 0, 0);
         f.anyInCombat = f.leadInCombat = true;
         Tick(r, f);
-        CHECK(r.noPathBack.phase == NoPathBack::Phase::Idle && r.state == State::Running);
+        CHECK(r.noPathBack.phase == NoPathBack::StepPhase::Idle && r.state == State::Running);
     }
     { // the step's own order refused: today's pause, naming the refused move
         Facts f = Party(0);

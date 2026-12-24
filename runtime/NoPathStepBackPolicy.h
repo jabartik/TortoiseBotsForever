@@ -51,7 +51,7 @@ struct Pack
     float reachYd = 0.0f;
 };
 
-enum class Phase : std::uint8_t
+enum class StepPhase : std::uint8_t
 {
     Idle,
     Read,   // the refusal would pause: the host looks for a spot now (NoPathStepBackRead answers at once)
@@ -60,7 +60,7 @@ enum class Phase : std::uint8_t
 
 struct Memory
 {
-    Phase phase = Phase::Idle;
+    StepPhase phase = StepPhase::Idle;
     std::size_t step = static_cast<std::size_t>(-1); // the plan step the one try was spent on
     std::string order;                  // the refused order as sent, sent once more after the step
     std::string answer;                 // its refusal: the pause's own, should no step be taken

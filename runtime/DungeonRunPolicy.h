@@ -8064,7 +8064,7 @@ inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
     r.adjustAsk = AdjustAsk{};
-    r.noPathBack.phase = NoPathBack::Phase::Idle; // a resume sends its own orders (the step's one try stays spent)
+    r.noPathBack.phase = NoPathBack::StepPhase::Idle; // a resume sends its own orders (the step's one try stays spent)
     r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
     r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
@@ -12180,7 +12180,7 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     // bots out of a later ritual's gather; the retry itself is not given back by a return (ritualRetryStep).
     r.ritualExclude.clear();
     r.unreachableSkips.clear(); // a step done (MoveRefusedUnreachable puts its own skips back)
-    r.noPathBack.phase = NoPathBack::Phase::Idle;
+    r.noPathBack.phase = NoPathBack::StepPhase::Idle;
     r.noPathBack.step = static_cast<std::size_t>(-1); // ... and the next step has its own step back
     r.unreachableMovePauses = 0; // a step done: a later return to it (a wipe go-back) starts its count over
     r.unreachableMovePaused = false;
@@ -16726,19 +16726,19 @@ inline void PauseRefusedOrder(Run& r, const std::string& order, const std::strin
     r.unreachableMovePaused = unreachableStop;
 }
 
-// The host's answer to Phase::Read, given at once: the spot both paths were read for, or none (the pause, as before).
+// The host's answer to StepPhase::Read, given at once: the spot both paths were read for, or none (the pause, as before).
 TB_RUN_FN void NoPathStepBackRead(Run& r, bool found, float x, float y, float z)
 {
     NoPathBack::Memory& step = r.noPathBack;
-    if (step.phase != NoPathBack::Phase::Read)
+    if (step.phase != NoPathBack::StepPhase::Read)
         return;
     if (!found)
     {
-        step.phase = NoPathBack::Phase::Idle;
+        step.phase = NoPathBack::StepPhase::Idle;
         PauseRefusedOrder(r, WithoutStayRange(step.order), step.answer);
         return;
     }
-    step.phase = NoPathBack::Phase::Walk;
+    step.phase = NoPathBack::StepPhase::Walk;
     step.spot = NoPathBack::Spot{x, y, z};
     step.sent = false;
     step.ms = 0;
@@ -16751,16 +16751,16 @@ TB_RUN_FN void NoPathStepBackRead(Run& r, bool found, float x, float y, float z)
 inline bool NoPathStepBackTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     NoPathBack::Memory& step = r.noPathBack;
-    if (step.phase == NoPathBack::Phase::Idle || r.state != State::Running)
+    if (step.phase == NoPathBack::StepPhase::Idle || r.state != State::Running)
         return false;
-    if (step.phase == NoPathBack::Phase::Read)
+    if (step.phase == NoPathBack::StepPhase::Read)
     {
         NoPathStepBackRead(r, false, 0.0f, 0.0f, 0.0f); // no host answered: never a run that stands for ever
         return true;
     }
     if (r.step != step.step || !LeadFreeToStepBack(r, f))
     {
-        step.phase = NoPathBack::Phase::Idle;
+        step.phase = NoPathBack::StepPhase::Idle;
         return false;
     }
     step.ms += dt;
@@ -16772,7 +16772,7 @@ inline bool NoPathStepBackTick(Run& r, const Facts& f, std::uint32_t dt, std::st
     else if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, step.spot.x, step.spot.y, step.spot.z) <= NoPathBack::kArriveYd ||
         step.ms >= NoPathBack::kWalkCapMs)
     {
-        step.phase = NoPathBack::Phase::Idle;
+        step.phase = NoPathBack::StepPhase::Idle;
         order = step.order;
         r.walkStillMs = 0;
         r.note = "one step taken after a refused move: sending " + order + " once more";
@@ -16787,10 +16787,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
     // TortoiseBots.Run.NoPathStepBack: the step's own order refused: the pause of the move it was taken for.
-    if (r.noPathBack.phase == NoPathBack::Phase::Walk && r.noPathBack.sent &&
+    if (r.noPathBack.phase == NoPathBack::StepPhase::Walk && r.noPathBack.sent &&
         order == MoveOrder(r.noPathBack.spot.x, r.noPathBack.spot.y, r.noPathBack.spot.z, false))
     {
-        r.noPathBack.phase = NoPathBack::Phase::Idle;
+        r.noPathBack.phase = NoPathBack::StepPhase::Idle;
         PauseRefusedOrder(r, WithoutStayRange(r.noPathBack.order), r.noPathBack.answer);
         return;
     }
@@ -17874,7 +17874,7 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // TortoiseBots.Run.NoPathStepBack: one short step and the same order once more, before the pause.
     if (NoPathStepBackWanted(r, order, answer, facts))
     {
-        r.noPathBack.phase = NoPathBack::Phase::Read;
+        r.noPathBack.phase = NoPathBack::StepPhase::Read;
         r.noPathBack.step = r.step;
         r.noPathBack.order = sent;
         r.noPathBack.answer = answer;

@@ -217,7 +217,7 @@ namespace DecisionCapture {
 #define TB_DCAP_ENUMVALUES_Run_WalkCover(X) X(0) X(1) X(2)
 #define TB_DCAP_ENUMVALUES_State(X) X(0) X(1) X(2)
 #define TB_DCAP_ENUMVALUES_Phase(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8)
-#define TB_DCAP_ENUMVALUES_Phase(X) X(0) X(1) X(2)
+#define TB_DCAP_ENUMVALUES_StepPhase(X) X(0) X(1) X(2)
 #define TB_DCAP_ENUMVALUES_RezClass(X) X(0) X(1) X(2) X(3) X(4)
 #define TB_DCAP_ENUMVALUES_BossTacticKind(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29)
 #define TB_DCAP_ENUMVALUES_LegNeedMode(X) X(0) X(1) X(2) X(3)
@@ -241,7 +241,7 @@ namespace DecisionCapture {
     E(Run_WalkCover, TortoiseBots::DungeonRun::Run::WalkCover) \
     E(State, TortoiseBots::DungeonRun::State) \
     E(Phase, TortoiseBots::DungeonRun::sneak::Phase) \
-    E(Phase, TortoiseBots::NoPathBack::Phase) \
+    E(StepPhase, TortoiseBots::NoPathBack::StepPhase) \
     E(RezClass, TortoiseBots::RezHold::RezClass) \
     E(BossTacticKind, ai::BossTacticKind) \
     E(LegNeedMode, ai::LegNeedMode) \
@@ -2871,7 +2871,7 @@ struct State
   seenCount: std::uint32_t
   who: std::string
 struct Memory
-  phase: Phase
+  phase: StepPhase
   step: std::size_t
   order: std::string
   answer: std::string
@@ -3008,7 +3008,7 @@ enum Run::StrandSeen: Unseen=0,Near=1,Moved=2
 enum Run::WalkCover: None=0,Party=1,Member=2
 enum State: Running=0,Paused=1,Done=2
 enum Phase: Off=0,Clear=1,Gather=2,Ready=3,Pets=4,Drink=5,Walk=6,Seen=7,Player=8
-enum Phase: Idle=0,Read=1,Walk=2
+enum StepPhase: Idle=0,Read=1,Walk=2
 enum RezClass: None=0,Priest=1,Paladin=2,Shaman=3,Druid=4
 enum BossTacticKind: None=0,Interrupt=1,KillFirst=2,Behind=3,AvoidCast=4,TankHold=5,HoldKill=6,OneAtATime=7,LinkedDeath=8,DpsHoldAfter=9,DispelPriority=10,FleeOnAura=11,FreezeOnAura=12,TauntAfterCast=13,SwapOnAura=14,UseObject=15,SeekAura=16,PullGate=17,Spread=18,NeedsAura=19,BurnMana=20,RangedOnly=21,ThreatSuccessor=22,Anchor=23,TankIgnore=24,SeekPull=25,GateHold=26,TankPost=27,AddCrew=28,HealReserve=29
 enum LegNeedMode: None=0,Optional=1,Door=2,Blocking=3
@@ -3017,7 +3017,7 @@ enum LegNeedMode: None=0,Optional=1,Door=2,Blocking=3
 enum TacticMode: Default=0,Now=1,Clear=2,Never=3,Away=4,ToTank=5,Engage=6,Blink=7,UntilTank=8,Invalid=9,TankAnchor=10,Assigned=11,All=12,Strict=13,HoldSpot=14,WithHealers=15
 )TBSCHEMA";
 
-inline constexpr char kDecisionSchemaHash[] = "92816288a8abe816";
+inline constexpr char kDecisionSchemaHash[] = "e42887d3f2491f92";
 
 struct DecisionSampleField
 {
