@@ -159,7 +159,11 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     RunTraceService& service = RunTraceService::Instance();
     if (verb == "status")
-        return Say(handler, service.Status(true));
+    {
+        Player* sender = SenderPlayer(handler);
+        return Say(handler, service.Status(RunTrace::TraceViewer{
+            sender ? GuidKeyCompat(sender->GetGUID()) : 0, true }));
+    }
 
     if (verb == "stop")
     {
@@ -170,7 +174,8 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             return Say(handler, "Invalid run id: use 1-64 letters, digits, '.', '_' or '-'.");
         Player* sender = SenderPlayer(handler);
         std::string message;
-        service.Stop(asked, sender ? GuidKeyCompat(sender->GetGUID()) : 0, "stop", message);
+        service.Stop(asked, RunTrace::TraceViewer{
+            sender ? GuidKeyCompat(sender->GetGUID()) : 0, true }, "stop", message);
         return Say(handler, message);
     }
 
@@ -248,6 +253,7 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     // run alive and the GM-only check above is not re-asked. A GM who typed the command uses their own guid (TB's rule:
     // the trace ends when the requester leaves).
     params.requesterGuid = GuidKeyCompat(sender ? sender->GetGUID() : anchor->GetGUID());
+    params.requesterIsGm = true;
     params.mayRecord = &MayRecordBot;
     params.wholeParty = scope != "bot";
     params.anchorGuid = GuidKeyCompat(anchor->GetGUID());

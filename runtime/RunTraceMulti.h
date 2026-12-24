@@ -27,6 +27,13 @@ namespace RunTrace
 
 constexpr size_t kMaxTraces = 4;
 
+// Who is asking about a trace: the caller's guid and whether it is a GameMaster.
+struct TraceViewer
+{
+    uint64_t guid = 0;
+    bool isGm = false;
+};
+
 struct TraceSlotInfo
 {
     std::string runId;
@@ -35,6 +42,17 @@ struct TraceSlotInfo
     uint64_t anchorGuid = 0;
     bool wholeParty = true;
 };
+
+// A GameMaster or the player who started the trace may read its detail and stop it.
+inline bool MaySeeTrace(uint64_t requesterGuid, TraceViewer const& viewer)
+{
+    return MaySeeRunDetail(viewer.isGm, viewer.guid != 0 && viewer.guid == requesterGuid);
+}
+
+inline bool MaySeeTrace(TraceSlotInfo const& info, TraceViewer const& viewer)
+{
+    return MaySeeTrace(info.requesterGuid, viewer);
+}
 
 enum class StartStatus
 {
@@ -46,7 +64,8 @@ enum class StartStatus
 struct StartCheck
 {
     StartStatus status = StartStatus::Ok;
-    std::string busyRunId;  // the trace that already records a bot of the scope
+    // "trace <run_id>", or "another trace" when the caller may not see it.
+    std::string busyLabel;
 };
 
 enum class StopKind
@@ -54,7 +73,8 @@ enum class StopKind
     None,
     One,
     Ambiguous,  // more than one running, none or several match the caller
-    NotFound    // a run id was named but is not running
+    NotFound,   // a run id was named but is not running
+    Forbidden   // the caller may not stop the chosen trace
 };
 
 struct StopChoice
@@ -71,12 +91,13 @@ public:
     using RouteMap = std::unordered_map<uint64_t, size_t>;
 
     // World thread. Full when all four slots run; otherwise BotBusy naming the
-    // running trace that already records any bot of `scope`.
-    StartCheck CheckStart(std::vector<uint64_t> const& scope) const
+    // running trace that already records any bot of `scope` (or "another trace"
+    // when the caller may not see it).
+    StartCheck CheckStart(std::vector<uint64_t> const& scope, TraceViewer const& viewer) const
     {
         for (Slot const& slot : slots_)
             if (!slot.running)
-                return CheckStartWithFreeSlot(scope);
+                return CheckStartWithFreeSlot(scope, viewer);
         return StartCheck{ StartStatus::Full, std::string() };
     }
 
@@ -158,6 +179,14 @@ public:
     {
         return slot < kMaxTraces && slots_[slot].running ? &slots_[slot].info : nullptr;
     }
+    size_t RunningCount() const
+    {
+        size_t count = 0;
+        for (Slot const& slot : slots_)
+            if (slot.running)
+                ++count;
+        return count;
+    }
     std::vector<std::string> RunningIds() const
     {
         std::vector<std::string> ids;
@@ -166,76 +195,111 @@ public:
                 ids.push_back(slot.info.runId);
         return ids;
     }
+    // Names the caller may see; any hidden trace appears once as "another trace".
+    std::vector<std::string> RunningIdsFor(TraceViewer const& viewer) const
+    {
+        std::vector<std::string> ids;
+        bool hidden = false;
+        for (Slot const& slot : slots_)
+            if (slot.running)
+            {
+                if (MaySeeTrace(slot.info, viewer))
+                    ids.push_back(slot.info.runId);
+                else if (!hidden)
+                {
+                    ids.push_back("another trace");
+                    hidden = true;
+                }
+            }
+        return ids;
+    }
+    bool MaySee(size_t slot, TraceViewer const& viewer) const
+    {
+        return slot < kMaxTraces && slots_[slot].running && MaySeeTrace(slots_[slot].info, viewer);
+    }
+    bool MayStop(size_t slot, TraceViewer const& viewer) const { return MaySee(slot, viewer); }
 
-    // World thread. Stop by run id: that trace only, else NotFound with the
-    // running ids listed.
-    StopChoice FindStopById(std::string const& runId) const
+    // True when no other running trace holds the bot now: the trace may drop
+    // the engine listeners it shares with a bot another trace took over.
+    bool MayDetach(size_t slot, uint64_t botGuid) const
+    {
+        size_t const holder = Route(botGuid);
+        return holder == kNoSlot || holder == slot;
+    }
+
+    // World thread. Stop by run id: that trace only when the caller may stop
+    // it, Forbidden otherwise; NotFound lists the running ids the caller sees.
+    StopChoice FindStopById(std::string const& runId, TraceViewer const& viewer) const
     {
         StopChoice choice;
-        bool any = false;
+        size_t match = kNoSlot;
         for (size_t i = 0; i < kMaxTraces; ++i)
-        {
-            if (!slots_[i].running)
-                continue;
-            any = true;
-            choice.runIds.push_back(slots_[i].info.runId);
-            if (slots_[i].info.runId == runId && choice.kind == StopKind::None)
+            if (slots_[i].running && slots_[i].info.runId == runId)
             {
-                choice.kind = StopKind::One;
-                choice.slot = i;
+                match = i;
+                break;
             }
-        }
-        if (choice.kind == StopKind::One)
+        if (match == kNoSlot)
         {
-            choice.runIds.clear();
+            choice.kind = RunningCount() == 0 ? StopKind::None : StopKind::NotFound;
+            if (choice.kind == StopKind::NotFound)
+                choice.runIds = RunningIdsFor(viewer);
             return choice;
         }
-        choice.kind = any ? StopKind::NotFound : StopKind::None;
+        if (!MayStop(match, viewer))
+        {
+            choice.kind = StopKind::Forbidden;
+            return choice;
+        }
+        choice.kind = StopKind::One;
+        choice.slot = match;
         return choice;
     }
 
-    // World thread. Stop without a run id: the only running trace, or the one
-    // that belongs to the caller; with more than one running and none or
-    // several matching, Ambiguous with every running id listed.
-    StopChoice FindStopOwn(std::array<bool, kMaxTraces> const& belongsToCaller) const
+    // World thread. Stop without a run id: the only running trace when the
+    // caller may stop it, or the caller's own trace; with more than one running
+    // and none or several matching, Ambiguous with the ids the caller sees.
+    StopChoice FindStopOwn(TraceViewer const& viewer) const
     {
         StopChoice choice;
         size_t matches = 0;
         size_t matchSlot = kNoSlot;
+        size_t running = 0;
         for (size_t i = 0; i < kMaxTraces; ++i)
         {
             if (!slots_[i].running)
                 continue;
-            choice.runIds.push_back(slots_[i].info.runId);
-            if (belongsToCaller[i])
+            ++running;
+            if (MayStop(i, viewer))
             {
                 ++matches;
                 matchSlot = i;
             }
         }
-        if (choice.runIds.empty())
+        if (running == 0)
         {
             choice.kind = StopKind::None;
             return choice;
         }
-        if (choice.runIds.size() == 1)
+        if (running == 1)
         {
-            choice.kind = StopKind::One;
-            choice.slot = 0;
-            for (size_t i = 0; i < kMaxTraces; ++i)
-                if (slots_[i].running)
-                    choice.slot = i;
-            choice.runIds.clear();
+            if (matches == 1)
+            {
+                choice.kind = StopKind::One;
+                choice.slot = matchSlot;
+            }
+            else
+                choice.kind = StopKind::Forbidden;
             return choice;
         }
         if (matches == 1)
         {
             choice.kind = StopKind::One;
             choice.slot = matchSlot;
-            choice.runIds.clear();
             return choice;
         }
         choice.kind = StopKind::Ambiguous;
+        choice.runIds = RunningIdsFor(viewer);
         return choice;
     }
 
@@ -246,7 +310,7 @@ private:
         TraceSlotInfo info;
     };
 
-    StartCheck CheckStartWithFreeSlot(std::vector<uint64_t> const& scope) const
+    StartCheck CheckStartWithFreeSlot(std::vector<uint64_t> const& scope, TraceViewer const& viewer) const
     {
         for (Slot const& slot : slots_)
         {
@@ -256,7 +320,8 @@ private:
                 if (guid != 0)
                     for (uint64_t held : slot.info.scope)
                         if (held == guid)
-                            return StartCheck{ StartStatus::BotBusy, slot.info.runId };
+                            return StartCheck{ StartStatus::BotBusy,
+                                MaySeeTrace(slot.info, viewer) ? "trace " + slot.info.runId : "another trace" };
         }
         return StartCheck{ StartStatus::Ok, std::string() };
     }

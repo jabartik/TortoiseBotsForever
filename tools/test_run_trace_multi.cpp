@@ -1,6 +1,7 @@
 // Standalone tests for the multi-trace policy (runtime/RunTraceMulti.h): up to
 // four run traces at once, each bot in at most one trace, routing a hook by
-// bot guid, and choosing which trace a stop ends.
+// bot guid, per-trace permission for status and stop, and choosing which trace
+// a stop ends.
 //
 // Build and run:
 //   g++ -std=c++17 -Wall -Wextra tools/test_run_trace_multi.cpp -o /tmp/test_run_trace_multi
@@ -8,7 +9,6 @@
 
 #include "../runtime/RunTraceMulti.h"
 
-#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -44,6 +44,11 @@ static TraceSlotInfo Slot(std::string const& runId, std::vector<uint64_t> const&
     return info;
 }
 
+static TraceViewer Viewer(uint64_t guid, bool isGm = false)
+{
+    return TraceViewer{ guid, isGm };
+}
+
 // Two traces at once: each bot routes to its own trace, and a scope update
 // never lets the other trace take it.
 static void TestTwoTracesRecordOwnBots()
@@ -66,28 +71,40 @@ static void TestTwoTracesRecordOwnBots()
     CHECK_EQ(reg.Route(23), 1u);
 }
 
-// A bot already in one trace refuses a second trace and names the first.
+// A bot already in one trace refuses a second trace and names the first only
+// to a caller who may see it; a stranger sees "another trace".
 static void TestRefusalForBotInTwoTraces()
 {
     MultiTraceRegistry reg;
-    reg.Begin(0, Slot("r1", {11, 12}));
+    reg.Begin(0, Slot("r1", {11, 12}, 1));
 
-    StartCheck busy = reg.CheckStart({12, 30});
+    StartCheck busy = reg.CheckStart({12, 30}, Viewer(1));
     CHECK(busy.status == StartStatus::BotBusy);
-    CHECK_EQ(busy.busyRunId, std::string("r1"));
+    CHECK_EQ(busy.busyLabel, std::string("trace r1"));
 
-    StartCheck ok = reg.CheckStart({30, 31});
+    StartCheck hidden = reg.CheckStart({12, 30}, Viewer(2));
+    CHECK(hidden.status == StartStatus::BotBusy);
+    CHECK_EQ(hidden.busyLabel, std::string("another trace"));
+
+    StartCheck gm = reg.CheckStart({12, 30}, Viewer(0, true));
+    CHECK(gm.status == StartStatus::BotBusy);
+    CHECK_EQ(gm.busyLabel, std::string("trace r1"));
+
+    StartCheck ok = reg.CheckStart({30, 31}, Viewer(2));
     CHECK(ok.status == StartStatus::Ok);
 }
 
-// Stopping by run id ends that trace only.
+// Stopping by run id ends that trace only, and needs the right on that trace.
 static void TestStopByNameLeavesOtherRunning()
 {
     MultiTraceRegistry reg;
-    reg.Begin(0, Slot("r1", {11}));
-    reg.Begin(1, Slot("r2", {21}));
+    reg.Begin(0, Slot("r1", {11}, 1));
+    reg.Begin(1, Slot("r2", {21}, 2));
 
-    StopChoice pick = reg.FindStopById("r1");
+    StopChoice denied = reg.FindStopById("r1", Viewer(2));
+    CHECK(denied.kind == StopKind::Forbidden);
+
+    StopChoice pick = reg.FindStopById("r1", Viewer(1));
     CHECK(pick.kind == StopKind::One);
     CHECK_EQ(pick.slot, 0u);
     reg.End(pick.slot);
@@ -99,45 +116,62 @@ static void TestStopByNameLeavesOtherRunning()
     CHECK(reg.FindRunning("r1") == -1);
     CHECK(reg.FindRunning("r2") == 1);
 
-    StopChoice missing = reg.FindStopById("nope");
+    StopChoice missing = reg.FindStopById("nope", Viewer(1));
     CHECK(missing.kind == StopKind::NotFound);
     CHECK(missing.runIds.size() == 1);
-    CHECK_EQ(missing.runIds[0], std::string("r2"));
+    CHECK_EQ(missing.runIds[0], std::string("another trace"));
+
+    StopChoice missingGm = reg.FindStopById("nope", Viewer(0, true));
+    CHECK(missingGm.kind == StopKind::NotFound);
+    CHECK(missingGm.runIds.size() == 1);
+    CHECK_EQ(missingGm.runIds[0], std::string("r2"));
 }
 
-// Stop without a name: the only running trace, or the caller's one; with two
-// running and none (or several) matching the caller it refuses and lists them.
+// Stop without a name: the caller's one trace, or the only running trace when
+// the caller may stop it; with two running and none or several matching it
+// refuses and lists only the traces the caller may see.
 static void TestStopWithoutNameTwoRunning()
 {
     MultiTraceRegistry reg;
     reg.Begin(0, Slot("r1", {11}, 1));
     reg.Begin(1, Slot("r2", {21}, 2));
 
-    std::array<bool, kMaxTraces> none{};
-    StopChoice ambiguous = reg.FindStopOwn(none);
-    CHECK(ambiguous.kind == StopKind::Ambiguous);
-    CHECK(ambiguous.runIds.size() == 2);
-    CHECK_EQ(ambiguous.runIds[0], std::string("r1"));
-    CHECK_EQ(ambiguous.runIds[1], std::string("r2"));
+    StopChoice stranger = reg.FindStopOwn(Viewer(3));
+    CHECK(stranger.kind == StopKind::Ambiguous);
+    CHECK(stranger.runIds.size() == 1);
+    CHECK_EQ(stranger.runIds[0], std::string("another trace"));
 
-    std::array<bool, kMaxTraces> own{};
-    own[1] = true;
-    StopChoice one = reg.FindStopOwn(own);
-    CHECK(one.kind == StopKind::One);
-    CHECK_EQ(one.slot, 1u);
+    StopChoice ownerA = reg.FindStopOwn(Viewer(1));
+    CHECK(ownerA.kind == StopKind::One);
+    CHECK_EQ(ownerA.slot, 0u);
 
-    own[0] = true;
-    CHECK(reg.FindStopOwn(own).kind == StopKind::Ambiguous);
+    StopChoice ownerB = reg.FindStopOwn(Viewer(2));
+    CHECK(ownerB.kind == StopKind::One);
+    CHECK_EQ(ownerB.slot, 1u);
+
+    StopChoice gm = reg.FindStopOwn(Viewer(0, true));
+    CHECK(gm.kind == StopKind::Ambiguous);
+    CHECK(gm.runIds.size() == 2);
+    CHECK_EQ(gm.runIds[0], std::string("r1"));
+    CHECK_EQ(gm.runIds[1], std::string("r2"));
 
     reg.End(0);
     reg.End(1);
     reg.Begin(2, Slot("r3", {31}, 3));
-    StopChoice only = reg.FindStopOwn(none);
-    CHECK(only.kind == StopKind::One);
-    CHECK_EQ(only.slot, 2u);
+
+    StopChoice forbidden = reg.FindStopOwn(Viewer(1));
+    CHECK(forbidden.kind == StopKind::Forbidden);
+
+    StopChoice ownerR3 = reg.FindStopOwn(Viewer(3));
+    CHECK(ownerR3.kind == StopKind::One);
+    CHECK_EQ(ownerR3.slot, 2u);
+
+    StopChoice gmOnly = reg.FindStopOwn(Viewer(0, true));
+    CHECK(gmOnly.kind == StopKind::One);
+    CHECK_EQ(gmOnly.slot, 2u);
 
     reg.End(2);
-    CHECK(reg.FindStopOwn(none).kind == StopKind::None);
+    CHECK(reg.FindStopOwn(Viewer(0, true)).kind == StopKind::None);
 }
 
 // Shutdown ends every running trace and clears every route.
@@ -160,12 +194,98 @@ static void TestFifthIsRefused()
 {
     MultiTraceRegistry reg;
     for (size_t i = 0; i < kMaxTraces; ++i)
-        reg.Begin(i, Slot("r" + std::to_string(i), {100 + i}));
-    StartCheck fifth = reg.CheckStart({200});
+        reg.Begin(i, Slot("r" + std::to_string(i), {100 + i}, 1));
+    StartCheck fifth = reg.CheckStart({200}, Viewer(1));
     CHECK(fifth.status == StartStatus::Full);
 
     reg.End(2);
-    CHECK(reg.CheckStart({200}).status == StartStatus::Ok);
+    CHECK(reg.CheckStart({200}, Viewer(1)).status == StartStatus::Ok);
+}
+
+// Status detail and running-trace lists are decided per trace: owner A sees
+// r1, owner B sees r2, a GM sees both, a stranger sees neither name.
+static void TestStatusDetailPerTrace()
+{
+    TraceSlotInfo const a = Slot("r1", {11}, 1);
+    TraceSlotInfo const b = Slot("r2", {21}, 2);
+    TraceViewer const ownerA = Viewer(1);
+    TraceViewer const ownerB = Viewer(2);
+    TraceViewer const gm = Viewer(0, true);
+    TraceViewer const stranger = Viewer(3);
+
+    CHECK(MaySeeTrace(a, ownerA));
+    CHECK(!MaySeeTrace(a, ownerB));
+    CHECK(MaySeeTrace(a, gm));
+    CHECK(!MaySeeTrace(a, stranger));
+    CHECK(MaySeeTrace(b, ownerB));
+    CHECK(!MaySeeTrace(b, ownerA));
+    CHECK(MaySeeTrace(b, gm));
+    CHECK(!MaySeeTrace(b, stranger));
+
+    MultiTraceRegistry reg;
+    reg.Begin(0, a);
+    reg.Begin(1, b);
+
+    CHECK(reg.MaySee(0, ownerA));
+    CHECK(!reg.MaySee(1, ownerA));
+    CHECK(!reg.MaySee(0, ownerB));
+    CHECK(reg.MaySee(1, ownerB));
+    CHECK(reg.MaySee(0, gm));
+    CHECK(reg.MaySee(1, gm));
+
+    std::vector<std::string> idsA = reg.RunningIdsFor(ownerA);
+    CHECK(idsA.size() == 2);
+    CHECK_EQ(idsA[0], std::string("r1"));
+    CHECK_EQ(idsA[1], std::string("another trace"));
+
+    std::vector<std::string> idsB = reg.RunningIdsFor(ownerB);
+    CHECK(idsB.size() == 2);
+    CHECK_EQ(idsB[0], std::string("another trace"));
+    CHECK_EQ(idsB[1], std::string("r2"));
+
+    std::vector<std::string> idsGm = reg.RunningIdsFor(gm);
+    CHECK(idsGm.size() == 2);
+    CHECK_EQ(idsGm[0], std::string("r1"));
+    CHECK_EQ(idsGm[1], std::string("r2"));
+
+    std::vector<std::string> idsStranger = reg.RunningIdsFor(stranger);
+    CHECK(idsStranger.size() == 1);
+    CHECK_EQ(idsStranger[0], std::string("another trace"));
+}
+
+// A bot that leaves one traced party and joins another moves only after the
+// old trace drops it; the route changes once, and the old trace ending does
+// not claim the detach of a bot the new trace holds.
+static void TestBotMoveBetweenTraces()
+{
+    MultiTraceRegistry reg;
+    reg.Begin(0, Slot("r1", {11, 12}, 1));
+    reg.Begin(1, Slot("r2", {21}, 2));
+
+    std::vector<uint64_t> b1 = reg.AssignScope(1, {12, 21});
+    CHECK(b1.size() == 1);
+    CHECK_EQ(b1[0], 21u);
+    CHECK_EQ(reg.Route(12), 0u);
+
+    std::vector<uint64_t> a1 = reg.AssignScope(0, {11});
+    CHECK(a1.size() == 1);
+    CHECK_EQ(a1[0], 11u);
+    CHECK(reg.Route(12) == MultiTraceRegistry::kNoSlot);
+
+    std::vector<uint64_t> b2 = reg.AssignScope(1, {12, 21});
+    CHECK(b2.size() == 2);
+    CHECK_EQ(b2[0], 12u);
+    CHECK_EQ(b2[1], 21u);
+    CHECK_EQ(reg.Route(12), 1u);
+
+    reg.End(0);
+    CHECK_EQ(reg.Route(12), 1u);
+    CHECK(!reg.MayDetach(0, 12));
+    CHECK(reg.MayDetach(1, 12));
+
+    reg.End(1);
+    CHECK(reg.Route(12) == MultiTraceRegistry::kNoSlot);
+    CHECK(reg.MayDetach(1, 12));
 }
 
 int main()
@@ -176,6 +296,8 @@ int main()
     TestStopWithoutNameTwoRunning();
     TestShutdownWithTwo();
     TestFifthIsRefused();
+    TestStatusDetailPerTrace();
+    TestBotMoveBetweenTraces();
     std::printf("test_run_trace_multi: %d checks passed\n", checks);
     return 0;
 }

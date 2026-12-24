@@ -29,11 +29,11 @@ It is **off by default** (`AiPlayerbot.RunTrace.Enabled = 0`) and costs almost n
 
 - `party` (the default) follows the group of the sender, or of the party leader you name after `party`. The group must hold at least one bot with an AI. From the console you must name the leader (`party <leader>`).
 - `bot <Name>` follows one bot.
-- A bot belongs to at most one trace. Starting a trace for a bot or party that is already being recorded is refused and names the running trace.
+- A bot belongs to at most one trace. Starting a trace for a bot or party that is already being recorded is refused; the refusal names the running trace to its starter or a GameMaster, and says "another trace" to anyone else.
 - A run also ends by itself: size cap reached (`size_cap`), no bots for 10 s (`scope_lost`), config switch or bot AI off (`disabled`; a `start` with either off is refused), server shutdown (`shutdown`).
 - If the starter logs out, the run ends once the group has no bots for 10 s (`scope_lost`).
-- `.tb trace stop <run_id>` stops that trace only; an unknown run id is refused and the running trace ids are listed. A plain `.tb trace stop` stops the only running trace, or the caller's own trace; with several running and none matching the caller it refuses and lists them.
-- `.tb trace status` lists every running trace (and one still ending). Server shutdown ends all of them.
+- `.tb trace stop <run_id>` stops that trace only; an unknown run id is refused and the running trace ids the caller may see are listed. A plain `.tb trace stop` stops the caller's own trace, or the only running trace when the caller may stop it; with several running and none matching the caller it refuses and lists the traces the caller may see. Only a GameMaster or the player who started a trace may stop it.
+- `.tb trace status` lists every running trace the caller may see (and one still ending); a trace's run id and scope are named only to its starter or a GameMaster. Server shutdown ends all of them.
 
 `driver=<model>:<effort>:<run>` names what drove the run. It may stand anywhere after the run id, once, and takes 1-96 letters, digits and `. _ - : +`. It is written to the summary as `driver` and shown by the dashboard as self-reported: the server cannot verify it.
 

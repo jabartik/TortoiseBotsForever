@@ -56,6 +56,7 @@ struct RunTraceStartParams
     std::string scopeName;      // shown in the header and the status
     std::string requester;      // name, for the header
     uint64_t requesterGuid = 0; // who may stop it (besides a GM)
+    bool requesterIsGm = false; // the caller may read and stop every trace
     // True while the requester may record this bot (a GM, controls it, or
     // commands its group: RunTrace::MayRecordBot). Called for every bot of
     // the group at start and at every frame.
@@ -138,6 +139,7 @@ private:
     void FlushActions(bool all);
     void Finish(char const* reason, char const* status);
     void CompleteFinish();
+    // Detaches only the listeners of bots no other running trace holds now.
     void DetachAllListeners();
     std::string DirPath() const;
 
@@ -199,11 +201,15 @@ public:
     // World thread. False with `message` filled when the run cannot start.
     bool Start(StartParams const& params, std::string& message);
     // World thread. Stops the trace named by `askedRunId`, or (empty id) the
-    // only running trace / the caller's own trace; refuses and lists them when
-    // several run and none matches. False with `message` filled otherwise.
-    bool Stop(std::string const& askedRunId, uint64_t callerGuid, char const* reason, std::string& message);
-    // `detail`: name the run id and scope (RunTrace::MaySeeRunDetail).
-    std::string Status(bool detail) const;
+    // only running trace / the caller's own trace; refuses and lists the traces
+    // the caller may see when several run and none matches. The right to stop
+    // is asked for the chosen trace (RunTrace::MaySeeRunDetail). False with
+    // `message` filled otherwise.
+    bool Stop(std::string const& askedRunId, RunTrace::TraceViewer const& viewer, char const* reason,
+        std::string& message);
+    // Run id and scope are named per trace, only to a caller who may see it
+    // (RunTrace::MaySeeRunDetail).
+    std::string Status(RunTrace::TraceViewer const& viewer) const;
 
     // World thread, every world tick.
     void Update(uint32_t diff);
