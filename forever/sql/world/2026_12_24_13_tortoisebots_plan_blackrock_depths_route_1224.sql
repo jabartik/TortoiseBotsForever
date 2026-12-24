@@ -41,7 +41,6 @@ SET @rows_brdroute := @rows_brdroute = 958
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='blackrock_depths' AND `leg`=7 AND `seq`=26 AND `kind`='move' AND ABS(`x` - (789.565)) < 0.005 AND ABS(`y` - (-20.036)) < 0.005)=1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan`='blackrock_depths' AND `leg`=7 AND `seq`=104 AND `kind`='boss' AND `entry`=9156 AND ABS(`x` - (1009.75)) < 0.005 AND ABS(`y` - (-239.017)) < 0.005)=1;
 SET @legs_ok := IF((SELECT COUNT(*) FROM `ai_dungeon_leg` WHERE `plan`='blackrock_depths' AND ((`leg`=3 AND `name`='general_angerforge') OR (`leg`=4 AND `name`='golem_lord_argelmach') OR (`leg`=5 AND `name`='lord_incendius') OR (`leg`=6 AND `name`='fineous_darkvire')))=4,1,0);
-SET @need_ok := IF((SELECT COUNT(*) FROM `ai_dungeon_leg_need` WHERE `plan`='blackrock_depths')=0,1,0);
 SELECT @rows_brdroute AS guard_expect_1;
 DELETE FROM `ai_dungeon_step` WHERE @rows_brdroute=1 AND `plan`='blackrock_depths' AND `leg`=3 AND `seq`=35;
 DELETE FROM `ai_dungeon_step` WHERE @rows_brdroute=1 AND `plan`='blackrock_depths' AND `leg`=7 AND `seq` BETWEEN 21 AND 25;
@@ -74,5 +73,5 @@ UPDATE `ai_dungeon_leg` SET `name`='lord_incendius' WHERE @legs_ok=1 AND @rows_b
 UPDATE `ai_dungeon_leg` SET `name`='fineous_darkvire' WHERE @legs_ok=1 AND @rows_brdroute=1 AND `plan`='blackrock_depths' AND `leg`=4;
 UPDATE `ai_dungeon_leg` SET `name`='general_angerforge' WHERE @legs_ok=1 AND @rows_brdroute=1 AND `plan`='blackrock_depths' AND `leg`=5;
 UPDATE `ai_dungeon_leg` SET `name`='golem_lord_argelmach' WHERE @legs_ok=1 AND @rows_brdroute=1 AND `plan`='blackrock_depths' AND `leg`=6;
-INSERT INTO `ai_dungeon_leg_need` (`plan`,`leg`,`item`,`mode`,`pick`,`object`,`name`,`how`,`comment`) SELECT 'blackrock_depths',5,11000,2,250,161460,'Shadowforge Key','Dark Iron Legacy quest','brd-route: the Shadowforge Lock opens the bridge to General Angerforge' FROM DUAL WHERE @rows_brdroute=1 AND @need_ok=1;
+INSERT INTO `ai_dungeon_leg_need` (`plan`,`leg`,`item`,`mode`,`pick`,`object`,`name`,`how`,`comment`) SELECT 'blackrock_depths',5,11000,2,250,161460,'Shadowforge Key','Dark Iron Legacy quest','brd-route: the Shadowforge Lock opens the bridge to General Angerforge' FROM DUAL WHERE @rows_brdroute=1;
 COMMIT;
