@@ -96,6 +96,8 @@ battlegrounds, a player's own party and bot-only groups outside a run. A line wi
 
 A ground effect is read as wide as the server hits with it (its radius plus the bot's own reach, about 1.5 yards for a player). A step out of a cloud or a trap is not ordered again and not interrupted until the bot himself is clear of them (by 2 yards); the walk then goes on to its spot like any other, and his heals, taunts and reactions come back. The walk is stopped and a new spot chosen when an effect covers its end, when the bot has not moved for a second or, with `AiPlayerbot.AvoidAoePackGuard`, when the rest of the way would now wake an enemy. Another movement (a player's command, a run order, a teleport) takes over at once. A bot without a target looks for a clear spot all round, the near ones first. Steps away from a creature (a spinning boss, a mine, a damaging aura) are chosen again as before.
 
+With the key on, a flee (to a member, along the leader's trail or a step away) never takes a walk that enters such an effect, or goes deeper into one; with no other walk the bot stays and fights.
+
 Off: the step is chosen again about ten times a second.
 
 </details>

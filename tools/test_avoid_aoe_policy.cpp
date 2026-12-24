@@ -856,6 +856,20 @@ int main()
     }
     std::cout << "  [PASS] Diseased Ghoul 17742 cloud is a hazard, 12627 on the living ghoul is not\n";
 
+    // #1265 a flee never crosses a cloud: the mage's death of 2026-12-24 (cloud 206.2 128.7, 5 yd plus his reach). His step-out had
+    // reached 211.1 128.8, and "flee from area" then ordered him west to 195.9 127.4, through the centre.
+    {
+        std::vector<AoeHazardCircle> const ghoul = {{206.2f, 128.7f, 0.0f, 6.5f}};
+        CHECK(AoeWalkCrosses(ghoul, 211.1f, 128.8f, 0.0f, 195.9f, 127.4f));   // the death: inside, through the centre
+        CHECK(AoeWalkCrosses(ghoul, 214.0f, 128.7f, 0.0f, 195.9f, 127.4f));   // from outside, through it
+        CHECK(AoeWalkCrosses(ghoul, 211.1f, 128.8f, 0.0f, 207.0f, 128.7f));   // inside, deeper in
+        CHECK(!AoeWalkCrosses(ghoul, 211.1f, 128.8f, 0.0f, 221.0f, 129.0f));  // inside, straight out
+        CHECK(!AoeWalkCrosses(ghoul, 214.0f, 128.7f, 0.0f, 214.0f, 145.0f));  // outside, past it on his side
+        CHECK(!AoeWalkCrosses(ghoul, 214.0f, 128.7f, 20.0f, 195.9f, 127.4f)); // another floor's cloud
+        CHECK(!AoeWalkCrosses({}, 214.0f, 128.7f, 0.0f, 195.9f, 127.4f));
+    }
+    std::cout << "  [PASS] a flee walk through a cloud is a crossing, one away from it is not\n";
+
     // Inside a hostile dynamic object -> step out (the AvoidAuraWithDynamicObj
     // decision: DynObjIsHostileHazard gate, then the centre test). Failing
     // case before the sensor was real: the value was a stub, so this decision

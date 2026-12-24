@@ -46,6 +46,16 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertLess(tick.index("Tuning().hazardWalkOutFirm && !r.hazardRestGaveUp && HazardFirmTick"),
                         tick.index("const MemberFact* pick = nullptr;"))
 
+    def test_no_flee_walks_through_a_cloud(self):
+        """The mage of 2026-12-24: "flee from area" ran him back through the cloud his step-out had left."""
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        self.assertIn("return AoeWalkCrosses(clouds, bot->GetPositionX()", moves)
+        flee = moves[moves.index("bool MovementAction::Flee(Unit *target)"):moves.index("void MovementAction::ClearIdleState()")]
+        # the member it runs to, the manager's spot, the lead's trail and the step away
+        for spot in ("fleeTarget->GetPositionX(), fleeTarget->GetPositionY()))", "FleeCrossesCloud(ai, bot, rx, ry))",
+                     "FleeCrossesCloud(ai, bot, point.x, point.y))", "FleeCrossesCloud(ai, bot, cand.getX(), cand.getY()))"):
+            self.assertIn(spot, flee)
+
 
 if __name__ == "__main__":
     unittest.main()

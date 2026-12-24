@@ -103,6 +103,27 @@ namespace ai
         return hazard.radius > 0.0f && std::sqrt(dx * dx + dy * dy + dz * dz) < hazard.radius;
     }
 
+    // Whether the straight walk from (fx, fy, fz) to (tx, ty) enters a circle, or goes deeper into one it starts in. A walk that only
+    // leads away from the centre is no crossing. A circle more than kAoeWalkFloorDzYd above or below the walker is another floor's.
+    constexpr float kAoeWalkFloorDzYd = 5.0f;
+    inline bool AoeWalkCrosses(std::vector<AoeHazardCircle> const& hazards, float fx, float fy, float fz, float tx, float ty)
+    {
+        float const dx = tx - fx, dy = ty - fy;
+        float const squared = dx * dx + dy * dy;
+        for (AoeHazardCircle const& h : hazards)
+        {
+            if (h.radius <= 0.0f || std::fabs(h.z - fz) > kAoeWalkFloorDzYd)
+                continue;
+            float const t = squared > 0.0f ? std::max(0.0f, std::min(1.0f, ((h.x - fx) * dx + (h.y - fy) * dy) / squared)) : 0.0f;
+            float const nx = fx + dx * t - h.x, ny = fy + dy * t - h.y;
+            float const nearest = std::sqrt(nx * nx + ny * ny);
+            float const start = std::sqrt((fx - h.x) * (fx - h.x) + (fy - h.y) * (fy - h.y));
+            if (nearest < h.radius && nearest < start - 0.5f)
+                return true;
+        }
+        return false;
+    }
+
     // The effect's own circle: whether a unit that is not this bot (his target) stands in it. `radius` carries this bot's reach.
     inline bool InsideAoeEffect(AoeHazardCircle hazard, float x, float y, float z)
     {

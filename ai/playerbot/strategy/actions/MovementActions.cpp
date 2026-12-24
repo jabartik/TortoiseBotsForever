@@ -6420,6 +6420,17 @@ void MovementAction::WaitForReach(const Movement::PointsArray& path)
     WaitForReach(distance);
 }
 
+// #1265 AiPlayerbot.AvoidAoeKeepLanding: no flee walks through a creature's ground cloud. "flee from area" ran a mage from the spot his
+// step-out had reached straight back through the ghoul's cloud, and he died there (Scholomance, 2026-12-24).
+static bool FleeCrossesCloud(PlayerbotAI* botAi, Player* bot, float x, float y)
+{
+    if (!TortoiseBots::aoe::KeepLandingOn(bot))
+        return false;
+    std::vector<AoeHazardCircle> clouds;
+    CollectDamagingDynObjHazards(botAi, bot, clouds, true);
+    return AoeWalkCrosses(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y);
+}
+
 bool MovementAction::Flee(Unit *target)
 {
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
@@ -6635,6 +6646,9 @@ bool MovementAction::Flee(Unit *target)
         }
     }
 
+    if (fleeTarget && FleeCrossesCloud(ai, bot, fleeTarget->GetPositionX(), fleeTarget->GetPositionY()))
+        fleeTarget = nullptr;
+
     bool succeeded = false;
     if (fleeTarget)
     {
@@ -6719,6 +6733,8 @@ bool MovementAction::Flee(Unit *target)
             return false;
         }
 
+        if (FleeCrossesCloud(ai, bot, rx, ry))
+            return false;
         float const fleeHeading = WorldPosition(bot).GetAngleTo(
             WorldPosition(target->GetMapId(), rx, ry, rz));
         float const fleeStartDistance = sServerFacade.GetDistance2d(bot, target);
@@ -6775,7 +6791,7 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
         float const heading = botPos.GetAngleTo(WorldPosition(bot->GetMapId(), point.x, point.y, point.z));
         if (!lm.fleeFailures.IsHeadingFree(heading, nowMs))
             continue;
-        if (idleMobs.Wakes(point.x, point.y))
+        if (idleMobs.Wakes(point.x, point.y) || FleeCrossesCloud(ai, bot, point.x, point.y))
             continue;
         if (!target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
             continue;
@@ -6872,7 +6888,7 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
         if (cand.isInWater())
             continue;
 
-        if (idleMobs.Wakes(cand.getX(), cand.getY()))
+        if (idleMobs.Wakes(cand.getX(), cand.getY()) || FleeCrossesCloud(ai, bot, cand.getX(), cand.getY()))
             continue;
 
         if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
