@@ -141,6 +141,10 @@ These are the places the recorded runs stopped or lost members. Step numbers are
 - **Scout from step 900 (2026-12-22):** reached 951 of 951 steps of the live plan in 1,211 s with no pause and no helper during the run, but with 1 wipe (step 944) and 5 deaths; Magmus and the Emperor died.
 - Other scout segments ran on 2026-12-22; they are not quoted here.
 
+## Rows for core 0.1.44
+
+Blackrock Depths: the rows of the full run of 12-24. These rows are not proven yet.
+
 ## Known limits
 
 - **Draft plan.** The plan comment on dev still reads `plan v1, draft (not mapped, not live-checked)`; treat a stuck step as expected.

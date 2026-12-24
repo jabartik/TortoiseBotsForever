@@ -24,6 +24,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - New setting `TortoiseBots.Player.ReturnBotsMinutes` for a player's own bots after a lost connection; off by default.
 - Run prekill (test setup): a pack that a pull before the start step kills is now killed even when a later row lists it again, so a segment start no longer meets groups a real run would have killed; the reply counts them as `killed though listed again`. Real runs are unchanged.
 - Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: the rows of the full run of 12-24; not yet proven (#1265)
 - Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
 - Dungeon runs: a pause that only waited for you (too far off or offline) now ends by itself once you are back with your bots, and says so in chat

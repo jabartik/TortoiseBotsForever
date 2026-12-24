@@ -37934,6 +37934,7 @@ def test_zulfarrak_camp():
 CORE0143_PLAYED_ROWS = (
     ('2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql', 'city_of_dalaran', 175, 175, 137),
     ('2026_12_23_23_tortoisebots_plan_kroldok_stronghold_mugg_kill_first.sql', 'kroldok_stronghold', 134, 134, 146),
+    ('2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql', 'blackrock_depths', 958, 958, 928),
     ('2026_12_23_24_tortoisebots_plan_alcaz_prison_cazass_first.sql', 'alcaz_prison', 77, 80, 81),
     ('2026_12_23_25_tortoisebots_plan_razorfen_downs_glutton_first.sql', 'razorfen_downs', 488, 489, 210),
     ('2026_12_23_26_tortoisebots_plan_shadowfang_keep_stair_bottom_up.sql', 'shadowfang_keep', 314, 319, 138),
