@@ -125,6 +125,7 @@ namespace ai
 		void ChangeStrategy(const std::string& names);
 		void PrintStrategies(Player* requester, const std::string& engineType);
         std::string GetLastAction() { return lastAction; }
+        void ClearLastAction() { lastAction.clear(); }
         // The newest action the engine gave a verdict on, as parts (the remote commander's feed reads these
         // instead of cutting the joined lastAction text). Result letter: O ok, F failed, I impossible,
         // U useless, P prerequisites queued first, V dropped before running (veto or failure backoff),
@@ -136,8 +137,6 @@ namespace ai
         const Action* GetLastExecutedAction() const { return lastExecutedAction; }
         std::string const& GetLastExecutedTrigger() const { return lastExecutedTrigger; }
         BotState GetState() const { return state; }
-        int GetQueueSize() const { return queue.Size(); }
-        int GetTriggerCheckCount() const { return triggerCheckCount; }
         // Why trace (runtime/WhyTrace.cpp): whether an attached strategy still
         // defines an action name.
         bool HasActionNode(std::string const& name) const

@@ -29,7 +29,8 @@ namespace ai
                 Unit* unit = *i;
                 if(ai->IsSafe(unit))
                 {
-                    if ((ignoreLos || sServerFacade.IsWithinLOSInMap(bot, unit)) && AcceptUnit(unit))
+                    // The cheap test first: no sight ray for a unit the list drops anyway.
+                    if (AcceptUnit(unit) && (ignoreLos || sServerFacade.IsWithinLOSInMap(bot, unit)))
                         results.push_back(unit->GetGUID());
                 }
             }

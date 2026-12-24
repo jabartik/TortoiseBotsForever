@@ -104,7 +104,7 @@ void Write(std::uint32_t account, std::uint32_t map, std::uint32_t key, Plan con
 
 void LoadConfig()
 {
-    bool const now = sConfigMgr->GetBoolDefault("TortoiseBots.Player.BossPlans", true);
+    bool const now = sConfigMgr->GetBoolDefault("TortoiseBots.Player.BossPlans", true, true);
     if (g_enabled.exchange(now, std::memory_order_acq_rel) != now)
     {
         std::lock_guard<std::mutex> guard(Plans().lock);

@@ -58,18 +58,19 @@ inline void VisitGameObjectsAt(float x, float y, Map* map, std::list<GameObject*
     Cell::VisitAllObjects(x, y, map, searcher, range);
 }
 
-// World objects of the grid containers (the dynamic objects live there).
+// World objects of the grid containers (the dynamic objects live there). `mask` (GRID_MAP_TYPE_MASK_*) names the object
+// types the check can accept: the core then does not offer it any other type.
 template <class Check>
-inline void VisitGridObjects(WorldObject const* center, std::list<WorldObject*>& out, Check& check, float range)
+inline void VisitGridObjects(WorldObject const* center, std::list<WorldObject*>& out, Check& check, float range, uint32 mask)
 {
-    Trinity::WorldObjectListSearcher<Check> searcher(center, out, check);
+    Trinity::WorldObjectListSearcher<Check> searcher(center, out, check, mask);
     Cell::VisitGridObjects(center, searcher, range);
 }
 
 template <class Check>
-inline void VisitGridObjectsAt(float x, float y, Map* map, std::list<WorldObject*>& out, Check& check, float range)
+inline void VisitGridObjectsAt(float x, float y, Map* map, std::list<WorldObject*>& out, Check& check, float range, uint32 mask)
 {
-    Trinity::WorldObjectListSearcher<Check> searcher(PhasingHandler::GetEmptyPhaseShift(), out, check);
+    Trinity::WorldObjectListSearcher<Check> searcher(PhasingHandler::GetEmptyPhaseShift(), out, check, mask);
     Cell::VisitGridObjects(x, y, map, searcher, range);
 }
 

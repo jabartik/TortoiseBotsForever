@@ -13,6 +13,7 @@
 #include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbGuidKey.h"
 #include "MotionMaster.h"
@@ -866,9 +867,7 @@ std::unordered_map<uint64, StandLeashChaseRead>& StandLeashChaseReads()
 
 bool ai::StandLeashChasePathCacheOn()
 {
-    static std::atomic<bool> quiet{false};
-    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", true, quietRead);
+    return tbhost::livekeys::Get().chasePathCache;
 }
 
 bool ai::StandLeashHoldsMember(PlayerbotAI* ai, Player* bot)
@@ -1433,7 +1432,7 @@ bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float j
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkIdleGuard", false))
+    if (!tbhost::livekeys::Get().blinkIdleGuard)
         return false;
     if (!TortoiseBots::BotCommands::IsInRunningDungeonRun(bot))
         return false;
@@ -1663,9 +1662,7 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         // spline before it walks on, record it only when its remaining route and destination pass the same guard, and stop one that fails.
         if (!moveAlive || bot->movespline->Finalized())
             return;
-        static std::atomic<bool> livePathQuiet{false};
-        bool const quiet = livePathQuiet.exchange(true, std::memory_order_relaxed);
-        bool const livePath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LeashLivePath", false, quiet);
+        bool const livePath = tbhost::livekeys::Get().leashLivePath;
         if (!livePath)
             return;
         if (exemptOwns)

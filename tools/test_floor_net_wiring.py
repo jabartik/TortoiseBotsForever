@@ -54,12 +54,13 @@ class FloorNetWiring(unittest.TestCase):
 
     def test_thrown_net_guards_and_move(self):
         net = body(THROWN, "bool PutBackOnFloor(")
-        for needle in ('"TortoiseBots.Run.ThrownFloorNet", true', "IsBot()", "map->IsDungeon()", "PartyOnMap(bot)",
+        for needle in ('tbhost::livekeys::Get().thrownFloorNet', "IsBot()", "map->IsDungeon()", "PartyOnMap(bot)",
                        "InWaterAt(bot) || WaterAt(bot, map, x, y, z)", "bot->GetTransport() != nullptr", "bot->IsInFlight()", "map->GetStaticHeight(",
                        "engine::NavPolyAt(bot, x, y, floor,", "TeleportTo(bot->GetMapId(), x, y, floorZ"):
             self.assertIn(needle, net)
 
     def test_key_shipped_on(self):
+        self.assertIn('flag("TortoiseBots.Run.ThrownFloorNet", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
         self.assertIn("\nTortoiseBots.Run.ThrownFloorNet = 1\n", CONF)
 
 

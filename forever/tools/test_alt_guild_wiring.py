@@ -164,7 +164,7 @@ def check(src):
     code_host_h = strip_comments(src["host_h"])
 
     # ---- 2: the switch, off by default ----
-    if 'GetBoolDefault("TortoiseBots.World.AltGuildAccept", false)' not in code_host_cpp:
+    if 'GetBoolDefault("TortoiseBots.World.AltGuildAccept", false, true)' not in code_host_cpp:
         raise AssertionError("LoadConfig must read TortoiseBots.World.AltGuildAccept with a false fallback")
     if re.search(r"^TortoiseBots\.World\.AltGuildAccept = 0$", src["conf"], re.M) is None:
         raise AssertionError("the template must set TortoiseBots.World.AltGuildAccept = 0 (the code fallback)")

@@ -50,7 +50,7 @@ def check_config_load(s):
 
 def check_conf_key(s):
     assert re.search(r"^TortoiseBots\.AutoTools = 1$", s["conf"], re.M)
-    assert 'GetBoolDefault("TortoiseBots.AutoTools", true)' in s["host"]
+    assert 'GetBoolDefault("TortoiseBots.AutoTools", true, true)' in s["host"]
 
 
 def check_pool_free_guard_and_bag_store(s):

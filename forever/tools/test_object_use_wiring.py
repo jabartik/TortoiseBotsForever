@@ -252,12 +252,12 @@ def check_config(src):
                        ("TortoiseBots.RitualFill.HoldSeconds", "120"), ("TortoiseBots.ObjectUse.Commands", "0")):
         assert f"{key} = {value}" in conf, f"{key} = {value} in the template"
     service = strip_comments(src["service"])
-    assert 'sConfigMgr->GetBoolDefault("TortoiseBots.RitualFill.Enable", false, true)' in service, \
+    assert 'tbhost::livekeys::Get().ritualFill' in service, \
         "the automatic fill is off in the code fallback"
     block = re.search(r"#\s+TortoiseBots\.RitualFill\.Enable\n(.*?)\n\n", conf, re.S)
     assert block and re.search(r"Default:\s+0\b", block.group(1)), "the template states the fill's off default"
-    assert 'sConfigMgr->GetIntDefault("TortoiseBots.RitualFill.Range"' in service
-    assert 'sConfigMgr->GetIntDefault("TortoiseBots.RitualFill.HoldSeconds", 120' in service
+    assert "livekeys::Get().ritualFillRangeYd" in service
+    assert "livekeys::Get().ritualFillHoldSeconds" in service
     addon = src["addon"]
     for feature in ("ritual-fill", "ritual-fill-range", "ritual-fill-hold", "object-use"):
         assert f'"{feature}"' in addon, feature
@@ -456,7 +456,7 @@ def check_default_off(src):
     # A new player-control surface ships off: the code fallback, the template, the add-on row and every page that states
     # the default must agree (the rule the guild-invite and add-on-hint features follow).
     use = strip_comments(src["use"])
-    assert 'sConfigMgr->GetBoolDefault("TortoiseBots.ObjectUse.Commands", false, true)' in use, \
+    assert 'tbhost::livekeys::Get().objectUseCommands' in use, \
         "the chat words are off in the code fallback"
     conf = src["conf"]
     assert re.search(r"^TortoiseBots\.ObjectUse\.Commands = 0$", conf, re.M), "the template ships it off"

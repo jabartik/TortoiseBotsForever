@@ -46,7 +46,7 @@ RPG = read("forever/src/host/TbRpgHelpers.h")
 
 class RestJunkWiring(unittest.TestCase):
     def test_key_default_off_documented_and_read_at_config_load(self):
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false)', TUNING)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false, true)', TUNING)
         self.assertRegex(CONF, r"(?m)^TortoiseBots\.Run\.JunkAtRests = 0$")
         self.assertIn("`TortoiseBots.Run.JunkAtRests`", DOC)
         block = re.search(r"(?:^#.*\n|\n)+^TortoiseBots\.Run\.JunkAtRests\s*=", CONF, re.M).group(0)

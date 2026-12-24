@@ -28,7 +28,13 @@ def check_seller_wiring(pure, service, scripts, config, sql, player_cmd=""):
             raise AssertionError(f"TbHostAhBotPure.h missing {required}")
 
     # The guard reads the core's own keys and refuses; the seller is a real auction writer, not a bot action.
-    for required in ('"AuctionHouseBot.Seller.Enabled"', '"AuctionHouseBot.Buyer.Enabled"',
+    # The core's own two keys, read at config load with the other live keys.
+    with open(os.path.join(ROOT, "forever/src/host/TbLiveKeys.cpp"), encoding="utf-8") as f:
+        live = f.read()
+    for required in ('"AuctionHouseBot.Seller.Enabled"', '"AuctionHouseBot.Buyer.Enabled"'):
+        if required not in live:
+            raise AssertionError(f"TbLiveKeys.cpp missing {required}")
+    for required in ("livekeys::Get().coreAhBot",
                      "CoreAhBotConfigured()", "sAuctionMgr->", "AddAuction(", "RemoveAuction(",
                      "SellerMayListItem(", "CoexistUnitPrice(", "TbHostAhBotPool.h",
                      "TbHostAhBotSeller.h", "ahBotEnabled"):

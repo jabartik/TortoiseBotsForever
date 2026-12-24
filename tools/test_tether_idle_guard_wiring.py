@@ -37,9 +37,10 @@ def function_body(source, signature):
 class KeyIsReadAndDefaultsOn(unittest.TestCase):
     def test_run_glue_reads_the_key_with_default_false_and_warns_only_once(self):
         glue = text("forever/src/host/run/TbRun.cpp")
-        self.assertIn("static std::atomic<bool> idleGuardQuiet{false};", glue)
-        self.assertIn("bool const quiet = idleGuardQuiet.exchange(true, std::memory_order_relaxed);", glue)
-        self.assertIn(f'out.idleGuard = sConfigMgr->GetBoolDefault("{KEY}", true, quiet);', glue)
+        # Read at config load with the other live keys (TbLiveKeys.cpp), quiet there.
+        self.assertIn("out.idleGuard = tbhost::livekeys::Get().tetherIdleGuard;", glue)
+        # read at config load (TbLiveKeys.cpp); it ships on
+        self.assertIn('flag("TortoiseBots.Run.TetherIdleGuard", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text(encoding="utf-8"))
 
     def test_policy_carries_the_flag_and_defaults_off(self):
         policy = text("ai/playerbot/policy/combat/FightTetherPolicy.h")

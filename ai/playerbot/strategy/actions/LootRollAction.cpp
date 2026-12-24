@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DB2Stores.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbSpellHelpers.h"
 #include "LootRollAction.h"
@@ -1384,7 +1385,7 @@ namespace
         std::string accountName;
         if (!session || !AccountMgr::GetName(session->GetAccountId(), accountName))
             return false;
-        return TortoiseBots::world::CreateAccountAllowed(accountName, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", ""));
+        return TortoiseBots::world::CreateAccountAllowed(accountName, tbhost::livekeys::Get().testAccounts);
     }
 
     // How many copies of `itemId` the bot may wear at once: two rings, two trinkets, two one-handers when it dual wields.

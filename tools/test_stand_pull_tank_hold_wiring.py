@@ -191,7 +191,7 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
         loader = (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text()
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldRangedHitKeep", defaults.standHoldRangedHitKeep)', loader)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldRangedHitKeep", defaults.standHoldRangedHitKeep, true)', loader)
         tuning = (ROOT / "runtime/DungeonRunTuning.h").read_text()
         self.assertIn("bool standHoldRangedHitKeep = false;", tuning)
         self.assertIn("Tuning().standHoldRangedHitKeep", POLICY)

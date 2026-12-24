@@ -23,7 +23,7 @@ def body(text, head, end="\n}\n"):
 class MemberFloorRescueWiring(unittest.TestCase):
     def test_the_key_is_read_first_and_ships_off(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
-        self.assertIn('if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.MemberFloorRescue", false, true))', tick)
+        self.assertIn('if (!tbhost::livekeys::Get().memberFloorRescue)', tick)
         self.assertRegex(CONF, r"(?m)^TortoiseBots\.Run\.MemberFloorRescue\s*=\s*0\s*$")
 
     def test_a_bot_only_party_and_a_lead_on_safe_floor(self):

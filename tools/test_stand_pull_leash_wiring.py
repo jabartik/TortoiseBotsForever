@@ -1396,7 +1396,7 @@ class StandPullAdoptWiringTest(unittest.TestCase):
         self.assertNotRegex(fn, r"\bstatic\b")
 
     def test_key_is_read_default_on_and_in_the_tuning_equality(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival)', self.TUNING_LOADER)
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival, true)', self.TUNING_LOADER)
         self.assertIn("bool standPullAdoptArrival = true; ", self.TUNING_H)
         self.assertIn("a.standPullAdoptArrival == b.standPullAdoptArrival", self.TUNING_H)
         self.assertIn("static_assert(RunTuning{}.standPullAdoptArrival == true", RUN_POLICY)
@@ -1428,7 +1428,9 @@ class ChasePathCacheWiringTest(unittest.TestCase):
 
     def test_key_is_read_on_use_default_on(self):
         fn = body(self.REACH, "bool ai::StandLeashChasePathCacheOn()", "\n}\n")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", true', fn)
+        self.assertIn('tbhost::livekeys::Get().chasePathCache', fn)
+        # read at config load (TbLiveKeys.cpp); it ships on
+        self.assertIn('flag("TortoiseBots.Run.ChasePathCache", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text(encoding="utf-8"))
         self.assertIn("#include \"Config.h\"", self.REACH)
         self.assertIn("bool StandLeashChasePathCacheOn();", self.HEADER)
 

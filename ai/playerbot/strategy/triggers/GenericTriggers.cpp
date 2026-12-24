@@ -30,7 +30,6 @@
 #include "playerbot/policy/combat/RunRecallPolicy.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
-#include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
@@ -52,6 +51,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 
 #include <regex>
+#include "host/TbLiveKeys.h"
 
 using namespace ai;
 
@@ -1959,7 +1959,7 @@ bool ReturnToStayPositionTrigger::IsActive()
 bool RunRecallTrigger::IsActive()
 {
     // TortoiseBots.Run.StandHoldWalkFirst: the lead tank's walk back to the stand goes before his attacks.
-    if (sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldWalkFirst", false, true) &&
+    if (tbhost::livekeys::Get().standHoldWalkFirst &&
         TortoiseBots::run::StandHoldWalkOfLead(bot))
     {
         std::vector<ai::StandWalkMember> members;
@@ -1977,7 +1977,7 @@ bool RunRecallTrigger::IsActive()
             return true;
     }
     // The key first: off (the default) no run table is read and the walk keeps its weight.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true))
+    if (!tbhost::livekeys::Get().recallWalkFirst)
         return false;
     ai::RunRecallFacts f;
     f.keyOn = true;

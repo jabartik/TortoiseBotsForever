@@ -63,9 +63,9 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
     code_compat_unported = code_only(compat_unported)
 
     # ---- config: the flags and their fallbacks ----
-    if 'GetBoolDefault("TortoiseBots.World.Guilds", true)' not in code_mgr:
+    if 'GetBoolDefault("TortoiseBots.World.Guilds", true, true)' not in code_mgr:
         raise AssertionError("BotMgr::LoadConfig must read TortoiseBots.World.Guilds, defaulting to on")
-    if 'GetBoolDefault("TortoiseBots.World.GuildForming", false)' not in code_mgr:
+    if 'GetBoolDefault("TortoiseBots.World.GuildForming", false, true)' not in code_mgr:
         raise AssertionError("BotMgr::LoadConfig must read TortoiseBots.World.GuildForming, defaulting to off")
     if "bool GuildsEnabled() const { return _guildsEnabled; }" not in code_only(bot_mgr_h):
         raise AssertionError("BotMgr must expose GuildsEnabled()")
@@ -264,7 +264,7 @@ class GuildJoinWiring(unittest.TestCase):
             # no tick at all: an invite is never answered
             (0, BOTMGR.replace("        if (_guildsEnabled && freePool)\n            tbhost::guildjoin::TickFreeBotGuild(me, _guildFormingEnabled);\n", "")),
             # the config key not read
-            (0, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.Guilds", true)', 'GetBoolDefault("TortoiseBots.World.GuildsX", true)')),
+            (0, BOTMGR.replace('GetBoolDefault("TortoiseBots.World.Guilds", true, true)', 'GetBoolDefault("TortoiseBots.World.GuildsX", true)')),
             # the template default out of step with the code fallback
             (13, CONF.replace("TortoiseBots.World.GuildForming = 0", "TortoiseBots.World.GuildForming = 1")),
             # the whisper handler bypassed

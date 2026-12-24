@@ -48,7 +48,7 @@ class TestReviveSafety(unittest.TestCase):
     def test_healer_revive_takes_sickness_off_a_bot(self):
         for rel in ("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp", "forever/src/host/TbPoolHelpers.h"):
             src = read(rel)
-            self.assertIn('GetBoolDefault("TortoiseBots.World.BotResurrectionSickness", false)', src)
+            self.assertIn('tbhost::livekeys::Get().botResurrectionSickness', src)
             self.assertIn("bot->RemoveAurasDueToSpell(SPELL_ID_PASSIVE_RESURRECTION_SICKNESS)", src)
 
     def test_revive_inside_a_camp_moves_the_bot_out(self):
