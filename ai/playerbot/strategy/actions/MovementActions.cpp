@@ -7090,7 +7090,18 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
         return result;
     };
 
-    LedgeStepDownChoice const choice = SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding);
+    // A run's healer: a landing whose legs or spot wake a sleeper is passed over for the next one.
+    auto const wakes = [this, clearOfSleepers, &from](LedgePoint const& edge, LedgePoint const& point)
+    {
+        if (!clearOfSleepers)
+            return false;
+        std::vector<G3D::Vector3> const legs{ G3D::Vector3(from.x, from.y, from.z), G3D::Vector3(edge.x, edge.y, edge.z),
+            G3D::Vector3(point.x, point.y, point.z) };
+        return ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs);
+    };
+
+    LedgeStepDownChoice const choice =
+        SelectLedgeStepDownPoint(from, goal, groundAt, landingSafe, clearLine, pathFromLanding, wakes);
     if (!choice.valid)
     {
         ledgeStepDown.Probed(nowMs, LedgeProbeResult::NoFloor);
@@ -7109,20 +7120,6 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
             ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
             ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
                 " - the step down crosses an idle pack", "debug move");
-            return false;
-        }
-    }
-    if (clearOfSleepers)
-    {
-        std::vector<G3D::Vector3> const legs{ G3D::Vector3(from.x, from.y, from.z),
-            G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z),
-            G3D::Vector3(choice.point.x, choice.point.y, choice.point.z) };
-        WorldPosition const landing(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
-        if (ai::HealSightWalkWakes(ai, bot, landing, &legs))
-        {
-            ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
-            ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
-                " - the step down wakes an idle pack", "debug move");
             return false;
         }
     }
