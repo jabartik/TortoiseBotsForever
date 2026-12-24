@@ -19227,10 +19227,12 @@ inline bool DirectResendAllowed(Run& r, const Facts& f, float x, float y, float 
     return true;
 }
 
-// Issue #1265: a member's side of exact hop `row`, by where he stands: nearer to the launch than to the landing (horizontally)
-// is the launch side, and he must be on the launch floor (kLaunchSideDzYd); nearer to the landing is the landing side, and
-// grounded within kLandingSideDzYd of the landing's floor he counts as landed whatever his distance from the point (a
-// short hop's landing is only a few yards wide). Another floor, or in the air, is neither: he is not sent over.
+// Issue #1265: a member's side of exact hop `row`, by where he stands. A steep hop (launch and landing floors more than
+// kLaunchSideDzYd apart) tells the side by height: nearer the launch height is the launch side (on the launch floor,
+// kLaunchSideDzYd) and nearer the landing height is the landing side, whatever the plane distance. A short hop uses the
+// plane distance: nearer the launch is the launch side and he must be on the launch floor; nearer the landing is the
+// landing side, and grounded within kLandingSideDzYd of the landing's floor he counts as landed whatever his distance
+// from the point (a short hop's landing is only a few yards wide). Another floor, or in the air, is neither.
 enum class HopSide { Neither, Launch, Landing };
 
 // His own walk to the landing point (MemberFact::landPath*): fresh, complete, and no longer than `maxYd`.
@@ -19248,8 +19250,17 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     const PlanStep& l = r.plan->steps[launch];
     float const toLaunch = ai::PlanDistance(m.x, m.y, 0.0f, l.x, l.y, 0.0f);
     float const toLanding = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f);
-    // A tie (a straight drop) is the launch side, where the height tells them apart; the landed member is read as landed before this.
-    if (toLaunch <= toLanding)
+    // A steep hop tells its sides by floor height, not the plane distance (a gather ring of 2.5 yd against a steep drop
+    // would otherwise put a member up on the launch floor on the landing side). A short hop keeps the plane distance,
+    // where a tie (a straight drop) is the launch side.
+    if (std::fabs(l.z - hop.groundZ) > kLaunchSideDzYd)
+    {
+        float const toLaunchZ = std::fabs(m.z - l.z);
+        float const toLandingZ = std::fabs(m.z - hop.groundZ);
+        if (toLaunchZ <= toLandingZ)
+            return toLaunchZ <= kLaunchSideDzYd ? HopSide::Launch : HopSide::Neither;
+    }
+    else if (toLaunch <= toLanding)
         return std::fabs(m.z - l.z) <= kLaunchSideDzYd ? HopSide::Launch : HopSide::Neither;
     // A member falling past the landing (more than kCrossedFellBelowYd below its floor) is no one standing on it, whatever floor or
     // path the reads find for him on the way down. A smaller drop may be a sloped landing area (below).
@@ -19296,9 +19307,12 @@ inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, 
 {
     if (m.offPlanMap || m.otherCopy || m.held || m.frozen)
         return true;
-    // A follower 2.5 yd straight below on a separate floor reads as across until the hold is armed: no floor is that low, and
-    // before #1265 nothing checked a plain crossing at all. The same holds for a member still on a floor above the landing
-    // (a plan drop down): only near the landing's floor is he across.
+    // A steep crossing (start and landing floors more than kLaunchSideDzYd apart) is judged by floor height: a member down
+    // on the landing's floor is across whatever the plane distance; one still on a floor above the landing is not. A short
+    // crossing keeps the plane distance. A follower 2.5 yd straight below on a separate floor reads as across until the
+    // hold is armed: no floor is that low, and before #1265 nothing checked a plain crossing at all.
+    if (hop.groundValid && std::fabs(from.z - hop.groundZ) > kLaunchSideDzYd)
+        return !m.airborne && std::fabs(m.z - hop.groundZ) <= kCrossedFellBelowYd;
     return !m.airborne && std::fabs(m.z - hop.groundZ) <= kCrossedFellBelowYd &&
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }
@@ -19568,10 +19582,18 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
         if (!s.exactLaunch && (m.offPlanMap || m.otherCopy || m.held || m.frozen || DirectMemberLanded(m, hop, s.radius)))
             continue;
         HopSide side = HopSideOf(r, f, row, m, hop);
-        if (plainFrom && !m.airborne && std::fabs(m.z - plainFrom->z) <= kLaunchSideDzYd &&
-            ai::PlanDistance(m.x, m.y, 0.0f, plainFrom->x, plainFrom->y, 0.0f) <
-                ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f))
-            side = HopSide::Launch;
+        if (plainFrom && !m.airborne)
+        {
+            // A steep plain crossing tells the launch side by height, as the exact hop does; a short one keeps the plane distance.
+            bool const nearLaunch = std::fabs(m.z - plainFrom->z) <= kLaunchSideDzYd;
+            bool const steep = hop.groundValid && std::fabs(plainFrom->z - hop.groundZ) > kLaunchSideDzYd;
+            bool const launchSide = steep
+                ? nearLaunch && std::fabs(m.z - plainFrom->z) <= std::fabs(m.z - hop.groundZ)
+                : nearLaunch && ai::PlanDistance(m.x, m.y, 0.0f, plainFrom->x, plainFrom->y, 0.0f) <
+                    ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f);
+            if (launchSide)
+                side = HopSide::Launch;
+        }
         // Off the landing's height only a way read on this tick lets him through, noted or not (HopPassesNow).
         bool const passes = !s.exactLaunch || f.raid.on || !hop.groundValid || HopPassesNow(m.z, m, hop);
         if (s.exactLaunch && passes && hop.groundValid && !m.airborne &&

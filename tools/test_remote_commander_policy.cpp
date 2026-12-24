@@ -642,6 +642,12 @@ static void TestDirectVerdict()
     CHECK(ChooseDirectJoin(10.0f, 0.0f, false, false, 10.0f) == DirectJoin::None);     // incomplete path
     CHECK(ChooseDirectJoin(std::nanf(""), 0.0f, true, false, -1.0f) == DirectJoin::None);
     CHECK(ChooseDirectJoin(10.0f, 0.0f, false, true, std::nanf("")) == DirectJoin::None);
+    // A follower may stand 1.5 yd above the lead bot; his own line to the point is capped at the plan row's 14.5 yd fall.
+    CHECK(DirectOwnLineDropOk(0.0f, -14.5f));
+    CHECK(!DirectOwnLineDropOk(1.5f, -14.5f)); // 16 yd fall from 1.5 yd above a 14.5 yd row
+    CHECK(!DirectOwnLineDropOk(0.0f, -14.6f));
+    CHECK(!DirectOwnLineDropOk(std::nanf(""), -14.5f));
+    CHECK(DirectOwnLineDropOk(0.0f, 0.0f));
     CHECK(kDirectMaxSleepMs == 4000);
 
     // A direct step's sleep covers the whole straight spline: a 9 s follower

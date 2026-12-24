@@ -2243,6 +2243,13 @@ inline bool OwnDirectLineFits(float horizontalToPoint, float verticalToLead, boo
         horizontalToPoint <= kDirectMaxDistance && std::fabs(verticalToLead) <= kDirectOwnLineVertical;
 }
 
+// A follower's own line drops from the follower's own height to the floor under the point; it may not fall farther than
+// the plan row (kDirectMaxDropYd), even though the follower may stand kDirectOwnLineVertical above the lead bot.
+inline bool DirectOwnLineDropOk(float followerZ, float groundZ)
+{
+    return std::isfinite(followerZ) && std::isfinite(groundZ) && followerZ - groundZ <= kDirectMaxDropYd;
+}
+
 // horizontal / vertical: the follower's distance to the lead bot; seesLead: line
 // of sight between them (both raised kDirectLosHeight); pathComplete: a complete
 // navmesh path to the lead bot's spot (PATHFIND_NORMAL, ending at the spot), and
