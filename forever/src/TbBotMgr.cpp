@@ -93,6 +93,7 @@
 #include "host/pool/TbPoolDayRhythm.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
 #include "ObjectAccessor.h"
+#include "PathGenerator.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "RealmList.h"
@@ -3388,6 +3389,64 @@ void BotMgr::TickQuestGroups(uint32 diff)
     }
 }
 
+// A following bot far behind its player in the same dungeon copy walks on to him, a leg of the real path at a time (the
+// engine's own follow gives up past its reach); he is told when it cannot come (FarFollowWalks, TellsBehind).
+void BotMgr::FollowFar(Bot& bot, Player* me, Player* master)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    bot.farCombatMs = master->IsInCombat() ? bot.farCombatMs + ThinkIntervalMs : 0;
+    bot.farQueryMs += ThinkIntervalMs;
+    if (bot.farQueryMs < kFarQueryMs || IsBot(master->GetGUID()) || !me->GetGroup() || !me->GetGroup()->IsMember(master->GetGUID()) ||
+        !TortoiseBots::run::BotLedRunLead(me).IsEmpty())
+        return;
+    bot.farQueryMs = 0;
+    h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
+    bool const follows = engine::FollowsNow(me) &&
+        !StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId())) &&
+        !engine::HasPinnedTravelTarget(me) && !tbhost::guild_orders::HasOpenOrder(me->GetGUID().GetCounter());
+    if (!follows || !me->IsAlive() || me->IsInCombat())
+        return;
+    bool const busy = me->isMoving() || me->IsNonMeleeSpellCast(false) || me->HasUnitState(UNIT_STATE_NOT_MOVE) ||
+        me->IsBeingTeleported() || me->IsInFlight() || me->GetTransport() || engine::InFlight(bot.brain.get());
+    float const yd = me->GetExactDist(master);
+    bool noPath = false;
+    if (FarFollowWalks(true, follows, true, false, busy, yd))
+    {
+        PathGenerator path(me);
+        bool const built = path.CalculatePath(master->GetPositionX(), master->GetPositionY(), master->GetPositionZ());
+        std::vector<PathPoint3> points;
+        for (G3D::Vector3 const& p : path.GetPath())
+            points.push_back({ p.x, p.y, p.z });
+        noPath = !built || (path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_SHORTCUT)) || points.size() < 2 ||
+            master->GetExactDist(points.back().x, points.back().y, points.back().z) > yd - 5.0f;   // it leads no nearer
+        if (!noPath)
+        {
+            PathPoint3 const leg = LegOfPath(points, kFarLegYd);
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+            me->GetMotionMaster()->Clear();
+            me->GetMotionMaster()->MovePoint(2, leg.x, leg.y, leg.z);
+        }
+    }
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    auto const told = _farTold.find(master->GetGUID());
+    if (!TellsBehind(noPath, bot.farCombatMs, told != _farTold.end(), told != _farTold.end() ? nowMs - told->second : 0))
+        return;
+    std::vector<std::string> names;
+    float farthest = 0.0f;
+    for (auto& [guid, other] : _bots)
+        if (Player* const member = other.master == master->GetGUID() ? FindBot(guid) : nullptr;
+            member && member->GetMap() == master->GetMap() && member->GetExactDist(master) > kFarFollowYd)
+        {
+            names.push_back(member->GetName());
+            farthest = std::max(farthest, member->GetExactDist(master));
+        }
+    if (names.empty())
+        return;
+    _farTold[master->GetGUID()] = nowMs;
+    ChatHandler(master->GetSession()).SendSysMessage(("TortoiseBots: " + BehindLine(names, farthest)).c_str());
+#endif
+}
+
 bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -3512,6 +3571,10 @@ void BotMgr::Think(Bot& bot, Player* me)
         bool const otherFloor = std::fabs(me->GetPositionZ() - master->GetPositionZ()) > 30.0f;
         bot.outOfSightMs = (me->IsWithinLOSInMap(master) && !otherFloor) ? 0 : bot.outOfSightMs + ThinkIntervalMs;
     }
+    if (far && me->GetMap()->IsDungeon())
+        FollowFar(bot, me, master);
+    else
+        bot.farCombatMs = 0;
     if (sameMap && !far)
     {
         bot.placed = true;

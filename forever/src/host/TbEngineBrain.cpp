@@ -583,6 +583,13 @@ void NoteBotLevelChanged(Player* bot)
     travelTarget->SetExpireIn(1000);
 }
 
+bool FollowsNow(Player* bot)
+{
+    PlayerbotAI* const pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return pai && pai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+        !pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+}
+
 bool HasPinnedTravelTarget(Player* bot)
 {
     if (!bot)
@@ -1565,6 +1572,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
+bool FollowsNow(Player*) { return false; }
 void HoldMovement(Player*, MovementOrder const&) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {

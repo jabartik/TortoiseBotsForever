@@ -391,6 +391,8 @@ private:
         uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
+        uint32 farQueryMs = 0;      // FollowFar: since its last path query
+        uint32 farCombatMs = 0;     // ... and how long its player has been in combat while it is far
         std::string followBlockedWhy;
         // The master left the instance this bot is still in: the next catch-up may cross out of it. Cleared when it lands, when the
         // master is in an instance again, or when the master binding changes.
@@ -442,6 +444,8 @@ private:
     };
 
     // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
+    void FollowFar(Bot& bot, Player* me, Player* master);
+    std::map<ObjectGuid, uint32> _farTold;   // per player: when he was last told his bots are behind
     bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
     void Think(Bot& bot, Player* me);
 public:

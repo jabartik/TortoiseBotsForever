@@ -39,6 +39,14 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip", body)
         self.assertNotIn("TeleportTo", body)
 
+    def test_a_far_follower_in_a_dungeon_keeps_coming(self):
+        think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
+        self.assertIn("if (far && me->GetMap()->IsDungeon())\n        FollowFar(bot, me, master);", think)
+        body = MGR[MGR.index("void BotMgr::FollowFar("):MGR.index("bool BotMgr::FollowThroughPortal(")]
+        for needle in ("engine::FollowsNow(me)", "BotLedRunLead(me).IsEmpty()", "PathGenerator path(me);",
+                       "LegOfPath(points, kFarLegYd)", "TellsBehind(noPath, bot.farCombatMs,"):
+            self.assertIn(needle, body)
+
     def test_a_new_engine_gets_the_players_word(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
         # Both places that build a commanded bot's engine: beside its player, and a dead bot whose player is away.

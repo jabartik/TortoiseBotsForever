@@ -332,6 +332,27 @@ int main()
         Check(!SummonsAfterEntry(1200.0f, true, false, false, false), "a dead player");
         Check(!SummonsAfterEntry(1200.0f, true, true, true, false), "the party fights");
         Check(!SummonsAfterEntry(1200.0f, true, true, false, true), "a boss fight");
+        // Live 2026-12-24, scenario 6: 270-320 yd behind, follow on, idle, for good.
+        using TortoiseBots::FarFollowWalks;
+        Check(FarFollowWalks(true, true, true, false, false, 300.0f), "far behind in the dungeon, idle: it keeps coming");
+        Check(!FarFollowWalks(false, true, true, false, false, 300.0f), "outside dungeons unchanged");
+        Check(!FarFollowWalks(true, false, true, false, false, 300.0f), "told to stay");
+        Check(!FarFollowWalks(true, true, false, false, false, 300.0f), "dead");
+        Check(!FarFollowWalks(true, true, true, true, false, 300.0f), "its own fight");
+        Check(!FarFollowWalks(true, true, true, false, true, 300.0f), "already moving or casting");
+        Check(!FarFollowWalks(true, true, true, false, false, 100.0f), "near: the engine's own follow");
+        using TortoiseBots::LegOfPath;
+        auto const leg = LegOfPath({{0, 0, 0}, {40, 0, 0}, {40, 100, 0}}, 60.0f);
+        Check(leg.x == 40.0f && leg.y == 20.0f, "a leg follows the path round the corner");
+        Check(LegOfPath({{0, 0, 0}, {10, 0, 0}}, 60.0f).x == 10.0f, "a short path ends at its end");
+        using TortoiseBots::TellsBehind;
+        Check(TellsBehind(true, 0, false, 0), "no path: told");
+        Check(!TellsBehind(false, 20000, false, 0), "a short fight: nothing");
+        Check(TellsBehind(false, 20500, false, 0), "a long fight: told");
+        Check(!TellsBehind(true, 0, true, 59999), "at most once a minute");
+        Check(TellsBehind(true, 0, true, 60000), "a minute on");
+        using TortoiseBots::BehindLine;
+        Check(BehindLine({"Ab", "Cd"}, 312.6f) == "Ab, Cd are 312 yd behind (.bot summon brings them)", "the line");
         using TortoiseBots::FarMembersLine;
         Check(FarMembersLine({}).empty(), "nobody far: no line");
         Check(FarMembersLine({"Ab", "Cd"}) == "waiting for Ab, Cd (over 150 yd away)", "one line names them");
