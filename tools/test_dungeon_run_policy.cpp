@@ -71222,6 +71222,62 @@ static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
     }
 }
 
+// Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
+// next stand in its reach), a boss row is never skipped, ordinary trash is.
+static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
+{
+    // Every pull the row sends is dropped by the tank, until the row ends or pauses.
+    auto const play = [](Run& r, Facts const& f)
+    {
+        Facts cancelled = f;
+        cancelled.pullDeadZoneCancelled = true;
+        int pulls = 0;
+        for (int i = 0; i < 4000 && r.state == State::Running && r.step == 1; ++i)
+            if (Tick(r, f).compare(0, 9, "pullback ") == 0)
+            {
+                ++pulls;
+                Tick(r, cancelled);
+            }
+        return pulls;
+    };
+    DungeonPlan noWalk = PatrolPullPlan();
+    noWalk.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+    for (int k = 0; k < 2; ++k)
+    {
+        Run probe = Start(&noWalk, 1);
+        int const n = play(probe, PatrolPullFacts(4.0f, k != 0));
+        std::printf("PROBE los=%d pulls=%d step=%d paused=%d note=%s\n", k, n, int(probe.step),
+            int(probe.state == State::Paused), probe.note.c_str());
+    }
+    Run r = Start(&noWalk, 1);
+    CHECK(play(r, PatrolPullFacts(4.0f, false)) == 2);
+    CHECK(r.state == State::Paused && r.step == 1 && r.notCleared.count(1) == 0);
+    CHECK(r.note.find("stand pull: ") == 0 && Has(r.note, "was cancelled"));
+    CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
+
+    DungeonPlan trash = PatrolPullPlan();
+    Run t = Start(&trash, 1);
+    CHECK(play(t, PatrolPullFacts(4.0f, false)) == 2);
+    CHECK(t.state == State::Running && t.step == 2 && t.notCleared.count(1) == 1);
+    CHECK(Has(t.note, "pack skipped, not cleared: "));
+
+    DungeonPlan boss = PatrolPullPlan();
+    boss.steps[1].kind = PlanStepKind::Boss;
+    boss.steps[1].entry = 14750;
+    Run b = Start(&boss, 1);
+    play(b, PatrolPullFacts(4.0f, false));
+    CHECK(b.notCleared.count(1) == 0 && b.step == 1);
+
+    // The one rule every failed pull asks.
+    PlanStep s = boss.steps[1];
+    CHECK(FailedPullPauses(s));
+    s.flags |= ai::kPlanFlagSkipUnreachable;
+    CHECK(!FailedPullPauses(s));
+    s.flags |= ai::kPlanFlagNoSkip; // a door or an event needs him
+    CHECK(FailedPullPauses(s));
+    CHECK(FailedPullPauses(noWalk.steps[1]) && !FailedPullPauses(trash.steps[1]));
+}
+
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -124882,6 +124938,7 @@ int main()
     TestKillOrderSheepInTheFight();
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
+    TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
