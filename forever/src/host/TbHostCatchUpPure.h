@@ -19,6 +19,13 @@ inline bool CatchUpMayPullBot(bool sameMap, bool hasOpenOrder)
     return !sameMap || !hasOpenOrder;
 }
 
+// An arena fight puts its bot on GM Island on purpose. While the arena holds it no catch-up takes it back: a master on another map
+// would otherwise pull it home at once, before the fight begins.
+inline bool CatchUpMayPullBot(bool sameMap, bool hasOpenOrder, bool arenaHolds)
+{
+    return !arenaHolds && CatchUpMayPullBot(sameMap, hasOpenOrder);
+}
+
 // The catch-up teleport lands the bot beside its master. Try the master's own
 // spot first, then a ring of nearby offsets so a master standing against a wall
 // or on a narrow ledge still has a clear landing on the same floor.

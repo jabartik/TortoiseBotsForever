@@ -75,6 +75,37 @@ class BenchWiringTest(unittest.TestCase):
         dmg_body = arena_cpp[arena_cpp.index("void OnDamage("):arena_cpp.index("} // namespace arena")]
         self.assertLess(dmg_body.index("g_activeBenches.load("), dmg_body.index("FightsMutex()"))
 
+    def test_travel_waits_for_a_bot_in_far_teleport(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("} // namespace\n\nbool HandleArena(")]
+        lost = tick[tick.index("if (!bot)"):tick.index("if (!fight.pet && HasLivingPet(bot))")]
+        # A far teleport hides the bot from FindPlayer: only the travel phase may wait, and it looks for the connected bot first.
+        for token in ("fight.phase == Phase::Travel", "ObjectAccessor::FindConnectedPlayer(fight.botGuid)",
+                      "->IsBeingTeleported()", "fight.travelMs += diff;", "StillOnTheWay("):
+            self.assertIn(token, lost)
+        self.assertLess(lost.index("StillOnTheWay("), lost.index("EndGone(fight, "))
+
+    def test_catch_up_leaves_an_arena_bot_alone(self):
+        mgr = read("forever/src/TbBotMgr.cpp")
+        think = mgr[mgr.index("void BotMgr::Think("):]
+        gate = "!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()))"
+        self.assertIn(gate, think)
+        # Before every branch that teleports: the portal follow and the landing beside the master.
+        self.assertLess(think.index(gate), think.index("FollowThroughPortal(bot, me, master)"))
+        self.assertLess(think.index(gate), think.index("me->TeleportTo(landing)"))
+        engine, stubs = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")
+        self.assertIn("bool Holds(ObjectGuid bot)", engine)
+        self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
+
+    def test_every_gone_end_logs_its_reason(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        helper = arena_cpp[arena_cpp.index("void EndGone("):arena_cpp.index("void TickFight(")]
+        self.assertIn('"[ARENA] gone bot={} reason={}', helper)
+        # The helper is the only way to end a fight as gone.
+        self.assertEqual(arena_cpp.count("Finish(fight, Outcome::Gone"), 1)
+        for reason in ('"bot-not-in-world"', '"travel-timeout"', '"no-spawn"'):
+            self.assertIn("EndGone(fight, " + reason, arena_cpp)
+
     def test_give_up_paths_exempt_ordered_training_dummy(self):
         for rel in (
             "ai/playerbot/strategy/triggers/StuckTriggers.h",

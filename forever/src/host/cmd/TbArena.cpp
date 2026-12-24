@@ -556,13 +556,31 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
     FreeSlot(fight.slot);
 }
 
+// Every `gone` end says why: the result line alone does not tell the causes apart.
+void EndGone(Fight& fight, char const* reason)
+{
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(fight.botGuid);
+    TC_LOG_INFO("tortoisebots", "[ARENA] gone bot={} reason={} phase={} travel_ms={} connected={} inworld={} teleporting={} map={} slot={}",
+        fight.botName, reason, uint32(fight.phase), fight.travelMs, bot ? 1 : 0, bot && bot->IsInWorld() ? 1 : 0,
+        bot && bot->IsBeingTeleported() ? 1 : 0, bot ? int32(bot->GetMapId()) : -1, fight.slot);
+    Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+}
+
 void TickFight(Fight& fight, uint32 diff, bool& done)
 {
     done = false;
     Player* bot = ObjectAccessor::FindPlayer(fight.botGuid);
     if (!bot)
     {
-        Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+        // The teleport to another map hides the bot from FindPlayer until its worldport is answered: not gone yet.
+        if (fight.phase == Phase::Travel)
+        {
+            Player* const away = ObjectAccessor::FindConnectedPlayer(fight.botGuid);
+            fight.travelMs += diff;
+            if (StillOnTheWay(away != nullptr, away && away->IsBeingTeleported(), fight.travelMs))
+                return;
+        }
+        EndGone(fight, "bot-not-in-world");
         done = true;
         return;
     }
@@ -575,7 +593,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         fight.travelMs += diff;
         if (fight.travelMs >= kTravelTimeoutMs)
         {
-            Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+            EndGone(fight, "travel-timeout");
             done = true;
             return;
         }
@@ -604,7 +622,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
             return;
         if (!SpawnAndEngage(bot, fight))
         {
-            Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+            EndGone(fight, "no-spawn");
             done = true;
             return;
         }
@@ -796,6 +814,12 @@ void Update(uint32 diff)
     }
 }
 
+bool Holds(ObjectGuid bot)
+{
+    std::lock_guard<std::mutex> lock(FightsMutex());
+    return Fights().count(bot.GetCounter()) != 0;
+}
+
 void OnSpellCast(Player* player, SpellInfo const* spellInfo)
 {
     if (!player || !spellInfo)
@@ -932,6 +956,8 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 }
 
 void Update(uint32 /*diff*/) { }
+
+bool Holds(ObjectGuid /*bot*/) { return false; }
 
 void OnSpellCast(Player* /*player*/, SpellInfo const* /*spellInfo*/) { }
 
