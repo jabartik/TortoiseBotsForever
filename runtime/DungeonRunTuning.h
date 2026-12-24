@@ -116,6 +116,7 @@ struct RunTuning
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool noPathStepBack = false;                         // TortoiseBots.Run.NoPathStepBack (off: a NOPATH move of the lead bot pauses at once)
     bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
+    bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
@@ -167,8 +168,9 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standHoldRecallMs == b.standHoldRecallMs && a.standHoldRangedHitKeep == b.standHoldRangedHitKeep &&
         a.ammoForeverCrafted == b.ammoForeverCrafted && a.stockPotions == b.stockPotions &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
-        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry && a.noPathStepBack == b.noPathStepBack &&
-        a.restFightIdleMates == b.restFightIdleMates && a.reviveStandRead == b.reviveStandRead &&
+        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
+        a.noPathStepBack == b.noPathStepBack && a.restFightIdleMates == b.restFightIdleMates &&
+        a.restWalksToPoint == b.restWalksToPoint && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&
         a.repullSharedSpawns == b.repullSharedSpawns &&
