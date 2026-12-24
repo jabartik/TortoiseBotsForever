@@ -14,7 +14,9 @@
 #include "AttackersValue.h"
 #include "EnemyPlayerValue.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
+#include "playerbot/policy/combat/ImmuneTargetPolicy.h"
 #include "host/TbIgnore.h"
+#include "runtime/BossPlanQuery.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -56,6 +58,7 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
 {
     std::list<ObjectGuid> breakableCC;
     std::list<ObjectGuid> unBreakableCC;
+    std::list<ObjectGuid> immuneToAll;   // #1265, ImmuneTargetPolicy.h
 
     for(std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end();)
     {
@@ -80,6 +83,11 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
             ++tIter;
             targets.erase(tIter2);
         }
+        else if (target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+        {
+            immuneToAll.push_back(*tIter);
+            tIter = targets.erase(tIter);
+        }
         else
         {
             if (getOne)
@@ -97,16 +105,28 @@ void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targe
     }
 
     if (targets.empty())
-    {
-        if (!unBreakableCC.empty())
-        {
-            targets = unBreakableCC;
-        }
-        else if(!breakableCC.empty())
-        {
-            targets = breakableCC;
-        }
-    }
+        targets = ai::FallbackTargets(unBreakableCC, immuneToAll, breakableCC);
+}
+
+bool PossibleAttackTargetsValue::LeftAsImmune(Unit* target, Player* player)
+{
+    PlayerbotAI* ai = target && player ? PlayerbotAIStorage::Instance().GetAI(player) : nullptr;
+    if (!ai || !target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    ObjectGuid const guid = target->GetGUID();
+    ImmuneTargetFacts facts;
+    facts.immuneToAll = true;
+    // A player's order: an attack order the run did not give, or a raid mark the run did not set.
+    facts.playerOrder = context->GetValue<ObjectGuid>("explicit attack target")->Get() == guid &&
+        context->GetValue<ObjectGuid>("automated attack target")->Get() != guid;
+    Group* group = player->GetGroup();
+    for (uint8 icon = 0; group && icon < 8; ++icon)
+        facts.playerOrder |= group->GetTargetIcon(icon) == guid && !TortoiseBots::bossplan::IsRunMark(group, guid);
+    std::list<ObjectGuid> const possible = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    facts.otherTarget = !possible.empty() && std::find(possible.begin(), possible.end(), guid) == possible.end();
+    return LeaveImmuneTarget(facts);
 }
 
 bool PossibleAttackTargetsValue::HasIgnoreCCRti(Unit* target, Player* player)

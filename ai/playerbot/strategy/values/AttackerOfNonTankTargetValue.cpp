@@ -4,6 +4,7 @@
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
+#include "PossibleAttackTargetsValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -12,7 +13,7 @@ using namespace ai;
 
 Unit* AttackerOfNonTankTargetValue::Calculate()
 {
-    std::list<ObjectGuid> const& attackers =
+    std::list<ObjectGuid> attackers =
         ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     CcGuard ccGuard(ai);
     // A held CC mark may be touched only by the tank's Taunt under the
@@ -23,6 +24,12 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     bool const tankTaunt = ai->IsTank(bot);
     float const scanRadius = ai->GetRange("spell");
     Player* const master = ai->GetMaster();
+    // An all-immune unit left out of that list is still taunted off a party member: a taunt is no damage.
+    if (tankTaunt)
+        for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+            if (Unit* unit = ai->GetUnit(guid))
+                if (PossibleAttackTargetsValue::LeftAsImmune(unit, bot))
+                    attackers.push_back(guid);
 
     std::vector<AttackerOfNonTankCandidate> candidates;
     std::vector<Unit*> units;
