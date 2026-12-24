@@ -80463,6 +80463,26 @@ static void TestHealedEnemyTakenDownAgainIsNoStall()
         Tick(late, f);
     }
     CHECK(late.state == State::Paused && lt == kFightCapMs / kTickMs + 1);
+    // A heal by a reset is no heal in the fight: it evades (or drops out of the read) at 40 %, is back at full and is
+    // taken down to 40 % again, while a second unit holds the combat. No new low, so the ceiling pauses.
+    for (bool const gap : {false, true})
+    {
+        Run reset = Start(&plan);
+        std::uint32_t t = 0;
+        for (; t < 1000 && reset.state == State::Running; ++t)
+        {
+            Facts f = facts(t >= 10 && t < 100 ? 400 : t < 150 ? 1000 : 400);
+            if (t == 100 && gap)
+                f.engagedUnits.clear();
+            else if (t == 100)
+                f.engagedUnits[0].evading = true;
+            f.engagedUnits.push_back(HpUnit(0xF130001836000001ull, 4300, 1000, 1000));
+            Tick(reset, f);
+        }
+        CHECK(reset.state == State::Paused && t == kFightCapMs / kTickMs + 1 &&
+            reset.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+        CHECK(reset.fightHp.at(tutor).reset);
+    }
     // One that heals for ever is taken down for ever: the hard cap ends it.
     Run endless = Start(&plan);
     std::uint32_t e = 0;

@@ -808,9 +808,9 @@ constexpr std::uint32_t kFightProgressWindowMs = 60000;
 constexpr std::uint32_t kFightProgressPermille = 20; // 2 percentage points
 // A unit that heals itself sets no new low while the party still takes it down (Scholomance step 64, 2026-12-24:
 // Spectral Tutor 10498 split, came back at 87-100 % and was taken to 28 % and 18 % again, after a low of 0 %: paused
-// as stalled). A fall of this much from its high since the last counted loss counts too. The measured falls were 590
-// and 820; healers' swings on adds (the reason for the low mark) are smaller. A unit that heals for ever now ends at
-// kFightHardCapMs instead of the ceiling.
+// as stalled). A fall of this much from its high since the last counted loss counts too (the measured falls were 590
+// and 820), but not for a unit that evaded or left the read in this fight (HpLow::reset): that heal is a reset. A unit
+// that heals for ever now ends at kFightHardCapMs instead of the ceiling.
 constexpr std::uint32_t kFightProgressFallPermille = 500; // 50 percentage points
 constexpr std::uint32_t kFightHardCapMs = 1800000;
 // With AiPlayerbot.DungeonRunRaidBossRules (RaidFacts::bossRules) a raid's boss fight gets this ceiling in place of
@@ -6569,6 +6569,7 @@ struct Run
         // Its highest hp (tenths of a percent) since its last counted loss; a unit the party cannot hit carries no
         // high over (it is the hp last read).
         std::uint32_t high = 0;
+        bool reset = false; // read evading, or back after a gap in the read: its heal is no fight, only new lows count
         // The watch's clock when this unit's current uninterrupted stretch of being read out of reach in the liquid, or as a
         // joined unit under the shallow margin, began (WaterReleaseWhyNot's windows): first read, a return to the read after
         // a gap (a left unit, an incomplete or hp-less read), or a read where it was neither, start it over.
@@ -55799,6 +55800,7 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                 mark.entry = u.entry;
                 mark.low = pm;
                 mark.high = pm;
+                mark.reset = u.evading;
                 mark.seenAt = now;
                 mark.lastHealth = u.health;
                 mark.hittable = hittable;
@@ -55836,6 +55838,8 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                 mark.reachOutAt = now;
             }
             mark.lastHealth = u.health;
+            if (u.evading || !mark.inRead)
+                mark.reset = true; // kept for the fight: the health it comes back with is not one it healed while fought
             if (!hittable || pm > mark.high)
                 mark.high = pm; // out of the party's hits it follows down too: that loss never counts
             if (pm + kFightProgressPermille <= mark.low || (!u.health && mark.low))
@@ -55847,7 +55851,7 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                     newLow(mark);
                 }
             }
-            else if (pm + kFightProgressFallPermille <= mark.high)
+            else if (!mark.reset && pm + kFightProgressFallPermille <= mark.high)
             {
                 mark.high = pm; // healed far up and taken down again: the low mark stays
                 newLow(mark);
