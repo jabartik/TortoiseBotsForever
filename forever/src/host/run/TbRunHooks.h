@@ -56,6 +56,8 @@ uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::
 // party's tank takes its attackers off (BotCommands::RunEscortNpc; the tank's own taunt value reads it). Empty: no run,
 // no escort event, or a dead or gone NPC. World thread only.
 ObjectGuid BotRunEscortNpc(Player* bot);
+// The living kill-first boss of the bot's running run's row, in the fight (BotCommands::RunKillFirstBoss). Empty: none.
+ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
 // BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).
 void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,

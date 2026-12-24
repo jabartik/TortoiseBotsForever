@@ -3732,6 +3732,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     PublishChaseRowOwn(rec);
     // The far-body rescue's owned dead (the glue's party revive reads them, TbRunOrders.cpp): the policy's own rule on this tick's facts.
     rec.farRescueOwned = playerLed ? std::vector<std::string>() : DungeonRun::FarRescueOwned(run, facts);
+    rec.killFirstBossGuid = playerLed ? 0 : DungeonRun::KillFirstBossInFight(run, facts);
     // The dead whose bodies a live, unpulled pack holds (DungeonRunPolicy.h SyncRezBodyHeld): the glue's `revive party`
     // leaves them down (TbRunOrders.cpp) and a resurrection offered to one is declined (TbOrders.cpp), until the pack
     // is cleared; the far-body rescue raises them at the lead bot meanwhile.
@@ -5727,6 +5728,17 @@ void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, fl
     if (RunRec* rec = RunOfBot(bot))
         NoteTaskEvent(*rec, GameTime::GetGameTimeMS(), kind, -1,
             DungeonRun::RunMoveText(bot->GetName(), fromX, fromY, fromZ, toX, toY, toZ, kind, why));
+}
+
+ObjectGuid BotRunKillFirstBoss(Player* bot)
+{
+    RunRec* rec = RunOfBot(bot);
+    if (!rec || rec->run.state != State::Running || !rec->killFirstBossGuid)
+        return ObjectGuid::Empty;
+    ObjectGuid guid;
+    if (!ResolveHandle(rec->leader, rec->killFirstBossGuid, guid))
+        return ObjectGuid::Empty;
+    return guid;
 }
 
 ObjectGuid BotLedRunLead(Player* bot)

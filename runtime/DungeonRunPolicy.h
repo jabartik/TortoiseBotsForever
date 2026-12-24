@@ -25775,6 +25775,36 @@ inline void KillOrderRemember(Run& r, int priority)
     }
 }
 
+// The living boss of a kill order boss step that is first in its order: it is in the fight and no engaged unit that could
+// take the skull (not crowd-controlled) has a lower priority number. The tank keeps it as its target
+// (ai::TankBoundToKillFirstBoss). 0: none. Never in a raid run or a party above five (KillOrderStep).
+TB_RUN_FN std::uint64_t KillFirstBossInFight(const Run& r, const Facts& f)
+{
+    if (!KillOrderStep(r, f) || Current(r)->kind != PlanStepKind::Boss)
+        return 0;
+    const PlanStep& s = *Current(r);
+    std::vector<std::uint32_t> const keys = KillOrderKeys(s, f);
+    auto const fights = [](const UnitFact& u) { return u.engaged && u.hostile && u.attackable && !u.evading; };
+    for (const UnitFact& boss : f.engagedUnits)
+    {
+        if (!IsStepBoss(s, boss) || !fights(boss))
+            continue;
+        int const priority = KillOrderPriority(r, keys, boss.entry);
+        if (priority < 0)
+            continue;
+        bool first = true;
+        for (const UnitFact& u : f.engagedUnits)
+        {
+            int const other = fights(u) && !u.polymorphed && !r.ccSent.count(u.guid)
+                ? KillOrderPriority(r, keys, u.entry) : -1;
+            first = first && (other < 0 || other >= priority);
+        }
+        if (first)
+            return boss.guid;
+    }
+    return 0;
+}
+
 // The focused unit a kill order step holds on to: one the order names that still passes the focus's vetoes (alive in the
 // read, not evading home, not crowd-controlled, protected or refused), in the fight or out of it for at most
 // kFightKillGraceMs (Run::focusEngagedMs): a unit that drops out of the engaged list for a moment must not send the skull

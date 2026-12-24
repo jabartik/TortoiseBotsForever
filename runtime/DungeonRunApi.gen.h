@@ -276,6 +276,8 @@ bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t 
 
 bool AuthoredStandStep(const Run& r);
 
+std::uint64_t KillFirstBossInFight(const Run& r, const Facts& f);
+
 PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float healerX, float healerY, float healerZ);
 
 bool PullHoldHealerKeep(float ydToTank, bool sightToTank, bool pullLanded);

@@ -287,6 +287,12 @@ ObjectGuid RunEscortNpc(Player* bot)
     return run::BotRunEscortNpc(bot);
 }
 
+// Empty = "no kill order boss step, or its boss is not first in the fight".
+ObjectGuid RunKillFirstBoss(Player* bot)
+{
+    return run::BotRunKillFirstBoss(bot);
+}
+
 // Empty = "no bot-led run" (none, an ended one, or a player-led one the player drives).
 ObjectGuid BotLedRunLead(Player* bot)
 {
