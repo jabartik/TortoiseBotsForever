@@ -14,7 +14,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
 - Warrior bots no longer use Hamstring on a runner their Piercing Howl already slows (#210)
 - Paladin bots now stop an enemy's cast with Hammer of Justice when no party bot has a kick ready for it; a protection paladin keeps the stun for that when a mana user is among the attackers, instead of spending it on the walk to the pull (at low health it still stuns at once)
-- Bots keep the spells their class trainer sells after training; before, some were taken back, so warriors never used Victory Rush
+- Bots now keep the spells their class trainer sells when they train; before, some were taken back, so warrior bots did not use Victory Rush
 - Warlock bots now cast their highest rank of Curse of Agony. From level 28 they kept casting rank 2, because the game data names the curse Bane of Agony and only the first two ranks were translated back (#210)
 - Server update: the update page lists every step, what the first start prints and how to go back; `module_update_preflight.py --world stopped` now reads the SQL when `--source-dir` is given and says `NOT CHECKED` (exit 3) when it did not, instead of `ALLOW`
 - Level-60 bots now cast the highest ranks they know: Frostbolt, Fireball, Serpent Sting, Greater Heal, Renew, Holy Light, Healing Touch, Shadow Bolt and the other book ranks were learnt but never used. The same for Cone of Cold rank 5 (mages from 58), Mark of the Wild rank 4 (druids 30 to 39), Swipe (druids 34 to 43) and Counterattack rank 2 (hunters 30 to 41)
