@@ -18,12 +18,13 @@ namespace ai
         bool playerOrder = false;   // a player's attack order or raid mark names it
         bool otherTarget = false;   // the target list names enemies and not this one
         bool tankOnHim = false;     // the bot is a tank and the unit attacks it: held (position, taunt)
+        bool runOrder = false;      // the run's own attack order names it: no tank hold, the order would pin him
     };
 
     // Whether a bot leaves this unit: no pick, and dropped if it is the current target.
     inline bool LeaveImmuneTarget(ImmuneTargetFacts const& facts)
     {
-        return facts.immuneToAll && !facts.playerOrder && !facts.tankOnHim && facts.otherTarget;
+        return facts.immuneToAll && !facts.playerOrder && (!facts.tankOnHim || facts.runOrder) && facts.otherTarget;
     }
 
     // What fills a target list the strips emptied: rooted or stunned units (they can be hurt), then the all-immune ones,

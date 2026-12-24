@@ -96,6 +96,7 @@ bool PossibleAttackTargetsValue::LeftAsImmune(Unit* target, Player* player)
     ImmuneTargetFacts facts;
     facts.immuneToAll = true;
     facts.tankOnHim = PlayerbotAI::IsTank(player) && target->GetVictim() == player;
+    facts.runOrder = context->GetValue<ObjectGuid>("automated attack target")->Get() == guid;
     // A player's order: an attack order the run did not give, or a raid mark the run did not set.
     facts.playerOrder = context->GetValue<ObjectGuid>("explicit attack target")->Get() == guid &&
         context->GetValue<ObjectGuid>("automated attack target")->Get() != guid;

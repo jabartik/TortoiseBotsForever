@@ -23,6 +23,8 @@ int main()
 
     f.immuneToAll = true;     f.otherTarget = true;
     f.tankOnHim = true;       CHECK(!LeaveImmuneTarget(f));        // the tank keeps the one attacking him
+    f.runOrder = true;        CHECK(LeaveImmuneTarget(f));         // the run ordered him onto it: not pinned
+    f.runOrder = false;
     f.tankOnHim = false;      CHECK(LeaveImmuneTarget(f));
 
     // The real list code: unit 1 free, 2 immune, 3 feared, 4 sheep, 5 stunned, 9 not valid.
