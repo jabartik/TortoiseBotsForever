@@ -275,23 +275,31 @@ static void TestRangedPoint()
     CHECK(ai::kRangedSightPackMarginYd == 5.0f);
 }
 
-static void TestRangedAside()
+static void TestRangedFence()
 {
-    ai::RangedSightAside a;
-    CHECK(!a.Holds(10997, 60000));
-    a.Put(10997, 60000);
-    CHECK(a.Holds(10997, 60000 + ai::kRangedSightAsideMs - 1));
-    CHECK(!a.Holds(10997, 60000 + ai::kRangedSightAsideMs)); // then he is tried again
-    a.Put(10997, 70000);
-    a.Put(11054, 70000); // a second blind unit does not give the first one back
-    CHECK(a.Holds(10997, 70500) && a.Holds(11054, 70500));
-    a.Drop(10997); // seen again
-    CHECK(!a.Holds(10997, 70500) && a.Holds(11054, 70500));
+    ai::SightWalkFence open;
+    CHECK(ai::SightStepInFence(open, P(0, 0), P(0, 20)));
+    CHECK(ai::SightSpotInFence(open, P(0, 20), true));
 
-    CHECK(ai::RangedSightLeaves(true, false, true));
-    CHECK(!ai::RangedSightLeaves(false, false, true));
-    CHECK(!ai::RangedSightLeaves(true, true, true));   // he is in view again
-    CHECK(!ai::RangedSightLeaves(true, false, false)); // nothing else to fight: he stays the target
+    ai::SightWalkFence closed; // a "stay", a sight pull, a fight-back row
+    closed.closed = true;
+    CHECK(!ai::SightStepInFence(closed, P(0, 0), P(0, 1)));
+    CHECK(!ai::SightSpotInFence(closed, P(0, 1), true));
+
+    ai::SightWalkFence stand; // a stand pull's leash of 6 yd
+    stand.leash = true;
+    stand.leashYd = 6.0f;
+    CHECK(ai::SightStepInFence(stand, P(0, 0), P(0, 6)));
+    CHECK(!ai::SightStepInFence(stand, P(0, 0), P(0, 7)));
+    CHECK(ai::SightStepInFence(stand, P(0, 10), P(0, 9)));  // from outside: never farther than he started
+    CHECK(!ai::SightStepInFence(stand, P(0, 10), P(0, 11)));
+    CHECK(ai::SightSpotInFence(stand, P(0, 6), true));
+    CHECK(!ai::SightSpotInFence(stand, P(0, 9), true));      // the spot itself is inside the leash
+
+    ai::SightWalkFence point;
+    point.point = true;
+    CHECK(ai::SightSpotInFence(point, P(0, 5), true));
+    CHECK(!ai::SightSpotInFence(point, P(0, 5), false));     // the other side of the corner
 }
 
 // The rule is per member: five with one healer, and forty with four tanks and ten healers.
@@ -343,7 +351,7 @@ int main()
     TestRangedWanted();
     TestRangedWait();
     TestRangedPoint();
-    TestRangedAside();
+    TestRangedFence();
     TestRangedGroups();
     std::cout << "PASS test_heal_sight_walk\n";
     return 0;

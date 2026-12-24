@@ -4,8 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Bot-led dungeon runs: a ranged damage dealer whose target is in range but out of sight for more than 2 seconds walks until he sees it (at most 25 yd, not near a sleeping pack); if no spot sees it, he takes the next enemy he can see (#1265)
-- Bot-led dungeon runs: while a boss that everybody is to kill first is on the tank, he stays on it; he leaves only for an add that hits the healer in melee or a member below 40% health (#1265)
+- Dungeon runs, off by default: with `TortoiseBots.Run.RangedWalkForSight` a ranged damage dealer who cannot see a target in range walks until he does, within what the run holds him to; with `TortoiseBots.Run.TankHoldsKillFirstBoss` a tank stays on a kill-first boss that is on him (#1265)
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
 - `.bot version` and the new `.tb version` show the module's version, its commit and the core commit (for example `0.4.1+0123456789`; a build of a release tag shows the release alone), so a fault report can name what runs

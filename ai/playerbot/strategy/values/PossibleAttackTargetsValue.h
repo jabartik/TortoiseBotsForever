@@ -23,11 +23,6 @@ namespace ai
         static bool IsImmuneToDamage(Unit* target, Player* player);
         // Immune to all damage while another enemy can be hurt (ImmuneTargetPolicy.h): no pick, no current target.
         static bool LeftAsImmune(Unit* target, Player* player);
-        // Whether a shot or cast of `bot` sees the unit: by the reach's ray from the bot, and by the cast's, which the core
-        // runs from the target (Spell::IsWithinLOS). One alone can call a spot good that refuses every shot.
-        static bool SeenToCast(Player* bot, Unit* target);
-        // A ranged damage dealer found no spot that sees this unit: it is passed over while another can be fought.
-        static bool LeftUnseen(Unit* target, Player* player);
         // The list plus the all-immune attackers it left out, for what does no damage (interrupt, taunt).
         static std::list<ObjectGuid> WithImmune(PlayerbotAI* ai);
         static bool HasIgnoreCCRti(Unit* target, Player* player);

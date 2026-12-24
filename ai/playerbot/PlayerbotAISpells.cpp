@@ -19,6 +19,7 @@
 #include "playerbot/SpellPickPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
+#include "host/run/TbRunTuning.h"   // RangedWalkForSightOn
 #include "strategy/values/LastSpellCastValue.h"
 #include "strategy/values/PositionValue.h"
 #include "LootObjectStack.h"
@@ -970,7 +971,8 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
                 // tick's cast passes the gate.
                 // A walk into sight of the target is not stopped: standing there, no cast would reach it either.
                 LastMovement const& walk = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-                bool const sightWalk = walk.reachWalkSight && walk.reachWalkHostile && walk.reachWalkSplineId &&
+                bool const sightWalk = TortoiseBots::run::tuning::RangedWalkForSightOn() && walk.reachWalkSight &&
+                    walk.reachWalkHostile && walk.reachWalkSplineId &&
                     bot->movespline->GetId() == walk.reachWalkSplineId;
                 if (!sightWalk && !HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
                     bot->StopMoving();

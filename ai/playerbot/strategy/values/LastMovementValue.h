@@ -13,7 +13,7 @@
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
-#include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock, RangedSightAside
+#include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
 
@@ -153,7 +153,6 @@ namespace ai
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
             sightClock = other.sightClock;
-            sightAside = other.sightAside;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
             reachWalkEndX = other.reachWalkEndX;
@@ -298,7 +297,6 @@ namespace ai
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
         bool reachWalkHostile = false;  // a ranged damage dealer's walk into sight of his target (RangedSightSupervise)
         RangedSightClock sightClock;    // how long that target has been out of sight
-        RangedSightAside sightAside;    // the targets no spot was found for: the picks pass them over for a while
         ObjectGuid healSightRefused;    // the friend whose sight walk was last refused, and when
         uint32 healSightRefusedMs = 0;
         float reachWalkEndX = 0.0f;

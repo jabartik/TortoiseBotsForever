@@ -78,6 +78,11 @@ namespace ai
     bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z);
     // The same over the points a walk actually dispatches (a bent, replayed or swim route, not a fresh path to its endpoint).
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
+    // Whether a shot or cast of `bot` sees the unit: by the reach's ray from the bot, and by the cast's, which the core runs
+    // from the target (Spell::IsWithinLOS). One alone can call a spot good that refuses every shot.
+    bool SightCastSees(Player* bot, Unit* target);
+    // HealSightWalkPolicy.h: what the member's run holds him to, for a ranged damage dealer's sight walk.
+    SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
 
@@ -895,7 +900,6 @@ namespace ai
         // and instant heals go on.
         bool WalkIntoSight(Unit* target, bool hostile)
         {
-            sightNoSpot = false;
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
                 return false;
@@ -912,10 +916,7 @@ namespace ai
             WorldPosition const targetPosition(target);
             std::vector<WorldPosition> const path = targetPosition.getPathStepFrom(botPosition, bot);
             if (path.size() < 2)
-            {
-                sightNoSpot = true;
                 return false;
-            }
 
             std::vector<ApproachPoint> points;
             points.reserve(path.size() + 1);
@@ -933,7 +934,15 @@ namespace ai
                 points.push_back(point);
             }
 
-            // A damage dealer's walk keeps clear of every sleeping pack's waking range, by a margin.
+            // A damage dealer's walk keeps inside what the run holds him to, out of a hunter's dead zone, and clear of every
+            // sleeping pack's waking range by a margin.
+            SightWalkFence const fence = hostile ? SightWalkFenceOf(ai, bot) : SightWalkFence();
+            if (fence.closed)
+                return false;
+            float deadZoneYd = 0.0f;
+            float shotMax = 0.0f, shotMin = 0.0f;
+            if (hostile && bot->GetClass() == CLASS_HUNTER && ai->GetSpellRange("auto shot", &shotMax, &shotMin) && shotMin > 0.0f)
+                deadZoneYd = shotMin + bot->GetCombatReach() + target->GetCombatReach();
             std::vector<ApproachIdlePack> idlePacks;
             if (hostile)
                 for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
@@ -965,7 +974,14 @@ namespace ai
                     return false;
                 if (!hostile)
                     return true;
-                // The cast's own ray, from the target's side (PossibleAttackTargetsValue::SeenToCast at this spot).
+                if (dx * dx + dy * dy <= deadZoneYd * deadZoneYd)
+                    return false;
+                bool const seesPoint = !fence.point || map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y,
+                    point.z + eye, fence.pointX, fence.pointY, fence.pointZ + 2.0f, LINEOFSIGHT_ALL_CHECKS,
+                    VMAP::ModelIgnoreFlags::Nothing);
+                if (!SightSpotInFence(fence, point, seesPoint))
+                    return false;
+                // The cast's own ray, from the target's side (SightCastSees at this spot).
                 Position const from = target->GetHitSpherePointFor(Position(point.x, point.y, point.z + eye));
                 return map->isInLineOfSight(bot->GetPhaseShift(), from.GetPositionX(), from.GetPositionY(),
                     from.GetPositionZ(), point.x, point.y, point.z + friendEye, LINEOFSIGHT_ALL_CHECKS,
@@ -984,6 +1000,8 @@ namespace ai
                         return false;
                 if (hostile)
                 {
+                    if (!SightStepInFence(fence, front, to))
+                        return false;
                     for (ApproachIdlePack const& pack : idlePacks)
                         if (!ApproachPointClearOfPack(to.x, to.y, front.x, front.y, pack))
                             return false;
@@ -997,20 +1015,14 @@ namespace ai
             RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk,
                 hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             if (!choice.valid)
-            {
-                sightNoSpot = true;
                 return false;
-            }
 
-            // A healer goes past the stand pull's edge once the pull is here; a damage dealer keeps the edge as for any reach.
+            // A healer goes past the stand pull's edge once the pull is here; a damage dealer's spot was held inside it above.
             // The idle-pack guard reads the route as for every walk.
             LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
             if (!MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false, "move_reach"))
-            {
-                sightNoSpot = true;
                 return false;
-            }
             healSightFailMs = 0;
             if (bot->movespline->GetId() != splineBefore)
             {
@@ -1537,7 +1549,6 @@ namespace ai
     protected:
         float range;
         std::string spellName;
-        bool sightNoSpot = false;     // WalkIntoSight: the last search ran and gave no walk
     };
 
     class CastReachTargetSpellAction : public CastSpellAction
@@ -1695,7 +1706,7 @@ namespace ai
     }
 
     // A ranged damage dealer whose target stayed out of sight (RangedSightSupervise): the healer's sight walk towards it,
-    // and where no spot sees it, the target is set aside so the picks take the next one of the kill order.
+    // inside what the run holds him to. With no such spot he stays as he is, on the same target.
     class RangedSightWalkAction : public ReachTargetAction
     {
     public:
@@ -1721,12 +1732,7 @@ namespace ai
                 LedgeHoldReachHeld(ai, bot, target))
                 return false;
             range = RangedSightRange(ai, bot);
-            if (WalkIntoSight(target, true))
-                return true;
-            if (sightNoSpot)
-                AI_VALUE(LastMovement&, "last movement").sightAside.Put(
-                    GuidKeyCompat(target->GetGUID()), WorldTimer::getMSTime());
-            return false;
+            return WalkIntoSight(target, true);
         }
     };
 

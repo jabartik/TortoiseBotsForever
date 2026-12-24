@@ -139,7 +139,6 @@ namespace ai
     constexpr std::uint32_t kRangedSightWaitMs = 2000;   // out of sight for longer than this before he walks
     constexpr float kRangedSightMaxWalkYd = 25.0f;
     constexpr float kRangedSightPackMarginYd = 5.0f;     // added to a sleeping pack's waking range
-    constexpr std::uint32_t kRangedSightAsideMs = 8000;  // a target with no spot is left this long, then tried again
 
     struct RangedSightFacts
     {
@@ -177,49 +176,36 @@ namespace ai
         return nowMs - clock.sinceMs > kRangedSightWaitMs;
     }
 
-    // The targets this bot found no spot to see: while one is left, the picks take the next one of the kill order.
-    struct RangedSightAside
+    // What a run holds the member to (TortoiseBots.Run.RangedWalkForSight). He walks inside it or stays: no target is
+    // ever changed for want of sight.
+    struct SightWalkFence
     {
-        static constexpr std::size_t kSlots = 4;
-        std::uint64_t target[kSlots] = {};
-        std::uint32_t sinceMs[kSlots] = {};
-
-        bool Holds(std::uint64_t key, std::uint32_t nowMs) const
-        {
-            for (std::size_t i = 0; i < kSlots; ++i)
-                if (key && target[i] == key)
-                    return nowMs - sinceMs[i] < kRangedSightAsideMs;
-            return false;
-        }
-
-        void Put(std::uint64_t key, std::uint32_t nowMs)
-        {
-            std::size_t slot = 0; // its own slot, else a free one, else the oldest
-            for (std::size_t i = 0; i < kSlots; ++i)
-            {
-                if (target[i] == key)
-                {
-                    slot = i;
-                    break;
-                }
-                if (target[slot] && (!target[i] || nowMs - sinceMs[i] > nowMs - sinceMs[slot]))
-                    slot = i;
-            }
-            target[slot] = key;
-            sinceMs[slot] = nowMs;
-        }
-
-        void Drop(std::uint64_t key)
-        {
-            for (std::size_t i = 0; i < kSlots; ++i)
-                if (target[i] == key)
-                    target[i] = 0;
-        }
+        bool closed = false;   // a "stay", a sight pull, a ledge line, a fight-back row, a pull not arrived or a stand with no leash
+        bool leash = false;    // a stand pull's leash is on
+        float standX = 0.0f, standY = 0.0f, standZ = 0.0f;
+        float leashYd = 0.0f;
+        bool point = false;    // the run has a fight point: the spot must see it (the same side of the corner)
+        float pointX = 0.0f, pointY = 0.0f, pointZ = 0.0f;
     };
 
-    // Whether a target set aside is still passed over: not while he sees it again, and not when it is all there is.
-    inline bool RangedSightLeaves(bool aside, bool seen, bool otherTarget)
+    inline float SightFenceStandYd(SightWalkFence const& f, ApproachPoint const& p)
     {
-        return aside && !seen && otherTarget;
+        float const dx = p.x - f.standX, dy = p.y - f.standY, dz = p.z - f.standZ;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // A point on the way: never farther from the stand than the leash, or than where he started.
+    inline bool SightStepInFence(SightWalkFence const& f, ApproachPoint const& start, ApproachPoint const& to)
+    {
+        if (f.closed)
+            return false;
+        float const startYd = SightFenceStandYd(f, start);
+        return !f.leash || SightFenceStandYd(f, to) <= (startYd > f.leashYd ? startYd : f.leashYd);
+    }
+
+    // A spot the walk may end on: inside the leash, and in sight of the fight point where there is one.
+    inline bool SightSpotInFence(SightWalkFence const& f, ApproachPoint const& spot, bool seesPoint)
+    {
+        return !f.closed && (!f.leash || SightFenceStandYd(f, spot) <= f.leashYd) && (!f.point || seesPoint);
     }
 }

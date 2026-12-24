@@ -108,32 +108,32 @@ namespace ai
         return newDistance < oldDistance;
     }
 
-    // While a living boss that its own kill_first row names is on a tank, that tank neither taunts nor runs to another
-    // enemy, but for one that needs it (Cannon Master Willey, find-willey-L-1224: the tank left for the riflemen at
-    // 35 s, the boss turned with him and the ranged lost sight). Asked per tank, so the other tanks of a raid are free.
-    constexpr float kHeldBossMemberLowPct = 40.0f;
+    // TortoiseBots.Run.TankHoldsKillFirstBoss: while a plan's encounter boss that is first in its own kill_first rows is
+    // on a tank, that tank does not walk to an enemy that stands and shoots (Cannon Master Willey, find-willey-L-1224:
+    // the tank left for the riflemen at 35 s, the boss turned with him and the ranged lost sight). One that hits in melee
+    // or runs at somebody is picked up as before: the healer's first of all, and a boss's melee adds (Kromcrush's
+    // Reavers). Asked per tank.
+
+    // Held only as the first of its own kill_first rows (256 = no row): Olaf, third of the Lost Dwarves, is not.
+    inline bool HeldBossIsFirst(int ownPriority, int firstPriority)
+    {
+        return ownPriority < 256 && ownPriority <= firstPriority;
+    }
 
     struct HeldBossFoeFacts
     {
-        bool bossOnTank = false;      // a bot-led run, and such a boss has this tank as its victim
+        bool bossOnTank = false;      // such a boss has this tank as its victim
         bool isBoss = false;          // the enemy asked about is that boss
         bool tankHoldRow = false;     // a tank_hold row hands this add to the tank
-        bool victimMember = false;    // it hits a group member
-        bool victimHealer = false;
+        bool victimMember = false;    // it is on a group member
         bool inVictimMelee = false;
         bool moving = false;
-        float victimHealthPct = 100.0f;
     };
 
     inline bool HeldBossTankMayTake(HeldBossFoeFacts const& f)
     {
         if (!f.bossOnTank || f.isBoss || f.tankHoldRow)
             return true;
-        // An add that stands and shoots does not come to a taunt: never chased.
-        if (!f.victimMember || (!f.inVictimMelee && !f.moving))
-            return false;
-        if (f.victimHealer && f.inVictimMelee)
-            return true;
-        return f.victimHealthPct < kHeldBossMemberLowPct;
+        return !f.victimMember || f.inVictimMelee || f.moving;
     }
 }

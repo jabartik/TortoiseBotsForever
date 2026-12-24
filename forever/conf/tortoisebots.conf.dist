@@ -2245,6 +2245,30 @@ TortoiseBots.Run.HazardRest = 1
 TortoiseBots.Run.HazardWalkOutFirm = 1
 
 #
+#    TortoiseBots.Run.RangedWalkForSight
+#        Description: Bot-led dungeon runs: a ranged damage dealer whose target is in range but out of sight for
+#                     more than 2 s walks until he sees it (at most 25 yd, not near a sleeping pack, ledge, door
+#                     or cloud). Never from a "stay", a sight pull, a ledge row, a fight-back row or before a stand
+#                     pull arrived; under a stand pull's leash only to a spot inside it that sees the fight point.
+#                     He keeps his target either way. Re-read by .reload config: a running run uses it on its
+#                     next tick.
+#        Default:     0 (he stands where he is)
+#
+
+TortoiseBots.Run.RangedWalkForSight = 0
+
+#
+#    TortoiseBots.Run.TankHoldsKillFirstBoss
+#        Description: Bot-led five-man dungeon runs: while a plan's encounter boss that is first in its own
+#                     kill_first rows (ai_boss_tactic) is on a tank, that tank does not taunt or walk to an enemy
+#                     that stands and shoots; one in melee or running at a member (the healer's too) is picked up
+#                     as before. Re-read by .reload config: a running run uses it on its next tick.
+#        Default:     0 (the tank picks up loose enemies as before)
+#
+
+TortoiseBots.Run.TankHoldsKillFirstBoss = 0
+
+#
 #    TortoiseBots.Run.CrewSweepInsideRadius
 #        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
 #                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a

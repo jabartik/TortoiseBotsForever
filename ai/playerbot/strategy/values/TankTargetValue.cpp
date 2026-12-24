@@ -13,6 +13,9 @@
 #include "playerbot/MainTankPolicy.h"
 #include "host/TbGuidKey.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "host/run/TbRunTuning.h"   // TankHoldsKillFirstBossOn
+#include "Map.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -168,22 +171,40 @@ namespace
 
 Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)
 {
-    if (!ai || !bot || !ai->IsTank(bot) || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+    // TortoiseBots.Run.TankHoldsKillFirstBoss: asked first, so that off nothing here is read.
+    if (!TortoiseBots::run::tuning::TankHoldsKillFirstBossOn())
+        return nullptr;
+    // Five-man dungeon runs: a raid's tank orders are its own.
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    if (!ai || !map || !map->IsNonRaidDungeon() || !ai->IsTank(bot) ||
+        TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
         return nullptr;
 
+    auto const plans = DungeonPlanSnapshot();
     for (Unit* unit : bot->getAttackers())
     {
         // A boss immune to all damage is not held: its helpers are the fight then.
         if (!unit || !unit->IsAlive() || unit->GetVictim() != bot || unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
             continue;
+        // Only an encounter boss of the plans' boss table: trash has such rows too (Gordok Warlock, Druid of the Fang).
+        if (!plans->IsBossEntry(unit->GetMapId(), unit->GetEntry()))
+            continue;
         const std::vector<BossTacticRow>* rows = GetBossTactics().Rows(unit->GetMapId(), unit->GetEntry());
         if (!rows)
             continue;
+        int first = 256;
+        int own = 256;
         for (const BossTacticRow& row : *rows)
-            if (row.kind == BossTacticKind::KillFirst && TacticSubjectEntry(row) == unit->GetEntry() &&
-                RowGateOpen(row, sPlayerbotAIConfig.dungeonRunAuraTactics, int(unit->GetHealthPct()),
-                    row.botAura && bot->HasAura(row.botAura)))
-                return unit;
+        {
+            if (row.kind != BossTacticKind::KillFirst || !RowGateOpen(row, sPlayerbotAIConfig.dungeonRunAuraTactics,
+                    int(unit->GetHealthPct()), row.botAura && bot->HasAura(row.botAura)))
+                continue;
+            first = std::min(first, int(row.priority));
+            if (TacticSubjectEntry(row) == unit->GetEntry())
+                own = std::min(own, int(row.priority));
+        }
+        if (HeldBossIsFirst(own, first))
+            return unit;
     }
     return nullptr;
 }
@@ -202,8 +223,6 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
     facts.victimMember = member && (member == bot || (bot->GetGroup() && member->GetGroup() == bot->GetGroup()));
     if (facts.victimMember)
     {
-        facts.victimHealer = PlayerbotAI::IsHeal(member, true);
-        facts.victimHealthPct = member->GetHealthPct();
         facts.inVictimMelee = foe->IsWithinMeleeRange(member);
         facts.moving = foe->isMoving() || (foe->movespline && !foe->movespline->Finalized());
     }
