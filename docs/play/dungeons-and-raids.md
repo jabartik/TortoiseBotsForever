@@ -53,7 +53,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Following and catching up
 
-- When you walk through a dungeon portal, a bot of your party that stands within 40 yd of it walks in after you, into your copy of the dungeon; one the dungeon does not take (its level, another instance lock) stays outside and you are told why. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it. After a server restart a bot can still stand on a `stay` from before, but it no longer counts as your order: the bot walks through the portal after you, and follows you again when a dungeon run ends. Say `stay` again to keep it there. A bot is never teleported into an instance to catch up.
+- When you walk through a dungeon portal, a bot of your party that stands within 40 yd of it walks in after you, into your copy of the dungeon; one the dungeon does not take (its level, another instance lock) stays outside and you are told why. One that is farther off, in a fight or told to stay waits outside: `.bot summon <Name>` brings it. After a server restart, or when you log out and add the bot again, a bot starts with its saved settings: it can stand on a `stay` that was saved with them, even when you said `follow` since. That stay no longer counts as your order: the bot walks through the portal after you, and follows you again when a dungeon run ends. Say `stay` again to keep it there. A bot is never teleported into an instance to catch up.
 - Followers that fall far behind mount up when `AiPlayerbot.BoostFollow = 1` (on by default).
 - Standing beside an instance exit that takes whoever stands in it, you do not lose your bots: they keep their follow and formation spots outside it, and follow you out when you leave.
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
@@ -142,7 +142,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
 - [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
-- [Blackrock Depths](dungeons/blackrock-depths.md): the ten legs, 245 pulls and 11 boss steps, a draft with open stops.
+- [Blackrock Depths](dungeons/blackrock-depths.md): level 60, ten parts, eleven boss steps.
 - [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
 - [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
 <!-- END generated: dungeon-guides -->
