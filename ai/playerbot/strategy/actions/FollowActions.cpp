@@ -143,7 +143,8 @@ bool FollowAction::Execute(Event& event)
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
                     // He need not face the next pack: his party takes the side of him away from it, else the old place
-                    // behind him; it is never left standing far off.
+                    // behind him. With no free place by the packs he stays where he is (also far behind the player)
+                    // until the player moves or fights.
                     auto const sees = [&](ai::StandPullIdlePack const& pack, float px, float py, float pz) {
                         return ai::FormationPackSeen(bot, px, py, pz, pack);
                     };

@@ -222,7 +222,8 @@ midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead, Gr
             }
             continue;
         }
-        if (!creature->IsAlive() || !creature->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(creature))
+        if (!creature->IsAlive() || !creature->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(creature) ||
+            !lead->IsValidAttackTarget(creature))
             continue;
         CreatureAddon const* const addon = sObjectMgr->GetCreatureAddon(around.spawnId);
         if (addon && addon->PathId)

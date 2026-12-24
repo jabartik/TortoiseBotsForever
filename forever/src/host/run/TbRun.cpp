@@ -1168,12 +1168,6 @@ void GuideLift(RunRec& rec)
     Group* const group = owner ? owner->GetGroup() : nullptr;
     for (auto it = rec.guideHeld.begin(); it != rec.guideHeld.end();)
     {
-        // Only the run's start roster still in the party: a bot that joined later or left is never sent to the player.
-        if (!guide::OwnsBot(*it == rec.leader, rec.bound.count(*it) != 0, group && group->IsMember(*it)))
-        {
-            it = rec.guideHeld.erase(it);
-            continue;
-        }
         Player* const bot = ObjectAccessor::FindPlayer(*it);
         PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !ai->GetAiObjectContext())
@@ -1181,10 +1175,19 @@ void GuideLift(RunRec& rec)
             ++it;
             continue;
         }
-        if (ai->RunHoldActive() && !BotMgr::Instance().MovementOrderOf(*it).Holds())
+        // Only the run's start roster still in the party is sent to the player; the hold is given back whatever.
+        bool const owns = guide::OwnsBot(*it == rec.leader, rec.bound.count(*it) != 0, group && group->IsMember(*it));
+        switch (guide::Lift(owns, ai->RunHoldActive(), BotMgr::Instance().MovementOrderOf(*it).Holds()))
         {
-            ai->DoSpecificAction("follow chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true);
-            ai->SetRunHoldActive(false);
+            case guide::LiftAction::FollowAndClear:
+                ai->DoSpecificAction("follow chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true);
+                ai->SetRunHoldActive(false);
+                break;
+            case guide::LiftAction::ClearHold:
+                ai->SetRunHoldActive(false);
+                break;
+            case guide::LiftAction::None:
+                break;
         }
         it = rec.guideHeld.erase(it);
     }

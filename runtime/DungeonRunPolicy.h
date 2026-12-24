@@ -26948,8 +26948,8 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     r.bodyPullOrder.clear();
     // A row no failed pull may skip (FailedPullPauses: a pull the plan never defers) never passes a silent unit: the
     // first no answer sends the pull again, and the second pauses the row with its unit still owed, also when another
-    // unit of the row remains.
-    if (FailedPullPauses(*s))
+    // unit of the row remains. A hop pull is not the row's own unit (as DeadZonePullCancelTick): it goes to neverCame.
+    if (!hop && FailedPullPauses(*s))
     {
         auto const tried = r.pullTries.find(pulled);
         EnterPhase(r, Phase::Begin);
@@ -62047,8 +62047,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // A hold for a real player (PlayerHoldNote) is not idle time either: it ends by itself when he is back.
     if (!r.walkBack && r.phase != Phase::Rest && PlayerHoldNote(r, f, *s).empty())
         r.stepIdleMs += dt;
+    // An escort guard that holds a rest-phase tick never reaches the rest gate below, so its rest cap cannot end that
+    // rest: the guard counts those ticks into stepIdleMs, and the ceiling is the step's or the rest cap, whichever is
+    // later.
+    std::uint32_t const idleCapMs = r.phase == Phase::Rest ? std::max(StepIdleCapMs(*s), Tuning().restCapMs)
+                                                           : StepIdleCapMs(*s);
     // MoveHealerGather (#1265): not before a started route return had its walking time, at most kRouteCapMaxMs.
-    if (r.stepIdleMs > StepIdleCapMs(*s) &&
+    if (r.stepIdleMs > idleCapMs &&
         (!Tuning().moveHealerGather || r.stepIdleMs > kRouteCapMaxMs || r.runMs >= r.routeCapDueMs))
     {
         std::string const unattackable = BossUnattackableNote(r, f, *s);
@@ -62079,13 +62084,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // step's pull and a walk leg's moves all walk the party away from the unit that ends the event by killing him.
     // The fight block above runs it in a fight (CheckGuard); this is every tick outside one. A unit on him holds any
     // pull even on the ticks the guard's spacing or per-unit budget keeps its order back, and the damage line's focus
-    // still goes out then; the step's idle ceiling bounds the wait.
+    // still goes out then; the step's idle ceiling bounds the wait (a held rest-phase tick counts as idle time too).
     if (EscortNpcGuardOn(r, f))
     {
         r.guardSinceOrderMs += dt;
         bool const guardOwns = EscortNpcGuardOrder(r, f, FrozenMember(f, f.carrier), order);
         if (guardOwns || EscortNpcAttacked(f))
         {
+            if (r.phase == Phase::Rest)
+                r.stepIdleMs += dt;
             if (order.empty())
             {
                 if (const UnitFact* npcHit = EscortNpcFocusPick(r, f))

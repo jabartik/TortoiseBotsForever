@@ -561,6 +561,17 @@ void TestGuideBotsWaitAtTheDoor()
     CHECK(!gd::OwnsBot(true, false, false));
 }
 
+// The guide's hold is always given back when it lets go of a held bot; only a bot it owns is sent to follow the player.
+void TestGuideLift()
+{
+    using L = gd::LiftAction;
+    CHECK(gd::Lift(false, true, false) == L::ClearHold);        // owner offline (no party read) or left the party: clear, no follow
+    CHECK(gd::Lift(false, true, true) == L::None);              // the player's own stay stands
+    CHECK(gd::Lift(true, true, false) == L::FollowAndClear);    // own start-roster bot still in the party: follow and clear
+    CHECK(gd::Lift(true, true, true) == L::None);               // the player's own order stands
+    CHECK(gd::Lift(true, false, false) == L::None);             // no run hold to give back
+}
+
 // The dead line names them all, not only the first to fall.
 void TestGuideNamesAllTheDead()
 {
@@ -702,6 +713,7 @@ int main()
     TestGuideLineFollowsHim();
     TestGuidePassesOnlyWhereHeHasBeen();
     TestGuideBotsWaitAtTheDoor();
+    TestGuideLift();
     TestGuideNamesAllTheDead();
     TestGuideEndLineNamesThePlan();
     TestGuideSpeaksToThePlayerForEveryRowKind();
