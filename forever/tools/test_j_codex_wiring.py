@@ -14,7 +14,7 @@ def text(path):
 class Review(unittest.TestCase):
     def test_a_living_player_is_no_wipe(self):
         run = text("forever/src/host/run/TbRun.cpp")
-        self.assertIn("uint32(f->alive), playerAlive);", run)
+        self.assertIn("uint32(f->alive) - uint32(spirit.size()), playerAlive);", run)   # a Spirit of Redemption is dead
         self.assertIn("f->players.begin(), f->players.end()", run)
 
     def test_a_resume_by_hand_restarts_the_death_watch(self):

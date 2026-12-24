@@ -82,7 +82,8 @@ class RunObserveWiring(unittest.TestCase):
     def test_absent_members_are_left_not_dead(self):
         run = read("forever/src/host/run/TbRun.cpp")
         self.assertIn('Note(rec, nowMs, "left", current, run::LeftWorldText(name));', run)
-        self.assertIn("if (!absent.count(name))\n            dead.insert(name);", run)
+        self.assertIn("run::DeadInWorld(f->deadNames, absent, spirit)", run)
+        self.assertIn("if (!absent.count(name))\n            dead.insert(name);", read("forever/src/host/run/TbRunObservePure.h"))
         self.assertIn("std::set<std::string> seenAbsent;", read("forever/src/host/run/TbRun.h"))
 
     def test_only_a_member_really_out_of_the_world_is_left(self):
@@ -113,7 +114,8 @@ class RunObserveWiring(unittest.TestCase):
         run = read("forever/src/host/run/TbRun.cpp")
         body = body_of(run, "void NoteMemberLeft(Player* member)")
         # The tick never reads this member again; its death is counted from the cause the kill hook recorded.
-        self.assertIn("if (!member->IsAlive() && !rec->seenDead.count(name))", body)
+        self.assertIn("if ((!member->IsAlive() || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION)) && !rec->seenDead.count(name))",
+                      body)
         self.assertIn("rec->seenDead.insert(name);", body)
         self.assertIn("++rec->deaths;", body)
         self.assertIn("NoteDeath(*rec, nowMs, current, name);", body)
@@ -141,7 +143,8 @@ class RunObserveWiring(unittest.TestCase):
 
     def test_wipe_uses_the_party_rule(self):
         run = read("forever/src/host/run/TbRun.cpp")
-        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);", run)
+        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), "
+                      "uint32(f->alive) - uint32(spirit.size()), playerAlive);", run)   # a Spirit of Redemption is dead
         self.assertNotIn("bool const wipe = f->total > 0 && f->alive == 0;", run)
 
     def test_a_wipe_the_run_counted_reaches_the_report(self):

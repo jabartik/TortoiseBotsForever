@@ -2248,6 +2248,9 @@ struct MemberFact
     // The bot still waits in the lead's pull window (PlayerbotAI::HasPullWindow: the join delay the pull's end starts) and has not joined the fight
     // yet, whatever its combat flag says (a healer's first heal or a pet puts it in combat before). Read for the stand hold's walk back (#1016).
     bool pullHeld = false;
+    // In Spirit of Redemption: the killing blow has fallen, the body still stands. The spirit's end writes no death event and the release
+    // that follows revives the priest at the entrance in the same second, so this is the run's one sight of that death.
+    bool spirit = false;
     bool staying = false;   // the bot holds non-combat "stay" without "follow" (confirmed parked before a body-pull walk)
     // Round 5: where that stay point is (the bot's own "stay" position on its map; stayKnown false: none read, or on another map).
     // A stay is a proof of the fight point only at a point the fight-point arrival rule accepts (StandFightBackStayAtFightPoint).
@@ -6616,7 +6619,7 @@ struct Run
     bool incidentWipeCounted = false;
     std::uint64_t lastWipeMs = 0;   // runMs of the last counted wipe (either kind)
     std::unordered_map<std::string, std::uint64_t> diedAtMs; // each bot's last living to dead edge (runMs)
-    std::unordered_set<std::string> deadNow;                  // Facts::deadNames on the last running tick
+    std::unordered_set<std::string> deadNow;                  // DeadNow on the last running tick
     bool eventRetry = false;     // an event failed this run: a ritual sent now is its retry
     std::unordered_set<std::size_t> eventRearmed; // start steps re-armed by a wipe regroup (once each)
     // Guarding the party from a stand point (GuardTarget): the time the party
@@ -9166,6 +9169,18 @@ inline void NoteSummonSpots(Run& r, const Facts& f)
     }
 }
 
+// The bots that are dead now: Facts::deadNames and every member in Spirit of Redemption (MemberFact::spirit), whose killing blow
+// has fallen. Her release can revive her before any tick reads her in deadNames, so the wipe rules and the per-member death cap
+// read this set.
+inline std::vector<std::string> DeadNow(const Facts& f)
+{
+    std::vector<std::string> dead = f.deadNames;
+    for (const MemberFact& m : f.members)
+        if (m.spirit && std::find(dead.begin(), dead.end(), m.name) == dead.end())
+            dead.push_back(m.name);
+    return dead;
+}
+
 // The run clock a bot was last seen dead (every tick): a bot that died and came back after its last summon is
 // a new case for a direct step's summon (DirectSummonAllowed). A corpse or a released ghost is also kept for its
 // dead-to-alive turn (Run::deadCorpse, #909): an absent member is no death, it only left the world for a moment.
@@ -9178,6 +9193,14 @@ inline void NoteDeadSeen(Run& r, const Facts& f)
         if (!absent.count(name))
             r.deadCorpse.insert(name);
     }
+    // A priest in Spirit of Redemption is dead already (MemberFact::spirit): her release can revive her at the entrance before
+    // any tick reads her dead, and the revive bring must still know she died.
+    for (const MemberFact& m : f.members)
+        if (m.spirit)
+        {
+            r.deadSeenMs[m.name] = r.runMs;
+            r.deadCorpse.insert(m.name);
+        }
 }
 
 // A member revived away from the party (at the entrance after a release, or on its own body when its release or the run's revive
@@ -9346,7 +9369,8 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
     // The same death times NoteWipes records, so a wipe the rolling window completes on this tick is known before a
     // round is committed (and the back-off cannot take precedence over it). The edge set is written with the times:
     // a tick that returns before NoteWipes must not see the same corpse as a new death on the next one.
-    std::unordered_set<std::string> const deadNow(f.deadNames.begin(), f.deadNames.end());
+    std::vector<std::string> const dead = DeadNow(f);
+    std::unordered_set<std::string> const deadNow(dead.begin(), dead.end());
     for (const std::string& name : deadNow)
         if (!r.deadNow.count(name))
             r.diedAtMs[name] = r.runMs;
@@ -9371,7 +9395,7 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
     r.deathBaselineDue = false;
     std::uint32_t newDeaths = 0;
     if (!adoptDead)
-        for (const std::string& name : f.deadNames)
+        for (const std::string& name : dead)
             if (!absent.count(name) && !r.deadLastTick.count(name))
                 ++newDeaths;
     // Every dead member is a death of this tick (players and absent slots included in the count): one corpse left
@@ -9381,7 +9405,7 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
     bool const burstWipe = f.raid.on && newDeaths >= WipeDead(f) && !LivingPlayer(f);
     bool const wipeDeaths = simultaneousWipe || burstWipe;
     bool newRealDead = false;
-    for (const std::string& name : f.deadNames)
+    for (const std::string& name : dead)
     {
         if (absent.count(name))
             continue;
@@ -9417,7 +9441,7 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         if (!wipeForMember)
             ++r.stepDeaths[name];
     }
-    r.deadLastTick = std::unordered_set<std::string>(f.deadNames.begin(), f.deadNames.end());
+    r.deadLastTick = deadNow;
     bool const inCombat = combatForRounds;
     bool committedWipe = false;
     if (inCombat && !r.deathRoundInCombat)
@@ -9524,7 +9548,7 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
             return true;
         }
     }
-    for (const std::string& name : f.deadNames)
+    for (const std::string& name : dead)
     {
         if (absent.count(name))
             continue;
@@ -26099,6 +26123,15 @@ inline const PlayerFact* PlayerHealerManaShort(const Run& r, const Facts& f)
 // under the floor, and never for a player (he drinks on his own, and may be away). True: held or paused this tick.
 inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order, std::string* outNote)
 {
+    // A spirit's 15 s start no new pull: the priest is dead already and the party goes in without her. Not inside an event: a
+    // hold's pull cannot wait.
+    for (const MemberFact& m : f.members)
+        if (m.spirit && !InEvent(r))
+        {
+            r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the wait is the step's work, not idling
+            r.note = "pull held: " + m.name + " is a Spirit of Redemption: no pull until it ends";
+            return true;
+        }
     std::string manaWho;
     std::uint32_t manaPct = 0;
     bool const botShort = !r.pullManaGateSpent && HealerManaShort(r, f, manaWho, &manaPct);
@@ -50831,6 +50864,11 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             it = r.deadCorpse.erase(it); // left the party
             continue;
         }
+        if (m->spirit)
+        {
+            ++it; // the spirit still stands: judged once it is up again
+            continue;
+        }
         it = r.deadCorpse.erase(it); // alive again: this death's one decision
         if (name == f.carrier || !f.players.empty() || m->otherCopy)
             continue;
@@ -55980,6 +56018,16 @@ inline bool LivingPlayer(const Facts& f)
     return false;
 }
 
+// PartyAllDead over the dead-now set (DeadNow): the facts count a Spirit of Redemption among the living bots, but she is dead. A
+// wipe counted at her blow is held (Run::wiped) through her corpse, so the one wipe is never counted again.
+inline bool PartyAllDeadNow(const Facts& f)
+{
+    std::uint32_t spirits = 0;
+    for (const MemberFact& m : f.members)
+        spirits += m.spirit ? 1u : 0u;
+    return f.total > 0 && f.alive <= spirits && !LivingPlayer(f);
+}
+
 // The run's full-wipe count (#937 decision 3, dme-4: 5 of 5 dead twice and the report said 0 wipes). Every member dead
 // at the same time, however far apart their deaths were in the fight (PartyAllDead), is one wipe, counted once while it
 // lasts. Counted from Tick on the party's own read, every tick the run is not done, as the wipe return's latch is: a
@@ -55987,12 +56035,14 @@ inline bool LivingPlayer(const Facts& f)
 // bring, a route return, the death-loop pauses) count too. Idempotent within a tick (NoteWipes calls it again on its view).
 inline void CountFullWipe(Run& r, const Facts& f)
 {
-    bool const partyWiped = PartyAllDead(f);
+    bool const partyWiped = PartyAllDeadNow(f);
     if (partyWiped && !r.wiped && !r.windowWiped)
     {
         ++r.wipes;
         r.lastWipeMs = r.runMs;
         r.incidentWipeCounted = true;
+        if (!PartyAllDead(f))
+            r.windowWiped = true; // counted at a spirit's blow: her death's time can be noted after this count
     }
     r.wiped = partyWiped;
 }
@@ -56007,24 +56057,25 @@ inline void CountFullWipe(Run& r, const Facts& f)
 // on a paused run's read.
 inline void CountIncidentWipe(Run& r, const Facts& f)
 {
+    std::vector<std::string> const dead = DeadNow(f);
     bool deadPlayer = false;
     for (const PlayerFact& p : f.players)
         deadPlayer = deadPlayer || !p.alive;
     if (r.state == State::Running && !r.regroup && !r.fighting && f.dead == 0 && f.leadAlive && !deadPlayer &&
-        f.deadNames.empty() && !PartyInFight(f))
+        dead.empty() && !PartyInFight(f))
     {
         r.incidentDead.clear();
         r.incidentWipeCounted = false;
         return;
     }
-    for (const std::string& n : f.deadNames)
+    for (const std::string& n : dead)
         r.incidentDead.insert(n);
     for (const PlayerFact& p : f.players)
         if (!p.alive && !p.name.empty())
             r.incidentDead.insert(p.name);
     if (r.incidentWipeCounted || f.total < 2 || r.incidentDead.empty())
         return;
-    std::unordered_set<std::string> names(f.deadNames.begin(), f.deadNames.end());
+    std::unordered_set<std::string> names(dead.begin(), dead.end());
     for (const MemberFact& m : f.members)
         if (!m.name.empty())
             names.insert(m.name);
@@ -58288,12 +58339,13 @@ inline std::string NearWipeStopNote(const Run& r, const Facts& f, std::uint32_t 
 // The run's wipe, near-wipe and lead-death counts for the report, once per running tick (TickBody).
 inline void NoteWipes(Run& r, const Facts& f)
 {
-    if (!f.deadNames.empty())
+    std::vector<std::string> const dead = DeadNow(f);
+    if (!dead.empty())
         r.pullDeathLatch = true; // the next pull rests the healer to the after-death line
-    for (const std::string& n : f.deadNames)
+    for (const std::string& n : dead)
         if (!r.deadNow.count(n))
             r.diedAtMs[n] = r.runMs;
-    r.deadNow = std::unordered_set<std::string>(f.deadNames.begin(), f.deadNames.end());
+    r.deadNow = std::unordered_set<std::string>(dead.begin(), dead.end());
     if (!f.leadAlive && !r.leadDown)
         ++r.leadDeaths;
     r.leadDown = !f.leadAlive;
@@ -58301,7 +58353,7 @@ inline void NoteWipes(Run& r, const Facts& f)
         r.pullLosFailedGuid = 0; // a lead death clears the latched sight failure
     // A wipe (the whole party dead: every bot and every real player) counts once, however long it lasts (CountFullWipe;
     // Tick counted it already on this tick's read where it saw it).
-    bool const partyWiped = PartyAllDead(f);
+    bool const partyWiped = PartyAllDeadNow(f);
     bool const windowWipe = !partyWiped && WindowWipe(r, f);
     if (windowWipe && !r.windowWiped && !r.wiped)
     {
