@@ -78753,41 +78753,55 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     CHECK((ns.waivedBosses == std::vector<std::size_t>{0}));
     CHECK(ns.note.find("for 60 s; the instance was not searched: he has no spawn row on this map (a script summons him): "
         "skipped, not cleared (he is not in the instance after his wait)") != std::string::npos);
-    // The same facts on a row this run already ended down (a wipe return replays it): done, nothing skipped.
+    // A script boss this run killed on this row (a wipe return replays it): not waited for, nothing of him read.
     Run nsd = Start(&plan);
     nsd.bossStepsDown.insert(0);
-    toWindow(nsd, f);
-    Tick(nsd, noSpawn);
-    CHECK(nsd.state == State::Running && nsd.step == 1 && !nsd.notCleared.count(0));
-    CHECK(nsd.note.find("already down in this run") != std::string::npos);
-    // A living one read on the replayed row, inside its radius or not (the script summoned him again): never 'already down',
-    // skippable or not. Read only while the party fights or rests, and over a resume or a wipe of the row (ResetStep).
-    for (std::uint32_t const flags : {0u, std::uint32_t(ai::kPlanFlagNoSkip)})
+    Tick(nsd, f);
+    CHECK(nsd.state == State::Running && nsd.step == 1 && !nsd.bossSearchWanted && !nsd.notCleared.count(0));
+    CHECK(nsd.note.find("boss down") != std::string::npos);
+    // A living one of the entry read this tick, by the creature scan (beyond the row's radius) or in the party's own fight, is
+    // not down, whatever was recorded, read or reported.
+    for (bool const inFight : {false, true})
     {
-        plan.steps[0].flags = flags;
-        Run fought = Start(&plan);
-        fought.bossStepsDown.insert(0);
-        Facts fight = f;
-        fight.anyInCombat = true;
-        fight.bossReadAlive = true;
-        Tick(fought, fight);
-        CHECK(fought.bossReadAliveRows.count(0));
-        ResetStep(fought);
-        CHECK(fought.bossReadAliveRows.count(0));
-        Run rested = Start(&plan);
-        Facts rest = f;
-        rest.minHealthPct = 10;
-        rest.bossReadAlive = true;
-        Tick(rested, rest);
-        CHECK(rested.bossReadAliveRows.count(0));
-        Run again = Start(&plan);
-        again.bossStepsDown.insert(0);
-        again.bossReadAliveRows = fought.bossReadAliveRows;
-        ResetStep(again);
-        toWindow(again, f);
-        Tick(again, noSpawn);
-        CHECK(again.note.find("already down in this run") == std::string::npos);
-        CHECK(flags ? again.state == State::Paused && again.step == 0 : again.step == 1 && again.notCleared.count(0));
+        Run live = Start(&plan);
+        live.bossStepsDown.insert(0);
+        Facts yonder = f;
+        yonder.bossOwnDead = yonder.bossDeadNearSpot = true;
+        if (inFight)
+        {
+            UnitFact he = Unit(0xB3, 3976, 90.0f);
+            he.hostile = he.attackable = he.engaged = true;
+            yonder.anyInCombat = yonder.engagedRead = true;
+            yonder.engagedUnits = {he};
+        }
+        else
+            yonder.bossReadAlive = true;
+        CHECK(!BossDownEvidence(live, yonder));
+        CHECK(ReadingOfCurrentBoss(live, yonder, 0) == BossReading::None);
+        Tick(live, yonder);
+        CHECK(live.step == 0);
+    }
+    // City of Dalaran's Lyn (NoSkip): read alive, then killed, the instance's Done and no corpse: on at once. Nothing of the
+    // sighting is kept, so a resume of the row and a run started anew at it (a replan) end the same way.
+    {
+        plan.steps[0].flags = ai::kPlanFlagNoSkip;
+        Run lyn = Start(&plan);
+        Facts fought = f;
+        fought.bossReadAlive = fought.anyInCombat = true;
+        Tick(lyn, fought);
+        CHECK(lyn.step == 0);
+        Run resumed = lyn;
+        ResetStep(resumed);
+        Run replanned = Start(&plan);
+        Facts done = f;
+        done.bossOwnDead = true;
+        done.bossOwnDeadEntry = 3976;
+        for (Run* run : {&lyn, &resumed, &replanned})
+        {
+            for (int i = 0; i < 5 && run->step == 0; ++i)
+                Tick(*run, done);
+            CHECK(run->state == State::Running && run->step == 1);
+        }
     }
     // An old corpse at the point and a new one of the entry alive 20 yd off, whose pulls drew no fight: no 'boss down', the
     // pause names the living one.
@@ -78808,59 +78822,6 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
         CHECK(stuck.note.find("boss 3976 is alive by his spot") == 0);
     }
     plan.steps[0].flags = 0;
-    // The third way: the living one goes without a corpse and only the one the run already took as a kill lies there.
-    {
-        Run old = Start(&plan);
-        old.bossStepsDown.insert(0);
-        old.bossTakenCorpses = {0xC1};
-        Facts yonder = f;
-        yonder.bossReadAlive = true;
-        Tick(old, yonder);
-        Facts corpse = f;
-        corpse.bossDeadNearSpot = true;
-        corpse.bossCorpseGuid = 0xC1;
-        Tick(old, corpse);
-        CHECK(old.step == 0);
-        corpse.bossCorpseGuid = 0xC2; // a new body: his, and the memory ends with the kill
-        Tick(old, corpse);
-        CHECK(old.step == 1 && old.bossReadAliveRows.empty());
-        // With no living one read since the kill, its corpse proves the replayed row down as before.
-        Run replayed = Start(&plan);
-        replayed.bossStepsDown.insert(0);
-        replayed.bossTakenCorpses = {0xC1};
-        corpse.bossCorpseGuid = 0xC1;
-        Tick(replayed, corpse);
-        CHECK(replayed.step == 1);
-    }
-    // A boss fought too far from the point for the creature scan (no bossReadAlive) is remembered from the fight itself.
-    {
-        Run pulled = Start(&plan);
-        Facts fight = f;
-        fight.anyInCombat = true;
-        UnitFact dragged = Unit(0xB3, 3976, 5.0f);
-        dragged.hostile = dragged.attackable = dragged.engaged = true;
-        fight.engagedRead = true;
-        fight.engagedUnits = {dragged};
-        Tick(pulled, fight);
-        CHECK(pulled.bossReadAliveRows.count(0));
-    }
-    // A body taken as a kill stays taken, whatever a loot row or a second kill does to the loot mark.
-    {
-        Run first = Start(&plan);
-        Facts body = f;
-        body.bossDeadNearSpot = true;
-        body.bossCorpseGuid = 0xC1;
-        Tick(first, body);
-        CHECK(first.step == 1 && first.bossTakenCorpses.count(0xC1));
-        Run twice = Start(&plan);
-        twice.bossStepsDown.insert(0);
-        twice.bossTakenCorpses = {0xC1, 0xC2}; // two kills, no loot mark left
-        Facts yonder = f;
-        yonder.bossReadAlive = true;
-        Tick(twice, yonder);
-        Tick(twice, body);
-        CHECK(twice.step == 0);
-    }
     // A summoning boss a door needs (the loader's own 262144, or a hand-set row) pauses.
     plan.steps[0].flags = ai::kPlanFlagNoSkip;
     Run nsn = Start(&plan);

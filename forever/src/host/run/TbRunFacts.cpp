@@ -4849,9 +4849,7 @@ void ReadStep(Ctx& c, Facts& f)
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
-    // A living boss of the entry read on this row beats the instance's 'Done': the core never takes that record back.
-    bool const lived = f.bossReadAlive || run.bossReadAliveRows.count(run.step);
-    if (bossRow && !lived && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
+    if (bossRow && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
         fx::BossFoughtBeforeHisRow(run, *bossRow) && BossRecordOf(c.map, bossRow->entry) == midbind::BossRecord::Done)
     {
         f.bossOwnDead = true;
@@ -4868,7 +4866,7 @@ void ReadStep(Ctx& c, Facts& f)
                     script->GetBossState(2) == DONE && script->GetBossState(3) == DONE && script->GetBossState(4) == DONE)
                     f.eventData = DONE;
                 // A fast kill may leave no corpse for the following boss row.
-                if (step->kind == ai::PlanStepKind::Boss && step->entry == 247032 && !lived && script->GetBossState(1) == DONE)
+                if (step->kind == ai::PlanStepKind::Boss && step->entry == 247032 && script->GetBossState(1) == DONE)
                 {
                     f.bossOwnDead = true;
                     f.bossOwnDeadEntry = step->entry;

@@ -19,7 +19,7 @@ class BossSearchPoolWiringTest(unittest.TestCase):
         self.assertIn("if (!s.gridLoaded && !s.inactive)", text("forever/src/host/run/TbRunFactsPure.h"))
 
     def test_an_alternate_spawn_needs_a_complete_search(self):
-        self.assertIn("if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded)", text("runtime/DungeonRunPolicy.h"))
+        self.assertIn("if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded && !BossReadLiving(s, f))", text("runtime/DungeonRunPolicy.h"))
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,16 +16,6 @@ class BossReadAlive(unittest.TestCase):
         skip = pure.index("else if (fromPoint > step.radius && !(bossEntry && run.bossStepsDown.count(run.step)))")
         self.assertLess(kept, skip)
 
-    def test_a_living_boss_read_on_the_row_beats_the_done_record_and_a_taken_body(self):
-        facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text(encoding="utf-8")
-        record = facts[facts.index("auto const* bossRow = DungeonRun::FactStep(run);"):facts.index("BossRecordOf(c.map, bossRow->entry)")]
-        self.assertIn("bool const lived = f.bossReadAlive || run.bossReadAliveRows.count(run.step);", record)
-        self.assertIn("!lived &&", record)
-        pure = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text(encoding="utf-8")
-        self.assertIn("run.bossTakenCorpses.count(c.handle) && run.bossReadAliveRows.count(run.step)", pure)
-        commands = (ROOT / "forever/src/host/run/TbRunCommands.cpp").read_text(encoding="utf-8")
-        self.assertIn("started.rec->run.bossTakenCorpses = replyRec.run.bossTakenCorpses;", commands)
-
 
 if __name__ == "__main__":
     unittest.main()
