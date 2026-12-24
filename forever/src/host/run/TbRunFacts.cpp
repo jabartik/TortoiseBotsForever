@@ -1233,7 +1233,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     float nearDist = 0.0f;
     for (ai::AoeHazardCircle const& circle : circles)
     {
-        float const dist = fx::Dist3(circle.x, circle.y, circle.z, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+        float const dist = ai::AoeHazardDistance(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
         if (circle.radius <= 0.0f || dist >= circle.radius + DungeonRun::kHazardRestEdgeYd)
             continue;
         if (!closest || dist - circle.radius < nearDist - closest->radius)
@@ -1311,7 +1311,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
                     continue; // past the ledge line: never a point
                 c.cloudClearYd = 1000.0f;
                 for (ai::AoeHazardCircle const& circle : circles)
-                    c.cloudClearYd = std::min(c.cloudClearYd, fx::Dist3(circle.x, circle.y, circle.z, c.x, c.y, c.z) - circle.radius);
+                    c.cloudClearYd = std::min(c.cloudClearYd, ai::AoeHazardDistance(circle, c.x, c.y, c.z) - circle.radius);
                 for (HazardIdle const& mob : idle)
                     c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));
                 scan.points.push_back(c);
@@ -1343,7 +1343,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         DungeonRun::HazardRestCandidate& c = scan.points[at];
         c.cloudClearYd = 1000.0f;
         for (ai::AoeHazardCircle const& circle : circles)
-            c.cloudClearYd = std::min(c.cloudClearYd, fx::Dist3(circle.x, circle.y, circle.z, c.x, c.y, c.z) - circle.radius);
+            c.cloudClearYd = std::min(c.cloudClearYd, ai::AoeHazardDistance(circle, c.x, c.y, c.z) - circle.radius);
         c.hostileSlackYd = 1000.0f;
         for (HazardIdle const& mob : idle)
             c.hostileSlackYd = std::min(c.hostileSlackYd, HazardSlackAt(mob, HazardReach(mob.unit, bot), c.x, c.y, c.z));

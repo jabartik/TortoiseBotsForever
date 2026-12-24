@@ -3,6 +3,7 @@
 #include "NearestGameObjects.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
@@ -279,6 +280,15 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.effectRadius = radius;
     hazard.spellId = dyn->GetSpellId();
     hazard.friendlyCaster = casterFriendly;
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))
+    {
+        static thread_local std::unordered_map<uint64, AoeAuraClock> clocks;
+        if (clocks.size() > 4096)
+            clocks.clear();
+        AoeFloorCircle(hazard, clocks[(uint64(bot->GetGUID().GetCounter()) << 40) ^ dyn->GetGUID().GetCounter()],
+            bot->HasAura(dyn->GetSpellId(), dyn->GetCasterGUID()), bot->GetPositionX(), bot->GetPositionY(),
+            WorldTimer::getMSTime());
+    }
     out.push_back(hazard);
 }
 // A live ground ring that marks a hazard (a hurting, non-positive spell effect,

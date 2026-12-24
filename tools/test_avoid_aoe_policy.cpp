@@ -18,6 +18,12 @@
 } while (0)
 
 using ai::AoeEscapeStep;
+using ai::AoeWalkCrosses;
+using ai::AoeLineExit;
+using ai::AoeLineExitPick;
+using ai::AoeFloorCircle;
+using ai::AoeAuraClock;
+using ai::InsideAoeHazard;
 using ai::AoeFallbackHeadings;
 using ai::AoeHazardCircle;
 using ai::AoeLanding;
@@ -896,6 +902,41 @@ int main()
         CHECK(AoeLineExitPick({}, 0.0f) == -1);
     }
     std::cout << "  [PASS] over the ledge line only to a near-level spot that wakes nobody\n";
+
+    // #1265 g1, Scholomance 2026-12-24: the cloud at 198.8 115.5 107.7 on the ramp, radius 5 plus reach 1.5. The rogue and the priest
+    // were sent 6.3 yd along the floor and 2.2 yd up: 6.7 yd in 3D, "clear" to the circle, poisoned on the server.
+    {
+        AoeHazardCircle cloud{198.8f, 115.5f, 107.7f, 6.5f};
+        CHECK(!InsideAoeHazard(cloud, 201.2f, 121.4f, 109.9f));
+        AoeAuraClock clock;
+        AoeHazardCircle dry = cloud;
+        AoeFloorCircle(dry, clock, false, 201.2f, 121.4f, 1000);
+        CHECK(InsideAoeHazard(dry, 201.2f, 121.4f, 109.9f));                 // the rogue
+        CHECK(InsideAoeHazard(dry, 203.1f, 120.0f, 110.0f));                 // the priest
+        CHECK(!InsideAoeHazard(dry, 201.2f, 121.4f, 120.0f));                // another floor
+        CHECK(LandingInsideHazard({dry}, 198.8f, 123.0f, 107.7f));           // 7.5 yd: not yet a landing
+        CHECK(!LandingInsideHazard({dry}, 198.8f, 123.6f, 107.7f));          // radius + reach + 1.5
+        // The aura rules: past the circle but still poisoned is inside, and a second after it is gone he is out.
+        AoeHazardCircle poisoned = cloud;
+        AoeFloorCircle(poisoned, clock, true, 198.8f, 122.5f, 2000);         // 7 yd
+        CHECK(InsideAoeHazard(poisoned, 198.8f, 122.5f, 109.9f));
+        AoeHazardCircle after = cloud;
+        AoeFloorCircle(after, clock, false, 198.8f, 122.5f, 2900);
+        CHECK(InsideAoeHazard(after, 198.8f, 122.5f, 109.9f));
+        AoeHazardCircle gone = cloud;
+        AoeFloorCircle(gone, clock, false, 198.8f, 122.5f, 3100);
+        CHECK(!InsideAoeHazard(gone, 198.8f, 122.5f, 109.9f));
+        // Still poisoned and standing 1.5 s past the landing distance: the circle grows past him, the next landing is further out.
+        AoeAuraClock stood;
+        AoeHazardCircle first = cloud;
+        AoeFloorCircle(first, stood, true, 198.8f, 124.0f, 5000);            // 8.5 yd
+        CHECK(!InsideAoeHazard(first, 198.8f, 124.0f, 109.9f));
+        AoeHazardCircle later = cloud;
+        AoeFloorCircle(later, stood, true, 198.8f, 124.0f, 6500);
+        CHECK(InsideAoeHazard(later, 198.8f, 124.0f, 109.9f));
+        CHECK(LandingInsideHazard({later}, 198.8f, 124.5f, 107.7f) && !LandingInsideHazard({later}, 198.8f, 126.0f, 107.7f));
+    }
+    std::cout << "  [PASS] a ground cloud is judged on the floor and by its aura\n";
 
     // Inside a hostile dynamic object -> step out (the AvoidAuraWithDynamicObj
     // decision: DynObjIsHostileHazard gate, then the centre test). Failing

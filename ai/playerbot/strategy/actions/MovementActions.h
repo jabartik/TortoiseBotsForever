@@ -634,6 +634,7 @@ namespace ai
         void PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const;
         mutable AoeKeptStep keptStep;
         mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
+        bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
         uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago

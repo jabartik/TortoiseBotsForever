@@ -93,6 +93,16 @@ class HazardWalkFirmWiring(unittest.TestCase):
                       moves[moves.index("bool AvoidAoeAction::ReactionEndsEarly() const"):moves.index("bool AvoidAoeAction::Execute(")])
         self.assertIn("readClouds && c.pathOk", text("forever/src/host/run/TbRunFacts.cpp"))
 
+    def test_a_ground_cloud_is_judged_on_the_floor_by_its_aura_and_the_tank_wakes_nobody(self):
+        near = text("ai/playerbot/strategy/values/NearestGameObjects.cpp")
+        self.assertIn("bot->HasAura(dyn->GetSpellId(), dyn->GetCasterGUID())", near)
+        self.assertIn("hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))\n    {\n        static thread_local", near)
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        self.assertIn("outRadius = circle.radius + circle.landOutYd;", moves)
+        self.assertIn("hazardCircle.flat = hazardFlat;", moves)
+        self.assertIn("KeepLandingOn(bot) && PlayerbotAI::IsTank(bot));", moves)
+        self.assertIn("float const dist = ai::AoeHazardDistance(circle,", text("forever/src/host/run/TbRunFacts.cpp"))
+
 
 if __name__ == "__main__":
     unittest.main()

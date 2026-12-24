@@ -7394,7 +7394,10 @@ bool AvoidAoeAction::isUseful()
 
 bool AvoidAoeAction::PackGuardOn() const
 {
-    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard, hazardIsMine, !keepoutSource.IsEmpty());
+    // #1265 TortoiseBots.Run.HazardWalkOutFirm: a tank's step never ends by a sleeping pack in a five-man run, whatever the key
+    // (Scholomance: 11 yd east out of a cloud woke nine).
+    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard, hazardIsMine, !keepoutSource.IsEmpty()) ||
+        (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) && PlayerbotAI::IsTank(bot));
 }
 
 bool AvoidAoeAction::PackSearchBackedOff() const
@@ -7599,13 +7602,15 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
     // gate only saw the cloud after the aura was already on the bot.
     // Creature-cast clouds only: a player's (or a pet's) ground effect is left
     // to the normal engines, so the open world and PvP stay unchanged.
+    hazardFlat = false;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& circle : clouds)
     {
         if (!InsideAoeHazard(circle, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
             continue;
-        outRadius = circle.radius;
+        outRadius = circle.radius + circle.landOutYd; // where a landing is clear of it
+        hazardFlat = circle.flat;
         outCenter = WorldPosition(bot->GetMapId(), circle.x, circle.y, circle.z);
         return true;
     }
@@ -7843,7 +7848,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // not only itself: a plain escape step drops the boss at melee reach, i.e.
     // still inside the old cloud with the melee around it. The drag step clears
     // the circle plus both reaches.
-    AoeHazardCircle const hazardCircle{hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius};
+    AoeHazardCircle hazardCircle{hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius};
+    hazardCircle.flat = hazardFlat;
     // Only when the drag step can reach past the landing test's need: a cloud
     // wider than the drag cap would refuse every drag landing, so the tank
     // falls back to the bot-only escape instead of the cap step.
@@ -8359,7 +8365,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 NotePackStep(ringBranch, hazardCenter, radius, out.x, out.y, sleepers, sleeperUnits);
             return ai::AoeDispatch::Moved;
         };
-        AoeHazardCircle const current{ hazardCenter.getX(), hazardCenter.getY(), hazardCenter.getZ(), radius };
+        AoeHazardCircle const current = hazardCircle;
         if (ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch))
         {
             if (outcome)

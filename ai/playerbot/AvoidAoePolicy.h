@@ -58,7 +58,7 @@ namespace ai
     }
 
     // A damaging ground effect as plain numbers (a trap GO's spell circle, a
-    // damaging dynamic object). Centre to centre in 3D, the core's measure.
+    // damaging dynamic object). Centre to centre in 3D; `flat`: on the floor, the core's measure for a ground cloud.
     struct AoeHazardCircle
     {
         float x = 0.0f;
@@ -73,7 +73,56 @@ namespace ai
         bool friendlyCaster = false;
         // The effect's own radius, without this bot's reach (InsideAoeEffect); 0: `radius` is that already.
         float effectRadius = 0.0f;
+        // #1265 (TortoiseBots.Run.HazardWalkOutFirm): the core ticks a ground cloud by the distance on the floor, whatever the height
+        // within one level, and a landing keeps landOutYd more than that.
+        bool flat = false;
+        float landOutYd = 0.0f;
     };
+
+    constexpr float kAoeFlatDzYd = 5.0f; // a flat circle more than this above or below is another floor's
+    inline float AoeHazardDistance(const AoeHazardCircle& hazard, float x, float y, float z)
+    {
+        float const dx = hazard.x - x, dy = hazard.y - y, dz = hazard.z - z;
+        if (!hazard.flat)
+            return std::sqrt(dx * dx + dy * dy + dz * dz);
+        return std::fabs(dz) > kAoeFlatDzYd ? 1000.0f : std::sqrt(dx * dx + dy * dy);
+    }
+
+    // #1265 the aura is the truth (Scholomance 2026-12-24: two stood poisoned 20 s at a spot the circle called clear). While the bot
+    // has the cloud's aura, and for a second after, the circle reaches to the landing distance; still poisoned and standing
+    // kAoeStillPoisonedMs, past where he stands, so the next landing lies further out.
+    constexpr float kAoeLandOutYd = 1.5f;
+    constexpr std::uint32_t kAoeAuraGoneMs = 1000;
+    constexpr std::uint32_t kAoeStillPoisonedMs = 1500;
+    struct AoeAuraClock
+    {
+        std::uint32_t auraMs = 0, stillMs = 0; // the last aura seen; since when he stands (poisoned)
+        float x = 0.0f, y = 0.0f;
+    };
+    inline void AoeFloorCircle(AoeHazardCircle& circle, AoeAuraClock& clock, bool hasAura, float x, float y, std::uint32_t nowMs)
+    {
+        circle.flat = true;
+        if (hasAura)
+            clock.auraMs = nowMs ? nowMs : 1u;
+        bool const poisoned = clock.auraMs && static_cast<std::uint32_t>(nowMs - clock.auraMs) < kAoeAuraGoneMs;
+        if (!poisoned || std::fabs(x - clock.x) > 0.5f || std::fabs(y - clock.y) > 0.5f)
+        {
+            clock.x = x;
+            clock.y = y;
+            clock.stillMs = nowMs;
+        }
+        if (!poisoned)
+        {
+            circle.landOutYd = kAoeLandOutYd;
+            return;
+        }
+        float const dist = std::sqrt((circle.x - x) * (circle.x - x) + (circle.y - y) * (circle.y - y));
+        float const base = circle.radius;
+        circle.radius = base + kAoeLandOutYd;
+        circle.landOutYd = 0.0f;
+        if (static_cast<std::uint32_t>(nowMs - clock.stillMs) >= kAoeStillPoisonedMs && dist < base + 6.0f)
+            circle.radius = std::max(circle.radius, dist + kAoeLandOutYd);
+    }
 
     // Implicit target pair of an effect that hits enemies around its source
     // (Flames 19628: CASTER_SRC + ENEMY_AOE_AT_SRC_LOC).
@@ -97,10 +146,7 @@ namespace ai
 
     inline bool InsideAoeHazard(const AoeHazardCircle& hazard, float x, float y, float z)
     {
-        float const dx = hazard.x - x;
-        float const dy = hazard.y - y;
-        float const dz = hazard.z - z;
-        return hazard.radius > 0.0f && std::sqrt(dx * dx + dy * dy + dz * dz) < hazard.radius;
+        return hazard.radius > 0.0f && AoeHazardDistance(hazard, x, y, z) < hazard.radius;
     }
 
     // Whether the straight walk from (fx, fy, fz) to (tx, ty) enters a circle, or goes deeper into one it starts in. A walk that only
@@ -191,9 +237,12 @@ namespace ai
     // leaves: the next fire is usually beside the one under the bot.
     inline bool LandingInsideHazard(const std::vector<AoeHazardCircle>& hazards, float x, float y, float z)
     {
-        for (const AoeHazardCircle& hazard : hazards)
+        for (AoeHazardCircle hazard : hazards)
+        {
+            hazard.radius += hazard.landOutYd; // no landing just at the edge of a ground cloud
             if (InsideAoeHazard(hazard, x, y, z))
                 return true;
+        }
         return false;
     }
 
