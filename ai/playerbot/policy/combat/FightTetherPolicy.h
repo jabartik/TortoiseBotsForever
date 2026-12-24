@@ -265,6 +265,19 @@ namespace ai
             FightTetherFloorNear(m.z, kWalkFloorOwnBandYd, wet, floorAt, wz);
     }
 
+    // The floor under a point (wx, wy, wz) taken on the straight line from (ax, ay, az) to (bx, by, bz), as the stand leash and a
+    // stand hold's meeting point take one: FightTetherWalkFloor with (a) as the reference and (b) as the member.
+    template <class FloorAt>
+    inline bool FightTetherLineFloor(float ax, float ay, float az, float bx, float by, float bz, float wx, float wy, float& wz,
+        bool wet, FloorAt&& floorAt)
+    {
+        FightTether t;
+        t.ax = ax; t.ay = ay; t.az = az;
+        FightTetherMember m; // no healer: the reference is the anchor
+        m.x = bx; m.y = by; m.z = bz;
+        return FightTetherWalkFloor(t, m, wx, wy, wz, wet, floorAt);
+    }
+
     // Whether a spot is inside the bound (a kite or flee landing): from the anchor; a healer with a living tank, within its heal range of it.
     inline bool FightTetherPointAllowed(FightTether const& t, FightTetherMember const& m, float px, float py, float pz)
     {

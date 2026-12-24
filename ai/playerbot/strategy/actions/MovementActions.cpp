@@ -8585,6 +8585,16 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                     std::vector<AoePoint> const way = wayTo(route);
                     if (wakesPack(way) || !AoeFirstClearOnWay(way, clearThere, stop))
                         return false;
+                    // The stop lies on a straight piece of the way, under the floor where that crosses a ramp's top.
+                    auto stopFloor = [&](float probeZ, float& z)
+                    {
+                        z = GetHeightCompat(bot->GetMap(), stop.x, stop.y, probeZ);
+                        return z > INVALID_HEIGHT;
+                    };
+                    WorldPosition const onWay(bot->GetMapId(), stop.x, stop.y, stop.z);
+                    if (!ai::FightTetherFloorNear(stop.z, ai::kWalkFloorLineBandYd,
+                            bot->IsInWater() || onWay.isInWater() || onWay.isUnderWater(), stopFloor, stop.z))
+                        return false;
                     WorldPosition const part(bot->GetMapId(), stop.x, stop.y, stop.z);
                     return guardedMove(stop.x, stop.y, stop.z, botPos.getPathTo(part, bot));
                 });

@@ -70482,6 +70482,37 @@ static void TestStandLeashSludgePackInterceptAndRingClear()
     CHECK(!onStand.standHoldInterceptOn && CountEvents(onStand, "stand-pull-intercept") == 0);
 }
 
+// The meeting point lies on the straight line stand - unit (both at 132.8). The ramp there is 1.2 yd higher (the Stratholme
+// step 36 numbers): the tank is walked to the floor. With no floor near it there is no meeting point: the tank holds the stand.
+static void TestStandHoldInterceptTakesItsOwnFloor()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.map = 349;
+    Facts calm = PatrolPullFacts(18.0f);
+    calm.standPullLeash = true;
+    calm.members = {StandMember("Tanky", 0.0f)};
+    Facts fight = EngagedStandFacts(calm, 25.0f);
+    fight.standPullLeash = true;
+    fight.engagedUnits[0].entry = 12222;
+    fight.engagedUnits[0].x = -12250.0f + 14.0f;
+    fight.engagedUnits[0].y = -1497.5f;
+    fight.engagedUnits[0].z = 132.8f;
+
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, calm) == "pullback 9");
+    Facts ramp = fight;
+    ramp.pointFloorZ = [](float x, float, float z) { return std::fabs(x + 12240.0f) < 0.5f ? 134.0f : z; };
+    CHECK(Tick(r, ramp) == "walk Tanky -12240.0 -1497.5 134.0");
+    CHECK(r.standHoldInterceptOn && std::fabs(r.standHoldInterceptZ - 134.0f) < 0.01f);
+
+    Run hole = Start(&plan, 1);
+    CHECK(Tick(hole, calm) == "pullback 9");
+    Facts noFloor = fight;
+    noFloor.pointFloorZ = [](float x, float, float z) { return std::fabs(x + 12240.0f) < 0.5f ? 79.2f : z; };
+    CHECK(Tick(hole, noFloor) == "walk Tanky -12250.0 -1497.5 132.8");
+    CHECK(!hole.standHoldInterceptOn && CountEvents(hole, "stand-pull-intercept") == 0);
+}
+
 // marap-full3-1950 step 171 (Maraudon purple, stand 640.000 -110.667): three Creeping Sludges, one walked onto the stand, and the
 // lane's lurker at its west end node. The tank holds the stand, and no member is stepped out past its kStandRingStepOutMaxYd.
 static void TestStandLeashPurple171PackOnTheStand()
@@ -124264,6 +124295,7 @@ int main()
     TestStandLeashMembersFreeWhileTheLeadRoams();
     TestStandPullWithNoLineOfSightPausesInsteadOfWalkingOff();
     TestStandLeashSludgePackInterceptAndRingClear();
+    TestStandHoldInterceptTakesItsOwnFloor();
     TestStandLeashPurple171PackOnTheStand();
     TestStandLeashOwnedRingDoesNotHideAMine();
     TestStandLeashInterceptWhileTheMembersStillWait();

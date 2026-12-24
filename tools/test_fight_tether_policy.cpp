@@ -922,6 +922,19 @@ int main()
             }
     }
 
+    // A point on a straight line between two others (the stand leash, a stand hold's meeting point): both ends at 132.4, the ramp
+    // between them at 133.6 and the terrain at 79.2. The point takes the ramp; with only the terrain below, no walk.
+    {
+        float wz = 132.4f;
+        CHECK(FightTetherLineFloor(3519.25f, -3379.71f, 132.4f, 3505.0f, -3377.7f, 132.4f, 3514.3f, -3379.0f, wz, false,
+            [](float probe, float& z) { z = 133.6f <= probe + 2.0f ? 133.6f : 79.2f; return true; }));
+        CHECK(std::fabs(wz - 133.6f) <= 0.1f);
+        wz = 132.4f;
+        CHECK(!FightTetherLineFloor(3519.25f, -3379.71f, 132.4f, 3505.0f, -3377.7f, 132.4f, 3514.3f, -3379.0f, wz, false,
+            [](float, float& z) { z = 79.2f; return true; }));
+        CHECK(wz == 132.4f);
+    }
+
     // No floor in any band (the terrain 54 yd down only): no walk, the height is left alone.
     {
         FightTether t = TankTether();

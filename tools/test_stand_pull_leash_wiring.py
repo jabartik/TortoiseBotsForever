@@ -998,8 +998,8 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # check too, which knows rings that list lacks. The projected point went out after the local check alone, so a walk could be
         # shortened onto a ring the snapshot knew (an already-engaged source stops no dispatch: the route guard only reads idle packs).
         glue = body(REACH, "ai::StandLeashMoveVerdict ai::StandLeashJudgeDestination(", "\n}\n")
-        check = glue.index("if (v.move == StandLeashMove::ToEdge && ai::StandLeashEndRinged(ai, v.x, v.y, v.z))")
-        self.assertLess(check, glue.index("return v;"))
+        check = glue.index("if (placed.move == StandLeashMove::ToEdge && ai::StandLeashEndRinged(ai, placed.x, placed.y, placed.z))")
+        self.assertLess(check, glue.index("return placed;"))
         self.assertIn("held.move = StandLeashMove::Hold;", glue[check:])
         ringed = body(REACH, "bool ai::StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z, std::vector<StandLeashRingUnit>* rings)")
         self.assertIn("PossibleTriggersValue::EndPointRinged(ai, x, y, z, nullptr, false)", ringed)   # the snapshot-aware half

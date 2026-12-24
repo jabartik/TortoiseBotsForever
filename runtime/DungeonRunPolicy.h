@@ -23019,6 +23019,11 @@ inline bool StandHoldTargetPoint(Run& r, const Facts& f, const PlanStep& st, flo
     float ix = 0.0f, iy = 0.0f, iz = 0.0f;
     if (!ai::StandHoldInterceptPoint(base.x, base.y, base.z, ringed, ix, iy, iz))
         return false;
+    // The point lies on the straight line stand - unit, on a ramp under the floor: it takes its own floor. None near: no meeting
+    // point, the tank holds the stand. Without a floor read (no map) the point stays as it is.
+    if (f.pointFloorZ && !ai::FightTetherLineFloor(base.x, base.y, base.z, ix, iy, iz, ix, iy, iz, PointInLiquid(&f, ix, iy, iz),
+            [&](float probeZ, float& z) { z = f.pointFloorZ(ix, iy, probeZ); return z == z; }))
+        return false;
     r.standHoldInterceptOn = true;
     r.standHoldInterceptX = ix;
     r.standHoldInterceptY = iy;

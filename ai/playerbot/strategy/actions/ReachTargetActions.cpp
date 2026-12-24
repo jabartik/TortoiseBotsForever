@@ -49,6 +49,53 @@ bool PointSeesPoint(Player* bot, float x, float y, float z, float px, float py, 
     return bot->GetMap() && IsInLineOfSightCompat(bot->GetMap(), x, y, z + h, px, py, pz + h);
 }
 
+// #1265: a leash walk ends on the straight line between the stand and the member or its target, which on a ramp or a stair lies
+// under the floor. The end takes its own floor (FightTetherLineFloor); an end in water keeps its height. False: no floor near.
+bool LeashWalkFloor(Player* bot, ai::StandPullLeash const& l, float farX, float farY, float farZ, float wx, float wy, float& wz)
+{
+    auto endFloor = [&](float probeZ, float& z)
+    {
+        WorldPosition const point(bot->GetMapId(), wx, wy, probeZ);
+        if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
+            return false;
+        z = GetHeightCompat(bot->GetMap(), wx, wy, probeZ);
+        return z > INVALID_HEIGHT;
+    };
+    WorldPosition const end(bot->GetMapId(), wx, wy, wz);
+    bool const wet = bot->IsInWater() || end.isInWater() || end.isUnderWater();
+    return ai::FightTetherLineFloor(l.x, l.y, l.z, farX, farY, farZ, wx, wy, wz, wet, endFloor);
+}
+
+// The reach verdict with its walk-to point on the floor. No floor near it, or the member already stands on it: Hold.
+ai::StandPullReach LeashReachOnFloor(Player* bot, ai::StandPullLeash const& l, ai::StandPullReachFacts const& r,
+    ai::StandPullReach verdict, float wx, float wy, float& wz)
+{
+    bool const edge = verdict == ai::StandPullReach::EdgeMove;
+    if (!edge && verdict != ai::StandPullReach::WalkBack)
+        return verdict;
+    // the line's far end: the target for a move to the edge, the member for a walk back
+    if (!LeashWalkFloor(bot, l, edge ? r.tx : r.bx, edge ? r.ty : r.by, edge ? r.tz : r.bz, wx, wy, wz) ||
+        ai::StandPullLeashDistance(r.bx, r.by, r.bz, wx, wy, wz) <= ai::kStandPullEdgeMarginYd)
+        return ai::StandPullReach::Hold;
+    return verdict;
+}
+
+// The stand judge's edge point on the floor; the line runs from the stand to the destination asked for.
+ai::StandLeashMoveVerdict LeashEdgeOnFloor(Player* bot, ai::StandPullLeash const& l, ai::StandLeashMoveFacts const& f,
+    ai::StandLeashMoveVerdict v)
+{
+    if (v.move != ai::StandLeashMove::ToEdge)
+        return v;
+    if (!LeashWalkFloor(bot, l, f.dx, f.dy, f.dz, v.x, v.y, v.z) ||
+        ai::StandPullLeashDistance(f.bx, f.by, f.bz, v.x, v.y, v.z) <= ai::kStandPullEdgeMarginYd)
+    {
+        ai::StandLeashMoveVerdict held;
+        held.move = ai::StandLeashMove::Hold;
+        return held;
+    }
+    return v;
+}
+
 // dmn-r9c: one idle unit of the support walk's read: a live hostile nobody has pulled (no victim), with the range it wakes on the
 // member; 0 when the unit is not one. Same read as the path walk's own idle-pack step-back (possible targets no los: around a
 // corner the next pack has no sight line to the member yet).
@@ -444,6 +491,7 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
     StandPullReach verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+    verdict = LeashReachOnFloor(bot, leash, facts, verdict, wx, wy, wz);
     if (verdict == StandPullReach::Free)
         return 0;
     // A unit attacking the party is held only when the point the member would stand on sees it (its edge point, or the spot
@@ -455,6 +503,7 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
         {
             facts.pointSees = false;
             verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+            verdict = LeashReachOnFloor(bot, leash, facts, verdict, wx, wy, wz);
             if (verdict == StandPullReach::Free)
                 return 0;
         }
@@ -556,6 +605,7 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
     facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
     StandPullReach verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+    verdict = LeashReachOnFloor(bot, leash, facts, verdict, wx, wy, wz);
     if (verdict == StandPullReach::Free)
         return false;
     if (facts.targetHitsParty || (facts.melee && facts.tanksTarget))
@@ -565,6 +615,7 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
         {
             facts.pointSees = false;
             verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+            verdict = LeashReachOnFloor(bot, leash, facts, verdict, wx, wy, wz);
             if (verdict == StandPullReach::Free)
                 return false;
         }
@@ -677,6 +728,9 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
     if (lastWalk.size() > 4096)
         lastWalk.clear();
     lastWalk[key] = now;
+    // The walk's end gets its own floor before anything is asked about it; no floor near: no walk.
+    if (!LeashWalkFloor(bot, leash, reach.bx, reach.by, reach.bz, wx, wy, wz))
+        return false;
     // A walk back into a live mine's ring would undo the avoid-aoe step-out and walk the member into the blast (#1080).
     if (StandPullWalkEntersMineRing(bot, wx, wy, wz))
         return false;
@@ -1267,6 +1321,8 @@ bool ai::StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObj
             py = leash.y + (rf.ty - leash.y) * k;
             pz = leash.z + (rf.tz - leash.z) * k;
         }
+        bool const back = botDist > limit + kStandPullEdgeMarginYd;
+        LeashWalkFloor(bot, leash, back ? rf.bx : rf.tx, back ? rf.by : rf.ty, back ? rf.bz : rf.tz, px, py, pz);
         rf.pointSees = StandPullPointSees(bot, unit, px, py, pz);
     }
     return StandPullReachPointAllowed(leash, rf, x, y, z);
@@ -1379,13 +1435,14 @@ ai::StandLeashMoveVerdict ai::StandLeashJudgeDestination(PlayerbotAI* ai, Player
     // r21: the policy's clamp knows only the rings this read can place; the end point's own verdict came from the snapshot-aware check
     // too, so the point substituted for the walk is asked the same full check before it goes out. One the snapshot knows and the nearby
     // list does not is otherwise walked into.
-    if (v.move == StandLeashMove::ToEdge && ai::StandLeashEndRinged(ai, v.x, v.y, v.z))
+    StandLeashMoveVerdict const placed = LeashEdgeOnFloor(bot, leash, f, v);
+    if (placed.move == StandLeashMove::ToEdge && ai::StandLeashEndRinged(ai, placed.x, placed.y, placed.z))
     {
         StandLeashMoveVerdict held;
         held.move = StandLeashMove::Hold;
         return held;
     }
-    return v;
+    return placed;
 }
 
 // A move that cannot state its route (a core chase, a lone point) with an idle unit in the read is no walk.
