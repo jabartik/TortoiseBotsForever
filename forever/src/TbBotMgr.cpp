@@ -64,6 +64,7 @@
 #include "DB2Stores.h"
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
+#include "host/cmd/TbArena.h"      // arena::Holds
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "behavior/PlayerConvenience.h"
 #include "host/TbEngineMapPure.h"
@@ -3483,6 +3484,12 @@ void BotMgr::Think(Bot& bot, Player* me)
             // A live bot-led run's party is never put next to its master, and the brake comes before the instanceExit
             // lift above: the `.tb master` commander may stand outside the instance, and the run regroups its own
             // party (the lead on the plan map, a member beside the lead) instead.
+            wanted = false;
+            bot.followBlocked = false;
+        }
+        else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID())))
+        {
+            // The arena holds its bot on GM Island on purpose. A master on another map took it home before the fight began.
             wanted = false;
             bot.followBlocked = false;
         }

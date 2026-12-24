@@ -83,7 +83,28 @@ class BenchWiringTest(unittest.TestCase):
         for token in ("fight.phase == Phase::Travel", "ObjectAccessor::FindConnectedPlayer(fight.botGuid)",
                       "->IsBeingTeleported()", "fight.travelMs += diff;", "StillOnTheWay("):
             self.assertIn(token, lost)
-        self.assertLess(lost.index("StillOnTheWay("), lost.index("Finish(fight, Outcome::Gone"))
+        self.assertLess(lost.index("StillOnTheWay("), lost.index("EndGone(fight, "))
+
+    def test_catch_up_leaves_an_arena_bot_alone(self):
+        mgr = read("forever/src/TbBotMgr.cpp")
+        think = mgr[mgr.index("void BotMgr::Think("):]
+        gate = "!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()))"
+        self.assertIn(gate, think)
+        # Before every branch that teleports: the portal follow and the landing beside the master.
+        self.assertLess(think.index(gate), think.index("FollowThroughPortal(bot, me, master)"))
+        self.assertLess(think.index(gate), think.index("me->TeleportTo(landing)"))
+        engine, stubs = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")
+        self.assertIn("bool Holds(ObjectGuid bot)", engine)
+        self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
+
+    def test_every_gone_end_logs_its_reason(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        helper = arena_cpp[arena_cpp.index("void EndGone("):arena_cpp.index("void TickFight(")]
+        self.assertIn('"[ARENA] gone bot={} reason={}', helper)
+        # The helper is the only way to end a fight as gone.
+        self.assertEqual(arena_cpp.count("Finish(fight, Outcome::Gone"), 1)
+        for reason in ('"bot-not-in-world"', '"travel-timeout"', '"no-spawn"'):
+            self.assertIn("EndGone(fight, " + reason, arena_cpp)
 
     def test_give_up_paths_exempt_ordered_training_dummy(self):
         for rel in (
