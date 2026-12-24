@@ -1,6 +1,6 @@
 -- stratholme_live: map 329, 3 legs, 254 steps, 56 pull groups, 212 unit rows
 -- Stratholme living side: the party waits for the pull of step 36 from a new spot, so a knockback no longer throws it into the next group, core 0.1.44 (TBF #1265).
--- PROOF: UNPROVEN
+-- PROVEN: steps 33 to 40 played 5 of 5 with these rows on 12-24 without a wipe or death (before: about every second try wiped).
 -- Written from the live-edit rows by script. Was 254 steps and 212 unit rows.
 --
 -- All or nothing: one guard over every column of every step and unit row this file changes, over the plan's counts and the
