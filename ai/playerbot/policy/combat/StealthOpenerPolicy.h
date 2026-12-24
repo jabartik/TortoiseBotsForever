@@ -28,6 +28,12 @@ namespace ai
         return knows("ambush") || knows("garrote") || knows("cheap shot");
     }
 
+    // For the opener, a party member's fight is the bot's fight too: its own combat flag drops between two mobs.
+    inline bool StealthOpenerInCombat(bool selfInCombat, bool partyFighting)
+    {
+        return selfInCombat || partyFighting;
+    }
+
     struct StealthOpenerFacts
     {
         bool hasStealthKit = false;

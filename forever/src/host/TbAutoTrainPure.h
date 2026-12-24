@@ -106,9 +106,11 @@ inline bool ShouldSkipRetailChainless(uint32_t spellId, uint32_t spellRank)
     return spellRank == 0 && spellId >= kClassicSpellIdEnd;
 }
 
-inline bool ShouldRemovePostTrain(uint32_t spellId, uint32_t spellRank, bool knownBefore)
+// A spell the class's own trainer sells stays: Victory Rush, Totemic Call and the other new Forever spells have one
+// rank, so no chain and no rank number.
+inline bool ShouldRemovePostTrain(uint32_t spellId, uint32_t spellRank, bool knownBefore, bool classTrainerSells)
 {
-    return !knownBefore && ShouldSkipRetailChainless(spellId, spellRank);
+    return !knownBefore && !classTrainerSells && ShouldSkipRetailChainless(spellId, spellRank);
 }
 
 inline bool ShouldTeachClassLineSpell(uint8_t spellLevel, uint8_t botLevel,

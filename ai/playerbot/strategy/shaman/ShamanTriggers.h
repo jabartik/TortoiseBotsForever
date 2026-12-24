@@ -1,8 +1,12 @@
 #pragma once
+#include "Map.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/policy/class/ShamanStoneclawPolicy.h"
+#include "playerbot/policy/class/ShamanChainLightningPolicy.h"
 #include "playerbot/policy/class/ShamanEarthShockPolicy.h"
+#include "playerbot/policy/class/ShamanRageOfTheFarseerPolicy.h"
+#include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/policy/class/ShamanRecallPolicy.h"
 #include "ShamanTotemGroupPolicy.h"
 #include "playerbot/policy/class/ShamanTankPolicy.h"
@@ -697,6 +701,17 @@ namespace ai
         }
     };
 
+    // Maelstrom Weapon at five charges: the core puts "Maelstrom Ready!"
+    // (408501) on the shaman, and the next Lightning Bolt is instant, free
+    // and uses the charges up.
+    class MaelstromReadyTrigger : public Trigger
+    {
+    public:
+        static constexpr uint32 kReadyAura = 408501; // a proc aura, in no spellbook
+        MaelstromReadyTrigger(PlayerbotAI* ai) : Trigger(ai, "maelstrom ready") {}
+        virtual bool IsActive() override { return bot->HasAura(kReadyAura); }
+    };
+
     class ShockTrigger : public DebuffTrigger
     {
     public:
@@ -978,6 +993,22 @@ namespace ai
 
     CAN_CAST_TRIGGER(ChainLightningTrigger, "chain lightning");
 
+    // Elemental against one enemy (ShamanChainLightningPolicy.h).
+    class ChainLightningSingleTargetTrigger : public Trigger
+    {
+    public:
+        ChainLightningSingleTargetTrigger(PlayerbotAI* ai) : Trigger(ai, "chain lightning single target") {}
+
+        virtual bool IsActive() override
+        {
+            if (!ShamanSingleChainLightningAllows(AI_VALUE(uint8, "attackers count"),
+                    AI_VALUE2(uint8, "mana", "self target")))
+                return false;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            return target && ai->CanCastSpell("chain lightning", target, true, nullptr, true);
+        }
+    };
+
     // Tank pack filler: Chain Lightning only into a 2+ pack provided nothing
     // is hitting the tank. Once mobs reach the tank, hard-casting is
     // suppressed in favor of instant threat and strikes.
@@ -1118,4 +1149,30 @@ namespace ai
 
     CAN_CAST_TRIGGER(StormstrikeTrigger, "stormstrike");
     BUFF_TRIGGER(ElementalMasteryTrigger, "elemental mastery");
+
+    // Forever's enhancement cooldown (ShamanRageOfTheFarseerPolicy.h). It is
+    // faster attacks, so it also waits for the target in melee reach.
+    class RageOfTheFarseerTrigger : public BuffTrigger
+    {
+    public:
+        RageOfTheFarseerTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "rage of the farseer", 3) {}
+
+        virtual bool IsActive() override
+        {
+            if (!ai->IsStateActive(BotState::BOT_STATE_COMBAT) || !BuffTrigger::IsActive())
+                return false;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!target || !bot->IsWithinMeleeRange(target))
+                return false;
+            uint32 spellId = AI_VALUE2(uint32, "spell id", spell);
+            if (!ai::BoostReady(spellId != 0, spellId && sServerFacade.IsSpellReady(bot, spellId)))
+                return false;
+            // Not IsDungeonBoss(): the core strips that flag from creature
+            // templates. The instance script knows when a boss fight runs.
+            InstanceMap* instance = bot->GetMap()->ToInstanceMap();
+            Creature* creature = target->ToCreature();
+            bool boss = (instance && instance->IsEncounterInProgress()) || (creature && creature->isWorldBoss());
+            return ShamanRageOfTheFarseerFight(boss, target->IsPlayer(), AI_VALUE(uint8, "balance"));
+        }
+    };
 }

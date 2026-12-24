@@ -227,15 +227,14 @@ namespace ai
             // curse in its slot; an automatic pick leaves the running one
             // alone. A running curse that is itself an order for the same slot
             // stays, so two manual rows cannot swap the one aura every cast.
+            // A curse in the other slot (Curse beside Bane) is never in the way.
             bool const playerOrdered = CurseCastPlayerOrdered(ai, GetSpellName());
             for (const char* curse : curses)
             {
-                if (GetSpellName() == curse || !ai->HasAura(curse, target, false, true))
+                if (!ai->HasAura(curse, target, false, true))
                     continue;
-                bool const sameSlot = TortoiseBots::WarlockCurseIsBane(curse) ==
-                                      TortoiseBots::WarlockCurseIsBane(GetSpellName());
-                if (!TortoiseBots::WarlockCurseSwapsRunning(
-                        playerOrdered, sameSlot && CurseCastPlayerOrdered(ai, curse)))
+                if (TortoiseBots::WarlockCurseRunningBlocks(
+                        curse, GetSpellName(), playerOrdered, CurseCastPlayerOrdered(ai, curse)))
                     return false;
             }
             if (BuffClaimRegistry::IsTargetClaimedByOther(bot, target, GetSpellName()))
@@ -254,7 +253,12 @@ namespace ai
             return true;
         }
     private:
-        std::string OwnSlotKey() const { return "curse slot " + std::to_string(GuidKeyCompat(bot->GetGUID())); }
+        // One pending cast per slot: a Bane in flight does not hold back a Curse.
+        std::string OwnSlotKey() const
+        {
+            return (TortoiseBots::WarlockCurseIsBane(GetSpellName()) ? "bane slot " : "curse slot ") +
+                   std::to_string(GuidKeyCompat(bot->GetGUID()));
+        }
     };
 
     class CastCurseOfExhaustionAction : public CastCurseSlotAction

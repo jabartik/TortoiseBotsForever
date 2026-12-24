@@ -12,6 +12,7 @@ public:
         creators["charge"] = &charge;
         creators["sunder armor"] = &sunder_armor;
         creators["last stand"] = &last_stand;
+        creators["early shield wall"] = &early_shield_wall;
         creators["mocking blow"] = &mocking_blow;
         creators["berserker rage fear"] = &berserker_rage_fear;
     }
@@ -22,6 +23,8 @@ private:
     ACTION_NODE_A(sunder_armor, "sunder armor", "melee");
 
     ACTION_NODE_A(last_stand, "last stand", "intimidating shout");
+
+    ACTION_NODE_P(early_shield_wall, "early shield wall", "defensive stance");
 
     // Taunt has no alternative: Battle Shout for threat is a row of its own below Taunt, Mocking Blow and Shield Bash, and as
     // the alternative it would inherit Taunt's place above them whenever Taunt is on cooldown.
@@ -72,17 +75,19 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "shield bash on enemy healer",
         NextAction::array(0, new NextAction("shield bash on enemy healer", ACTION_INTERRUPT), NULL)));
 
-    // Staggered defensives (donor TankWarriorStrategy): Shield Wall fires
-    // early at low health (20-50%), Last Stand only at critical (<20%).
-    // Stacking both at critical wastes Wall's 30-min cooldown on fights
-    // Last Stand alone would survive.
+    // Staggered defensives: Last Stand (3 min) at low health (20-50%), Shield Wall (15 min) kept for critical (<20%).
+    // The low row uses the Wall only for a tank without Last Stand, the critical row uses whichever is left
+    // (TankDefensiveAllowed). "early last stand" has no action node: only the critical row falls back to Intimidating
+    // Shout.
     triggers.push_back(new TriggerNode(
         "low health",
-        NextAction::array(0, new NextAction("shield wall", ACTION_MEDIUM_HEAL), NULL)));
+        NextAction::array(0, new NextAction("early last stand", ACTION_MEDIUM_HEAL),
+                             new NextAction("early shield wall", ACTION_MEDIUM_HEAL - 0.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "critical health",
-        NextAction::array(0, new NextAction("last stand", ACTION_EMERGENCY + 2), NULL)));
+        NextAction::array(0, new NextAction("shield wall", ACTION_EMERGENCY + 2),
+                             new NextAction("last stand", ACTION_EMERGENCY + 1.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "has blessing of salvation",
@@ -173,7 +178,7 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
 
     triggers.push_back(new TriggerNode(
         "revenge",
-        NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 3), NULL)));
+        NextAction::array(0, new NextAction("revenge", ACTION_HIGH + 5.5f), NULL)));
 
     // An assigned Patchwerk tank builds its threat lead with Shield Slam
     // whenever it can cast it, next to the generic affordable-rage row.
