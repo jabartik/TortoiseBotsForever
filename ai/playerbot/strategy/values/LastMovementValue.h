@@ -8,6 +8,7 @@
 #include "playerbot/MagmaHazardPolicy.h"
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
+#include "playerbot/FormationSlotClearPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
@@ -142,6 +143,7 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            formationSlotClear = other.formationSlotClear;
             idleClear = other.idleClear;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
@@ -377,6 +379,9 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        // The player-led formation slot-clear rule's cached pack read and chosen place (FormationSlotClearPolicy.h).
+        // clear() leaves it alone so a move's clear cannot lose the 1 s hold or the scan clock.
+        ai::FormationSlotClearState formationSlotClear;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
