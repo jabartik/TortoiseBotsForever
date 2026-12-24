@@ -122973,6 +122973,7 @@ static void TestHoldStandsTakeTheirOwnFloor()
         CHECK(st.z == 132.4f);
 }
 
+
 // 12-24, LBRS step 256 and Scholomance step 83: a no-walk stand pull judged "cannot be shot from the stand" while the
 // tank was not yet back on his stand. Off it he walks back first; the verdict is the stand's.
 static void TestStandPullJudgesAUnitOnlyFromTheStand()
@@ -123085,8 +123086,282 @@ static void TestExactPointOrdersCarryTheirStayRange()
     CHECK(sent > 0 && ranged == sent);
 }
 
+
+// TortoiseBots.Run.NoPathStepBack: live Deadmines step 168, the tank on the lip of the ship's stair. The core finds no
+// path from the exact spot he stands on, although the way is open from half a yard away. All through the real step
+// function (Tick) and the refusal (OrderRefused): one short step, the same order once more, then the pause as before.
+namespace NoPathBack = TortoiseBots::NoPathBack;
+
+static std::string const kNoRouteAnswer =
+    "unreachable: The lead bot has no walkable path to that point (no navmesh route reaches it).";
+
+struct NoPathStepBackKey
+{
+    RunTuning const saved = Tuning();
+    explicit NoPathStepBackKey(bool on)
+    {
+        RunTuning tuned = saved;
+        tuned.noPathStepBack = on;
+        SetTuning(tuned);
+    }
+    ~NoPathStepBackKey() { SetTuning(saved); }
+};
+
+// The tank walks from x = -4 (a spot he really stood on) to x = 0, where the row's move is refused.
+static Run AtTheLip(DungeonPlan const& plan, Facts& f, std::string& move)
+{
+    Run r = Start(&plan, 0);
+    f.leadX = -4.0f;
+    move = Tick(r, f);
+    f.leadX = 0.0f;
+    Tick(r, f);
+    return r;
+}
+
+static DungeonPlan NoPathPlan()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 60), Step(PlanStepKind::Rest)};
+    return plan;
+}
+
+static void TestNoPathStepBackPlaysOneStepAndReaches()
+{
+    NoPathStepBackKey const key(true);
+    DungeonPlan const plan = NoPathPlan();
+    for (std::uint32_t members : {5u, 40u}) // only the lead bot moves: the same in a raid
+    {
+        Facts f = Party(0);
+        f.total = f.alive = members;
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        CHECK(move == "move 40.0 0.0 0.0");
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        CHECK(r.state == State::Running && r.noPathBack.phase == NoPathBack::StepPhase::Read);
+        std::vector<NoPathBack::Spot> const spots = NoPathBack::Candidates(r.noPathBack, {0, 0, 0}, {40, 0, 0});
+        CHECK(!spots.empty() && spots.front().x == -4.0f && spots.front().y == 0.0f);
+        NoPathStepBackRead(r, true, spots.front().x, spots.front().y, spots.front().z);
+        CHECK(r.state == State::Running);
+        std::string const back = WithStayRange(MoveOrder(-4.0f, 0, 0, false), NoPathBack::kRangeYd);
+        CHECK(Tick(r, f) == back);
+        f.leadX = -1.0f;
+        CHECK(Tick(r, f).empty()); // still on the way: nothing else goes out
+        f.leadX = -3.6f;           // on the spot
+        CHECK(Tick(r, f) == move); // the same order, once more
+        CHECK(r.state == State::Running && r.noPathBack.phase == NoPathBack::StepPhase::Idle && r.step == 0);
+        // Accepted: the walk goes on as ever, no second step, and the row is reached.
+        std::string order;
+        for (float x : {0.0f, 10.0f, 25.0f, 40.0f, 40.0f, 40.0f})
+        {
+            f.leadX = x;
+            order = Tick(r, f);
+            CHECK(order != back);
+            if (r.step != 0)
+                break;
+        }
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+}
+
+static void TestNoPathStepBackPausesAsBefore()
+{
+    DungeonPlan const plan = NoPathPlan();
+    std::string today;
+    {
+        NoPathStepBackKey const key(false);
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
+        CHECK(r.noPathBack.trail.empty()); // key off: nothing is even remembered
+        today = r.note;
+        CHECK(today.find("cmd move 40.0 0.0 0.0 refused: unreachable") == 0);
+    }
+    NoPathStepBackKey const key(true);
+    { // no spot he can reach: today's pause at once
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, false, 0, 0, 0);
+        CHECK(r.state == State::Paused && r.note == today && r.unreachableMovePauses == 1);
+    }
+    { // the second refusal of the step: the pause, no second step, also after a resume
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, true, -4, 0, 0);
+        Tick(r, f);
+        f.leadX = -4.0f;
+        CHECK(Tick(r, f) == move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        CHECK(r.state == State::Paused && r.note == today && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
+        CHECK(Resume(r, ResumeKind::Automatic));
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        CHECK(r.state == State::Paused);
+    }
+    // In combat, off his feet, or no facts at all: as before.
+    for (int why = 0; why < 7; ++why)
+    {
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        f.anyInCombat = why == 0;
+        f.leadInCombat = why == 1;
+        f.leadFalling = why == 2;
+        f.leadOffFloor = why == 3;
+        f.leadInWater = why == 4;
+        f.leadOnTransport = why == 5;
+        OrderRefused(r, move, kNoRouteAnswer, why == 6 ? nullptr : &f);
+        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
+    }
+    // Other refusals are not NOPATH.
+    for (char const* answer : {
+             "unreachable: The lead bot has no walkable path to that point (no navmesh route reaches it). Every path from the lead bot ends where it stands.",
+             "off-mesh: The point is not on walkable ground (the path ends more than 5 yd from it).",
+             "unreachable: The lead bot's way to that point crosses or ends in liquid (lava or water): no walkable path avoids it.",
+             "lead-unavailable: The lead bot is dead, on a taxi or teleporting."})
+    {
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, answer, &f);
+        CHECK(r.state == State::Paused && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
+    }
+}
+
+static void TestNoPathStepBackIsBounded()
+{
+    NoPathStepBackKey const key(true);
+    DungeonPlan const plan = NoPathPlan();
+    { // a step that goes nowhere: the order is sent from where he is after the cap, and its refusal pauses
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, true, -1.5f, 0, 0);
+        CHECK(!Tick(r, f).empty());
+        std::uint32_t waited = 0;
+        std::string order;
+        for (; waited <= NoPathBack::kWalkCapMs && order.empty(); waited += kTickMs)
+            order = Tick(r, f);
+        CHECK(order == move && waited + kTickMs >= NoPathBack::kWalkCapMs); // the send's own tick counts
+    }
+    { // a fight on the way: the step is dropped, the run's own rules take the tick
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, true, -4, 0, 0);
+        f.anyInCombat = f.leadInCombat = true;
+        Tick(r, f);
+        CHECK(r.noPathBack.phase == NoPathBack::StepPhase::Idle && r.state == State::Running);
+    }
+    { // a hold starts on the way: the spot read before it is stale, the step is dropped
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, true, -4, 0, 0);
+        r.regroup = true;
+        r.hold = {"Far"};
+        MemberFact far;
+        far.name = "Far";
+        far.yd = 50.0f;
+        f.members.push_back(far);
+        Tick(r, f);
+        CHECK(!r.hold.empty() && r.state == State::Running && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
+    }
+    { // the step's own order refused: today's pause, naming the refused move
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, true, -4, 0, 0);
+        std::string const back = Tick(r, f);
+        OrderRefused(r, back, kNoRouteAnswer, &f);
+        CHECK(r.state == State::Paused && r.note.find("cmd move 40.0 0.0 0.0 refused: unreachable") == 0);
+    }
+    { // a host that never answers the read: the pause, never a run that stands for ever
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        CHECK(Tick(r, f).empty() && r.state == State::Paused);
+    }
+}
+
+// Which spots, how many path queries, and the pack rule.
+static void TestNoPathStepBackSpots()
+{
+    using NoPathBack::Spot;
+    NoPathBack::Memory memory;
+    NoPathBack::Note(memory, {-20, 0, 0});
+    NoPathBack::Note(memory, {0, -3, 0});
+    NoPathBack::Note(memory, {0, -2.5f, 0}); // closer than a yard to the last kept: not kept
+    NoPathBack::Note(memory, {0, 1, 5});     // another floor
+    NoPathBack::Note(memory, {0.4f, 0, 0});  // too near to walk to
+    CHECK(memory.trail.size() == 4);
+    std::vector<Spot> spots = NoPathBack::Candidates(memory, {0, 0, 0}, {10, 0, 0});
+    CHECK(spots.size() == 9 && spots.front().y == -3.0f);
+    CHECK(std::fabs(spots[1].x + NoPathBack::kRingYd) < 0.01f && std::fabs(spots[1].y) < 0.01f); // away from the target
+    CHECK(std::fabs(spots[8].x - NoPathBack::kRingYd) < 0.01f);                                  // toward it: last
+    for (std::size_t i = 1; i < spots.size(); ++i)
+    {
+        float const yd = NoPathBack::Distance(spots[i], {0, 0, 0});
+        CHECK(yd >= 1.0f && yd <= 2.0f);
+    }
+    for (int i = 0; i < 40; ++i)
+        NoPathBack::Note(memory, {100.0f + 2.0f * i, 0, 0});
+    CHECK(memory.trail.size() == NoPathBack::kTrailSpots);
+    CHECK(NoPathBack::Candidates(memory, {0, 0, 0}, {10, 0, 0}).size() == 8); // nothing within 6 yd left
+
+    // A spot 1.05 yd away is on the spot (kArriveYd) before he has moved: it would spend the step's one try where he stands.
+    NoPathBack::Memory beside;
+    NoPathBack::Note(beside, {-4, 0, 0});
+    NoPathBack::Note(beside, {-1.05f, 0, 0});
+    CHECK(beside.trail.size() == 2 && NoPathBack::Candidates(beside, {0, 0, 0}, {10, 0, 0}).front().x == -4.0f);
+    CHECK(NoPathBack::kMinStepYd >= NoPathBack::kArriveYd + NoPathBack::kRangeYd); // a step is a real move
+
+    unsigned asked = 0;
+    auto const floor = [](Spot&) { return true; };
+    auto const yes = [&](Spot const&) { ++asked; return true; };
+    auto const no = [&](Spot const&) { ++asked; return false; };
+    NoPathBack::Found found = NoPathBack::Find(spots, floor, yes, no);
+    CHECK(!found.found && asked == NoPathBack::kMaxQueries && found.queries == asked);
+    asked = 0;
+    found = NoPathBack::Find(spots, floor, no, yes);
+    CHECK(!found.found && asked <= NoPathBack::kMaxQueries);
+    asked = 0;
+    found = NoPathBack::Find(spots, floor, yes, yes);
+    CHECK(found.found && found.queries == 2 && found.spot.y == -3.0f);
+    asked = 0;
+    found = NoPathBack::Find(spots, [](Spot&) { return false; }, yes, yes);
+    CHECK(!found.found && asked == 0);
+
+    auto const seen = [](NoPathBack::Pack const&, Spot const&) { return true; };
+    auto const blind = [](NoPathBack::Pack const&, Spot const&) { return false; };
+    std::vector<Spot> const way{{0, 0, 0}, {-2, 0, 0}};
+    std::vector<NoPathBack::Pack> const behind{{1, -20, 0, 0, 10}};   // range 10 + 8: the step ends in it
+    CHECK(NoPathBack::WayEntersPack(way, behind, kLiveHostileMarginYd, seen));
+    CHECK(!NoPathBack::WayEntersPack(way, behind, kLiveHostileMarginYd, blind));
+    std::vector<NoPathBack::Pack> const ahead{{1, 10, 0, 0, 10}};     // he stands in it and walks away
+    CHECK(!NoPathBack::WayEntersPack(way, ahead, kLiveHostileMarginYd, seen));
+    std::vector<NoPathBack::Pack> const nearer{{1, -10, 0, 0, 10}};   // he stands in it and walks toward it
+    CHECK(NoPathBack::WayEntersPack(way, nearer, kLiveHostileMarginYd, seen));
+    std::vector<NoPathBack::Pack> const far{{1, -60, 0, 0, 10}};
+    CHECK(!NoPathBack::WayEntersPack(way, far, kLiveHostileMarginYd, seen));
+}
+
+
 int main()
 {
+    TestNoPathStepBackPlaysOneStepAndReaches();
+    TestNoPathStepBackPausesAsBefore();
+    TestNoPathStepBackIsBounded();
+    TestNoPathStepBackSpots();
     SetTuning(BeforeOnePointOh());
     TestShippedTuningScenarios();
     TestIdleFishHoldsNoRowAndIsNotPulled();

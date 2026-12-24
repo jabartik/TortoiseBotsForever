@@ -1589,6 +1589,20 @@ TortoiseBots.Run.StandPullShotAbortYd = 0
 TortoiseBots.Run.RefusedTeleportRetry = 0
 
 #
+#    TortoiseBots.Run.NoPathStepBack
+#        Description: When a run's plain move of its lead bot is refused because the core finds no navmesh path from the
+#                     exact spot he stands on (NOPATH), and he is out of combat, on his feet and in no event, he takes one
+#                     short step before the run pauses and the same order is sent once more: to the last spot he stood on
+#                     (1.5 to 6 yd away), else to one beside him, only when a whole path leads there, a path leads on to
+#                     the point, no closed door is crossed and no live pack's aggro range is entered. Once per step, never
+#                     a teleport; a second refusal pauses as before. Off pauses at once. Re-read by .reload config; a running run uses the new value on
+#                     its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.NoPathStepBack = 0
+
+#
 #    TortoiseBots.Run.FleeFinishJoinerPct
 #        Description: An enemy of another pack that joined a pull or boss row's fight and flees is finished at this health
 #                     percent or less, inside the same leash and pack checks as the row's own. 0 keeps 10. Range 0-30.

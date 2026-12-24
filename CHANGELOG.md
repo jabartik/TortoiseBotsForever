@@ -16,6 +16,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a tank a step or two off an exact point now walks onto it instead of standing until the run pauses
 - Dungeon runs: a stand pull no longer pauses with 'cannot be shot from the stand' while the tank is not yet back on it after a fight; he walks back first and the shot is judged from the stand
 - Dungeon runs: a fight with an enemy that heals itself and is taken down again is no longer paused as stalled. An enemy that really stands untouched still pauses the run; one that heals for ever pauses at the 30 minute limit
+- Dungeon runs: with `TortoiseBots.Run.NoPathStepBack = 1` a lead bot that the server finds no path for from the exact spot he stands on takes one short step and tries the same move once more before the run pauses (default off)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - When your bots are left far behind in a dungeon and stop coming, you are now told who and how far (`.bot summon` brings them)
 - Bots that come to you inside a dungeon with several wings now take the entrance of your wing, and are summoned next to you when the way is over 150 yd and nobody is fighting; a run that starts with members far away says who it waits for
