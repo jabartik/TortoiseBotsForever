@@ -101930,13 +101930,13 @@ static void TestEntranceFightStallClockIsCapped()
     tank.tank = true;
     MemberFact healer = MemberAt("Healer", 5.5f, 0.0f, 0.0f, 194.5f);
     healer.healer = true;
-    healer.attackers = 1; // an entrance member in a fight (no combat flag) holds the entrance returners
     MemberFact mage = MemberAt("Mag", 5.5f, 0.0f, 0.0f, 194.5f);
     f.members = {tank, healer, mage};
     f.maxMemberYd = 194.5f;
     std::string order;
     CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
     CHECK(r.summonRouteDue.count("Healer") && r.summonRouteDue.count("Mag"));
+    f.members[1].attackers = 1; // Healer at the entrance, in a fight without the combat flag: holds the entrance returners
     bool reset = false;
     for (std::uint32_t ms = 0; ms < kRouteReturnEntranceHoldCapMs - 2 * kTickMs; ms += kTickMs)
     {
