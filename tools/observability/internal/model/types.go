@@ -709,10 +709,19 @@ type View3DUnit struct {
 	Dead      bool    `json:"dead,omitempty"`
 	// From the commander report (absent from an older module): the verdict letter of the newest action, the
 	// crowd control the unit is under (s c f r), drinking or eating (d e), and whether it moves.
-	Result    string  `json:"result,omitempty"`
-	CC        string  `json:"cc,omitempty"`
-	Rest      string  `json:"rest,omitempty"`
-	Moving    bool    `json:"moving,omitempty"`
+	Result string `json:"result,omitempty"`
+	CC     string `json:"cc,omitempty"`
+	Rest   string `json:"rest,omitempty"`
+	Moving bool   `json:"moving,omitempty"`
+	// Why a bot attacks or not: the engine's state letter (c n d r), its attack (m c r, see CommanderBot), the refusal
+	// code, the `.tb why` tick, charmed, why its AI does not run, and which strategy lists hold "passive" (co, nc).
+	State   string `json:"st,omitempty"`
+	Attack  string `json:"atk,omitempty"`
+	Why     string `json:"why,omitempty"`
+	Trace   string `json:"trace,omitempty"`
+	MC      bool   `json:"mc,omitempty"`
+	AIOff   string `json:"ai_off,omitempty"`
+	Passive string `json:"passive,omitempty"`
 }
 
 // View3DCast is the spell a unit has in hand: the id and name when known, the
@@ -1197,6 +1206,10 @@ type CommanderBot struct {
 	Rest        string `json:"rest,omitempty"`    // d drinking, e eating
 	Moving      bool   `json:"mv,omitempty"`
 	TargetName  string `json:"tname,omitempty"` // name of its target
+	// Why it attacks or not (read only, absent from an older module).
+	Attack string `json:"atk,omitempty"`   // m swinging, c attacking but out of melee reach, r shooting
+	Why    string `json:"why,omitempty"`   // short code of the newest refused cast: oom range los cd moving casting no-item no-target
+	Trace  string `json:"trace,omitempty"` // the newest tick of a running `.tb why` trace of this bot
 	// Raid, from a module that reports it (both absent from a party bot or an older module).
 	Sub  *int `json:"sub,omitempty"`  // the raid subgroup 0-7
 	Away bool `json:"away,omitempty"` // off the run's gather rule or the plan's map

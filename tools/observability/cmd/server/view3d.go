@@ -401,6 +401,12 @@ func applyView3DCommanderData(frame *model.View3DFrame, view model.CommandersVie
 			frame.Units[i].Action = commanderStateWord(bot.State)
 		}
 		frame.Units[i].CC, frame.Units[i].Rest, frame.Units[i].Moving = bot.CC, bot.Rest, bot.Moving
+		frame.Units[i].State, frame.Units[i].Attack, frame.Units[i].Why = bot.State, bot.Attack, bot.Why
+		frame.Units[i].Trace, frame.Units[i].MC = bot.Trace, bot.MC == 1
+		// The roster names a target only when it knows the unit: the commander report carries its guid.
+		if frame.Units[i].Target == "" {
+			frame.Units[i].Target = bot.Target
+		}
 		if bot.Cast != "" {
 			target := bot.CastTarget
 			if target == "" {

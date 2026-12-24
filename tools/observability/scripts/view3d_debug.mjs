@@ -62,6 +62,48 @@ assert.match(boxText("v3d-facts"), /Doing: frostbolt \(failed\).*Recent.*frostbo
 console.log("PASS selected unit: facts and recent decisions");
 assert.deepEqual(view.errors, []);
 
+// ---- why a bot does not attack: one line, only from what the feed says (#1274 A)
+const attackOf = (over, others) => {
+  const u = unit({ id: "2", name: "Mage Frost", role: "dps", kind: "party", ...over });
+  return Debug.attackLine(u, new Map([u, worm, unit(), ...(others || [])].map((x) => [String(x.id), x])));
+};
+assert.equal(attackOf({ dead: true, cc: "s" }), "Not attacking: dead");
+assert.equal(attackOf({ mc: true }), "Not attacking: charmed or mind controlled");
+assert.equal(attackOf({ cc: "f", atk: "m" }), "Not attacking: fleeing");
+assert.equal(attackOf({ cast_info: { name: "Frostbolt", target: "90" } }), "Attacking: casting Frostbolt on Murk Worm");
+assert.equal(attackOf({ cast_info: { name: "Flash Heal", target: "1" } }), "Not attacking: casting Flash Heal on Tank");
+assert.equal(attackOf({ cast: "Blizzard" }), "Casting Blizzard");
+assert.equal(attackOf({ atk: "m", target: "90" }), "Attacking: melee on Murk Worm");
+assert.equal(attackOf({ atk: "r", target: "90" }), "Attacking: shooting at Murk Worm");
+assert.equal(attackOf({ atk: "c", target: "90" }), "Not attacking yet: out of melee reach of Murk Worm");
+assert.equal(attackOf({ ai_off: "spike (master away)", rest: "d" }), "Not attacking: its AI is not running (spike (master away))");
+assert.equal(attackOf({ passive: "co", st: "c" }), "Not attacking: the passive strategy is on");
+assert.match(attackOf({ passive: "co", st: "n" }), /not in combat/, "the combat list says nothing out of combat");
+assert.equal(attackOf({ rest: "d" }), "Not attacking: drinking");
+assert.equal(attackOf({ trace: "ran follow; passed over attack (out-of-range)", why: "oom", action: "frostbolt" }),
+  "Why trace: ran follow; passed over attack (out-of-range)");
+assert.equal(attackOf({ why: "los", action: "frostbolt", result: "I", target: "90" }), "Last try failed: frostbolt, no line of sight");
+assert.equal(attackOf({ why: "nonsense", action: "frostbolt", target: "90", st: "c" }),
+  "No attack seen, reason not known (.tb why Mage records it)", "an unknown code is not put into words");
+assert.equal(attackOf({ cc: "r", target: "90" }), "Not attacking: rooted");
+assert.equal(attackOf({ st: "n" }), "Not attacking: no target, not in combat");
+assert.equal(attackOf({ st: "c" }), "Not attacking: no target");
+assert.match(attackOf({}), /reason not known/, "an older module says nothing: no guess");
+assert.equal(attackOf({ player: true }), "");
+assert.equal(Debug.attackLine(worm, new Map()), "");
+api.applyAnswer(frame([unit(), { ...bot, cast_info: null, cc: "s" }, worm]));
+api.state.popoverUnitId = "2";
+now += 1000;
+api.applyAnswer(frame([unit(), { ...bot, cast_info: null, cc: "s" }, worm]));
+assert.match(boxText("v3d-facts"), /^Not attacking: stunned/, "the reason is the first line");
+now += 1000;
+api.applyAnswer(frame([unit(), { ...bot, cast_info: null, cc: "", rest: "", target: "90" }, worm]));
+now += 1000;
+api.applyAnswer(frame([unit(), { ...bot, cast_info: null, cc: "", rest: "", target: "90" }, worm]));
+assert.equal(boxText("v3d-facts").match(/\.tb why/g).length, 1, "the .tb why hint is not said twice");
+console.log("PASS why a bot does not attack");
+assert.deepEqual(view.errors, []);
+
 // ---- marks: deaths, wipes, pauses and stalls, with the time and the reason
 const healer = unit({ id: "3", name: "Priest", role: "heal", kind: "party", x: 4 });
 const running = api.Core.normalizeRun({ ...run, state: "running", note: "" });

@@ -8,6 +8,10 @@
   const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
   const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
   const REST = { d: "drinking", e: "eating" };
+  // The module's short codes for a refused cast (runtime/CommanderTelemetry.h); an unknown code is not put into words.
+  const REFUSED = { oom: "out of mana or rage", range: "out of range", los: "no line of sight", cd: "on cooldown",
+    moving: "cannot cast while moving", casting: "another cast is running", "no-item": "a required item is missing",
+    "no-target": "no valid target" };
   const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late", gap: "Gap" };
   const EXPENDABLE = { late: true, switch: true }; // dropped first when the list is full
 
@@ -45,6 +49,40 @@
       current: run.label || (cur ? cur.c || cur.n : "") || "",
       next: steps.filter((s) => s.i > run.step && !s.sk).slice(0, 3).map(text),
     };
+  }
+
+  // Whether a bot attacks, and if not why, in one line. Every word comes from a field of the feed; where none says why,
+  // the line says that the reason is not known.
+  function attackLine(u, byId) {
+    if (!isParty(u) || u.player) return "";
+    const no = (why) => "Not attacking: " + why;
+    if (u.dead) return no("dead");
+    if (u.mc) return no("charmed or mind controlled");
+    if (u.cc === "s" || u.cc === "c" || u.cc === "f") return no(CC[u.cc]);
+    const spell = clean(castName(u), 48);
+    if (spell) {
+      const c = u.cast_info || {};
+      const at = c.target ? byId.get(String(c.target)) : null;
+      if (!at) return "Casting " + spell;
+      const friend = isParty(at) || at.kind === "pet";
+      return (friend ? "Not attacking: casting " : "Attacking: casting ") + spell + " on " + clean(at.name, 48);
+    }
+    const victim = nameOf(u.target, byId) || "its target";
+    if (u.atk === "m") return "Attacking: melee on " + victim;
+    if (u.atk === "r") return "Attacking: shooting at " + victim;
+    if (u.atk === "c") return "Not attacking yet: out of melee reach of " + victim;
+    if (u.ai_off) return no("its AI is not running (" + clean(u.ai_off, 96) + ")");
+    // The passive strategy is per engine: the combat list counts in combat, the other one out of it.
+    const passive = String(u.passive || "").split(" ");
+    if (u.st === "c" ? passive.includes("co") : u.st === "n" ? passive.includes("nc") : !!u.passive) return no("the passive strategy is on");
+    if (REST[u.rest]) return no(REST[u.rest]);
+    if (u.trace) return "Why trace: " + clean(u.trace, 96);
+    const action = clean(u.action, 48);
+    if (action && REFUSED[u.why]) return "Last try failed: " + action + ", " + REFUSED[u.why];
+    if (u.cc === "r") return no("rooted");
+    if (!u.target && u.st === "n") return no("no target, not in combat");
+    if (!u.target && u.st === "c") return no("no target");
+    return "No attack seen, reason not known (.tb why " + clean(u.name, 48).split(" ")[0] + " records it)";
   }
 
   // What one unit is doing right now, as the feed reports it: [label, value] pairs, empty values left out.
@@ -357,14 +395,16 @@
     function renderFacts(unit, byId, rows) {
       if (!facts) return;
       const pairs = unitFacts(unit, byId);
-      const sig = unit ? JSON.stringify([unit.id, pairs, rows.length && rows[0].at]) : "";
+      const attack = unit ? attackLine(unit, byId) : "";
+      const sig = unit ? JSON.stringify([unit.id, attack, pairs, rows.length && rows[0].at]) : "";
       if (sig === factsSig) return;
       factsSig = sig;
       facts.replaceChildren();
+      if (attack) line(facts, "v3d-sel-why", attack);
       for (const [k, v] of pairs) line(facts, "v3d-sel-sub", k + ": " + v);
       if (rows.length) line(facts, "v3d-panel-title", "Recent");
       for (const row of rows.slice(0, 5)) line(facts, "v3d-sel-sub", clock(row.at) + " " + row.text);
-      if (unit && isParty(unit) && !unit.player) line(facts, "v3d-sel-hint", "Why not something else: .tb why " + clean(unit.name, 48).split(" ")[0]);
+      if (unit && isParty(unit) && !unit.player && !attack.includes(".tb why")) line(facts, "v3d-sel-hint", "Why not something else: .tb why " + clean(unit.name, 48).split(" ")[0]);
     }
 
     function open(id) {
@@ -395,6 +435,6 @@
     };
   }
 
-  const api = { runLines, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
+  const api = { runLines, attackLine, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);

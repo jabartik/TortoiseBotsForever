@@ -325,6 +325,9 @@ void TestUnitInfo()
     bot.extra.rest = 'd';
     bot.extra.moving = true;
     bot.extra.targetName = "Revelosh";
+    bot.extra.attack = 'c';
+    bot.extra.why = "los";
+    bot.extra.trace = "ran follow; passed over \"attack\" (out-of-range)";
     b.bots.push_back(bot);
     b.bots.push_back(Bot("Plain", false)); // no extra: no activity fields
     b.mobsReported = true;
@@ -345,6 +348,11 @@ void TestUnitInfo()
     Check(Has(json, "\"cast\":\"Mortal \\\"Strike\\\"\""), "the spell a bot casts, escaped");
     Check(Has(json, "\"cc\":\"s\"") && Has(json, "\"rest\":\"d\"") && Has(json, "\"mv\":true") && Has(json, "\"tname\":\"Revelosh\""), "a bot's crowd control, rest, movement and target name");
     Check(Count(json, "\"st\":") == 1 && Count(json, "\"act\":") == 1, "a bot without extra keeps the old shape");
+    Check(Has(json, "\"atk\":\"c\"") && Has(json, "\"why\":\"los\""), "whether it attacks and why the last cast was refused");
+    Check(Has(json, "\"trace\":\"ran follow; passed over \\\"attack\\\" (out-of-range)\""), "the why trace's tick, escaped");
+    Check(AttackKind(true, true, true) == 'r' && AttackKind(false, true, true) == 'm' && AttackKind(false, true, false) == 'c' &&
+              AttackKind(false, false, true) == 0,
+        "shooting, swinging, out of melee reach, or no attack");
     Check(Has(json, "\"lvl\":47") && Has(json, "\"rank\":\"b\"") && Has(json, "\"cast\":\"Chain Lightning\""), "a mob's level, rank and cast");
     Check(Count(json, "\"rank\":") == 1 && Count(json, "\"lvl\":") == 1, "an ordinary mob has no rank or level field");
     Check(Count(json, "\"cc\":") == 2, "unknown crowd-control letters are left out");
@@ -367,6 +375,10 @@ void TestUnitInfo()
         x.extra.rest = 'e';
         x.extra.moving = true;
         x.extra.targetName = std::string(90, 't');
+        x.extra.attack = 'm';
+        x.extra.why = std::string(90, 'w');
+        if (i == 0)
+            x.extra.trace = std::string(300, 'y'); // one trace runs per server, so one row in a binding carries it
         big.bots.push_back(x);
     }
     for (int i = 0; i < 8; ++i)
@@ -401,6 +413,8 @@ void TestUnitInfo()
     Check(!Has(worst, std::string(kMaxActionName + 1, 'a')) && !Has(worst, std::string(kMaxCastName + 1, 'c')) &&
               !Has(worst, std::string(kMaxTargetName + 1, 't')),
         "action, cast and target names are clipped");
+    Check(!Has(worst, std::string(kMaxWhyCode + 1, 'w')) && !Has(worst, std::string(kMaxTraceText + 1, 'y')),
+        "the reason code and the trace tick are clipped");
     Check(Count(worst, "\"cid\":") == kMaxMobOverlaysPerPayload, "the overlay rows per datagram are capped");
     Check(worst.size() < 60000 && worst.size() < 65000, "the worst case with unit info still fits one datagram");
     std::printf("worst case with unit info (%zu bindings, %zu mobs): %zu bytes\n", kMaxBindings, kMaxMobsPerPayload, worst.size());

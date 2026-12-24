@@ -294,6 +294,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
 .v3d-run-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--fg); }
 .v3d-facts { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; }
 .v3d-sel-hint { font-size: 10px; color: var(--muted); }
+.v3d-sel-why { font-size: 11px; font-weight: 600; }
 .v3d-marks-panel:has(> :nth-child(4)) { min-height: 96px; }
 .v3d-marks-panel { flex: 0 100 auto; min-height: 0; max-height: 170px; overflow-y: auto; font-size: 11px; color: var(--fg); overflow-wrap: anywhere; }
 .v3d-mark { cursor: pointer; padding: 2px 0 2px 6px; border-left: 2px solid #f5b041; margin-bottom: 2px; }

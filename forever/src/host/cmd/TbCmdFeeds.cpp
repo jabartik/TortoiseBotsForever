@@ -52,6 +52,7 @@
 #include "runtime/BossWindowSignal.h"
 #include "runtime/ReadyCheckPolicy.h"
 #include "runtime/SpellShape.h"
+#include "runtime/WhyTrace.h"
 
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonPlanPolicy.h"
@@ -429,6 +430,31 @@ State& Get()
 {
     static State state;
     return state;
+}
+
+// The short failure code of the party record (grammar: runtime/RemoteCommanderView.h) for the SpellCastResult the engine kept from the
+// failed action's last cast check; nullptr when it has no code.
+char const* FailReason(uint32 castFail)
+{
+    switch (static_cast<SpellCastResult>(castFail))
+    {
+        case SPELL_FAILED_NO_POWER: return "oom";
+        case SPELL_FAILED_OUT_OF_RANGE:
+        case SPELL_FAILED_TOO_CLOSE: return "range";
+        case SPELL_FAILED_LINE_OF_SIGHT: return "los";
+        case SPELL_FAILED_NOT_READY:
+        case SPELL_FAILED_ITEM_NOT_READY: return "cd";
+        case SPELL_FAILED_MOVING: return "moving";
+        case SPELL_FAILED_SPELL_IN_PROGRESS: return "casting";
+        case SPELL_FAILED_REAGENTS:
+        case SPELL_FAILED_EQUIPPED_ITEM: return "no-item";
+        case SPELL_FAILED_BAD_TARGETS:
+        case SPELL_FAILED_BAD_IMPLICIT_TARGETS:
+        case SPELL_FAILED_TARGETS_DEAD:
+        case SPELL_FAILED_TARGET_ENEMY:
+        case SPELL_FAILED_TARGET_FRIENDLY: return "no-target";
+        default: return nullptr;
+    }
 }
 
 void ApplyReady(State::Ready const& entry, CT::BotExtra& extra)
@@ -859,6 +885,25 @@ void FillObjects(Player* lead, CT::BindingInfo& binding)
     }
 }
 
+// Why the bot attacks or not, as the core and its engine have it right now (reads only): its swing or auto shot, the newest
+// action verdict with the refusal of its cast check, and the newest tick of a `.tb why` trace of this bot.
+void FillWhy(Player* bot, CT::BotExtra& extra)
+{
+    Unit* const victim = bot->GetVictim();
+    bool const meleeOn = victim && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+    extra.attack = CT::AttackKind(bot->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr, meleeOn,
+        meleeOn && bot->IsWithinMeleeRange(victim));
+    extra.trace = WhyTraceService::Instance().LatestFor(GuidKeyCompat(bot->GetGUID()));
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot->GetGUID());
+    if (ai::Engine* engine = ai ? ai->GetCurrentEngine() : nullptr)
+    {
+        extra.action = engine->GetLastOutcomeName();
+        extra.result = engine->GetLastOutcomeResult();
+        if (char const* reason = FailReason(engine->GetLastOutcomeCastFail()))
+            extra.why = reason;
+    }
+}
+
 // One binding's map layers. `lead` is its lead bot in the world; `binding.bots` are its bound bots in the world (lead first).
 void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBinding& watch)
 {
@@ -930,7 +975,7 @@ void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBi
     FillOwned(lead, binding, watch);
 
     // What each bound bot is doing: its state, cast and target (field reads), its crowd control, drink/food, the boss debuffs it carries and
-    // the ready check (cached). The Turtle view snapshot's action verdict is not ported (the view is cut, D5), so `action` stays empty.
+    // the ready check (cached), and why it attacks or not (FillWhy: field reads of its engine, nothing is judged here).
     std::unordered_set<uint32> bindingLow;
     bindingLow.reserve(binding.bots.size() + 1);
     for (CT::BotInfo const& bot : binding.bots)
@@ -973,6 +1018,7 @@ void FillBinding(Player* lead, CT::BindingInfo& binding, uint32 nowMs, WatchedBi
         if (!target.IsEmpty())
             if (Unit* unit = ObjectAccessor::GetUnit(*player, target))
                 extra.targetName = unit->GetName();
+        FillWhy(player, extra);
         FillBotDebuffs(player, extra, bindingLow);
         ReadReadyFacts(player, extra, nowMs);
         if (player->IsInCombat())
@@ -1245,31 +1291,6 @@ char StateLetter(PlayerbotAI* ai, Player* bot)
         case BotState::BOT_STATE_DEAD: return 'd';
         case BotState::BOT_STATE_REACTION: return 'r';
         default: return 'n';
-    }
-}
-
-// The short failure code of the party record (grammar: runtime/RemoteCommanderView.h) for the SpellCastResult the engine kept from the
-// failed action's last cast check; nullptr when it has no code.
-char const* FailReason(uint32 castFail)
-{
-    switch (static_cast<SpellCastResult>(castFail))
-    {
-        case SPELL_FAILED_NO_POWER: return "oom";
-        case SPELL_FAILED_OUT_OF_RANGE:
-        case SPELL_FAILED_TOO_CLOSE: return "range";
-        case SPELL_FAILED_LINE_OF_SIGHT: return "los";
-        case SPELL_FAILED_NOT_READY:
-        case SPELL_FAILED_ITEM_NOT_READY: return "cd";
-        case SPELL_FAILED_MOVING: return "moving";
-        case SPELL_FAILED_SPELL_IN_PROGRESS: return "casting";
-        case SPELL_FAILED_REAGENTS:
-        case SPELL_FAILED_EQUIPPED_ITEM: return "no-item";
-        case SPELL_FAILED_BAD_TARGETS:
-        case SPELL_FAILED_BAD_IMPLICIT_TARGETS:
-        case SPELL_FAILED_TARGETS_DEAD:
-        case SPELL_FAILED_TARGET_ENEMY:
-        case SPELL_FAILED_TARGET_FRIENDLY: return "no-target";
-        default: return nullptr;
     }
 }
 

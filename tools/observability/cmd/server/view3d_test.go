@@ -340,3 +340,25 @@ func TestApplyView3DCommanderDataOwned(t *testing.T) {
 		t.Fatalf("guardian unit: %+v", guardian)
 	}
 }
+
+// The commander report's read-only reason fields reach the unit, and a bot's target fills a unit the roster left without one.
+func TestApplyView3DCommanderDataWhyFacts(t *testing.T) {
+	frame := model.View3DFrame{State: "live", MapID: 70, Total: 2, Shown: 2, Units: []model.View3DUnit{
+		{ID: "1", Name: "Mage", Kind: "agent"}, {ID: "2", Name: "Rogue", Kind: "party", Target: "kept"},
+	}}
+	view := model.CommandersView{Fresh: true, Commanders: []model.CommanderBinding{{
+		Commander: "Lead",
+		Bots: []model.CommanderBot{
+			{GUID: 1, Name: "Mage", State: "c", Action: "frostbolt", Result: "I", Why: "los", Trace: "ran follow", MC: 1, Target: "900001"},
+			{GUID: 2, Name: "Rogue", State: "c", Attack: "c", Target: "900001"},
+		},
+	}}}
+	applyView3DCommanderData(&frame, view)
+	a, b := frame.Units[0], frame.Units[1]
+	if a.State != "c" || a.Why != "los" || a.Trace != "ran follow" || !a.MC || a.Target != "900001" || a.Result != "I" {
+		t.Errorf("mage: %+v", a)
+	}
+	if b.Attack != "c" || b.Target != "kept" || b.Why != "" || b.MC {
+		t.Errorf("rogue: %+v", b)
+	}
+}
