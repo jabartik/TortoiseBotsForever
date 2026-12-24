@@ -141,7 +141,9 @@ class Wiring(unittest.TestCase):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("DecideSummon(caller, facts, inCallersParty)", body)   # DecideOwnerOrHirer, plus the caller's own party
         self.assertIn('"in-battleground"', body)
-        self.assertIn('raise it first with `.bot revive', body)
+        self.assertIn("DeadSummonSentence(", body)
+        self.assertIn("ShouldBringDeadGhost(", body)
+        self.assertNotIn("raise it first with", body)
         # The owner change: ownership (or the recorded hire) is the whole permission; no master binding is asked.
         self.assertNotIn('"not-master"', body)
         self.assertNotIn("facts.master", body)
@@ -151,6 +153,35 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("facts.master", here)
         self.assertIn('"in-battleground"', here)
         self.assertIn("SummonCooldownLeft(", here)
+
+    def test_summon_dead_ghost_reuses_the_revive_rules(self):
+        body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        self.assertIn("ReviveFactsOf(player, bot)", body)
+        self.assertIn("DecideRevive(caller.gm, live,", body)
+        self.assertIn("ReviveStampOf(", body)
+        self.assertIn("ShouldBringDeadGhost(", body)
+        self.assertIn("ResurrectPlayer(1.0f, false)", body)
+        self.assertIn("ClearCorpse(bot)", body)
+        self.assertIn("MarkPractice(bot->GetGUID())", body)
+        self.assertIn("ReviveStamps()[bot->GetGUID().GetCounter()] = nowMs", body)
+        self.assertIn("ownedBotSummonAllowBotDead", body)
+        self.assertIn("ownedBotSummonRevive", body)
+        self.assertLess(body.index("ownedBotSummonAllowBotDead"), body.index("if (!bot->IsAlive() && !raiseByDial)"))
+        self.assertLess(body.index("DecideRevive("), body.index("ResurrectPlayer(1.0f, false)"))
+        self.assertLess(body.index("ShouldBringDeadGhost("), body.index("ResurrectPlayer(1.0f, false)"))
+        enemy = function_body(self.cpp, r"bool EnemyNearPlayer\(Player\* player, float range\)\s*\{")
+        for needle in ("VisitUnfriendlyUnits(", "IsAlive()", "IsHostileTo("):
+            self.assertIn(needle, enemy)
+
+    def test_summon_never_skips_a_dungeon_or_crosses_a_locked_door(self):
+        body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        self.assertIn("deadFacts.inInstance =", body)
+        self.assertIn("Instanceable()", body)
+        pure = self.rule
+        auth = read(PLAYER / "TbPlayerAuthPure.h")
+        self.assertIn("bool inInstance = false;", auth)
+        self.assertIn("bool inInstance = false;", pure)
+        self.assertIn("!f.inInstance", pure)
 
     def test_revive_and_summon_ask_no_login_database(self):
         # `revive all` can meet every dead bot in the world, strangers included. Ownership is two ids the module already

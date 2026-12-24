@@ -285,8 +285,10 @@ inline bool MayLoginOwned(std::uint32_t callerAccount, std::uint32_t characterAc
 
 // A bot that fights alone, far from its owner (live 12-23: a priest fought one low enemy for over four minutes and `.bot summon`
 // kept answering in-combat). Never a way out of a real fight: only the owner or hirer, out of combat himself, with nobody else
-// of the party or raid fighting, never from a boss or a player, and only on a second ask a minute after the first.
-constexpr float kLoneFightFarYd = 100.0f;
+// of the party or raid fighting, never from a boss or a player, and only on a second ask a minute after the first. The minute
+// counts from the first ask of this player for this bot in this fight, whatever its foes do; it ends when the bot leaves
+// combat or 3 minutes pass without an ask. Never in an instance (a dungeon or raid): no skipped part or locked door.
+constexpr float kLoneFightFarYd = 60.0f;
 constexpr std::uint64_t kLoneFightWaitMs = 60000;
 constexpr std::uint64_t kLoneFightForgetMs = 300000;
 
@@ -298,6 +300,7 @@ struct LoneFight
     bool otherInCombat = false;   // any other member of the caller's or the bot's group
     bool farOff = false;          // another map, or more than kLoneFightFarYd away
     bool bossOrPlayer = false;    // the bot's fight is with a boss or a player
+    bool inInstance = false;      // either side in a dungeon or raid: never a way past a door or skipped part
 };
 
 enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
@@ -306,13 +309,15 @@ enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
 inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs, std::uint32_t& leftS)
 {
     leftS = 0;
-    if (!f.ownRights || f.callerInCombat || !f.botInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer)
+    if (!f.botInCombat)
     {
-        sinceMs = 0;
+        sinceMs = 0;   // the bot left combat: this fight's minute ends
         return LoneFightVerdict::No;
     }
     if (!sinceMs || nowMs - sinceMs > kLoneFightForgetMs)
-        sinceMs = nowMs;
+        sinceMs = nowMs;   // the first ask of this fight, or after 3 minutes without one
+    if (!f.ownRights || f.callerInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer || f.inInstance)
+        return LoneFightVerdict::No;
     std::uint64_t const waited = nowMs - sinceMs;
     if (waited >= kLoneFightWaitMs)
     {

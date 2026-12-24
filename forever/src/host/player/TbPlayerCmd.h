@@ -39,6 +39,8 @@ void Say(Player* player, std::string const& line);
 void Refuse(Player* player, std::string const& verb, char const* code, std::string const& text);
 // TortoiseBots.Player.Commands and TortoiseBots.Player.MaxBots, read at world config load and on a reload.
 void LoadConfig();
+// World tick: ends a lone-fight minute when its bot left combat between asks.
+void UpdateSummonAsks();
 // Addon-channel capture (f-verbs): while a sink is set, Say/Refuse append the reply line to it instead of chatting; null
 // restores chat. The autogear Say honors the same sink. World thread only (chat opcodes and the addon drain both run there).
 void SetReplySink(std::vector<std::string>* sink);

@@ -157,7 +157,10 @@ int main()
     }
 
     // A bot fighting alone far from its owner comes on a second ask a minute later, and never out of a real fight.
+    // The minute counts from the first ask of this player for this bot in this fight, whatever its foes do; it ends
+    // when the bot leaves combat or 3 minutes pass without an ask.
     {
+        CHECK(p::kLoneFightFarYd == 60.0f);
         p::LoneFight lone;
         lone.ownRights = lone.botInCombat = lone.farOff = true;
         std::uint64_t since = 0;
@@ -165,20 +168,35 @@ int main()
         CHECK(p::DecideLoneFight(lone, 1000, since, left) == p::LoneFightVerdict::Wait && left == 60);
         CHECK(p::DecideLoneFight(lone, 31000, since, left) == p::LoneFightVerdict::Wait && left == 30);
         CHECK(p::DecideLoneFight(lone, 61000, since, left) == p::LoneFightVerdict::Come && since == 0);   // the ask is used up
-        CHECK(p::DecideLoneFight(lone, 400000, since, left) == p::LoneFightVerdict::Wait);   // an old ask is forgotten
-        for (bool p::LoneFight::*held : { &p::LoneFight::callerInCombat, &p::LoneFight::otherInCombat, &p::LoneFight::bossOrPlayer })
+
+        // Three minutes with no ask end the minute: the next ask starts a new one.
+        since = 1000;
+        CHECK(p::DecideLoneFight(lone, 400000, since, left) == p::LoneFightVerdict::Wait && left == 60 && since == 400000);
+
+        // The bot leaving combat ends the minute even on an ask inside the old minute.
+        since = 1000;
+        p::LoneFight out = lone;
+        out.botInCombat = false;
+        CHECK(p::DecideLoneFight(out, 31000, since, left) == p::LoneFightVerdict::No && since == 0);
+        CHECK(p::DecideLoneFight(lone, 32000, since, left) == p::LoneFightVerdict::Wait && left == 60);
+
+        // Present protections still refuse, and they do not restart the minute.
+        for (bool p::LoneFight::*held : { &p::LoneFight::callerInCombat, &p::LoneFight::otherInCombat, &p::LoneFight::bossOrPlayer,
+                                         &p::LoneFight::inInstance })
         {
             p::LoneFight real = lone;
             real.*held = true;
-            since = 1;
-            CHECK(p::DecideLoneFight(real, 900000, since, left) == p::LoneFightVerdict::No && since == 0);
+            since = 1000;
+            CHECK(p::DecideLoneFight(real, 31000, since, left) == p::LoneFightVerdict::No && since == 1000);
+            real.*held = false;
+            CHECK(p::DecideLoneFight(real, 61000, since, left) == p::LoneFightVerdict::Come);
         }
-        for (bool p::LoneFight::*needed : { &p::LoneFight::ownRights, &p::LoneFight::botInCombat, &p::LoneFight::farOff })
+        for (bool p::LoneFight::*needed : { &p::LoneFight::ownRights, &p::LoneFight::farOff })
         {
             p::LoneFight other = lone;
             other.*needed = false;
-            since = 1;
-            CHECK(p::DecideLoneFight(other, 900000, since, left) == p::LoneFightVerdict::No && since == 0);
+            since = 1000;
+            CHECK(p::DecideLoneFight(other, 31000, since, left) == p::LoneFightVerdict::No && since == 1000);
         }
     }
 
