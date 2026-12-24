@@ -2031,7 +2031,11 @@ bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float re
 
 bool ai::IdleClearEngageDue(PlayerbotAI* ai, Player* bot)
 {
-    if (!ai || !bot || !bot->IsAlive() || !PlayerbotAI::IsTank(bot, true))
+    // The key and the run first (IdleClearOfMember): with the key off no target value is computed.
+    std::uint64_t fight = 0;
+    Player* lead = nullptr;
+    if (!ai || !bot || !bot->IsAlive() || !TortoiseBots::run::IdleClearOfMember(bot, fight, lead) ||
+        !PlayerbotAI::IsTank(bot, true))
         return false;
     Unit* target = bot->GetVictim();
     if (!target)
