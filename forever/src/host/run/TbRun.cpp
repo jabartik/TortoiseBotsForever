@@ -13,6 +13,7 @@
 #include "ai/playerbot/BossTacticsMgr.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonFollowHoldPolicy.h"
+#include "playerbot/policy/dungeon/ReturnPositionPolicy.h"
 #include "ai/playerbot/policy/move/FloorLevelPolicy.h"
 #include "ai/playerbot/SurvivePolicy.h"
 #include "host/TbBackpackSlots.h"
@@ -1151,6 +1152,15 @@ std::set<ObjectGuid> PartyAsItStands(RunRec const& rec)
     return party;
 }
 
+// The return position a run leaves behind: every bot of the party as it stands, every class and role. A run's newer place
+// replaces it; step change, wipe, release and run end clear it (ReturnPositionPolicy.h).
+void ClearRunReturnPositions(RunRec& rec, ai::ReturnPositionEvent event)
+{
+    for (ObjectGuid guid : PartyAsItStands(rec))
+        if (Player* bot = InWorld(guid))
+            h3::ApplyReturnPositionEvent(bot, true, event);
+}
+
 // The real players of a paused run's party as PlayerHoldBackWhilePaused reads them: where each stands against the lead bot, up,
 // online, fighting or not. A paused run reads no facts, so this is its one read for the player it waits for. A member slot with no
 // player object is counted unread (nobody is back past it), the binding's player among them as offline.
@@ -1558,6 +1568,7 @@ void CountEndFight(RunRec& rec, uint32 nowMs)
         rec.wipesSeen = rec.wipes + 1;     // one more than the report has, whoever counted the earlier ones
         rec.wipes = rec.wipesSeen;
         Note(rec, nowMs, "wipe", current);
+        ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Wipe);
     }
     rec.seenWipe = look.wiped;
 }
@@ -1599,7 +1610,10 @@ void ReleaseMember(RunRec& rec, ObjectGuid guid)
     // The sight-pull hold this run placed on the member goes with the binding, while the roster still names it: once the entry is gone, RunOf can no
     // longer find the run, and the pull's own end would leave the bot parked where it was told to stand.
     if (Player* bot = InWorld(guid))
+    {
         h3::ReleaseLosStragglerHoldOfRun(bot, rec.runId);
+        h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::Release);
+    }
     RunRec::Binding const previous = it->second;
     rec.bound.erase(it);
     rec.orderSeen.erase(guid);
@@ -1860,6 +1874,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         rec.seenState = run.state;
         rec.seenPhase = run.phase;
         rec.seenStep = run.step;
+        ClearRunReturnPositions(rec, ai::ReturnPositionEvent::StepChange);
     }
     // The `hold` events: what holds the current step out of combat (DungeonRun::StepHoldText: which rule, which units or
     // spawn ids) starts and ends here, so a live run's events show why a row did or did not advance. The text was
@@ -1883,6 +1898,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     }
     if (run.step != rec.seenStep)
     {
+        ClearRunReturnPositions(rec, ai::ReturnPositionEvent::StepChange);
         for (size_t i = rec.seenStep; i < run.step && i < steps; ++i)
         {
             if (plan->steps[i].kind == ai::PlanStepKind::Boss && !run.notCleared.count(i) && plan->steps[i].entry)
@@ -2060,6 +2076,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     if (wipe && !rec.seenWipe)
     {
         ++rec.wipesSeen;
+        ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Wipe);
         // The spot is the centroid of the party's dead, and the role of the first one in the run's own order.
         float x = 0.0f, y = 0.0f, z = 0.0f;
         uint32 fallen = 0;
@@ -2147,6 +2164,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     RestoreStartRoles(rec.roleChanges, "run end");
     // skipStay: a hand order came in after the stop; only the bots still on the run's hold get the end's order, the ordered ones keep theirs.
     uint32 const stayed = StayParty(rec, skipStay);
+    ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Release);
     if (rec.run.focusIconClear)
     {
         DropFocusMark(rec, rec.run.focusIconClear);
@@ -2191,6 +2209,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     // would then only see the leader.
     rec.stopDropPasses = 0;
     ApplyStopCombatDrops(rec, nowMs);       // one pass now; Update runs the re-check kStopDropRecheckMs on
+    ClearRunReturnPositions(rec, ai::ReturnPositionEvent::RunEnd);
     uint32 stayed = 0;
     if (deferRelease || rec.endFight)
     {
