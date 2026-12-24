@@ -941,6 +941,48 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
     return true;
 }
 
+// BuffWalkPolicy.h: the buff's walk in a dungeon run, against the leash's read of the sleepers. A walk in sight with no sleeper
+// read asks no path; a path is read once a target in kBuffWalkReadMs.
+bool ai::BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!bot || !target || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() ||
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::None)
+        return false;
+    std::vector<ai::StandPullIdlePack> packs;
+    StandLeashIdlePacksOf(ai, bot, packs);
+    bool const inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    if (inSight && packs.empty())
+        return false;
+    std::uint32_t const now = WorldTimer::getMSTime();
+    ai::BuffWalkNote& note = ai->GetAiObjectContext()
+        ->GetValue<std::map<ObjectGuid, ai::BuffWalkNote>&>("buff walk notes")->Get()[target->GetGUID()];
+    if (!ai::BuffWalkReadDue(note, now))
+        return note.held;
+    WorldPosition const from(bot);
+    WorldPosition const to(target);
+    std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
+    bool const reaches = route.size() >= 2 && to.IsPathTo(route);
+    std::vector<ai::StandPullWalkPoint> points;
+    points.reserve(route.size());
+    for (WorldPosition const& point : route)
+        points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    ai::NoteBuffWalkRead(note, ai::BuffWalkHeld(inSight, reaches, points.data(), points.size(), packs.data(), packs.size()), now);
+    return note.held;
+}
+
+// A member refused a moment ago is not picked for a buff again, unless the cast is possible from here.
+bool ai::BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit)
+{
+    if (!ai || !unit || !ai->GetAiObjectContext())
+        return false;
+    auto& notes = ai->GetAiObjectContext()->GetValue<std::map<ObjectGuid, ai::BuffWalkNote>&>("buff walk notes")->Get();
+    auto const it = notes.find(unit->GetGUID());
+    if (it == notes.end() || !ai::BuffWalkPassedOver(it->second, WorldTimer::getMSTime()))
+        return false;
+    Player* const bot = ai->GetBot();
+    return !(bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) && bot->GetDistance(unit) <= ai->GetRange("spell"));
+}
+
 // #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
 // same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
 void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)

@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 #include <utility>
 
 namespace TortoiseBots
@@ -128,6 +129,19 @@ inline std::set<std::string> SeenDeadNext(std::set<std::string> const& seen, std
         if (seen.count(name))
             out.insert(name);
     return out;
+}
+
+// The members that count dead this tick, for the run's death count and its seen-dead marks: the dead in the world, and every
+// priest in Spirit of Redemption. Her killing blow has fallen; the spirit's end writes no death event and the release that follows
+// can revive her before the next tick. The mark set at the blow keeps the spirit's end from counting a second death.
+inline std::set<std::string> DeadInWorld(std::vector<std::string> const& deadNames, std::set<std::string> const& absent,
+    std::vector<std::string> const& spirit)
+{
+    std::set<std::string> dead(spirit.begin(), spirit.end());
+    for (std::string const& name : deadNames)
+        if (!absent.count(name))
+            dead.insert(name);
+    return dead;
 }
 
 // The absent members that really left the world: a member the core still has connected is between maps (a zone-in, a teleport) and
