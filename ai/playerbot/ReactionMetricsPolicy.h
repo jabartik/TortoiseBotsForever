@@ -1,6 +1,7 @@
 #pragma once
 
 // #18 reaction metrics (AiPlayerbot.ReactionMetrics): per-role GCD gap and interrupt latency tracking, 1-minute aggregation.
+// #1281 adds the hazard exit: one record per stay of a bot in a harmful ground effect (BotHazardState, at the end of this file).
 //
 // Measures the reaction lag from the end of a bot's GCD (or cast/channel bar when longer than the GCD) to the next
 // on-GCD cast accepted by the core in combat. Out-of-combat transitions, combat AI turns where nothing on-GCD was
@@ -9,11 +10,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ai { namespace reaction {
@@ -111,6 +115,322 @@ struct KickCounts
     }
 };
 
+// ---- #1281 hazard exit ----
+constexpr std::uint32_t kHazardLookMs = 250;         // at most one look per bot
+constexpr std::uint32_t kHazardNoTime = 0xFFFFFFFFu;  // he was never ordered out and never started out
+constexpr float kHazardStillYd = 0.5f;               // moved less than this between two looks: standing
+constexpr float kHazardAwayYd = 1.0f;                // this much farther from the centre than he was: started out
+constexpr std::uint32_t kHazardEarlyOrderMs = 1000;  // the step-out starts on the circle, before the aura lands
+constexpr std::size_t kHazardMaxSamples = 4096;      // times kept for the medians of one window or fight
+constexpr std::size_t kHazardMaxLines = 512;         // stay and fight lines waiting to be written
+
+enum class StayEnd : std::uint8_t
+{
+    Out,         // the aura is gone and the effect is still there: he is out
+    EffectEnded, // the effect ended under him: not a good exit
+    Dead,
+};
+
+// A harmful ground effect's aura on the bot at one look. `tickSpellId`: the spell its damage comes by (the aura's own, or the one
+// it triggers). `effect` names the effect on the ground; (cx, cy) is its centre.
+template <class Id>
+struct HazardAura
+{
+    std::uint32_t spellId = 0;
+    std::uint32_t tickSpellId = 0;
+    Id effect{};
+    float cx = 0.0f, cy = 0.0f;
+};
+
+// One stay: from the look that first saw the aura to the look that saw it end.
+struct HazardStay
+{
+    std::uint32_t spellId = 0;
+    std::uint32_t reactionMs = kHazardNoTime; // to the order out, or to the first step away, whichever came first
+    std::uint32_t insideMs = 0;
+    std::uint32_t stillMs = 0;                // standing while inside
+    std::uint64_t damage = 0;                 // of this effect
+    StayEnd end = StayEnd::Out;
+    bool ordered = false;
+    bool tankStayed = false;                  // a tank told to stay, never sent or moved out: counted apart
+};
+
+inline std::uint32_t MedianMs(std::vector<std::uint32_t> values)
+{
+    if (values.empty())
+        return 0;
+    std::sort(values.begin(), values.end());
+    std::size_t const mid = values.size() / 2;
+    return values.size() % 2 ? values[mid]
+        : std::uint32_t((std::uint64_t(values[mid - 1]) + values[mid]) / 2);
+}
+
+// The summary of many stays: of one role in a minute, or of one bot in a fight.
+struct HazardCounts
+{
+    BucketCounts reaction;
+    std::vector<std::uint32_t> reactionMs, insideMs;
+    std::uint64_t stays = 0, damage = 0, out = 0, ended = 0, dead = 0, tankStayed = 0;
+    std::uint32_t insideWorstMs = 0;
+
+    bool Empty() const { return !stays && !tankStayed; }
+    std::uint32_t ReactionMedianMs() const { return MedianMs(reactionMs); }
+    std::uint32_t InsideMedianMs() const { return MedianMs(insideMs); }
+    std::uint32_t InsideWorstMs() const { return insideWorstMs; }
+
+    void Add(HazardStay const& stay)
+    {
+        if (stay.tankStayed)
+        {
+            ++tankStayed;
+            return;
+        }
+        ++stays;
+        damage += stay.damage;
+        ++(stay.end == StayEnd::Out ? out : stay.end == StayEnd::Dead ? dead : ended);
+        insideWorstMs = std::max(insideWorstMs, stay.insideMs);
+        if (insideMs.size() < kHazardMaxSamples)
+            insideMs.push_back(stay.insideMs);
+        if (stay.reactionMs == kHazardNoTime)
+            return;
+        reaction.AddSample(stay.reactionMs);
+        if (reactionMs.size() < kHazardMaxSamples)
+            reactionMs.push_back(stay.reactionMs);
+    }
+};
+
+inline std::string FormatHazardStayLine(std::string const& bot, Role role, HazardStay const& s)
+{
+    return "[REACTION] hazard stay bot=" + bot +
+        " role=" + RoleName(role) +
+        " spell=" + std::to_string(s.spellId) +
+        " reaction=" + (s.reactionMs == kHazardNoTime ? std::string("-") : std::to_string(s.reactionMs)) +
+        " inside=" + std::to_string(s.insideMs) +
+        " still=" + std::to_string(s.stillMs) +
+        " damage=" + std::to_string(s.damage) +
+        " ordered=" + (s.ordered ? "1" : "0") +
+        " end=" + (s.end == StayEnd::Out ? "out" : s.end == StayEnd::Dead ? "dead" : "effect-ended") +
+        (s.tankStayed ? " tank_stayed=1" : "");
+}
+
+// n, mean, median, max and the buckets are of the reaction times (the interrupt line's shape); inside_* of the time inside.
+inline std::string FormatHazardCounts(HazardCounts const& c)
+{
+    char meanBuf[32];
+    std::snprintf(meanBuf, sizeof(meanBuf), "%.1f", c.reaction.MeanMs());
+    return " n=" + std::to_string(c.reaction.n) +
+        " mean=" + meanBuf +
+        " median=" + std::to_string(c.ReactionMedianMs()) +
+        " max=" + std::to_string(c.reaction.maxMs) +
+        " b50=" + std::to_string(c.reaction.b50) +
+        " b100=" + std::to_string(c.reaction.b100) +
+        " b150=" + std::to_string(c.reaction.b150) +
+        " b250=" + std::to_string(c.reaction.b250) +
+        " b500=" + std::to_string(c.reaction.b500) +
+        " gt500=" + std::to_string(c.reaction.gt500) +
+        " stays=" + std::to_string(c.stays) +
+        " inside_median=" + std::to_string(c.InsideMedianMs()) +
+        " inside_worst=" + std::to_string(c.InsideWorstMs()) +
+        " damage=" + std::to_string(c.damage) +
+        " out=" + std::to_string(c.out) +
+        " ended=" + std::to_string(c.ended) +
+        " dead=" + std::to_string(c.dead) +
+        " tank_stayed=" + std::to_string(c.tankStayed);
+}
+
+inline std::string FormatHazardFightLine(std::string const& bot, Role role, HazardCounts const& c)
+{
+    return "[REACTION] hazard fight bot=" + bot + " role=" + RoleName(role) + FormatHazardCounts(c);
+}
+
+inline std::vector<std::string> FormatHazardWindowLines(std::array<HazardCounts, 3> const& snap)
+{
+    std::vector<std::string> out;
+    for (Role role : { Role::Tank, Role::Healer, Role::Dps })
+    {
+        HazardCounts const& c = snap[std::size_t(role)];
+        if (!c.Empty())
+            out.push_back(std::string("[REACTION] hazard role=") + RoleName(role) + FormatHazardCounts(c));
+    }
+    return out;
+}
+
+// The longest stay of a run's bots; insideMs 0: there was none.
+struct HazardLongest
+{
+    Role role = Role::Dps;
+    std::uint32_t insideMs = 0;
+};
+
+inline std::string FormatHazardRunLine(HazardLongest const& longest)
+{
+    if (!longest.insideMs)
+        return "longest in a harmful effect: none";
+    char seconds[32];
+    std::snprintf(seconds, sizeof(seconds), "%.1f", double(longest.insideMs) / 1000.0);
+    return std::string("longest in a harmful effect: ") + RoleName(longest.role) + " " + seconds;
+}
+
+// Per-bot state: the stays under way, one for each harmful spell on the bot (overlapping clouds of one spell are one stay).
+template <class Id>
+class BotHazardState
+{
+public:
+    static constexpr std::size_t kMaxOpen = 4;
+
+    bool Due(std::uint32_t nowMs) const { return !looked_ || nowMs - lastLookMs_ >= kHazardLookMs; }
+    bool AnyOpen() const
+    {
+        for (Open const& open : open_)
+            if (open.used)
+                return true;
+        return false;
+    }
+    void Reset() { *this = {}; }
+
+    // The bot was ordered out of a ground effect (the step-out, or the run's walk out).
+    void OnOrder(std::uint32_t nowMs)
+    {
+        orderMs_ = nowMs;
+        hasOrder_ = true;
+        for (Open& open : open_)
+            if (open.used)
+                Order(open, nowMs);
+    }
+
+    // Damage the bot took by `spellId`.
+    void OnDamage(std::uint32_t spellId, std::uint32_t damage)
+    {
+        for (Open& open : open_)
+            if (open.used && (open.stay.spellId == spellId || open.tickSpellId == spellId))
+            {
+                open.stay.damage += damage;
+                return;
+            }
+    }
+
+    // One look: what harmful ground auras are on the bot now. `toldToStay`: a tank with a stay order. `effectAlive(effect)`
+    // says whether the effect is still on the ground. Returns the stays that ended at this look.
+    template <class EffectAlive>
+    std::vector<HazardStay> OnLook(std::uint32_t nowMs, bool alive, bool toldToStay, float x, float y,
+        std::vector<HazardAura<Id>> const& auras, EffectAlive effectAlive)
+    {
+        std::vector<HazardStay> ended;
+        bool const stood = looked_ && Distance(x, y, lastX_, lastY_) <= kHazardStillYd;
+        std::uint32_t const since = looked_ ? nowMs - lastLookMs_ : 0;
+        for (Open& open : open_)
+        {
+            if (!open.used)
+                continue;
+            open.stay.insideMs = nowMs - open.cameMs;
+            if (stood)
+                open.stay.stillMs += since;
+            HazardAura<Id> const* aura = nullptr;
+            for (HazardAura<Id> const& a : auras)
+                if (alive && a.spellId == open.stay.spellId && (!aura || a.effect == open.effect))
+                    aura = &a;
+            if (aura)
+            {
+                if (!(aura->effect == open.effect)) // another cloud of the same spell: judged from its own centre
+                {
+                    open.effect = aura->effect;
+                    open.nearestYd = Distance(x, y, aura->cx, aura->cy);
+                }
+                open.cx = aura->cx;
+                open.cy = aura->cy;
+                open.toldToStay = open.toldToStay || toldToStay;
+                Watch(open, x, y, nowMs);
+                continue;
+            }
+            open.stay.end = !alive ? StayEnd::Dead : effectAlive(open.effect) ? StayEnd::Out : StayEnd::EffectEnded;
+            if (open.stay.end == StayEnd::Out)
+                Watch(open, x, y, nowMs); // the step that took him out may be his first one away
+            // A death under a stay order is no healed tank: it counts like any other.
+            open.stay.tankStayed = open.toldToStay && open.stay.end != StayEnd::Dead && !open.stay.ordered &&
+                open.stay.reactionMs == kHazardNoTime;
+            ended.push_back(open.stay);
+            open = Open{};
+        }
+        if (alive)
+            for (HazardAura<Id> const& aura : auras)
+                Begin(aura, nowMs, toldToStay, x, y);
+        lastLookMs_ = nowMs;
+        lastX_ = x;
+        lastY_ = y;
+        looked_ = true;
+        return ended;
+    }
+
+private:
+    struct Open
+    {
+        bool used = false;
+        bool toldToStay = false;
+        Id effect{};
+        std::uint32_t tickSpellId = 0;
+        std::uint32_t cameMs = 0;
+        float cx = 0.0f, cy = 0.0f;
+        float nearestYd = 0.0f; // the closest he has been to the centre in this stay
+        HazardStay stay;
+    };
+
+    static float Distance(float ax, float ay, float bx, float by)
+    {
+        return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
+    }
+
+    static void Order(Open& open, std::uint32_t nowMs)
+    {
+        open.stay.ordered = true;
+        if (open.stay.reactionMs == kHazardNoTime)
+            open.stay.reactionMs = nowMs - open.cameMs;
+    }
+
+    static void Watch(Open& open, float x, float y, std::uint32_t nowMs)
+    {
+        float const dist = Distance(x, y, open.cx, open.cy);
+        if (dist > open.nearestYd + kHazardAwayYd && open.stay.reactionMs == kHazardNoTime)
+            open.stay.reactionMs = nowMs - open.cameMs;
+        open.nearestYd = std::min(open.nearestYd, dist);
+    }
+
+    void Begin(HazardAura<Id> const& aura, std::uint32_t nowMs, bool toldToStay, float x, float y)
+    {
+        Open* free = nullptr;
+        for (Open& open : open_)
+        {
+            if (open.used && open.stay.spellId == aura.spellId)
+                return;
+            if (!open.used && !free)
+                free = &open;
+        }
+        if (!free)
+            return;
+        *free = Open{};
+        free->used = true;
+        free->toldToStay = toldToStay;
+        free->effect = aura.effect;
+        free->tickSpellId = aura.tickSpellId;
+        free->cameMs = nowMs;
+        free->cx = aura.cx;
+        free->cy = aura.cy;
+        free->nearestYd = Distance(x, y, aura.cx, aura.cy);
+        free->stay.spellId = aura.spellId;
+        if (hasOrder_ && nowMs - orderMs_ <= kHazardEarlyOrderMs)
+        {
+            free->stay.ordered = true;
+            free->stay.reactionMs = 0;
+        }
+    }
+
+    std::array<Open, kMaxOpen> open_{};
+    std::uint32_t lastLookMs_ = 0;
+    std::uint32_t orderMs_ = 0;
+    float lastX_ = 0.0f, lastY_ = 0.0f;
+    bool looked_ = false;
+    bool hasOrder_ = false;
+};
+
 class ReactionAggregator
 {
 public:
@@ -165,6 +485,57 @@ public:
         return copy;
     }
 
+    void RecordHazardStay(std::uint64_t botKey, std::string const& bot, Role role, HazardStay const& stay)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        hazards_[Index(role)].Add(stay);
+        QueueLocked(FormatHazardStayLine(bot, role, stay));
+        if (stay.tankStayed)
+            return;
+        HazardLongest& longest = longest_[botKey];
+        if (stay.insideMs > longest.insideMs)
+            longest = HazardLongest{ role, stay.insideMs };
+    }
+
+    void QueueHazardLine(std::string line)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        QueueLocked(std::move(line));
+    }
+
+    std::vector<std::string> TakeHazardLines()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<std::string> out;
+        out.swap(lines_);
+        return out;
+    }
+
+    std::array<HazardCounts, 3> TakeHazardSnapshot()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::array<HazardCounts, 3> copy = hazards_;
+        hazards_ = {};
+        return copy;
+    }
+
+    // The longest stay of any of these bots since each was last asked (a run asks at its start and at its end).
+    HazardLongest TakeHazardLongest(std::vector<std::uint64_t> const& botKeys)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        HazardLongest worst;
+        for (std::uint64_t key : botKeys)
+        {
+            auto const found = longest_.find(key);
+            if (found == longest_.end())
+                continue;
+            if (found->second.insideMs > worst.insideMs)
+                worst = found->second;
+            longest_.erase(found);
+        }
+        return worst;
+    }
+
     std::array<BucketCounts, 3> TakeSnapshot()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -178,9 +549,18 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         roles_ = {};
         kicks_ = {};
+        hazards_ = {};
+        lines_.clear();
+        longest_.clear();
     }
 
 private:
+    void QueueLocked(std::string line)
+    {
+        if (lines_.size() < kHazardMaxLines)
+            lines_.push_back(std::move(line));
+    }
+
     static std::size_t Index(Role role)
     {
         std::size_t const idx = std::size_t(role);
@@ -190,6 +570,9 @@ private:
     std::mutex mutex_;
     std::array<BucketCounts, 3> roles_{};
     std::array<KickCounts, 3> kicks_{};
+    std::array<HazardCounts, 3> hazards_{};
+    std::vector<std::string> lines_;
+    std::map<std::uint64_t, HazardLongest> longest_;
 };
 
 inline ReactionAggregator& GlobalReactionAggregator()

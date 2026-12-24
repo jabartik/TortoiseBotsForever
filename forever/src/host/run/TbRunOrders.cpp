@@ -1282,6 +1282,9 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         // TortoiseBots.Run.HazardWalkOutFirm: moved at once, and on the second order what holds him is stopped.
         batch.Back().precisePoint = true;
         batch.Back().hazardFirm = walkRun->hazardWalkFirm;
+        if (sPlayerbotAIConfig.reactionMetrics) // #1281: the run's walk out is an order out too
+            if (PlayerbotAI* const walker = GET_PLAYERBOT_AI(bot))
+                walker->NoteReactionHazardOrder();
     }
     batch.Back().stayRangeYd = ctx.fromRun ? p.stayRangeYd : 0.0f; // the run's own fight-back retreat and tank walk's tighter arrival (DungeonRun::WithStayRange)
     // kPlanFlagStandPullFightBack: the member retreat keeps its target and combat state in the fight (the placement's

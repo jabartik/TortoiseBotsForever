@@ -41,7 +41,7 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | [`AiPlayerbot.RaidBossDiagnostics`](#aiplayerbotraidbossdiagnostics) | `0` | Writes boss threat samples, boss spell hits and cast cancels to `bot_events.csv`. |
 | [`AiPlayerbot.CastEvents`](#aiplayerbotcastevents) | `0` | Writes how often each bot cast each spell, per window, to `bot_events.csv`. |
 | [`AiPlayerbot.CastEventWindowSeconds`](#aiplayerbotcasteventwindowseconds) | `60` | Length of the window one `Cast` row counts. |
-| [`AiPlayerbot.ReactionMetrics`](#aiplayerbotreactionmetrics) | `0` | Logs per-role GCD gap and interrupt latency buckets once a minute. |
+| [`AiPlayerbot.ReactionMetrics`](#aiplayerbotreactionmetrics) | `0` | Logs GCD gap, interrupt latency and time spent in harmful ground effects. |
 | [`AiPlayerbot.RunTrace.Enabled`](#aiplayerbotruntraceenabled) | `0` | Allows a GM to record a party's run as a trace file. |
 | [`AiPlayerbot.RunTrace.IntervalMs`](#aiplayerbotruntraceintervalms) | `500` | Milliseconds between two frames of a trace. |
 | [`AiPlayerbot.RunTrace.Dir`](#aiplayerbotruntracedir) | `traces` | Folder for trace files, relative to `LogsDir`. |
@@ -266,7 +266,7 @@ Length of the window that one `Cast` row counts. Each bot's window runs from thi
 A longer window gives fewer rows and a coarser time resolution.
 
 ### `AiPlayerbot.ReactionMetrics`
-Logs per-role GCD gap (`[REACTION] gcd`) and interrupt latency (`[REACTION] interrupt`) buckets once a minute to the `tortoisebots` server log.
+Logs per-role GCD gap (`[REACTION] gcd`) and interrupt latency (`[REACTION] interrupt`) buckets, and how long bots stand in harmful ground effects (`[REACTION] hazard`), to the `tortoisebots` server log.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
@@ -284,7 +284,23 @@ The interrupt line measures, for each cast a bot picks to interrupt, the time fr
 
 `missed` counts picked casts that ended without this bot's interrupt, also when a teammate interrupted them or the target died. `seen` is the mean time from the start of a cast to the bot's first pick of it (the bot only looks on its own turn). Not counted: an interrupt that is accepted but has not ended the cast at once (a spell with travel time, a resisted interrupt), casts still pending when the bot dies or leaves combat, Spell Lock, and the separate enemy-healer interrupts (a picked cast ended by one of those counts as `missed`). The same holds for an ordered interrupt the bot casts directly (not through its own interrupt action): it ends the cast but can count as `missed`.
 
-Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt picks and AI turn ends with no aggregation or logging.
+**Hazard exit.** A stay is the time a bot carries the aura of a harmful ground effect (a hostile cloud of a creature, the same ones it steps out of). Each bot is looked at every 250 ms at most, and the server puts an aura on or takes it off up to half a second after the bot enters or leaves, so times are only good to under a second. Overlapping clouds of one spell are one stay. One line is written when a stay ends:
+
+`[REACTION] hazard stay bot=<name> role=<role> spell=<id> reaction=<ms|-> inside=<ms> still=<ms> damage=<n> ordered=<0|1> end=<out|effect-ended|dead> [tank_stayed=1]`
+
+`reaction` runs from the aura to the order to leave or to the first step away from the centre, whichever came first (`-`: neither). `ordered=1` means the step-out or a dungeon run's walk-out ordered it. `end=effect-ended` means the effect ran out on a bot still in it, which is not a good exit. `damage` is what the effect itself did. `tank_stayed=1` marks a tank with a stay order that was never ordered or walked out; such a stay is left out of every statistic below.
+
+When a bot is out of combat after one or more stays it gets a summary of them, and once a minute each role gets one:
+
+`[REACTION] hazard fight bot=<name> role=<role> n= mean= median= max= b50= b100= b150= b250= b500= gt500= stays= inside_median= inside_worst= damage= out= ended= dead= tank_stayed=`
+
+`[REACTION] hazard role=<role> ...` (the same fields). `n`, `mean`, `median`, `max` and the buckets are of the reaction times; `inside_median` and `inside_worst` are of the time inside.
+
+A dungeon run that ends also adds one `report` event, `longest in a harmful effect: <role> <seconds>` (or `none`), for its leader and bots.
+
+Not measured: ground rings that put no aura on the bot, traps, auras a creature carries around itself, and a stay broken off by a teleport. A disease or poison cloud whose aura is cured while the bot stands in it reads as `end=out`.
+
+Cost: when off (`0`), adds a single boolean check on accepted casts, interrupt picks, AI turn ends, every bot update, damage a bot takes and each run's end, with no aggregation or logging. When on, the hazard look reads the bot's own auras four times a second at most and searches nothing.
 
 </details>
 

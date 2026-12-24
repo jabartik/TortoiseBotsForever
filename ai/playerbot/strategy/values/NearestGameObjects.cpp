@@ -460,6 +460,79 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
     }
 }
 
+void PlayerbotAI::NoteReactionHazardOrder()
+{
+    m_reactionHazard.OnOrder(WorldTimer::getMSTime());
+}
+
+// AiPlayerbot.ReactionMetrics (#1281): one look at the harmful ground auras on the bot. The aura is the truth: a ground effect's aura
+// that is not positive, judged by the step-out's own test (DynObjIsHostileHazard, creature casters only, a sought cloud left out).
+// It reads the bot's own auras, searches nothing and changes nothing the bot does.
+void PlayerbotAI::TickReactionHazard()
+{
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (!m_reactionHazard.Due(nowMs) || IsRealPlayer())
+        return;
+    if (!bot->IsInWorld() || bot->IsBeingTeleported())
+    {
+        m_reactionHazard.Reset();
+        return;
+    }
+
+    std::vector<ai::reaction::HazardAura<ObjectGuid>> auras;
+    for (auto const& entry : bot->GetAppliedAuras())
+    {
+        AuraApplication const* const application = entry.second;
+        Aura* const aura = application->GetBase();
+        if (application->IsPositive() || aura->GetType() != DYNOBJ_AURA_TYPE)
+            continue;
+        DynamicObject* const dyn = aura->GetDynobjOwner();
+        if (!dyn || !dyn->IsInWorld() || IsSoughtCloudFor(this, bot, dyn))
+            continue;
+        Unit* const caster = dyn->GetCaster();
+        bool const casterPlayerControlled = caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+        if (casterPlayerControlled ||
+            !DynObjIsHostileHazard(false, false, caster && sServerFacade.IsFriendlyTo(caster, bot), dyn->GetRadius()))
+            continue;
+        ai::reaction::HazardAura<ObjectGuid> seen{ aura->GetId(), aura->GetId(), dyn->GetGUID(), dyn->GetPositionX(), dyn->GetPositionY() };
+        for (SpellEffectInfo const& effect : aura->GetSpellInfo()->GetEffects())
+            if (effect.TriggerSpell)
+            {
+                seen.tickSpellId = effect.TriggerSpell;
+                break;
+            }
+        auras.push_back(seen);
+    }
+
+    // "Told to stay" is a tank's stay order itself, read only while he stands in something.
+    bool const toldToStay = !auras.empty() && IsTank(bot) &&
+        HasStrategy("stay", bot->IsInCombat() ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
+    Map* const map = bot->GetMap();
+    std::vector<ai::reaction::HazardStay> const ended = m_reactionHazard.OnLook(nowMs, bot->IsAlive(), toldToStay,
+        bot->GetPositionX(), bot->GetPositionY(), auras, [map](ObjectGuid const& guid)
+        {
+            DynamicObject* const dyn = map->GetDynamicObject(guid);
+            return dyn && dyn->IsInWorld() && dyn->GetDuration() > 0;
+        });
+
+    bool const fightOver = !m_reactionHazardFight.Empty() && !bot->IsInCombat() && !m_reactionHazard.AnyOpen();
+    if (ended.empty() && !fightOver)
+        return;
+    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
+        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+    ai::reaction::ReactionAggregator& agg = ai::reaction::GlobalReactionAggregator();
+    for (ai::reaction::HazardStay const& stay : ended)
+    {
+        agg.RecordHazardStay(bot->GetGUID().GetCounter(), bot->GetName(), role, stay);
+        m_reactionHazardFight.Add(stay);
+    }
+    if (!bot->IsInCombat() && !m_reactionHazard.AnyOpen() && !m_reactionHazardFight.Empty())
+    {
+        agg.QueueHazardLine(ai::reaction::FormatHazardFightLine(bot->GetName(), role, m_reactionHazardFight));
+        m_reactionHazardFight = {};
+    }
+}
+
 bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
 {
     if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)

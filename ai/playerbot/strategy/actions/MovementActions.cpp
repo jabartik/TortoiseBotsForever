@@ -7518,6 +7518,8 @@ bool AvoidAoeAction::Execute(Event& event)
     keptStep = AoeKeptStep{};
     ledgeStepExempt = false;
     bool const moved = StrafeToSafety(center, radius, &outcome);
+    if (moved && sPlayerbotAIConfig.reactionMetrics)
+        ai->NoteReactionHazardOrder(); // #1281: ordered out
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved && TortoiseBots::aoe::KeepLandingOn(bot))
     {

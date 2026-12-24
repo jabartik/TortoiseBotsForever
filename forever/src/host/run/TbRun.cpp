@@ -1,5 +1,6 @@
 // Slice 5, host package H5: see TbRun.h. Built with TORTOISEBOTS_SLICE1 only.
 #include "host/TbCoreGlue.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbPartyCopy.h"
 #include "host/run/TbRun.h"
@@ -2160,6 +2161,15 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     return stayed;
 }
 
+// AiPlayerbot.ReactionMetrics (#1281): whose stays in harmful effects the run's report line covers: the leader and the bots it bound.
+std::vector<uint64> HazardKeys(RunRec const& rec)
+{
+    std::vector<uint64> keys{ rec.leader.GetCounter() };
+    for (auto const& entry : rec.bound)
+        keys.push_back(entry.first.GetCounter());
+    return keys;
+}
+
 // The run ends (stopped or done): the party stays, the binding goes back, the facts glue forgets the run. The record stays for `status` and `events`.
 // `deferRelease` (#805, a stop that came in a fight): the run ends at once (state stopped, no new order, the end line and the dashboard feed) but the
 // party release waits for the fight: nothing the bots do is interrupted, the queued orders and the run's pull are ended, and Update runs ReleaseParty
@@ -2181,6 +2191,8 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
         DungeonRun::EndLosPull(rec.run);
     h3::ReleaseLosPullHold(rec.runId);
     ClearRunMarks(rec);
+    // #1281: read before the release below empties `rec.bound`. Empty with AiPlayerbot.ReactionMetrics off.
+    std::string const hazardLine = TortoiseBots::engine::TakeHazardRunLine(HazardKeys(rec));
     // A natural end while something still attacks the party: done is said now, but nobody is told to stay and no fight is dropped
     // until it has been left alone (a melee bot told to stay here stood idle while the rest of the pack killed the casters).
     rec.endFight = !stopped && !deferRelease && !rec.corrupt && !DungeonRun::CombatLetGo(rec.run) && PartyAttacked(rec);
@@ -2207,6 +2219,8 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     DecisionCaptureService::Instance().End(CaptureKey(rec.leader), why);
     ai::DungeonPlan const* plan = rec.run.plan;
     int32 const current = plan && rec.run.step < plan->steps.size() ? int32(rec.run.step) : -1;
+    if (!hazardLine.empty())
+        Note(rec, nowMs, "report", current, hazardLine);
     Note(rec, nowMs, stopped ? "stop" : "done", current, why);
     if (EndHook)
         EndHook(rec);
@@ -4754,6 +4768,7 @@ StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs,
     rec->run.untilStep = untilStep;
     rec->run.untilText = untilText;
     rec->bound = std::move(staging.bound);
+    TortoiseBots::engine::TakeHazardRunLine(HazardKeys(*rec)); // #1281: stays from before this run are not its own
     rec->orderSeen = std::move(staging.orderSeen);
     rec->raidRoles = std::move(staging.raidRoles);
     rec->roleChanges = std::move(changes);
@@ -4961,6 +4976,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
         entry.commanded = true;
         rec->bound[bot->GetGUID()] = entry;
     }
+    TortoiseBots::engine::TakeHazardRunLine(HazardKeys(*rec)); // #1281: stays from before this run are not its own
     GiveNeeded(*rec, tank, needs.give);
     if (!needs.warn.empty())
         out.warn = needs.warn;
