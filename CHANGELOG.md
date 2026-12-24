@@ -29,7 +29,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.FleeFinishJoinerPct` (default 0): a fleeing enemy that joined a fight from another pack can be finished above 10 % health
 - Dungeon runs: after a wipe, a boss the run already killed is no longer waited for and skipped (or paused on) when he left no body by his step
 - Dungeon runs: a boss is no longer counted as down because another spawn of his lies dead while one was not looked at; a pool spawn that is not in this instance no longer counts as not looked at
-- `.tb spellcheck <bot> [class|spell]` (GM, test only): a bot casts its damage spells at the boss dummy and each gets a `[SPELLCHECK]` PASS, FAIL or SKIP line against the server's own spell data
+- `.tb spellcheck <bot> [spell]` (GM, test only): a bot casts its damage spells at the boss dummy and each gets a `[SPELLCHECK]` PASS, FAIL or SKIP line against a reference file of the spell data and against what really lands
 - `.tb arena <bot> dummy`: the `[BENCH]` lines now count crits and misses (they always read 0), and a missed, dodged or parried swing is no longer counted as a hit
 - `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] interrupt` line a minute: how fast bots interrupt after they could (off by default, no change in what bots do)
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle = 1` a tank or melee bot does not start a chase into a pack nobody has pulled once a pull's stand hold has let the tank go (default off; #1265)

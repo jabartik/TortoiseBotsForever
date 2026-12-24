@@ -108,6 +108,11 @@ class BenchWiringTest(unittest.TestCase):
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
         handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
         self.assertIn('"player-bot"', handle)
+        self.assertIn('"in-a-run"', handle)
+        # The bot is beside the dummy before anything moves it or attacks.
+        tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
+        self.assertLess(tick.index("bot->GetMap() != dummy->GetMap()"), tick.index("spellcheck::Step("))
+        self.assertLess(tick.index("run::BotInRunningRun(bot)"), tick.index("spellcheck::Step("))
         hit = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
         self.assertIn("spellcheck::OnHit(", hit)
         self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])

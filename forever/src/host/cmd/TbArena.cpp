@@ -13,6 +13,7 @@
 #include "TbBotMgr.h"
 #include "host/TbH3.h"
 #include "host/TbSpellHelpers.h"
+#include "host/run/TbRunHooks.h"
 #include "host/cmd/TbArenaPure.h"
 #include "host/cmd/TbBenchPure.h"
 #include "host/cmd/TbSpellCheck.h"
@@ -69,6 +70,7 @@ constexpr float kSpawnDistanceYd = 20.0f;
 constexpr uint32 kSpawnDespawnMs = 150000;
 constexpr uint32 kHostileFaction = 14;
 constexpr uint32 kSpellCheckMaxMs = 30 * 60 * 1000;
+constexpr float kSpellCheckLeashYd = 60.0f;     // GM Island is on a continent map: a bot this far from the dummy has been moved
 
 struct Slot
 {
@@ -132,6 +134,8 @@ struct Fight
     PendingSpellDmg pendingSpellDmg;
     bench::SwingMiss<ObjectGuid> swingMiss;
     std::shared_ptr<spellcheck::Session> check;   // `.tb spellcheck`: the dummy is measured spell by spell
+    char const* checkEnded = "gone";
+    bool movedAway = false;     // something else moved the bot or runs it: leave it where it is
 };
 
 std::atomic<uint32> g_activeBenches{ 0 };
@@ -493,8 +497,9 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
     if (fight.check)
     {
         g_activeChecks.fetch_sub(1, std::memory_order_relaxed);
-        spellcheck::Close(*fight.check);
-        ClearDummyOrder(bot);
+        spellcheck::Close(*fight.check, fight.checkEnded);
+        if (!fight.movedAway)
+            ClearDummyOrder(bot);
     }
     else if (fight.dummy)
     {
@@ -551,7 +556,7 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         if (Creature* creature = SpawnCreature(bot, guid); creature && creature->IsAlive())
             creature->DespawnOrUnsummon();
 
-    if (bot)
+    if (bot && !fight.movedAway)
     {
         if (!bot->IsAlive())
         {
@@ -640,9 +645,19 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         Creature* dummy = SpawnCreature(bot, fight.spawns.front());
         if (dummy && dummy->IsAlive() && dummy->GetVictim())
             dummy->AttackStop();
-        if (!dummy || !dummy->IsAlive() || !bot->IsAlive() || fight.fightMs >= fight.durationMs ||
-            spellcheck::Step(*fight.check, bot, dummy, diff))
+        // Before any coordinate or attack: the bot is still here, beside the dummy, and nothing else runs it.
+        char const* ended = !dummy || !dummy->IsAlive() ? "dummy-gone"
+            : bot->IsBeingTeleported() || bot->GetMap() != dummy->GetMap() || !bot->IsWithinDist(dummy, kSpellCheckLeashYd)
+                ? "bot-left-the-arena"
+            : run::BotInRunningRun(bot) ? "in-a-run"
+            : !bot->IsAlive() ? "bot-died"
+            : fight.fightMs >= fight.durationMs ? "time-limit" : nullptr;
+        fight.movedAway = ended && (std::string(ended) == "bot-left-the-arena" || std::string(ended) == "in-a-run");
+        if (!ended && spellcheck::Step(*fight.check, bot, dummy, diff))
+            ended = "finished";
+        if (ended)
         {
+            fight.checkEnded = ended;
             Finish(fight, Outcome::Timeout);
             done = true;
         }
@@ -817,11 +832,15 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     Words const words = Split(tail);
     spellcheck::Args const args = spellcheck::ParseArgs(words.w);
     if (!args.ok)
-        return Say(handler, "usage: .tb spellcheck <bot> [class|spell name|spell id] [casts=5] [level=63]");
+        return Say(handler, "usage: .tb spellcheck <bot> [spell name|spell id] [casts=5] [level=63] | .tb spellcheck <bot> export [spell]");
 
     Player* bot = ResolveBot(args.bot);
     if (!bot)
         return Refuse(handler, args.bot, "unknown-bot");
+    if (args.exportData)
+        return Say(handler, spellcheck::Export(bot, args));         // reads spell data only: the bot stays where it is
+    if (run::BotInRunningRun(bot))
+        return Refuse(handler, bot->GetName(), "in-a-run");
     ObjectGuid requester;
     if (handler->GetSession() && handler->GetSession()->GetPlayer())
         requester = handler->GetSession()->GetPlayer()->GetGUID();
@@ -829,8 +848,6 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
     if (ai->HasRealPlayerMaster() && ai->GetLiveMaster()->GetGUID() != requester)
         return Refuse(handler, bot->GetName(), "player-bot");
-    if (args.classId && args.classId != bot->GetClass())
-        return Refuse(handler, bot->GetName(), "wrong-class");
 
     Fight fight;
     CreatureTemplate const* tmpl = nullptr;
