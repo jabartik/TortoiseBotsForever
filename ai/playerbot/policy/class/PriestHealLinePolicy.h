@@ -46,4 +46,13 @@ namespace ai
     {
         return lesserHealSuppressed ? "heal" : "lesser heal";
     }
+
+    // Holy puts Prayer of Mending before the direct heals while nobody is under 45 % health, and the prayer is either on
+    // nobody or two or more members are attacked - then it goes back on the tank with all its jumps. A member under 45 %
+    // keeps the direct heal first.
+    constexpr float kPrayerFirstFloorPct = 45.0f;
+    inline bool PriestPrayerFirst(unsigned membersAttacked, bool prayerOut, float lowestHealthPct)
+    {
+        return lowestHealthPct >= kPrayerFirstFloorPct && (!prayerOut || membersAttacked >= 2);
+    }
 }

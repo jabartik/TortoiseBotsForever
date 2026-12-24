@@ -77,6 +77,15 @@ int main()
         CHECK(std::string(PriestSlowHealProbeSpell(PriestSuppressLesserHeal(false, true))) == "lesser heal");
     }
 
+    // Prayer of Mending before the direct heals: nobody under 45 %, and it is on nobody or two or more are attacked.
+    CHECK(ai::PriestPrayerFirst(0, false, 100.0f));
+    CHECK(ai::PriestPrayerFirst(1, false, 45.0f));
+    CHECK(!ai::PriestPrayerFirst(1, false, 44.0f)); // the direct heal goes first
+    CHECK(!ai::PriestPrayerFirst(3, false, 44.0f));
+    CHECK(!ai::PriestPrayerFirst(1, true, 100.0f)); // it is out and one member is attacked: leave it
+    CHECK(ai::PriestPrayerFirst(2, true, 45.0f));
+    CHECK(ai::PriestPrayerFirst(5, true, 90.0f));
+
     std::cout << "All priest-heal-line policy tests passed.\n";
     return 0;
 }

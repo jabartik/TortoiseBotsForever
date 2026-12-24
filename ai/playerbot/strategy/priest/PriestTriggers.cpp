@@ -7,6 +7,10 @@
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../runtime/policy/class/PriestFadePolicy.h"
+#include "playerbot/policy/class/PriestHealLinePolicy.h"
+
+#include <algorithm>
+#include <set>
 
 using namespace ai;
 
@@ -31,7 +35,7 @@ bool TankRenewTrigger::IsActive()
     return HealTopUpAllowedFor(ai, bot, tank) && !HealerRestDefersTopUp(ai);
 }
 
-bool PrayerOfMendingTrigger::IsActive()
+bool PrayerOfMendingTrigger::TankCanTakePrayer()
 {
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
@@ -51,15 +55,53 @@ bool PrayerOfMendingTrigger::IsActive()
             return false;
     }
 
-    Group* group = bot->GetGroup();
-    if (!group)
-        return false;
+    return true;
+}
 
+bool PrayerOfMendingTrigger::PrayerIsOut(Group* group)
+{
     for (Player* member : LiveGroupMembers(group))
         if (member && ai->HasMyAura("prayer of mending", member))
-            return false;
+            return true;
 
-    return true;
+    return false;
+}
+
+bool PrayerOfMendingTrigger::IsActive()
+{
+    if (!TankCanTakePrayer())
+        return false;
+
+    Group* group = bot->GetGroup();
+    return group && !PrayerIsOut(group);
+}
+
+bool PrayerOfMendingFirstTrigger::IsActive()
+{
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsRaid()))
+        return false;
+    if (!TankCanTakePrayer())
+        return false;
+
+    std::set<ObjectGuid> attacked;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        Unit* const victim = enemy && enemy->IsAlive() ? enemy->GetVictim() : nullptr;
+        if (victim && victim->IsPlayer() && group->IsMember(victim->GetGUID()))
+            attacked.insert(victim->GetGUID());
+    }
+
+    float lowest = 100.0f;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (member && sServerFacade.IsAlive(member) && member->GetMapId() == bot->GetMapId() &&
+            sServerFacade.GetDistance2d(bot, member) <= ai->GetRange("heal"))
+            lowest = std::min(lowest, member->GetHealthPct());
+    }
+
+    return PriestPrayerFirst(uint32(attacked.size()), PrayerIsOut(group), lowest);
 }
 
 bool PrayerOfHealingPartyTrigger::IsActive()

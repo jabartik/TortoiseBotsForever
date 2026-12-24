@@ -131,5 +131,28 @@ class EarlyManaTideTest(unittest.TestCase):
             self.assertIn(call, body)
 
 
+class PrayerOfMendingFirstTest(unittest.TestCase):
+    def test_holy_row_above_the_direct_heals_under_the_critical_ones(self):
+        rows = block(source("priest/HolyPriestStrategy.cpp"), "void HolyPriestStrategy::InitCombatTriggers")
+        self.assertRegex(rows, r'"prayer of mending first",\s*NextAction::array\(0, '
+                               r'new NextAction\("prayer of mending on tank", ACTION_MEDIUM_HEAL \+ 3\.5f\), NULL')
+        self.assertRegex(rows, r'"prayer of mending",\s*NextAction::array\(0, '
+                               r'new NextAction\("prayer of mending on tank", ACTION_LIGHT_HEAL \+ 1\), NULL')
+        walk = block(source("priest/HolyPriestStrategy.cpp"), "void HolyPriestStrategy::InitNonCombatTriggers")
+        self.assertNotIn("prayer of mending first", walk)
+
+    def test_trigger_reads_the_party_and_asks_the_rule(self):
+        context = source("priest/PriestAiObjectContext.cpp")
+        self.assertRegex(context, r'creators\["prayer of mending first"\][^\n]*new PrayerOfMendingFirstTrigger\(ai\)')
+        body = block(source("priest/PriestTriggers.cpp"), "bool PrayerOfMendingFirstTrigger::IsActive()")
+        for call in ("isRaidGroup()", "InBattleground()", "IsRaid()", "TankCanTakePrayer()", '"attackers"',
+                     "IsMember(", "GetHealthPct()", "PriestPrayerFirst(", "PrayerIsOut("):
+            self.assertIn(call, body)
+
+    def test_the_plain_row_still_waits_for_the_copy_to_be_spent(self):
+        body = block(source("priest/PriestTriggers.cpp"), "bool PrayerOfMendingTrigger::IsActive()")
+        self.assertIn("!PrayerIsOut(", body)
+
+
 if __name__ == "__main__":
     unittest.main()
