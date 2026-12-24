@@ -85,7 +85,6 @@ namespace ai
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
-    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -543,8 +542,9 @@ namespace ai
                 // ends at its feet: the chase stands still and the walk below
                 // shuffles a yard. It steps down off the edge instead, for every
                 // reach (melee, spell, heal, pull); see StepDownOffLedge.
-                // A healer's hold or walk into sight is decided first (HealSightWalkPolicy.h), in MoveIntoRange below.
-                if (!HealSightNoLedgeStep(HealSightFactsOf(ai, bot, target, range)) && StepDownOffLedge(target))
+                // A run's healer (HealSightWalkPolicy.h): no step while a pull is on its way, and never one that wakes a sleeper.
+                HealSightFacts const ledge = HealSightFactsOf(ai, bot, target, range);
+                if (!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer))
                     return true;
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))

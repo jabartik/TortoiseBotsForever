@@ -24,6 +24,7 @@ using ai::AoeLineExitPick;
 using ai::AoeFloorCircle;
 using ai::AoeAuraClock;
 using ai::AoeTankSpotPick;
+using ai::AoeTrailWalks;
 using ai::AoeEndNearSleeper;
 using ai::AoeSleeper;
 using ai::kAoeRangedAnchorYd;
@@ -1507,5 +1508,56 @@ int main()
     TestPackLastResort();
 
     std::cout << "All avoid-aoe policy tests passed.\n";
+    // #1265 the way the bot came: a 5 yd cloud at 0 0, bot in its middle.
+    {
+        auto const any = [](std::size_t) { return true; };
+        auto const no = [](std::size_t) { return false; };
+        auto const pick = [&](AoeTrailWalks& trail, std::vector<AoeLineExit> const& spots, float pathYd, int& reads, float anchorX = 0.0f)
+        {
+            return AoeTankSpotPick(spots, anchorX, 0.0f, 0.0f, 0.0f, kAoeRangedAnchorYd, any, no,
+                [&](std::size_t i) { return trail.Of(i, spots[i], [&] { ++reads; return pathYd; }); });
+        };
+        int reads = 0;
+        AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false };
+        std::vector<AoeLineExit> const up = {{3, 0, 9, 0, true, true}, {7, 0, 0, 0, true}};
+        CHECK(pick(ramp, up, 9.5f, reads) == 1); // a trail point up the ramp is no way out
+        std::vector<AoeLineExit> const flat = {{3, 0, 0, 0, true, true}, {7, 0, 0, 0, true}};
+        AoeTrailWalks far{ 0, 0, 0, 0, 0, 5.0f, false }, longer = far, shorter = far;
+        CHECK(pick(far, flat, 17.5f, reads) == 1); // more than the radius and 12 yd of walking
+        CHECK(pick(longer, flat, 12.0f, reads) == 1); // ranked by the walk, not the map
+        CHECK(pick(shorter, flat, 6.0f, reads) == 0);
+        // Four path reads a decision, kept for its next try.
+        std::vector<AoeLineExit> six;
+        for (int k = 0; k < 6; ++k)
+            six.push_back({float(k + 1), 0, 0, 0, true, true});
+        AoeTrailWalks spent{ 0, 0, 0, 0, 0, 5.0f, false };
+        reads = 0;
+        CHECK(pick(spent, six, -1.0f, reads) == -1 && reads == 4);
+        CHECK(pick(spent, six, -1.0f, reads) == -1 && reads == 4);
+        // A tank keeps his anchor's bound, in the wide try too.
+        std::vector<AoeLineExit> const back = {{-4, 0, 0, 0, true, true}};
+        AoeTrailWalks tank{ 0, 0, 0, 6, 0, 5.0f, true }, mage{ 0, 0, 0, 6, 0, 5.0f, false };
+        CHECK(pick(tank, back, 4.0f, reads, 6.0f) == -1);
+        CHECK(pick(mage, back, 4.0f, reads, 6.0f) == 0);
+    }
+    std::cout << "  [PASS] a trail point is on the bot's floor, a short walk and inside the tank's bound\n";
+
+    // #1265 the walk back after an anchored step that found nothing judges the way the same: not the 44 yd ramp.
+    {
+        std::vector<AoePoint> const way{{-9.0f, 0, 0}, {-4.0f, 0, 0}};
+        auto const any = [](AoePoint const&) { return true; };
+        auto const back = [&](ai::AoeTrailWalks* walks, float lastYd, float restYd)
+        {
+            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
+        };
+        AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false }, flat = ramp;
+        CHECK(back(&ramp, 44.0f, 10.0f) == 0);
+        CHECK(back(&flat, 4.0f, 10.0f) == 1);
+        CHECK(back(nullptr, 44.0f, 10.0f) == 1); // no anchored step: as before
+        AoeTrailWalks tank{ 0, 0, 0, 6, 0, 5.0f, true };
+        CHECK(back(&tank, 4.0f, 9.0f) == -1); // both farther than 8 yd from the fight point
+    }
+    std::cout << "  [PASS] the walk back keeps the trail rule\n";
+
     return 0;
 }

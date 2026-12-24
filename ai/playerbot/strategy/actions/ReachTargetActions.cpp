@@ -268,25 +268,19 @@ bool ai::StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target)
         pull->IsPullPlayerOrdered(), TortoiseBots::guid::Key(target));
 }
 
-// The stand pull's leash on this member: Off without one.
-static ai::StandLeashPhase HealSightStandPhase(Player* bot)
-{
-    ai::StandPullLeash leash;
-    bool tankFighting = false;
-    uint64_t tankTarget = 0;
-    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
-        return ai::StandLeashPhase::Off;
-    leash.on = true;
-    return ai::StandLeashPhaseOf(leash, tankFighting);
-}
-
-// Whether the run holds this member for a pull the enemy has not reached yet (the leash's window phase, or a sight pull).
+// Whether the run holds this member for a stand pull the enemy has not reached yet (the leash's window phase).
 static bool HealSightPullNotArrived(Player* bot)
 {
     // A sight pull that moves or holds the party out of the shooters' view: he stays behind the corner with it.
     if (TortoiseBots::run::SightPullOfMember(bot))
         return true;
-    return HealSightStandPhase(bot) == ai::StandLeashPhase::Window;
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
+        return false;
+    leash.on = true;
+    return ai::StandLeashPhaseOf(leash, tankFighting) == ai::StandLeashPhase::Window;
 }
 
 ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range)
@@ -303,11 +297,10 @@ ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* targ
     if (!f.inRun || !f.healer)
         return f;
     f.sightPull = TortoiseBots::run::SightPullOfMember(bot);
-    f.standOrSightPull = f.sightPull || HealSightStandPhase(bot) != ai::StandLeashPhase::Off;
+    f.pullNotArrived = HealSightPullNotArrived(bot);
     if (!f.sightPull && (!f.friendNeeds || !f.inRange))
         return f;
     f.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-    f.pullNotArrived = HealSightPullNotArrived(bot);
     return f;
 }
 

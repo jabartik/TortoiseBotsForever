@@ -209,7 +209,7 @@ On a dungeon run, a healer whose hurt or dead party member is in spell range but
 
 It acts only during a dungeon run; everywhere else healers move as before. The healer follows the walking path, at most 40 yards of it, and stops at the first spot that sees the member, a step further on. A member counts as hurt below `AiPlayerbot.AlmostFullHealth`. The walk ends early when the healer's pick moves to somebody else or the member no longer needs him.
 
-The walk and its end never come within the waking range of enemies nobody has pulled; a shorter or later spot with sight is tried instead. When a closed door, a ledge, a damaging ground effect or such enemies are in the way, or no spot within the 40 yards sees the member, the healer holds where he is and keeps casting what he can from there. During a stand pull or a sight pull he also does not step down off a ledge towards a party member.
+The walk and its end never come within the waking range of enemies nobody has pulled; a shorter or later spot with sight is tried instead. When a closed door, a ledge, a damaging ground effect or such enemies are in the way, or no spot within the 40 yards sees the member, the healer holds where he is and keeps casting what he can from there. While a stand pull or a sight pull is still on its way he also does not step down off a ledge towards a party member; afterwards he does, but never past such enemies.
 
 He stays put while a stand pull's enemies are still on their way and while a sight pull holds the party out of the shooters' view. Once the enemies are at the stand, the walk may leave the stand's edge, and neither the stand nor the fight tether walks him back out of sight of the member who needs him.
 
