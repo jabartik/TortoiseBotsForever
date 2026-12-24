@@ -8098,14 +8098,14 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             ring(anchorX, anchorY, anchorZ, yd);
         std::vector<WorldPosition> way;
         bool overLine = false; // the ledge line serves against sleeping packs, not against life
-        int queries = 0;
-        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one decision. A spot that failed
+        AoeQueryBudget reads;
+        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one try. A spot that failed
         // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
         auto const free = [&](std::size_t i)
         {
             AoeLineExit& spot = spots[i];
             float z = 0.0f;
-            if (!spot.free || queries >= kAoeStepPathQueries)
+            if (!spot.free)
                 return false;
             if (!SameLevelFloorHeight(bot->GetMap(), spot.x, spot.y, spot.z, z) || InsideAoeHazard(hazardCircle, spot.x, spot.y, z) ||
                 LandingInsideHazard(damagingHazards, spot.x, spot.y, z) || (overLine && std::fabs(z - botPos.getZ()) > kAoeLineExitDzYd) ||
@@ -8113,7 +8113,8 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 return spot.free = false;
             spot.z = z;
             WorldPosition const to(bot->GetMapId(), spot.x, spot.y, z);
-            ++queries;
+            if (!reads.Take())
+                return false; // not asked: the next try may
             way = botPos.getPathTo(to, bot);
             if (!to.isPathTo(way) || (!overLine && stepOverLedge(to)) || wakesPack(wayTo(way)))
                 return spot.free = false;
@@ -8132,13 +8133,13 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         for (int attempt = 0; attempt < 3; ++attempt)
         {
             overLine = attempt == 2;
+            reads.NextTry();
             if (overLine)
             {
                 if (!ledgeLeftOut)
                     break;
                 for (AoeLineExit& spot : spots)
                     spot.free = true;
-                queries = 0;
             }
             float const limit = attempt == 0 ? own : kAoeRangedAnchorYd;
             int pick = -1;

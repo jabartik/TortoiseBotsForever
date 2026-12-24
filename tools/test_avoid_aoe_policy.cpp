@@ -28,6 +28,7 @@ using ai::AoeEndNearSleeper;
 using ai::AoeSleeper;
 using ai::kAoeRangedAnchorYd;
 using ai::kAoeTankAnchorYd;
+using ai::AoeQueryBudget;
 using ai::InsideAoeHazard;
 using ai::AoeFallbackHeadings;
 using ai::AoeHazardCircle;
@@ -983,6 +984,20 @@ int main()
         CHECK(AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {197.0f, 100.0f, 104.7f}, 0.0f));
     }
     std::cout << "  [PASS] the steps are judged from the fight, never away past it\n";
+
+    // Six failed near paths do not starve the 20 yd try; one decision reads at most 18.
+    {
+        AoeQueryBudget reads;
+        for (int attempt = 0; attempt < 4; ++attempt)
+        {
+            reads.NextTry();
+            int got = 0;
+            for (int i = 0; i < 10; ++i)
+                got += reads.Take() ? 1 : 0;
+            CHECK(got == (attempt < 3 ? 6 : 0));
+        }
+        CHECK(reads.total == 18);
+    }
 
     // #1265 s2: the rogue's and the hunter's steps into the west pack (x 187-192, y 101-104), and s1's tank into east B.
     {

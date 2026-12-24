@@ -193,7 +193,22 @@ namespace ai
     // cloud first, then the shortest walk; `free` is asked in that order. -1: none within this limit (the caller widens it).
     constexpr float kAoeTankAnchorYd = 8.0f;   // melee and tank
     constexpr float kAoeRangedAnchorYd = 20.0f; // ranged and healer, and the second try of the others
-    constexpr int kAoeStepPathQueries = 6;      // path reads of one decision's anchored search (every member in a cloud runs it)
+    constexpr int kAoeStepPathQueries = 6;      // path reads of one try of the anchored search (every member in a cloud runs it)
+    constexpr int kAoeStepPathQueriesTotal = 18; // ... and of one decision: its three tries
+    // Each try has its own reads, so failed near paths never starve the 20 yd try.
+    struct AoeQueryBudget
+    {
+        int attempt = 0, total = 0;
+        void NextTry() { attempt = 0; }
+        bool Take()
+        {
+            if (attempt >= kAoeStepPathQueries || total >= kAoeStepPathQueriesTotal)
+                return false;
+            ++attempt;
+            ++total;
+            return true;
+        }
+    };
     template <class Free, class Crosses>
     inline int AoeTankSpotPick(std::vector<AoeLineExit> const& spots, float anchorX, float anchorY, float botX, float botY, float limitYd,
         Free free, Crosses crosses)
