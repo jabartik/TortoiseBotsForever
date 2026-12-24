@@ -70480,6 +70480,27 @@ static void TestStandLeashSludgePackInterceptAndRingClear()
     atStand.engagedUnits[0].x = -12250.0f + 1.5f;
     CHECK(Tick(onStand, atStand) == "walk Tanky -12250.0 -1497.5 132.8");
     CHECK(!onStand.standHoldInterceptOn && CountEvents(onStand, "stand-pull-intercept") == 0);
+    // The meeting point's height is between the stand's (132.8) and the pack's: the tank is walked to the floor there, a ramp
+    // at 134.0, not under it.
+    Run ramp = Start(&plan, 1);
+    Facts onRamp = fight;
+    onRamp.pointFloorZ = [](float x, float, float z) { return x > -12245.0f && 134.0f <= z + 2.0f ? 134.0f : 132.8f; };
+    Facts rampCalm = calm;
+    rampCalm.pointFloorZ = onRamp.pointFloorZ;
+    CHECK(Tick(ramp, rampCalm) == "pullback 9");
+    std::string const rampWalk = Tick(ramp, onRamp);
+    if (rampWalk != "walk Tanky -12240.0 -1497.5 134.0")
+        std::cerr << "FAIL intercept: " << rampWalk << ", floor 134.0\n";
+    CHECK(rampWalk == "walk Tanky -12240.0 -1497.5 134.0");
+    // No floor near the meeting point (only the terrain far below): no intercept, the tank holds the stand.
+    Run noFloor = Start(&plan, 1);
+    Facts hole = fight;
+    hole.pointFloorZ = [](float x, float, float) { return x > -12245.0f ? 79.2f : 132.8f; };
+    Facts holeCalm = calm;
+    holeCalm.pointFloorZ = hole.pointFloorZ;
+    CHECK(Tick(noFloor, holeCalm) == "pullback 9");
+    CHECK(Tick(noFloor, hole) == "walk Tanky -12250.0 -1497.5 132.8");
+    CHECK(!noFloor.standHoldInterceptOn);
 }
 
 // marap-full3-1950 step 171 (Maraudon purple, stand 640.000 -110.667): three Creeping Sludges, one walked onto the stand, and the

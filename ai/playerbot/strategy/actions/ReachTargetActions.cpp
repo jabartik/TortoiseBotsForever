@@ -34,6 +34,51 @@ namespace
 {
 constexpr uint32 kStandPullWalkBackMs = 3000;
 
+// The map's floor at (x, y), looked for from just above probeZ: a walk's end (ai::WalkEndFloor).
+static bool WalkEndFloorAt(Player* bot, float x, float y, float probeZ, float& z)
+{
+    WorldPosition const point(bot->GetMapId(), x, y, probeZ);
+    if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
+        return false;
+    z = GetHeightCompat(bot->GetMap(), x, y, probeZ);
+    return z > INVALID_HEIGHT;
+}
+
+// Whether a walk's end is a swimmer's spot. Read from 2 yd above, as the floor is: an end under a ramp is judged by the water
+// over that ramp.
+static bool WalkEndSwims(Player* bot, float x, float y, float z)
+{
+    if (!bot->GetMap())
+        return false;
+    LiquidData liquid{};
+    ZLiquidStatus const status = bot->GetMap()->GetLiquidStatus(bot->GetPhaseShift(), x, y, z + 2.0f, {}, &liquid);
+    return ai::FightTetherSwimEnd(status != LIQUID_MAP_NO_WATER, z, liquid.level, liquid.depth_level);
+}
+
+// A stand leash walk's end, at a height between the stand's and the member's or its target's: put on its own floor. False: no
+// floor near: no walk.
+static bool StandPullWalkFloored(Player* bot, float standZ, float ownZ, float wx, float wy, float& wz)
+{
+    auto floorAt = [&](float probeZ, float& z) { return WalkEndFloorAt(bot, wx, wy, probeZ, z); };
+    return ai::WalkEndFloor(wz, standZ, ownZ, WalkEndSwims(bot, wx, wy, wz), floorAt, wz);
+}
+
+// StandPullLeashReach with the walk it orders ending on its own floor before anything is asked about that point.
+static ai::StandPullReach StandPullReachOnFloor(Player* bot, ai::StandPullLeash const& leash, ai::StandPullReachFacts const& r,
+    float& wx, float& wy, float& wz)
+{
+    ai::StandPullReach const v = ai::StandPullLeashReach(leash, r, wx, wy, wz);
+    if (v != ai::StandPullReach::EdgeMove && v != ai::StandPullReach::WalkBack)
+        return v;
+    if (!StandPullWalkFloored(bot, leash.z, r.bz, wx, wy, wz))
+        return ai::StandPullLeashNoFloor(leash, r);
+    // The point on the floor may be where the member already stands.
+    if (v == ai::StandPullReach::EdgeMove &&
+        ai::StandPullLeashDistance(r.bx, r.by, r.bz, wx, wy, wz) <= ai::kStandPullEdgeMarginYd)
+        return ai::StandPullReach::Hold;
+    return v;
+}
+
 // Whether a member standing at (x, y, z) sees the unit (eye height, the run's stand checks' own line).
 bool StandPullPointSees(Player* bot, Unit* target, float x, float y, float z)
 {
@@ -443,7 +488,7 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
-    StandPullReach verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+    StandPullReach verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
     if (verdict == StandPullReach::Free)
         return 0;
     // A unit attacking the party is held only when the point the member would stand on sees it (its edge point, or the spot
@@ -454,7 +499,7 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
         if (!StandPullPointSees(bot, target, here ? facts.bx : wx, here ? facts.by : wy, here ? facts.bz : wz))
         {
             facts.pointSees = false;
-            verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+            verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
             if (verdict == StandPullReach::Free)
                 return 0;
         }
@@ -555,7 +600,7 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-    StandPullReach verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+    StandPullReach verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
     if (verdict == StandPullReach::Free)
         return false;
     if (facts.targetHitsParty || (facts.melee && facts.tanksTarget))
@@ -564,7 +609,7 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
         if (!StandPullPointSees(bot, target, here ? facts.bx : wx, here ? facts.by : wy, here ? facts.bz : wz))
         {
             facts.pointSees = false;
-            verdict = StandPullLeashReach(leash, facts, wx, wy, wz);
+            verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
             if (verdict == StandPullReach::Free)
                 return false;
         }
@@ -677,6 +722,9 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
     if (lastWalk.size() > 4096)
         lastWalk.clear();
     lastWalk[key] = now;
+    // The walk's end gets its own floor before anything is asked about it.
+    if (!StandPullWalkFloored(bot, leash.z, reach.bz, wx, wy, wz))
+        return false;
     // A walk back into a live mine's ring would undo the avoid-aoe step-out and walk the member into the blast (#1080).
     if (StandPullWalkEntersMineRing(bot, wx, wy, wz))
         return false;
@@ -1375,7 +1423,13 @@ ai::StandLeashMoveVerdict ai::StandLeashJudgeDestination(PlayerbotAI* ai, Player
         if (ai::StandLeashEndRinged(ai, x, y, z, &rings))
             f.endPointRinged = true;
     }
-    StandLeashMoveVerdict const v = StandLeashJudgeMove(leash, f, rings);
+    StandLeashMoveVerdict v = StandLeashJudgeMove(leash, f, rings);
+    // The substituted point's height is on the stand's line, or the destination's own beside it: its own floor before anything
+    // is asked about it; none near: held.
+    // The judge's "already there" was asked at the height before the floor: asked again.
+    if (v.move == StandLeashMove::ToEdge && (!StandPullWalkFloored(bot, leash.z, f.bz, v.x, v.y, v.z) ||
+            ai::StandPullLeashDistance(f.bx, f.by, f.bz, v.x, v.y, v.z) <= ai::kStandPullEdgeMarginYd))
+        v.move = StandLeashMove::Hold;
     // r21: the policy's clamp knows only the rings this read can place; the end point's own verdict came from the snapshot-aware check
     // too, so the point substituted for the walk is asked the same full check before it goes out. One the snapshot knows and the nearby
     // list does not is otherwise walked into.
@@ -2632,19 +2686,8 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // The walk's end gets its own floor before anything is asked about it: the reference's height beside the reference lies
     // under a ramp or over a step, and the core walks to it as asked (a knockback from under the floor then drops the bot to
     // whatever lies below).
-    auto endFloor = [&](float probeZ, float& z)
-    {
-        WorldPosition const point(bot->GetMapId(), wx, wy, probeZ);
-        if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
-            return false;
-        z = GetHeightCompat(bot->GetMap(), wx, wy, probeZ);
-        return z > INVALID_HEIGHT;
-    };
-    auto wetEnd = [&]
-    {
-        WorldPosition const point(bot->GetMapId(), wx, wy, wz);
-        return bot->IsInWater() || point.isInWater() || point.isUnderWater();
-    };
+    auto endFloor = [&](float probeZ, float& z) { return WalkEndFloorAt(bot, wx, wy, probeZ, z); };
+    auto wetEnd = [&] { return WalkEndSwims(bot, wx, wy, wz); };
     bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
     // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.
     FightTetherMember seeing = m;

@@ -2864,8 +2864,17 @@ struct TickRunSanity
     bool entryOk;
 };
 
+// Somebody attacks this member and has not given up on a path to it.
+bool EnemyCanReach(Player* member)
+{
+    for (Unit* const attacker : member->getAttackers())
+        if (!attacker->IsCreature() || !attacker->ToCreature()->CanNotReachTarget())
+            return true;
+    return false;
+}
+
 // TortoiseBots.Run.MemberFloorRescue (default 0): a member on another floor than its party with no way to the lead bot is
-// teleported beside him, in a fight too (TbRunOffLevelPure.h). The far bring waits for the fight to end and the off-floor
+// teleported beside him, in a fight too unless an enemy can reach it (TbRunOffLevelPure.h). The far bring waits for the fight to end and the off-floor
 // rescue is the lead bot's alone. A bot-only party, a lead bot on safe floor.
 void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f, uint32 nowMs)
 {
@@ -2907,6 +2916,7 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
         off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
             m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;
+        off.reachable = EnemyCanReach(member);
         off.z = m.z;
         off.leadZ = f.leadZ;
         if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), nowMs, run.step))

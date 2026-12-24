@@ -22967,6 +22967,18 @@ inline bool StandHoldTargetPoint(Run& r, const Facts& f, const PlanStep& st, flo
     float ix = 0.0f, iy = 0.0f, iz = 0.0f;
     if (!ai::StandHoldInterceptPoint(base.x, base.y, base.z, ringed, ix, iy, iz))
         return false;
+    // The point's height is between the stand's and the pack's: its own floor, or the walk ends under a ramp. None near: no
+    // meeting point, the tank holds the stand.
+    if (f.pointFloorZ)
+    {
+        auto floorAt = [&](float probeZ, float& h)
+        {
+            h = f.pointFloorZ(ix, iy, probeZ);
+            return !std::isnan(h);
+        };
+        if (!ai::WalkEndFloor(iz, base.z, f.leadZ, false, floorAt, iz))
+            return false;
+    }
     r.standHoldInterceptOn = true;
     r.standHoldInterceptX = ix;
     r.standHoldInterceptY = iy;
