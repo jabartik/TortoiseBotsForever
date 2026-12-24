@@ -11,6 +11,8 @@ namespace ai
     //
     // Dungeon runs' own hops (exact hops, ledge steps, plan rows) do not use this search and are not limited by it.
     inline constexpr std::uint32_t kJumpSearchBudgetMs = 50;   // of all bots together, per server turn
+    inline constexpr int kJumpOwnSpotSearches = 6;             // of one try, from where the bot stands
+    inline constexpr int kJumpDirections = 8;                  // 45 degrees apart
     inline constexpr std::uint32_t kJumpRetryPauseMs = 10000;  // a bot's own wait after a try that failed
     inline constexpr float kJumpRetryMovedYd = 10.0f;          // the target this far from where the try failed ends it
     inline constexpr float kJumpWalkSlackYd = 5.0f;            // the navmesh snaps both ends of a walk
@@ -64,15 +66,31 @@ namespace ai
         JumpSearchMeter(JumpSearchMeter const&) = delete;
         JumpSearchMeter& operator=(JumpSearchMeter const&) = delete;
 
-        bool MaySearch()
+        // Asked before anything is probed and on every turn of a probing loop: it charges the time and looks at the pot,
+        // without counting a search. A loop whose points need no search ends here too.
+        bool TimeLeft()
         {
             Lap();
-            if (cut_ || !budget_.Left(turn_))
-            {
+            if (!cut_ && !budget_.Left(turn_))
                 cut_ = true;
+            return !cut_;
+        }
+
+        bool MaySearch()
+        {
+            if (!TimeLeft())
                 return false;
-            }
             searched_ = true;
+            return true;
+        }
+
+        // A search from where the bot stands: only a few a try, so the other take-offs get their share of the time.
+        // Refusing one for that reason does not cut the try.
+        bool MaySearchOwnSpot()
+        {
+            if (ownSpot_ >= kJumpOwnSpotSearches || !MaySearch())
+                return false;
+            ++ownSpot_;
             return true;
         }
 
@@ -93,13 +111,23 @@ namespace ai
         std::uint32_t lastMs_;
         bool cut_ = false;
         bool searched_ = false;
+        int ownSpot_ = 0;
     };
 
-    // The budget of this world (one world per process).
-    inline JumpSearchBudget& WorldJumpSearchBudget()
+    // The budgets of this world (one world per process). A player's own `jump` order has a pot of its own, which the
+    // automatic tries never draw from, so it does not find the turn's time already gone.
+    inline JumpSearchBudget& WorldJumpSearchBudget(bool playerOrder)
     {
-        static JumpSearchBudget budget;
-        return budget;
+        static JumpSearchBudget automatic;
+        static JumpSearchBudget orders;
+        return playerOrder ? orders : automatic;
+    }
+
+    // Which way the i-th direction of a search points, in steps of 45 degrees off the line to the target: that line
+    // first, then the ones nearest to it on both sides.
+    inline int JumpDirectionTurn(int i)
+    {
+        return (i % 2) ? (i + 1) / 2 : -(i / 2);
     }
 
     // A bot's wait after a try that failed. A try that works clears it.

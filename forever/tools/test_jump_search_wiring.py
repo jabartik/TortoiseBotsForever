@@ -34,22 +34,38 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
 
     def test_the_try_runs_on_the_worlds_budget_after_the_bots_wait(self):
         self.assert_order(EXECUTE, "bool const automatic = !event.GetOwner();", "automatic && retryPause.Waits(",
-                          "ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(), GameTime::GetGameTimeMS(),",
+                          "ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(!automatic), GameTime::GetGameTimeMS(),",
                           "GetPossibleJumpStartForInRange(meter,", "GetPossibleJumpStartFor(meter,",
                           "retryPause.Clear();", "automatic && searched", "retryPause.Failed(")
 
     def test_each_direction_asks_before_its_search(self):
-        self.assert_order(CAN_JUMP, "ai::JumpLandingCanWalk(", "if (!meter.MaySearch())", "CanWalkTo(jumpLanding,")
+        self.assert_order(CAN_JUMP, "if (!meter.TimeLeft())", "CalculateJumpParameters(", "ai::JumpLandingCanWalk(",
+                          "!meter.MaySearchOwnSpot() : !meter.MaySearch()", "CanWalkTo(jumpLanding,")
 
     def test_the_path_points_ask_and_stop(self):
         self.assert_order(ALONG_PATH, "if (!meter.MaySearch())", "dest.GetPathStepFrom(src,",
                           "if (meter.Cut() ||", "CanJumpTo(meter, p,")
 
     def test_the_random_points_ask_and_keep_what_was_found(self):
-        self.assert_order(IN_RANGE, "!meter.Cut()", "ai::JumpCanRiseTo(", "if (!meter.MaySearch())",
+        self.assert_order(IN_RANGE, "meter.TimeLeft()", "ai::JumpCanRiseTo(", "if (!meter.MaySearch())",
                           "CanWalkTo(src, p,", "CanJumpTo(meter, p,", "jumpLandings.push_back(possibleLanding);",
                           "possibleLanding = jumpLandings[i];")
         self.assertNotIn("CanJumpTo(closest", MOVEMENT)
+
+    def test_the_random_loop_ends_on_an_empty_pot_without_any_search(self):
+        self.assert_order(IN_RANGE, "if (!meter.TimeLeft())", "CanJumpFromHere(",
+                          "for (; tries < 500 && meter.TimeLeft(); ++tries)")
+
+    def test_the_random_points_come_before_the_other_own_spot_directions(self):
+        self.assert_order(IN_RANGE, "distanceFrom, 0, 1)", "GetReachableRandomPointOnGround(",
+                          "distanceFrom, 1, ai::kJumpDirections - 1)")
+        self.assert_order(ALONG_PATH, "distanceFrom, 0, 1)", "dest.GetPathStepFrom(src,",
+                          "distanceFrom, 1, ai::kJumpDirections - 1)")
+        self.assertNotRegex(IN_RANGE + ALONG_PATH, r"CanJumpTo\(meter, src,")
+        self.assertIn("maxDistance, i, 1, true)", body("bool JumpAction::CanJumpFromHere("))
+
+    def test_a_players_order_has_its_own_pot(self):
+        self.assertIn("ai::WorldJumpSearchBudget(!automatic)", EXECUTE)
 
     def test_no_other_search_of_the_jump_start_goes_round_the_budget(self):
         self.assertEqual(len(re.findall(r"\bCanWalkTo\(", CAN_JUMP + ALONG_PATH + IN_RANGE)), 2)

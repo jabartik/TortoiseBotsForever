@@ -74,6 +74,56 @@ void TestBudget()
     CHECK(served.Searched());
 }
 
+// A player above the bots: no random point needs a search, only probes. The loop still ends when the pot is empty,
+// and does not start on an empty one.
+void TestProbingWithoutSearches()
+{
+    ai::JumpSearchBudget budget;
+    ai::JumpSearchMeter meter(budget, 1, &Clock);
+    int probes = 0;
+    while (probes < 500 && meter.TimeLeft())
+    {
+        g_now += 2;
+        ++probes;
+    }
+    CHECK(probes == 25);
+    CHECK(!meter.Searched()); // probes alone are no try
+    ai::JumpSearchMeter next(budget, 1, &Clock);
+    CHECK(!next.TimeLeft());
+}
+
+// Only a few searches from the bot's own spot, the line to the target first; the other take-offs keep the rest.
+void TestOwnSpot()
+{
+    ai::JumpSearchBudget budget;
+    ai::JumpSearchMeter meter(budget, 1, &Clock);
+    int own = 0;
+    while (own < 18 && meter.MaySearchOwnSpot())
+    {
+        g_now += 4;
+        ++own;
+    }
+    CHECK(own == 6);
+    CHECK(!meter.Cut());
+    CHECK(meter.MaySearch()); // a random point is still searched
+    CHECK(ai::JumpDirectionTurn(0) == 0);
+    CHECK(ai::JumpDirectionTurn(1) == 1);
+    CHECK(ai::JumpDirectionTurn(2) == -1);
+    bool seen[8] = {};
+    for (int i = 0; i < ai::kJumpDirections; ++i)
+        seen[(ai::JumpDirectionTurn(i) + 8) % 8] = true;
+    for (bool one : seen)
+        CHECK(one);
+}
+
+// The automatic tries of a turn do not take a player's order's time.
+void TestOrderPot()
+{
+    CHECK(Try(ai::WorldJumpSearchBudget(false), 9, 800, 4) == 13);
+    CHECK(!ai::WorldJumpSearchBudget(false).Left(9));
+    CHECK(Try(ai::WorldJumpSearchBudget(true), 9, 800, 4) == 13);
+}
+
 void TestPause()
 {
     ai::JumpRetryPause pause;
@@ -106,6 +156,9 @@ void TestCheapTests()
 int main()
 {
     TestBudget();
+    TestProbingWithoutSearches();
+    TestOwnSpot();
+    TestOrderPot();
     TestPause();
     TestCheapTests();
     std::cout << "test_jump_search_policy: OK\n";

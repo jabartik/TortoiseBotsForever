@@ -9164,7 +9164,7 @@ bool JumpAction::Execute(ai::Event &event)
         bool searched = false;
         {
             // The search stops when the server turn's shared time for jump searches is used up.
-            ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime);
+            ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(!automatic), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime);
             // try nearby random points
             if (!jumpPoint && ai->AllowActivity())
                 jumpPoint = GetPossibleJumpStartForInRange(meter, src, dest, possibleLanding, bot, requiredSpeed, distanceTo, distanceFrom);
@@ -9653,7 +9653,7 @@ bool JumpAction::IsNotMagmaSlime(const WorldPosition &dest, Unit *jumper)
     return true;
 }
 
-bool JumpAction::CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance)
+bool JumpAction::CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance, int firstDirection, int directions, bool ownSpot)
 {
     if (!src || !dest)
         return false;
@@ -9674,8 +9674,12 @@ bool JumpAction::CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src,
         return false;
 
     float destAngle = src.GetAngleTo(dest);
-    for (float angle = destAngle; angle <= destAngle + 2 * M_PI; angle += M_PI_F / 4.0f)
+    for (int i = firstDirection; i < firstDirection + directions; ++i)
     {
+        if (!meter.TimeLeft())
+            return false;
+
+        float const angle = destAngle + ai::JumpDirectionTurn(i) * M_PI_F / 4.0f;
         float timeToLand, distToLand;
         bool goodLanding = true;
         std::vector<WorldPosition> path;
@@ -9684,7 +9688,7 @@ bool JumpAction::CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src,
         if (!jumpLanding || (!dest.isInWater() && !ai::JumpLandingCanWalk(jumpLanding.fDist(dest), maxDistance)))
             continue;
 
-        if (!meter.MaySearch())
+        if (ownSpot ? !meter.MaySearchOwnSpot() : !meter.MaySearch())
             return false;
 
         if (CanWalkTo(jumpLanding, dest, jumper, maxDistance))
@@ -9880,6 +9884,24 @@ bool JumpAction::DoJump(const WorldPosition &dest, const WorldPosition& highestP
     return true;
 }
 
+bool JumpAction::CanJumpFromHere(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possibleLanding, Unit* jumper, float& requiredSpeed, float maxDistance, int firstDirection, int directions)
+{
+    float jumpAngle;
+    float const speeds[] = { jumper->GetSpeed(MOVE_WALK), jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed };
+    for (int i = firstDirection; i < firstDirection + directions; ++i)
+    {
+        for (float const speed : speeds)
+        {
+            if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, speed, maxDistance, i, 1, true))
+            {
+                requiredSpeed = speed;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possibleLanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom)
 {
     if (!src || !dest)
@@ -9892,21 +9914,9 @@ WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, co
         return WorldPosition();
 
     float jumpAngle;
-    // try jump from where at
-    if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, bot->GetSpeed(MOVE_WALK), distanceFrom))
-    {
-        requiredSpeed = bot->GetSpeed(MOVE_WALK);
+    // try the jump straight at the destination from where at
+    if (CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 0, 1))
         return src;
-    }
-    else
-    {
-        // try slow jump
-        if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed, distanceFrom))
-        {
-            requiredSpeed = jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed;
-            return src;
-        }
-    }
 
     // try find a closer point
     if (!meter.MaySearch())
@@ -9917,7 +9927,7 @@ WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, co
     if (path.empty() || path.size() == 2)
     {
         sLog.outDetail("%s: Jump Fail! Can't pathfind closer!", (jumper->GetName().c_str()));
-        return WorldPosition();
+        path.clear();
     }
 
     float pathLength = src.GetPathLength(path);
@@ -9945,6 +9955,10 @@ WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, co
         }
     }
 
+    // the other directions from where at, as far as the try's own-spot searches last
+    if (CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 1, ai::kJumpDirections - 1))
+        return src;
+
     sLog.outDetail("%s: GetPossibleJumpStartFor Failed to find jump point!", (jumper->GetName().c_str()));
     return WorldPosition();
 }
@@ -9960,29 +9974,18 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(ai::JumpSearchMeter& me
     if (src.fDist(dest) > sPlayerbotAIConfig.sightDistance)
         return WorldPosition();
 
+    if (!meter.TimeLeft())
+        return WorldPosition();
+
     float jumpAngle;
-    // try jump from where at
-    if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, jumper->GetSpeed(MOVE_WALK), distanceFrom))
+    // try the jump straight at the destination from where at
+    if (CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 0, 1))
     {
         if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
         {
             jumper->SummonCreature(VISUAL_WAYPOINT, src.getX(), src.getY(), src.getZ(), 0, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(10000));
         }
-        requiredSpeed = jumper->GetSpeed(MOVE_WALK);
         return src;
-    }
-    else
-    {
-        // try slow jump
-        if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed, distanceFrom))
-        {
-            if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT))
-            {
-                jumper->SummonCreature(VISUAL_WAYPOINT, src.getX(), src.getY(), src.getZ(), 0, TEMPSUMMON_TIMED_DESPAWN, Milliseconds(10000));
-            }
-            requiredSpeed = jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed;
-            return src;
-        }
     }
 
     // try find a point in range to jump from
@@ -10005,7 +10008,7 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(ai::JumpSearchMeter& me
     uint32 successes = 0;
     uint32 attempts = 0;
     float const maxRise = ai::JumpMaxRise(sPlayerbotAIConfig.jumpVSpeed);
-    for (; tries < 500 && !meter.Cut(); ++tries)
+    for (; tries < 500 && meter.TimeLeft(); ++tries)
     {
         WorldPosition randomPoint = src;
         Player const* jumperPlayer = jumper && jumper->IsPlayer() ? static_cast<Player const*>(jumper) : nullptr;
@@ -10070,6 +10073,10 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(ai::JumpSearchMeter& me
         }
         return closest;
     }
+
+    // the other directions from where at, as far as the try's own-spot searches last
+    if (CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 1, ai::kJumpDirections - 1))
+        return src;
 
     sLog.outDetail("%s: GetPossibleJumpStartFor Failed to find jump point!", (jumper->GetName().c_str()));
     return WorldPosition();
