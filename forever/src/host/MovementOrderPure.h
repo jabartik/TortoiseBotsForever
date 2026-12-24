@@ -21,23 +21,17 @@ struct MovementOrder
 
     bool Holds() const { return word == "stay" || word == "guard"; }
 
-    // `verb`: a chat word, a host order's verb or a list of strategy edits ("-follow,+stay"). One that moves nobody changes nothing.
+    // `verb`: a chat word, a host order's verb or what a strategy edit left (EditedMovement). One that moves nobody changes nothing.
     void Given(std::string const& verb, std::uint32_t atMap, float atX, float atY, float atZ)
     {
-        if (std::size_t const comma = verb.find(','); comma != std::string::npos)
-        {
-            Given(verb.substr(0, comma), atMap, atX, atY, atZ);
-            Given(verb.substr(comma + 1), atMap, atX, atY, atZ);
-            return;
-        }
         auto const in = [&verb](std::initializer_list<char const*> words)
         { return std::any_of(words.begin(), words.end(), [&verb](char const* w) { return verb == w; }); };
-        if (in({ "stay", "+stay", "come", "move-direct" }))
+        if (in({ "stay", "come", "move-direct" }))
             word = "stay";
-        else if (in({ "guard", "+guard" }))
+        else if (verb == "guard")
             word = "guard";
-        else if (in({ "follow", "+follow", "free", "freemove", "+free", "wander", "+wander", "flee", "goaway", "grind" }) ||
-            (word == "stay" && in({ "-stay", "attack", "assist", "focus", "pull", "pullback" })) || (word == "guard" && verb == "-guard"))
+        else if (in({ "follow", "free", "freemove", "wander", "flee", "goaway", "grind" }) ||
+            (word == "stay" && in({ "attack", "assist", "focus", "pull", "pullback" })))
             word = "follow";
         else if (verb != "landed" || !Holds())      // "landed": a summon it was told to hold after
             return;
@@ -68,24 +62,16 @@ inline bool GoesBackToHold(bool fromRun, bool heldBefore, bool holdsNow, bool fa
     return !fromRun && failed && heldBefore && !holdsNow;
 }
 
-// The edits of a strategy list as the engine takes them (Engine::ChangeStrategy): '+' adds, '-' removes, '~' toggles, and an entry that
-// starts with anything else ('?', a space, a bare name) does nothing. `has` asks the engine after the edit, so a toggle reads as what it did.
+// What a list of strategy edits (`nc -follow,+stay`) left the bot on: asked of the engine after the whole list (`has`), where only one movement
+// mode is on at a time. Empty when no entry the engine acts on ('+', '-' or '~' first, Engine::ChangeStrategy) names one of them.
 template <class Has>
-std::string MovementEdits(std::string const& list, Has const& has)
+std::string EditedMovement(std::string const& list, Has const& has)
 {
-    std::string edits;
-    for (std::size_t from = 0; from <= list.size();)
-    {
-        std::size_t const comma = std::min(list.find(',', from), list.size());
-        std::string edit = list.substr(from, comma - from);
-        from = comma + 1;
-        if (edit.empty() || (edit[0] != '+' && edit[0] != '-' && edit[0] != '~'))
-            continue;
-        if (edit[0] == '~')
-            edit[0] = has(edit.substr(1)) ? '+' : '-';
-        edits += (edits.empty() ? "" : ",") + edit;
-    }
-    return edits;
+    for (char const* mode : { "stay", "guard", "follow", "free", "wander" })
+        for (char const sign : { '+', '-', '~' })
+            if (("," + list + ",").find(std::string(",") + sign + mode + ",") != std::string::npos)
+                return has("stay") ? "stay" : has("guard") ? "guard" : "follow";
+    return {};
 }
 
 // Whether the bot stays outside its player's dungeon: an order its engine has not run yet is the newest word, else a placement or the kept word.

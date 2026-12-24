@@ -13,7 +13,7 @@ using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
 using TortoiseBots::GoesBackToHold;
-using TortoiseBots::MovementEdits;
+using TortoiseBots::EditedMovement;
 using TortoiseBots::PlayersMovementOrder;
 using TortoiseBots::SavedMovement;
 using TortoiseBots::StaysOutside;
@@ -100,30 +100,51 @@ void TestThePlayersMovementOrder()
         order.WentAlong(2, true, false);
         Check(order.On(2) == "follow", "the summon is over: the next map ends the hold");
     }
-    {   // An order by strategy edit (`nc`): each sign as the engine takes it. `engine` is the bot's movement strategy after the edit.
-        struct Row { char const* before; char const* edit; char const* engine; char const* after; };
+    {   // An order by strategy edit (`nc`), run on an engine that takes the signs as Engine::ChangeStrategy does: adding a mode takes the
+        // others off. What counts is what the whole list left.
+        struct Row { char const* before; char const* list; char const* after; };
         Row const rows[] = {
-            { "follow", "+stay", "stay", "stay" },
-            { "stay", "+food,-stay", "", "follow" },
-            { "follow", "-follow,+stay", "stay", "stay" },
-            { "stay", "+follow", "follow", "follow" },
-            { "follow", "~stay", "stay", "stay" },      // the toggle put it on
-            { "stay", "~stay", "", "follow" },          // the toggle took it off
-            { "guard", "~guard", "", "follow" },
-            { "follow", "stay", "follow", "follow" },   // no sign: the engine does nothing
-            { "stay", "follow", "stay", "stay" },
-            { "stay", "?", "stay", "stay" },
-            { "stay", "?follow", "stay", "stay" },
-            { "follow", " +stay", "follow", "follow" }, // a space is no sign either
-            { "stay", ",,+food,", "stay", "stay" },
-            { "follow", "", "follow", "follow" },
+            { "follow", "+stay", "stay" },
+            { "stay", "+food,-stay", "follow" },
+            { "follow", "-follow,+stay", "stay" },
+            { "follow", "+stay,-follow", "stay" },
+            { "stay", "+follow", "follow" },
+            { "stay", "+wander", "follow" },
+            { "stay", "+guard", "guard" },
+            { "follow", "~stay", "stay" },
+            { "stay", "~stay", "follow" },
+            { "stay", "~stay,~stay", "stay" },
+            { "follow", "~stay,~stay", "follow" },
+            { "stay", "~guard,-guard", "follow" },      // the toggle took the stay off, and nothing put it back
+            { "guard", "~guard", "follow" },
+            { "stay", "+food,-threat", "stay" },        // names no movement mode
+            { "", "+food", "" },
+            { "stay", "+stay fed", "stay" },
+            { "follow", "stay", "follow" },             // no sign: the engine does nothing
+            { "stay", "follow", "stay" },
+            { "stay", "?follow", "stay" },
+            { "follow", " +stay", "follow" },           // a space is no sign either
+            { "stay", ",,+food,", "stay" },
+            { "follow", "", "follow" },
         };
         for (Row const& row : rows)
         {
+            std::string mode = row.before;              // the engine's one movement mode
+            std::string const list = std::string(row.list) + ",";
+            for (std::size_t from = 0, comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1)
+            {
+                std::string const edit = list.substr(from, comma - from), name = edit.empty() ? "" : edit.substr(1);
+                if (name != "stay" && name != "guard" && name != "follow" && name != "wander")
+                    continue;
+                if (edit[0] == '+' || (edit[0] == '~' && mode != name))
+                    mode = name;
+                else if ((edit[0] == '-' || edit[0] == '~') && mode == name)
+                    mode.clear();
+            }
             MovementOrder order;
             order.Given(row.before, 0, 1.0f, 2.0f, 3.0f);
-            order.Given(MovementEdits(row.edit, [&row](std::string const& name) { return name == row.engine; }), 0, 1.0f, 2.0f, 3.0f);
-            Check(order.word == row.after, row.edit);
+            order.Given(EditedMovement(row.list, [&mode](std::string const& name) { return name == mode; }), 0, 1.0f, 2.0f, 3.0f);
+            Check(order.word == row.after, row.list);
         }
     }
     {   // Review 1: giving a role back undid a newer stay; it ends on the one value.
@@ -211,14 +232,14 @@ void TestThePlayersMovementOrder()
     Check(!GoesBackToHold(false, false, false, true), "it stood on no hold before");
     Check(!GoesBackToHold(true, true, false, true), "a run's order is the run's to mend");
     // Orders that end a stay in the engine end it here; what moves nobody changes nothing.
-    for (char const* verb : { "attack", "pull", "pullback", "assist", "focus", "-stay", "flee", "free", "+follow" })
+    for (char const* verb : { "attack", "pull", "pullback", "assist", "focus", "flee", "free" })
     {
         Host h;
         h.Tell("stay");
         h.Tell(verb);
         Check(h.order.word == "follow", verb);
     }
-    for (char const* verb : { "repair", "rest", "loot", "+food" })
+    for (char const* verb : { "repair", "rest", "loot", "" })
     {
         Host h;
         h.Tell("stay");
