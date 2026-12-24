@@ -612,6 +612,7 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // The one release lookup behind TBM:LATEST (AiPlayerbot.UpdateCheck); off means no thread and no curl.
         TortoiseBots::updatecheck::Start();
+        tbhost::ahbot::SettleOldPurchases();   // the buyer's journal of an older version, before anyone can log in
 #endif
     }
 

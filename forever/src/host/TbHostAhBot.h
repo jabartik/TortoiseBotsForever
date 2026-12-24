@@ -35,6 +35,9 @@ namespace tbhost
 namespace ahbot
 {
 
+// Once, at server start: the purchases a version up to 0.4.1 had not finished (TbHostAhBotOld.h).
+void SettleOldPurchases();
+
 // Once, with the module's other scripts: the buyer is told of every listing added to a house.
 void RegisterScripts();
 

@@ -146,7 +146,15 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   cannot cancel it (the core answers a database error and logs a cheat line), a bid on it is "item not found", its
   bidders do not see it, and it does not expire.
 - **The old journal.** `tortoise_bots_ahbot_buyout` is renamed to `tortoise_bots_ahbot_buyout_old`
-  (`2026_12_23_21_tb_ahbot_buyout_old.sql`) and never read.
+  (`2026_12_23_21_tb_ahbot_buyout_old.sql`), and the buyer never reads it.
+- **Unfinished purchases of an older version** (`TbHostAhBotOld.h/.cpp`): each row left (under either table name)
+  is settled once at server start, before anyone can log in: a missing sold mail or outbid refund is mailed, in one
+  transaction
+  with the row's mark `tb_settled` (1 paid, 2 nothing owed, 3 for a game master; the column is added where it is,
+  as is `kind` on a journal from before bids). A missing mail counts as never sent only while its receiver has not
+  been online since the row was written and the row is younger than 29 days; otherwise, and for a commodity mail of
+  the item (it names no auction), nothing is mailed, the row is marked 3 and one `ERROR` line names the parties and
+  the amounts. A character that no longer exists is not paid. Needs `_LostOpenTransaction` like the buyer.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle
   (the next configured interval) re-reads it from a new rotation.
@@ -164,6 +172,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 | `forever/src/host/TbHostAhBotPure.h` | pure houses/coexistence/commodity/guard rules; test `tools/test_ahbot_seller_policy.cpp` |
 | `forever/src/host/TbHostAhBotBuyerPure.h` | pure buyer candidate/price/verdict rules; test `forever/tools/test_ahbot_buyer_policy.cpp` |
 | `forever/src/host/TbHostAhBotPurchase.h` | one purchase: check, guard, one transaction; tests `forever/tools/test_ahbot_buyer_purchase.cpp`, `test_ahbot_buyer_guard.py` |
+| `forever/src/host/TbHostAhBotOld.h/.cpp` | an older version's unfinished purchases, settled once at server start; test `forever/tools/test_ahbot_old_buyouts.py` |
 | `forever/src/host/TbHostAhBotPool.h/.cpp` | TB item pool fed from ForeverCore `ItemTemplate` + loot/vendor/quest/craft data |
 | `forever/src/host/TbHostAhBotPricing.h/.cpp` | TB pricing config from the `AiPlayerbot.AhBot.*` price keys |
 | `forever/src/host/TbHostAhBotSeller.h/.cpp` | seller account, characters, registry, mail purge |
@@ -172,7 +181,7 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
 | `ai/playerbot/PlayerbotAIConfig.cpp` | Forever-guarded defaults: `kAhBotEnabledDefault = true`, `kAhBotHouseMin/MaxItemsDefault = 300` |
 | `forever/tools/gen_aiplayerbot_conf.py` | `FOREVER_DEFAULTS`: seller on, house targets 300; regenerated conf + config-keys.md |
 | `forever/sql/characters/2026_11_26_00_tb_ahbot_seller.sql` | `tortoise_bots_ahbot_seller` (the module also creates it) |
-| `forever/sql/characters/2026_12_23_21_tb_ahbot_buyout_old.sql` | the old buyer journal renamed out of the way; nothing reads it |
+| `forever/sql/characters/2026_12_23_21_tb_ahbot_buyout_old.sql` | the old buyer journal renamed out of the way; only the settlement at server start reads it |
 | `tools/observability/internal/armory/auctions.go` | the daemon's AH-bot mail-rate query and the missing-registry note |
 | `forever/tools/test_ahbot_seller_wiring.py` | wiring/guard/default/alias test (`--mutate` must fail) |
 | `forever/tools/test_ahbot_buyer_wiring.py` | buyer one-transaction/core-pin/budget/default test (`--mutate` must fail) |
