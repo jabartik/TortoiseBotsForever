@@ -37960,6 +37960,28 @@ CORE0143_PLAYED_ROWS = (
 )
 
 
+def test_brd_group24_north_1224():
+    """brd-41: a walked point before group 24, on top of the 12-24 full run rows; a second apply changes nothing."""
+    before = '2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql'
+    mig = '2026_12_24_10_tortoisebots_plan_blackrock_depths_group24_north.sql'
+    rows, units = final_plan('blackrock_depths', upto=before)
+    new, new_units = apply_migration(rows, units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                     'blackrock_depths', source=mig)
+    problems = []
+    if (len(new), len(new_units)) != (958, 928):
+        problems.append(f'counts {len(new)}/{len(new_units)}, want 958/928')
+    kinds = [new[(0, seq)]['kind'] for seq in range(41, 45)]
+    if kinds != ['move', 'pull', 'pull', 'move']:
+        problems.append(f'steps 41-44 read {kinds}')
+    if sorted({int(u['seq']) for u in new_units if int(u['leg']) == 0 and 41 <= int(u['seq']) <= 44}) != [42, 43]:
+        problems.append('the unit rows did not move with their pulls')
+    again, again_units = apply_migration(new, new_units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                         'blackrock_depths', source=mig)
+    if again != new or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
 def test_core0143_played_rows_1223():
     """Each migration applies to the plan before it, gives the played counts, and changes nothing the second time."""
     problems = []
@@ -39242,6 +39264,7 @@ def main():
                       ('scholomance step 13 lap guard 10489 own pull 1265', test_scholomance_step13_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
+                      ('brd group 24 from the north 1224', test_brd_group24_north_1224),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),
