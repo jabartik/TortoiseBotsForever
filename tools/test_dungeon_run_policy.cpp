@@ -121452,10 +121452,10 @@ static void TestHazardFirmStandingMemberIsOrderedAgain()
 // The plan flag `kill order` (32768 on a pull or boss row, ai::kPlanFlagKillOrder).
 constexpr std::uint32_t kKillOrderRowFlag = 32768;
 
-static ai::BossTacticRow KillRow(std::uint32_t boss, std::uint32_t target, std::uint8_t priority)
+static ai::BossTacticRow KillRow(std::uint32_t boss, std::uint32_t target, std::uint8_t priority, std::uint32_t map = 429)
 {
     ai::BossTacticRow row;
-    row.map = 429;
+    row.map = map;
     row.bossEntry = boss;
     row.kind = ai::BossTacticKind::KillFirst;
     row.targetEntry = target;
@@ -121643,8 +121643,8 @@ static void TestKillFirstBossInFight()
     DungeonPlan bare = plan;
     bare.steps[0].flags = 0;
     ai::BossTacticTable table;
-    CHECK(table.Add(KillRow(10997, 10997, 1)));
-    CHECK(table.Add(KillRow(10997, 11054, 2)));
+    CHECK(table.Add(KillRow(10997, 10997, 1, plan.map)));
+    CHECK(table.Add(KillRow(10997, 11054, 2, plan.map)));
     table.Seal();
     Facts f = Party(0); // 5 members, 1 tank, 1 healer
     f.anyInCombat = true;
@@ -121676,8 +121676,8 @@ static void TestKillFirstBossInFight()
     CHECK(KillFirstBossInFight(r, large) == 0);
     // A unit the order puts before the boss: the boss is not first while it stands, unless it is held by crowd control.
     ai::BossTacticTable addFirst;
-    CHECK(addFirst.Add(KillRow(10997, 11054, 1)));
-    CHECK(addFirst.Add(KillRow(10997, 10997, 2)));
+    CHECK(addFirst.Add(KillRow(10997, 11054, 1, plan.map)));
+    CHECK(addFirst.Add(KillRow(10997, 10997, 2, plan.map)));
     addFirst.Seal();
     Run later = Start(&plan);
     later.liveTactics = &addFirst;
