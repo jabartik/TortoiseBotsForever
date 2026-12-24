@@ -1616,6 +1616,7 @@ struct LeadObs
     LeadGround ground;
     std::uint64_t icons[8] = {};    // the group's raid marks as guid handles (0: empty)
     bool iconsRead = false;
+    std::uint64_t playerSkull = 0;  // the skull a real player set himself (bossplan::PlayerSkull), 0: none
     // the guard read (only in a fight, GuardRead::Lead)
     bool guardRead = false;
     bool isTank = false;
@@ -1650,6 +1651,7 @@ inline void ReadLeadFacts(Facts& f, LeadObs const& l)
     for (int i = 0; i < 8; ++i)
         f.raidIcons[i] = l.icons[i];
     f.raidIconsRead = l.iconsRead;
+    f.playerSkull = l.playerSkull;
     // The lead's role is a plain read, not the fight's: it is what the escort guard and follow key on while the party is
     // out of combat. The guard block below is a fight read (its stay and its own mob).
     f.leadIsTank = l.isTank;

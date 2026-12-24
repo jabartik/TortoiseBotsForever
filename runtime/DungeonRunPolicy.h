@@ -2883,6 +2883,9 @@ struct Facts
     // a cc order only takes a mark that is free or one the run set itself.
     std::uint64_t raidIcons[8] = {};
     bool raidIconsRead = false; // ... read this tick (the lead bot's group): only then they confirm a clear (SyncCcIcons)
+    // The unit a real player's own raid icon packet put the skull on, while the skull is still there (0: none). His mark,
+    // also on a unit the run marked before (SettleFocusIcons).
+    std::uint64_t playerSkull = 0;
     std::vector<MemberFact> members;    // the living bots, the lead bot too (at 0 yd)
     // The glue read MemberFact::withLead for every member this tick (only while DirectJoinWanted: a direct step
     // is the current one or the walk back's). The gate before a direct step then asks that test, not only the
@@ -25225,6 +25228,20 @@ inline void SettleFocusIcons(Run& r, const Facts& f)
     if (!f.raidIconsRead)
         return;
     std::uint64_t const skull = f.raidIcons[kFocusIcon];
+    // A skull the player set himself (Facts::playerSkull) is his, also on a unit the run marked before and however fresh the
+    // run's order on it is: the run's word about it goes, so it is followed (PlayerSkullFocus), never moved or taken off.
+    if (skull && skull == f.playerSkull)
+    {
+        if (r.focusIconGuid == skull)
+        {
+            r.focusIconGuid = 0;
+            r.focusIconMs = 0;
+        }
+        if (r.prevFocusIconGuid == skull)
+            r.prevFocusIconGuid = 0;
+        if (r.focusIconClear == skull)
+            r.focusIconClear = 0;
+    }
     // The glue sets the mark from the order it answers, so a fresh record may not show on the group's skull yet:
     // only after kFocusRefusedIgnoreMs is a mismatch a player's move. Once the new mark lands, the old one is off
     // (one skull slot) and its record has nothing left to clear.

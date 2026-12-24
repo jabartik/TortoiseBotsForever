@@ -84,6 +84,7 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/MemberParticipationPolicy.h"
 #include "runtime/RezHoldPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -2875,6 +2876,8 @@ void ReadLead(Ctx& c, Facts& f)
             lo.icons[i] = icon.IsEmpty() ? 0 : c.H(icon);
         }
         lo.iconsRead = true;
+        ObjectGuid const his = TortoiseBots::bossplan::PlayerSkull(group);
+        lo.playerSkull = his.IsEmpty() ? 0 : c.H(his);
     }
     // TortoiseBots.Run.StandPullShotLosAhead: read the lead's failed pull cast from its session. Outside a pull the
     // baseline is the newest failure, so only a failure while the pull is in flight (and newer than that baseline) is

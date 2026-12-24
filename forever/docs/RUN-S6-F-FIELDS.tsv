@@ -55,6 +55,7 @@ stallDirectClear	1663	check	notknown	1	default: the stall fallback reads (second
 maxMemberYd	1664	A	filled	9	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
 raidIcons	1667	A	filled	5	Group::GetTargetIcon Group.h:362, each mark a guid handle
 raidIconsRead	1668	A	filled	3	Group::GetTargetIcon Group.h:362, each mark a guid handle
+playerSkull	1668	A	filled	1	bossplan::PlayerSkull: the skull a real player set himself, a guid handle
 members	1669	A	filled	78	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
 directJoinRead	1673	check	skipped	3	not read by an RFC run (rescue, fetch, return, rejoin, summon): the Facts() default stands
 directJoinSupported	1676	no	skipped	1	not read by an RFC run (config copy (aiplayerbot.conf key read once per tick)): the Facts() default stands

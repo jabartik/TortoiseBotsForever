@@ -58,6 +58,7 @@
 #include "host/run/TbRunTasks.h"
 #include "host/run/TbRunWipeNotePure.h"
 #include "runtime/DecisionCapture.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/SystemRunPolicy.h"
 #include "slice/SliceHybridPolicy.h"
 
@@ -1236,7 +1237,8 @@ void DropFocusMark(RunRec const& rec, uint64 handle)
     if (!group || !ResolveHandle(rec.leader, handle, unit))
         return;
     uint8 const icon = DungeonRun::kFocusIcon;
-    if (group->GetTargetIcon(icon) == unit)
+    // A player's own skull on that unit is not the run's to take off.
+    if (group->GetTargetIcon(icon) == unit && TortoiseBots::bossplan::PlayerSkull(group) != unit)
         group->SetTargetIcon(icon, ObjectGuid::Empty, rec.leader);
 }
 

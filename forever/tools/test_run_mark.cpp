@@ -54,6 +54,20 @@ int main()
     player(0, kOther);
     CHECK(plan::IsRunMarked(run, int(kImmune), wears));
 
+    // Where the player's own skull is: set, moved, taken off, or lost to another icon of his on that unit.
+    int his = 0;
+    plan::NotePlayerSkull(his, kSkull, int(kImmune));
+    CHECK(his == kImmune);
+    plan::NotePlayerSkull(his, 0, int(kOther));
+    CHECK(his == kImmune);
+    plan::NotePlayerSkull(his, kSkull, int(kOther));
+    CHECK(his == kOther);
+    plan::NotePlayerSkull(his, kSkull, 0);
+    CHECK(his == 0);
+    plan::NotePlayerSkull(his, kSkull, int(kImmune));
+    plan::NotePlayerSkull(his, 4, int(kImmune));
+    CHECK(his == 0);
+
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
