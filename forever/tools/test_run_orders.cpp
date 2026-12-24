@@ -1048,6 +1048,45 @@ static void TestBodyPullStepOffMesh()
     CHECK(od::BodyWalkUnreadTail(0, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f) == " (the way has no points).");
 }
 
+// A plan's own direct rows (move_direct, move_hop_exact) may drop up to 14 yd (below the core's 14.57 yd fall damage start);
+// up stays 8 yd and the plane 25 yd. A person's `.tb cmd move ... direct` keeps 8 yd up or down, and a member's own
+// direct crossing (DoWalkDirect) gets the plan row's limits. A drop lands only on a floor within 1.5 yd of the row's z.
+static void TestRunPlanDrop()
+{
+    CHECK(od::DirectStepPrecheck(10.0f, -8.08f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -12.2f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -14.0f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -14.6f, true, true).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, 8.1f, true, true).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, 8.0f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(25.1f, -12.2f, true, true).code == "too-far");
+    // A person's command keeps 8 yd down (and up).
+    CHECK(od::DirectStepPrecheck(10.0f, -8.1f, true, false).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, -8.0f, true, false).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, 8.1f, true, false).code == "too-far");
+    // Members' own direct crossings get the same run limits.
+    CHECK(od::DirectStepPrecheck(10.0f, -8.08f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -12.2f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -14.6f, true, true).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, 8.1f, true, true).code == "too-far");
+
+    std::vector<od::DirectFollower> party;
+    // The drop's floor is within 1.5 yd of the row's z; farther below is refused no-ground.
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, true, 22.9f, 22.9f, true, party, true).ok);
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, true, 21.4f, 22.9f, true, party, true).ok);
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, true, 21.3f, 22.9f, true, party, true).code == "no-ground");
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, false, 0.0f, 22.9f, true, party, true).code == "no-ground");
+    // The actual fall from the lead bot to the landing floor stays below 14.5 yd (the core's damage starts at 14.57).
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -14.0f, true, 21.4f, 22.9f, true, party, true).code == "no-ground"); // 15.5 yd
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -13.1f, true, 21.4f, 22.9f, true, party, true).code == "no-ground"); // 14.6 yd
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -14.0f, true, 22.4f, 22.9f, true, party, true).ok); // 14.5 yd on the limit
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -14.6f, true, 22.9f, 22.9f, true, party, true).code == "too-far");
+    CHECK(od::JudgeDirect("Mtank", 10.0f, 8.1f, true, 22.9f, 22.9f, true, party, true).code == "too-far");
+    // A person's command still takes the old floor band and height limit.
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -8.1f, true, 22.9f, 22.9f, true, party, false).code == "too-far");
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -7.0f, true, 19.9f, 22.9f, true, party, false).ok);
+}
+
 int main()
 {
     TestParse();
@@ -1061,6 +1100,7 @@ int main()
     TestPlainCrossingDoesNotEndWithAFollowerBehind();
     TestOldJumpRefusalOfAnEarlierPassIsDropped();
     TestArmedPlainCrossingJudgesTheFloorStrictly();
+    TestRunPlanDrop();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();

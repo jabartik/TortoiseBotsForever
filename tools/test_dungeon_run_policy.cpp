@@ -37915,7 +37915,7 @@ static void TestDirectTooFarWalksBackOnce()
     DungeonPlan plan;
     plan.steps = {withLeg(Step(PlanStepKind::Move, 10), 5), withLeg(Step(PlanStepKind::Move, 20), 5),
         withLeg(Step(PlanStepKind::MoveDirect, 30), 5), withLeg(Step(PlanStepKind::Move, 30), 5)};
-    char const* tooFar = "too-far: The point is more than 25 yd (or 8 yd up or down) from Ulwar. A direct step is "
+    char const* tooFar = "too-far: The point is more than 25 yd (or 8 yd up, 14 yd down) from Ulwar. A direct step is "
         "short: walk closer first.";
     Run r = Start(&plan, 2);
     OrderRefused(r, "move 30.0 0.0 0.0 direct", tooFar);
@@ -41848,6 +41848,33 @@ static void TestHopLandedSidesOnShortAndHighHops()
     for (float hop : {6.1f, 7.3f, 14.0f})
         for (float dz : {0.0f, 2.4f, 5.6f})
             HopGeometryCase(hop, dz);
+}
+
+// A plan hop 12.2 yd straight down (the core's fall damage starts at 14.57 yd): the lead bot lands on the floor, the
+// landing hold accepts it and names the member still on the launch at once (not on either side, even with the same
+// x/y), and at 4 s sends that member his own direct crossing down the same 12.2 yd.
+static void TestExactHopDropTwelveYdBringsThePartyDown()
+{
+    DungeonPlan plan = HopPlan(0.0f, 1.0f, -7.2f);
+    Facts f;
+    Run r = ProvedAtHop(plan, f);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 0.5f, 1, 5, 0.5f)};
+    f.maxMemberYd = 0.5f;
+    CHECK(Tick(r, f) == "move 0.0 1.0 -7.2 direct");
+    f.leadX = 0.0f;
+    f.leadY = 1.0f;
+    f.leadZ = -7.2f;
+    f.members = {MemberAt("Tanky", 0, 1, -7.2f, 0), MemberAt("Roguey", 0.5f, 1, 5, 12.2f)};
+    std::string order;
+    for (int i = 0; i < 8 && order.empty() && r.state == State::Running; ++i)
+        order = Tick(r, f);
+    CHECK(order == "walk Roguey 0.0 1.0 -7.2 direct");
+    CHECK(r.state == State::Running && r.step == 1);
+    f.members = {MemberAt("Tanky", 0, 1, -7.2f, 0), MemberAt("Roguey", 0, 1, -7.2f, 0)};
+    Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 2);
 }
 
 // A fight during the hold leaves the lead bot 5 yd off the landing, on its side, with one member landed and one still on the launch:
@@ -122956,6 +122983,7 @@ int main()
     TestHopLandedWalkBackIsVerifiedToo();
     TestHopGatherLeadOffTheLaunchWalksToItNoDeadlock();
     TestHopLandedSidesOnShortAndHighHops();
+    TestExactHopDropTwelveYdBringsThePartyDown();
     TestHopLandedLeadDisplacedByAFightWalksBackToTheLanding();
     TestHopGatherSplitPauseAfterAWalkQueuesFollow();
     TestHopGatherLeadAt1p3YdJumpsAtOnce();

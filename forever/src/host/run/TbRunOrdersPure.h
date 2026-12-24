@@ -519,14 +519,23 @@ inline Judged JudgeMove(RemoteCommander::MoveFacts const& facts)
     return Refused(RemoteCommander::MoveVerdictCode(verdict), message);
 }
 
-// Direct-step precheck before any height, line-of-sight or follower pathfinding: distance limits first, then the lead's queue room.
-inline Judged DirectStepPrecheck(float horizontal, float vertical, bool leadQueueReady)
+// The direct-step distance refusal's wording: a run's own plan row may drop farther down; a person's command keeps 8 yd down.
+inline std::string DirectStepLimitText(bool runOwned)
 {
-    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical);
+    std::string const head = "The point is more than " +
+        std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
+        std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up";
+    if (runOwned)
+        return head + ", " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVerticalRunDown)) + " yd down)";
+    return head + " or down)";
+}
+
+// Direct-step precheck before any height, line-of-sight or follower pathfinding: distance limits first, then the lead's queue room.
+inline Judged DirectStepPrecheck(float horizontal, float vertical, bool leadQueueReady, bool runOwned = false)
+{
+    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical, runOwned);
     if (step != RemoteCommander::DirectVerdict::Ok)
-        return Refused(RemoteCommander::DirectVerdictCode(step),
-            "The point is more than " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
-            std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up or down). A direct step is short: walk closer first.");
+        return Refused(RemoteCommander::DirectVerdictCode(step), DirectStepLimitText(runOwned) + ". A direct step is short: walk closer first.");
     if (!leadQueueReady)
         return Refused("queue-full", "The lead bot's order queue is full.");
     return Judged();
@@ -642,19 +651,23 @@ inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFoll
 }
 
 // CommanderMoveDirect's checks for the LEAD (Commander.cpp:3810-3865) and the followers' joins (the lead bot's spot, then its line; TortoiseBots commit
-// 562459f15). `groundValid` false = no floor read.
+// 562459f15). `groundValid` false = no floor read. runOwned: a run's own plan row or a member's own direct crossing, which may drop to
+// kDirectMaxVerticalRunDown and must land on a floor within kDirectDropFloorYd of the row's z.
 inline Judged JudgeDirect(std::string const& leadName, float horizontal, float vertical, bool groundValid, float groundZ, float pointZ, bool leadSees,
-    std::vector<DirectFollower> const& followers)
+    std::vector<DirectFollower> const& followers, bool runOwned = false)
 {
-    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical);
+    RemoteCommander::DirectVerdict const step = RemoteCommander::CheckDirectStep(horizontal, vertical, runOwned);
     if (step != RemoteCommander::DirectVerdict::Ok)
         return Refused(RemoteCommander::DirectVerdictCode(step),
-            "The point is more than " + std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxDistance)) + " yd (or " +
-            std::to_string(static_cast<uint32_t>(RemoteCommander::kDirectMaxVertical)) + " yd up or down) from " + leadName +
-            ". A direct step is short: walk closer first.");
-    if (!groundValid || RemoteCommander::CheckDirectGround(groundZ, pointZ) != RemoteCommander::DirectVerdict::Ok)
+            DirectStepLimitText(runOwned) + " from " + leadName + ". A direct step is short: walk closer first.");
+    bool const runDrop = runOwned && vertical < -RemoteCommander::kDirectMaxVertical;
+    bool const groundOk = groundValid && (runDrop
+        ? RemoteCommander::CheckDirectDropLanding(vertical, groundZ, pointZ) == RemoteCommander::DirectVerdict::Ok
+        : RemoteCommander::CheckDirectGround(groundZ, pointZ) == RemoteCommander::DirectVerdict::Ok);
+    if (!groundOk)
         return Refused(RemoteCommander::DirectVerdictCode(RemoteCommander::DirectVerdict::NoGround),
-            "The point has no ground within 3 yd below it (or 0.5 yd above it).");
+            runDrop ? "The point has no landing ground within 1.5 yd below it (or 0.5 yd above it), or the floor lies more than 14.5 yd down."
+                    : "The point has no ground within 3 yd below it (or 0.5 yd above it).");
     if (RemoteCommander::CheckDirectLos(leadSees) != RemoteCommander::DirectVerdict::Ok)
         return Refused(RemoteCommander::DirectVerdictCode(RemoteCommander::DirectVerdict::NoLos),
             leadName + " has no line of sight to the point. A direct step does not cut through walls: walk the lead bot to where it sees it first.");

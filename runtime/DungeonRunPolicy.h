@@ -19248,7 +19248,8 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
     const PlanStep& l = r.plan->steps[launch];
     float const toLaunch = ai::PlanDistance(m.x, m.y, 0.0f, l.x, l.y, 0.0f);
     float const toLanding = ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f);
-    if (toLaunch < toLanding)
+    // A tie (a straight drop) is the launch side, where the height tells them apart; the landed member is read as landed before this.
+    if (toLaunch <= toLanding)
         return std::fabs(m.z - l.z) <= kLaunchSideDzYd ? HopSide::Launch : HopSide::Neither;
     // A member falling past the landing (more than kCrossedFellBelowYd below its floor) is no one standing on it, whatever floor or
     // path the reads find for him on the way down. A smaller drop may be a sloped landing area (below).
@@ -19296,8 +19297,9 @@ inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, 
     if (m.offPlanMap || m.otherCopy || m.held || m.frozen)
         return true;
     // A follower 2.5 yd straight below on a separate floor reads as across until the hold is armed: no floor is that low, and
-    // before #1265 nothing checked a plain crossing at all.
-    return !m.airborne && m.z >= hop.groundZ - kCrossedFellBelowYd &&
+    // before #1265 nothing checked a plain crossing at all. The same holds for a member still on a floor above the landing
+    // (a plan drop down): only near the landing's floor is he across.
+    return !m.airborne && std::fabs(m.z - hop.groundZ) <= kCrossedFellBelowYd &&
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }
 

@@ -586,6 +586,15 @@ static void TestDirectVerdict()
     CHECK(CheckDirectStep(25.1f, 0.0f) == DirectVerdict::TooFar);
     CHECK(CheckDirectStep(10.0f, 8.1f) == DirectVerdict::TooFar);
     CHECK(CheckDirectStep(10.0f, -8.1f) == DirectVerdict::TooFar);
+    // A run's own plan direct row may drop up to 14 yd (below the 14.57 yd fall damage start); a person keeps 8 yd.
+    CHECK(CheckDirectStep(10.0f, -8.1f, true) == DirectVerdict::Ok);
+    CHECK(CheckDirectStep(10.0f, -12.2f, true) == DirectVerdict::Ok);
+    CHECK(CheckDirectStep(10.0f, -14.0f, true) == DirectVerdict::Ok);
+    CHECK(CheckDirectStep(10.0f, -14.6f, true) == DirectVerdict::TooFar);
+    CHECK(CheckDirectStep(10.0f, 8.1f, true) == DirectVerdict::TooFar);
+    CHECK(CheckDirectStep(25.1f, -12.2f, true) == DirectVerdict::TooFar);
+    CHECK(CheckDirectStep(10.0f, -8.1f, false) == DirectVerdict::TooFar);
+    CHECK(CheckDirectStep(10.0f, 8.1f, false) == DirectVerdict::TooFar);
     CHECK(CheckDirectStep(std::nanf(""), 0.0f) == DirectVerdict::TooFar);
     CHECK(CheckDirectStep(5.0f, std::nanf("")) == DirectVerdict::TooFar);
     // The scorpid-pit lip to the east plateau (about 20.6 yd across, about 5 yd up).
@@ -598,6 +607,13 @@ static void TestDirectVerdict()
     CHECK(CheckDirectGround(-50.0f, -46.8f) == DirectVerdict::NoGround); // too far below: the bots would hang
     CHECK(CheckDirectGround(-46.2f, -46.8f) == DirectVerdict::NoGround); // a floor above the point: inside the geometry
     CHECK(CheckDirectGround(-43.8f, -46.8f) == DirectVerdict::NoGround);
+    CHECK(CheckDirectDropGround(-46.8f, -46.8f) == DirectVerdict::Ok);
+    CHECK(CheckDirectDropGround(-48.3f, -46.8f) == DirectVerdict::Ok); // 1.5 yd below: on the limit
+    CHECK(CheckDirectDropGround(-48.4f, -46.8f) == DirectVerdict::NoGround); // deeper than the drop's landing band
+    CHECK(CheckDirectDropLanding(-12.2f, -48.3f, -46.8f) == DirectVerdict::Ok); // 13.7 yd actual fall
+    CHECK(CheckDirectDropLanding(-13.0f, -48.3f, -46.8f) == DirectVerdict::Ok); // 14.5 yd actual fall on the limit
+    CHECK(CheckDirectDropLanding(-14.0f, -48.3f, -46.8f) == DirectVerdict::NoGround); // 15.5 yd actual fall
+    CHECK(CheckDirectDropLanding(-12.2f, -48.4f, -46.8f) == DirectVerdict::NoGround); // floor > 1.5 yd below the row
     CHECK(CheckDirectGround(-100000.0f, -46.8f) == DirectVerdict::NoGround); // INVALID_HEIGHT
     CHECK(CheckDirectGround(std::nanf(""), 0.0f) == DirectVerdict::NoGround);
     CHECK(std::string(DirectVerdictCode(DirectVerdict::NoGround)) == "no-ground");
