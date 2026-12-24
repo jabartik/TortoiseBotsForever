@@ -71242,22 +71242,15 @@ static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
     };
     DungeonPlan noWalk = PatrolPullPlan();
     noWalk.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
-    for (int k = 0; k < 2; ++k)
-    {
-        Run probe = Start(&noWalk, 1);
-        int const n = play(probe, PatrolPullFacts(4.0f, k != 0));
-        std::printf("PROBE los=%d pulls=%d step=%d paused=%d note=%s\n", k, n, int(probe.step),
-            int(probe.state == State::Paused), probe.note.c_str());
-    }
     Run r = Start(&noWalk, 1);
-    CHECK(play(r, PatrolPullFacts(4.0f, false)) == 2);
+    CHECK(play(r, PatrolPullFacts(4.0f)) == 2);
     CHECK(r.state == State::Paused && r.step == 1 && r.notCleared.count(1) == 0);
     CHECK(r.note.find("stand pull: ") == 0 && Has(r.note, "was cancelled"));
     CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
 
     DungeonPlan trash = PatrolPullPlan();
     Run t = Start(&trash, 1);
-    CHECK(play(t, PatrolPullFacts(4.0f, false)) == 2);
+    CHECK(play(t, PatrolPullFacts(4.0f)) == 2);
     CHECK(t.state == State::Running && t.step == 2 && t.notCleared.count(1) == 1);
     CHECK(Has(t.note, "pack skipped, not cleared: "));
 
@@ -71265,8 +71258,16 @@ static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
     boss.steps[1].kind = PlanStepKind::Boss;
     boss.steps[1].entry = 14750;
     Run b = Start(&boss, 1);
-    play(b, PatrolPullFacts(4.0f, false));
+    play(b, PatrolPullFacts(4.0f));
     CHECK(b.notCleared.count(1) == 0 && b.step == 1);
+
+    // A pull the plan never defers is never passed alive either.
+    DungeonPlan noDefer = PatrolPullPlan();
+    noDefer.steps[1].flags |= ai::kPlanFlagNoDefer;
+    Run d = Start(&noDefer, 1);
+    CHECK(play(d, PatrolPullFacts(4.0f)) == 2);
+    CHECK(d.state == State::Paused && d.step == 1 && d.notCleared.count(1) == 0);
+    CHECK(d.note.find("pull: ") == 0 && Has(d.note, "was cancelled"));
 
     // The one rule every failed pull asks.
     PlanStep s = boss.steps[1];

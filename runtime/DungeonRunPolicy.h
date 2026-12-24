@@ -13039,12 +13039,13 @@ inline bool StandPullNoWalk(const PlanStep& s)
     return s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagStandPull) && (s.flags & ai::kPlanFlagStandPullNoWalk);
 }
 // The rows a failed pull never skips, the run pauses for them: a boss the plan does not let be skipped or whose death a
-// door or an event needs (kPlanFlagNoSkip), and a no-walk stand-pull row. One rule for every failed-pull ending.
+// door or an event needs (kPlanFlagNoSkip), a no-walk stand-pull row and a pull the plan never defers (kPlanFlagNoDefer,
+// asked by the dropped-pull ending). One rule for every failed-pull ending.
 inline bool FailedPullPauses(const PlanStep& s)
 {
     if (s.kind == PlanStepKind::Boss)
         return (s.flags & ai::kPlanFlagNoSkip) || !(s.flags & ai::kPlanFlagSkipUnreachable);
-    return StandPullNoWalk(s);
+    return StandPullNoWalk(s) || (s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagNoDefer));
 }
 // kPlanFlagStandPullBody: a fight-back no-walk stand-pull row whose tank steps off the stand alone for the sight of a
 // unit the stand cannot see. Without its fight point the flag acts as off, as a fight-back row does.
@@ -26724,7 +26725,7 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
         if (FailedPullPauses(*s))
         {
             EnterPhase(r, Phase::Begin);
-            Pause(r, "stand pull: " + StandPullRowUnit(r, f, *s) + " " + why +
+            Pause(r, std::string(StandPullNoWalk(*s) ? "stand pull: " : "pull: ") + StandPullRowUnit(r, f, *s) + " " + why +
                 ": pull it where the party can, then .bot run resume, or .bot run skip");
             return true;
         }
