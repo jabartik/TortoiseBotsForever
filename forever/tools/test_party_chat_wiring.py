@@ -12,7 +12,9 @@ The core cannot run without a server, so these pin the pieces in the source:
   7 rule 5: flee goes to debug, the dungeon release line changes, a handout speaks once
   8 rule 4: the loot loop asks the pure rule, never leaves an order/win/own free-for-all copy, leaves only
     for a real player who can take this item now, takes after 60 s and speaks the real command once per 60 s;
-    a player's explicit order clears that source's leave window so Add accepts it
+    a player's explicit order is read before the item loop (inside and after the 60 s window), clears that
+    source's leave window, is scoped to one bot/object/order and dies with the object; the automatic won-roll
+    pass has its own mark and never counts as an order
   9 the text loader reads the table for this switch too; 0 turns off the texts only
  10 the docs pages, manifest and changelog name the behaviour
 """
@@ -35,7 +37,9 @@ MOVEMENT = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
 RELEASE = ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h"
 GIVE = ROOT / "ai/playerbot/strategy/actions/GiveItemAction.cpp"
 LOOT = ROOT / "ai/playerbot/strategy/actions/LootAction.cpp"
+ADD_LOOT = ROOT / "ai/playerbot/strategy/actions/AddLootAction.cpp"
 LOOT_STACK = ROOT / "ai/playerbot/LootObjectStack.cpp"
+LOOT_ROLL = ROOT / "ai/playerbot/strategy/actions/LootRollAction.cpp"
 DOCS = ROOT / "docs"
 DOC_PARTY_CHAT = DOCS / "play/party-chat.md"
 DOC_SETTINGS = DOCS / "server/settings/party.md"
@@ -183,7 +187,7 @@ class PartyChatWiring(unittest.TestCase):
         self.assertNotIn("5397", loot, "the gunpowder case must be general, not a hardcoded item id")
         self.assertNotIn("Defias", loot)
         # The facts carry H1/H3/M3 and the 60 s leave expiry into the pure rule.
-        for needle in ("lootFacts.explicitOrder = commanderOrder", "lootFacts.wonItem = isWonItem",
+        for needle in ("lootFacts.explicitOrder = commanderOrder || playerOrdered", "lootFacts.wonItem = isWonItem",
                        "lootFacts.personalCopy = slotIsFfa", "lootFacts.leftForPlayerExpired ="):
             self.assertIn(needle, loot)
         # The leave-for-player branch skips the item (continue) before it is taken.
@@ -198,20 +202,70 @@ class PartyChatWiring(unittest.TestCase):
         self.assertIn("if (reachedBags)", tail)
         self.assertIn("lastLootLineAt", loot)
 
-    def test_player_order_clears_a_leave_window(self):
-        # N1: IsAbandoned consults playerLeaves, so NotePlayerOrder must erase that source's leave
-        # entries too; otherwise a player's explicit order during the 60 s window is refused by Add.
+    def test_player_order_takes_quest_item_and_marks_are_scoped(self):
+        # D1/N1: the player-order mark is read before the item loop, so a chat "loot" order
+        # takes the quest/key item inside and after the 60 s leave window; the automatic
+        # won-roll pass has its own mark; marks are per bot, per object, one window, and
+        # cleared when the object is gone.
         source = read(LOOT_STACK)
-        is_abandoned = function_body(source, "IsAbandoned")
-        note_order = function_body(source, "NotePlayerOrder")
-        left_item = function_body(source, "LeftItemForPlayer")
+        has_won_mark = "NoteWonLootFetch" in source
+        methods = [
+            ("bool", "IsAbandoned", "(ObjectGuid guid)"),
+            ("void", "LeftItemForPlayer", "(ObjectGuid guid, uint32 itemId)"),
+            ("bool", "LeftItemForPlayerDue", "(ObjectGuid guid, uint32 itemId)"),
+            ("void", "NotePlayerOrder", "(ObjectGuid guid)"),
+            ("bool", "TakePlayerOrder", "(ObjectGuid guid)"),
+            ("void", "Remove", "(ObjectGuid guid)"),
+        ]
+        if has_won_mark:
+            methods += [
+                ("void", "NoteWonLootFetch", "(ObjectGuid guid)"),
+                ("bool", "TakeWonLootFetch", "(ObjectGuid guid)"),
+            ]
+        members = "\n\n".join(
+            f"    {ret} {name}{params} {function_body(source, name)}" for ret, name, params in methods)
+        won_field = "    std::map<ObjectGuid, time_t> wonLootFetches;\n" if has_won_mark else ""
+        won_note = "stack.NoteWonLootFetch(guid);" if has_won_mark else \
+            "stack.NotePlayerOrder(guid); // old automatic pass"
+        won_used_up = """
+        if (stack.TakeWonLootFetch(guid))
+        {
+            std::printf("FAIL: the won-roll fetch mark survived its window\\n");
+            return 1;
+        }""" if has_won_mark else ""
+        won_gone = """
+    {
+        StubStack stack;
+        ObjectGuid guid;
+        guid.raw = 8;
+        stack.NoteWonLootFetch(guid);
+        stack.Remove(guid);
+        if (stack.TakeWonLootFetch(guid))
+        {
+            std::printf("FAIL: a won-roll fetch mark outlived its removed object\\n");
+            return 1;
+        }
+    }""" if has_won_mark else ""
 
-        # Compile and run the extracted IsAbandoned / NotePlayerOrder / LeftItemForPlayer bodies.
+        store = function_body(read(LOOT), "StoreLootAction::Execute")
+        loop_at = store.index("for (uint8 i = 0; i < items; ++i)")
+        early = re.findall(
+            r"^\s*(bool const playerOrdered = lootStack->TakePlayerOrder\(guid\);|bool const wonLootFetch = lootStack->TakeWonLootFetch\(guid\);)\s*$",
+            store[:loop_at], re.M)
+        early_code = "\n    ".join(line.strip() for line in early) if early else \
+            "bool const playerOrdered = false; // old code: the marks were read after the item loop\n" \
+            "    bool const wonLootFetch = false;"
+        decision_begin = store.index("if (IsQuestOrDungeonKeyItem(bot, ai, proto, dungeonMap))")
+        decision_end = store.index("Player* master = ai->GetMaster();", decision_begin)
+        decision = store[decision_begin:decision_end].rstrip()
+
+        # Compile and run the extracted stack marks and the real StoreLootAction item decision.
         cpp = """
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <set>
 #include <utility>
 #include "forever/src/host/TbPartyChatPure.h"
 
@@ -223,6 +277,13 @@ struct ObjectGuid {
     bool operator<(ObjectGuid const& other) const { return raw < other.raw; }
 };
 
+struct LootTarget {
+    ObjectGuid guid;
+    LootTarget(ObjectGuid g, bool = false) : guid(g) {}
+    bool operator<(LootTarget const& other) const { return guid < other.guid; }
+};
+struct LootTargetList : std::set<LootTarget> {};
+
 static time_t g_now = 1000;
 static time_t FakeTime() { return g_now; }
 #define time(x) FakeTime()
@@ -231,45 +292,197 @@ struct StubStack
 {
     static constexpr uint32 MAX_APPROACH_FAILURES = 3;
     static constexpr time_t APPROACH_FAILURE_TTL = 120;
+    LootTargetList availableLoot;
     std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
     std::map<ObjectGuid, time_t> playerOrders;
     std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
-
-    void Remove(ObjectGuid) {}
-
-    bool IsAbandoned(ObjectGuid guid) """ + is_abandoned + """
-
-    void NotePlayerOrder(ObjectGuid guid) """ + note_order + """
-
-    void LeftItemForPlayer(ObjectGuid guid, uint32 itemId) """ + left_item + """
+""" + won_field + members + """
 };
+
+struct Player { std::string GetName() const { return "bot"; } };
+struct PlayerbotAI {};
+struct ItemTemplate {};
+struct Loot {};
+struct WorldObject {};
+struct Group {};
+struct LogStub { template <class... A> void outDebug(const char*, A...) {} };
+static LogStub sLog;
+
+static bool g_playerCanTake = true;
+static bool IsQuestOrDungeonKeyItem(Player*, PlayerbotAI*, ItemTemplate*, bool) { return true; }
+static bool RealPartyPlayerCanTakeItem(Player*, WorldObject*, Group*, Loot*, uint8_t, uint32, uint32)
+{
+    return g_playerCanTake;
+}
+
+struct WindowOut { bool took = false; bool left = false; bool announce = false; };
+
+static WindowOut RunWindow(StubStack* lootStack, ObjectGuid guid, uint32 itemid,
+    bool commanderOrder, bool isWonItem, bool slotIsFfa)
+{
+    WindowOut out;
+    Player botObj;
+    Player* bot = &botObj;
+    PlayerbotAI* ai = nullptr;
+    ItemTemplate* proto = nullptr;
+    bool dungeonMap = false;
+    TortoiseBots::partychat::pure::GroupFacts lootGroupFacts;
+    lootGroupFacts.hasRealPlayer = true;
+    lootGroupFacts.members = 5;
+    WorldObject* lootSource = nullptr;
+    Group* lootGroup = nullptr;
+    Loot* loot = nullptr;
+    uint8_t itemindex = 0;
+    uint32 itemcount = 1;
+    bool leftAnyForPlayer = false;
+    bool announceQuestItem = false;
+    """ + early_code + """
+    (void)playerOrdered;
+    (void)wonLootFetch;
+    for (int pass = 0; pass < 1; ++pass)
+    {
+        """ + decision + """
+        out.took = true;
+    }
+    out.left = leftAnyForPlayer;
+    out.announce = announceQuestItem;
+    return out;
+}
 
 int main()
 {
-    StubStack stack;
-    ObjectGuid left;
-    left.raw = 7;
-    ObjectGuid other;
-    other.raw = 9;
-    g_now = 1000;
-    stack.LeftItemForPlayer(left, 5000);
-    stack.LeftItemForPlayer(other, 6000);
-    if (!stack.IsAbandoned(left))
     {
-        std::printf("FAIL: the leave window is not active (test setup)\\n");
-        return 1;
+        // Order inside the 60 s leave window: the item is taken, not left again.
+        StubStack stack;
+        ObjectGuid left;
+        left.raw = 1;
+        ObjectGuid other;
+        other.raw = 2;
+        g_now = 1000;
+        stack.LeftItemForPlayer(left, 5000);
+        stack.LeftItemForPlayer(other, 6000);
+        if (!stack.IsAbandoned(left))
+        {
+            std::printf("FAIL setup: the leave window is not active\\n");
+            return 1;
+        }
+        stack.NotePlayerOrder(left);
+        if (stack.IsAbandoned(left))
+        {
+            std::printf("FAIL: a player's order did not clear the source's leave window\\n");
+            return 1;
+        }
+        if (!stack.IsAbandoned(other))
+        {
+            std::printf("FAIL: a player's order cleared another source's leave window\\n");
+            return 1;
+        }
+        WindowOut w = RunWindow(&stack, left, 5000, false, false, false);
+        if (w.left || !w.took)
+        {
+            std::printf("FAIL: an order inside the 60 s window left the quest item for the player\\n");
+            return 1;
+        }
     }
-    stack.NotePlayerOrder(left);
-    if (stack.IsAbandoned(left))
     {
-        std::printf("FAIL: a player's order did not clear the 60 s leave window (N1)\\n");
-        return 1;
+        // Order after the 60 s leave window: still taken (the order erases the expired entry).
+        StubStack stack;
+        ObjectGuid guid;
+        guid.raw = 3;
+        g_now = 1000;
+        stack.LeftItemForPlayer(guid, 5001);
+        g_now = 1060;
+        if (!stack.LeftItemForPlayerDue(guid, 5001))
+        {
+            std::printf("FAIL setup: the leave window is not over\\n");
+            return 1;
+        }
+        stack.NotePlayerOrder(guid);
+        WindowOut w = RunWindow(&stack, guid, 5001, false, false, false);
+        if (w.left || !w.took)
+        {
+            std::printf("FAIL: an order after the 60 s window left the quest item for the player\\n");
+            return 1;
+        }
     }
-    if (!stack.IsAbandoned(other))
     {
-        std::printf("FAIL: a player's order cleared another source's leave window\\n");
-        return 1;
+        // The automatic won-roll pass is not a player order: the quest item stays for the player.
+        StubStack stack;
+        ObjectGuid guid;
+        guid.raw = 4;
+        g_now = 2000;
+        """ + won_note + """
+        WindowOut w = RunWindow(&stack, guid, 5002, false, false, false);
+        if (!w.left || w.took)
+        {
+            std::printf("FAIL: the automatic won-roll pass took a quest item the player could take\\n");
+            return 1;
+        }""" + won_used_up + """
     }
+    {
+        // Two bots: only the bot that got the order takes the quest item.
+        StubStack ordered;
+        StubStack plain;
+        ObjectGuid guid;
+        guid.raw = 5;
+        g_now = 3000;
+        ordered.NotePlayerOrder(guid);
+        WindowOut a = RunWindow(&ordered, guid, 5003, false, false, false);
+        WindowOut b = RunWindow(&plain, guid, 5003, false, false, false);
+        if (a.left || !a.took)
+        {
+            std::printf("FAIL: the ordered bot left the quest item\\n");
+            return 1;
+        }
+        if (!b.left || b.took)
+        {
+            std::printf("FAIL: a bot without the order took the quest item\\n");
+            return 1;
+        }
+    }
+    {
+        // The mark is per object and used up by the one window it ordered.
+        StubStack stack;
+        ObjectGuid x;
+        x.raw = 6;
+        ObjectGuid y;
+        y.raw = 7;
+        g_now = 4000;
+        stack.NotePlayerOrder(x);
+        WindowOut onOther = RunWindow(&stack, y, 5004, false, false, false);
+        if (!onOther.left || onOther.took)
+        {
+            std::printf("FAIL: an order on one object coloured another object\\n");
+            return 1;
+        }
+        WindowOut onOrdered = RunWindow(&stack, x, 5005, false, false, false);
+        if (onOrdered.left || !onOrdered.took)
+        {
+            std::printf("FAIL: the order did not take its own object's quest item\\n");
+            return 1;
+        }
+        WindowOut again = RunWindow(&stack, x, 5006, false, false, false);
+        if (!again.left || again.took)
+        {
+            std::printf("FAIL: one order covered a second window on the same object\\n");
+            return 1;
+        }
+    }
+    {
+        // The mark is used up when the object is removed (gone).
+        StubStack stack;
+        ObjectGuid guid;
+        guid.raw = 8;
+        g_now = 5000;
+        stack.NotePlayerOrder(guid);
+        stack.Remove(guid);
+        WindowOut w = RunWindow(&stack, guid, 5007, false, false, false);
+        if (!w.left || w.took)
+        {
+            std::printf("FAIL: an order outlived its removed object\\n");
+            return 1;
+        }
+    }""" + won_gone + """
     std::printf("OK\\n");
     return 0;
 }
@@ -291,6 +504,25 @@ int main()
         finally:
             pathlib.Path(src_path).unlink(missing_ok=True)
             pathlib.Path(exe_path).unlink(missing_ok=True)
+
+        # The window reads and consumes the player-order mark once, before the item loop, and
+        # reuses it for the window-end verdict; the automatic won-roll pass marks its own way.
+        self.assertIn("bool const playerOrdered = lootStack->TakePlayerOrder(guid);", store[:loop_at])
+        self.assertIn("bool const wonLootFetch = lootStack->TakeWonLootFetch(guid);", store[:loop_at])
+        self.assertNotIn("TakePlayerOrder(guid)", store[loop_at:],
+                         "the mark must be read before the item loop, not after it")
+        self.assertIn("if (playerOrder)\n        lootStack->NotePlayerOrder(guid);", read(ADD_LOOT),
+                      "the chat loot order sets the player-order mark before the bot reaches the window")
+        self.assertIn("DecideAfterLootWindow(false, itemsTaken || gold, playerOrdered || wonLootFetch)", store)
+        self.assertIn("lootFacts.explicitOrder = commanderOrder || playerOrdered", store)
+        roll = function_body(read(LOOT_ROLL), "ServicePendingWonLoot")
+        at = roll.index("if (hireMayLoot && (!itr->queuedForLoot || explicitPlayerOrder))")
+        block = roll[at:roll.index("bool const added = lootStack->Add(", at)]
+        self.assertIn("if (explicitPlayerOrder)", block)
+        self.assertIn("lootStack->NotePlayerOrder(itr->lootGuid);", block)
+        self.assertIn("lootStack->NoteWonLootFetch(itr->lootGuid);", block)
+        self.assertLess(block.index("if (explicitPlayerOrder)"), block.index("NotePlayerOrder"))
+        self.assertLess(block.index("NotePlayerOrder"), block.index("NoteWonLootFetch"))
 
     def test_text_loader_extension(self):
         h = read(BOT_TEXTS_H)

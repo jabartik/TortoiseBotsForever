@@ -112,10 +112,17 @@ namespace ai
         void Abandon(ObjectGuid guid);
         // A player's explicit "loot" order on this object: it clears the failure memory and any
         // left-for-player window on this source so an earlier abandon or leave cannot silently
-        // veto the order, and marks the object so the window it opens does not record a new
-        // abandon (TakePlayerOrder consumes the mark).
+        // veto the order, and marks the object so the window it opens takes its quest/key items
+        // and does not record a new abandon (StoreLootAction consumes the mark before the item
+        // loop; Remove/Abandon/Clear also drop it).
         void NotePlayerOrder(ObjectGuid guid);
         bool TakePlayerOrder(ObjectGuid guid);
+        // The automatic won-roll pass queuing a source for a roll this bot won: it clears the
+        // failure memory so an earlier abandon cannot veto the fetch, but it is not a player
+        // order: the window still leaves a quest/key item for the real player and does not
+        // clear the leave window (TakeWonLootFetch consumes the mark).
+        void NoteWonLootFetch(ObjectGuid guid);
+        bool TakeWonLootFetch(ObjectGuid guid);
         // A quest/key item left on this source for a real player of the party: the source stays out of the
         // stack for the leave window (60 s), then reopens so the bot takes the item when it may.
         void LeftItemForPlayer(ObjectGuid guid, uint32 itemId);
@@ -133,6 +140,7 @@ namespace ai
         LootTargetList availableLoot;
         std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
         std::map<ObjectGuid, time_t> playerOrders;
+        std::map<ObjectGuid, time_t> wonLootFetches;
         std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
     };
 

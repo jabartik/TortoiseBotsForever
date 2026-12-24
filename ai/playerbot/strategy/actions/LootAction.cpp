@@ -625,7 +625,9 @@ bool StoreLootAction::Execute(Event& event)
         // player's explicit loot order is only unqueued, so the order is never silently
         // vetoed by a transient refusal (TOO_FAR, a scripted mob not yet lootable).
         LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
-        if (DecideAfterLootWindow(true, false, lootStack->TakePlayerOrder(guid)) == LootWindowVerdict::Abandon)
+        bool const orderedWindow = lootStack->TakePlayerOrder(guid);
+        bool const wonFetchWindow = lootStack->TakeWonLootFetch(guid);
+        if (DecideAfterLootWindow(true, false, orderedWindow || wonFetchWindow) == LootWindowVerdict::Abandon)
             lootStack->Abandon(guid);
         else
             lootStack->Remove(guid);
@@ -709,6 +711,13 @@ bool StoreLootAction::Execute(Event& event)
         sPlayerbotAIConfig.logEvent(ai, "LootMoney", std::to_string(gold), std::to_string(guid.GetEntry()),
             lootSourceType, lootSourceName);
     }
+
+    // A player's explicit order mark (chat "loot", a run or command order, a player-ordered
+    // won-roll sweep) is read and used up once for this window: every quest/key item on the
+    // ordered source is taken, inside or after the 60 s leave window. The automatic won-roll
+    // pass has its own mark (NoteWonLootFetch) and never counts as an order.
+    bool const playerOrdered = lootStack->TakePlayerOrder(guid);
+    bool const wonLootFetch = lootStack->TakeWonLootFetch(guid);
 
     for (uint8 i = 0; i < items; ++i)
     {
@@ -814,7 +823,7 @@ bool StoreLootAction::Execute(Event& event)
             TortoiseBots::partychat::pure::LootFacts lootFacts;
             lootFacts.group = lootGroupFacts;
             lootFacts.itemStartsOrServesQuestOrKey = true;
-            lootFacts.explicitOrder = commanderOrder;
+            lootFacts.explicitOrder = commanderOrder || playerOrdered;
             lootFacts.wonItem = isWonItem;
             lootFacts.personalCopy = slotIsFfa;
             lootFacts.leftForPlayerExpired = lootStack && lootStack->LeftItemForPlayerDue(guid, itemid);
@@ -975,12 +984,13 @@ bool StoreLootAction::Execute(Event& event)
     // re-queue it and re-open the same empty window. A player's explicit order is only
     // unqueued and keeps its open count (LootWindowPolicy). A source with an item left for a
     // real player stays out of the stack for the 60 s leave window instead (LeftItemForPlayer).
-    bool const playerOrdered = lootStack->TakePlayerOrder(guid);
+    // The order mark was read and used up before the item loop (playerOrdered); a won-loot
+    // fetch keeps its open count too, but is not an order.
     if (leftAnyForPlayer)
         lootStack->ForgetFailures(guid);
     else
     {
-        switch (DecideAfterLootWindow(false, itemsTaken || gold, playerOrdered))
+        switch (DecideAfterLootWindow(false, itemsTaken || gold, playerOrdered || wonLootFetch))
         {
         case LootWindowVerdict::ForgetFailures:
             lootStack->ForgetFailures(guid);

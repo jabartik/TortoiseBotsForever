@@ -855,6 +855,34 @@ bool LootObjectStack::TakePlayerOrder(ObjectGuid guid)
     return fresh;
 }
 
+void LootObjectStack::NoteWonLootFetch(ObjectGuid guid)
+{
+    time_t now = time(0);
+
+    // Drop aged-out marks (a handful of entries at most, only on a won-loot fetch).
+    for (std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.begin(); i != wonLootFetches.end();)
+    {
+        if (now - i->second > APPROACH_FAILURE_TTL)
+            i = wonLootFetches.erase(i);
+        else
+            ++i;
+    }
+
+    approachFailures.erase(guid);
+    wonLootFetches[guid] = now;
+}
+
+bool LootObjectStack::TakeWonLootFetch(ObjectGuid guid)
+{
+    std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.find(guid);
+    if (i == wonLootFetches.end())
+        return false;
+
+    bool const fresh = time(0) - i->second <= APPROACH_FAILURE_TTL;
+    wonLootFetches.erase(i);
+    return fresh;
+}
+
 bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
 {
     if (!TortoiseBots::HireMayLoot(TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
@@ -890,6 +918,11 @@ void LootObjectStack::Remove(ObjectGuid guid)
     LootTargetList::iterator i = availableLoot.find(guid);
     if (i != availableLoot.end())
         availableLoot.erase(i);
+
+    // A mark belongs to one bot, one object and one order: a removed or finished object
+    // never passes its order (or won-loot fetch) on to a later window on the same guid.
+    playerOrders.erase(guid);
+    wonLootFetches.erase(guid);
 }
 
 void LootObjectStack::Clear()
@@ -898,6 +931,7 @@ void LootObjectStack::Clear()
     availableLoot.clear();
     approachFailures.clear();
     playerOrders.clear();
+    wonLootFetches.clear();
 }
 
 bool LootObjectStack::CanLoot(float maxDistance)
