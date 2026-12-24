@@ -1978,12 +1978,20 @@ bool RunRecallTrigger::IsActive()
     }
     // The key first: with 0 no run table is read and the walk keeps its weight.
     if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", true, true))
+    {
+        recallCastUntilMs = 0;
+        recallCastSpent = false;
         return false;
+    }
     ai::RunRecallFacts f;
     f.keyOn = true;
     f.recalled = TortoiseBots::run::RunRecallOf(bot);
     if (!f.recalled)
+    {
+        recallCastUntilMs = 0;
+        recallCastSpent = false;
         return false;
+    }
     for (Unit* attacker : bot->getAttackers())
         if (attacker && attacker->IsAlive())
         {
@@ -1991,6 +1999,25 @@ bool RunRecallTrigger::IsActive()
             break;
         }
     f.casting = bot->IsNonMeleeSpellCast(false, false, true);
+    // A recalled member finishes at most the cast it was running, then walks: a cast chain that starts the next cast in
+    // the same tick the last one ends must not hold the recall walk for good.
+    if (f.casting && !recallCastSpent)
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        if (recallCastUntilMs == 0)
+        {
+            Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            if (!cast)
+                cast = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+            uint32 const remaining = cast ? cast->GetTimer() : 0;
+            recallCastUntilMs = nowMs + (remaining > 0 ? remaining : 1);
+        }
+        else if (nowMs >= recallCastUntilMs)
+            recallCastSpent = true;
+    }
+    else if (!f.casting)
+        recallCastSpent = true;
+    f.castElapsed = f.casting && recallCastSpent;
     if (PlayerbotAI::IsHeal(bot))
     {
         Unit* const hurt = AI_VALUE(Unit*, "party member to heal");

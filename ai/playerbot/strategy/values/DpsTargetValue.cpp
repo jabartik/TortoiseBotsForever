@@ -19,6 +19,9 @@
 #include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/policy/combat/PackSafeKillPolicy.h"
+#include "playerbot/policy/combat/MeleeTankFallbackPolicy.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "Map.h"
 #include "PhasingHandler.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
@@ -1040,6 +1043,52 @@ Unit* DpsTargetValue::Calculate()
             return linkedScan.units[pick];
         if (linkedHold)
             return nullptr; // a held group with no member above param % in reach: wait for the equalise
+    }
+
+    // A melee damage dealer whose own target cannot be reached or seen for more than about 5 s takes the enemy the tank
+    // fights (a stand-pull leash hold counts as not reachable).
+    if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot) && !ai->IsRanged(bot))
+    {
+        Unit* const own = AI_VALUE(Unit*, "current target");
+        Unit* const tankEnemy = GetGroupTankTarget(ai);
+        bool stuck = false;
+        if (own && own->IsInWorld() && own->GetMapId() == bot->GetMapId() && own->IsAlive() &&
+            !bot->IsWithinMeleeRange(own))
+        {
+            stuck = !bot->IsWithinLOSInMap(own) ||
+                (own->IsCreature() && own->ToCreature()->CanNotReachTarget());
+            if (!stuck)
+            {
+                ai::StandPullLeash leash;
+                bool tankFighting = false;
+                std::uint64_t tankTargetGuid = 0;
+                if (TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTargetGuid))
+                    stuck = ai::StandPullLeashHoldsTarget(ai, bot, own, sPlayerbotAIConfig.meleeDistance, true, leash,
+                        tankFighting, tankTargetGuid);
+            }
+        }
+        std::uint32_t const nowMs = WorldTimer::getMSTime();
+        if (!own || !stuck)
+        {
+            stuckTarget = ObjectGuid();
+            stuckSinceMs = 0;
+        }
+        else if (stuckTarget != own->GetGUID())
+        {
+            stuckTarget = own->GetGUID();
+            stuckSinceMs = nowMs;
+        }
+        ai::MeleeTankFallbackFacts fallback;
+        fallback.meleeDamageDealer = true;
+        fallback.hasOwnTarget = own != nullptr;
+        fallback.ownTargetStuck = stuck;
+        fallback.tankTargetUsable = tankEnemy && tankEnemy->IsAlive() && tankEnemy->IsInWorld() &&
+            tankEnemy->GetMapId() == bot->GetMapId();
+        fallback.tankTargetIsOwn = tankEnemy && own && tankEnemy == own;
+        fallback.stuckMs = (stuck && own && stuckTarget == own->GetGUID() && stuckSinceMs != 0)
+            ? nowMs - stuckSinceMs : 0;
+        if (ai::MeleeTakesTankTarget(fallback))
+            return tankEnemy;
     }
 
     if (!tankTargetRead)

@@ -20,6 +20,21 @@ int main()
     CHECK(!without([](ai::RunRecallFacts& g) { g.recalled = false; }));
     CHECK(!without([](ai::RunRecallFacts& g) { g.hasAttacker = false; }));
     CHECK(!without([](ai::RunRecallFacts& g) { g.casting = true; }));
+    // A recalled member finishes at most the cast it was running, then walks: the next chained cast does not hold it.
+    {
+        ai::RunRecallFacts g = f;
+        g.casting = true;
+        CHECK(!ai::RunRecallWalksFirst(g));
+        g.castElapsed = true;
+        CHECK(ai::RunRecallWalksFirst(g));
+        g.recalled = false;
+        CHECK(!ai::RunRecallWalksFirst(g));
+        g = f;
+        g.castElapsed = true;
+        CHECK(ai::RunRecallWalksFirst(g));
+        g.keyOn = false;
+        CHECK(!ai::RunRecallWalksFirst(g));
+    }
     CHECK(!without([](ai::RunRecallFacts& g) { g.healNeeded = true; }));
 
     // The lead tank's walk back (TortoiseBots.Run.StandHoldWalkFirst). Members: the tank, the healers, then damage dealers.

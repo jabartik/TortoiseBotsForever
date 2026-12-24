@@ -123,6 +123,57 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
         bot->GetCombatReach());
 }
 
+// How long this bot's reach has been held off this target by an unseen idle pack: the wanted hold is bounded
+// (StandPullMeleeIdlePackHold / StandPullTankIdlePackHold). Not near: the clock clears.
+static std::uint32_t StandPullIdlePackHoldElapsedMs(Player* bot, Unit* target, bool near)
+{
+    struct HoldClock
+    {
+        std::uint64_t targetKey = 0;
+        std::uint32_t sinceMs = 0;
+    };
+    thread_local std::unordered_map<std::uint64_t, HoldClock> clocks;
+    if (!bot || !target)
+        return 0;
+    std::uint64_t const key = TortoiseBots::guid::Key(bot->GetGUID());
+    if (!near)
+    {
+        if (!clocks.empty())
+            clocks.erase(key);
+        return 0;
+    }
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    std::uint64_t const targetKey = TortoiseBots::guid::Key(target->GetGUID());
+    auto const held = clocks.find(key);
+    if (held == clocks.end() || held->second.targetKey != targetKey)
+    {
+        if (clocks.size() > 4096)
+            clocks.clear();
+        clocks[key] = HoldClock{targetKey, nowMs};
+        return 0;
+    }
+    return nowMs - held->second.sinceMs;
+}
+
+// Whether a tank of `bot`'s party stands within its own melee reach of `target`: the enemy is at the tank.
+static bool StandPullTargetAtTank(Player* bot, Unit* target)
+{
+    if (!bot || !target)
+        return false;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
+            member->GetMapId() != bot->GetMapId())
+            continue;
+        if (PlayerbotAI::IsTank(member, true) && member->IsWithinMeleeRange(target))
+            return true;
+    }
+    return false;
+}
+
 // Whether `target` stands inside an idle unit's waking range plus the member's reach (StandPullTargetNearIdlePack): a walk
 // toward it wakes the pack beside it. The read is the support walk's own (possible targets no los), every idle unit of it but the
 // target itself, asked one by one until one covers it: no fixed number of units is read (the dangerous one need not come first).
@@ -186,6 +237,8 @@ bool StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPull
     ObjectGuid blocker;
     if (leash.on)
         facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);
+    facts.targetNearIdlePackMs = StandPullIdlePackHoldElapsedMs(bot, target, facts.targetNearIdlePack);
+    facts.targetAtTank = facts.tankReaches;
     if (ai::StandPullTankReach(leash, facts) == ai::StandPullReach::Free)
         return false;
     // The report names this unit and the idle unit that held the walk; the run reads both on its own tick, after refreshing the leash's
@@ -485,6 +538,8 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     // margin is the reach its walk ends at.
     if (facts.melee)
         facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, reachYd);
+    facts.targetNearIdlePackMs = StandPullIdlePackHoldElapsedMs(bot, target, facts.targetNearIdlePack);
+    facts.targetAtTank = facts.targetNearIdlePack && StandPullTargetAtTank(bot, target);
     facts.reachYd = reachYd;
     facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
     Unit* const victim = target->GetVictim();
@@ -601,6 +656,10 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    if (facts.melee)
+        facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, reachYd);
+    facts.targetNearIdlePackMs = StandPullIdlePackHoldElapsedMs(bot, target, facts.targetNearIdlePack);
+    facts.targetAtTank = facts.targetNearIdlePack && StandPullTargetAtTank(bot, target);
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
     StandPullReach verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
     if (verdict == StandPullReach::Free)

@@ -25,6 +25,11 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+
+    private:
+        // A melee damage dealer whose own target cannot be reached or seen takes the tank's enemy after kMeleeTankFallbackMs.
+        ObjectGuid stuckTarget;
+        std::uint32_t stuckSinceMs = 0;
     };
 
     class DpsAoeTargetValue : public RtiTargetValue

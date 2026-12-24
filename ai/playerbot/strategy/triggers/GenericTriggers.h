@@ -1387,6 +1387,12 @@ namespace ai
         RunRecallTrigger(PlayerbotAI* ai) : ReturnToStayPositionTrigger(ai) { checkInterval = 1; }
 
         virtual bool IsActive() override;
+
+    private:
+        // The cast that was running when the recall arrived: it may finish; the next cast it chains into does not hold
+        // the walk again (RunRecallPolicy.h castElapsed).
+        uint32 recallCastUntilMs = 0;
+        bool recallCastSpent = false;
     };
 
     class ReturnToPullPositionTrigger : public Trigger

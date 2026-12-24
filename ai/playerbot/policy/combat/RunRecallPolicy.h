@@ -16,12 +16,13 @@ struct RunRecallFacts
     bool recalled = false;      // the run has this member's recall walk out
     bool hasAttacker = false;   // a living unit attacks it
     bool casting = false;       // a cast under way finishes first
+    bool castElapsed = false;   // the cast that was running when the recall came has finished (at most one cast)
     bool healNeeded = false;    // it is a healer and somebody is below the critical health
 };
 
 inline bool RunRecallWalksFirst(RunRecallFacts const& f)
 {
-    return f.keyOn && f.recalled && f.hasAttacker && !f.casting && !f.healNeeded;
+    return f.keyOn && f.recalled && f.hasAttacker && (!f.casting || f.castElapsed) && !f.healNeeded;
 }
 
 // The lead tank's walk back to a stand pull's hold point (TortoiseBots.Run.StandHoldWalkFirst, default off). His attacks
