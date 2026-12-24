@@ -1,4 +1,5 @@
 #include "host/TbSpellChains.h"
+#include "host/TbSpellChainLinks.h"
 
 #include "DB2Stores.h"
 #include "Log.h"
@@ -37,7 +38,7 @@ struct ChainTable
     struct Rejected { uint32 required, taught; char const* why; };
     std::vector<Rejected> rejected;
     TrainerLinkStats trainer;
-    uint32 coreLinks = 0, skillLinks = 0, trainerLinks = 0, quarantinedSpells = 0, disagree = 0;
+    uint32 coreLinks = 0, skillLinks = 0, trainerLinks = 0, moduleLinks = 0, quarantinedSpells = 0, disagree = 0;
     std::string summary;
 };
 
@@ -179,6 +180,25 @@ std::string SpellNameOf(uint32 id)
     return info && info->SpellName && (*info->SpellName)[LOCALE_enUS] ? (*info->SpellName)[LOCALE_enUS] : "?";
 }
 
+// The module's links (TbSpellChainLinks.h) win over the data's: a data link out of the same lower spell or into the same
+// higher spell is dropped, so a fork in the data cannot set the whole group aside again. Returns how many were added.
+uint32 AddModuleLinks(std::vector<SpellChainLink>& links)
+{
+    std::vector<SpellChainLink> added;
+    for (ModuleChainLink const& link : kExtraChainLinks)
+        if (sSpellMgr->GetSpellInfo(link.lower, DIFFICULTY_NONE) && sSpellMgr->GetSpellInfo(link.higher, DIFFICULTY_NONE))
+            added.push_back({ link.lower, link.higher, SpellChainSource::Module });
+    links.erase(std::remove_if(links.begin(), links.end(), [&added](SpellChainLink const& have)
+    {
+        return std::any_of(added.begin(), added.end(), [&have](SpellChainLink const& own)
+        {
+            return own.lower == have.lower || own.higher == have.higher;
+        });
+    }), links.end());
+    links.insert(links.end(), added.begin(), added.end());
+    return uint32(added.size());
+}
+
 ChainTable const* BuildChainTable()
 {
     auto* table = new ChainTable();
@@ -210,12 +230,14 @@ ChainTable const* BuildChainTable()
     table->trainerLinks = strict.stats.accepted;
     std::vector<SpellChainLink> strictLinks = links;
     strictLinks.insert(strictLinks.end(), strict.links.begin(), strict.links.end());
+    table->moduleLinks = AddModuleLinks(strictLinks);
     SpellChainResult built = MaterializeSpellChains(strictLinks);
 
     {
         TrainerLinkResult loose = TrainerLinks(false);
         std::vector<SpellChainLink> looseLinks = links;
         looseLinks.insert(looseLinks.end(), loose.links.begin(), loose.links.end());
+        AddModuleLinks(looseLinks);
         SpellChainResult const looseBuilt = MaterializeSpellChains(looseLinks);
         std::set<std::vector<uint32>> have;
         for (SpellChainList const& chain : built.chains)
@@ -255,7 +277,7 @@ ChainTable const* BuildChainTable()
     TrainerLinkStats const& t = table->trainer;
     std::ostringstream out;
     out << table->chains.size() << " chains, " << table->nodes.size() << " ranked spells; links " << table->coreLinks << " core + " << table->skillLinks
-        << " skill-line + " << table->trainerLinks << " trainer; trainer links seen " << t.seen << ", accepted " << t.accepted << ", rejected: not a class trainer "
+        << " skill-line + " << table->trainerLinks << " trainer + " << table->moduleLinks << " module; trainer links seen " << t.seen << ", accepted " << t.accepted << ", rejected: not a class trainer "
         << t.notClassTrainer << ", no family flags " << t.noFamilyFlags << ", not in one class skill line " << t.notSameClassLine << ", family differs " << t.familyDiffers
         << ", flags differ " << t.flagsDiffer << ", effect shape differs " << t.shapeDiffers << ", level not lower " << t.levelNotLower << " (spell missing " << t.missingSpell
         << "); quarantined components " << table->quarantined.size() << " (" << table->quarantinedSpells << " spells); rank differences " << table->disagree
