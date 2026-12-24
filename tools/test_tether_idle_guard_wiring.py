@@ -91,7 +91,9 @@ class GuardInTheSupervise(unittest.TestCase):
 
     def test_partial_paths_are_rejected_by_the_wake_and_ring_reads(self):
         reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        self.assertEqual(reach.count("to.IsPathTo(route)"), 2)
+        self.assertEqual(reach.count("to.IsPathTo(route)"), 3)
+        self.assertIn("bool const reaches = route.size() >= 2 && to.IsPathTo(route);",
+                      function_body(reach, "bool ai::BuffWalkRefused("))
         wake = function_body(reach, "static bool FightTetherWalkWakesIdle(")
         self.assertIn("route.size() < 2 || !to.IsPathTo(route)", wake)
         self.assertIn("route.size() < 2 || !to.IsPathTo(route) || FightTetherRouteWakesIdle(route, packs)", self.body)
