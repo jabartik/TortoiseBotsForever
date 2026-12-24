@@ -20,7 +20,7 @@
 
 namespace ai
 {
-    // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies, server-led dungeon run
+    // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies, five-man instances
     // only; the sight of one; the spots other members took).
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);

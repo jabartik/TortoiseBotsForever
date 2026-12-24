@@ -23,6 +23,12 @@
 #include "Phasing/PhasingHandler.h"
 using namespace ai;
 
+namespace ai
+{
+    // Defined in ReachTargetActions.cpp.
+    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+}
+
 namespace
 {
     // Follow range plus this is the farthest a core follow of a formation spot reaches from its target.
@@ -126,10 +132,17 @@ bool FollowAction::Execute(Event& event)
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
                 // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: behind the leader
-                // (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
+                // at the ordinary follow distance, or on his far side from an idle enemy the spot behind him would wake.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
                 if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
-                    moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                {
+                    std::vector<StandPullIdlePack> idle;
+                    FormationIdlePacksRead(ai, bot, idle);
+                    float const yd = ai->GetRange("follow") + bot->GetCombatReach() + followTarget->GetCombatReach();
+                    moved = Follow(followTarget, ai->GetRange("follow"), FormationStationRefusedFollowAngle(
+                        followTarget->GetPositionX(), followTarget->GetPositionY(), followTarget->GetPositionZ(),
+                        followTarget->GetOrientation(), yd, idle.data(), idle.size()));
+                }
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }

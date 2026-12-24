@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Dungeons: your bots no longer walk to a place in the formation that would wake a waiting pack when you lead them yourself. They stand closer to you or behind you instead and follow as soon as you move on (five-man instances; raids and the open world are unchanged; #1265)
+- Dungeons: your bots no longer walk to a place in the formation that would wake a waiting pack when you lead them yourself. They stand closer to you, behind you or on your other side instead, and follow as soon as you move on (five-man instances; raids and the open world are unchanged; #1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
