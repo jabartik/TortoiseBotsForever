@@ -40,7 +40,7 @@ std::map<ObjectGuid, Memory> g_memories;      // by the player's character
 
 uint32 Minutes()
 {
-    return uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.ReturnBotsMinutes", 0), 0, 1440));
+    return uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.ReturnBotsMinutes", 10), 0, 1440));
 }
 
 bool Due(Memory const& memory)
