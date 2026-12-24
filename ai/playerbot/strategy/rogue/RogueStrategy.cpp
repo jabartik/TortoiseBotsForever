@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"  // RunRoleOf
 #include "RogueMultipliers.h"
 #include "RogueStrategy.h"
 
@@ -607,8 +608,9 @@ public:
             // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
             // and takes nobody out of stealth.
             (actionName == "return to stay position") ||
-            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing.
-            (actionName == "formation station") ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. In a
+            // dungeon run only: elsewhere a slot is read against no idle pack.
+            ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::None) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "reach sap") ||
