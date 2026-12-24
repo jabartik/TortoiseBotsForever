@@ -2489,6 +2489,23 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
         return false;
     if (!FightTetherWalkBack(tether, m, wx, wy, wz, FightTetherWalkDirect(walked)))
         return false; // a cast under way
+    // The walk's end gets its own floor before anything is asked about it: the reference's height beside the reference lies
+    // under a ramp or over a step, and the core walks to it as asked (a knockback from under the floor then drops the bot to
+    // whatever lies below).
+    auto endFloor = [&](float probeZ, float& z)
+    {
+        WorldPosition const point(bot->GetMapId(), wx, wy, probeZ);
+        if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
+            return false;
+        z = GetHeightCompat(bot->GetMap(), wx, wy, probeZ);
+        return z > INVALID_HEIGHT;
+    };
+    auto wetEnd = [&]
+    {
+        WorldPosition const point(bot->GetMapId(), wx, wy, wz);
+        return bot->IsInWater() || point.isInWater() || point.isUnderWater();
+    };
+    bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
     // The hazard covering the walk point, if any: hazard avoidance comes first at the member's own feet, and one that covers only the
     // point the walk heads for shortens the walk below. The rejection is still counted, like a ring's: a point a hazard covers for
     // good (the bot's own spot in a damaging liquid, the escape action's to leave) must not freeze the walk-back on the same point.
@@ -2498,6 +2515,14 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // fetching a pack, a walk toward it takes the healer away from the stand and is still headway).
     if (!FightTetherNoteWalkHeadway(walked, FightTetherHeadwayDist(tether, m), now))
         return false; // no headway for a while: the member is left to its own movement
+    // No floor near: no walk. The refusal comes after the headway note and so counts as none, and the direct walk and the
+    // backoff apply.
+    if (!floored)
+    {
+        sLog.outString("TortoiseBots: the fight tether does not walk %s: no floor at %.1f %.1f near %.1f", bot->GetName().c_str(),
+            wx, wy, wz);
+        return false;
+    }
     // TetherIdleGuard (Fix B, brd-r23-1217): a walk back whose end point or route wakes an idle pack is not made. The walk tries a ring of
     // points about its reference instead, nearest the member first (ai::FightTetherIdleRingPick); none fits: no walk. The refusal counts as
     // headway, like the keep-out veto below, so the direct walk and the backoff still engage. Key off: nothing here is read.
@@ -2582,6 +2607,9 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
         if (hazardAtMember || !ShortenOutOfHazards(ai, bot, tether, m, wx, wy, wz))
             return false;
         hazardShortened = true;
+        // The shortening moved the point: its floor again, wanted at the height it had (a ring pick's own), never another one.
+        if (!ai::FightTetherFloorNear(wz, ai::kWalkFloorLineBandYd, wetEnd(), endFloor, wz))
+            return false;
     }
     // ShortenOutOfHazards moves the point on the straight member line, off the route the guard read: a shortened point or its new
     // route can wake an idle pack, so the guard tries the same ring once more before refusing the walk.

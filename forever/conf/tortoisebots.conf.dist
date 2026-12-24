@@ -1850,6 +1850,17 @@ TortoiseBots.Run.LootAheadInCombat = 1
 TortoiseBots.Run.TetherIdleGuard = 1
 
 #
+#    TortoiseBots.Run.ThrownFloorNet
+#        Description: A bot that a knockback or a pull catches under a floor (a ramp it stands a little below) is put back on that floor
+#                     instead of dropping through to whatever lies under it: same spot, at most 4 yd up, no fall damage, one log line.
+#                     Only a bot whose party has another member in the same dungeon or raid instance, only with no ground under its
+#                     feet, never on a jump of its own, in water, on a lift, ship or flight path, and never a player's own character.
+#        Default:     1
+#
+
+TortoiseBots.Run.ThrownFloorNet = 1
+
+#
 #    TortoiseBots.Run.MidBindResume
 #        Description: `.bot run start` with no `from` and no `until` words, on a lead that already stands in the plan's
 #                     instance, reads the plan's steps from the live world and starts at the first step that still has
