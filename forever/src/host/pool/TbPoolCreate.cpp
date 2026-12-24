@@ -925,7 +925,8 @@ bool RecoverMissingRegistry(std::string& failure)
 
     std::vector<Account> registrations;
     std::uint32_t failedId = 0;
-    if (!ReadPoolRegistrations(registrations, failedId))
+    std::set<std::uint32_t> online;
+    if (!ReadPoolRegistrations(registrations, failedId, online))
     {
         failure = failedId ? Trinity::StringFormat("startup refill stopped: account {} failed the identity or stamp check", failedId)
                            : "startup refill stopped: cannot read pool registrations";
@@ -950,6 +951,11 @@ bool RecoverMissingRegistry(std::string& failure)
         {
             TC_LOG_WARN("tortoisebots", "Pool recovery: skipping account {} with no local character", account.id);
             continue;
+        }
+        if (online.count(account.id))        // a character here on a logged-in account: somebody is using it
+        {
+            failure = Trinity::StringFormat("startup refill stopped: account {} is logged in, so its character is not recovered", account.id);
+            return false;
         }
         QueryResult result = TbCharStore::Query("SELECT `guid`, `name`, `online`, `race`, `class`, `gender`, `deleteDate` FROM `characters` WHERE " + where);
         if (!result || result->GetRowCount() != count)

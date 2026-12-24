@@ -396,6 +396,25 @@ void TestSkippedRegistrations()
     CHECK(At(CharacterDatabase.accounts, 0).id != 7);
 }
 
+// #1268: two realms on one login database. The other realm's pool bots are logged in and have no character here: the
+// startup refill leaves them alone and goes on.
+void TestAnotherRealmsLoggedInBotsDoNotStopTheRefill()
+{
+    EmptyStartup();
+    for (uint32 id = 1; id <= 3; ++id)
+    {
+        fakeAccounts.push_back(FakeAccount{ id, "TBPOOL000" + std::to_string(id), kStamp });
+        fakeAccounts.back().online = true;
+    }
+    fakeNextAccountId = 4;
+    Name("Newbot");
+    pool::CreateStart const start = pool::RefillAtStartup(1);
+    CHECK(start.started);
+    RunJob();
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).username == "TBPOOL0004");
+}
+
 void TestRecoveryRollback()
 {
     for (unsigned failure : { 2u, 4u })
@@ -1278,6 +1297,7 @@ int main()
     TestEnrollmentAfterRestart();
     TestMissingRegistry();
     TestAmbiguousRecovery();
+    TestAnotherRealmsLoggedInBotsDoNotStopTheRefill();
     TestSkippedRegistrations();
     TestRecoveryRollback();
     TestCreationWritesTheClaimFirst();
