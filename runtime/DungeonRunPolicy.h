@@ -806,20 +806,17 @@ constexpr std::uint32_t kBossFightCapMs = 420000;
 // The two ceilings above were progress-aware from Dragonmaw Retreat r25 slot 7 (2026-10-23) on: step 260 paused
 // four times on "a fight lasted more than 180 s" while the boss Searistrasz (62072) lost hp steadily from 100 % to
 // 7 % over about 20 min with the party fine. Past a ceiling the run pauses only when no engaged unit lost this many
-// tenths of a percent of its hp in the last window (FightProgressTick), or a party member died in it. An event fight
-// keeps its own ceiling. Every fight also has an absolute cap from the step's pull, whatever its health lines say.
+// tenths of a percent of its hp in the last window (FightProgressTick), or a party member died in it; a fight that
+// keeps losing hp pauses at the hard cap anyway. Event fights keep their own ceiling unchanged.
 constexpr std::uint32_t kFightProgressWindowMs = 60000;
 constexpr std::uint32_t kFightProgressPermille = 20; // 2 percentage points
 // A unit that heals itself sets no new low while the party still takes it down (Scholomance step 64, 2026-12-24:
 // Spectral Tutor 10498 split, came back at 87-100 % and was taken to 28 % and 18 % again, after a low of 0 %: paused
 // as stalled). A fall of this much from its high since the last counted loss counts too (the measured falls were 590
-// and 820), but not for a unit that evaded or left the read in this fight (HpLow::reset): that heal is a reset.
+// and 820), but not for a unit that evaded or left the read in this fight (HpLow::reset): that heal is a reset. A unit
+// that heals for ever now ends at kFightHardCapMs instead of the ceiling.
 constexpr std::uint32_t kFightProgressFallPermille = 500; // 50 percentage points
-// A fight at one step lasts at most this long whatever its health lines say, counting every fight tick of the step from
-// its pull (Run::fightStepMs): a new fight or unit does not reset it; ResetStep (new step, wipe, resume) does. A boss
-// row may take longer. The pause names the living engaged units and their health.
-constexpr std::uint32_t kFightAbsoluteCapMs = 600000;
-constexpr std::uint32_t kBossFightAbsoluteCapMs = 900000;
+constexpr std::uint32_t kFightHardCapMs = 1800000;
 // With AiPlayerbot.DungeonRunRaidBossRules (RaidFacts::bossRules) a raid's boss fight gets this ceiling in place of
 // kBossFightCapMs: the community's Onyxia kills ran 408-806 s, and a raid loses members routinely (FightProgressTick:
 // while the fight still loses hp, a death in the window does not pause it; the raid's wipe level catches a real loss).
@@ -4047,7 +4044,6 @@ struct Run
     std::vector<std::size_t> unreachableSkips;
     bool fighting = false;
     std::uint32_t fightMs = 0;
-    std::uint32_t fightStepMs = 0; // every fight tick of this step's pulls (kFightAbsoluteCapMs; ResetStep clears it)
     std::uint32_t staleMs = 0;          // all the time in this fight the combat flag stood with nothing hostile engaged (Facts::staleCombat)
     std::uint32_t staleRunMs = 0;       // ... and the time it has stood so without a break
     // The guids of the run's own units seen in this fight (StepOwnEngagedUnit, LaterStepOwnsEngagedUnit, and the
@@ -6610,12 +6606,6 @@ struct Run
         std::uint32_t entry = 0; // its entry (the raid boss fight's death exemption counts a plan boss's loss only)
         // Its one inferred death for leaving the read was granted in this fight (a return to the read does not rearm it).
         bool missingCredited = false;
-        // Its health readings (watch clock, tenths of a percent) to see the health it had 60 s ago. Healed back above
-        // that on two consecutive reads: noProgress, and its losses no longer count for the 180 s ceiling rule (a genuine
-        // new low below its low clears it).
-        std::vector<std::pair<std::uint32_t, std::uint32_t>> hpHistory;
-        std::uint32_t healBackRun = 0;
-        bool noProgress = false;
     };
     std::unordered_map<std::uint64_t, HpLow> fightHp;
     std::uint32_t fightHpMs = 0;
@@ -8504,7 +8494,6 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pulls = 0;
     r.pullCancels = 0;
     r.pullCapStartMs = 0;
-    r.fightStepMs = 0;
     r.pullTries.clear();
     r.mopUpTried.clear();
     r.passed.clear();
@@ -34545,7 +34534,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
     if (r.phase == Phase::AwaitPull)
     {
         AwaitPull(r, f);
-        if (r.phase == Phase::AwaitPull)
+        if (r.phase == Phase::AwaitPull || r.state != State::Running)
             return true;
     }
     std::vector<UnitFact> const hopAtReach = HopUnitsAtReach(r, f);
@@ -40870,6 +40859,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     if (r.phase == Phase::AwaitPull)
     {
         AwaitPull(r, f);
+        if (r.state != State::Running)
+            return; // it paused the row (a unit that may not be passed): no further pull from a paused run
         // The fourth fruitless round pauses the row now, not after the re-pull's no-fight wait: the count reads the
         // pull counter and the fights, never the phase.
         if (r.phase == Phase::AwaitPull && r.fruitlessFights < kFruitlessFightPause)
@@ -42329,7 +42320,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     if (r.phase == Phase::AwaitPull)
     {
         AwaitPull(r, f);
-        if (r.phase == Phase::AwaitPull)
+        if (r.phase == Phase::AwaitPull || r.state != State::Running)
             return;
     }
     // The healer is far behind: the direct row's gather, with its own bounds, before the walk (or a hop) goes out. Before the
@@ -47468,7 +47459,7 @@ inline void HoldStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     if (r.phase == Phase::AwaitPull)
     {
         AwaitPull(r, f);
-        if (r.phase == Phase::AwaitPull)
+        if (r.phase == Phase::AwaitPull || r.state != State::Running)
             return;
     }
     if (StandFightBackMoveClearGate(r, f, s, dt))
@@ -52725,7 +52716,7 @@ inline bool MemberWalkingBack(const Run& r, const MemberFact& m)
 // revived walk back from the graveyard, and Dire Maul East's step 64 paused "a fight lasted more than 180 s and no engaged
 // unit lost hp in 60 s" with two of five still 600 yd out. While a returning member is on its way the time is added to
 // Run::fightWalkerMs (at most Facts::fightWalkerWaitMs a fight; a walker that never comes has its own pauses: the route
-// return's and the far bring's ceilings) and the ceiling checks (pastCeiling) subtract it. Run::fightMs itself
+// return's and the far bring's ceilings) and the ceiling checks (pastCeiling, hardCapped) subtract it. Run::fightMs itself
 // keeps running for every other reader (the wipe stop and regroup, the raid guard's re-arm, the boss and hold caps, the
 // hard cap's own clock, the CC window, the berserk note). Not at wipe level (kWipeDead or more dead: that fight is being
 // lost, not waited on), not in a raid, not with a real player.
@@ -53626,7 +53617,7 @@ inline const char* WaterReleaseWhyNot(const Run& r, const Facts& f, std::vector<
     // this tick.
     for (const auto& [guid, mark] : r.fightHp)
     {
-        if (mark.fell && !mark.noProgress && r.fightHpMs - mark.at <= kFightProgressWindowMs)
+        if (mark.fell && r.fightHpMs - mark.at <= kFightProgressWindowMs)
             return "a unit lost hp in the window";
         if (mark.inRead && mark.hittable)
         {
@@ -56161,7 +56152,6 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                 mark.lastHealth = u.health;
                 mark.hittable = hittable;
                 mark.inRead = true;
-                mark.hpHistory.emplace_back(now, pm);
                 // The unit's first read starts its reach clock when it is already out of reach: a stretch read from its
                 // first observation owes no second tick (the ceiling's own tick is the last one before the pause).
                 mark.reachOut = UnitStalledOutOfReach(f, u);
@@ -56197,24 +56187,6 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
             mark.lastHealth = u.health;
             if (u.evading || !mark.inRead)
                 mark.reset = true; // kept for the fight: the health it comes back with is not one it healed while fought
-            if (!mark.reset)
-            {
-                // Healed back above the health it had 60 s ago on two reads in a row: this unit is no progress (its
-                // losses no longer count for the 180 s ceiling rule until a genuine new low clears the mark).
-                bool healedBack = false;
-                if (now >= kFightProgressWindowMs)
-                {
-                    std::uint32_t const cutoff = now - kFightProgressWindowMs;
-                    while (mark.hpHistory.size() >= 2 && mark.hpHistory[1].first <= cutoff)
-                        mark.hpHistory.erase(mark.hpHistory.begin());
-                    if (!mark.hpHistory.empty() && mark.hpHistory.front().first <= cutoff)
-                        healedBack = pm > mark.hpHistory.front().second;
-                }
-                mark.hpHistory.emplace_back(now, pm);
-                mark.healBackRun = healedBack ? mark.healBackRun + 1 : 0;
-                if (mark.healBackRun >= 2)
-                    mark.noProgress = true;
-            }
             if (!hittable || pm > mark.high)
                 mark.high = pm; // out of the party's hits it follows down too: that loss never counts
             if (pm + kFightProgressPermille <= mark.low || (!u.health && mark.low))
@@ -56223,16 +56195,13 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
                 if (hittable)
                 {
                     mark.high = pm;
-                    mark.noProgress = false;
-                    mark.healBackRun = 0;
                     newLow(mark);
                 }
             }
             else if (!mark.reset && pm + kFightProgressFallPermille <= mark.high)
             {
                 mark.high = pm; // healed far up and taken down again: the low mark stays
-                if (!mark.noProgress)
-                    newLow(mark);
+                newLow(mark);
             }
             mark.hittable = hittable;
             mark.inRead = true;
@@ -56249,11 +56218,10 @@ inline FightProgress FightProgressTick(Run& r, const Facts& f, std::uint32_t dt)
             if (mark.hittable && f.engagedRead && !mark.missingCredited)
             {
                 mark.missingCredited = true;
-                mark.noProgress = false;
                 newLow(mark);
             }
         }
-        if (mark.fell && !mark.noProgress && now - mark.at <= kFightProgressWindowMs)
+        if (mark.fell && now - mark.at <= kFightProgressWindowMs)
         {
             losing = true;
             if (PlanBossEntry(r, mark.entry))
@@ -57719,7 +57687,6 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         {
             r.wipeClockResetDue = false;
             r.fightMs = 0;
-            r.fightStepMs = 0;
             r.fightWalkerMs = 0;
         }
     }
@@ -58097,7 +58064,7 @@ inline bool FightBeingLost(const Run& r)
     if (r.fightHp.empty() || r.fightHpMs < kRetreatQuietMs)
         return false;
     for (const auto& entry : r.fightHp)
-        if (entry.second.fell && !entry.second.noProgress && r.fightHpMs - entry.second.at < kRetreatQuietMs)
+        if (entry.second.fell && r.fightHpMs - entry.second.at < kRetreatQuietMs)
             return false;
     return true;
 }
@@ -60285,7 +60252,6 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // the next one gets its own ceiling (Dire Maul West r38 slot B: 10-s fights of a regroup added up past 180 s).
         r.fightWalkerMs = 0;
         r.fightMs = 0;
-        r.fightStepMs = 0;
         UpdateReviveSummons(r, f, dt);
         // The lead bot up in another part of the instance (another wing's
         // door, far from every point of the plan): no gather, summon or walk
@@ -61343,7 +61309,6 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         if (!staleGrace)
         {
             r.fightMs += dt;
-            r.fightStepMs += dt;
             FightWalkersAway(r, f, dt, wipe);
         }
         // AiPlayerbot.DungeonRunTotemFocus first, before any other tick can spend it: a kill_first totem (the Brain Wash
@@ -61393,7 +61358,6 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                     }
             }
         bool const bossStep = s->kind == PlanStepKind::Boss || EngagedPlanBoss(r, f) || r.raidBossFight;
-        std::uint32_t const absoluteCap = bossStep ? kBossFightAbsoluteCapMs : kFightAbsoluteCapMs;
         std::uint32_t const cap = event      ? holdCap
                                 : !bossStep ? kFightCapMs
                                 : RaidBossRulesFight(r, f) ? kRaidBossFightCapMs
@@ -61437,11 +61401,12 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 " of " + std::to_string(kAutoRegroupsPerStep) + " at this step)";
             return order;
         }
-        // Past the ceiling, outside an event: a fight whose engaged units still lose hp goes on (FightProgressTick);
-        // one with no loss in the window, or a member lost in it, pauses. The absolute cap ends it whatever it reads.
+        // Past the ceiling, outside an event: a fight whose engaged units still lose hp goes on (FightProgressTick)
+        // up to the hard cap (kFightHardCapMs); one with no loss in the window, or a member lost in it, pauses.
         bool const progressHolds = !event && (progress == FightProgress::Losing || progress == FightProgress::Young);
         std::uint32_t const ceilingMs = FightCeilingMs(r); // fightMs less the returning walkers' time (FightWalkersAway)
         bool const pastCeiling = ceilingMs > cap && !staleGrace;
+        bool const hardCapped = pastCeiling && progressHolds && ceilingMs > std::max(cap, kFightHardCapMs);
         // A fight kept open only by the run's own crowd control is broken one unit at a time before anything else,
         // and before the ceiling's pause: a stalled fight of held units would only be paused into itself.
         std::string breakOrder;
@@ -61454,28 +61419,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // The break's own grace: while its order has not ended the hold, the ceiling waits (kCcBreakWaitMs), so a
         // hold the party cannot reach still ends in the pause rather than a longer stall.
         bool const breakingCc = ccOnly && r.ccBreakGuid != 0 && r.ccBreakMs < kCcBreakWaitMs;
-        if (r.fightStepMs > absoluteCap && !breakingCc)
-        {
-            std::string const kept = EngagedUnitsNote(f, true);
-            Pause(r, "a fight lasted more than " + std::to_string(absoluteCap / 1000) + " s at this step, the absolute cap" +
-                (kept.empty() ? std::string() : " (kept on by " + kept + ")"));
-            r.ceilingPaused = true;
-            r.ceilingQuietMs = 0;
-            r.resumesByItself = true;
-            if (HeldUnitEngaged(r, f))
-            {
-                r.heldPauseStep = r.step;
-                r.heldPauseEngaged = r.lastEngaged;
-            }
-            return order;
-        }
-        if (pastCeiling && !progressHolds && !breakingCc)
+        if (pastCeiling && (!progressHolds || hardCapped) && !breakingCc)
         {
             // A fight kept on only by units out of the party's reach in the water, none of them losing hp, cannot be won
             // from where it stands: the grace above lets it go as the deep-under-water units (UnattackableFightLetGo) and
             // the step goes on, rather than a pause the same units would hold again (Blackfathom Deeps step 333 paused
             // three times on a 4827 at 95 % that stood 4 yd under the surface).
-            if (progress == FightProgress::Stalled && (WaterReleasedFight(r, f) || (WaterReleaseBegin(r, f) && WaterReleasedFight(r, f))))
+            if (!hardCapped && progress == FightProgress::Stalled && (WaterReleasedFight(r, f) || (WaterReleaseBegin(r, f) && WaterReleasedFight(r, f))))
             {
                 bool byReach = false;
                 for (auto const& entry : r.waterReleased)
@@ -61489,12 +61439,15 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             // watch read it (the old note when it did not, and in an event).
             bool const withHp = !event && progress != FightProgress::Unread;
             std::string const kept = EngagedUnitsNote(f, withHp);
+            std::uint32_t const over = hardCapped ? std::max(cap, kFightHardCapMs) : cap;
             std::string why;
-            if (withHp && progress == FightProgress::Dying)
+            if (hardCapped)
+                why = ", the hard cap, though an engaged unit still lost hp";
+            else if (withHp && progress == FightProgress::Dying)
                 why = " and a party member died in the last " + std::to_string(kFightProgressWindowMs / 1000) + " s";
             else if (withHp)
                 why = " and no engaged unit lost hp in " + std::to_string(kFightProgressWindowMs / 1000) + " s";
-            Pause(r, "a fight lasted more than " + std::to_string(cap / 1000) + " s" + why +
+            Pause(r, "a fight lasted more than " + std::to_string(over / 1000) + " s" + why +
                 (kept.empty() ? std::string() : " (kept on by " + kept + ")") + (event ? std::string() : WaterReleaseRefusalNote(r, f)) +
                 (event ? std::string() : StalledUnitsNote(f)));
             r.ceilingPaused = true;
@@ -62825,7 +62778,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.phase == Phase::AwaitPull)
             {
                 AwaitPull(r, f);
-                if (r.phase == Phase::AwaitPull)
+                if (r.phase == Phase::AwaitPull || r.state != State::Running)
                     break;
             }
             // #946 (review): a guard chase still out holds the wait (the guard may run outside its radius and count nowhere):
