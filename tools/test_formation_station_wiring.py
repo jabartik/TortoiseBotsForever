@@ -45,17 +45,36 @@ class FormationStationWiringTest(unittest.TestCase):
         self.assertIn("read == FormationSlotRead::NoSpot", stop)
         self.assertIn("leaderStands", stop)
         self.assertIn("FormationStationInReach(botLeaderYd, slotLeaderYd)", stop)
-        follow = FOLLOW[FOLLOW.index("FormationStationStopsPlayerLedFollow(") - 300:]
-        at = FOLLOW.index("FormationStationStopsPlayerLedFollow(")
-        block = FOLLOW[at - 300:at + 1200]
-        self.assertIn("station.slotRead", block)
-        self.assertIn("station.formation", block)
-        self.assertIn("station.leaderStands", block)
-        self.assertIn("ai::FormationPlayerLedApplies(ai, bot)", block)
-        self.assertIn("ai::FormationStationDistance(loc.x, loc.y", block)
-        self.assertIn("if (stops)", block)
-        self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', block)
+        helper = body(FOLLOW, "bool PlayerLedFormationStop(", "\n    }\n")
+        for key in ("station.slotRead", "station.formation", "station.leaderStands",
+                    "ai::FormationPlayerLedApplies(ai, bot)", "ai::FormationStationDistance(loc.x, loc.y",
+                    "sServerFacade.GetDistance2d(bot, followTarget)", "ai::FormationStationStopsPlayerLedFollow("):
+            self.assertIn(key, helper)
+        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        at = execute.index("if (stationStop)")
+        block = execute[at:at + 300]
+        self.assertIn("FOLLOW_MOTION_TYPE", block)
+        self.assertIn("ai->StopMoving();", block)
+        self.assertIn("moved = true;", block)
+        self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', execute)
         self.assertIn("memory.leaderStands = leaderStands;", POLICY)
+
+    def test_the_follow_stop_yields_to_meals_and_ends_a_running_follow_once(self):
+        holds = body(POLICY, "inline bool FormationStationStopHoldsFollow(", "\n    }\n")
+        self.assertIn("stopApplies && !followMotionRunning", holds)
+        stands = body(POLICY, "inline bool FormationStationStandsForFollow(", "\n    }\n")
+        self.assertIn("!stopApplies", stands)
+        useful = body(FOLLOW, "bool FollowAction::isUseful()", "\n}\n")
+        at = useful.index("FormationStationKeepsRefusedSpot(")
+        block = useful[at:at + 900]
+        self.assertIn("FormationStationStopHoldsFollow(", block)
+        self.assertIn("PlayerLedFormationStop(ai, bot, followTarget, formation)", block)
+        self.assertIn("FOLLOW_MOTION_TYPE", block)
+        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        self.assertIn("bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);", execute)
+        self.assertLess(execute.index("FormationStationStandsForFollow("),
+                        execute.index("SetStandState(UNIT_STAND_STATE_STAND)"))
+        self.assertIn("if (ai::FormationStationStandsForFollow(stationStop,", execute)
 
     def test_back_spot_walks_to_the_finalized_ground_z_route_checked_point(self):
         self.assertIn("kFormationStationBackMoveYd = 1.0f", POLICY)

@@ -230,6 +230,21 @@ namespace ai
             FormationStationInReach(botLeaderYd, slotLeaderYd);
     }
 
+    // #1265 review (MEDIUM 1): the stop holds FollowAction (isUseful false) only while no core follow is still running:
+    // a drinking or eating bot keeps its meal and buffs at lower priority still run. A running core follow is ended once.
+    inline bool FormationStationStopHoldsFollow(bool stopApplies, bool followMotionRunning)
+    {
+        return stopApplies && !followMotionRunning;
+    }
+
+    // FollowAction's follow-first stand-up moves every follower on this tick; the NoSpot stop moves nothing, so it does
+    // not stand a drinking or eating bot up.
+    inline bool FormationStationStandsForFollow(bool stopApplies, bool followTargetPresent, bool inCombat,
+        bool alreadyStanding)
+    {
+        return followTargetPresent && !inCombat && !alreadyStanding && !stopApplies;
+    }
+
     // The sight rays one member's slot may cost a tick; how far either end of a kept answer may have moved, and how long it is
     // kept.
     constexpr int kFormationStationMaxRays = 6;

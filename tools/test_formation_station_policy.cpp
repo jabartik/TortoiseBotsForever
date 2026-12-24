@@ -856,6 +856,38 @@ static void TestPlayerLedFollowStop()
     CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 4, true, true, 4.0f, 1.5f)); // another formation
 }
 
+// #1265 review (MEDIUM 1): the stop yields the follow while no core follow is running, so a drinking bot beside a
+// standing player neither runs the action nor is stood up; a walking player keeps the follow useful at once, a running
+// core follow is ended once, and a far bot is unchanged.
+static void TestPlayerLedStopLeavesMeal()
+{
+    auto const stopApplies = [](bool leaderStands, float botLeaderYd) {
+        return FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, leaderStands, botLeaderYd,
+            1.5f);
+    };
+
+    // NoSpot + standing player + drinking bot (seated, no core follow): no action, the drink goes on.
+    bool const stop = stopApplies(true, 4.0f);
+    CHECK(stop);
+    CHECK(FormationStationStopHoldsFollow(stop, false));
+    CHECK(!FormationStationStandsForFollow(stop, true, false, false));
+
+    // The player walks: the follow is useful at once.
+    bool const walking = stopApplies(false, 4.0f);
+    CHECK(!walking);
+    CHECK(!FormationStationStopHoldsFollow(walking, false));
+
+    // A follow motion still runs: the action runs to stop it once, then yields.
+    CHECK(!FormationStationStopHoldsFollow(stop, true));
+    CHECK(FormationStationStopHoldsFollow(stop, false));
+
+    // Far bot: unchanged, the follow stays useful; an already standing bot is not stood again.
+    bool const far = stopApplies(true, 30.0f);
+    CHECK(!far);
+    CHECK(!FormationStationStopHoldsFollow(far, false));
+    CHECK(!FormationStationStandsForFollow(stop, true, false, true));
+}
+
 // #1265: 2 yd behind, spread 1.5 yd, never more than 10 yd back; the walk goes to the finalized point on its ground z,
 // a candidate finalizing moved more than 1 yd is refused, and the sleeper is judged at that ground z, never the player's.
 static void TestBackSpot()
@@ -1031,6 +1063,7 @@ int main()
 {
     TestPlayerLedScope();
     TestPlayerLedFollowStop();
+    TestPlayerLedStopLeavesMeal();
     TestBackSpot();
     TestWallAndFloor();
     TestJudgeAfterTurn();
