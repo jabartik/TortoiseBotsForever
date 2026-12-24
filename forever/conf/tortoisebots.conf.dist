@@ -1887,6 +1887,18 @@ TortoiseBots.Run.ThrownFloorNet = 1
 TortoiseBots.Run.MidBindResume = 1
 
 #
+#    TortoiseBots.Run.PlayerTankGuide
+#        Description: The player-tank guide, not yet proven live. When the player who leads his own party types
+#                     `.bot run start [<plan>] tank <own name>` (or names no tank while no bot can tank and he is one), he
+#                     tanks and pulls; the bots follow, assist and heal him as outside a run, harm an enemy only after he has
+#                     hit it, and the run only names the next step in chat and marks steps done. For the run he counts as the party's tank and bot tanks as
+#                     damage dealers; every end puts both back. With `0` such a start is refused as before.
+#        Default:     0
+#
+
+TortoiseBots.Run.PlayerTankGuide = 0
+
+#
 #    TortoiseBots.Run.TetherHoldAfterChecks
 #        Description: The fight tether's target hold (the unit the member was walked back from is neither picked nor reached toward for
 #                     8 s) is stamped only once the walk is actually made: after the party-walk guard, the walk-back veto and the

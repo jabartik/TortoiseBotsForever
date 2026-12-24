@@ -4,8 +4,11 @@
 // It checks the pure half of the start (host/run/TbRunPlayerLedPure.h: the `lead=` word, the bind gate with its refusals, the owned-bot rule) and
 // the follow logic the glue drives (runtime/PlayerLedPolicy.h Pick + Tick over a scripted player): a GM walks a small plan from its entrance to the
 // first boss, the run pulls each pack only when he stands near it and still, never orders a walk, and reaches the boss step.
+#include "forever/src/host/run/TbRunGuideUnitPure.h"
 #include "forever/src/host/run/TbRunPlayerLedPure.h"
+#include "forever/src/host/run/TbRunPlayerWaitPure.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -367,6 +370,311 @@ void TestHeldWhenHeIsAway()
     order = PL::Tick(w.run, w.pls, Seen({}), a);
     CHECK(order == "follow");
 }
+
+// ---- the player-tank guide: the player tanks and pulls, the run only names the next step ----
+namespace gd = TortoiseBots::run::guide;
+
+// (the last flag: he has stood beside it)
+gd::Sight Pack(bool done = false) { return gd::Sight{ true, true, false, done, false, false, true }; }
+gd::Sight Door(bool done = false) { return gd::Sight{ true, false, true, done, false, false, true }; }
+gd::Sight Lever(bool done = false) { return gd::Sight{ true, false, false, done, true, false, true }; }
+gd::Sight Boss(bool done = false) { return gd::Sight{ true, true, false, done, true, false, true }; }
+gd::Sight NotShown() { return gd::Sight{}; }
+
+void TestGuideIsOnlyForAPlayerWhoTanks()
+{
+    // keyOn, leadsParty, ownBinding, namesSelf, namesOther, botCanTank, classCanTank, playerIsTank
+    CHECK(gd::Wanted(true, true, false, true, false, true, true, false));    // `tank <own name>`, a bot could tank too
+    CHECK(gd::Wanted(true, true, false, false, false, false, true, true));   // no word, no bot can tank, he is a tank
+    CHECK(gd::Wanted(true, true, true, true, false, false, true, true));     // on his own binding he names himself
+    CHECK(!gd::Wanted(false, true, false, true, false, false, true, true));  // the key off: today's refusals
+    // he commands a party he does not stand in or lead: its bot-led start, as ever
+    CHECK(!gd::Wanted(true, false, false, false, false, false, true, true));
+    CHECK(!gd::Wanted(true, false, true, true, false, false, true, true));
+    CHECK(!gd::Wanted(true, true, true, false, false, false, true, true));   // a binding he has: only his own name
+    CHECK(!gd::Wanted(true, true, false, false, false, true, true, true));   // a bot can tank: the bot-led run
+    CHECK(!gd::Wanted(true, true, false, false, true, false, true, true));   // he names a bot
+    CHECK(!gd::Wanted(true, true, false, false, false, false, true, false)); // he is no tank
+    CHECK(!gd::Wanted(true, true, false, true, false, false, false, true));  // his class cannot tank
+}
+
+// A kill that passes a boss or an object step names it; packs need no line.
+void TestGuideNamesWhatAKillPasses()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ Pack(), Boss(), Lever(), Pack() };
+    CHECK(gd::Update(s, steps, false).named.empty());
+    steps[3].done = true;
+    gd::News const n = gd::Update(s, steps, false);
+    CHECK(n.passed == 3 && n.named == std::vector<std::size_t>({ 1, 2 }));
+    CHECK(gd::Update(s, steps, false).named.empty()); // once
+    CHECK(gd::PassedLine({ "boss Herod" }) == "TortoiseBots: passed: boss Herod.");
+    CHECK(gd::PassedLine({ "a", "b", "c" }) == "TortoiseBots: passed: a, b, c.");
+    CHECK(gd::PassedLine({ "a", "b", "c", "d", "e" }) == "TortoiseBots: passed: a, b, c and 2 more.");
+}
+
+void TestGuideStepsAndPassing()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ NotShown(), Pack(), Lever(), Door(), Pack(true), Pack(), Pack() };
+    gd::News n = gd::Update(s, steps, false);
+    // the first read passes nothing: a pack found dead was not this party's kill
+    CHECK(n.current == 1 && n.changed && n.passed == 0 && !n.finished);
+    n = gd::Update(s, steps, false);
+    CHECK(!n.changed); // one line per step
+    // he kills a later pack: the pack and the lever behind him are passed, the door never
+    steps[5].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.current == 3 && n.changed && n.passed == 2);
+    CHECK(s.mark[1] == gd::Mark::Passed && s.mark[2] == gd::Mark::Passed && s.mark[3] == gd::Mark::Open);
+    // the door opens: on to the last pack
+    steps[3].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.current == 6 && n.passed == 0);
+    steps[6].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.current == gd::kNone && n.finished);
+    CHECK(gd::Passed(s) == 2);
+    // a lever or a chest that reads done passes nothing: only a kill does
+    gd::State t;
+    std::vector<gd::Sight> two{ Pack(), Lever() };
+    gd::Update(t, two, false);
+    two[1].done = true;
+    n = gd::Update(t, two, false);
+    CHECK(n.current == 0 && n.passed == 0);
+}
+
+void TestGuideStandsStillWhileSomebodyIsDead()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ Pack(), Pack(), Pack() };
+    gd::Update(s, steps, false);
+    steps[1].done = true;
+    gd::News n = gd::Update(s, steps, true);
+    CHECK(n.current == 0 && n.passed == 0 && !n.changed && s.mark[1] == gd::Mark::Open);
+    n = gd::Update(s, steps, false); // up again: the same open step, and the kill counts now
+    CHECK(n.current == 2 && n.passed == 1);
+}
+
+// The live fault (Scarlet Armory step 3): the row's Soldier spawn is pooled out, a Conjuror of the pool stands at its point,
+// and the step's patrol row resolves to the same spawn.
+void TestGuideNamesWhatReallyStandsThere()
+{
+    TortoiseBots::run::facts::SpawnSlotRead pooledOut;
+    pooledOut.pooled = true;
+    std::vector<TortoiseBots::run::PrekillPoolCandidate> pool{ { 25160516, 1040129, 1641.8f, -356.86f, 18.761f, true } };
+    auto const conjuror = [](std::uint32_t) { return std::uint32_t(4297); };
+    auto const soldierRow = [&]
+    {
+        return gd::StandFor(20040129, 4286, pooledOut, true, 1040129, 1641.8f, -356.86f, 18.761f, pool, conjuror);
+    };
+    gd::Pack p = gd::CountPack({ soldierRow(), soldierRow() });
+    CHECK(p.living == std::vector<std::uint32_t>({ 4297 }));   // one mob, and it is the Conjuror
+    CHECK(gd::Named(p, 4286) == 4297);
+    pool[0].alive = false; // he kills it: its body closes the step, as a kill
+    gd::Sight s = Pack();
+    gd::Judge(s, gd::CountPack({ soldierRow(), soldierRow() }), false);
+    CHECK(s.done && !s.absent);
+    pool.clear(); // nothing spawned at the point: the step closes by itself, not as a kill
+    s = Pack();
+    gd::Judge(s, gd::CountPack({ soldierRow() }), false);
+    CHECK(s.absent && !s.done);
+    TortoiseBots::run::facts::SpawnSlotRead plain; // no body, no respawn, not pooled
+    plain.poolSelected = true;
+    s = Pack();
+    gd::Judge(s, gd::CountPack({ gd::StandFor(7, 4286, plain, true, 0, 0, 0, 0, pool, conjuror) }), false);
+    CHECK(s.absent);
+    CHECK(gd::CountPack({ gd::StandFor(7, 4286, plain, false, 0, 0, 0, 0, pool, conjuror) }).living.size() == 1); // unseen
+    // a boss not spawned yet is not absent: his adds' bodies are not his
+    gd::Sight boss = Boss();
+    TortoiseBots::run::facts::SpawnSlotRead body;
+    body.bodyFound = true;
+    body.poolSelected = true;
+    gd::Judge(boss, gd::CountPack({ gd::StandFor(8, 1, body, true, 0, 0, 0, 0, pool, conjuror) }), true);
+    CHECK(!boss.done && !boss.absent);
+    // the next line follows an absent step; a later kill closes it without "passed"
+    gd::State g;
+    std::vector<gd::Sight> steps{ Pack(), Boss(), Pack() };
+    CHECK(gd::Update(g, steps, false).current == 0);
+    steps[0].absent = true;
+    steps[1].absent = true;
+    gd::News n = gd::Update(g, steps, false);
+    CHECK(n.current == 2 && n.changed && n.passed == 0);
+    steps[2].done = true;
+    n = gd::Update(g, steps, false);
+    CHECK(n.finished && n.passed == 0 && n.named.empty());
+}
+
+// `.bot run status` reads where he stands now, chat is told once.
+void TestGuideLineFollowsHim()
+{
+    gd::State s;
+    gd::News news;
+    news.current = 0;
+    news.changed = true;
+    CHECK(gd::Name(s, news, [](std::size_t) { return std::string("next: x, 44.6 yd NE."); }) == "next: x, 44.6 yd NE.");
+    news.changed = false;
+    CHECK(gd::Name(s, news, [](std::size_t) { return std::string("next: x, 1.0 yd N."); }).empty());
+    CHECK(s.line == "next: x, 1.0 yd N.");
+}
+
+// Live 07:22:03: the line said step 25, he killed a pack by the upper stairs (about step 54) and the guide jumped to the
+// boss at step 75, counting 49 steps of living packs he never came near as passed.
+void TestGuidePassesOnlyWhereHeHasBeen()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps(6, Pack());
+    for (gd::Sight& step : steps)
+        step.beside = false;
+    gd::Update(s, steps, false);
+    steps[4].done = true;
+    gd::News n = gd::Update(s, steps, false);
+    CHECK(n.current == 0 && n.passed == 0 && !n.changed); // only that row closed
+    steps[1].beside = true; // he has stood beside step 2 and gone on
+    gd::Update(s, steps, false);
+    steps[1].beside = false;
+    steps[5].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.passed == 1 && s.mark[1] == gd::Mark::Passed && s.mark[2] == gd::Mark::Open && n.current == 0);
+    CHECK(gd::Skip(s)); // `.bot run skip` goes past it by hand
+    CHECK(gd::Update(s, steps, false).current == 2);
+}
+
+// Live: he released outside, two bots had released before him and walked from the entrance into a live pack 35 yd away.
+void TestGuideBotsWaitAtTheDoor()
+{
+    using D = gd::AtDoor;
+    // playerIn, playerInside, botUp, botWasOut, held
+    CHECK(gd::Door(false, false, true, true, false) == D::Hold);   // he is outside, a released bot is back in
+    CHECK(gd::Door(false, false, true, false, false) == D::Hold);  // he is outside, every bot inside stays
+    CHECK(gd::Door(false, true, true, true, false) == D::Hold);    // he lies inside, a released bot is back at the entrance
+    CHECK(gd::Door(false, true, true, false, false) == D::Leave);  // the priest beside his body goes on and raises him
+    CHECK(gd::Door(false, false, false, true, false) == D::Leave); // dead or outside itself
+    CHECK(gd::Door(false, false, true, true, true) == D::Leave);   // held already: an order of his meanwhile stands
+    CHECK(gd::Door(true, true, true, true, true) == D::Lift);      // he is in: go to him
+    CHECK(gd::Door(true, true, true, false, false) == D::Leave);
+}
+
+// The dead line names them all, not only the first to fall.
+void TestGuideNamesAllTheDead()
+{
+    gd::Deaths d;
+    CHECK(!gd::DeadLineDue(d, { "Flptank" }, 1000));
+    CHECK(!gd::DeadLineDue(d, { "Flptank", "Flppri" }, 3000));
+    CHECK(!gd::DeadLineDue(d, { "Flptank", "Flppri" }, 5000));
+    CHECK(gd::DeadLineDue(d, { "Flptank", "Flppri" }, 6000));
+    CHECK(!gd::DeadLineDue(d, { "Flptank", "Flppri" }, 9000));    // once
+    CHECK(!gd::DeadLineDue(d, { "Flppri" }, 12000));              // one raised: nothing new
+    CHECK(!gd::DeadLineDue(d, { "Flppri", "Flprog" }, 13000));
+    CHECK(gd::DeadLineDue(d, { "Flppri", "Flprog" }, 16000));
+    CHECK(!gd::DeadLineDue(d, {}, 17000));
+    CHECK(gd::DeadNames({ "a", "b" }) == "a, b");
+    CHECK(gd::DeadNames({ "a", "b", "c", "d", "e" }) == "a, b, c, d and 1 more");
+}
+
+// Live 08:04:50: "Start again with .bot run start." was refused on a map with several plans (Scarlet Monastery).
+void TestGuideEndLineNamesThePlan()
+{
+    namespace pw = TortoiseBots::run::playerwait;
+    CHECK(pw::EndLine("x", "scarlet_armory") == "TortoiseBots: the run has ended: x. Start again with .bot run start scarlet_armory.");
+    CHECK(pw::EndLine("x") == "TortoiseBots: the run has ended: x. Start again with .bot run start."); // every other run: as it was
+}
+
+// Live (Deadmines, after the Shredder): 'next: wait_clear (wait until no hostile: Killing ... (642) ... spell 5) (step 62)'
+// stood in an empty room until a skip. Every row kind: what the player reads, and when it closes.
+void TestGuideSpeaksToThePlayerForEveryRowKind()
+{
+    using K = ai::PlanStepKind;
+    struct Row { K kind; bool door; char const* text; };
+    Row const rows[] = {
+        // "" : asks nothing, never named, closes at once
+        { K::None, false, "" }, { K::Move, false, "" }, { K::MoveDirect, false, "" }, { K::Rest, false, "" },
+        { K::Hold, false, "" }, { K::Portal, false, "" }, { K::Sneak, false, "" }, { K::Lua, false, "" },
+        // closes when its units are dead
+        { K::Pull, false, "pull Scarlet Soldier" }, { K::Boss, false, "boss Scarlet Soldier" },
+        // closes when the world reads it done
+        { K::Open, true, "open Scarlet Soldier" }, { K::UseOn, false, "use Scarlet Soldier" },
+        { K::UseItem, false, "use Scarlet Soldier" }, { K::WaitObject, true, "open Scarlet Soldier" },
+        { K::WaitObject, false, "use Scarlet Soldier" }, { K::Ritual, false, "use Scarlet Soldier" },
+        { K::Gossip, false, "talk to Scarlet Soldier" }, { K::Quest, false, "talk to Scarlet Soldier" },
+        { K::Loot, false, "loot Scarlet Soldier" },
+        // closes by itself when its radius is clear
+        { K::WaitClear, false, "clear the room, Scarlet Soldier is left" },
+    };
+    for (Row const& row : rows)
+    {
+        bool const asks = *row.text != '\0';
+        CHECK(gd::Asks(row.kind, true) == asks);
+        if (!asks)
+            continue;
+        for (std::string const& name : { std::string("Scarlet Soldier"), std::string() })
+        {
+            std::string const what = gd::What(row.kind, name, row.door);
+            CHECK(name.empty() || what == row.text);
+            std::string const line = gd::Line(what, 61, 0, "5.0 yd N", gd::Todo(row.kind == K::Pull || row.kind == K::Boss ||
+                row.kind == K::WaitClear, row.kind == K::Loot, std::string()));
+            CHECK(line.find('_') == std::string::npos && line.find("spell") == std::string::npos);
+            for (std::size_t at = line.find('('); at != std::string::npos; at = line.find('(', at + 1))
+                CHECK(!std::isdigit(static_cast<unsigned char>(line[at + 1])));
+        }
+    }
+    CHECK(!gd::Asks(K::Loot, false));
+    // a room closes by itself at its turn when nothing lives in it, and is named while something does
+    gd::Sight room{ true, false, false, false, false, false, true, true, true };
+    gd::State s;
+    std::vector<gd::Sight> steps{ Pack(), room, Pack() };
+    CHECK(gd::Update(s, steps, false).current == 0);
+    steps[0].done = true;
+    gd::News n = gd::Update(s, steps, false);
+    CHECK(n.current == 2 && s.mark[1] == gd::Mark::Done);
+    gd::State t;
+    steps = { Pack(), room, Pack() };
+    steps[1].clear = false;
+    gd::Update(t, steps, false);
+    steps[0].done = true;
+    CHECK(gd::Update(t, steps, false).current == 1);
+    steps[1].clear = true;
+    n = gd::Update(t, steps, false);
+    CHECK(n.current == 2 && n.changed);
+}
+
+void TestGuideSkip()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ Door(), Pack() };
+    gd::Update(s, steps, false);
+    CHECK(gd::Skip(s));
+    CHECK(gd::Update(s, steps, false).current == 1);
+    CHECK(gd::Skip(s));
+    CHECK(gd::Update(s, steps, false).finished);
+    CHECK(!gd::Skip(s));
+}
+
+void TestGuideEveryEnd()
+{
+    // keyOn, playerHere, leadsHisParty, botInParty
+    CHECK(gd::EndReason(true, true, true, true) == nullptr);
+    CHECK(gd::EndReason(false, true, true, true) != nullptr); // the key switched off
+    CHECK(gd::EndReason(true, false, true, true) != nullptr); // he logged out
+    CHECK(gd::EndReason(true, true, false, true) != nullptr); // disbanded, or somebody else leads
+    CHECK(gd::EndReason(true, true, true, false) != nullptr); // the run's bot left
+}
+
+void TestGuideTodo()
+{
+    CHECK(gd::Todo(true, false, "").empty()); // a pack or boss: nothing to say
+    CHECK(gd::Todo(false, false, "") == "yours to do; .bot run skip once done");
+    CHECK(gd::Todo(false, false, "Defias Gunpowder") == "yours to do (needs Defias Gunpowder); .bot run skip once done");
+    CHECK(gd::Todo(false, true, "Defias Gunpowder") == "yours to do (take Defias Gunpowder); .bot run skip once done");
+}
+
+void TestGuideLine()
+{
+    CHECK(gd::Line("pull Scarlet Soldier", 5, 4, "30 yd NE", "") ==
+        "TortoiseBots: next: pull Scarlet Soldier, 4 of them (step 6), 30 yd NE.");
+    CHECK(gd::Line("open Armory Door", 8, 0, "12 yd S", "open it, then pull on") ==
+        "TortoiseBots: next: open Armory Door (step 9), 12 yd S: open it, then pull on.");
+}
 }
 
 int main()
@@ -379,6 +687,21 @@ int main()
     TestBotLedStaysTheDefault();
     TestNoWalkGoesOut();
     TestHeldWhenHeIsAway();
+    TestGuideIsOnlyForAPlayerWhoTanks();
+    TestGuideStepsAndPassing();
+    TestGuideNamesWhatAKillPasses();
+    TestGuideStandsStillWhileSomebodyIsDead();
+    TestGuideSkip();
+    TestGuideNamesWhatReallyStandsThere();
+    TestGuideLineFollowsHim();
+    TestGuidePassesOnlyWhereHeHasBeen();
+    TestGuideBotsWaitAtTheDoor();
+    TestGuideNamesAllTheDead();
+    TestGuideEndLineNamesThePlan();
+    TestGuideSpeaksToThePlayerForEveryRowKind();
+    TestGuideEveryEnd();
+    TestGuideTodo();
+    TestGuideLine();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

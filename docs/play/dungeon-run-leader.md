@@ -720,11 +720,40 @@ paladin who deals damage counts as a healer too, until he types `.bot role self 
 types `.bot role self healer`). Inside a scripted event (a hold, a ritual) the run does not wait for him. This holds in
 player-led runs too; raids keep their own healer rules, and a party without a real player is not changed.
 
-**A player cannot be the tank of a run yet.** The run pulls through its tank, so the tank is a bot. `.bot run start` on a
+**A player cannot be the tank of a run yet**, except with the [guide](#player-tank-guide) below. The run pulls through its tank, so the tank is a bot. `.bot run start` on a
 party with no bot that can tank says so and what to type: make a warrior, druid or paladin bot of your party the tank
 (`.bot run start [<plan>] tank <Bot>`), or hire one at a companion recruiter (`.bot hire warrior tank`; a full party needs a
 free place first, `/uninvite <Bot>`). `tank <your own name>` gets the same answer. To tank yourself, clear the dungeon with
 your bots without a run.
+
+### Player-tank guide
+
+Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`. You tank, the run is only your guide.
+
+- **Start:** lead your own party and type `.bot run start [<plan>] tank <your name>` (or leave `tank` out when none of your
+  bots can tank and you are a tank by role or talents). On a party you bound yourself before, only `tank <your name>` asks for
+  the guide, except after a guide run: then a plain `.bot run start` is the guide again,
+  also with a bot that could tank. Your class must be a warrior,
+  paladin or druid. No `from`, no `until`.
+- **What changes:** for the run you count as the party's tank and bot tanks as damage dealers, and every end puts both back.
+  The bots follow, assist and heal you as they do without a run, and your `.bot` orders reach them. The run never pulls,
+  never moves you and never targets for you.
+- **The bots wait for your hit:** a bot or pet harms an enemy only after you have hit it, from 2 s after your first hit, or at
+  once when it turns to you and you have more threat on it. Area spells go out only when every enemy in their area is yours in
+  that way. An enemy that stays on the healer or on a member under half health for more than 3 s may be taken by single targets
+  (in melee by the nearest bot). Your own `.bot` attack and crowd-control orders always go through. Healing is never held.
+  With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
+- **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
+  you again when you are in.
+- **What you read:** one chat line per next step: what stands there now, how many, how far and which way (`.bot run status`
+  reads from where you stand). A step is done when its units are dead, whoever pulled them; one that is not spawned closes by
+  itself. Kill a later pack and the steps you walked past (within 30 yd, same floor) count as passed (a door or a key is never
+  passed); passed bosses and objects are named in chat. A pack you never came near stays the next one. `.bot run skip` goes on
+  by hand. While anybody of the party is dead nothing moves. Only steps that ask something of you are named; a room that must be
+  clear is named by the nearest enemy left in it and closes by itself, walks and waits close at once.
+- **Objects:** doors, levers, keys, talks and events are yours: do them (or order a bot), then `.bot run skip` if the run
+  still names the step.
+- **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.
 
 ### Player-led runs
 

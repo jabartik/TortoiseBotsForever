@@ -958,6 +958,10 @@ Unit* DpsTargetValue::Calculate()
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget) && !RunChaseLetGo(ai, bot, explicitTarget))
             return explicitTarget;
 
+    // The player-tank guide: an enemy the bot may not harm yet is nobody's pick (his own order is above).
+    if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
+        return ai::GuidePick(ai, bot, guide);
+
     if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
         if (Unit* charmed = CharmedAllyDamageBreakTarget(ai, bot))
             return charmed;
@@ -1135,6 +1139,9 @@ Unit* DpsAoeTargetValue::Calculate()
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget))
             return explicitTarget;
+
+    if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
+        return ai::GuidePick(ai, bot, guide);
 
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && !AttackersValue::IgnoresTrainingDummy(rti, bot) && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti) &&

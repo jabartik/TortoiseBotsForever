@@ -20,6 +20,8 @@
 class Player;
 class Unit;
 
+class Map;
+
 namespace ai
 {
 struct DungeonPlan;
@@ -33,6 +35,10 @@ struct Facts;
 }
 namespace run
 {
+namespace guide
+{
+struct Unit;
+}
 struct RunRec;
 ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec);
 
@@ -101,6 +107,10 @@ struct FactsTotals
     uint64 unreadable = 0;          // reads where the lead was not in the world
 };
 FactsTotals const& Totals();
+
+// The player-tank guide's read of one pack or boss step of `plan` (TbRunGuideUnitPure.h): one entry per unit row that
+// resolves to a spawn.
+std::vector<guide::Unit> ReadGuideUnits(Map* map, std::string const& plan, std::uint8_t leg, std::uint16_t seq);
 
 // A member's run-tank read. `PlayerbotAI::IsTank` answers from the forced role bit first, so a bit left on a class whose kit cannot tank
 // (a restoration shaman: slice/SliceHybridPolicy.h) must not make it a tank: every run and party read of a member's tank-ness uses this.
