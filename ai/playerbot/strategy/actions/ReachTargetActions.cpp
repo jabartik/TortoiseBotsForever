@@ -889,14 +889,58 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
     return true;
 }
 
-// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
-// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
-void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
+// The real player who leads the member: the one it follows, else its master (a line formation follows the bot before it).
+static Player* FormationPlayerLead(PlayerbotAI* ai, Player* bot, Unit* leader)
 {
-    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
-        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+    Player* player = leader && ai->IsRealPlayer(leader) ? leader->ToPlayer() : nullptr;
+    if (!player && ai->HasRealPlayerMaster())
+        player = ai->GetLiveMaster();
+    return player && player != bot && player->IsInWorld() && player->FindMap() == bot->FindMap() ? player : nullptr;
+}
+
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot): the same units and waking ranges as
+// the leash's read, in a server-led dungeon run and for a real player's party (FormationPackRuleFor). Elsewhere nothing is
+// read and every slot stands.
+void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<ai::StandPullIdlePack>& out)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !ai->GetAiObjectContext())
         return;
-    StandLeashIdlePacksOf(ai, bot, out);
+    Map* const map = bot->GetMap();
+    bool const botLed = TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+    Player* const player = botLed ? nullptr : FormationPlayerLead(ai, bot, leader);
+    ai::FormationPackRule const rule = ai::FormationPackRuleFor(map->IsDungeon(), map->IsRaid(), bot->InBattleground(),
+        botLed, player != nullptr);
+    if (rule == ai::FormationPackRule::None)
+        return;
+    if (rule == ai::FormationPackRule::BotLedRun)
+    {
+        StandLeashIdlePacksOf(ai, bot, out);
+        return;
+    }
+    ai::FormationPackRead& read = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationPacks;
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    if (ai::FormationPackReadDue(read, nowMs, bot->GetMapId(), bot->GetInstanceId()))
+    {
+        read = ai::FormationPackRead{true, nowMs, bot->GetMapId(), bot->GetInstanceId(), {}};
+        std::size_t looked = 0;
+        for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+        {
+            if (looked++ == ai::kFormationPackLookCap)
+                break;
+            float const radius = StandPullIdlePackRadius(ai, bot, guid);
+            if (radius <= 0.0f)
+                continue;
+            Unit* const unit = ai->GetUnit(guid);
+            if (!unit || !unit->IsInWorld())
+                continue;
+            ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+                TortoiseBots::guid::Key(guid)};
+            if (ai::FormationPlayerPack(rule, unit->GetLevel(), bot->GetLevel(), player->GetPositionX(),
+                    player->GetPositionY(), player->GetPositionZ(), pack))
+                read.packs.push_back(pack);
+        }
+    }
+    out.insert(out.end(), read.packs.begin(), read.packs.end());
 }
 
 // Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.

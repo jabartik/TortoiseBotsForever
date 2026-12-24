@@ -43,7 +43,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
     def test_a_slot_by_an_idle_enemy_is_refused_in_a_server_led_dungeon_run(self):
         # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
         station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
-        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
+        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, followTarget, idle);"),
                         station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
         self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
@@ -56,8 +56,8 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
         read = read[:read.index("\n}\n")]
-        self.assertIn("!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()", read)
-        self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
+        self.assertIn("ai::FormationPackRuleFor(map->IsDungeon(), map->IsRaid(), bot->InBattleground(),", read)
+        self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", read)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
         end = reach[reach.index("void ai::FormationEndSlotMove("):]
         end = end[:end.index("\n}\n")]

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Your own party: a bot's formation place no longer lies inside a sleeping pack's aggro range. In a dungeon or raid you lead it stands nearer to you, or behind you, when the place is within the pack's range plus 2 yd; in the open world only for packs at most 5 levels below the bot, and not when you stand in that range yourself
 - Dungeon runs, bot-led and player-led: a tank whose pull target stands too close to shoot no longer walks away for the shot; he takes it in melee, stepping in if he must (at most 10 yd from a stand, else the pull is dropped), and a tank's body pull always walks up to the target, also with no ammo or a broken bow (the old walk could take him into the next pack)
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out

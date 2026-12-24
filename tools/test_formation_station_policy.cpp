@@ -825,8 +825,68 @@ static void TestNeighboursRaysAreTheirOwn()
     CHECK(rays >= 2);
 }
 
+// A real player's party: which rule reads the slot, which sleeping packs count, what a kept read is worth.
+static void TestPlayerLedPackRule()
+{
+    // (instance, raid, battleground, a bot-led run, a real player leads)
+    CHECK(FormationPackRuleFor(true, false, false, true, false) == FormationPackRule::BotLedRun);
+    CHECK(FormationPackRuleFor(true, true, false, true, false) == FormationPackRule::None);      // as before: no bot-led raid
+    CHECK(FormationPackRuleFor(false, false, false, true, false) == FormationPackRule::None);
+    CHECK(FormationPackRuleFor(true, false, false, false, true) == FormationPackRule::PlayerLedInstance);
+    CHECK(FormationPackRuleFor(true, true, false, false, true) == FormationPackRule::PlayerLedInstance);
+    CHECK(FormationPackRuleFor(false, false, false, false, true) == FormationPackRule::PlayerLedWorld);
+    CHECK(FormationPackRuleFor(false, false, true, false, true) == FormationPackRule::None);     // a battleground
+    CHECK(FormationPackRuleFor(true, false, false, false, false) == FormationPackRule::None);    // no player, no run
+    CHECK(FormationPackRuleFor(false, false, false, false, false) == FormationPackRule::None);
+}
+
+static void TestPlayerLedPackRadius()
+{
+    // A pack at (20, 0) with a wake range of 13 yd: a player's party's slot is refused inside 15 yd, not past it.
+    StandPullIdlePack pack{20.0f, 0.0f, 13.0f, 0.0f, 1};
+    CHECK(FormationPlayerPack(FormationPackRule::PlayerLedInstance, 60, 60, 0.0f, 0.0f, 0.0f, pack));
+    CHECK(!FormationStationPointClear(5.2f, 0.0f, 0.0f, &pack, 1));   // 14.8 yd from it
+    CHECK(FormationStationPointClear(4.8f, 0.0f, 0.0f, &pack, 1));    // 15.2 yd
+    // In an instance the levels and the leader's own place say nothing.
+    StandPullIdlePack low{2.0f, 0.0f, 13.0f, 0.0f, 2};
+    CHECK(FormationPlayerPack(FormationPackRule::PlayerLedInstance, 1, 60, 0.0f, 0.0f, 0.0f, low));
+}
+
+static void TestPlayerLedPackInTheWorld()
+{
+    StandPullIdlePack const at{20.0f, 0.0f, 13.0f, 0.0f, 1};
+    StandPullIdlePack pack = at;
+    CHECK(FormationPlayerPack(FormationPackRule::PlayerLedWorld, 55, 60, 0.0f, 0.0f, 0.0f, pack)); // five below: it counts
+    pack = at;
+    CHECK(!FormationPlayerPack(FormationPackRule::PlayerLedWorld, 54, 60, 0.0f, 0.0f, 0.0f, pack)); // six below: it does not
+    pack = at;
+    CHECK(FormationPlayerPack(FormationPackRule::PlayerLedWorld, 63, 60, 0.0f, 0.0f, 0.0f, pack));
+    pack = at; // the leader stands inside its wake range: he is there on purpose
+    CHECK(!FormationPlayerPack(FormationPackRule::PlayerLedWorld, 60, 60, 8.0f, 0.0f, 0.0f, pack));
+    pack = at; // just outside it
+    CHECK(FormationPlayerPack(FormationPackRule::PlayerLedWorld, 60, 60, 6.8f, 0.0f, 0.0f, pack));
+}
+
+static void TestPackReadOnceASecond()
+{
+    FormationPackRead read;
+    CHECK(FormationPackReadDue(read, 5000, 329, 7));
+    read = FormationPackRead{true, 5000, 329, 7, {}};
+    CHECK(!FormationPackReadDue(read, 5999, 329, 7));
+    CHECK(FormationPackReadDue(read, 6000, 329, 7));
+    CHECK(FormationPackReadDue(read, 5001, 0, 0));    // another map
+    CHECK(FormationPackReadDue(read, 5001, 329, 8));  // another instance
+    read.readMs = 0xFFFFFF00u;                        // the millisecond clock wraps
+    CHECK(!FormationPackReadDue(read, 0x00000010u, 329, 7));
+    CHECK(kFormationPackLookCap == 40);
+}
+
 int main()
 {
+    TestPlayerLedPackRule();
+    TestPlayerLedPackRadius();
+    TestPlayerLedPackInTheWorld();
+    TestPackReadOnceASecond();
     TestNeighboursRaysAreTheirOwn();
     TestLeaderWalksPastPacks();
     TestEighthSpotOnTheSecondTick();

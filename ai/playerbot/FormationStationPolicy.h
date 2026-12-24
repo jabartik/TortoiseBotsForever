@@ -205,6 +205,58 @@ namespace ai
     constexpr float kFormationStationPackMarginYd = 3.0f;
     constexpr float kFormationStationSafeStepYd = 1.0f;
 
+    // A real player's party walks past a pack, and a member's place beside him must not wake it: its slot is read too.
+    constexpr float kFormationStationPlayerPackMarginYd = 2.0f;
+    constexpr std::uint32_t kFormationPackReadMs = 1000; // one unit read per bot and this long
+    constexpr std::size_t kFormationPackLookCap = 40;    // units looked at in one read, at most
+    constexpr int kFormationPackWorldLevelsBelow = 5;    // open world: a pack lower than the bot by more is walked by
+
+    // Which rule a member's slot is read under. None: nothing is read and every slot stands.
+    enum class FormationPackRule : std::uint8_t { None, BotLedRun, PlayerLedInstance, PlayerLedWorld };
+
+    // instance: a dungeon or raid map. botLedRun: the member is in a server-led run (dungeons only, as #1265 had it).
+    // playerLeads: a real player on the member's map leads it.
+    inline FormationPackRule FormationPackRuleFor(bool instance, bool raid, bool battleground, bool botLedRun, bool playerLeads)
+    {
+        if (battleground)
+            return FormationPackRule::None;
+        if (botLedRun)
+            return instance && !raid ? FormationPackRule::BotLedRun : FormationPackRule::None;
+        if (!playerLeads)
+            return FormationPackRule::None;
+        return instance ? FormationPackRule::PlayerLedInstance : FormationPackRule::PlayerLedWorld;
+    }
+
+    // Whether a sleeping unit counts for a player's party. In the open world it does not when it is too low for the member,
+    // or when the player stands inside its waking range himself (he means to). A kept unit's radius is shortened so that the
+    // shared slot reads, which add kFormationStationPackMarginYd, come out at kFormationStationPlayerPackMarginYd.
+    inline bool FormationPlayerPack(FormationPackRule rule, int packLevel, int botLevel, float leaderX, float leaderY,
+        float leaderZ, StandPullIdlePack& pack)
+    {
+        if (rule == FormationPackRule::PlayerLedWorld &&
+            (botLevel - packLevel > kFormationPackWorldLevelsBelow ||
+             StandPullLeashDistance(leaderX, leaderY, leaderZ, pack.x, pack.y, pack.z) <= pack.radius))
+            return false;
+        pack.radius -= kFormationStationPackMarginYd - kFormationStationPlayerPackMarginYd;
+        return true;
+    }
+
+    // A player's party's last unit read, kept for kFormationPackReadMs; the slot is judged against it every tick.
+    struct FormationPackRead
+    {
+        bool read = false;
+        std::uint32_t readMs = 0;
+        std::uint32_t mapId = 0;
+        std::uint32_t instanceId = 0;
+        std::vector<StandPullIdlePack> packs;
+    };
+
+    inline bool FormationPackReadDue(FormationPackRead const& last, std::uint32_t nowMs, std::uint32_t mapId,
+        std::uint32_t instanceId)
+    {
+        return !last.read || last.mapId != mapId || last.instanceId != instanceId || nowMs - last.readMs >= kFormationPackReadMs;
+    }
+
     inline bool FormationStationPointClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count)
     {
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
