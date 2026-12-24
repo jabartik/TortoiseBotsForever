@@ -16,17 +16,23 @@ reference_name: Dire Maul (North)
 order: 14
 reference_order: 9
 level: 60
-status: "Full run to the end on 2026-12-18 at level 60: 0 wipes, 1 pause (step 94, fixed during the run), 1 help, 0 deaths. Guard Slip'kik is left out."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 195 of 195 steps, 74 of 74 pulls, all four bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Guard Slip'kik left out"
 players_blurb: "The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits."
 guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull"
 ---
 
 # Dire Maul North Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 195 steps, all 74 pulls and all four bosses,
+with one death (the mage at Kromcrush), no wipes, no pauses and no help, in 106 minutes. Guard Slip'kik was left out.
+
 Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan has been run end to end at level 60: a full
-self-driven run reached the end of the 194-step plan (194 of 194 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus, Captain
-Kromcrush and King Gordok (with Cho'Rush the Observer), with 0 wipes and 0 member deaths. Guard Slip'kik (14323)
-cannot be attacked on this core and is left alone; nothing after him needs him dead.
+self-driven run reached the end of the 195-step plan (195 of 195 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus,
+Captain Kromcrush and King Gordok (with Cho'Rush the Observer), with 106 minutes, one death (the mage at Kromcrush),
+0 wipes, 0 pauses and 0 helps. Guard Slip'kik (14323) cannot be attacked on this core and is left alone; nothing after
+him needs him dead.
 
 - **Recommended level:** 60.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a five-bot party.
@@ -51,7 +57,7 @@ The plan is five legs, and the run plays them in order. Steps and pulls are the 
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `guard_mol_dar` | 67 | 19 | The instance entrance, the opening hall with the entrance-corridor Brute and both patrolling Mastiff packs shot from stands first, the courtyard packs and Guard Mol'dar. |
+| 0 | `guard_mol_dar` | 68 | 19 | The instance entrance, the opening hall with the entrance-corridor Brute and both patrolling Mastiff packs shot from stands first, the courtyard packs and Guard Mol'dar. |
 | 1 | `guard_fengus` | 72 | 33 | The north ramp and ledge, Guard Fengus pulled before groups 6 and 7, the ramp Mage-Lord, the four ledge-edge Brutes (both mirrored Brutes and the 20134821 formation), the ring Brutes and the courtyard packs; the leg closes on Fengus's boss step. |
 | 2 | `guard_slip_kik` | 21 | 9 | The hall past the inner door: Warlocks, Reavers and the ten Carrion Swarmers, all nine pulls; Guard Slip'kik is left alone and the route walks through. |
 | 3 | `captain_kromcrush` | 25 | 9 | The ramp to Captain Kromcrush's floor: the Reaver and Warlock packs, full rests before the two three-elite pulls, group 9's formation and a full rest before Captain Kromcrush. |

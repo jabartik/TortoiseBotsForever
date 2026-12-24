@@ -15,7 +15,9 @@ dungeon: "Scarlet Monastery: Cathedral"
 order: 26
 reference_order: 29
 level: 40
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 99 of 99 steps, 53 of 53 pulls, the Mograine and Whitemane event done, 0 deaths, 0 wipes, 0 pauses, 0 helps; High Inquisitor Fairbanks waived"
 reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
 players_blurb: "The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run."
 guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level 40"
@@ -23,14 +25,15 @@ guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level
 
 # Scarlet Monastery: Cathedral Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 99 steps, all 53 pulls and the Mograine and
+Whitemane event, with no deaths, no wipes, no pauses and no help, in 42 minutes. High Inquisitor Fairbanks was waived.
+
 The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathedral` plan has no boss step: High Inquisitor Fairbanks cannot be attacked in this world and is waived, and the plan ends with a hold on the Mograine and Whitemane event. It has been run end to end at level 40.
 
 - **Recommended level:** 40 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_cathedral` (2 legs, 99 steps, 53 pulls, an event hold).
-- **Time:** about 43 min in the run.
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 99 steps in 42 minutes, Mograine and Whitemane dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
+- **Time:** about 42 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
@@ -62,12 +65,12 @@ The plan is two legs, and the run plays them in order. Steps and pulls are the p
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `high_inquisitor_fairbanks` | 40 | 26 | 26 pulls. |
+| 0 | `high_inquisitor_fairbanks` | 66 | 27 | 27 pulls. |
 | 1 | `scarlet_commander_mograine` | 33 | 26 | 26 pulls, an event hold at seq 32. |
 
 ## The bosses
 
-The plan has no boss step. Its two legs are `high_inquisitor_fairbanks` (40 steps, 26 pulls) and `scarlet_commander_mograine` (33 steps, 26 pulls, one hold).
+The plan has no boss step. Its two legs are `high_inquisitor_fairbanks` (66 steps, 27 pulls) and `scarlet_commander_mograine` (33 steps, 26 pulls, one hold).
 
 | Encounter | Leg / seq | What the plan does |
 | :--- | :---: | :--- |

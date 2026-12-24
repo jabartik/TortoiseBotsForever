@@ -8,6 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
 - Performance: the bots' value triggers copy their qualifier less (the same triggers and the same event names)
 - Travel: a bot picks a travel target and plans the walk to it in short steps across turns where that search can be split (twelve rarer requests still search in one go), so most heavy destination searches no longer hold the server up; a long walk is split into steps and takes the node route when there is one. A failed path search waits 10 seconds before trying again (#1265)
+- Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)

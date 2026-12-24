@@ -15,14 +15,17 @@ dungeon: "Shadowfang Keep"
 order: 22
 reference_order: 24
 level: 24
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 1 death"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 319 of 319 steps, 64 of 64 pulls, all eight bosses, 1 death, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof."
 guide_blurb: "the ten legs, 64 pulls and 8 boss steps, proven at level 24"
 ---
 
 # Shadowfang Keep Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 24 on core 0.1.44: all 319 steps, all 64 pulls and all eight bosses,
+with one death, no wipes, no pauses and no help, in 63 minutes.
 
 Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan has been run to the end at level 24 with all eight bosses dead and 0 wipes. An earlier run at level 22 was much rougher; see the weak spots.
 
@@ -30,8 +33,6 @@ Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan 
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `shadowfang_keep` (10 legs, 319 steps, 64 pulls, 8 boss steps).
 - **Time:** about 63 min in the run on ForeverCore 0.1.44.
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 24): a full run of all 319 steps in 63 minutes, all eight bosses dead, 1 death, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
