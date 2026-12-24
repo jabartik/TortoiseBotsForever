@@ -65,7 +65,7 @@ namespace ai
     // false with no running run, no leash, or the leash not holding.
     bool StandPullSafeDistanceWalkOffFor(PlayerbotAI* ai, Player* bot);
     bool StandPullHealerPassesWaitFor(PlayerbotAI* ai, Player* bot);
-    // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
+    // #1265: the idle enemies round a bot in a five-man instance, for its formation slot (none anywhere else).
     struct StandPullIdlePack;
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     // BuffWalkPolicy.h: whether, in a dungeon run, the walk of a buff to `target` is not taken. Defined in ReachTargetActions.cpp.

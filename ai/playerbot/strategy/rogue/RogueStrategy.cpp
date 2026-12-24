@@ -609,8 +609,8 @@ public:
             // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
             // and takes nobody out of stealth.
             (actionName == "return to stay position") ||
-            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. In a
-            // bot-led dungeon run only: elsewhere a slot is read against no idle pack (FormationIdlePacksRead).
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. Let
+            // through in a bot-led dungeon run only.
             ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
                 bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()) ||
             (actionName == "release pull hold") ||

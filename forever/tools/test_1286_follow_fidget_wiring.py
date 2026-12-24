@@ -40,7 +40,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("followTarget->GetOrientation(), loc.x, loc.y", RANGE_TRIGGERS)
         self.assertIn("kFormationStationOwnYd = kFollowDeadZoneYd", STATION)
 
-    def test_a_slot_by_an_idle_enemy_is_refused_in_a_server_led_dungeon_run(self):
+    def test_a_slot_by_an_idle_enemy_is_refused_in_a_five_man_instance(self):
         # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
         station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
         self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
@@ -57,7 +57,9 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
         read = read[:read.index("\n}\n")]
         self.assertIn("!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()", read)
-        self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
+        # No run is asked for: behind a player who leads without one, the slot keeps clear the same way.
+        self.assertNotIn("RunRoleOf", read)
+        self.assertNotIn("OwnerRunRole", read)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
         end = reach[reach.index("void ai::FormationEndSlotMove("):]
         end = end[:end.index("\n}\n")]

@@ -983,12 +983,12 @@ bool ai::BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit)
     return !(bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) && bot->GetDistance(unit) <= ai->GetRange("spell"));
 }
 
-// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
-// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a five-man instance, in a run or
+// behind a leader who plays without one: the units and waking ranges of the leash's read, off the bot's cached "possible
+// targets no los" list. Open world and raid: nothing is read and every slot stands.
 void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
 {
-    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
-        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid())
         return;
     StandLeashIdlePacksOf(ai, bot, out);
 }

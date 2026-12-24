@@ -629,7 +629,7 @@ namespace ai
                     FormationEndSlotMove(bot, followTarget, memory);
                 return false;
             }
-            // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run only: nothing is read elsewhere).
+            // #1265: a slot an idle enemy would wake at is refused (five-man instances only: nothing is read elsewhere).
             std::vector<StandPullIdlePack> idle;
             FormationIdlePacksRead(ai, bot, idle);
             std::vector<FormationStationSpot> taken;
