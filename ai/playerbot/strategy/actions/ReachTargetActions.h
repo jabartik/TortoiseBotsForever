@@ -976,10 +976,8 @@ namespace ai
                     return true;
                 if (dx * dx + dy * dy <= deadZoneYd * deadZoneYd)
                     return false;
-                bool const seesPoint = !fence.point || map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y,
-                    point.z + eye, fence.pointX, fence.pointY, fence.pointZ + 2.0f, LINEOFSIGHT_ALL_CHECKS,
-                    VMAP::ModelIgnoreFlags::Nothing);
-                if (!SightSpotInFence(fence, point, seesPoint))
+                if (fence.point && !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, fence.pointX,
+                        fence.pointY, fence.pointZ + 2.0f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing))
                     return false;
                 // The cast's own ray, from the target's side (SightCastSees at this spot).
                 Position const from = target->GetHitSpherePointFor(Position(point.x, point.y, point.z + eye));
@@ -1000,8 +998,6 @@ namespace ai
                         return false;
                 if (hostile)
                 {
-                    if (!SightStepInFence(fence, front, to))
-                        return false;
                     for (ApproachIdlePack const& pack : idlePacks)
                         if (!ApproachPointClearOfPack(to.x, to.y, front.x, front.y, pack))
                             return false;
@@ -1017,7 +1013,7 @@ namespace ai
             if (!choice.valid)
                 return false;
 
-            // A healer goes past the stand pull's edge once the pull is here; a damage dealer's spot was held inside it above.
+            // A healer goes past the stand pull's edge once the pull is here; a damage dealer never walks on a stand-pull row.
             // The idle-pack guard reads the route as for every walk.
             LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();

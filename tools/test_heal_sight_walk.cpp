@@ -275,33 +275,6 @@ static void TestRangedPoint()
     CHECK(ai::kRangedSightPackMarginYd == 5.0f);
 }
 
-static void TestRangedFence()
-{
-    ai::SightWalkFence open;
-    CHECK(ai::SightStepInFence(open, P(0, 0), P(0, 20)));
-    CHECK(ai::SightSpotInFence(open, P(0, 20), true));
-
-    ai::SightWalkFence closed; // a "stay", a sight pull, a fight-back row
-    closed.closed = true;
-    CHECK(!ai::SightStepInFence(closed, P(0, 0), P(0, 1)));
-    CHECK(!ai::SightSpotInFence(closed, P(0, 1), true));
-
-    ai::SightWalkFence stand; // a stand pull's leash of 6 yd
-    stand.leash = true;
-    stand.leashYd = 6.0f;
-    CHECK(ai::SightStepInFence(stand, P(0, 0), P(0, 6)));
-    CHECK(!ai::SightStepInFence(stand, P(0, 0), P(0, 7)));
-    CHECK(ai::SightStepInFence(stand, P(0, 10), P(0, 9)));  // from outside: never farther than he started
-    CHECK(!ai::SightStepInFence(stand, P(0, 10), P(0, 11)));
-    CHECK(ai::SightSpotInFence(stand, P(0, 6), true));
-    CHECK(!ai::SightSpotInFence(stand, P(0, 9), true));      // the spot itself is inside the leash
-
-    ai::SightWalkFence point;
-    point.point = true;
-    CHECK(ai::SightSpotInFence(point, P(0, 5), true));
-    CHECK(!ai::SightSpotInFence(point, P(0, 5), false));     // the other side of the corner
-}
-
 // The rule is per member: five with one healer, and forty with four tanks and ten healers.
 static void TestGroups()
 {
@@ -316,23 +289,6 @@ static void TestGroups()
             walkers += ai::HealSightWalkWanted(f) ? 1 : 0;
         }
         CHECK(walkers == size[1]);
-    }
-}
-
-static void TestRangedGroups()
-{
-    // tanks, healers, everybody else is taken as a ranged damage dealer
-    int const sizes[][3] = { { 5, 1, 1 }, { 40, 4, 10 } };
-    for (auto const& size : sizes)
-    {
-        int walkers = 0;
-        for (int i = 0; i < size[0]; ++i)
-        {
-            ai::RangedSightFacts f = Blind();
-            f.rangedDps = i >= size[1] + size[2];
-            walkers += ai::RangedSightWanted(f) ? 1 : 0;
-        }
-        CHECK(walkers == size[0] - size[1] - size[2]);
     }
 }
 
@@ -351,8 +307,6 @@ int main()
     TestRangedWanted();
     TestRangedWait();
     TestRangedPoint();
-    TestRangedFence();
-    TestRangedGroups();
     std::cout << "PASS test_heal_sight_walk\n";
     return 0;
 }

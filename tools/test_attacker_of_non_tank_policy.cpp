@@ -231,9 +231,6 @@ int main()
         ai::HeldBossFoeFacts add = rifle;
         add.inVictimMelee = true; // a melee add, the healer's too, is picked up as before
         CHECK(ai::HeldBossTankMayTake(add));
-        add.inVictimMelee = false;
-        add.moving = true; // it runs at him
-        CHECK(ai::HeldBossTankMayTake(add));
         add = rifle;
         add.victimMember = false;
         CHECK(ai::HeldBossTankMayTake(add));

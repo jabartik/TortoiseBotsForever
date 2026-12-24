@@ -1520,34 +1520,12 @@ bool ai::SightCastSees(Player* bot, Unit* target)
 ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)
 {
     SightWalkFence fence;
-    std::uint32_t const flags = TortoiseBots::run::RowFlagsOfMember(bot);
     LedgeHold ledge;
-    // A fight-back row fights behind its corner on purpose.
+    // A stand-pull row plays as it does without the walk: many fight behind their corner on purpose.
     fence.closed = ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) || TortoiseBots::run::SightPullOfMember(bot) ||
-        TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge) || (flags & kPlanFlagStandPullFightBack) != 0;
-    StandPullLeash leash;
-    bool tankFighting = false;
-    uint64_t tankTarget = 0;
-    if (TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
-    {
-        leash.on = true;
-        fence.closed = fence.closed || StandLeashPhaseOf(leash, tankFighting) == StandLeashPhase::Window;
-        fence.leash = true;
-        fence.standX = leash.x;
-        fence.standY = leash.y;
-        fence.standZ = leash.z;
-        fence.leashYd = StandPullLeashLimitYd(leash, false);
-    }
-    else if (flags & kPlanFlagStandPull)
-        fence.closed = true; // a stand with no leash: no spot is inside it
+        TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge) ||
+        (TortoiseBots::run::RowFlagsOfMember(bot) & kPlanFlagStandPull) != 0;
     fence.point = TortoiseBots::run::TankFightAnchorOfMember(bot, fence.pointX, fence.pointY, fence.pointZ);
-    if (!fence.point && fence.leash)
-    {
-        fence.point = true;
-        fence.pointX = fence.standX;
-        fence.pointY = fence.standY;
-        fence.pointZ = fence.standZ;
-    }
     return fence;
 }
 

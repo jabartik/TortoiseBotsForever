@@ -180,32 +180,8 @@ namespace ai
     // ever changed for want of sight.
     struct SightWalkFence
     {
-        bool closed = false;   // a "stay", a sight pull, a ledge line, a fight-back row, a pull not arrived or a stand with no leash
-        bool leash = false;    // a stand pull's leash is on
-        float standX = 0.0f, standY = 0.0f, standZ = 0.0f;
-        float leashYd = 0.0f;
+        bool closed = false;   // a "stay", a sight pull, a ledge line or a stand-pull row
         bool point = false;    // the run has a fight point: the spot must see it (the same side of the corner)
         float pointX = 0.0f, pointY = 0.0f, pointZ = 0.0f;
     };
-
-    inline float SightFenceStandYd(SightWalkFence const& f, ApproachPoint const& p)
-    {
-        float const dx = p.x - f.standX, dy = p.y - f.standY, dz = p.z - f.standZ;
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    // A point on the way: never farther from the stand than the leash, or than where he started.
-    inline bool SightStepInFence(SightWalkFence const& f, ApproachPoint const& start, ApproachPoint const& to)
-    {
-        if (f.closed)
-            return false;
-        float const startYd = SightFenceStandYd(f, start);
-        return !f.leash || SightFenceStandYd(f, to) <= (startYd > f.leashYd ? startYd : f.leashYd);
-    }
-
-    // A spot the walk may end on: inside the leash, and in sight of the fight point where there is one.
-    inline bool SightSpotInFence(SightWalkFence const& f, ApproachPoint const& spot, bool seesPoint)
-    {
-        return !f.closed && (!f.leash || SightFenceStandYd(f, spot) <= f.leashYd) && (!f.point || seesPoint);
-    }
 }

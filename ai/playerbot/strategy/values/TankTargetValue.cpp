@@ -224,7 +224,6 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
     if (facts.victimMember)
     {
         facts.inVictimMelee = foe->IsWithinMeleeRange(member);
-        facts.moving = foe->isMoving() || (foe->movespline && !foe->movespline->Finalized());
     }
     return HeldBossTankMayTake(facts);
 }

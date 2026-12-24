@@ -41,8 +41,7 @@ class RangedSightWalkWiringTest(unittest.TestCase):
     def test_the_walk_keeps_its_limits(self):
         fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)", "\n        }\n")
         self.assertIn("wakeRadius + kRangedSightPackMarginYd", fn)
-        self.assertIn("SightStepInFence(fence, front, to)", fn)
-        self.assertIn("SightSpotInFence(fence, point, seesPoint)", fn)
+        self.assertIn("if (fence.closed)\n                return false;", fn)
         self.assertIn("hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd", fn)
         self.assertIn("HealSightDrop(from, to)", fn)
         self.assertIn("InsideAoeEffect(ring, to.x, to.y, to.z)", fn)
@@ -50,7 +49,8 @@ class RangedSightWalkWiringTest(unittest.TestCase):
     def test_the_walk_ends_on_sight_and_a_cast_probe_does_not_stop_it(self):
         fn = body(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("if (lm.reachWalkSight && lm.reachWalkHostile)", fn)
-        self.assertIn("bool const sightWalk = TortoiseBots::run::tuning::RangedWalkForSightOn() && walk.reachWalkSight", CASTS)
+        self.assertLess(CASTS.index("if (TortoiseBots::run::tuning::RangedWalkForSightOn())"),
+                        CASTS.index("LastMovement const& walk ="))
         self.assertIn("if (!sightWalk && !HasActivePlayerMaster()", CASTS)
 
 

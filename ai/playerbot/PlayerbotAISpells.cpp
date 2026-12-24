@@ -970,10 +970,13 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
                 // probe refuses first. Stand it for a combat cast; the next
                 // tick's cast passes the gate.
                 // A walk into sight of the target is not stopped: standing there, no cast would reach it either.
-                LastMovement const& walk = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
-                bool const sightWalk = TortoiseBots::run::tuning::RangedWalkForSightOn() && walk.reachWalkSight &&
-                    walk.reachWalkHostile && walk.reachWalkSplineId &&
-                    bot->movespline->GetId() == walk.reachWalkSplineId;
+                bool sightWalk = false;
+                if (TortoiseBots::run::tuning::RangedWalkForSightOn())
+                {
+                    LastMovement const& walk = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+                    sightWalk = walk.reachWalkSight && walk.reachWalkHostile && walk.reachWalkSplineId &&
+                        bot->movespline->GetId() == walk.reachWalkSplineId;
+                }
                 if (!sightWalk && !HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
                     bot->StopMoving();
 

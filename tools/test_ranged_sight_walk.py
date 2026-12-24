@@ -2,7 +2,7 @@
 
 Cannon Master Willey (find-willey-L-1224): a hunter stood 52 s without sight of the boss, "reach spell" useless because
 the boss was in range. The cold review of 12-24: the walk must keep inside what the run holds the bot to (a stand's
-leash, a fight-back row, a "stay") and may change no target.
+stand-pull row, a "stay") and may change no target.
 """
 import pathlib
 import shutil
@@ -13,7 +13,6 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
-POLICY = (ROOT / "ai/playerbot/policy/heal/HealSightWalkPolicy.h").read_text()
 
 
 def block(source, start):
@@ -26,10 +25,6 @@ def block(source, start):
             end = i + 1
             return source[begin:end + 1] if source[end:end + 1] == ";" else source[begin:end]
     raise AssertionError("unbalanced: " + start)
-
-
-def optional(source, start):
-    return block(source, start) if start in source else ""
 
 
 STUBS = r"""
@@ -144,7 +139,6 @@ struct LastMovement
     bool reachWalkSight = false, reachWalkHealPick = false, reachWalkHostile = false;
     float reachWalkEndX = 0, reachWalkEndY = 0, reachWalkEndZ = 0;
     ai::RangedSightClock sightClock;
-    @ASIDE@
 };
 static LastMovement gMove;
 static Unit* gTarget = nullptr;
@@ -190,10 +184,9 @@ struct WorldTimer { static uint32 now; static uint32 getMSTime() { return now; }
 uint32 WorldTimer::now = 100000;
 
 // ---- what the run says
-static bool gKey = true, gBotLed = true, gSightPull = false, gLedge = false, gLeashOn = false, gAnchorOn = false,
-    gArrived = true;
+static bool gKey = true, gBotLed = true, gSightPull = false, gLedge = false, gAnchorOn = false;
 static std::uint32_t gRowFlags = 0;
-static float gStandX = 0, gStandY = 0, gAnchorX = 0, gAnchorY = 0;
+static float gAnchorX = 0, gAnchorY = 0;
 namespace TortoiseBots
 {
 namespace run
@@ -202,21 +195,6 @@ namespace tuning { static bool RangedWalkForSightOn() { return gKey; } }
 static std::uint32_t RowFlagsOfMember(Player*) { return gRowFlags; }
 static bool SightPullOfMember(Player*) { return gSightPull; }
 static bool LedgeHoldRowOfMember(Player*, ai::LedgeHold&) { return gLedge; }
-static bool StandLeashOfMember(Player*, ai::StandPullLeash& leash, bool& tankFighting, uint64& tankTarget)
-{
-    if (!gLeashOn)
-        return false;
-    leash = ai::StandPullLeash();
-    leash.on = true;
-    leash.x = gStandX;
-    leash.y = gStandY;
-    leash.holdYd = 6.0f;
-    leash.fightMs = 3000;
-    leash.packArrived = gArrived;
-    tankFighting = true;
-    tankTarget = 0;
-    return true;
-}
 static bool TankFightAnchorOfMember(Player*, float& x, float& y, float& z)
 {
     x = gAnchorX;
@@ -227,11 +205,6 @@ static bool TankFightAnchorOfMember(Player*, float& x, float& y, float& z)
 }
 namespace BotCommands { static ObjectGuid BotLedRunLead(Player*) { return ObjectGuid{ gBotLed ? 1u : 0u }; } }
 }
-static bool HealSightPullNotArrived(Player*) { return gSightPull || (gLeashOn && !gArrived); }
-struct PossibleAttackTargetsValue
-{
-    static bool SeenToCast(Player* bot, Unit* target) { return bot->IsWithinLOSInMap(target); }
-};
 
 namespace ai
 {
@@ -297,7 +270,6 @@ public:
     virtual bool isUseful() { return true; }
     virtual bool Execute(Event&) { return false; }
     uint32 healSightFailMs = 0;
-    bool sightNoSpot = false;
     float range;
     @WALK@
 };
@@ -322,10 +294,10 @@ static void Scene()
     gTarget = &gBoss;
     gMove = LastMovement();
     ai::gPath = { WorldPosition(0, 0, 12, 0), WorldPosition(0, 10, 12, 0), WorldPosition(0, 10, 0, 0) };
-    gKey = gBotLed = gArrived = true;
-    gSightPull = gLedge = gLeashOn = gAnchorOn = gStay = false;
+    gKey = gBotLed = true;
+    gSightPull = gLedge = gAnchorOn = gStay = false;
     gRowFlags = 0;
-    gStandX = gStandY = gAnchorX = gAnchorY = 0;
+    gAnchorX = gAnchorY = 0;
     ai::gWalked = false;
     gQueued.clear();
 }
@@ -358,25 +330,11 @@ int main()
     CHECK(gQueued.empty());
     CHECK(gMove.sightClock.target == 0);
 
-    Scene(); gLeashOn = true;                     // the stand at (0,0), the pull arrived: nothing in 6 yd sees him
-    CHECK(!Walks());
-
-    Scene(); gLeashOn = true; gStandY = 8;        // a stand whose leash holds the spot, seen from it: allowed
-    CHECK(Walks());
-    CHECK(std::hypot(ai::gToX - 0, ai::gToY - 8) <= 6.0f);
-
-    Scene(); gLeashOn = true; gStandY = 8; gAnchorOn = true; gAnchorY = -20;
-    gWalls.push_back({ -40, -10, 4, -10 });       // the fight point is out of the spot's sight: the other side
-    CHECK(!Walks());
-
-    Scene(); gLeashOn = true; gStandY = 8; gArrived = false;
-    CHECK(!Walks());                              // the pull has not arrived
-
-    Scene(); gLeashOn = true; gStandY = 8; gRowFlags = kPlanFlagStandPull | kPlanFlagStandPullFightBack;
-    CHECK(!Walks());                              // Scholomance 76: behind the corner on purpose
-
+    // Every stand row is closed.
     Scene(); gRowFlags = kPlanFlagStandPull;
-    CHECK(!Walks());                              // a stand row with no leash armed
+    CHECK(!Walks());
+    Scene(); gRowFlags = kPlanFlagStandPull | kPlanFlagStandPullFightBack;
+    CHECK(!Walks());                              // Scholomance 76: behind the corner on purpose
 
     Scene(); gStay = true;
     CHECK(!Walks());
@@ -385,13 +343,12 @@ int main()
     Scene(); gLedge = true;
     CHECK(!Walks());
     Scene(); gAnchorOn = true; gAnchorY = -20; gWalls.push_back({ -40, -10, 4, -10 });
-    CHECK(!Walks());                              // no leash, but a fight point on the other side
+    CHECK(!Walks());                              // a fight point on the other side
 
     Scene(); ai::gPath = { WorldPosition(0, 0, 40, 0), WorldPosition(0, 10, 40, 0) };
     gWalls = { { 5, -40, 5, 38 } };               // the corner is 38 yd of walking away
     CHECK(!Walks());
     CHECK(gTarget == &gBoss);                     // and the target stays
-    @KEPT@
     Scene(); gBotLed = false;
     CHECK(!Walks());
     std::printf("%d failed\n", failed);
@@ -407,26 +364,21 @@ class RangedSightWalkTest(unittest.TestCase):
         functions = "\n".join([
             block(REACH_H, "inline float RangedSightRange(PlayerbotAI* ai, Player* bot)"),
             block(REACH_H, "class RangedSightWalkAction"),
-            optional(REACH_CPP, "bool ai::SightCastSees(Player* bot, Unit* target)").replace("ai::SightCastSees", "SightCastSees"),
-            optional(REACH_CPP, "ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)")
+            block(REACH_CPP, "bool ai::SightCastSees(Player* bot, Unit* target)").replace("ai::SightCastSees", "SightCastSees"),
+            block(REACH_CPP, "ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)")
             .replace("ai::SightWalkFence ai::SightWalkFenceOf", "SightWalkFence SightWalkFenceOf"),
             block(REACH_CPP, "void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)")
             .replace("ai::RangedSightSupervise", "RangedSightSupervise"),
         ])
         # The action and the walk call helpers defined after them in the sources.
-        ahead = "static float RangedSightRange(PlayerbotAI* ai, Player* bot);\n"
-        if "SightCastSees" in functions:
-            ahead += "static bool SightCastSees(Player* bot, Unit* target);\n"
-        if "SightWalkFenceOf" in functions:
-            ahead += "static SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);\n"
+        ahead = ("static float RangedSightRange(PlayerbotAI* ai, Player* bot);\n"
+                 "static bool SightCastSees(Player* bot, Unit* target);\n"
+                 "static SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);\n")
         functions = functions.replace("inline float RangedSightRange", "static float RangedSightRange")
         functions = functions.replace("\nbool SightCastSees", "\nstatic bool SightCastSees")
         functions = functions.replace("\nSightWalkFence SightWalkFenceOf", "\nstatic SightWalkFence SightWalkFenceOf")
         source = STUBS.replace("class ReachTargetAction : public MovementAction", ahead + "class ReachTargetAction : public MovementAction")
-        aside = "ai::RangedSightAside sightAside;" if "struct RangedSightAside" in POLICY else ""
-        kept = "CHECK(!gMove.sightAside.Holds(10997, WorldTimer::now));" if aside else ""
-        source = (source.replace("@ASIDE@", aside).replace("@KEPT@", kept).replace("@WALK@", walk)
-                  .replace("@FUNCTIONS@", functions))
+        source = source.replace("@WALK@", walk).replace("@FUNCTIONS@", functions)
         with tempfile.TemporaryDirectory(prefix="ranged-sight-") as folder:
             cpp = pathlib.Path(folder) / "test.cpp"
             exe = pathlib.Path(folder) / "test"

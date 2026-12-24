@@ -56,7 +56,7 @@ struct Unit
 {
     ObjectGuid guid;
     uint32 map = 329, entry = 0;
-    bool alive = true, player = false, immune = false, melee = false;
+    bool alive = true, player = false, immune = false, melee = false, walking = false;
     float healthPct = 100.0f, x = 0;
     Unit* victim = nullptr;
     Spline spline;
@@ -69,7 +69,7 @@ struct Unit
     uint32 GetEntry() const { return entry; }
     bool IsAlive() const { return alive; }
     bool IsPlayer() const { return player; }
-    bool isMoving() const { return false; }
+    bool isMoving() const { return walking; }
     bool IsImmunedToDamage(int) const { return immune; }
     float GetHealthPct() const { return healthPct; }
     Unit* GetVictim() const { return victim; }
@@ -286,6 +286,9 @@ int main()
     Row(533, 16427, 16427, 1);
 
     Scene(329, 10997, 11054, gMage);              // Willey on the tank, a rifleman on the mage
+    CHECK(TankPicks() == &gBoss);
+    CHECK(Taunts() == nullptr);
+    gAdd.walking = true;                          // a rifleman walking: he is called every 10 s and runs in
     CHECK(TankPicks() == &gBoss);
     CHECK(Taunts() == nullptr);
     Scene(329, 10997, 11054, gPriest);            // the healer exception: in melee
