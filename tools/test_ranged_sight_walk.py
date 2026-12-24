@@ -154,9 +154,16 @@ struct Context
     template <class T> auto GetValue(std::string const&) { return ValueOf<T>::Get(); }
 };
 
-struct Event { Event() = default; Event(char const*) {} };
-static std::vector<std::string> gQueued;
-struct Engine { void QueueAction(char const* name, float, Event const&) { gQueued.push_back(name); } };
+struct Event
+{
+    std::string source, param;
+    Event() = default;
+    Event(char const* s) : source(s) {}
+    Event(std::string s, std::string p) : source(std::move(s)), param(std::move(p)) {}
+    std::string getParam() const { return param; }
+};
+static std::vector<Event> gQueued;
+struct Engine { void QueueAction(char const* name, float, Event const& e) { gQueued.push_back(e); } };
 static bool gStay = false;
 struct PlayerbotAI
 {
@@ -319,7 +326,7 @@ static bool Walks()
     if (gQueued.empty())
         return false;
     RangedSightWalkAction action(&gAi);
-    Event event;
+    Event event = gQueued.back();
     if (action.isUseful())
         action.Execute(event);
     return ai::gWalked;
@@ -359,6 +366,59 @@ int main()
     CHECK(gTarget == &gBoss);                     // and the target stays
     Scene(); gBotLed = false;
     CHECK(!Walks());
+
+    // The queued walk is bound to its target's guid: after a target switch it does not walk for the new one.
+    Scene();
+    WorldTimer::now = 100000;
+    ai::RangedSightSupervise(&gAi, &gBot);
+    WorldTimer::now = 102100;
+    ai::RangedSightSupervise(&gAi, &gBot);
+    CHECK(gQueued.size() == 1);
+    {
+        Creature other;
+        other.x = 10;
+        other.guid = { 11054 };
+        gTarget = &other;
+        RangedSightWalkAction action(&gAi);
+        Event event = gQueued.back();
+        ai::gWalked = false;
+        CHECK(action.isUseful());
+        CHECK(!action.Execute(event));
+        CHECK(!ai::gWalked);
+        CHECK(gTarget == &other);
+    }
+
+    // The key off when the queued walk runs: it does not walk.
+    Scene();
+    WorldTimer::now = 100000;
+    ai::RangedSightSupervise(&gAi, &gBot);
+    WorldTimer::now = 102100;
+    ai::RangedSightSupervise(&gAi, &gBot);
+    CHECK(gQueued.size() == 1);
+    {
+        gKey = false;
+        RangedSightWalkAction action(&gAi);
+        Event event = gQueued.back();
+        ai::gWalked = false;
+        CHECK(!action.Execute(event));
+        CHECK(!ai::gWalked);
+    }
+
+    // The wait time is asked again when it runs: a clock reset since the queue holds the walk.
+    Scene();
+    WorldTimer::now = 100000;
+    ai::RangedSightSupervise(&gAi, &gBot);
+    WorldTimer::now = 102100;
+    ai::RangedSightSupervise(&gAi, &gBot);
+    CHECK(gQueued.size() == 1);
+    {
+        gMove.sightClock.sinceMs = WorldTimer::now;
+        RangedSightWalkAction action(&gAi);
+        Event event = gQueued.back();
+        ai::gWalked = false;
+        CHECK(!action.Execute(event));
+        CHECK(!ai::gWalked);
+    }
     std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

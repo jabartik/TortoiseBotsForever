@@ -1758,9 +1758,11 @@ void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)
     if (!RangedSightDue(lm.sightClock, target ? GuidKeyCompat(target->GetGUID()) : 0, RangedSightWanted(f),
             WorldTimer::getMSTime()))
         return;
-    // Queued, not run here: the engine's multipliers still hold it (a freeze, a listed cast's blast).
+    // Queued, not run here: the engine's multipliers still hold it (a freeze, a listed cast's blast). Bound to this
+    // target's guid: when it runs it is checked against the target it was queued for, the key and the wait time again.
     if (Engine* const engine = ai->GetEngineByState(BotState::BOT_STATE_COMBAT))
-        engine->QueueAction("ranged sight walk", ACTION_MOVE + 1.0f, Event("ranged sight"));
+        engine->QueueAction("ranged sight walk", ACTION_MOVE + 1.0f,
+            Event("ranged sight", std::to_string(target ? GuidKeyCompat(target->GetGUID()) : 0)));
 }
 
 // Called every engine tick (TbOrders.cpp). The reach trigger goes quiet once the target is in sight and range, a cast
