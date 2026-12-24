@@ -106,6 +106,8 @@ class PlainBuilderWithoutADagger(unittest.TestCase):
         trigger = body(read("ai/playerbot/strategy/rogue/RogueTriggers.h"), "class NoDaggerMainHandTrigger")
         self.assertIn("EQUIPMENT_SLOT_MAINHAND", trigger)
         self.assertIn("ITEM_SUBCLASS_WEAPON_DAGGER", trigger)
+        self.assertIn("dagger(EQUIPMENT_SLOT_OFFHAND)", trigger)
+        self.assertIn("RoguePlainBuilderNeeded(", trigger)
         self.assertIn("SpellCanBeCastedTrigger::IsActive()", trigger)
 
 
