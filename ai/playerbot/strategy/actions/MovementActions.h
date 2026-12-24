@@ -14,6 +14,7 @@
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
@@ -828,14 +829,16 @@ namespace ai
         static float CalculateJumpTime(float srcZ, float destZ, float vSpeed, float hSpeed, float distance);
         static float CalculateJumpTime(float z_diff, float vSpeed, bool ascending);
 
-        WorldPosition GetPossibleJumpStartFor(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom);
-        WorldPosition GetPossibleJumpStartForInRange(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float distanceTo, float distanceFrom);
-        bool CanJumpTo(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance = 10.0f);
+        WorldPosition GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom);
+        WorldPosition GetPossibleJumpStartForInRange(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float distanceTo, float distanceFrom);
+        bool CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance = 10.0f);
         bool CanWalkTo(const WorldPosition& src, const WorldPosition& dest, Unit* jumper, float maxDistance = sPlayerbotAIConfig.sightDistance);
         bool IsJumpFasterThanWalking(const WorldPosition& src, const WorldPosition& dest, const WorldPosition& jumpLanding, Unit* jumper, float maxDistance = sPlayerbotAIConfig.sightDistance);
 
         static bool IsJumpSafe(const WorldPosition& src, const WorldPosition& dest, Unit* jumper);
         static bool CanLand(const WorldPosition& dest, Unit* jumper);
         static bool IsNotMagmaSlime(const WorldPosition& dest, Unit* jumper);
+
+        ai::JumpRetryPause retryPause; // this bot's wait after a failed try of this kind (follow, chase, position)
     };
 }
