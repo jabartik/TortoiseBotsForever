@@ -35,6 +35,13 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 {
     RogueStrategy::InitCombatTriggers(triggers);
 
+    // Opt-in (TortoiseBots.Run.RogueShank): ahead of Death Mark, Eviscerate,
+    // Slice and Dice and the builders (Karrz's classic list). The trigger is
+    // the key gate.
+    triggers.push_back(new TriggerNode(
+        "shank",
+        NextAction::array(0, new NextAction("shank", ACTION_HIGH + 3.5f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "eviscerate",
         NextAction::array(0, new NextAction("eviscerate", ACTION_HIGH + 2), NULL)));
@@ -76,6 +83,11 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     triggers.push_back(new TriggerNode(
         "not behind target",
         NextAction::array(0, new NextAction("hemorrhage front", ACTION_NORMAL), NULL)));
+
+    // Under Hemorrhage: it needs no dagger and stays the builder of a rogue who has learned it.
+    triggers.push_back(new TriggerNode(
+        "no dagger in main hand",
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL - 0.5f), NULL)));
 }
 
 void SubtletyRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

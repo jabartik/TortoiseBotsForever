@@ -81,21 +81,22 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 - A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb gear`, `.tb equip` and `.tb lootlog`.
 - Mages and warlocks can conjure food, water and healthstones. `.bot service <bot>` reports what a bot knows; `.bot service <bot> conjure <food|water|healthstone>` orders it. The addon's trade verb moves items between you and a bot.
 
-## The run leader (GameMaster) {#run-leader}
+## The run leader {#run-leader}
 
-The run leader walks a stored dungeon plan for a bound party. It is a **server-admin tool**, not a player command:
+The run leader walks a stored dungeon plan with your party. Players use it with `.bot run` in the game chat:
 
 ```text
-.tb master party <LeadBot> <Commander>
-.tb plan list
-.tb run start <LeadBot> <plan>
-.tb run status <LeadBot>
-.tb run pause|resume|stop <LeadBot>
+.bot run list
+.bot run start [<plan>]
+.bot run status
+.bot run pause|resume|stop
 ```
 
-- The lead bot must be in your party and bound to a commander first. A player-led start (`lead=player`) is opt-in and still experimental.
-- Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` checks that every unit of a plan can be found in a fresh instance.
-- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.tb run status` and `.tb run events` to see where.
+- `.bot run start` binds your party first when you command no group yet. The tank of a run must be a bot.
+- `.bot run start [<plan>] lead=player` lets you lead: you walk and the tank bot pulls near you. This mode is still experimental.
+- GameMasters can also drive a bound bot party with `.tb run start <LeadBot> <plan>`; see [Commander](commands/commander.md#bot-led-dungeon-runs).
+- Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` (GameMaster) checks that every unit of a plan can be found in a fresh instance.
+- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.bot run status` to see why.
 
 See [Dungeon run leader](dungeon-run-leader.md) for the full command set and route fields.
 
@@ -123,20 +124,20 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16.
 - [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.
 - [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
-- [Dire Maul West](dungeons/dire-maul-west.md): the six legs, 90 pulls and five bosses; the level-60 full run was on the earlier route, before the ghost hall was left out.
+- [Dire Maul West](dungeons/dire-maul-west.md): level 60, six parts, five bosses.
 - [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull.
 - [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 34 pulls and five bosses, proven at level 55.
-- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60.
+- [The Drowned City](dungeons/the-drowned-city.md): the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
 - [City of Dalaran Sewers](dungeons/city-of-dalaran-sewers.md): the eight legs, 34 pulls and eight bosses, proven at level 33.
-- [Stratholme Live](dungeons/stratholme-live.md): the three legs, 62 pulls and four boss steps, level 60.
+- [Stratholme Live](dungeons/stratholme-live.md): level 60, three parts, four bosses.
 - [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 16.
 - [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20.
 - [The Deadmines](dungeons/the-deadmines.md): the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22.
 - [Shadowfang Keep](dungeons/shadowfang-keep.md): the ten legs, 64 pulls and 8 boss steps, proven at level 24.
 - [The Stockade](dungeons/the-stockade.md): the five legs, 34 pulls and 5 boss steps, run to the end at level 28.
 - [Scarlet Monastery: Graveyard](dungeons/scarlet-graveyard.md): the three legs, 37 pulls and 2 boss steps, run to the end at level 34.
-- [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 40 pulls and 2 boss steps, run to the end at level 34.
+- [Scarlet Monastery: Library](dungeons/scarlet-library.md): the three legs, 39 pulls and 2 boss steps, run to the end at level 35.
 - [Scarlet Monastery: Cathedral](dungeons/scarlet-cathedral.md): the two legs, 53 pulls and the event hold, run to the end at level 40.
 - [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
 - [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.

@@ -28,6 +28,8 @@ uint32 SpellIdValue::Calculate()
         SpellInfo const* pSpellInfo = sSpellMgr->GetSpellInfo(extractedSpellId, DIFFICULTY_NONE);
         if (pSpellInfo) namepart = TbSpellHelpers::SpellName(pSpellInfo);
     }
+    // "cast bane of agony" finds the spell too: the lookup below knows it by its Classic name (TbSpellAliasPure.h).
+    namepart = TbSpellHelpers::ClassicSpellAlias(namepart);
 
     std::vector<uint32> ids = chat->SpellIds(namepart);
     int loc = bot->GetSession()->GetSessionDbcLocale();

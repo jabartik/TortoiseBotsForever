@@ -1113,14 +1113,19 @@ bool NavFloorUnder(Player* bot, float& z)
 
 bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
 {
+    return bot && NavPolyAt(bot, bot->GetPositionX(), bot->GetPositionY(), z, rangeYd, heightYd, polyZ, polyDxyYd);
+}
+
+bool NavPolyAt(Player* bot, float x, float y, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
+{
     if (!bot)
         return false;
-    ai::WorldPosition probe(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), z);
+    ai::WorldPosition probe(bot->GetMapId(), x, y, z);
     if (!probe.isMmapLoaded(bot->GetInstanceId()) || !probe.ClosestCorrectPoint(rangeYd, heightYd, bot->GetInstanceId()))
         return false;
     polyZ = probe.getZ();
-    float const dx = probe.getX() - bot->GetPositionX();
-    float const dy = probe.getY() - bot->GetPositionY();
+    float const dx = probe.getX() - x;
+    float const dy = probe.getY() - y;
     polyDxyYd = std::sqrt(dx * dx + dy * dy);
     return true;
 }
@@ -1496,7 +1501,11 @@ std::vector<std::string> TakeReactionMetricLines()
 {
     if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
         return {};
-    return ai::reaction::FormatWindowLines(ai::reaction::GlobalReactionAggregator().TakeSnapshot());
+    ai::reaction::ReactionAggregator& agg = ai::reaction::GlobalReactionAggregator();
+    std::vector<std::string> lines = ai::reaction::FormatWindowLines(agg.TakeSnapshot());
+    for (std::string& line : ai::reaction::FormatKickWindowLines(agg.TakeKickSnapshot()))
+        lines.push_back(std::move(line));
+    return lines;
 }
 }
 }
@@ -1530,6 +1539,7 @@ void NoteThrown(Brain*, uint32, bool) {}
 void RunOnAfterJump(Brain*, Player*) {}
 bool NavFloorUnder(Player*, float&) { return false; }
 bool NavPolyAround(Player*, float, float, float, float&, float&) { return false; }
+bool NavPolyAt(Player*, float, float, float, float, float, float&, float&) { return false; }
 float JumpHeightLimit() { return 60.0f; }
 float PoolNearPlayerYd() { return 0.0f; }
 bool InFlight(Brain*) { return false; }

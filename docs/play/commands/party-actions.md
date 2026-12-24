@@ -21,7 +21,7 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 | `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
 | `.tb cmd ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | every party order, crowd control, strategies, object tasks (`.tb order` is also available to players for their own party or bots they master/command) |
 
-A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.tb run pause` first.
+A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.bot run pause` first (GameMasters can also use `.tb run pause <leader>`).
 
 ## Single-Bot Chat Orders
 
@@ -86,7 +86,7 @@ The party and actions panels send `action <intent>` to the server over the addon
 | `pullback [seconds] [ranged\|body]` | Orders the tank to open from range and return to you. |
 | `end pull` | Aborts the running pull. |
 | `come` / `hold` / `comestay` | Walks the bots to your spot and sets them to stay. |
-| `follow` / `stay` | Formation follow, or stay in place. |
+| `follow` / `stay` | Formation follow, or stay in place. A bot told to stay inside a dungeon comes out with you when you leave and follows you when you go in again; one told to stay outside stays. |
 | `focus skull` | Marks your target (or the existing Skull) and orders focused damage. |
 | `cc <mark> [bot]` | Puts a crowd-control mark on your target (or on the unit the same raid icon already holds): the named bot, your selected bot, or the party bot whose crowd control fits the target takes it. |
 | `cc clear [bot]` | Clears a bot's crowd-control mark. |

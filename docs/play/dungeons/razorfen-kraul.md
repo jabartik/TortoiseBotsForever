@@ -15,18 +15,21 @@ dungeon: Razorfen Kraul
 order: 5
 reference_order: 17
 level: 30
-proof: full run
-proof_date: 2026-12-10
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 486 of 486 steps, 108 of 108 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, six bosses and the level-30 proof's limits."
 guide_blurb: "the nine legs, 108 pulls and six bosses, proven at level 30"
 ---
 
 # Razorfen Kraul Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 30 on core 0.1.44: all 486 steps, all 108 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in 101 minutes.
+
 Razorfen Kraul is a five-man instance on map 47. The `razorfen_kraul` plan is proven end to end: a full
-self-driven run finished all 449 steps, killed every one of the six boss entries in plan order, and ended with
-0 wipes, 1 pause and 1 help; four member deaths were raised by the run's own teleport to the lead bot, and the
-server logged no ASSERT.
+self-driven run on core 0.1.44 finished all 486 steps and all 108 pulls, killed every one of the six boss entries in
+plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 101 minutes.
 
 - **Recommended level:** 30 (25-35 range, the band the plan's own LFG row uses). The proof ran a level-30 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
@@ -53,19 +56,19 @@ The plan is nine legs, one area each, and the run plays them in order. Steps and
 
 | Legs | Area | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | The first hall and terrace | 41 | 23 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the mound pulled from the east, then Roogug (6168) with his escort. |
+| 0 | The first hall and terrace | 51 | 21 | The entrance ramp's hall and its packs, the terrace packs pulled from the ramp's top, the mound pulled from the east, then Roogug (6168) with his escort. |
 | 1 | The lower floor | 47 | 20 | Down the ramp and round the lower floor under the terrace, then Aggem Thorncurse (4424). |
 | 2 | Death Speaker Jargba's room | 20 | 8 | The way up into Jargba's room; Death Speaker Jargba (4428) with 4515 and 4523 killed first. |
-| 3 | Overlord Ramtusk's floor | 27 | 8 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. |
-| 4 | The way round to the pens | 124 | 6 | The walkable way round from Ramtusk to the pen floor (118 walk points) and the packs on it. |
+| 3 | Overlord Ramtusk's floor | 43 | 11 | Back across the terrace to the north floor; Overlord Ramtusk (4420) with 4438 killed first. |
+| 4 | The way round to the pens | 128 | 6 | The walkable way round from Ramtusk to the pen floor (118 walk points) and the packs on it. |
 | 5 | The pens and Agathelos | 26 | 10 | The pen floor's packs, then Agathelos the Raging (4422). |
 | 6 | The den | 17 | 6 | The den east of the pens and its packs. |
-| 7 | The lower pit | 74 | 22 | The walk back and down to the lower pit and its packs of Agam'ar (4511) and Raging Agam'ar (4514). |
-| 8 | The way up and Charlga Razorflank | 73 | 4 | Back up to the top floor and across the pen floor, then Charlga Razorflank (4421) with 4517 killed first. |
+| 7 | The lower pit | 77 | 22 | The walk back and down to the lower pit and its packs of Agam'ar (4511) and Raging Agam'ar (4514). |
+| 8 | The way up and Charlga Razorflank | 77 | 4 | Back up to the top floor and across the pen floor, then Charlga Razorflank (4421) with 4517 killed first. |
 
-The route is one continuous clear, but most of it is walking: 336 of the 449 steps are walk points. Legs 4, 7
+The route is one continuous clear, but most of it is walking. Legs 4, 7
 and 8 are the long way round, because the plan's own rows note that this world has no ledge route between
-those floors; the proof spent about 115 minutes on the whole run.
+those floors; the run took 101 minutes in all.
 
 ## Bosses
 

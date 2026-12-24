@@ -3,6 +3,7 @@
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
+#include "TbVersion.h"
 #include "host/TbCoreRulesPure.h"
 #include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
@@ -96,6 +97,7 @@
 #include "host/TbLootBoost.h"
 #include "host/TbPartyCopy.h"
 #include "host/TbOwnedReturn.h"
+#include "host/TbHostBossPlanFight.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
@@ -560,6 +562,9 @@ public:
                 // The isolated-start rescue filter's cached race/class start zones: resolved once here, off the
                 // world tick, when a list is configured.
                 TortoiseBots::relocate::LoadStartZones();
+                // Both continents' terrain for the server's life: an area read on a continent nobody is on rebuilds it.
+                if (TortoiseBots::engine::ConfigReady())
+                    tbhost::travel::HoldContinentTerrain();
                 // Every herb and ore spawn's area, once, now (review of b7b5392f0): before any map or bot update, and never
                 // on a reload. Only with the gather index on.
                 if (TortoiseBots::engine::ConfigReady())
@@ -759,6 +764,9 @@ public:
 #endif
         BotMgr::Instance().LogoutAll("server shutdown");
         BotMgr::Instance().Update(0);
+#ifdef TORTOISEBOTS_SLICE1
+        tbhost::travel::ReleaseContinentTerrain();   // after the last bot; a map that exists keeps its own reference
+#endif
         // After the last roster: a dashboard this server started goes down with it, one that was already running stays.
         TortoiseBots::dashboard_launch::Stop();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -790,15 +798,12 @@ public:
         tbhost::botai::NoteDamager(victim, attacker);
 #endif
     }
-    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 /*outcome*/, uint32 /*damage*/) override
+    void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome, uint32 /*damage*/) override
     {
+        TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         if (victim && victim->IsPlayer())
             tbhost::botai::NoteCharmedAllyHitOutcome(victim, attacker, spellId);
-#else
-        (void)attacker;
-        (void)victim;
-        (void)spellId;
 #endif
     }
     // P2: a dead lead bot starts its grace; the binding ends only after it (TortoiseBots.Slice.DeadBackstopSeconds).
@@ -1233,6 +1238,8 @@ public:
         tbhost::altguild::OnPacket(session, packet);
         // #1283: the role a player picked in LFG (CMSG_PERKS_PROGRAM_REQUEST_REFUND) or with CMSG_SET_ROLE.
         TortoiseBots::lfgroles::OnPacket(session, packet);
+        // A player's own raid icon is never taken for the run's (host/TbHostBossPlanFight.cpp).
+        TortoiseBots::bossplan::OnRaidTargetPacket(session, packet);
 #endif
     }
 };
@@ -1279,6 +1286,7 @@ public:
             { "where",  HandleWhere,  rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "engine", HandleEngine, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "status", HandleStatus, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
+            { "version", HandleVersion, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "rage",   HandleRage,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "perf",   HandlePerf,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "spells", HandleSpells, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
@@ -2468,6 +2476,8 @@ public:
                 text += std::string(text.empty() ? "" : "+") + "links";
             if (bits & TortoiseBots::spells::SpellChainSource::Trainer)
                 text += std::string(text.empty() ? "" : "+") + "trainer";
+            if (bits & TortoiseBots::spells::SpellChainSource::Module)
+                text += std::string(text.empty() ? "" : "+") + "module";
             return text;
         };
         for (SkillLineEntry const* line : sSkillLineStore)
@@ -2595,6 +2605,7 @@ public:
         ObjectGuid const guid = GuidByName(name);
         if (!RequireOwnedBot(handler, guid))
             return false;
+        TortoiseBots::ownedreturn::Forget(guid);
         if (!BotMgr::Instance().Logout(guid, "command"))
         {
             handler->PSendSysMessage("TortoiseBots: %s is not a logged-in bot.", name.c_str());
@@ -2644,6 +2655,13 @@ public:
     {
         handler->PSendSysMessage("TortoiseBots: %s, %u bot session(s).", BotMgr::Instance().Enabled() ? "enabled" : "disabled",
             uint32(BotMgr::Instance().Count()));
+        return true;
+    }
+
+    // .tb version: the line `.bot version` shows, for the console too.
+    static bool HandleVersion(ChatHandler* handler)
+    {
+        handler->PSendSysMessage("TortoiseBots: version: %s", TortoiseBots::VersionReport().c_str());
         return true;
     }
 

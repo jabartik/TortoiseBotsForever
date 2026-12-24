@@ -85,7 +85,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 
 ```json
 {"v":1,"schema":"bt-trace","run":"r1","src":"server","status":"complete","end_reason":"stop",
- "scope":"party","scope_name":"Aldo","requester":"Aldo","tb_version":"forever-port",
+ "scope":"party","scope_name":"Aldo","requester":"Aldo","tb_version":"0.4.1+0123456789",
  "trace_file":"r1.jsonl","start_unix":1760000000,"end_unix":1760000600,"duration_ms":600000,
  "interval_ms":500,"map":70,"instance":12,
  "counters":{"frames":1200,"events":14,"actions":3100,"party":5,"mobs":22,"deaths":0,"loops":1,

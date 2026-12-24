@@ -4,7 +4,7 @@
 # TortoiseBots for ForeverCore
 
 The native PlayerBots module for **ForeverCore**
-([`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore), branch `forever`), the server for the WoW Forever
+([`Karrz1/ForeverCore`](https://github.com/Karrz1/ForeverCore), branch `forever`), the server for the WoW Forever
 (Classic 1.60.1) client. It is a standalone module: [TortoiseBots](https://gitlab.com/tortoisebots/TortoiseBots), the module
 for Tortoise WoW 1.18.1, is a separate repository and the source of the ported behaviour, not a second build of this one.
 This is an unofficial, community-driven project made for educational purposes, not affiliated with Blizzard
@@ -80,7 +80,7 @@ The core author's `forever-bots` branch adds his own bot module (PlayerbotV2); t
 build stops with an error if both bot modules are switched on (`BUILD_PLAYERBOT_V2=0` is the default).
 
 ```bash
-# inside your Karrz1/TrinityCore checkout (branch forever, at the pinned commit)
+# inside your Karrz1/ForeverCore checkout (branch forever, at the pinned commit)
 git clone https://gitlab.com/tortoisebots/TortoiseBotsForever.git src/modules/TortoiseBots
 
 cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON

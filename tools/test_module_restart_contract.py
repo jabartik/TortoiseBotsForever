@@ -29,9 +29,38 @@ class PreflightCli(unittest.TestCase):
                     preflight.main(["--world", "running"] + extra)
                 self.assertEqual(exit_code.exception.code, 2)
                 self.assertIn("--source-dir", err.getvalue())
-            with redirect_stdout(io.StringIO()):
-                self.assertEqual(preflight.main(["--world", "stopped"]), 0)
             connect.assert_not_called()
+
+    def stopped(self, extra, statuses=None):
+        with patch.object(preflight, "database_status", side_effect=lambda a, db, s: statuses[db]) as read, \
+                redirect_stdout(io.StringIO()) as out:
+            code = preflight.main(["--world", "stopped"] + extra)
+        return code, out.getvalue(), read.call_count
+
+    def test_stopped_without_source_says_not_checked(self):
+        code, text, reads = self.stopped([])
+        self.assertEqual((code, reads), (3, 0))
+        self.assertTrue(text.startswith("NOT CHECKED"), text)
+        self.assertNotIn("ALLOW", text)
+
+    def test_stopped_with_source_reads_and_names_pending_files(self):
+        clean = ("clean", [])
+        code, text, reads = self.stopped(["--source-dir", "/src"], {
+            "world": ("pending", ["2026_01_03_00_c.sql (not applied yet)"]), "characters": clean, "hotfixes": clean})
+        self.assertEqual((code, reads), (0, 3))
+        self.assertTrue(text.startswith("CHECKED"), text)
+        self.assertIn("2026_01_03_00_c.sql (not applied yet)", text)
+        code, text, _ = self.stopped(["--source-dir", "/src"], {"world": clean, "characters": clean, "hotfixes": clean})
+        self.assertEqual(code, 0)
+        self.assertIn("would run no module SQL file", text)
+
+    def test_stopped_with_unreadable_database_says_not_checked(self):
+        clean = ("clean", [])
+        code, text, _ = self.stopped(["--source-dir", "/src"], {
+            "world": clean, "characters": ("unknown", ["cannot connect (OperationalError 1045)"]), "hotfixes": clean})
+        self.assertEqual(code, 3)
+        self.assertTrue(text.startswith("NOT CHECKED"), text)
+        self.assertIn("cannot connect (OperationalError 1045)", text)
 
     def test_password_sources_and_warning(self):
         base = ["--world", "running", "--source-dir", "/src"]

@@ -101,7 +101,7 @@ class ChaseOnlyWiring(unittest.TestCase):
                         move.index("FightTetherReachHeld(ai, bot, target, range)"))
         execute = body(header, r"class ReachTargetAction : public MovementAction[\s\S]*?virtual bool Execute\(Event& event\) override")
         self.assertIn("!isFriend && LedgeHoldReachHeld(ai, bot, target)", execute)
-        self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target)"))
+        self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target, "))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveNear(target, chaseDist)"))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveIntoRange(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
@@ -341,7 +341,7 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         read = body(facts, r"void ReadMemberHazard\(")
         self.assertIn("LedgeHoldHazardRowOfMember(bot, line)", read)
         self.assertLess(read.index("ai::LedgeHoldExitAllowed(line,"), read.index("scan.points.push_back(c);"))
-        self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line);", read)
+        self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line, circles);", read)
         self.assertIn("!sameLine", read)
         self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr);", read)
         policy = text("runtime/DungeonRunPolicy.h")
@@ -672,6 +672,30 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
         self.assertEqual(actions.count('LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept")'), 2)
         gap = text("ai/playerbot/strategy/warrior/WarriorGapCloser.cpp")
         self.assertIn('LedgeHoldBeyondFor(ai, bot, unit, "gapclose")', gap)
+
+    def test_a_step_that_failed_on_a_ledge_row_is_tried_again_after_a_second(self):
+        move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+
+        def part(signature):
+            start = move.index(signature)
+            return move[start:move.index("\n}\n", start)]
+
+        self.assertIn("return PackGuardOn() || ai::LedgeHoldStepOutArmed(ai, bot);",
+                      part("bool AvoidAoeAction::ReactionExemptFromStandDown() const"))
+        backoff = part("bool AvoidAoeAction::PackSearchBackedOff() const")
+        self.assertIn("return AoeStayBackedOff(ledgeStay, nowMs) && ai::LedgeHoldStepOutArmed(ai, bot);", backoff)
+        execute = part("bool AvoidAoeAction::Execute(Event& event)")
+        self.assertIn("AoeStayNote(ledgeStay, moved, WorldTimer::getMSTime());", execute)
+
+    def test_the_pick_leaves_the_walk_under_way_on_a_ledge_row(self):
+        move = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        header = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+        cls = header[header.index("class AvoidAoeAction"):header.index("enum class AoeStepOutcome")]
+        self.assertIn("virtual bool ShouldReactionInterruptMovement() const override;", cls)
+        start = move.index("bool AvoidAoeAction::ShouldReactionInterruptMovement() const")
+        self.assertIn("return AoeStepStopsAtPick(ai::LedgeHoldStepOutArmed(ai, bot));", move[start:move.index("\n}\n", start)])
+        step = move[move.index("bool AvoidAoeAction::StrafeToSafety("):]
+        self.assertNotIn("StopMoving()", step[:step.index("\n}\n")])
 
 
 if __name__ == "__main__":

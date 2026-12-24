@@ -14,6 +14,8 @@
 
 namespace ai
 {
+    bool StandsInGroundCloud(PlayerbotAI* ai, Player* bot); // NearestGameObjects.cpp
+
     // The hand-built Spell of the Turtle item-cheat paths (a lock opened without its key, a poison cast onto the weapon).
     // ForeverCore casts an owned item through Player::CastItemUseSpell, so no such Spell exists here: the poison item
     // cheat answers "not cast" first.
@@ -36,6 +38,17 @@ namespace ai
         // An automatic use casts only the one on-use spell its caller's rules checked.
         bool UseItemSpell(Player* requester, uint32 itemId, uint32 spellId);
         bool UseGameObject(Player* requester, Event& event, GameObject* gameObject);
+
+        // The other half of a meal from the bags (food with drink), when its own
+        // "should eat" / "should drink" says so: one meal's sleep would otherwise
+        // leave that bar waiting.
+        bool UseSecondMeal(Event& event, std::string const& should, std::string const& kind)
+        {
+            if (!AI_VALUE(bool, should))
+                return false;
+            std::list<Item*> const items = AI_VALUE2(std::list<Item*>, "inventory items", kind);
+            return !items.empty() && UseItem(event.GetOwner(), items.front()->GetEntry());
+        }
 
         //void TellConsumableUse(Player* requester, Item* item, std::string action, float percent);
 
@@ -545,7 +558,7 @@ namespace ai
 
         virtual bool isUseful() override
         {
-            if (!UseTargetedItemIdAction::isUseful())
+            if (!UseTargetedItemIdAction::isUseful() || StandsInGroundCloud(ai, bot))
                 return false;
 
             if (BandageGateCheck(bot->HasAura(11196),
@@ -753,6 +766,9 @@ namespace ai
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
+            if (StandsInGroundCloud(ai, bot))
+                return false;
+
             if (bot->GetPowerType() != POWER_MANA)
                 return false;
 
@@ -846,7 +862,11 @@ namespace ai
 
             bool const used = UseAction::Execute(event);
             if (used)
+            {
                 SET_AI_VALUE(bool, "drink unfinished", true);
+                // Eat and drink at the same time, from the bags too.
+                UseSecondMeal(event, "should eat", "food");
+            }
             return used;
         }
 
@@ -890,6 +910,9 @@ namespace ai
         bool Execute(Event& event) override
         {
             if (sServerFacade.IsInCombat(bot))
+                return false;
+
+            if (StandsInGroundCloud(ai, bot))
                 return false;
 
             if (bot->IsSitState() && ai->HasSeatedMeal(false))
@@ -972,7 +995,11 @@ namespace ai
             if (AI_VALUE2(std::list<Item*>, "inventory items", name).empty())
                 return false;
 
-            return UseAction::Execute(event);
+            bool const used = UseAction::Execute(event);
+            // Eat and drink at the same time, from the bags too.
+            if (used && UseSecondMeal(event, "should drink", "drink"))
+                SET_AI_VALUE(bool, "drink unfinished", true);
+            return used;
         }
 
         bool isUseful() override

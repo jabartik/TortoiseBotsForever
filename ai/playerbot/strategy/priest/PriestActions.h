@@ -317,7 +317,21 @@ namespace ai
     BUFF_ACTION(CastShadowProtectionAction, "shadow protection");
     BUFF_PARTY_ACTION(CastShadowProtectionOnPartyAction, "shadow protection");
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfShadowProtectionAction, "prayer of shadow protection", "shadow protection");
-    SPELL_ACTION(CastShadowWordDeathAction, "shadow word: death");
+    // Shadow Word: Death would kill this target and the priest can pay the
+    // backlash (runtime/policy/class/ShadowWordDeathPolicy.h).
+    bool ShadowWordDeathWouldFinish(PlayerbotAI* ai, Unit* target);
+
+    class CastShadowWordDeathAction : public CastSpellAction
+    {
+    public:
+        CastShadowWordDeathAction(PlayerbotAI* ai) : CastSpellAction(ai, "shadow word: death") {}
+        // Asked again at cast time: a target switch must not send a queued
+        // finisher into a healthy mob. A player's order casts as ordered.
+        bool isUseful() override
+        {
+            return (playerOrder || ShadowWordDeathWouldFinish(ai, GetTarget())) && CastSpellAction::isUseful();
+        }
+    };
 
     // shadow talents
     SPELL_ACTION(CastMindFlayAction, "mind flay");

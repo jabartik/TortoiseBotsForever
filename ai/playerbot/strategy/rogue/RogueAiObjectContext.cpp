@@ -203,6 +203,7 @@ namespace ai
                 creators["sap cc mark"] = [](PlayerbotAI* ai) { return new SapCcMarkTrigger(ai); };
                 creators["in stealth"] = [](PlayerbotAI* ai) { return new InStealthTrigger(ai); };
                 creators["no stealth"] = [](PlayerbotAI* ai) { return new NoStealthTrigger(ai); };
+                creators["stealth party fight"] = [](PlayerbotAI* ai) { return new StealthPartyFightTrigger(ai); };
                 creators["stealth"] = [](PlayerbotAI* ai) { return new StealthTrigger(ai); };
                 creators["sprint"] = [](PlayerbotAI* ai) { return new SprintTrigger(ai); };
                 creators["blade flurry near cc"] = [](PlayerbotAI* ai) { return new BladeFlurryNearCcTrigger(ai); };
@@ -216,7 +217,9 @@ namespace ai
                 creators["hemorrhage"] = [](PlayerbotAI* ai) { return new SpellCanBeCastedTrigger(ai, "hemorrhage"); };
                 creators["mutilate"] = [](PlayerbotAI* ai) { return new MutilateTrigger(ai); };
                 creators["death mark"] = [](PlayerbotAI* ai) { return new DeathMarkTrigger(ai); };
+                creators["shank"] = [](PlayerbotAI* ai) { return new RogueShankTrigger(ai); };
                 creators["backstab"] = [](PlayerbotAI* ai) { return new BackstabTrigger(ai); };
+                creators["no dagger in main hand"] = [](PlayerbotAI* ai) { return new NoDaggerMainHandTrigger(ai); };
                 creators["envenom"] = [](PlayerbotAI* ai) { return new EnvenomTrigger(ai); };
                 creators["shadow of death"] = [](PlayerbotAI* ai) { return new ShadowOfDeathTrigger(ai); };
                 creators["mark for death"] = [](PlayerbotAI* ai) { return new MarkForDeathTrigger(ai); };
@@ -255,6 +258,7 @@ namespace ai
                 creators["hemorrhage"] = [](PlayerbotAI* ai) { return new CastHemorrhageAction(ai); };
                 creators["mutilate"] = [](PlayerbotAI* ai) { return new CastMutilateAction(ai); };
                 creators["death mark"] = [](PlayerbotAI* ai) { return new CastDeathMarkAction(ai); };
+                creators["shank"] = [](PlayerbotAI* ai) { return new CastShankAction(ai); };
                 creators["ghostly strike"] = [](PlayerbotAI* ai) { return new CastGhostlyStrikeAction(ai); };
                 creators["gouge"] = [](PlayerbotAI* ai) { return new CastGougeAction(ai); };
                 creators["kidney shot"] = [](PlayerbotAI* ai) { return new CastKidneyShotAction(ai); };

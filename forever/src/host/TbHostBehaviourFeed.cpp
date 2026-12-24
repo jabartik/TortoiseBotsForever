@@ -5,12 +5,15 @@
 #include "GameTime.h"
 #include "Map.h"
 #include "Player.h"
+#include "Timer.h"
 #include "Unit.h"
 
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "PlayerbotAIStorage.h"
 
+#include "host/TbGuidKey.h"
 #include "host/TbUnitHelpers.h"
 #include "host/run/TbRunDeathCause.h"
 #include "host/run/TbRunFactsPure.h"
@@ -24,6 +27,12 @@ namespace botai
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {
+    // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
+    // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
+    if (std::uint32_t const hitMs = getMSTime(); ::ai::StaleHits().Watching(hitMs))
+        for (Unit* const unit : { attacker, victim })
+            if (unit && unit->IsCreature())
+                ::ai::StaleHits().Note(unit->GetInstanceId(), TortoiseBots::guid::Key(unit->GetGUID()));
     // The run's hurt log (the engaged read counts a unit that hurt the party in the last few seconds as reaching its target, UnitFact::
     // reachesTarget): melee, ranged, spell or instant cast alike, as the core fires this hook after a spell's own. Nothing runs, no lock
     // is taken, unless a dungeon run is watching the victim's instance (HurtNoteWanted).

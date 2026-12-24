@@ -133,6 +133,7 @@ struct RunTuning
     bool questLootTooFarNext = false;                    // TortoiseBots.Run.QuestLootTooFarNext (off: a too-far refusal on a quest-only row pauses the step)
     float postClearTetherYd = 12.0f;                     // TortoiseBots.Run.PostClearTetherYd (0: off)
     bool hazardRest = true;                              // TortoiseBots.Run.HazardRest (off: a rest starts and runs inside a hostile ground effect)
+    bool hazardWalkOutFirm = true;                       // TortoiseBots.Run.HazardWalkOutFirm
     bool deferredOpenAnyStep = true;                     // TortoiseBots.Run.DeferredOpenAnyStep (off: a deferred open returns only at a later loot row, one at a time, and a stale hold blocks the torch hand-over)
     float torchBodyMarginYd = 8.0f;                      // TortoiseBots.Run.TorchBodyMarginYd (8 = kLiveHostileMarginYd: the old veto; only loot rows a later open needs read it)
     bool respawnedPackClears = false;                    // TortoiseBots.Run.RespawnedPackClears (off: a respawned unit of the row holds it again)
@@ -144,6 +145,11 @@ struct RunTuning
     bool ledgeLetGo = false;                             // TortoiseBots.Run.LedgeLetGo (off: a run's bots chase a fleeing enemy over a drop)
     bool moveHealerGather = false;                       // TortoiseBots.Run.MoveHealerGather (off: a plain move row does not wait for a bot healer)
     bool holdUnreachableLead = false;                    // TortoiseBots.Run.HoldUnreachableLead (off: a member walks a route that stops short of its fighting lead and leads away)
+    std::uint32_t fleeFinishJoinerPct = 0;               // TortoiseBots.Run.FleeFinishJoinerPct (0: 10 %)
+    bool rescueArrivalCancel = false;                    // TortoiseBots.Run.RescueArrivalCancel (off: a pending rescue still teleports when the lead bot reached its point)
+    bool replanWalkToStand = false;                      // TortoiseBots.Run.ReplanWalkToStand (off: a placed pull row pulls from where the party stands)
+    bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
+    bool holdClearOfIdle = false;                        // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -176,7 +182,10 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.pullStepCapMs == b.pullStepCapMs && a.pullShotStop == b.pullShotStop &&
         a.standHoldOwnsTank == b.standHoldOwnsTank && a.restSettleMs == b.restSettleMs && a.ledgeLetGo == b.ledgeLetGo &&
         a.moveHealerGather == b.moveHealerGather &&
-        a.holdUnreachableLead == b.holdUnreachableLead;
+        a.holdUnreachableLead == b.holdUnreachableLead &&
+        a.fleeFinishJoinerPct == b.fleeFinishJoinerPct &&
+        a.rescueArrivalCancel == b.rescueArrivalCancel &&
+        a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard && a.holdClearOfIdle == b.holdClearOfIdle;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

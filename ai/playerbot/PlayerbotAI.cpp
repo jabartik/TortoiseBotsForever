@@ -1,3 +1,4 @@
+#include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/CastCancelLog.h"
@@ -491,7 +492,7 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
 }
 
 // #1296 point 9: a creature in combat with the bot that has had no victim for 10 s (a water mob that cannot reach anybody)
-// is sent home, so the party's combat flag drops and it can rest (StaleCombatMobPolicy.h).
+// and that nothing happened to is sent home, so the party's combat flag drops and it can rest (StaleCombatMobPolicy.h).
 void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
 {
     if (staleCombatCheckMs > elapsed)
@@ -507,7 +508,7 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
     }
     uint32 const now = WorldTimer::getMSTime();
     std::vector<Creature*> stale;
-    std::unordered_map<ObjectGuid, uint32> seen;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> seen;
     for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
     {
         Unit* other = ref ? ref->GetOther(bot) : nullptr;
@@ -535,17 +536,25 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.passive = creature->HasReactState(REACT_PASSIVE);
         f.searchedAssistance = creature->HasSearchedAssistance();
         f.scripted = creature->GetScriptId() != 0;
-        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever).
+        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever). So does a
+        // long quiet: the clock runs only while nothing attacks a member near it (the script's own waves).
         if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
                 if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
-                    f.partyNear = f.partyNear || (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd));
+                    if (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd))
+                    {
+                        f.partyNear = true;
+                        f.partyAttacked = f.partyAttacked || !member->getAttackers().empty() ||
+                            (member->GetPet() && !member->GetPet()->getAttackers().empty());
+                    }
         if (!ai::StaleCombatMobCandidate(f))
             continue;
+        // Something happened to it since the last look (a hit on it or by it): the clock starts again.
         auto const it = staleCombatNoVictimSince.find(creature->GetGUID());
-        uint32 const since = it != staleCombatNoVictimSince.end() ? it->second : now;
-        seen[creature->GetGUID()] = since;
-        f.msWithoutVictim = WorldTimer::getMSTimeDiff(since, now);
+        ai::StaleCombatLook look = it != staleCombatNoVictimSince.end() ? it->second : ai::StaleCombatLook();
+        ai::StaleCombatLookAgain(f, look, ai::StaleHits().Watch(creature->GetInstanceId(),
+            TortoiseBots::guid::Key(creature->GetGUID()), now), now);
+        seen[creature->GetGUID()] = look;
         if (ai::StaleCombatMobEvades(f))
             stale.push_back(creature);
     }
@@ -614,6 +623,16 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight() && !IsJumping() && HasPlayerNearby() &&
     //     !bot->movespline->Finalized())
     //     DoSpecificAction("jump", ai::Event("jump hack", "random"), true);
+
+    // A player's `jump` order that got no search time (JumpAction::Execute), tried again for kJumpOrderKeepMs.
+    if (keptJumpOrder.armed && !IsJumping())
+    {
+        Player* const owner = keptJumpOrder.Due(WorldTimer::getMSTime()) ? ObjectAccessor::FindPlayer(keptJumpOwner) : nullptr;
+        if (!owner)
+            keptJumpOrder.armed = false;
+        else if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight())
+            DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);
+    }
 
     // The next jump of a series of random running jumps (JumpAction::Execute), once the previous one has landed. A bot that
     // stopped, fights or cannot jump ends the series.
@@ -3556,6 +3575,8 @@ void PlayerbotAI::Reset(bool full)
     LastSpellCast & lastSpell = AI_VALUE(LastSpellCast&,"last spell cast");
     lastSpell.Reset();
     m_reactionGcd.Reset();
+    if (sPlayerbotAIConfig.reactionMetrics)
+        m_reactionKick.Reset();
 
     if (bot->GetTradeData())
         bot->TradeCancel(true);
@@ -4101,6 +4122,7 @@ void PlayerbotAI::TickReactionMetrics()
         : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
     m_reactionGcd.OnTurnEnd(WorldTimer::getMSTime(), bot->IsInCombat(), bot->IsAlive(),
         bot->IsNonMeleeSpellCast(true), role, ai::reaction::GlobalReactionAggregator());
+    TickReactionKicks(role);
 }
 
 void PlayerbotAI::NoteSpellGlobalCooldown(SpellInfo const* spellInfo)

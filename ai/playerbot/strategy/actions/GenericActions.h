@@ -220,4 +220,12 @@ namespace ai
         bool Execute(Event& event) override;
         bool isUseful() override;
     };
+
+    // TortoiseBots.Run.RunnerGuard: the first class slow or stun the bot can put on a nearly dead runner.
+    class SlowRunnerAction : public Action
+    {
+    public:
+        SlowRunnerAction(PlayerbotAI* ai) : Action(ai, "slow runner") {}
+        bool Execute(Event& event) override;
+    };
 }

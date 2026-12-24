@@ -16,28 +16,31 @@ reference_name: The Shaper's Terrace
 order: 16
 reference_order: 13
 level: 60
-status: "Full run to the end on 2026-12-19 at level 60: 0 wipes, 3 pauses (steps 3, 95 and 96, each fixed during the run), 0 helps, 0 deaths. Only the fix at step 96 was tested again on its own."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 197 of 197 steps, 172 of 172 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops."
 guide_blurb: "the six legs, 172 pulls and six boss steps, run to the end at level 60"
 ---
 
 # The Shaper's Terrace Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 197 steps, all 172 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in 155 minutes.
+
 The Shaper's Terrace is a Forever-only five-man on map 3001, run at the level-60 cap (its bosses are level 61-62).
-The `the_shapers_terrace` plan has been run end to end: the full run of 2026-12-19 finished steps 0-192
-(the plan then reads done at step 193) with 0 deaths, 0 wipes and 0 helps, using 3 live fixes. The one fix that changed
-a plan row was committed as the step-96 migration and re-proved by the segment run of 2026-12-20 (steps
-94-100: 0 pauses, 0 deaths, no fix file).
+The `the_shapers_terrace` plan has been run end to end: a full self-driven run on core 0.1.44 finished all 197 steps
+and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 155 minutes.
 
 - **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GM commander. The proof ran a
   protection warrior tank, a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
-- **Plan:** `the_shapers_terrace` (6 legs, 195 steps, 172 pulls, 6 boss steps, 341 unit rows).
+- **Plan:** `the_shapers_terrace` (6 legs, 197 steps, 172 pulls, 6 boss steps, 341 unit rows).
 
 ## Before you start
 
-The run leader is a GameMaster tool. The plan has no door, key or item row: its 195 steps are 172 pulls, 6 boss steps
-and 17 moves, so the run needs no key and no player hand. What it does need is the party in the instance, ready:
+The run leader is a GameMaster tool. The plan has no door, key or item row: its 197 steps are 172 pulls, 6 boss steps
+and 19 moves, so the run needs no key and no player hand. What it does need is the party in the instance, ready:
 
 1. **Enter the instance.** The instance table lists a server-side entrance for map 3001 and no client one, so a GM
    teleports the party to the plan's start point, the ledge above the landing pool (-5914.0 -977.2 z 64.9):
@@ -66,7 +69,7 @@ The plan is six legs, one per boss, and the run plays them in order. Steps, pull
 | :---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | `torrel_and_izharel` | 78 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 77, -5628.3 -1223.8 33.8). |
 | 1 | `venomridge` | 32 | 21 | 48 | The tar-pit walks (dry points only, see below), 21 pulls, then Venomridge (seq 31, -5908.8 -1192.2 6.8). |
-| 2 | `thunderhoof` | 26 | 24 | 38 | 24 pulls, then Thunderhoof (seq 25, -5952.4 -1463.5 8.6). |
+| 2 | `thunderhoof` | 28 | 24 | 38 | 24 pulls, then Thunderhoof (seq 25, -5952.4 -1463.5 8.6). |
 | 3 | `king_op` | 31 | 29 | 62 | 29 pulls, then King Op with his gorillas (seq 30, -6107.1 -1971.4 43.6). |
 | 4 | `direhorn_matriarch` | 5 | 3 | 5 | A short leg: three pulls, then the Direhorn Matriarch (seq 4, -5862.1 -1739.6 13.2). |
 | 5 | `nanaya` | 23 | 21 | 31 | 21 pulls, then Nanaya (seq 22, -5854.2 -1587.5 37.3). |
@@ -123,8 +126,8 @@ Fixes 1 and 2 changed no plan row; only fix 3 did.
 
 Leg 1 now walks the two dry-way points and clears the packs at their end before pull group 13, and leg 5 takes pull
 group 11 before group 8. No count changes; the steps in between have new numbers. Run steps 90 to 101 and 178 to 190
-were played 2 times of 2 each at level 60 on core 0.1.43: 0 deaths, 0 wipes, 0 pauses. These are segment proofs; no full
-run has been played with these rows.
+were played 2 times of 2 each at level 60 on core 0.1.43: 0 deaths, 0 wipes, 0 pauses. These were segment proofs. A later
+full run on core 0.1.44 passed all 197 steps with the default settings.
 
 ## Known limits
 
@@ -158,7 +161,7 @@ run has been played with these rows.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
-| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | On, set in the proof's `tortoisebots.conf`: a stand pull of a walker shoots only when sight holds a moment ahead. This key is read by the live build the proof ran, which is newer than this tree. |
+| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | Set in this proof: a stand pull of a walker shoots only when sight holds a moment ahead. The full run on core 0.1.44 passed with the default `0`, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

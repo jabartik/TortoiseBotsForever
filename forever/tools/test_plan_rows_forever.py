@@ -3246,20 +3246,24 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
             if len(parts) < 2:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             set_part, where_part = parts[0], " WHERE ".join(parts[1:])
-            plan_val = leg = leg_in = seq = seq_in = kind = None
+            plan_val = leg = leg_in = leg_between = seq = seq_in = seq_between = kind = None
             entries_eq = entry_eq = None
             abs_guards, col_guards, var_guards, creature_guards = [], [], [], []
-            for clause in _split_outside(where_part, r"\s+AND\s+"):
+            for clause in _where_clauses(where_part):
                 if (mc := re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)):
                     plan_val = mc.group(1)
                 elif (mc := re.fullmatch(r"`?leg`?\s*=\s*(\d+)", clause, re.I)):
                     leg = int(mc.group(1))
                 elif (mc := re.fullmatch(r"`?leg`?\s+IN\s*\(\s*([\d,\s]+)\)", clause, re.I)):
                     leg_in = {int(x) for x in mc.group(1).split(',') if x.strip()}
+                elif (mc := re.fullmatch(r"`?leg`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", clause, re.I)):
+                    leg_between = (int(mc.group(1)), int(mc.group(2)))
                 elif (mc := re.fullmatch(r"`?seq`?\s*=\s*(\d+)", clause, re.I)):
                     seq = int(mc.group(1))
                 elif (mc := re.fullmatch(r"`?seq`?\s+IN\s*\(\s*([\d,\s]+)\)", clause, re.I)):
                     seq_in = {int(x) for x in mc.group(1).split(',') if x.strip()}
+                elif (mc := re.fullmatch(r"`?seq`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", clause, re.I)):
+                    seq_between = (int(mc.group(1)), int(mc.group(2)))
                 elif (mc := re.fullmatch(r"`?kind`?\s*=\s*'([^']*)'", clause, re.I)):
                     kind = mc.group(1)
                 elif (mc := re.fullmatch(r"`?entries`?\s*=\s*'([^']*)'", clause, re.I)):
@@ -3286,7 +3290,7 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                     var_guards.append((mc.group(1), int(mc.group(2))))
                 else:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
-            if plan_val is None or (seq is None and seq_in is None) or (leg is None and leg_in is None):
+            if plan_val is None or not any(v is not None for v in (leg, leg_in, leg_between, seq, seq_in, seq_between)):
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
             for col, wanted in (('entries', entries_eq), ('entry', entry_eq)):
@@ -3310,6 +3314,9 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                 elif (mc := re.fullmatch(r"CONCAT\s*\(\s*`?(\w+)`?\s*,\s*('[^']*')\s*\)", rhs, re.I)) and \
                         _canonical_col(mc.group(1), cols, source, stmt) == col:
                     assigns.append((col, 'append', _parse_sql_literal(mc.group(2))))
+                elif (ma := re.fullmatch(r"`?(\w+)`?\s*([+-])\s*(\d+)", rhs)) and \
+                        _canonical_col(ma.group(1), cols, source, stmt) == col:
+                    assigns.append((col, 'add' if ma.group(2) == '+' else 'sub', int(ma.group(3))))
                 else:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if any(col == 'plan' for col, _op, _val in assigns):
@@ -3360,12 +3367,21 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                         row[col] = int(row[col]) | val
                     elif op == 'append':
                         row[col] = (row[col] or '') + val
+                    elif op == 'add':
+                        row[col] = int(row[col]) + val
+                    elif op == 'sub':
+                        if col in UNSIGNED_COLUMNS[tbl] and int(row[col]) < val:
+                            raise ValueError(f"{source}: `{col}` - {val} underflows on the row with `{col}` = {row[col]}: "
+                                             f"the server aborts the statement (error 1690)")
+                        row[col] = int(row[col]) - val
                     else:
                         row[col] = val
                 return True
 
-            leg_match = lambda rl: (leg is None or rl == leg) and (leg_in is None or rl in leg_in)
-            seq_match = lambda rq: (seq is None or rq == seq) and (seq_in is None or rq in seq_in)
+            leg_match = lambda rl: (leg is None or rl == leg) and (leg_in is None or rl in leg_in) and \
+                (leg_between is None or leg_between[0] <= rl <= leg_between[1])
+            seq_match = lambda rq: (seq is None or rq == seq) and (seq_in is None or rq in seq_in) and \
+                (seq_between is None or seq_between[0] <= rq <= seq_between[1])
             if tbl == 'ai_dungeon_step':
                 for key in [k for k in list(rows) if seq_match(k[1]) and leg_match(k[0])]:
                     row = rows[key]
@@ -3676,7 +3692,7 @@ def final_plan(name, skip=(), upto=None):
     `upto` (a migration path or file name) stops after that migration and leaves every later one out, so a test
     of one migration sees the plan as that migration leaves it, whatever migrations come after."""
     skip_set = {skip} if isinstance(skip, str) else set(skip)
-    if skip_set:   # a test that looks back leaves the newest full-run rows out too
+    if skip_set and upto is None:   # a test that looks back leaves the newest full-run rows out too
         skip_set.add('_full_run_1224')
     cache_key = (_shipped_key(), name, tuple(sorted(skip_set)), os.path.basename(upto) if upto else None)
     cached = _FINAL_PLAN_CACHE.get(cache_key)
@@ -37526,7 +37542,7 @@ def test_stratholme_live_core0143_rows_1265():
     before group 30 and before the rest of group 39; the blind stand of seq 120 is a plain pull. The migration changes
     nothing on a second run and nothing when any old row it touches differs."""
     problems = []
-    rows, units = final_plan('stratholme_live')
+    rows, units = final_plan('stratholme_live', skip='_full_run_1224')   # the plan before the full-run rows of 12-24
 
     def pulls_of(seq):
         return sorted((int(u['entry']), round(float(u['x']), 1), round(float(u['y']), 1)) for u in units
@@ -37932,6 +37948,7 @@ def test_zulfarrak_camp():
     return problems
 
 
+    ('2026_12_23_59_tortoisebots_plan_deadmines_stair_lip.sql', 'deadmines', 184, 184, 171),
 # (migration, plan, steps before, steps after, unit rows after) of the core 0.1.43 rows of 2026-12-23 (TBF #1265)
 CORE0143_PLAYED_ROWS = (
     ('2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql', 'city_of_dalaran', 175, 175, 137),
@@ -37947,17 +37964,148 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
     ('2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql', 'zulfarrak', 291, 292, 140),
     ('2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql', 'shadowfang_keep', 319, 319, 138),
+    ('2026_12_23_56_tortoisebots_plan_dire_maul_west_full_run_1224.sql', 'dire_maul_west', 464, 464, 238),
     ('2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql', 'blackrock_depths', 958, 958, 921),
     ('2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_37_tortoisebots_plan_alcaz_prison_group3_stand_0144.sql', 'alcaz_prison', 80, 80, 81),
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
+    ('2026_12_23_55_tortoisebots_plan_stratholme_live_full_run_1224.sql', 'stratholme_live', 274, 254, 212),
+    ('2026_12_23_60_tortoisebots_plan_stratholme_live_step36_stand.sql', 'stratholme_live', 254, 254, 212),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
     ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),
     ('2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql', 'maraudon_orange', 869, 869, 397),
     ('2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql', 'scarlet_library', 83, 91, 76),
 )
+
+
+def test_brd_route_1224():
+    """Blackrock Depths bridge and lock route from brd-route-1224: 958 steps become 959, 248 pulls and 928 units stay;
+    the legs run highway / Incendius / Fineous / Angerforge / Argelmach / bar and a second apply changes nothing."""
+    name = '2026_12_24_13_tortoisebots_plan_blackrock_depths_route_1224.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    text = open(path, encoding='utf-8').read()
+    before, before_units = final_plan('blackrock_depths', skip=name, upto=path)
+    got, got_units = apply_migration(before, before_units, text, 'blackrock_depths', source=name)
+    problems = []
+    if header_counts(path, 'blackrock_depths') != (10, 959, 248, 928):
+        problems.append(f'header counts are {header_counts(path, "blackrock_depths")}, not (10, 959, 248, 928)')
+    if (len(before), sum(1 for r in before.values() if r['kind'] == 'pull'), len(before_units)) != (958, 248, 928):
+        problems.append('the plan before the file is not 958 / 248 / 928')
+    if (len(got), sum(1 for r in got.values() if r['kind'] == 'pull'), len(got_units)) != (959, 248, 928):
+        problems.append(f'the plan after the file is {len(got)} / {sum(1 for r in got.values() if r["kind"] == "pull")} / {len(got_units)}, not 959 / 248 / 928')
+    leg_counts = {leg: sum(1 for k in got if k[0] == leg) for leg in range(10)}
+    if leg_counts != {0: 74, 1: 391, 2: 42, 3: 100, 4: 17, 5: 47, 6: 58, 7: 79, 8: 133, 9: 18}:
+        problems.append(f'leg step counts are {leg_counts}')
+    bosses = [(k, int(r['entry'])) for k, r in sorted(got.items()) if r['kind'] == 'boss']
+    want_bosses = [((0, 73), 9018), ((1, 390), 9319), ((2, 41), 9016), ((3, 99), 9017), ((4, 16), 9056),
+                   ((5, 46), 9033), ((6, 57), 8983), ((7, 8), 9502), ((7, 78), 9156), ((8, 111), 9938), ((9, 16), 9019)]
+    if bosses != want_bosses:
+        problems.append(f'boss steps are {bosses}, not the new order {want_bosses}')
+    for seq, row in (
+            (17, ('move', 0, 64, 613.0, -52.0, -60.0)),
+            (18, ('open', 161460, 0, 615.614, -49.782, -60.056)),
+            (23, ('wait_object', 161516, 0, 702.108, -125.745, -45.712)),
+            (24, ('move', 0, 64, 700.5, -126.4, -45.7)),
+            (25, ('move_hop_exact', 0, 0, 711.0, -116.2, -45.9)),
+            (26, ('move', 0, 64, 735.0, -93.0, -45.9)),
+            (27, ('move_hop_exact', 0, 0, 744.5, -83.5, -45.8))):
+        r = got.get((5, seq)) or {}
+        if (r.get('kind'), int(r.get('entry', 0)), int(r.get('flags', 0)), round(float(r.get('x', 0)), 3),
+                round(float(r.get('y', 0)), 3), round(float(r.get('z', 0)), 3)) != row:
+            problems.append(f'leg 5 seq {seq} is not the new row: {r!r}')
+    lock, gate = got.get((5, 18)) or {}, got.get((5, 23)) or {}
+    if int(lock.get('item', 0)) != 11000 or int(gate.get('param', 0)) != 1 or int(gate.get('timeout_s', 0)) != 90:
+        problems.append('the Shadowforge Lock or bridge gate wait row is not set up')
+    for key, want in (((3, 35), (746.7, -128.0, 'move')), ((3, 99), (893.546, -267.056, 'boss')),
+                      ((4, 16), (963.267, -343.735, 'boss')), ((5, 46), (652.39, 21.374, 'boss')),
+                      ((6, 57), (846.801, 16.281, 'boss')), ((7, 8), (847.848, -230.067, 'boss')),
+                      ((7, 78), (1009.75, -239.017, 'boss'))):
+        r = got.get(key) or {}
+        if r.get('kind') != want[2] or abs(float(r.get('x', 0)) - want[0]) > 0.01 \
+                or abs(float(r.get('y', 0)) - want[1]) > 0.01:
+            problems.append(f'{key} is not the expected {want[2]} row: {r!r}')
+
+    def moved(leg, seq):
+        if leg == 3:
+            if seq == 35:
+                return None
+            return (3, seq) if seq < 35 else (5, seq - 8)
+        if leg == 4:
+            return (6, seq)
+        if leg == 5:
+            return (3, seq + 35)
+        if leg == 6:
+            return (4, seq)
+        if leg == 7:
+            if seq < 17:
+                return (5, seq)
+            if seq <= 20:
+                return (5, seq + 2)
+            if seq <= 25:
+                return None
+            return (7, seq - 26)
+        return (leg, seq)
+
+    for key, row in before.items():
+        dest = moved(*key)
+        if dest is None:
+            if row in got.values():
+                problems.append(f'the deleted row {key} is still in the plan')
+            continue
+        target = got.get(dest)
+        if not target or dict(target, leg=0, seq=0) != dict(row, leg=0, seq=0):
+            problems.append(f'old row {key} is not kept at {dest}')
+            break
+    expected_units = []
+    for u in before_units:
+        dest = moved(int(u['leg']), int(u['seq']))
+        if dest is None:
+            problems.append(f'a unit row sits on a deleted row {(u["leg"], u["seq"])}')
+            break
+        expected_units.append(repr(sorted(dict(u, leg=dest[0], seq=dest[1]).items())))
+    if sorted(repr(sorted(u.items())) for u in got_units) != sorted(expected_units):
+        problems.append('the unit rows did not move with their steps')
+    for want in ("SET `name`='lord_incendius'", "SET `name`='fineous_darkvire'",
+                 "SET `name`='general_angerforge'", "SET `name`='golem_lord_argelmach'"):
+        if want not in text:
+            problems.append(f'the migration misses the leg rename {want}')
+    if not re.search(r"INSERT INTO `ai_dungeon_leg_need`.*'blackrock_depths',5,11000,2,250,161460,'Shadowforge Key'", text, re.S):
+        problems.append('the migration misses the Shadowforge Key leg_need row')
+    again, again_units = apply_migration(got, got_units, text, 'blackrock_depths', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(3, 0)]['x'] = 0.0
+    kept, kept_units = apply_migration(wrong, before_units, text, 'blackrock_depths', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append('the migration changed a plan whose leg 3 seq 0 differs')
+    return problems
+
+
+def test_brd_group24_north_1224():
+    """brd-41: a walked point before group 24, on top of the 12-24 full run rows; a second apply changes nothing."""
+    before = '2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql'
+    mig = '2026_12_24_10_tortoisebots_plan_blackrock_depths_group24_north.sql'
+    rows, units = final_plan('blackrock_depths', upto=before)
+    new, new_units = apply_migration(rows, units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                     'blackrock_depths', source=mig)
+    problems = []
+    if (len(new), len(new_units)) != (958, 928):
+        problems.append(f'counts {len(new)}/{len(new_units)}, want 958/928')
+    kinds = [new[(0, seq)]['kind'] for seq in range(41, 45)]
+    if kinds != ['move', 'pull', 'pull', 'move']:
+        problems.append(f'steps 41-44 read {kinds}')
+    if sorted({int(u['seq']) for u in new_units if int(u['leg']) == 0 and 41 <= int(u['seq']) <= 44}) != [42, 43]:
+        problems.append('the unit rows did not move with their pulls')
+    again, again_units = apply_migration(new, new_units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                         'blackrock_depths', source=mig)
+    if again != new or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+        problems.append('the migration is not idempotent')
+    return problems
 
 
 def test_core0143_played_rows_1223():
@@ -39242,6 +39390,8 @@ def main():
                       ('scholomance step 13 lap guard 10489 own pull 1265', test_scholomance_step13_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
+                      ('brd group 24 from the north 1224', test_brd_group24_north_1224),
+                      ('blackrock_depths bridge and lock route 1224', test_brd_route_1224),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),

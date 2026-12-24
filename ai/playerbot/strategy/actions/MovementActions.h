@@ -14,6 +14,7 @@
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
@@ -83,6 +84,9 @@ namespace ai
     // The destination rule: Allow, Hold (the move is not made) or ToEdge (made to the returned point inside the edge).
     StandLeashMoveVerdict StandLeashJudgeDestination(PlayerbotAI* ai, Player* bot, StandLeashSource source, float x, float y, float z,
         ObjectGuid const& servedTarget = ObjectGuid());
+    // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
+    // vertices to be walked, else the path to the spot is read.
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
@@ -106,6 +110,7 @@ namespace ai
     // A point spline launched outside the guard (a player-ordered walk, a hazard step-out): the live-path read skips it until
     // another spline takes its place.
     void StandLeashRouteExempt(Player* bot);
+    void StandLeashRouteExemptEnd(Player* bot); // the exempt walk is judged again like any other
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // A ranged reach's walk ends once its target is in sight and in reach.
     void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
@@ -449,7 +454,8 @@ namespace ai
         // lower, clear of lava, slime and hazards, with a complete path to the
         // target. Paced per action (LedgeStepDownClock); true only when that
         // move was launched. See LedgeStepDownPolicy.h.
-        bool StepDownOffLedge(Unit* target);
+        // clearOfSleepers: no step whose legs or landing pass an idle pack, with or without a stand leash.
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
         void ClearIdleState();
         void UpdateMovementState();
 
@@ -593,6 +599,8 @@ namespace ai
         virtual bool ReactionDefersCastBreak() const override;
         // Under the pack guard staying is a planned answer: the engine's 5 s stand-down is not for it (isUseful's 1 s is).
         virtual bool ReactionExemptFromStandDown() const override;
+        // With a ledge line the walk under way is not stopped at the pick (AoeStepStopsAtPick).
+        virtual bool ShouldReactionInterruptMovement() const override;
         // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk; this ends it early (AoeKeptJudge).
         virtual bool ReactionEndsEarly() const override;
 
@@ -623,12 +631,16 @@ namespace ai
         // AiPlayerbot.AvoidAoePackGuard: the last search that found no way, and the last `cloud-step` line.
         uint32 packNoWayMs = 0;
         uint32 packStepLogMs = 0;
+        AoeStayClock ledgeStay;       // the steps that found no way on a row with a ledge line
         // Its own read of the enemies round the bot (AoeEnemyReadDue).
         std::vector<ObjectGuid> packEnemies;
         uint32 packEnemiesMs = 0, packEnemiesMap = 0, packEnemiesInstance = 0;
         // The pack guard's enemies (packEnemies) that could still wake, with their wake range and height on this bot.
         void PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const;
         mutable AoeKeptStep keptStep;
+        mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
+        bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
         void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,
@@ -828,14 +840,19 @@ namespace ai
         static float CalculateJumpTime(float srcZ, float destZ, float vSpeed, float hSpeed, float distance);
         static float CalculateJumpTime(float z_diff, float vSpeed, bool ascending);
 
-        WorldPosition GetPossibleJumpStartFor(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom);
-        WorldPosition GetPossibleJumpStartForInRange(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float distanceTo, float distanceFrom);
-        bool CanJumpTo(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance = 10.0f);
+        WorldPosition GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom);
+        WorldPosition GetPossibleJumpStartForInRange(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float distanceTo, float distanceFrom);
+        bool CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance = 10.0f, int firstDirection = 0, int directions = ai::kJumpDirections, bool ownSpot = false);
+        // Walking and running speed from where the bot stands, over `directions` directions from `firstDirection`.
+        bool CanJumpFromHere(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float maxDistance, int firstDirection, int directions);
         bool CanWalkTo(const WorldPosition& src, const WorldPosition& dest, Unit* jumper, float maxDistance = sPlayerbotAIConfig.sightDistance);
         bool IsJumpFasterThanWalking(const WorldPosition& src, const WorldPosition& dest, const WorldPosition& jumpLanding, Unit* jumper, float maxDistance = sPlayerbotAIConfig.sightDistance);
 
         static bool IsJumpSafe(const WorldPosition& src, const WorldPosition& dest, Unit* jumper);
         static bool CanLand(const WorldPosition& dest, Unit* jumper);
         static bool IsNotMagmaSlime(const WorldPosition& dest, Unit* jumper);
+
+        ai::JumpRetryPause retryPause; // this bot's wait after a failed try of this kind (follow, chase, position)
+        ai::JumpSearchResume directionResume; // where its last try stopped among the directions
     };
 }

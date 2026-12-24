@@ -141,8 +141,9 @@ Unit* TargetValue::GetExplicitAttackTarget()
     // An explicit order carries the walk to the target with it, so it stays valid
     // out to the order range, not just the background sight distance. The bot closes
     // the distance through the combat reach chain after accepting the order.
-    if (!target || !PossibleAttackTargetsValue::IsValid(target, bot,
-            sPlayerbotAIConfig.reactDistance, false, false))
+    // A run's own order (kill-first focus) does not stick to an all-immune unit; a player's order does.
+    if (!target || PossibleAttackTargetsValue::LeftAsImmune(target, bot) || !PossibleAttackTargetsValue::IsValid(target,
+            bot, sPlayerbotAIConfig.reactDistance, false, false))
         return nullptr;
 
     return target;
@@ -365,8 +366,9 @@ bool CcGuard::ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::fu
     for (ObjectGuid const& guid : attackers)
     {
         Unit* unit = ai->GetUnit(guid);
+        // An area spell does not reach another floor: the same height bound the mark icons get below.
         if (!unit || !CcGuardCountsUnit(unit == skip) || !sServerFacade.IsAlive(unit) ||
-            !inReach(unit))
+            !inReach(unit) || (spell && !CcMarkInAreaCylinder(true, radius, heightOf(unit))))
             continue;
         // Cheapest test first; each later one only runs when the earlier
         // ones did not already protect the unit.

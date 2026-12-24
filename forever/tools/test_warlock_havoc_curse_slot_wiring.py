@@ -16,6 +16,7 @@ import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 TRIGGERS = 'ai/playerbot/strategy/warlock/WarlockTriggers.cpp'
+ORDER = 'ai/playerbot/strategy/warlock/WarlockCurseOrder.h'
 VALUES = 'ai/playerbot/strategy/values/AttackerWithoutAuraTargetValue.cpp'
 POLICY = 'ai/playerbot/policy/class/WarlockHavocPolicy.h'
 PROOF = 'forever/data/waterys/forever-rotation-spells.csv'
@@ -33,12 +34,12 @@ def function(text, signature):
 
 class HavocCurseSlotWiring(unittest.TestCase):
     def test_the_spread_counts_our_havoc_as_a_curse(self):
-        fn = function(read(TRIGGERS), 'bool SpreadCurseOnAttacker(PlayerbotAI* ai, Unit* attacker)')
+        fn = function(read(ORDER), 'inline bool HasMyCurseInSlot(PlayerbotAI* ai, Unit* target')
         # Own aura: another warlock's Bane does not occupy this bot's slot.
-        self.assertIn('HasAura(HAVOC_AURA_ID, attacker, true)', fn)
-        # The trigger that starts the Agony spread asks that helper.
+        self.assertIn('HasAura(HAVOC_AURA_ID, target, true)', fn)
+        # The trigger that starts the Agony spread asks that helper for the Bane slot.
         body = function(read(TRIGGERS), 'bool NoCurseOnAttackerTrigger::IsActive()')
-        self.assertIn('SpreadCurseOnAttacker(ai, attacker)', body)
+        self.assertIn('!HasMyCurseInSlot(ai, attacker, "curse of agony")', body)
         self.assertNotIn('HAVOC_AURA_ID', body,
                          'the id check belongs in the shared helper, not inline')
 

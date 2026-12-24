@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"  // RunRoleOf
+#include "Map.h"
 #include "DruidMultipliers.h"
 #include "DpsFeralDruidStrategy.h"
 
@@ -110,8 +112,8 @@ void DpsFeralDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
         NextAction::array(0, new NextAction("shifting power", ACTION_HIGH - 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "faerie fire (feral)",
-        NextAction::array(0, new NextAction("faerie fire (feral)", ACTION_NORMAL + 5), NULL)));
+        "faerie fire",
+        NextAction::array(0, new NextAction("faerie fire", ACTION_NORMAL + 5), NULL)));
 
     // mod-playerbots parity (DRU-5): execute-bite outranks everything
     // below (a dying target dies now); strictly above the faerie-fire row
@@ -654,6 +656,13 @@ public:
             (actionName == "dps assist") ||
             (actionName == "select new target") ||
             (actionName == "follow") ||
+            // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
+            // and takes nobody out of stealth.
+            (actionName == "return to stay position") ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. In a
+            // bot-led dungeon run only: elsewhere a slot is read against no idle pack (FormationIdlePacksRead).
+            ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
+                bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "prowl behind") ||

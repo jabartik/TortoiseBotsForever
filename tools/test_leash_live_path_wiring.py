@@ -163,7 +163,7 @@ class ExemptSplinesAreNeverJudged(unittest.TestCase):
         self.assertGreaterEqual(self.move.count("ai::StandLeashRouteExempt(bot);"), 4)
         dispatch = function_body(self.move, "bool MovementAction::DispatchMovement(")
         self.assertGreaterEqual(dispatch.count("ai::StandLeashRouteExempt(bot);"), 3)
-        ledge = function_body(self.move, "bool MovementAction::StepDownOffLedge(Unit* target)")
+        ledge = function_body(self.move, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
         self.assertIn("ai::StandLeashRouteExempt(bot);", ledge)
 
 

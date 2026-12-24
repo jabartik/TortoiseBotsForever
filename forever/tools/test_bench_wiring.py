@@ -33,6 +33,22 @@ class BenchWiringTest(unittest.TestCase):
         on_cast = scripts[scripts.index("void OnSpellCast("):scripts.index("void OnTextEmote(")]
         self.assertIn("TortoiseBots::arena::OnSpellCast(", on_cast)
 
+    def test_hit_outcome_counts_crits_and_misses(self):
+        scripts = read("forever/src/TbScripts.cpp")
+        hook = scripts[scripts.index("void OnHitOutcome("):scripts.index("void OnUnitDeath(")]
+        # Before the #if, so both build variants call it.
+        self.assertLess(hook.index("TortoiseBots::arena::OnHitOutcome(attacker, victim, spellId, outcome);"),
+                        hook.index("#if defined(TORTOISEBOTS_SLICE1)"))
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        engine, stubs = arena_cpp.split("\n#else\n")
+        body = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
+        self.assertLess(body.index("g_activeBenches.load("), body.index("FightsMutex()"))
+        for token in ("RecordCrit(", "RecordMiss(", "swingMiss.Roll(", "owner->GetGUID() != f->botGuid"):
+            self.assertIn(token, body)
+        self.assertNotIn("RecordDamage(", body)
+        self.assertIn("swingMiss.Take(", engine[engine.index("void OnDamageSpell("):])
+        self.assertIn("void OnHitOutcome(", stubs)
+
     def test_arena_handles_dummy_bench(self):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
         for token in (
@@ -46,6 +62,7 @@ class BenchWiringTest(unittest.TestCase):
             "FormatSpellLine(",
             "FormatChatSummary(",
             "ClearDummyOrder(",
+            "meta.resets = fight.resets",
             '"attack my target"',
             '"explicit attack target"',
         ):

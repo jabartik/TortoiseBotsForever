@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GearReplacementsData.h"
+#include "../gear/RogueWeaponPolicy.h"
 #include "runtime/GearEffectiveLevelPolicy.h"
 
 #include <algorithm>
@@ -330,6 +331,8 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
         return subClass == 0 || subClass == 1 || subClass == 6 || subClass == 7 ||
                subClass == 8 || subClass == 10 || subClass == 13 || subClass == 15;
     case 4: // Rogue
+        if (RogueSpecWantsDaggers(specName) && (slot == 15 || slot == 16))
+            return subClass == 15; // Mutilate and Backstab take nothing else (RogueWeaponPolicy.h)
         return subClass == 4 || subClass == 7 || subClass == 13 || subClass == 15;
     case 5: // Priest
         return subClass == 4 || subClass == 10 || subClass == 15;
@@ -344,6 +347,18 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
     default:
         return false;
     }
+}
+
+// A worn weapon that takes the spec's own abilities away does not keep its slot by score: a dagger spec's other weapon in
+// either hand (Mutilate, Backstab), a shield spec's two-hander (no shield fits beside it). Slots 15/16 are the two hands.
+inline bool WornWeaponBlocksSpec(uint8_t playerClass, std::string_view rawSpec, uint8_t slot, uint8_t invType, uint8_t itemClass, uint8_t subClass)
+{
+    if (itemClass != 2 /* weapon */ || (slot != 15 && slot != 16))
+        return false;
+    std::string const spec = CanonicalSpecName(playerClass, rawSpec);
+    if (playerClass == 4 && RogueSpecWantsDaggers(spec))
+        return subClass != 15; // dagger
+    return slot == 15 && invType == 17 && IsTankShieldSpec(playerClass, spec);
 }
 
 inline bool CandidateFitsSlotPolicy(GearItemCandidate const& c,

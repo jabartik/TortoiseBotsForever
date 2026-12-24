@@ -72,6 +72,11 @@ bool InvalidTargetValue::Calculate()
     // (Codex final review). Only that add, only while the encounter runs (PassiveKillFirstTarget).
     if (target->GetEntry() == 15667 && PassiveKillFirstTarget(ai, bot, target)) return false;
 
+    // Immune to all damage (ImmuneTargetPolicy.h): dropped, also the tank's (its assist keeps a mob it does not
+    // hold). A player's order keeps it.
+    if (qualifier == "current target" && PossibleAttackTargetsValue::LeftAsImmune(target, bot))
+        return true;
+
     // A player command deliberately selects a hostile target before either side
     // has threat.  The ordinary validity path requires active combat, which made
     // ranged bots immediately discard that target before their first spell (a

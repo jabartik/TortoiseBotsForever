@@ -15,6 +15,29 @@ bool SweepingStrikesNearCcTrigger::IsActive()
     return SweepingStrikesNearCc(ai, bot, CcSweepingStrikesRadius);
 }
 
+bool SlamTrigger::IsActive()
+{
+    uint32 const slamId = AI_VALUE2(uint32, "spell id", "slam");
+    SpellInfo const* slam = slamId ? sSpellMgr->GetSpellInfo(slamId, DIFFICULTY_NONE) : nullptr;
+    if (!slam)
+        return false;
+
+    int32 castTime = int32(slam->CalcCastTime());
+    bot->ModSpellCastTime(slam, castTime);
+
+    uint32 const strikeId = AI_VALUE2(uint32, "spell id", "mortal strike");
+    SpellInfo const* strike = strikeId ? sSpellMgr->GetSpellInfo(strikeId, DIFFICULTY_NONE) : nullptr;
+    uint32 const strikeLeftMs = strike ? uint32(bot->GetSpellHistory()->GetRemainingCooldown(strike).count()) : 0;
+
+    // Before the cast check: that one stops a free bot that is still walking.
+    bool const moving = bot->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING) || !bot->movespline->Finalized();
+    if (!ShouldSlam(moving, AI_VALUE2(uint8, "health", "current target"), strike != nullptr, strikeLeftMs,
+            std::max(uint32(std::max(castTime, 0)), slam->StartRecoveryTime), AI_VALUE2(uint8, "rage", "self target")))
+        return false;
+
+    return SpellCanBeCastedTrigger::IsActive();
+}
+
 bool BattleStanceTrigger::IsActive()
 {
     return !ai->IsTank(bot) && BuffTrigger::IsActive();

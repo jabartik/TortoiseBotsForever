@@ -188,7 +188,7 @@ nodes:
   - id: play-dungeons-dire-maul-west
     path: play/dungeons/dire-maul-west.md
     category: play
-    summary: The Dire Maul West route for the run leader, with its six legs, 90 pulls, five bosses, the pylon and crystal event holds, the level-60 full-run proof of the earlier route, its keys, what the route leaves out and its limits.
+    summary: 'How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
   - id: play-dungeons-dire-maul-north
     path: play/dungeons/dire-maul-north.md
     category: play
@@ -200,7 +200,7 @@ nodes:
   - id: play-dungeons-the-drowned-city
     path: play/dungeons/the-drowned-city.md
     category: play
-    summary: The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 60 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results.
+    summary: The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 59 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results.
   - id: play-dungeons-the-shapers-terrace
     path: play/dungeons/the-shapers-terrace.md
     category: play
@@ -212,7 +212,7 @@ nodes:
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
-    summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 274 steps, 62 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
+    summary: 'How a party of bots plays the living side of Stratholme at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play
@@ -240,7 +240,7 @@ nodes:
   - id: play-dungeons-scarlet-library
     path: play/dungeons/scarlet-library.md
     category: play
-    summary: 'The Scarlet Monastery: Library route for the run leader on map 189, with its level-34 party, three legs, 83 steps, 40 pulls, two boss steps, the run keys, the weak spots and the run.'
+    summary: 'The Scarlet Monastery: Library route for the run leader on map 189, with its three legs, 91 steps, 39 pulls, two boss steps, the run keys, the weak spots and the level-35 full-run proof.'
   - id: play-dungeons-scarlet-cathedral
     path: play/dungeons/scarlet-cathedral.md
     category: play

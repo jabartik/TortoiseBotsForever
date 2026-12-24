@@ -461,7 +461,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (208 of its keys)
+    // the registry of ActionContext (209 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -531,6 +531,7 @@ namespace slice
             creators["pool money top up"] = [](PlayerbotAI* ai) { return new PoolMoneyTopUpAction(ai); };
             creators["auto share quest"] = [](PlayerbotAI* ai) { return new AutoShareQuestAction(ai); };
             creators["defend self"] = [](PlayerbotAI* ai) { return new DefendSelfAction(ai); };
+            creators["slow runner"] = [](PlayerbotAI* ai) { return new SlowRunnerAction(ai); };
             creators["avoid aoe"] = [](PlayerbotAI* ai) { return new AvoidAoeAction(ai); };
             creators["leave magma"] = [](PlayerbotAI* ai) { return new LeaveMagmaAction(ai); };
             creators["flee from area"] = [](PlayerbotAI* ai) { return new FleeFromAreaAction(ai); };
@@ -822,7 +823,7 @@ namespace slice
         }
     };
 
-    // the registry of TriggerContext (236 of its keys)
+    // the registry of TriggerContext (237 of its keys)
     class SliceTriggerContext : public NamedObjectContext<Trigger>
     {
     public:
@@ -943,6 +944,7 @@ namespace slice
             creators["equipment audit"] = [](PlayerbotAI* ai) { return new EquipmentAuditTrigger(ai); };
             creators["vendor between runs"] = [](PlayerbotAI* ai) { return new VendorBetweenRunsTrigger(ai); };
             creators["self defence needed"] = [](PlayerbotAI* ai) { return new SelfDefenceNeededTrigger(ai); };
+            creators["runner to slow"] = [](PlayerbotAI* ai) { return new RunnerToSlowTrigger(ai); };
             creators["feared"] = [](PlayerbotAI* ai) { return new FearedTrigger(ai); };
             creators["stunned"] = [](PlayerbotAI* ai) { return new StunnedTrigger(ai); };
             creators["fear sleep sap"] = [](PlayerbotAI* ai) { return new FearSleepSapTrigger(ai); };
@@ -1528,7 +1530,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 112, kActions = 334, kTriggers = 371, kValues = 298;
+    constexpr unsigned kStrategies = 112, kActions = 335, kTriggers = 372, kValues = 298;
 }
 }
 

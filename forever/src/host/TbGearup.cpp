@@ -26,10 +26,12 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "Timer.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -119,6 +121,49 @@ int KitSpecTab(Player* target)
     return AiFactory::GetKitSpecTab(target, PlayerbotAIStorage::Instance().GetAI(target));
 }
 
+// The spec the bot is being given: a `.tb spec` order still in its queue, else the kit's tab. A gearup sent right after the
+// order ran before the engine took it, and geared an Assassination rogue as the combat rogue he still was (live 2026-12-24).
+int SpecTabFor(Player* target)
+{
+    return gearup::GearupSpecTab(PendingSpecTab(target->GetGUID()), KitSpecTab(target));
+}
+
+// The rogues `.tb gearup` geared: a spec given within ten minutes judges their weapons once more (RejudgeWeaponsWhenFree).
+// World thread only, like the order queue.
+struct GearedRogue
+{
+    uint32 level = 0;
+    uint32 gearedAt = 0;
+    uint32 tryAfter = 0;
+    bool specGiven = false;
+    uint8 tries = 0;           // failed looks since the spec; at kRejudgeTries the bot rests
+    uint32 restLevel = 0;      // its level and hands when it came to rest
+    uint64 restHands = 0;
+};
+
+// The two hands as one value: which entries they hold.
+uint64 HandsOf(Player* bot)
+{
+    Item* const main = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    Item* const off = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    return (uint64(main ? main->GetEntry() : 0) << 32) | uint64(off ? off->GetEntry() : 0);
+}
+
+std::map<ObjectGuid, GearedRogue>& GearedRogues()
+{
+    static std::map<ObjectGuid, GearedRogue> rogues;
+    return rogues;
+}
+
+// The worn weapon in `slot` takes the spec's abilities away (ai::WornWeaponBlocksSpec).
+bool WornBlocks(Player* target, gearup::Role role, int specTab, uint8 slot)
+{
+    Item* const item = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+    ItemTemplate const* const proto = item ? item->GetTemplate() : nullptr;
+    return proto && ai::WornWeaponBlocksSpec(target->GetClass(), gearup::SpecForRole(target->GetClass(), role, specTab), slot,
+        uint8(proto->GetInventoryType()), uint8(proto->GetClass()), uint8(proto->GetSubClass()));
+}
+
 int32 ScoreItem(uint32 itemId, gearup::Role role, Player* target, int specTab)
 {
     return gearup::ScoreItem(FactsOf(sObjectMgr->GetItemTemplate(itemId)), role, uint8(target->GetClass()), specTab);
@@ -134,7 +179,7 @@ gearup::Role RoleFor(Player* target, gearup::Role asked)
     bool const bearKit = AiFactory::BuildsBearKit(target, PlayerbotAIStorage::Instance().GetAI(target));
     uint8 const storedRole = PlayerbotAIStorage::Instance().GetPlayerForcedRole(target->GetGUID());
     gearup::Role const forced = gearup::OrderedRoleFor(gearup::GearupRoleCode(storedRole, WantedRole(target->GetGUID()), bearKit), bearKit);
-    return gearup::ResolveRole(uint8(target->GetClass()), asked, forced, KitSpecTab(target));
+    return gearup::ResolveRole(uint8(target->GetClass()), asked, forced, SpecTabFor(target));
 }
 
 // The granted instance is the only thing this slot may leave behind; a refusal takes it out again.
@@ -383,9 +428,11 @@ struct Tally
     uint32 refused = 0;
 };
 
-void GearUpTarget(Reply& reply, Player* target, gearup::Role role, uint32 level, bool replace, Player* sender, Tally& tally)
+// `reply` is null for the second look after a spec (no command to answer); `slotMask` is the slots this pass may touch.
+void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level, bool replace, Player* sender, Tally& tally,
+    uint32 slotMask = 0xFFFFFFFFu)
 {
-    int const specTab = KitSpecTab(target);
+    int const specTab = SpecTabFor(target);
     bool const canDualWield = target->CanDualWield();
     bool mainHandIsTwoHanded = false;
     if (Item* const mainHand = target->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
@@ -395,6 +442,8 @@ void GearUpTarget(Reply& reply, Player* target, gearup::Role role, uint32 level,
     std::vector<uint32> picked;
     for (uint8 slot : ai::GearSetSlotOrder())
     {
+        if (!(slotMask & (1u << slot)))
+            continue;
         if (slot == EQUIPMENT_SLOT_OFFHAND && mainHandIsTwoHanded)
             continue;
 
@@ -501,7 +550,8 @@ void GearUpTarget(Reply& reply, Player* target, gearup::Role role, uint32 level,
                 rec.N("candidate", candidateId);
             if (!why.empty())
                 rec.S("why", why);
-            reply.Line(rec);
+            if (reply)
+                reply->Line(rec);
         };
 
         // Every wearable piece for the slot in the order the command picks by, the spec's own armour type first and the lower armour
@@ -518,8 +568,9 @@ void GearUpTarget(Reply& reply, Player* target, gearup::Role role, uint32 level,
             gearup::OrderCandidates(part);
             attempts.insert(attempts.end(), part.begin(), part.end());
         }
+        bool const wornBlocksSpec = WornBlocks(target, role, specTab, slot);
         if (hasWorn)
-            attempts = gearup::GrantableAttempts(std::move(attempts), &worn);
+            attempts = gearup::GrantableAttempts(std::move(attempts), &worn, wornBlocksSpec);
 
         if (attempts.empty())
         {
@@ -677,7 +728,10 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         gearup::Role const role = RoleFor(target, requestedRole);
         uint32 const level = requestedLevel ? requestedLevel : target->GetLevel();
         Tally tally;
-        GearUpTarget(reply, target, role, level, replace, sender, tally);
+        GearUpTarget(&reply, target, role, level, replace, sender, tally);
+        // Never the sender's own character: the second look after a spec is for the bots he dressed.
+        if (target->GetClass() == CLASS_ROGUE && target != sender && IsHostBot(target))
+            GearedRogues()[target->GetGUID()] = GearedRogue{ level, getMSTime() };
         // A bow, gun or crossbow from the set (or kept) needs ammo of its kind in the bags and selected.
         p11::EnsureHunterStarterAmmo(target);
         total.equipped += tally.equipped;
@@ -695,6 +749,75 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         end.N("level", requestedLevel);
     reply.End(end);
     return true;
+}
+
+// A spec given to a rogue after `.tb gearup` dressed him: the two hands are judged again, and a weapon the new spec cannot
+// strike with goes to the bags. Only a bot gearup geared is ever handed an item here.
+void RejudgeWeaponsAfterSpec(Player* bot)
+{
+    if (!bot)
+        return;
+    auto const geared = GearedRogues().find(bot->GetGUID());
+    if (geared == GearedRogues().end())
+        return;
+    if (!geared->second.specGiven && getMSTimeDiff(geared->second.gearedAt, getMSTime()) > 10 * MINUTE * IN_MILLISECONDS)
+    {
+        GearedRogues().erase(geared);
+        return;
+    }
+    geared->second.specGiven = true;
+    geared->second.tryAfter = getMSTime();
+    geared->second.tries = 0;
+    RejudgeWeaponsWhenFree(bot);
+}
+
+// Run on the spec and on every engine tick until the hands are right: a fight, a cast or death refuses the swap, so the
+// entry stays and the bot is looked at again ten seconds later, three times at most (gearup::RejudgeMayTry).
+void RejudgeWeaponsWhenFree(Player* bot)
+{
+    if (GearedRogues().empty() || !bot)
+        return;
+    auto const geared = GearedRogues().find(bot->GetGUID());
+    if (geared == GearedRogues().end() || !geared->second.specGiven || int32(getMSTime() - geared->second.tryAfter) < 0)
+        return;
+    if (!bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false))
+        return;
+    bool const changed = geared->second.tries >= gearup::kRejudgeTries &&
+        (bot->GetLevel() != geared->second.restLevel || HandsOf(bot) != geared->second.restHands);
+    if (!gearup::RejudgeMayTry(geared->second.tries, changed))
+        return;
+    if (changed)
+        geared->second.tries = 0;
+    gearup::Role const role = RoleFor(bot, gearup::Role::None);
+    int const specTab = SpecTabFor(bot);
+    auto const blocked = [&]
+    {
+        return WornBlocks(bot, role, specTab, EQUIPMENT_SLOT_MAINHAND) || WornBlocks(bot, role, specTab, EQUIPMENT_SLOT_OFFHAND);
+    };
+    // A spec without the dagger rule blocks nothing: wait for the next spec.
+    if (!ai::RogueSpecWantsDaggers(gearup::SpecForRole(CLASS_ROGUE, role, specTab)))
+    {
+        geared->second.specGiven = false;
+        return;
+    }
+    if (blocked())
+    {
+        Tally tally;
+        GearUpTarget(nullptr, bot, role, std::min<uint32>(geared->second.level, bot->GetLevel()), false, nullptr, tally,
+            (1u << EQUIPMENT_SLOT_MAINHAND) | (1u << EQUIPMENT_SLOT_OFFHAND));
+        TC_LOG_INFO("tortoisebots", "TestKit: the weapons of {} judged again after its spec: {} equipped", bot->GetName(), tally.equipped);
+    }
+    if (blocked())
+    {
+        geared->second.tryAfter = getMSTime() + 10 * IN_MILLISECONDS;
+        if (++geared->second.tries >= gearup::kRejudgeTries)
+        {
+            geared->second.restLevel = bot->GetLevel();
+            geared->second.restHands = HandsOf(bot);
+        }
+    }
+    else
+        GearedRogues().erase(geared);
 }
 } // namespace h3
 } // namespace TortoiseBots
