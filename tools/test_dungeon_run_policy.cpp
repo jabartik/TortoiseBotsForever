@@ -71533,6 +71533,57 @@ static void TestPullNoDeferRowPausesForNoAnswer()
         Tick(more, two);
     CHECK(more.state == State::Paused && more.step == 1 && more.notCleared.count(1) == 0);
     CHECK(!more.passed.count(9) && !more.passed.count(10));
+
+    // A hop pull is not the row's own unit: even on a no-defer row it is passed to neverCame, never paused.
+    Run hop = UnansweredPull(plan);
+    hop.pullHop = true;
+    AwaitPullFor(hop, swung, kPullNoAnswerMs + 1000);
+    CHECK(hop.state == State::Running && hop.step == 1 && hop.phase == Phase::Begin && hop.pullGuid == 0);
+    CHECK(hop.passed.count(9) && hop.neverCame.count(9) && !hop.notCleared.count(1));
+    CHECK(hop.pullTries[9] == 1);
+}
+
+// An escort guard that holds a rest-phase tick (the unit on the NPC is out of reach and its orders are spent) never
+// reaches the rest gate: the held rest ticks count as step idle time, and the 300 s ceiling ends the wait as on dev.
+static void TestEscortGuardHeldRestEndsAtTheIdleCeiling()
+{
+    DungeonPlan plan;
+    PlanStep gossip = Step(PlanStepKind::Gossip, 0);
+    PlanStep hold = Step(PlanStepKind::Hold, 30);
+    hold.flags |= ai::kPlanFlagEscortNpc;
+    hold.radius = 30;
+    hold.timeoutS = 600;
+    plan.steps = {gossip, PullStep(60, {}), hold}; // a pull row inside the escort event: its idle ceiling is 300 s
+
+    Run r = Start(&plan, 1);
+    CHECK(r.plan->steps[r.step].kind == PlanStepKind::Pull);
+    CHECK(r.phase == Phase::Begin);
+    r.phase = Phase::Rest; // the rest began before the attacker turned up
+    r.phaseMs = 0;
+
+    Facts f = Party();
+    f.leadIsTank = true;
+    f.eventNpcRead = true;
+    f.eventNpcAlive = true;
+    f.eventNpcX = 30.0f;
+    f.eventNpcY = 0.0f;
+    f.eventNpcZ = 0.0f;
+    UnitFact attacker = Unit(77, 11360, 100.0f); // beyond the NPC's 30 yd and the lead bot's 40 yd: nobody can reach it
+    attacker.x = 200.0f;
+    attacker.y = 0.0f;
+    attacker.engaged = true;
+    attacker.victimNpc = true;
+    f.units = {attacker};
+    f.holdUnitsRead = true;
+
+    for (std::uint32_t ms = 0; ms < 299000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, f, kTickMs);
+    CHECK(r.state == State::Running);
+    CHECK(r.phase == Phase::Rest);
+    for (std::uint32_t ms = 0; ms < 5000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, f, kTickMs);
+    CHECK(r.state == State::Paused);
+    CHECK(Has(r.note, "took more than 300 s out of combat"));
 }
 
 // An unattackable hostile beside the target is no other pull: the row ends skipped, not cleared, after one no answer.
@@ -125776,6 +125827,7 @@ int main()
     TestAPullThatNeverAnswersIsPassedAfterOneTry();
     TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
     TestPullNoDeferRowPausesForNoAnswer();
+    TestEscortGuardHeldRestEndsAtTheIdleCeiling();
     TestPullNoAnswerIgnoresUnattackableNeighbour();
     TestPullNoAnswerDropsSwingSeenBeforeEvade();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
