@@ -1,0 +1,46 @@
+"""A run's tank takes a pull target inside his shot's dead zone where he stands, instead of backing out for the shot.
+
+The rule and its cases are in tools/test_dead_zone_pull.cpp; these pins prove the host code asks it.
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
+STRATEGY = (ROOT / "ai/playerbot/strategy/generic/PullStrategy.cpp").read_text()
+
+
+def body(text, start, end="\n}"):
+    if start not in text:
+        raise AssertionError("missing: " + start)
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
+class DeadZonePullWiringTest(unittest.TestCase):
+    def test_the_facts_come_from_the_run_and_the_weapon(self):
+        fn = body(STRATEGY, "DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const")
+        self.assertIn('pullActionName != "shoot"', fn)
+        self.assertIn("!PlayerbotAI::IsTank(bot, true)", fn)
+        self.assertIn("!TortoiseBots::run::BotInLiveRun(bot)", fn)
+        self.assertIn("GetRangedBlocker(facts.distYd) == PullRangedBlocker::TooClose", fn)
+        self.assertIn("TortoiseBots::run::StandLeashOfMember(bot, leash,", fn)
+        self.assertIn("TortoiseBots::run::HoldLeashOfTank(bot, hold)", fn)
+        self.assertIn("return DecideDeadZonePull(facts);", fn)
+
+    def test_a_pull_taken_here_is_in_range_of_the_pull_action(self):
+        fn = body(STRATEGY, "float PullStrategy::GetRange() const")
+        self.assertIn("GetDeadZonePull(target) == DeadZonePull::Here", fn)
+
+    def test_the_reach_does_not_walk_away(self):
+        reach = body(REACH, "class ReachPullAction", "\n    };")
+        useful = body(reach, "bool isUseful() override", "\n        }\n")
+        self.assertIn("GetDeadZonePull(target) == DeadZonePull::Here", useful)
+        self.assertIn("return false;", useful)
+        move = body(reach, "bool MoveIntoRange(Unit* target, float distance) override", "\n            bool const inLos")
+        self.assertIn("if (deadZone == DeadZonePull::Here)\n                    return true;", move)
+        self.assertIn("ChaseTo(target, deadZone == DeadZonePull::StepIn ? 0.0f : distance,", move)
+
+
+if __name__ == "__main__":
+    unittest.main()

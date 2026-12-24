@@ -9,6 +9,8 @@
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "host/run/TbRunHooks.h"  // BotInLiveRun
+#include "host/run/TbRunPlan.h"   // the tank's stand or hold point
 
 using namespace ai;
 
@@ -286,10 +288,41 @@ std::string PullStrategy::GetSpellName() const
     return spellName;
 }
 
+DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || pullActionName != "shoot" ||
+        !PlayerbotAI::IsTank(bot, true) || !TortoiseBots::run::BotInLiveRun(bot))
+        return DeadZonePull::None;
+    DeadZonePullFacts facts;
+    facts.inRun = true;
+    facts.tank = true;
+    facts.distYd = bot->GetDistance(target);
+    facts.tooClose = GetRangedBlocker(facts.distYd) == PullRangedBlocker::TooClose;
+    if (!facts.tooClose)
+        return DeadZonePull::None;
+    facts.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    facts.meleeYd = ATTACK_DISTANCE;
+    // A stand pull's stand or fight point, or a sweeping hold's spot.
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    ai::HoldTankLeash hold;
+    facts.holdsPoint = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget) ||
+        TortoiseBots::run::HoldLeashOfTank(bot, hold);
+    return DecideDeadZonePull(facts);
+}
+
 float PullStrategy::GetRange() const
 {
     if (GetPullActionName() == "reach pull")
+    {
+        // A dead-zone pull made from where he stands is in range there: the pull action opens without an approach.
+        Unit* const target = GetTarget();
+        if (target && GetDeadZonePull(target) == DeadZonePull::Here)
+            return std::max<float>(ATTACK_DISTANCE, ai->GetBot()->GetDistance(target) + CONTACT_DISTANCE);
         return ATTACK_DISTANCE;
+    }
 
     float range;
 

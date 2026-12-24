@@ -1572,6 +1572,17 @@ namespace ai
         std::string GetTargetName() override { return "pull target"; }
         bool RequiresAttackableTarget() const override { return true; }
 
+        bool isUseful() override
+        {
+            // A dead-zone pull made from where he stands needs no walk (DeadZonePullPolicy.h).
+            PullStrategy* strategy = PullStrategy::Get(ai);
+            Unit* target = GetTarget();
+            if (strategy && target && !strategy->IsCommandStationary() &&
+                strategy->GetDeadZonePull(target) == DeadZonePull::Here)
+                return false;
+            return ReachTargetAction::isUseful();
+        }
+
         bool Execute(Event& event) override
         {
             // The queued pull path runs this action as the "pull action"
@@ -1623,6 +1634,12 @@ namespace ai
             PullStrategy* strategy = PullStrategy::Get(ai);
             if (!strategy || strategy->GetPullActionName() == "reach pull")
             {
+                // A run's tank inside his shot's dead zone never backs out to the bow's distance (DeadZonePullPolicy.h):
+                // he stays where he stands, or walks in to melee.
+                DeadZonePull const deadZone = strategy ? strategy->GetDeadZonePull(target) : DeadZonePull::None;
+                if (deadZone == DeadZonePull::Here)
+                    return true;
+
                 // A body pull at a target hanging above the floor (a hovering boss, a
                 // flier): its melee contact point lies below the target, which no chase
                 // from the target reaches, so the core drops the chase and the tank stands
@@ -1666,7 +1683,8 @@ namespace ai
                             break;
                     }
                 }
-                return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+                return ChaseTo(target, deadZone == DeadZonePull::StepIn ? 0.0f : distance,
+                    target ? bot->GetAbsoluteAngle(target) : 0.0f);
             }
 
             bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);

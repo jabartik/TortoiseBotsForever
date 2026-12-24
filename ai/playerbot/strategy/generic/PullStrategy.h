@@ -2,6 +2,7 @@
 #include "playerbot/strategy/Strategy.h"
 #include "playerbot/strategy/Multiplier.h"
 #include "playerbot/PullOpeningPolicy.h"
+#include "playerbot/policy/pull/DeadZonePullPolicy.h"
 
 namespace ai
 {
@@ -28,6 +29,8 @@ namespace ai
         virtual std::string GetPullActionName() const;
         std::string GetSpellName() const;
         float GetRange() const;
+        // A run's tank whose pull target stands inside the shot's dead zone (DeadZonePullPolicy.h).
+        DeadZonePull GetDeadZonePull(Unit* target) const;
         // The range of the ranged opening this bot would fire on a pull that opens from range (a pullback or a
         // `ranged` order), whatever command is active now: its pull spell, or for a "shoot" pull the equipped ranged
         // weapon's shot (bow/gun/crossbow/wand) when GetRangedBlocker passes. Read as GetRange reads it (the spell's
