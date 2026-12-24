@@ -3,7 +3,7 @@
 # do not edit by hand, run the tool. Every uncommented line is a key with the default the code has; a commented line is a
 # key whose default the code computes, so it is left to the code until it is set here.
 # Install as aiplayerbot.conf in the directory that holds worldserver.conf (see forever/docs/SLICE1-R4C-NOTES.md).
-# 692 keys, 681 with a literal default, 11 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
+# 692 keys, 680 with a literal default, 12 computed; 18 reads with a non-literal key are not listed except the generated gear progression table at the end.
 # 80 key(s) the loader reads are consumed by no compiled file and are not listed here; docs/server/config-keys.md names them.
 
 [AiPlayerbotConf]
@@ -1981,7 +1981,8 @@ AiPlayerbot.AvoidCreatureAuras = 1
 AiPlayerbot.AvoidAoePackGuard = 0
 
 # AiPlayerbot.AvoidAoeKeepLanding  (bool, PlayerbotAIConfig.cpp:1596)
-AiPlayerbot.AvoidAoeKeepLanding = 0
+#   default is computed in the code: on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere
+# AiPlayerbot.AvoidAoeKeepLanding =
 
 # AiPlayerbot.AllowRepairedTaxiPaths  (bool, PlayerbotAIConfig.cpp:1597)
 AiPlayerbot.AllowRepairedTaxiPaths = 0
