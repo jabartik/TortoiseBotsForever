@@ -2356,6 +2356,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             ai->DropQueuedMovementOrders();
             // The party follows the lead bot again after the crossing, as after a plain move (FormUpOnLead: the follow shortcut, then the spline).
             (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
+            // The crossing ends on the landing: an old stay on the launch side must not walk him back up after he lands.
+            WriteStay(ai, o.x, o.y, o.z, o.map);
             bot->GetMotionMaster()->Clear();
             MoveSplineInitCompat init(*bot, "move-direct");
             init.MovebyPath(route);
