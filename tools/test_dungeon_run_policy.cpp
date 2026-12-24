@@ -118291,6 +118291,11 @@ static void TestMidBindWaitRows()
     CHECK(pick({S::Done, MB::WaitState(true, true), S::Done, S::Live}).start == 3);
     // A clear wait row proves nothing: the unread step before it stays the start.
     CHECK(pick({S::Done, S::Unknown, MB::WaitState(true, false), S::Live}).start == 1);
+    // A spawn-bound guard whose home is inside the circle, alive outside it (no path of its own), keeps the wait
+    // unread: the start stays at the wait row, never the next pack. An unread spawn is no clear either.
+    CHECK(MB::WaitState(true, false, false) == S::Unknown);
+    CHECK(pick({S::Done, MB::WaitState(true, false, false), S::Route, S::Live}).start == 1);
+    CHECK(MB::WaitState(true, false, true) == MB::WaitState(true, false));
 }
 
 // #1297: Start(plan, K) with startStep = P and ArmPlacedReplay(P) walks the plan's own points from P, never a

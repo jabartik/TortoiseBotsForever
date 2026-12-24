@@ -60,7 +60,8 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen)", src)
         self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)
         self.assertIn("o.state = WaitRowState(map, step, lead, group);", src)
-        self.assertIn("return midbind::WaitState(true, !found.empty());", src)
+        self.assertIn("SpawnsAroundOnMap(map, step.x, step.y, step.z,", src)
+        self.assertIn("return midbind::WaitState(true, !found.empty(), spawnsClear);", src)
 
     def test_conf_docs_and_changelog(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
