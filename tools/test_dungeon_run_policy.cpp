@@ -19051,6 +19051,42 @@ static void TestDoorHoldFlagOffHolds()
     CHECK(r.note.find("door to leg arena") != std::string::npos);
 }
 
+// No key in a bot's bags: the rogue bot that picks the lock opens the door (its own skill: no bot-key switch holds it
+// back). A bot with the key goes first; a player who has the key opens it himself.
+static void TestDoorRoguePicks()
+{
+    DungeonPlan plan = DoorPlan();
+    for (bool flag : { false, true })
+    {
+        Run r = Start(&plan);
+        Facts f = DoorFacts("Hypeer", true, flag);
+        f.doorNeedPicker = "Sneak";
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Sneak");
+        CHECK(r.state == State::Running && !r.doorPaused);
+        CHECK(r.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
+    }
+    Run both = Start(&plan);
+    Facts f = DoorFacts("Hypeer", true, true);
+    f.doorNeedCarrier = "Tanky";
+    f.doorNeedPicker = "Sneak";
+    CHECK(Tick(both, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    Run keyOff = Start(&plan); // a bot carries the key, the flag is off: its key stays unused, the rogue picks
+    f.botKeysForPlayers = false;
+    CHECK(Tick(keyOff, f) == "open entry:170560@55.0,0.0,0.0 Sneak");
+    Run owner = Start(&plan); // the player carries the key: no bot order, no pause
+    Facts held = DoorFacts("Hypeer", true, false);
+    held.doorNeedPicker = "Sneak";
+    held.legNeedHolders = { { plan.needs.front().item, "Hypeer" } };
+    CHECK(Tick(owner, held).rfind("open ", 0) != 0);
+    CHECK(owner.state == State::Running && owner.legNeedDecided.count(1) == 1);
+
+    std::vector<LockBot> bots = { { "Tanky", true, 0 }, { "Weak", true, 249 }, { "Dead", false, 300 }, { "Sneak", true, 250 } };
+    CHECK(LockPicker(bots, 250) == "Sneak");
+    CHECK(LockPicker(bots, 251).empty());                // too little skill, or the only skilled one is dead
+    CHECK(LockPicker(bots, 0).empty());                  // a lock with no picking row
+    CHECK(LockPicker({ { "Dead", false, 300 } }, 250).empty());
+}
+
 // `.bot run skip` from the door hold walks the party past the closed door by hand: the leg is decided.
 static void TestSkipPastClosedDoorDecidesLeg()
 {
@@ -123839,6 +123875,7 @@ int main()
     TestBotKeysFlagWithoutCarrierHolds();
     TestSkipPastClosedDoorDecidesLeg();
     TestDoorHoldFlagOffHolds();
+    TestDoorRoguePicks();
     TestUseOnPausesNamingPlayerCarrier();
     TestUseOnWithoutTheItemPauses();
     TestUseOnResendsOnceThenPauses();

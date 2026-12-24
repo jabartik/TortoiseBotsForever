@@ -95,6 +95,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
 #include "TbBotMgr.h"
 #include "host/TbH3.h"
 #include "host/run/TbRunSneak.h"
+#include "host/run/TbRunTasks.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
@@ -313,6 +314,14 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     f.doorNeedX = best->GetPositionX();
     f.doorNeedY = best->GetPositionY();
     f.doorNeedZ = best->GetPositionZ();
+    // The rogue bot that picks this lock (DungeonRun::DoorBot), when the party has one.
+    std::vector<DungeonRun::LockBot> rogues;
+    if (Group* group = lead->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid); InWorldPlayer(member))
+                rogues.push_back({member->GetName(), BotMgr::Instance().IsBot(slot.guid) && member->IsAlive() && member->FindMap() == lead->FindMap(),
+                    member->GetSkillValue(SKILL_LOCKPICKING)});
+    f.doorNeedPicker = DungeonRun::LockPicker(rogues, tasks::LockpickingNeeded(lead, best));
 }
 
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders)

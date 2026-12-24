@@ -1496,6 +1496,12 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
 }
 }
 
+std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
+{
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
 // The nearest living creature of the entry around the bot (a run's own NPC, by what a client would see in range).
 bool FindNpcByEntry(Player* bot, uint32 entry, float yd, ObjectGuid& out)
 {

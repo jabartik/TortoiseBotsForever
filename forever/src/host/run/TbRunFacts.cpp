@@ -4635,6 +4635,23 @@ public:
             out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
             if (step.param) out.inputs.push_back(step.param);
         }
+        out.lockpickNeeded = 0;
+        if (step.kind == ai::PlanStepKind::Open && step.item)
+        {
+            // The open row's object, nearest to its point (the open order's own search): its lock row says what a rogue needs.
+            std::list<GameObject*> found;
+            lead->GetGameObjectListWithEntryInGrid(found, step.entry, lead->GetDistance(step.x, step.y, step.z) + tasks::kEntrySearchYd + 1.0f);
+            GameObject* object = nullptr;
+            float objectYd = tasks::kEntrySearchYd;
+            for (GameObject* go : found)
+                if (go && go->isSpawned() && DistanceTo(go, step.x, step.y, step.z) <= objectYd)
+                {
+                    object = go;
+                    objectYd = DistanceTo(go, step.x, step.y, step.z);
+                }
+            if (object)
+                out.lockpickNeeded = tasks::LockpickingNeeded(lead, object);
+        }
         std::vector<ObjectGuid> members{ lead->GetGUID() };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID())
@@ -4696,6 +4713,7 @@ public:
             }
             b.hasEntryItem = step.kind == ai::PlanStepKind::UseItem && bot->HasItemCount(step.entry);
             b.hostBot = h3::IsHostBot(bot);
+            b.lockpicking = bot->GetSkillValue(SKILL_LOCKPICKING);
             if (step.kind == ai::PlanStepKind::Quest)
             {
                 b.questStatus = uint32(bot->GetQuestStatus(step.item));

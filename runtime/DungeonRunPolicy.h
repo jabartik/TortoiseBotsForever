@@ -2757,6 +2757,7 @@ struct Facts
     // ... the first bot (the lead bot first) carrying that door's item: with
     // DungeonRunBotKeysForPlayers = 1 it opens the door for the party (DoorKeyOpen).
     std::string doorNeedCarrier;
+    std::string doorNeedPicker;       // a rogue bot whose own Lockpicking reaches the door's lock (LockPicker)
     // ... the best real-player SKILL_LOCKPICKING of the party (0 none): a
     // rogue's Lockpicking that opens the door instead of the key.
     std::uint32_t doorNeedLockpick = 0;
@@ -3334,6 +3335,7 @@ struct Facts
     bool proofRead = false;
     bool proofUp = false;
     bool carrierHasItem = false;        // the step's `item` is in the carrier's bags
+    bool carrierPicks = false;          // open: the carrier has no key and picks the lock itself (LockPicker)
     bool carrierHasEntryItem = false;   // use_item: the item to use is in the bags
     bool carrierBusy = false;           // a commander task (loot/open/use) runs for the carrier
     // loot: read for the step's item, on the tick of an order and after a refusal.
@@ -14007,6 +14009,15 @@ inline std::string DoorOpener(const ai::PlanLegNeed& door)
     return item + (door.pick > 0 ? " or Lockpicking " + std::to_string(door.pick) : std::string());
 }
 
+// The bot that opens the leg's door for a player's party: the one carrying the key (bot keys for players on), else the
+// rogue bot that picks the lock with its own skill (no key the run lends), unless a player opens it himself. "" nobody.
+inline std::string DoorBot(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+{
+    if (f.botKeysForPlayers && !f.doorNeedCarrier.empty())
+        return f.doorNeedCarrier;
+    return DoorQualified(r, f, door) ? std::string() : f.doorNeedPicker;
+}
+
 // The hold's pause: only the door read open ends it (DoorOpenWhilePaused).
 inline void PauseDoor(Run& r, std::uint8_t leg, const std::string& ask, const std::string& note)
 {
@@ -14044,7 +14055,7 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
         r.legNeedDecided.insert(s->leg); // the player opens it himself
         return false;
     }
-    if (f.botKeysForPlayers && !f.doorNeedCarrier.empty())
+    if (!DoorBot(r, f, *door).empty())
         return false; // a bot opens it (DoorKeyOpen)
     if (!f.doorNeedRead)
         return false; // not found near the lead bot: not known closed
@@ -14078,13 +14089,17 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
 inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     const PlanStep* s = Current(r);
-    if (!s || !r.plan || f.anyInCombat || f.players.empty() || !f.botKeysForPlayers || f.doorNeedCarrier.empty())
+    if (!s || !r.plan || f.anyInCombat || f.players.empty())
         return false;
     if (r.legNeedDecided.count(s->leg))
         return false;
     const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!door || !f.doorNeedRead)
         return false;
+    std::string const bot = DoorBot(r, f, *door);
+    if (bot.empty())
+        return false;
+    bool const byKey = f.botKeysForPlayers && !f.doorNeedCarrier.empty();
     if (f.doorNeedState == 1)
     {
         r.legNeedDecided.insert(s->leg);
@@ -14104,14 +14119,14 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
         r.doorOpenMs += dt;
     if (r.doorOpenTries > 0 && r.doorOpenMs < kDoorOpenWaitMs)
     {
-        r.note = "door to leg " + legText + ": waiting for " + f.doorNeedCarrier + " to open it";
+        r.note = "door to leg " + legText + ": waiting for " + bot + " to open it";
         return true;
     }
     if (r.doorOpenTries >= kDoorOpenTries)
     {
         std::string const ask = "open it with " + DoorOpener(*door);
         PauseDoor(r, s->leg, ask,
-            "door to leg " + legText + ": " + f.doorNeedCarrier + " could not open it (object " +
+            "door to leg " + legText + ": " + bot + " could not open it (object " +
                 std::to_string(door->object) + ") in " + std::to_string(kDoorOpenTries) + " tries: " + ask +
                 "; the bots wait before it and go on by themselves once it reads open (.bot run resume does not "
                 "pass a closed door).");
@@ -14119,9 +14134,10 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     }
     ++r.doorOpenTries;
     r.doorOpenMs = 0;
-    order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + f.doorNeedCarrier;
-    r.note = "door to leg " + legText + ": " + f.doorNeedCarrier + " opens it with " +
-        (door->name.empty() ? "item " + std::to_string(door->item) : door->name) + " for the party (" +
+    order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
+    r.note = "door to leg " + legText + ": " + bot + (byKey
+        ? " opens it with " + (door->name.empty() ? "item " + std::to_string(door->item) : door->name)
+        : std::string(" picks its lock")) + " for the party (" +
         std::to_string(r.doorOpenTries) + " of " + std::to_string(kDoorOpenTries) + ")";
     return true;
 }
@@ -45146,7 +45162,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         return;
     bool const freshOpen = s.kind == PlanStepKind::Open && s.item && !r.orderSent && !TaskBagsUnclean(f, r);
     std::string openCarrier = f.carrier;
-    bool openHasItem = f.carrierHasItem;
+    bool openHasItem = f.carrierHasItem || f.carrierPicks; // a rogue that picks the lock needs no key
     if (freshOpen)
     {
         std::string chosen;

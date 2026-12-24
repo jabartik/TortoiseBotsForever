@@ -317,6 +317,24 @@ struct BagFact
     std::string away;                // why it cannot take the task ("dead", "not in the instance"); "": it can
 };
 
+// One party member at a lock: `able` = a module bot alive in the instance; `lockpicking` = its own skill.
+struct LockBot
+{
+    std::string name;
+    bool able = false;
+    std::uint32_t lockpicking = 0;
+};
+
+// The rogue bot that picks a lock asking `required` Lockpicking (the core's lock row; 0: it has no picking row): the
+// first able one whose skill reaches it, "" none. A bot with the lock's key goes before it (the callers look first).
+inline std::string LockPicker(const std::vector<LockBot>& bots, std::uint32_t required)
+{
+    for (const LockBot& b : bots)
+        if (required && b.able && b.lockpicking >= required)
+            return b.name;
+    return std::string();
+}
+
 // open / use_item while its order is out (r.orderSent): the bot the order went
 // to (`carrierRaw`, the glue's slot) keeps the step, so its busy state, its
 // reply and the made item are read from that bot even after the use consumed
