@@ -121,9 +121,38 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn(".tb arena <bot> dummy", read("docs/server/admin-commands.md"))
         self.assertIn(".tb arena <bot> dummy", read("forever/docs/TB-COMMANDS.md"))
 
+    def test_spell_check_is_gm_only_and_holds_the_ai(self):
+        scripts = read("forever/src/TbScripts.cpp")
+        self.assertIn('{ "spellcheck", TortoiseBots::arena::HandleSpellCheck, rbac::RBAC_PERM_COMMAND_GM, Console::Yes }', scripts)
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        self.assertIn("!TortoiseBots::arena::HoldsAi(brain->bot) &&", brain)
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
+        self.assertIn('"player-bot"', handle)
+        self.assertIn('"in-a-run"', handle)
+        # The bot is beside the dummy before anything moves it or attacks.
+        tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
+        self.assertLess(tick.index("bot->GetMap() != dummy->GetMap()"), tick.index("spellcheck::Step("))
+        self.assertLess(tick.index("run::BotInLiveRun(bot)"), tick.index("spellcheck::Step("))
+        hit = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
+        self.assertIn("spellcheck::OnHit(", hit)
+        self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn(".tb spellcheck <bot>", read(rel), rel)
+
+    def test_spell_check_prints_its_one_verdict(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        # Before the casts and after them, both with the compiled-in reference; no second judgement or line beside it.
+        self.assertEqual(cpp.count("SpellVerdict(s.botName, bot->GetLevel(),"), 2)
+        self.assertEqual(cpp.count("s.data, TheReference(), "), 2)
+        self.assertIn("Report(s, line.text);", cpp)
+        for own in ("CheckData(", "Judge(", "ResultLine(", "DataLine("):
+            self.assertNotIn(own, cpp)
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_pure_checks_build_and_pass(self):
-        for rel in ("forever/tools/test_arena_pure.cpp", "forever/tools/test_bench_pure.cpp"):
+        for rel in ("forever/tools/test_arena_pure.cpp", "forever/tools/test_bench_pure.cpp",
+                    "forever/tools/test_spell_check_pure.cpp"):
             with tempfile.TemporaryDirectory() as tmp:
                 binary = Path(tmp) / Path(rel).stem
                 build = subprocess.run(
