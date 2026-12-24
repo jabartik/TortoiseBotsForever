@@ -266,7 +266,6 @@ static void TestLegFacts()
     FillLegNeedFacts(run, { DeadBot("deadkey", {5397}) }, f4);
     CHECK(f4.doorNeedCarrier.empty());
 }
-}
 
 int main()
 {
