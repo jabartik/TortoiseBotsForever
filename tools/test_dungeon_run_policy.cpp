@@ -80644,6 +80644,100 @@ static void TestSlowSteadyBossFightNeverPausesBeforeTheHardCap()
     CHECK(b.state == State::Paused && b.note.find("a fight lasted more than 1800 s, the hard cap") == 0);
 }
 
+// Scholomance step 64 (2026-12-24 full run): Spectral Tutor 10498 was taken to 0 % and lived, came back at 87-100 % and
+// was taken down again each time. Its low mark stood at 0, so 60 s later the run paused it as stalled.
+static void TestHealedEnemyTakenDownAgainIsNoStall()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    std::uint64_t const tutor = 0xF1300029020000A1ull;
+    auto facts = [&](std::uint32_t permille, std::uint32_t members = 5)
+    {
+        Facts f = FightFacts({HpUnit(tutor, 10498, permille * 10 + 4, 10000)}); // alive at "0 %" too
+        f.total = f.alive = members;
+        return f;
+    };
+    // The measured fight (second of the fight, then tenths of a percent from there on).
+    auto measured = [](std::uint32_t s) -> std::uint32_t
+    {
+        return s < 124 ? 1000 : s < 130 ? 0 : s < 151 ? 870 : s < 156 ? 280 : s < 172 ? 1000 : s < 180 ? 180
+            : s < 185 ? 1000 : 770;
+    };
+    for (std::uint32_t const members : {5u, 40u}) // per unit: the group's size plays no part
+    {
+        Run r = Start(&plan);
+        for (std::uint32_t s = 1; s <= 185 && r.state == State::Running; ++s)
+            Tick(r, facts(measured(s), members));
+        CHECK(r.state == State::Running && r.fightMs == 185 * kTickMs);
+        CHECK(FightProgressTick(r, facts(770, members), kTickMs) == FightProgress::Losing);
+    }
+    // Healed back up and then left untouched: paused on the first tick past the ceiling.
+    Run idle = Start(&plan);
+    std::uint32_t s = 0;
+    for (; s < 1000 && idle.state == State::Running; ++s)
+        Tick(idle, facts(s >= 100 && s < 110 ? 100 : 1000));
+    CHECK(idle.state == State::Paused && s == kFightCapMs / kTickMs + 1 &&
+        idle.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+    // A heal and fall under kFightProgressFallPermille is a swing, not a loss: only the first trough counts.
+    auto swingTo = [&](std::uint32_t trough, std::uint32_t& ticks)
+    {
+        Run r = Start(&plan);
+        for (ticks = 0; ticks < 600 && r.state == State::Running; ++ticks)
+            Tick(r, facts((ticks / 20) % 2 ? trough : 1000));
+        return r.state;
+    };
+    std::uint32_t swung = 0;
+    CHECK(swingTo(1000 - kFightProgressFallPermille + 1, swung) == State::Paused && swung == kFightCapMs / kTickMs + 1);
+    CHECK(swingTo(1000 - kFightProgressFallPermille, swung) == State::Running);
+    // What it loses while the party cannot hit it never counts, also after a heal: down to 10 % (the low mark), healed,
+    // down to 30 % unhittable, then hittable there.
+    Run late = Start(&plan);
+    std::uint32_t lt = 0;
+    for (; lt < 1000 && late.state == State::Running; ++lt)
+    {
+        Facts f = facts(lt < 10 ? 1000 : lt < 20 ? 100 : lt < 30 ? 1000 : 300);
+        f.engagedUnits[0].attackable = f.engagedUnits[0].partyHits = lt < 20 || lt >= 170;
+        f.engagedUnits.push_back(HpUnit(0xF130001836000001ull, 4300, 1000, 1000)); // keeps the fight attackable
+        Tick(late, f);
+    }
+    CHECK(late.state == State::Paused && lt == kFightCapMs / kTickMs + 1);
+    // A heal by a reset is no heal in the fight: it evades (or drops out of the read) at 40 %, is back at full and is
+    // taken down to 40 % again, while a second unit holds the combat. No new low, so the ceiling pauses.
+    for (bool const gap : {false, true})
+    {
+        Run reset = Start(&plan);
+        std::uint32_t t = 0;
+        for (; t < 1000 && reset.state == State::Running; ++t)
+        {
+            Facts f = facts(t >= 10 && t < 100 ? 400 : t < 150 ? 1000 : 400);
+            if (t == 100 && gap)
+                f.engagedUnits.clear();
+            else if (t == 100)
+                f.engagedUnits[0].evading = true;
+            f.engagedUnits.push_back(HpUnit(0xF130001836000001ull, 4300, 1000, 1000));
+            Tick(reset, f);
+        }
+        CHECK(reset.state == State::Paused && t == kFightCapMs / kTickMs + 1 &&
+            reset.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
+        CHECK(reset.fightHp.at(tutor).reset);
+    }
+    // One that heals for ever is taken down for ever: the hard cap ends it.
+    Run endless = Start(&plan);
+    std::uint32_t e = 0;
+    auto cycle = [&](std::uint32_t t) { return facts((t / 20) % 2 ? 180 : 1000); };
+    for (; e < kFightHardCapMs / kTickMs && endless.state == State::Running; ++e)
+        Tick(endless, cycle(e));
+    CHECK(endless.state == State::Running && endless.fightMs == kFightHardCapMs);
+    for (int i = 0; i < 3 && endless.state == State::Running; ++i, ++e)
+        Tick(endless, cycle(e));
+    CHECK(endless.state == State::Paused && endless.ceilingPaused &&
+        endless.note.find("a fight lasted more than 1800 s, the hard cap") == 0);
+    // The high goes with the watch: a fight's end clears it.
+    Facts out = Party(0);
+    Tick(idle, out);
+    CHECK(idle.fightHp.empty());
+}
+
 static void TestFightWithNoHpLossPastTheCeilingPauses()
 {
     DungeonPlan plan;
@@ -124934,6 +125028,7 @@ int main()
     TestCombatDropNamesKeepTheHeldUnit();
     TestCombatDropNamesRecheckTheRead();
     TestSlowSteadyBossFightNeverPausesBeforeTheHardCap();
+    TestHealedEnemyTakenDownAgainIsNoStall();
     TestFightWithNoHpLossPastTheCeilingPauses();
     TestPossessedMemberHpLossHoldsTheFightCeiling();
     TestPossessedMemberExcludedFromFocusOrders();
