@@ -100,7 +100,7 @@ class HazardWalkFirmWiring(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         self.assertIn("outRadius = circle.radius + circle.landOutYd;", moves)
         self.assertIn("hazardCircle.flat = hazardFlat;", moves)
-        self.assertIn("KeepLandingOn(bot) && PlayerbotAI::IsTank(bot));", moves)
+        self.assertIn("sPlayerbotAIConfig.avoidAoePackGuard || tankRule, hazardIsMine,", moves)
         self.assertIn("float const dist = ai::AoeHazardDistance(circle,", text("forever/src/host/run/TbRunFacts.cpp"))
 
 

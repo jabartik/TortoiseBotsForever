@@ -751,6 +751,13 @@ static void TestPackGuard()
     CHECK(!ai::AoePackGuardOn(false, false, false));
     CHECK(!ai::AoePackGuardOn(true, true, false));
     CHECK(!ai::AoePackGuardOn(true, false, true));
+    {
+        // #1265 the tank rule (HazardWalkOutFirm) turns the guard on with the key off, and never for a mine or a keep-out.
+        bool const key = false, tankRule = true;
+        CHECK(ai::AoePackGuardOn(key || tankRule, false, false));
+        CHECK(!ai::AoePackGuardOn(key || tankRule, true, false)); // the armed mine's own escape: the tank leaves it
+        CHECK(!ai::AoePackGuardOn(key || tankRule, false, true));
+    }
     std::cout << "  [PASS] the pack guard refuses the landing and the way, takes the shortest exit, then the own trail\n";
 }
 

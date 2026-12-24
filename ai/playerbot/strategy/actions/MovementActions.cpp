@@ -7396,8 +7396,10 @@ bool AvoidAoeAction::PackGuardOn() const
 {
     // #1265 TortoiseBots.Run.HazardWalkOutFirm: a tank's step never ends by a sleeping pack in a five-man run, whatever the key
     // (Scholomance: 11 yd east out of a cloud woke nine).
-    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard, hazardIsMine, !keepoutSource.IsEmpty()) ||
-        (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) && PlayerbotAI::IsTank(bot));
+    // A mine and a creature keep-out keep their own picks, for the tank too.
+    bool const tankRule = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+        PlayerbotAI::IsTank(bot);
+    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || tankRule, hazardIsMine, !keepoutSource.IsEmpty());
 }
 
 bool AvoidAoeAction::PackSearchBackedOff() const
