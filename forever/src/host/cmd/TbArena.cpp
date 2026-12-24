@@ -637,6 +637,19 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         fight.phaseMs += diff;
         if (fight.phaseMs < kReadyMs)
             return;
+        // Somebody moved the bot off its island slot in the last second: no dummy is spawned at its new place, and the
+        // bot is not sent back (movedAway).
+        Slot const& slot = Slots()[std::size_t(fight.slot)];
+        float const dx = bot->GetPositionX() - slot.x;
+        float const dy = bot->GetPositionY() - slot.y;
+        float const dz = bot->GetPositionZ() - slot.z;
+        if (bot->IsBeingTeleported() || bot->GetMapId() != kIslandMapId || dx * dx + dy * dy + dz * dz > kSlotArriveYd * kSlotArriveYd)
+        {
+            fight.movedAway = true;
+            EndGone(fight, "bot-left-the-arena");
+            done = true;
+            return;
+        }
         if (!SpawnAndEngage(bot, fight))
         {
             EndGone(fight, "no-spawn");

@@ -97,6 +97,14 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("bool Holds(ObjectGuid bot)", engine)
         self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
 
+    def test_the_ready_slot_is_checked_before_the_dummy_spawns(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("bool Launch(")]
+        ready = tick[tick.index("if (fight.phase == Phase::Ready)"):tick.index("fight.phase = Phase::Fight;")]
+        self.assertIn("kSlotArriveYd", ready)
+        self.assertIn("fight.movedAway = true;", ready)
+        self.assertLess(ready.index("bot-left-the-arena"), ready.index("SpawnAndEngage("))
+
     def test_every_gone_end_logs_its_reason(self):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
         helper = arena_cpp[arena_cpp.index("void EndGone("):arena_cpp.index("void TickFight(")]
