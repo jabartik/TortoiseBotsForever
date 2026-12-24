@@ -435,7 +435,9 @@ The run protects itself with these rules:
   climb counts) is never walked to it: the stall budget's teleport brings it in instead, and a walk refused `too-far` is no pause
   either, it stalls the route into that teleport (bot-only parties: a real player, or a member slot still loading, keeps the old pause). A summon walk the run had
   converted for a straggler, refused as beyond that reach while the member lies behind the lead bot on the plan's route, falls back
-  to the plan's own cleared points, one `walk` per point, to the lead bot's own point; there a point beyond one `walk`'s reach is
+  to the plan's own cleared points, one `walk` per point, to the lead bot's own point (a point within 6 yd counts as reached;
+  several members revived at the entrance take their first real point together once the party is out of combat, and no walk goes
+  out while it fights); there a point beyond one `walk`'s reach is
   passed, and three points without a way on, or a teleport the member's own route could not finish, end the route: the member is
   brought by teleport (two tries a step, and at most 3 steps in a row or 5 steps of the run; after that the run pauses naming
   it and saying it keeps falling behind) when it is out of walk reach; within one walk's reach the ordinary gather's follow

@@ -101238,8 +101238,134 @@ static void TestRouteReturnArrivalRadiusFollowsTheRouteKind()
         Facts f;
         setup(r, f, true);
         std::string const w = Tick(r, f);
-        CHECK(w == "walk Walker 220.0 0.0 0.0"); // not arrived at the exact radius: still walks to 220
+        CHECK(w == "walk Walker 270.0 0.0 0.0"); // 5 yd is arrived at 220: on to the point at 270
         CHECK(r.routeReturn.count("Walker") == 1 && r.routeReturn.at("Walker").fromSummon);
+    }
+}
+
+// LBRS step 504 order: the fight ends, both released members are alive at the instance entrance, the lead bot is
+// teleported by the walk-back rescue, and the two stand 3.5 or 5.5 yd from the first plan point (inside the stay/follow
+// range while the old fromSummon arrival test was kArriveYd 3). The entrance group must start on the next real plan
+// point on consecutive ticks, not wait out routeReturnStallMs, not be summoned one by one, not walk while the party
+// fights, and no teleport may go out. The same event runs for 5 members (1 tank, 1 healer) and 40 (4 tanks, 10 healers).
+static void TestEntranceRouteReturnStartsTogetherWithoutStall()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 30), Step(PlanStepKind::Move, 60),
+        Step(PlanStepKind::Move, 200), PullStep(200, {1})};
+    auto setupRun = [&](float entranceX, std::size_t leadCount)
+    {
+        Facts f = Party(200);
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 30.0f;
+        f.routeReturnStallMs = 60000;
+        f.moveReachYd = 150.0f;
+        f.walkBackRescue = true;
+        MemberFact tank = Mem("Tanky", 0);
+        tank.x = 200.0f;
+        tank.tank = true;
+        f.members.push_back(tank);
+        for (std::size_t i = 1; i < leadCount; ++i)
+            f.members.push_back(MemberAt("Lead" + std::to_string(i), 200.0f, 0.0f, 0.0f, 0.0f));
+        MemberFact healer = MemberAt("Healer", entranceX, 0.0f, 0.0f, 200.0f - entranceX);
+        healer.healer = true;
+        MemberFact mage = MemberAt("Mag", entranceX, 0.0f, 0.0f, 200.0f - entranceX);
+        f.members.push_back(healer);
+        f.members.push_back(mage);
+        f.maxMemberYd = 200.0f - entranceX;
+        return f;
+    };
+    auto startStrand = [&](Run& r)
+    {
+        r = Start(&plan, 4);
+        r.runMs = 60000;
+        r.strandSummon = true;
+        r.strandIdx = 4;
+    };
+    // Five members, one tank and one healer; both revived members 3.5 yd from the entrance point (inside the 4 yd
+    // follow range, outside kArriveYd).
+    {
+        Run r;
+        startStrand(r);
+        Facts f = setupRun(3.5f, 3); // Tanky, Lead1, Lead2 at the lead bot + Healer and Mag at the entrance
+        std::string order;
+        CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
+        CHECK(r.summonRouteDue.count("Healer") && r.summonRouteDue.count("Mag"));
+        CHECK(r.strandSummoned.empty() && order.find("summon ") == std::string::npos);
+        CHECK(RouteReturnTick(r, f, kTickMs, order) && order == "walk Healer 30.0 0.0 0.0");
+        CHECK(r.routeReturn.count("Healer") && r.routeReturn.count("Mag"));
+        CHECK(r.routeReturn.at("Healer").fromSummon && r.routeReturn.at("Mag").fromSummon);
+        order.clear();
+        CHECK(RouteReturnTick(r, f, kTickMs, order) && order == "walk Mag 30.0 0.0 0.0");
+        CHECK(order.find("bring ") == std::string::npos && order.find("summon ") == std::string::npos);
+    }
+    // Party still fights at the lead bot: no summon walk goes out; when it ends both queue; while the party fights
+    // again no route walk is sent; after it ends they start together on the next point.
+    {
+        Run r;
+        startStrand(r);
+        Facts f = setupRun(5.5f, 3);
+        f.anyInCombat = true;
+        f.members[1].inCombat = true; // Lead1 at the lead bot
+        std::string order;
+        CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
+        CHECK(r.summonRouteDue.empty() && r.strandSummoned.empty());
+        f.anyInCombat = false;
+        f.members[1].inCombat = false;
+        CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
+        CHECK(r.summonRouteDue.count("Healer") && r.summonRouteDue.count("Mag"));
+        f.anyInCombat = true;
+        (void)RouteReturnTick(r, f, kTickMs, order);
+        CHECK(order.empty() && r.routeReturn.size() == 2);
+        CHECK(r.routeReturn.at("Healer").idx == 1 && r.routeReturn.at("Mag").idx == 1);
+        f.anyInCombat = false;
+        CHECK(RouteReturnTick(r, f, kTickMs, order) && order == "walk Healer 30.0 0.0 0.0");
+        order.clear();
+        CHECK(RouteReturnTick(r, f, kTickMs, order) && order == "walk Mag 30.0 0.0 0.0");
+    }
+    // A 40-member raid with 4 tanks and 10 healers, three at the entrance 5.5 yd from the first point: all three take
+    // the cleared route on consecutive ticks, no summon and no bring order.
+    {
+        Run r;
+        startStrand(r);
+        Facts f = Party(200);
+        f.total = 40;
+        f.alive = 40;
+        f.raid.on = true;
+        f.raid.tanksTotal = 4;
+        f.raid.healersTotal = 10;
+        f.reviveRouteReturn = true;
+        f.routeReturnFarYd = 30.0f;
+        f.routeReturnStallMs = 60000;
+        f.moveReachYd = 150.0f;
+        f.walkBackRescue = true;
+        MemberFact lead = MemberAt("Tanky", 200.0f, 0.0f, 0.0f, 0.0f);
+        lead.tank = true;
+        f.members.push_back(lead);
+        for (int i = 1; i < 40; ++i)
+        {
+            std::string const name = i <= 3 ? "Tank" + std::to_string(i)
+                : i <= 13 ? "Heal" + std::to_string(i - 4) : "Dps" + std::to_string(i - 14);
+            MemberFact m = (i == 3 || i == 13 || i == 39) ? MemberAt(name, 5.5f, 0.0f, 0.0f, 194.5f)
+                                                          : MemberAt(name, 200.0f, 0.0f, 0.0f, 0.0f);
+            m.tank = i <= 3;
+            m.healer = i > 3 && i <= 13;
+            m.core = m.tank || m.healer;
+            f.members.push_back(m);
+        }
+        f.maxMemberYd = 194.5f;
+        std::string order;
+        CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
+        CHECK(r.summonRouteDue.count("Dps25") && r.summonRouteDue.count("Heal9") && r.summonRouteDue.count("Tank3"));
+        CHECK(r.strandSummoned.empty());
+        for (const char* expected : {"walk Dps25 30.0 0.0 0.0", "walk Heal9 30.0 0.0 0.0", "walk Tank3 30.0 0.0 0.0"})
+        {
+            order.clear();
+            CHECK(RouteReturnTick(r, f, kTickMs, order));
+            CHECK(order == expected);
+            CHECK(order.find("bring ") == std::string::npos && order.find("summon ") == std::string::npos);
+        }
+        CHECK(r.routeReturn.size() == 3);
     }
 }
 
@@ -101328,7 +101454,7 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         f.members[1] = strag;
         f.maxMemberYd = 65.0f;
         CHECK(Resume(r));
-        CHECK(Tick(r, f) == "walk Strag 220.0 0.0 0.0");
+        CHECK(Tick(r, f) == "walk Strag 270.0 0.0 0.0"); // 5 yd from the 220 point is arrived: on to the point at 270
         CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").fromSummon);
     }
     // 3. Summon-origin fallback paused midway through its final leg (nearest to lead's waypoint, still > kGatherYd):
@@ -101493,12 +101619,12 @@ static void TestRouteReturnTooFarRefusalPreservesRouteForResume()
         f.members = {tank, strag};
         f.maxMemberYd = 15.0f;
         r.routeReturn["Strag"] = {1, static_cast<std::uint32_t>(r.runMs), 0, 5.0f, true, 3};
-        CHECK(Tick(r, f) == "walk Strag 260.0 0.0 0.0");
-        CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 1);
+        CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0"); // 5 yd from 260 is arrived: on to the corner at 200
+        CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
         PausePlayer(r, "paused while within gather distance across wall");
         CHECK(Resume(r));
-        CHECK(Tick(r, f) == "walk Strag 260.0 0.0 0.0");
-        CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 1);
+        CHECK(Tick(r, f) == "walk Strag 200.0 0.0 0.0");
+        CHECK(r.routeReturn.count("Strag") == 1 && r.routeReturn.at("Strag").idx == 2);
     }
     // 8. Penultimate waypoint within gather distance across a wall: reaching penultimate advances cursor to
     // stopIdx without completing early; final walk goes out on both active ticks and Resume until arrival.
@@ -124932,6 +125058,7 @@ int main()
     TestStrandedSummonRefusalsStopAtRetryLimitAndPause();
     TestRouteReturnTooFarRefusalPreservesRouteForResume();
     TestRouteReturnArrivalRadiusFollowsTheRouteKind();
+    TestEntranceRouteReturnStartsTogetherWithoutStall();
     TestSummonWalkBudgetsAndKeepsComing();
     TestSummonTooFarFallsBackToRouteWalk();
     TestLootTargetDecisionTable();
