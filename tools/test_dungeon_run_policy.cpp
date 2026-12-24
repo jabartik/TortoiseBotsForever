@@ -117080,6 +117080,37 @@ static void TestMidBindReadRules()
     CHECK(MB::StartLine(2, 9, "boss Lady Sarevess") == "starting at step 3 of 9: boss Lady Sarevess");
 }
 
+// #1297: a wait_clear row is judged now: a place that reads loaded and empty has nothing to wait for and is never the
+// start (a dead patroller's wait row, then the living pack). A living patroller keeps its pull row as the start.
+static void TestMidBindWaitRows()
+{
+    namespace MB = TortoiseBots::run::midbind;
+    using S = MB::StepState;
+    auto pick = [](std::initializer_list<S> states)
+    {
+        std::vector<MB::StepObs> v;
+        for (S s : states)
+        {
+            MB::StepObs o;
+            o.state = s;
+            v.push_back(o);
+        }
+        return MB::ChooseStart(v, true, 0, 0, 0);
+    };
+    // The patroller's pull row done, its wait row clear, a walk, the living pack.
+    CHECK(pick({S::Done, MB::WaitState(true, false), S::Route, S::Live}).start == 3);
+    // The living patroller: its pull row is the start, whether or not it stands near the wait's spot.
+    CHECK(pick({S::Done, S::Live, MB::WaitState(true, false)}).start == 1);
+    CHECK(pick({S::Done, S::Live, MB::WaitState(true, true)}).start == 1);
+    // A place with a living hostile, or one the map has not loaded, is still the start.
+    CHECK(pick({S::Done, MB::WaitState(true, true), S::Live}).start == 1);
+    CHECK(pick({S::Done, MB::WaitState(false, false), S::Live}).start == 1);
+    // Behind the last cleared step a hostile near a wait's spot never pulls the start back.
+    CHECK(pick({S::Done, MB::WaitState(true, true), S::Done, S::Live}).start == 3);
+    // A clear wait row proves nothing: the unread step before it stays the start.
+    CHECK(pick({S::Done, S::Unknown, MB::WaitState(true, false), S::Live}).start == 1);
+}
+
 // #1297: Start(plan, K) with startStep = P and ArmPlacedReplay(P) walks the plan's own points from P, never a
 // direct order to K first.
 static void TestMidBindArmedReplayWalksPlanPoints()
@@ -124108,6 +124139,7 @@ int main()
     TestRescueLandingGluePath();
     TestMidBindChooseStart();
     TestMidBindReadRules();
+    TestMidBindWaitRows();
     TestMidBindArmedReplayWalksPlanPoints();
     TestPostClearTetherArmsOnStandPullClear();
     TestPostClearTetherKeyOffDoesNothing();

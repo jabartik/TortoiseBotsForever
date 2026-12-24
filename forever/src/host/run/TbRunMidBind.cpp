@@ -7,12 +7,15 @@
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunTasksPure.h"
 
+#include "CellImpl.h"
 #include "Creature.h"
 #include "CreatureData.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "DB2Structure.h"
 #include "GridDefines.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -24,6 +27,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <map>
 #include <memory>
 #include <set>
@@ -167,6 +171,37 @@ RowRead ReadUnitRow(Map* map, PlanCheck const* check, StepUnit const& row)
     return out;
 }
 
+// A living creature hostile to the lead within `radius` (2D, any floor) of the point: what a wait_clear counts.
+struct HostileAtSpot
+{
+    Unit const* lead = nullptr;
+    float x = 0.0f, y = 0.0f, radius = 0.0f;
+    bool operator()(Unit* unit) const
+    {
+        if (!unit || !unit->IsCreature() || !unit->IsAlive() || !unit->GetOwnerGUID().IsEmpty() ||
+            !lead->IsHostileTo(unit))
+            return false;
+        float const dx = unit->GetPositionX() - x, dy = unit->GetPositionY() - y;
+        return dx * dx + dy * dy <= radius * radius;
+    }
+};
+
+midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead)
+{
+    if (!map || !lead || lead->FindMap() != map)
+        return midbind::WaitState(false, false);
+    // Map::Visit skips an unloaded grid without a word: a scan that spans one is no read.
+    for (float const dx : {-step.radius, step.radius})
+        for (float const dy : {-step.radius, step.radius})
+            if (!map->IsGridLoaded(step.x + dx, step.y + dy))
+                return midbind::WaitState(false, false);
+    std::list<Creature*> found;
+    HostileAtSpot check{lead, step.x, step.y, step.radius};
+    Trinity::CreatureListSearcher<HostileAtSpot> searcher(lead, found, check);
+    Cell::VisitAllObjects(step.x, step.y, map, searcher, step.radius);
+    return midbind::WaitState(true, !found.empty());
+}
+
 // An object step that reads nothing: unseen (living) while its part of the map is not loaded.
 bool PointLoaded(Map* map, PlanStep const& step)
 {
@@ -289,6 +324,9 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                 o.state = go && ObjectState(go) == static_cast<int>(target) ? midbind::StepState::Done : midbind::StepState::Live;
                 break;
             }
+            case PlanStepKind::WaitClear:
+                o.state = WaitRowState(map, step, lead);
+                break;
             case PlanStepKind::Loot:
                 o.state = LootState(map, step, lead, group);
                 break;
