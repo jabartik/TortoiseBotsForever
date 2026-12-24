@@ -226,7 +226,8 @@ struct News
 
 // A step is done when the world reads it done, whoever did it. A pack or boss that dies passes the open steps before it that
 // he has stood near (never a `needed` one), so a pack he walked by hides nothing later. An absent one is not named, and a later kill closes it
-// without a word. The first read passes nothing. While anybody of the party is dead nothing moves: the same step stays.
+// without a word. Only an open step takes the done mark: one already passed or skipped keeps that mark, so a boss passed and
+// killed later still counts as passed. The first read passes nothing. While anybody of the party is dead nothing moves: the same step stays.
 inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
 {
     News n;
@@ -246,9 +247,9 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
     }
     std::size_t killed = kNone;
     for (std::size_t i = 0; i < steps.size(); ++i)
-        if (steps[i].shown && steps[i].done && s.mark[i] != Mark::Done)
+        if (steps[i].shown && steps[i].done && s.mark[i] == Mark::Open)
         {
-            if (s.read && steps[i].fight && s.mark[i] == Mark::Open)
+            if (s.read && steps[i].fight)
                 killed = i;
             s.mark[i] = Mark::Done;
         }
