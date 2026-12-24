@@ -1548,7 +1548,7 @@ int main()
         auto const any = [](AoePoint const&) { return true; };
         auto const back = [&](ai::AoeTrailWalks* walks, float lastYd, float restYd)
         {
-            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
+            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, any, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
         };
         AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false }, flat = ramp;
         CHECK(back(&ramp, 44.0f, 10.0f) == 0);
@@ -1558,6 +1558,29 @@ int main()
         CHECK(back(&tank, 4.0f, 9.0f) == -1); // both farther than 8 yd from the fight point
     }
     std::cout << "  [PASS] the walk back keeps the trail rule\n";
+
+    // #1265 the middle of a 7.5 yd cloud: the points inside it take none of the four reads, the free one at 12 yd is asked.
+    {
+        std::vector<AoePoint> const way{{12.0f, 0, 0}, {6.0f, 0, 0}, {4.0f, 0, 0}, {2.0f, 0, 0}, {0, 0, 0}};
+        auto const out = [](AoePoint const& p) { return std::hypot(p.x, p.y) >= 7.5f; };
+        auto const any = [](AoePoint const&) { return true; };
+        int reads = 0;
+        auto const path = [&](std::size_t k) { ++reads; return way[k].x; };
+        AoeTrailWalks tank{ 0, 0, 0, 10, 0, 7.5f, true };
+        CHECK(ai::AoeTrailBack(way, AoePoint{0, 0, 0}, &tank, out, path, any) == 0 && reads == 1);
+        // The anchored step used all four: one is left for the walk back, and only one.
+        AoeTrailWalks spent{ 0, 0, 0, 10, 0, 7.5f, true };
+        spent.read = {{11, -1.0f}, {12, -1.0f}, {13, -1.0f}, {14, -1.0f}};
+        reads = 0;
+        CHECK(ai::AoeTrailBack(way, AoePoint{0, 0, 0}, &spent, out, path, any) == 0 && reads == 1);
+        std::vector<AoePoint> const two{{13.0f, 0, 0}, {12.0f, 0, 0}};
+        AoeTrailWalks again = spent;
+        again.read.resize(4);
+        reads = 0;
+        CHECK(ai::AoeTrailBack(two, AoePoint{0, 0, 0}, &again, out, [&](std::size_t) { ++reads; return -1.0f; }, any) == -1 &&
+            reads == 1);
+    }
+    std::cout << "  [PASS] the walk back asks the cloud before it reads, and keeps one read\n";
 
     return 0;
 }
