@@ -448,18 +448,75 @@ bool CastFeignDeathAction::isUseful()
     return TortoiseBots::HunterFeignDeathRaidAllowed(group && group->isRaidGroup(), mobOnHunter, threat);
 }
 
+bool TrapOnTargetAction::Catches(Unit* enemy)
+{
+    bool const coming = enemy->GetVictim() == bot && !enemy->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
+    return HunterTrapCatches(bot->GetExactDist(enemy), enemy->GetCombatReach(), bot->GetDistance(enemy), coming);
+}
+
+bool TrapOnTargetAction::PartyHits(Unit* enemy)
+{
+    if (enemy->HasAuraType(SPELL_AURA_PERIODIC_DAMAGE))
+        return true;
+    for (Unit* attacker : enemy->getAttackers())
+    {
+        Player* const owner = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (owner && bot->IsInSameRaidWith(owner))
+            return true;
+    }
+    return false;
+}
+
+bool TrapOnTargetAction::HasCatch()
+{
+    Unit* const target = WalksToTrapTarget() ? AI_VALUE2(Unit*, GetTrapTargetName(), GetTrapSpellName())
+                                             : AI_VALUE(Unit*, GetTrapTargetName());
+    if (!target)
+        return false;
+    bool const inPlace = target == bot;
+    bool const freezing = GetTrapSpellName() == "freezing trap";
+    bool caught = !inPlace && Catches(target) && !(freezing && PartyHits(target));
+    if (!inPlace && !freezing)
+        return caught;
+    // In place any attacker counts; a freezing trap is not laid under a mob the party is hitting.
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (!enemy || !enemy->IsAlive() || !Catches(enemy))
+            continue;
+        if (freezing && PartyHits(enemy))
+            return false;
+        caught = caught || inPlace;
+    }
+    return caught;
+}
+
 bool TrapOnTargetAction::isUseful()
 {
-    if (!CastSpellAction::isUseful())
+    if (!CastSpellAction::isUseful() || !ai->HasSpell(GetTrapSpellName()))
         return false;
     if (!WalksToTrapTarget())
-    {
-        Unit* trapTarget = AI_VALUE(Unit*, GetTrapTargetName());
-        if (!trapTarget || (trapTarget != bot && !HunterTrapTargetInReach(bot->GetDistance(trapTarget))))
-            return false;
-    }
-    // The trap starts with a Feign Death: with no safe one the row is skipped and the rotation goes on.
-    return TortoiseBots::FeignDeathKeepsFight(bot);
+        return HasCatch();
+    Unit* const target = AI_VALUE2(Unit*, GetTrapTargetName(), GetTrapSpellName());
+    return target && !(GetTrapSpellName() == "freezing trap" && PartyHits(target));
+}
+
+bool TrapOnTargetAction::isPossible()
+{
+    return (!WalksToTrapTarget() || HasCatch()) && CastSpellAction::isPossible();
+}
+
+bool HunterFreezeTrapStepAction::isUseful()
+{
+    Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
+    return target && bot->IsWithinMeleeRange(target) &&
+        !HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach()) && MovementAction::isUseful();
+}
+
+bool HunterFreezeTrapStepAction::Execute(Event& event)
+{
+    Unit* const target = AI_VALUE2(Unit*, "cc target", "freezing trap");
+    return target && MoveNear(target);
 }
 
 namespace ai

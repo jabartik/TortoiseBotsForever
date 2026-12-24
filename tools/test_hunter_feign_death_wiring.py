@@ -2,8 +2,8 @@
 
 A hunter who is alone on an enemy's threat list ends the fight when he feigns.
 The check reads the threat lists (not the attackers: a dummy or a boss without
-a victim counts too), and the threat drop, the traps and the immune-boss
-victim's escape all ask it.
+a victim counts too), and the threat drop and the immune-boss victim's escape
+ask it (traps are laid without a feign, tools/test_hunter_trap_wiring.py).
 
 Run: python3 -m unittest tools/test_hunter_feign_death_wiring.py
 """
@@ -12,7 +12,6 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ACTION = ROOT / "ai/playerbot/strategy/hunter/HunterActions.cpp"
-ACTION_H = ROOT / "ai/playerbot/strategy/hunter/HunterActions.h"
 FACTS = ROOT / "forever/src/host/TbFeignDeath.h"
 ESCAPE = ROOT / "forever/src/slice/SliceVictimEscape.cpp"
 
@@ -26,14 +25,6 @@ def body(path, signature):
 class HunterFeignDeathWiringTest(unittest.TestCase):
     def test_threat_drop_asks(self):
         self.assertIn("FeignDeathKeepsFight(bot)", body(ACTION, "bool CastFeignDeathAction::isUseful"))
-
-    def test_traps_ask_walking_or_not(self):
-        fn = body(ACTION, "bool TrapOnTargetAction::isUseful")
-        self.assertIn("return TortoiseBots::FeignDeathKeepsFight(bot);", fn)
-        self.assertNotIn("return true;", fn)
-        # No trap action goes past the base's check.
-        self.assertIn("bool isUseful() override;", ACTION_H.read_text().split("class TrapOnTargetAction", 1)[1]
-                      .split("class TrapOnCcTargetAction", 1)[0])
 
     def test_victim_escape_asks(self):
         fn = body(ESCAPE, "VictimEscapeReady ReadyOf(Player* member)")

@@ -131,12 +131,6 @@ namespace ai
 
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
-            {
-                return false;
-            }
-
             return sServerFacade.IsSpellReady(bot, spellId) && MeleeLightAoeTrigger::IsActive();
         }
 
@@ -154,12 +148,6 @@ namespace ai
 
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
-            {
-                return false;
-            }
-
             return sServerFacade.IsSpellReady(bot, spellId) && RangedMediumAoeTrigger::IsActive();
         }
 

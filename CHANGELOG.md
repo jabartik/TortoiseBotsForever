@@ -4,7 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Hunter bots no longer end a fight with Feign Death: they hold it back, also the one before a trap, while an enemy has nobody else of the party and no pet of it on its threat list, so a training dummy or a boss does not reset (a trap that needs the feign is skipped meanwhile)
+- Hunter bots no longer end a fight with Feign Death: they hold it back while an enemy has nobody else of the party and no pet of it on its threat list, so a training dummy or a boss does not reset
+- Hunter bots lay their traps straight in combat, without Feign Death, so hunters below level 30 use traps too; a trap is laid only where an enemy sets it off or walks over it, and a freezing trap never on a mob the party is hitting
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)

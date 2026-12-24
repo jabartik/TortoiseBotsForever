@@ -6,8 +6,8 @@
 // The one Feign Death check of a bot hunter (owner decision 2026-10-17).
 // Pure decision rule with no core types; forever/src/host/TbFeignDeath.h
 // fills it from the threat lists and every Feign Death a bot casts in combat
-// asks it: the threat drop, the traps and the immune-boss victim's escape
-// (tools/test_hunter_feign_death_policy.cpp).
+// asks it: the threat drop and the immune-boss victim's escape
+// (tools/test_hunter_feign_death_policy.cpp). Traps need no feign.
 //
 // In 1.12 a mob whose only threat target feigns death has nobody left to
 // fight and evades. In a scripted event that resets the encounter: Uldaman
