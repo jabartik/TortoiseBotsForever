@@ -3,6 +3,8 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "DruidActions.h"
+#include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
 
 using namespace ai;
 
@@ -67,4 +69,19 @@ bool CastRejuvenationSpreadAction::isUseful()
     if (!HealTopUpAllowedFor(ai, bot, target))
         return false;
     return CastHealingSpellAction::isUseful();
+}
+
+bool CastBashOnCastingEnemyAction::Execute(Event& event)
+{
+    // The cast ends the pick (Bash goes on cooldown), so the enemy is read first.
+    Unit* const target = GetTarget();
+    if (!target)
+        return false;
+    ObjectGuid const guid = target->GetGUID();
+    if (!CastSpellAction::Execute(event))
+        return false;
+    // One stopper a cast.
+    if (bot->GetGroup())
+        BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey());
+    return true;
 }

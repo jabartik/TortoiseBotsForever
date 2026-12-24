@@ -6,6 +6,8 @@
 2. With Seal of Fury up a Judgement is Judgement of Fury (20183 20411-20414 1311650 1311655: a taunt, matched and extra
    threat), so the plain "judgement" leaves an enemy another tank holds alone, except by a player's order
    (trial tank-paladin-no-taunt-tank-player).
+3. A bear stops a cast with Bash whatever AiPlayerbot.InterruptAllowStun says (the key stays 0), by the paladin stun's own
+   pick: only when no kick of the party can stop the cast, never an unpulled enemy (trial tank-bear-bash-caster).
 
     python3 forever/tools/test_bench_class_faults_wiring.py
 """
@@ -76,6 +78,37 @@ class JudgementLeavesAnotherTanksEnemy(unittest.TestCase):
         body = function((STRATEGY / "paladin/PaladinTriggers.cpp").read_text(encoding="utf-8"),
                         "bool SwiftJudgementTrigger::IsActive()")
         self.assertNotIn("seal of fury", body)
+
+
+class BearBashesACast(unittest.TestCase):
+    def test_the_row_casts_at_the_picked_enemy(self):
+        rows = (STRATEGY / "druid/TankFeralDruidStrategy.cpp").read_text(encoding="utf-8")
+        row = rows[rows.index('"bash",'):]
+        row = row[:row.index(";")]
+        self.assertIn('new NextAction("bash on casting enemy", ACTION_INTERRUPT)', row)
+        context = (STRATEGY / "druid/DruidAiObjectContext.cpp").read_text(encoding="utf-8")
+        self.assertIn('creators["bash on casting enemy"]', context)
+        self.assertIn('creators["bear stun target"]', context)
+        for name, klass in (("druid/DruidTriggers.h", "BashInterruptSpellTrigger"),
+                            ("druid/DruidActions.h", "CastBashOnCastingEnemyAction")):
+            text = class_text((STRATEGY / name).read_text(encoding="utf-8"), klass)
+            self.assertIn('"bear stun target"', text, klass)
+
+    def test_the_bear_uses_the_paladins_pick_and_claims_the_cast(self):
+        triggers = (STRATEGY / "druid/DruidTriggers.cpp").read_text(encoding="utf-8")
+        self.assertIn('return CastStunPick(ai, "bash");', function(triggers, "Unit* BearStunTargetValue::Calculate()"))
+        paladin = (STRATEGY / "paladin/PaladinTriggers.cpp").read_text(encoding="utf-8")
+        self.assertIn('return CastStunPick(ai, "hammer of justice");',
+                      function(paladin, "Unit* PaladinStunTargetValue::Calculate()"))
+        actions = (STRATEGY / "druid/DruidActions.cpp").read_text(encoding="utf-8")
+        body = function(actions, "bool CastBashOnCastingEnemyAction::Execute(Event& event)")
+        self.assertIn("BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey());", body)
+
+    def test_a_bear_is_no_kick(self):
+        # A bear waits for the party's kicks, so it must not be ranked as one: the rotation would hold a listed cast for it.
+        kicks = read("ai/playerbot/strategy/values/InterruptTargetValue.cpp")
+        start = kicks.index("char const* const kKickerSpells[]")
+        self.assertNotIn('"bash"', kicks[start:kicks.index(";", start)])
 
 
 if __name__ == "__main__":

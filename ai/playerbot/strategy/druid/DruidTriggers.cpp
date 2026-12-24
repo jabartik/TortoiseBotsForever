@@ -4,6 +4,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/InterruptTargetValue.h"
 #include "playerbot/policy/heal/OocRebirthPolicy.h"
 #include "playerbot/policy/class/BearRagePolicy.h"
 #include "playerbot/policy/class/DruidRootsKitePolicy.h"
@@ -248,4 +249,9 @@ bool ShiftingPowerTrigger::IsActive()
         return false;
 
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.lowMana;
+}
+
+Unit* BearStunTargetValue::Calculate()
+{
+    return CastStunPick(ai, "bash");
 }

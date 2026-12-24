@@ -364,25 +364,6 @@ float ThreatValue::GetResetSuccessorThreat(PlayerbotAI* ai, Unit* target)
     return ai::ThreatResetReference(tanks);
 }
 
-bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)
-{
-    Player* const bot = ai->GetBot();
-    if (target && sServerFacade.IsFriendlyTo(target, bot))
-        target = target->GetVictim();
-    Group* const group = bot->GetGroup();
-    if (!target || !group)
-        return true;
-    for (Player* member : LiveGroupMembers(group))
-    {
-        if (!member || member == bot || !sServerFacade.IsAlive(member) || !ai->IsSafe(member) || !ai->IsTank(member))
-            continue;
-        if (ThreatTankClaims(sServerFacade.GetThreatManager(target).GetThreat(member), target->GetVictim() == member,
-                member->GetDistance(target)))
-            return true;
-    }
-    return false;
-}
-
 bool ai::TargetTauntImmune(Unit* target)
 {
     Creature* const creature = target ? dynamic_cast<Creature*>(target) : nullptr;
@@ -444,4 +425,23 @@ uint8 ThreatValue::Calculate(Unit* target)
 
     // A reference of 0 on an engaged target reads 100 ("the tank has no threat": hold), see ThreatPctOf.
     return ThreatPctOf(botThreat, maxThreat, target->IsInCombat(), fleeing);
+}
+
+bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)
+{
+    Player* const bot = ai->GetBot();
+    if (target && sServerFacade.IsFriendlyTo(target, bot))
+        target = target->GetVictim();
+    Group* const group = bot->GetGroup();
+    if (!target || !group)
+        return true;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !sServerFacade.IsAlive(member) || !ai->IsSafe(member) || !ai->IsTank(member))
+            continue;
+        if (ThreatTankClaims(sServerFacade.GetThreatManager(target).GetThreat(member), target->GetVictim() == member,
+                member->GetDistance(target)))
+            return true;
+    }
+    return false;
 }

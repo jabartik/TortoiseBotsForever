@@ -840,6 +840,19 @@ namespace ai
         CastBashAction(PlayerbotAI* ai) : CastMeleeInterruptSpellAction(ai, "bash") {}
     };
 
+    // The interrupt row's cast, on the picked enemy. No walk: the pick is within Bash's reach already.
+    class CastBashOnCastingEnemyAction : public CastSpellAction
+    {
+    public:
+        CastBashOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "bash") {}
+        bool Execute(Event& event) override;
+
+    protected:
+        std::string GetTargetName() override { return "bear stun target"; }
+        std::string GetReachActionName() override { return ""; }
+        std::string getName() override { return "bash on casting enemy"; }
+    };
+
     class CastSwipeAction : public CastMeleeSpellAction
     {
     public:
