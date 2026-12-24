@@ -648,17 +648,8 @@ uint32 TierKitPoolFillMask(Player* bot, uint8 tier, int specIndex, uint32 ilvlCa
         return gear::kGearAllSlots;
     std::vector<TierGearRow> const set = SetRows(bot->GetClass(), key, tier);
     // A weapon row the slot rules refuse (the gate in EquipTierSet) is not the kit's: the pool gets its slot.
-    std::string const canonicalSpec = ai::CanonicalSpecName(bot->GetClass(), key);
-    uint32 refused = 0;
-    for (uint8 slot : { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED })
-    {
-        TierGearRow const* row = nullptr;
-        if (!LookupTierGearRow(set.data(), set.size(), bot->GetClass(), key, bot->GetRace(), tier, slot, row) || !row || !row->itemId)
-            continue;
-        if (ai::GearItemCandidate const* cand = gear::FindCandidate(row->itemId))
-            if (!ai::CandidateFitsSlotPolicy(*cand, bot->GetClass(), canonicalSpec, 60, slot, 4, bot->CanDualWield(), false))
-                refused |= 1u << slot;
-    }
+    uint32 const refused = TierRefusedSlotMask(set.data(), set.size(), bot->GetClass(), key, bot->GetRace(), tier,
+        bot->CanDualWield(), [](uint32 itemId) { return gear::FindCandidate(itemId); });
     return TierPoolFillSlotMask(set.data(), set.size(), bot->GetClass(), key, bot->GetRace(), tier, ilvlCap, refused);
 }
 

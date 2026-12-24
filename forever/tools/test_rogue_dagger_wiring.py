@@ -51,6 +51,7 @@ class GearupReadsTheSpecBeingGiven(unittest.TestCase):
     def test_a_spec_given_after_gearup_is_judged_once(self):
         after = body(self.text, "void RejudgeWeaponsWhenFree(")
         self.assertIn("IsInCombat()", after)
+        self.assertIn("gearup::RejudgeMayTry(", after)
         self.assertIn("GearUpTarget(nullptr,", after)
         # The entry goes only once neither hand blocks the spec any more: a refused swap is tried again.
         self.assertGreater(after.rindex("GearedRogues().erase"), after.index("GearUpTarget(nullptr,"))
@@ -78,7 +79,9 @@ class HireKits(unittest.TestCase):
 
     def test_a_refused_row_goes_to_the_pool_and_no_hand_stays_empty(self):
         tiers = read("forever/src/host/hire/TbHireTiers.cpp")
-        self.assertIn("ilvlCap, refused)", body(tiers, "uint32 TierKitPoolFillMask(Player* bot"))
+        mask = body(tiers, "uint32 TierKitPoolFillMask(Player* bot")
+        self.assertIn("TierRefusedSlotMask(", mask)
+        self.assertIn("ilvlCap, refused)", mask)
         self.assertIn("TierEmptyHandMask(ownedSlots, emptySlots)", body(tiers, "bool EquipTierSet(Player* bot"))
 
 

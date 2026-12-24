@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "runtime/policy/hire/HireGearPolicy.h"
+#include "ai/playerbot/policy/item/GearSetPolicy.h"
 
 namespace TortoiseBots
 {
@@ -197,6 +198,25 @@ inline uint32_t TierPoolFillSlotMask(TierGearRow const* rows, size_t count, uint
             mask |= 1u << slot;
     }
     return mask;
+}
+
+// The weapon slots whose kit row the spec's slot rules refuse (the gate in EquipTierSet). `find` answers the item facts of
+// an id (the gear index), or null for an item it does not know, which is left to the kit.
+template <typename Find>
+inline uint32_t TierRefusedSlotMask(TierGearRow const* rows, size_t count, uint8_t classId, char const* spec, uint8_t race,
+    uint8_t tier, bool canDualWield, Find const& find)
+{
+    uint32_t refused = 0;
+    for (uint8_t slot = 15; slot <= 17; ++slot)
+    {
+        TierGearRow const* row = nullptr;
+        if (!LookupTierGearRow(rows, count, classId, spec, race, tier, slot, row) || !row || !row->itemId)
+            continue;
+        if (ai::GearItemCandidate const* cand = find(row->itemId))
+            if (!ai::CandidateFitsSlotPolicy(*cand, classId, ai::CanonicalSpecName(classId, spec), 60, slot, 4, canDualWield, false))
+                refused |= 1u << slot;
+    }
+    return refused;
 }
 
 // The weapon slots the kit pass did not place and that hold nothing afterwards: whatever refused the row (the slot

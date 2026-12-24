@@ -136,7 +136,18 @@ struct GearedRogue
     uint32 gearedAt = 0;
     uint32 tryAfter = 0;
     bool specGiven = false;
+    uint8 tries = 0;           // failed looks since the spec; at kRejudgeTries the bot rests
+    uint32 restLevel = 0;      // its level and hands when it came to rest
+    uint64 restHands = 0;
 };
+
+// The two hands as one value: which entries they hold.
+uint64 HandsOf(Player* bot)
+{
+    Item* const main = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    Item* const off = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    return (uint64(main ? main->GetEntry() : 0) << 32) | uint64(off ? off->GetEntry() : 0);
+}
 
 std::map<ObjectGuid, GearedRogue>& GearedRogues()
 {
@@ -720,7 +731,7 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         GearUpTarget(&reply, target, role, level, replace, sender, tally);
         // Never the sender's own character: the second look after a spec is for the bots he dressed.
         if (target->GetClass() == CLASS_ROGUE && target != sender && IsHostBot(target))
-            GearedRogues()[target->GetGUID()] = GearedRogue{ level, getMSTime(), 0, false };
+            GearedRogues()[target->GetGUID()] = GearedRogue{ level, getMSTime() };
         // A bow, gun or crossbow from the set (or kept) needs ammo of its kind in the bags and selected.
         p11::EnsureHunterStarterAmmo(target);
         total.equipped += tally.equipped;
@@ -756,11 +767,12 @@ void RejudgeWeaponsAfterSpec(Player* bot)
     }
     geared->second.specGiven = true;
     geared->second.tryAfter = getMSTime();
+    geared->second.tries = 0;
     RejudgeWeaponsWhenFree(bot);
 }
 
 // Run on the spec and on every engine tick until the hands are right: a fight, a cast or death refuses the swap, so the
-// entry stays and the bot is looked at again ten seconds later.
+// entry stays and the bot is looked at again ten seconds later, three times at most (gearup::RejudgeMayTry).
 void RejudgeWeaponsWhenFree(Player* bot)
 {
     if (GearedRogues().empty() || !bot)
@@ -770,6 +782,12 @@ void RejudgeWeaponsWhenFree(Player* bot)
         return;
     if (!bot->IsAlive() || bot->IsInCombat() || bot->IsNonMeleeSpellCast(false))
         return;
+    bool const changed = geared->second.tries >= gearup::kRejudgeTries &&
+        (bot->GetLevel() != geared->second.restLevel || HandsOf(bot) != geared->second.restHands);
+    if (!gearup::RejudgeMayTry(geared->second.tries, changed))
+        return;
+    if (changed)
+        geared->second.tries = 0;
     gearup::Role const role = RoleFor(bot, gearup::Role::None);
     int const specTab = SpecTabFor(bot);
     auto const blocked = [&]
@@ -790,7 +808,14 @@ void RejudgeWeaponsWhenFree(Player* bot)
         TC_LOG_INFO("tortoisebots", "TestKit: the weapons of {} judged again after its spec: {} equipped", bot->GetName(), tally.equipped);
     }
     if (blocked())
+    {
         geared->second.tryAfter = getMSTime() + 10 * IN_MILLISECONDS;
+        if (++geared->second.tries >= gearup::kRejudgeTries)
+        {
+            geared->second.restLevel = bot->GetLevel();
+            geared->second.restHands = HandsOf(bot);
+        }
+    }
     else
         GearedRogues().erase(geared);
 }

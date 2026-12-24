@@ -228,6 +228,15 @@ inline int GearupSpecTab(int queuedTab, int kitTab)
     return queuedTab >= 0 && queuedTab <= 2 ? queuedTab : kitTab;
 }
 
+// The second look at a rogue's hands after a spec tries this often, out of a fight, then stops: nothing fits, and only a new
+// spec order, level or hand content (`changed`) makes another try worth it.
+inline constexpr uint8_t kRejudgeTries = 3;
+
+inline bool RejudgeMayTry(uint8_t tries, bool changed)
+{
+    return changed || tries < kRejudgeTries;
+}
+
 // The canonical spec the PROFICIENCY rules are read under for this class and role (ai::CanonicalSpecName words). The spec decides which
 // armour subclass the character may wear at its level and which weapons and off-hand (shield, frill, second one-hander) fit the role.
 // `specTab` is the combat kit's talent tab (-1 for none); a rogue's tree picks its weapon set (Assassination and Subtlety need daggers,

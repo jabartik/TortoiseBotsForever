@@ -429,6 +429,15 @@ void TestQueuedSpecTab()
     CHECK(g::GearupSpecTab(-1, -1) == -1);
 }
 
+// The second look after a spec: three tries out of a fight, then nothing until the level or the hands change.
+void TestRejudgeTries()
+{
+    CHECK(g::RejudgeMayTry(0, false));
+    CHECK(g::RejudgeMayTry(2, false));
+    CHECK(!g::RejudgeMayTry(3, false));
+    CHECK(g::RejudgeMayTry(3, true));
+}
+
 // A worn weapon of the wrong kind for the spec never keeps its slot against a lower-scored piece of the right kind.
 void TestWrongKindGivesWay()
 {
@@ -828,6 +837,7 @@ int main()
     TestReplacedPieceDestroy();
     TestQueuedSpecTab();
     TestWrongKindGivesWay();
+    TestRejudgeTries();
     TestRoleWordsPerClass();
     TestRoleFromTalents();
     TestAgilityAndRangedWeights();
