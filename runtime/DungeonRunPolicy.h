@@ -3869,6 +3869,10 @@ struct Run
     std::vector<EventNote> runEvents;
 
     std::uint32_t phaseMs = 0;
+    // The exact hop gather's stood-still time and what it watches per member (HopGatherHoldClock).
+    std::uint32_t hopDrinkWaitMs = 0, hopWalkWaitMs = 0, hopSeenMs = 0;
+    struct HopWait { bool seen = false; float bestYd = 0.0f; std::uint32_t mana = 0, health = 0, roseMs = 0, closerMs = 0; };
+    std::unordered_map<std::string, HopWait> hopWait;
     // How long the lead bot has hung off the floor (the tick's own clock, cleared when it lands or dies): past
     // kLeadOffFloorPauseMs a gather that no summon can end pauses instead of starting its clock over.
     std::uint32_t leadOffFloorMs = 0;
@@ -16596,6 +16600,61 @@ inline void HopGatherWalks(Run& r, const Facts& f, std::string& order)
         " yd from the launch) walks to it";
 }
 
+constexpr std::uint32_t kHopDrinkWaitMs = 90000; // the gather's clock stands still this long in all for drinks and meals
+constexpr std::uint32_t kHopWalkWaitMs = 10000;  // ... and this long in all for a member who comes nearer
+constexpr std::uint32_t kHopRisingMs = 5000;     // a drink or meal still gains: a rise within this
+constexpr std::uint32_t kHopComingMs = 2000;     // he still comes nearer: half a yard within this
+constexpr std::uint32_t kGatherDrinkManaPct = 60;
+
+// Nobody begins to drink during a gather when he is over kGatherDrinkManaPct mana (the drink action asks).
+TB_RUN_FN bool GatherNoDrink(const Run& r, std::uint32_t manaPct)
+{
+    return r.state == State::Running && r.phase == Phase::Gather && manaPct > kGatherDrinkManaPct;
+}
+
+// Out of combat the exact hop gather's clock stands still for a member off the launch who drinks or eats and still gains,
+// or who is on his way and comes nearer, each up to its limit (LBRS full run 5: a 25 s drink ran into the 30 s cap).
+inline void HopGatherHoldClock(Run& r, const Facts& f)
+{
+    std::uint32_t const step = r.phaseMs > r.hopSeenMs ? r.phaseMs - r.hopSeenMs : 0;
+    r.hopSeenMs = r.phaseMs;
+    float lx = 0.0f, ly = 0.0f, lz = 0.0f;
+    if (f.anyInCombat || f.leadInCombat || !HopGatherLaunch(r, lx, ly, lz))
+        return;
+    bool drinking = false, coming = false;
+    for (MemberFact const& m : f.members)
+    {
+        if (m.name.empty() || m.inCombat || m.offPlanMap || m.otherCopy || m.yd >= 1000.0f)
+            continue;
+        float const yd = ai::PlanDistance(m.x, m.y, m.z, lx, ly, lz);
+        if (yd <= (m.name == f.carrier ? kHopGatherLeadYd : kExactHopRingYd))
+            continue;
+        Run::HopWait& w = r.hopWait[m.name];
+        if (!w.seen)
+        {
+            w.seen = true;
+            w.bestYd = yd;
+            w.mana = m.manaPct;
+            w.health = m.healthPct;
+        }
+        if (m.manaPct > w.mana || m.healthPct > w.health)
+            w.roseMs = r.phaseMs;
+        w.mana = m.manaPct;
+        w.health = m.healthPct;
+        if (yd < w.bestYd - 0.5f)
+        {
+            w.bestYd = yd;
+            w.closerMs = r.phaseMs;
+        }
+        drinking = drinking || (m.resting && w.roseMs && r.phaseMs - w.roseMs <= kHopRisingMs);
+        coming = coming || (w.closerMs && r.phaseMs - w.closerMs <= kHopComingMs);
+    }
+    if (drinking && r.hopDrinkWaitMs < kHopDrinkWaitMs)
+        r.hopDrinkWaitMs += std::min(step, kHopDrinkWaitMs - r.hopDrinkWaitMs);
+    else if (coming && r.hopWalkWaitMs < kHopWalkWaitMs)
+        r.hopWalkWaitMs += std::min(step, kHopWalkWaitMs - r.hopWalkWaitMs);
+}
+
 // Review r7: the bounded 2.5 yd gather before a crossing of an exact hop with nobody landed (MoveStep and WalkBack). The
 // caller ends its tick. True when this call started the gather (its note is the caller's to write). Issue #1265: the party
 // is gathered on the launch, a far bot is walked to it (HopGatherWalks); the pause text names the launch and the distances.
@@ -16612,12 +16671,15 @@ inline bool ExactHopGather(Run& r, const Facts& f, const std::string& back, std:
         HopGatherLaunch(r, lx, ly, lz);
         EnterPhase(r, Phase::Gather);
         r.hopGatherWalks.clear();
+        r.hopWait.clear();
+        r.hopDrinkWaitMs = r.hopWalkWaitMs = r.hopSeenMs = 0;
         r.note = back + "gathering the party within 2.5 yd before the exact hop";
         r.gatherOrder = order = MoveOrder(lx, ly, lz, false);
         SampleMembers(r, f);
         return true;
     }
-    if (r.phaseMs >= kGatherCapMs)
+    HopGatherHoldClock(r, f);
+    if (r.phaseMs >= kGatherCapMs + r.hopDrinkWaitMs + r.hopWalkWaitMs)
     {
         Pause(r, back + "the party did not gather within 2.5 yd before the exact hop after " +
             std::to_string(kGatherCapMs / 1000) + " s (" + HopGatherFarText(r, f) + ")");

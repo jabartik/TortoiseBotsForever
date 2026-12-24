@@ -41603,6 +41603,56 @@ static std::string HopGatherTickToWalk(Run& r, const Facts& f, int ticks)
     return order;
 }
 
+// LBRS full run 5 (12-24): the last member drank for 25 s and walked in just after the 30 s limit. Out of combat the
+// gather's clock stands still while he drinks and still gains (90 s in all) and while he comes nearer (10 s in all).
+static void TestHopGatherWaitsForADrinkAndTheWalkIn()
+{
+    DungeonPlan const plan = HopPlan(14, 1, 5);
+    // kind 0: drinks 25 s, then walks in (arrives at 31 s). 1: sits, nothing rises. 2: drinks on and on. 3: creeps nearer.
+    auto const play = [&plan](int kind, std::uint32_t& endedMs, bool& hopped)
+    {
+        Facts f;
+        Run r = HopGatherStart(plan, f, {MemberAt("Hunty", -13.0f, 1, 5, 13.0f)});
+        hopped = false;
+        for (endedMs = 0; endedMs < 200000 && r.state == State::Running && !hopped; endedMs += kTickMs)
+        {
+            std::uint32_t const sec = endedMs / 1000;
+            MemberFact& m = f.members[1];
+            m.resting = kind == 1 || kind == 2 || (kind == 0 && sec < 25);
+            m.manaPct = kind == 2 ? 1 + sec / 3 : kind == 0 ? 40 + 2 * std::min(sec, 25u) : 50;
+            // He stands behind the launch: the landing is the other way, so he is never taken as across.
+            if (kind == 0 && sec > 25)
+                m.x = -13.0f + 2.0f * static_cast<float>(sec - 25);
+            if (kind == 3)
+                m.x = -40.0f + 0.6f * static_cast<float>(sec);
+            m.x = std::min(m.x, -1.0f);
+            m.yd = -m.x;
+            f.maxMemberYd = m.yd;
+            hopped = IsDirectOrder(Tick(r, f));
+        }
+        return r.state;
+    };
+    std::uint32_t ms = 0;
+    bool hopped = false;
+    CHECK(play(0, ms, hopped) == State::Running);
+    CHECK(hopped && ms >= 31000);
+    CHECK(play(1, ms, hopped) == State::Paused);
+    CHECK(ms >= 30000 && ms <= 32000);
+    CHECK(play(2, ms, hopped) == State::Paused);
+    CHECK(ms >= 118000 && ms <= 123000);
+    CHECK(play(3, ms, hopped) == State::Paused);
+    CHECK(ms >= 40000 && ms <= 42000);
+
+    // Nobody begins to drink during a gather when he is over 60 % mana.
+    Run r;
+    r.state = State::Running;
+    EnterPhase(r, Phase::Gather);
+    CHECK(GatherNoDrink(r, 61));
+    CHECK(!GatherNoDrink(r, 60));
+    EnterPhase(r, Phase::Begin);
+    CHECK(!GatherNoDrink(r, 61));
+}
+
 static void TestHopGatherWalksTheContentMemberToTheLaunch()
 {
     DungeonPlan plan = HopPlan(14, 1, 5);
@@ -125050,6 +125100,7 @@ int main()
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();
+    TestHopGatherWaitsForADrinkAndTheWalkIn();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

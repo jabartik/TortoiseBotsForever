@@ -168,6 +168,8 @@ bool WipeSkip(const Run& r);
 
 void ClearPlayerLedWalkCover(Run& r);
 
+bool GatherNoDrink(const Run& r, std::uint32_t manaPct);
+
 bool IsLiquidExitOrder(const Run& r, const std::string& order);
 
 void NoteOrderWindow(Run& r, std::uint32_t nextNo);
