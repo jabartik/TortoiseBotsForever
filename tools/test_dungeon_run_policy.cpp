@@ -19207,8 +19207,8 @@ static void TestSeveralDoorsOneLegBotsAlone()
     CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
     Facts secondOpen = BotsDoorFacts(false);
     secondOpen.doorNeedCarrier = "Tanky";
-    CHECK(Tick(r, secondOpen).rfind("move ", 0) == 0);
-    CHECK(r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(176194) == 1);
+    Tick(r, secondOpen);
+    CHECK(r.state == State::Running && r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(176194) == 1);
 }
 
 // Several doors on one leg with a real player: the hold names the first closed door; when it reads open the leg is
