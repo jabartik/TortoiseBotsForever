@@ -16,8 +16,8 @@ order: 30
 reference_order: 5
 level: 60
 status: "Not finished. Run to the end of the live plan on 2026-12-21, played in five parts: 3 wipes, 4 pauses, 1 help; three fixes during the run"
-players_blurb: "The draft route, ten legs, 248 pulls and 11 boss steps, the run keys and the open stops; not finished."
-guide_blurb: "the ten legs, 248 pulls and 11 boss steps, a draft with open stops"
+players_blurb: "The draft route, ten legs, 245 pulls and 11 boss steps, the run keys and the open stops; not finished."
+guide_blurb: "the ten legs, 245 pulls and 11 boss steps, a draft with open stops"
 ---
 
 # Blackrock Depths Guide

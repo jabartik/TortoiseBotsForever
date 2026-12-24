@@ -130,7 +130,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
-| [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | The draft route, ten legs, 248 pulls and 11 boss steps, the run keys and the open stops; not finished. |
+| [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | The draft route, ten legs, 245 pulls and 11 boss steps, the run keys and the open stops; not finished. |
 | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished. |
 | [Scholomance guide](play/dungeons/scholomance.md) | The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
