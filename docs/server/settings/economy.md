@@ -322,6 +322,8 @@ The buyer compares a listing with the database before it buys; a listing that do
 
 If the database does not confirm a purchase (the commit failed, or the connection was lost during it, so it may or may not have been applied), the buyer does not guess: the listing stays out of the house, the server log gets one `ERROR` line with the auction, the characters and the amounts, and the buyer stops until the next server start, which loads what the database has. The gold paid is conjured, exactly as the core's own buyer does it; it is not taken from any character's purse.
 
+Unfinished purchases of an older version are settled at the next server start. A row the server cannot judge is left for a game master (`tb_settled = 3` in `tortoise_bots_ahbot_buyout_old`) and named in one `ERROR` line. One side of it may already have been paid: check both characters' mail before settling it by hand.
+
 The buyer does not start on a core that can split a transaction (older than ForeverCore 0.1.41) or with `CharacterDatabase.WorkerThreads` above `1`; `.tb ahbot status` shows the reason in `buyer-stopped=`.
 
 `.tb ahbot reload` re-reads the keys; `Buyer.Enabled = 0` stops new purchases and bids and leaves the queue empty.
