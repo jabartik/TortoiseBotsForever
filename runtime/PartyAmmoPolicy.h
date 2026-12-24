@@ -115,6 +115,7 @@ struct BotFacts
     bool alive = false;
     bool inWorld = false;
     bool inCombat = false;
+    bool inBattleground = false;
     bool inLiveRun = false;
     AmmoKind kind = AmmoKind::None;
     std::uint32_t ammoCount = 0;
@@ -143,7 +144,7 @@ inline Action Decide(BotFacts const& f)
 {
     if (!f.bot || !f.alive || !f.inWorld)
         return Action::None;
-    if (f.inLiveRun || !UnderRealPlayer(f))
+    if (f.inLiveRun || f.inBattleground || !UnderRealPlayer(f))
         return Action::None;
     if (!BelowThreshold(f.kind, f.ammoCount))
         return Action::None;

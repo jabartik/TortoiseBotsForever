@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Ammunition: the gap is closed
 - A hired or pool bot in a party led by a real player keeps the best arrows, bullets or thrown weapon for its level out of combat when under 200 rounds, the same refill as a dungeon run; the free stacks cannot be sold, traded or mailed and are taken back when the hire or the party ends. A player's own bot never gets free ammunition and says `I am low on arrows` in party chat once per 10 minutes
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)

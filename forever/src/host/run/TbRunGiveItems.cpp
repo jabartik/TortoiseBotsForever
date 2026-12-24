@@ -92,27 +92,14 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     return guid;
 }
 
-Item* GuardFreeAmmoStack(Player* bot, Item* item, RunGivenItems::Kind kind)
-{
-    if (!InWorldPlayer(bot) || !item)
-        return nullptr;
-    item->SetBinding(true);
-    item->m_lootGenerated = true;
-    // GiveRunItem's stacks are never saved. A stack the bot already carried keeps its row: its binding is marked changed so
-    // the core saves it; a fresh one loses its NEW state and leaves the save queue (memory only, as GiveRunItem).
-    if (item->GetState() == ITEM_NEW)
-        item->SetState(ITEM_UNCHANGED, bot);
-    else
-        item->SetState(ITEM_CHANGED, bot);
-    RunGivenItems::Add(item->GetGUID().GetCounter(), bot->GetGUID().GetCounter(), 0, kind, item->GetEntry(), item->GetCount());
-    return item;
-}
 }
 }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
+#include <chrono>
+#include <unordered_map>
 #include "host/TbH3.h"
 #include "host/run/TbRunSneak.h"
 #include "runtime/RunItemNeedFacts.h"
@@ -214,21 +201,40 @@ bool LoanIsLive(uint32 run, uint64 bot)
 }
 }
 
+std::uint64_t NowSteadyMs()
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// Free-ammunition stacks are checked at the refill cadence (60 s), never on every world update; a marked take-back is
+// swept at once through DirtyBots.
+constexpr std::uint64_t kFreeAmmoSweepMs = 60 * 1000;
+
+std::unordered_map<std::uint64_t, std::uint64_t>& FreeAmmoSweepMs()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> table;
+    return table;
+}
+
 void SweepRunItems()
 {
     auto& entries = RunGivenItems::All();
+    // Needed and potion loans: checked every update (they are few and carry the lost-stack report).
     for (auto it = entries.begin(); it != entries.end();)
     {
+        std::uint64_t const guid = it->first;
         RunGivenItems::Entry& entry = it->second;
-        if (entry.kind == RunGivenItems::Kind::Ration)
+        if (entry.kind == RunGivenItems::Kind::Ration || RunGivenItems::IsFreeAmmoKind(entry.kind))
         {
-            ++it;                       // never taken back: nothing to watch (host/TbAutoFood.cpp drops its own)
+            ++it;
             continue;
         }
         ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(entry.bot);
         if (!ObjectAccessor::FindConnectedPlayer(owner))
         {
-            it = entries.erase(it);     // the item died with the Player object
+            ++it;
+            RunGivenItems::Remove(guid);    // the item died with the Player object
             continue;
         }
         Player* bot = ObjectAccessor::FindPlayer(owner);
@@ -237,14 +243,7 @@ void SweepRunItems()
             ++it;                       // between two places: the next sweep
             continue;
         }
-        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first));
-        bool const freeAmmo = entry.kind == RunGivenItems::Kind::Ammo ||
-            entry.kind == RunGivenItems::Kind::RunAmmo || entry.kind == RunGivenItems::Kind::CheatAmmo;
-        if (freeAmmo && !item)
-        {
-            it = entries.erase(it);     // free ammunition that was shot away needs no take-back
-            continue;
-        }
+        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid));
         if (item)
             entry.seen = item->GetCount();
         else if (entry.seen > 1)
@@ -260,9 +259,62 @@ void SweepRunItems()
             ++it;
             continue;
         }
+        ++it;
         if (item)                       // not found: used up
             bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-        it = entries.erase(it);
+        RunGivenItems::Remove(guid);
+    }
+
+    // Free ammunition: one pass per bot at the refill cadence, or at once when a take-back was marked.
+    std::uint64_t const now = NowSteadyMs();
+    auto& stamps = FreeAmmoSweepMs();
+    std::vector<std::uint64_t> bots;
+    for (auto const& entry : RunGivenItems::ByBot())
+        bots.push_back(entry.first);
+    for (std::uint64_t botGuid : bots)
+    {
+        if (!RunGivenItems::ByBot().count(botGuid))
+            continue;
+        std::uint64_t& stamp = stamps[botGuid];
+        bool const due = !stamp || now < stamp || now - stamp >= kFreeAmmoSweepMs;
+        bool const dirty = RunGivenItems::DirtyBots().count(botGuid) != 0;
+        if (!due && !dirty)
+            continue;
+        ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(botGuid);
+        Player* bot = ObjectAccessor::FindPlayer(owner);
+        if (!ObjectAccessor::FindConnectedPlayer(owner))
+        {
+            std::vector<std::uint64_t> const gone(RunGivenItems::GuidsOfBot(botGuid).begin(), RunGivenItems::GuidsOfBot(botGuid).end());
+            for (std::uint64_t guid : gone)
+                RunGivenItems::Remove(guid);
+            RunGivenItems::DirtyBots().erase(botGuid);
+            stamps.erase(botGuid);
+            continue;
+        }
+        if (!InWorldPlayer(bot))
+            continue;                   // between two places: the next sweep
+        std::vector<std::uint64_t> const botGuids(RunGivenItems::GuidsOfBot(botGuid).begin(), RunGivenItems::GuidsOfBot(botGuid).end());
+        for (std::uint64_t guid : botGuids)
+        {
+            auto it = RunGivenItems::All().find(guid);
+            if (it == RunGivenItems::All().end() || !RunGivenItems::IsFreeAmmoKind(it->second.kind))
+                continue;
+            RunGivenItems::Entry& entry = it->second;
+            Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid));
+            if (!item)
+            {
+                RunGivenItems::Remove(guid);    // free ammunition shot away needs no take-back
+                continue;
+            }
+            entry.seen = item->GetCount();
+            if (entry.takeBack)
+            {
+                bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+                RunGivenItems::Remove(guid);
+            }
+        }
+        stamp = now;
+        RunGivenItems::DirtyBots().erase(botGuid);
     }
 }
 

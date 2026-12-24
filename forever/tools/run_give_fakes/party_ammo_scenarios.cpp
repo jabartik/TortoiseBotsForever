@@ -247,6 +247,86 @@ static void WarriorThrownForAPull()
     EXPECT(MarkedCount(w.bot, kThrown) == 1 && AllGuarded(w.bot, kThrown), "the thrown weapon is not guarded");
 }
 
+static void EquippedThrownCounts()
+{
+    World w(true, false, false);
+    w.bot->klass = CLASS_WARRIOR;
+    w.bot->slots.erase(At(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED));
+    Put(w.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kThrown, 1);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kThrown) == 1, "an equipped thrown weapon got a spare stack");
+    EXPECT(MarkedCount(w.bot, kThrown) == 0, "a spare thrown stack was marked");
+}
+
+static void QuiverFullOfOwnFallsBackToTheBags()
+{
+    World w(true, false, false);
+    Put(w.bot, INVENTORY_SLOT_BAG_0, uint8(INVENTORY_SLOT_BAG_START), kQuiver, 1);
+    w.bot->bags[INVENTORY_SLOT_BAG_START].size = 2;
+    Item* own1 = Put(w.bot, INVENTORY_SLOT_BAG_START, 0, kRoughArrow, 1);
+    Item* own2 = Put(w.bot, INVENTORY_SLOT_BAG_START, 1, kRoughArrow, 1);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 802, "a quiver full of own arrows skipped the bag fallback");
+    EXPECT(MarkedCount(w.bot, kRoughArrow) == 4, "the fallback stacks were not guarded");
+    EXPECT(own1->GetCount() == 1 && own2->GetCount() == 1 && !own1->IsSoulBound() && !own2->IsSoulBound(),
+        "the bot's own arrows in the quiver were changed");
+    EXPECT(!gLogged.empty() && gLogged.back().find("given") != std::string::npos, "the refill line did not say what was given");
+}
+
+static void FullQuiverOfOwnFullStacksIsEnough()
+{
+    World w(true, false, false);
+    Put(w.bot, INVENTORY_SLOT_BAG_0, uint8(INVENTORY_SLOT_BAG_START), kQuiver, 1);
+    w.bot->bags[INVENTORY_SLOT_BAG_START].size = 2;
+    Put(w.bot, INVENTORY_SLOT_BAG_START, 0, kRoughArrow, 200);
+    Put(w.bot, INVENTORY_SLOT_BAG_START, 1, kRoughArrow, 200);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 400 && MarkedCount(w.bot, kRoughArrow) == 0,
+        "enough own arrows still got a free stack");
+    EXPECT(gLogged.empty(), "a success line was logged when nothing was given");
+}
+
+static void OfflineGroupMemberIsNotARealPlayer()
+{
+    World w(false, true, false);   // pool bot, no hire: the group slot is its only link to a real player
+    w.master->inWorld = false;
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "an offline group member counted as a real player");
+}
+
+static void NoPartyRefillInBattlegrounds()
+{
+    World w(true, false, false);
+    w.bot->inBattleground = true;
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "the party refill ran in a battleground");
+}
+
+static void RaidPartyStillRefills()
+{
+    World w(true, false, false);
+    for (uint64 i = 1; i <= 38; ++i)
+    {
+        Player* member = AddPlayer(900000 + i);
+        w.group->slots.push_back({ member->guid, member->name });
+    }
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "a raid with a real player was not refilled");
+}
+
+static void OwnerChangeTakesThePartyStackBack()
+{
+    World w(true, false, false);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "the hire was not refilled");
+    uint64 const id = w.bot->GetGUID().GetCounter();
+    Player* other = AddPlayer(id + 2000000, false);
+    BotMgr::Instance().masters[id] = other->guid;
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "the party stack stayed after the owner changed");
+    EXPECT(RunGivenItems::All().empty(), "the owner change left registry rows");
+}
+
 int main()
 {
     RefillsThroughTheGuard();
@@ -260,6 +340,13 @@ int main()
     HireEndTakesItBack();
     LiveRunIsLeftAlone();
     WarriorThrownForAPull();
+    EquippedThrownCounts();
+    QuiverFullOfOwnFallsBackToTheBags();
+    FullQuiverOfOwnFullStacksIsEnough();
+    OfflineGroupMemberIsNotARealPlayer();
+    NoPartyRefillInBattlegrounds();
+    RaidPartyStillRefills();
+    OwnerChangeTakesThePartyStackBack();
     if (gFailed)
     {
         std::printf("%d party ammo scenario(s) failed\n", gFailed);

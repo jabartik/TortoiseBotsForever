@@ -1,9 +1,9 @@
-// The run's ammo refill and the shared stack guard against the real TbRunAmmo.cpp, TbRunGiveItems.cpp and TbPartyAmmo.cpp
-// in the in-memory world: guarded stacks (bound, loot-marked, recorded, never saved), the bot's own stack left alone,
-// guarded top-ups only, the guard on a stack the bot already carries (the item cheat's path), and no party take-back of
-// run or cheat ammunition.
+// The run's ammo refill against the real TbRunAmmo.cpp, TbRunGiveItems.cpp, TbPartyAmmo.cpp and TbFreeAmmo.cpp in the
+// in-memory world: guarded own stacks (bound, loot-marked, recorded, never saved), the bot's own stack left alone,
+// guarded top-ups only, own characters skipped, the party tick leaving run ammunition alone, and one line when full.
 
 #include "host/TbPartyAmmo.h"
+#include "host/TbFreeAmmo.h"
 #include "host/run/TbRunAmmo.h"
 #include "host/run/TbRunGiveItems.h"
 #include "runtime/RunGivenItemRegistry.h"
@@ -51,7 +51,7 @@ static uint64 gNextBotId = 1;
 static Player* MakeHunter(run::RunRec& rec)
 {
     ResetWorld();
-    RunGivenItems::All().clear();
+    RunGivenItems::Clear();
     Templates();
     uint64 const id = gNextBotId++;
     Player* bot = AddPlayer(id);
@@ -119,7 +119,7 @@ static void OwnStackIsCountedNotToppedUp()
     EXPECT(freeStacks == 3, "expected three free stacks beside the bot's own stack");
 }
 
-static void GuardedTopUpKeepsTheGuard()
+static void GuardedTopUpKeepsTheGuardAndStaysUnsaved()
 {
     run::RunRec rec;
     Player* bot = MakeHunter(rec);
@@ -138,7 +138,22 @@ static void GuardedTopUpKeepsTheGuard()
     run::RefillRunAmmo(rec, 62000);
     EXPECT(freeStack->GetCount() == 200, "a guarded stack was not topped up after the cooldown");
     EXPECT(Guarded(freeStack, RunGivenItems::Kind::RunAmmo), "the top-up dropped the guard");
-    EXPECT(bot->GetItemCount(kRoughArrow) == 800, "the top-up changed the total budget");
+    bot->Save();
+    EXPECT(gDb.items.empty() && bot->queue.empty(), "the topped-up guarded stack went to the save queue");
+}
+
+static void RunRefillSkipsOwnCharacters()
+{
+    run::RunRec rec;
+    Player* bot = MakeHunter(rec);
+    BotMgr::Instance().owned.insert(bot->GetGUID().GetCounter());
+    run::RefillRunAmmo(rec, 3000);
+    EXPECT(bot->GetItemCount(kRoughArrow) == 0, "an owned character got run ammunition");
+
+    bot = MakeHunter(rec);
+    AltBotService::Instance().autonomous.insert(bot->GetGUID().GetCounter());
+    run::RefillRunAmmo(rec, 3100);
+    EXPECT(bot->GetItemCount(kRoughArrow) == 0, "an autonomous alt got run ammunition");
 }
 
 static void RunRefillNotInCombat()
@@ -150,55 +165,28 @@ static void RunRefillNotInCombat()
     EXPECT(bot->GetItemCount(kRoughArrow) == 0, "the run refill gave ammunition in combat");
 }
 
-static void GuardExistingStackKeepsTheStack()
+static void RunRefillFullBagsLogsOneLine()
 {
-    ResetWorld();
-    RunGivenItems::All().clear();
-    Templates();
-    Player* bot = AddPlayer(gNextBotId++);
-    Item* own = Put(bot, INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, kRoughArrow, 50);
-    own->SetState(ITEM_NEW, bot);
-    bot->Save();
-    EXPECT(gDb.items.count(own->GetGUID().GetCounter()) == 1, "the carried stack has no saved row");
-    EXPECT(run::GuardFreeAmmoStack(bot, own, RunGivenItems::Kind::CheatAmmo) == own, "the guard did not return the stack");
-    EXPECT(Guarded(own, RunGivenItems::Kind::CheatAmmo), "the existing stack is not guarded");
-    EXPECT(own->GetState() == ITEM_CHANGED, "the existing stack's binding was not marked to save");
-    bot->Save();
-    EXPECT(gDb.items.count(own->GetGUID().GetCounter()) == 1, "the saved stack lost its row");
-    partyammo::Tick(bot);
-    EXPECT(bot->GetItemByPos(own->GetBagSlot(), own->GetSlot()) == own, "the party tick took the cheat's stack back");
-
-    // Sweep drops the record of a guarded stack that was shot away.
-    bot->DestroyItem(own->GetBagSlot(), own->GetSlot(), true);
-    run::SweepRunItems();
-    EXPECT(!RunGivenItems::Has(own->GetGUID().GetCounter()), "a shot-away stack kept its registry row");
-}
-
-static void GuardFreshStackStaysInMemory()
-{
-    ResetWorld();
-    RunGivenItems::All().clear();
-    Templates();
-    Player* bot = AddPlayer(gNextBotId++);
-    Item* fresh = bot->Loot(kRoughArrow, 200);
-    EXPECT(fresh && fresh->GetState() == ITEM_NEW, "the fresh stack was not queued as new");
-    if (!fresh)
-        return;
-    EXPECT(run::GuardFreeAmmoStack(bot, fresh, RunGivenItems::Kind::CheatAmmo) == fresh, "the guard refused the fresh stack");
-    EXPECT(Guarded(fresh, RunGivenItems::Kind::CheatAmmo), "the fresh stack is not guarded");
-    EXPECT(fresh->GetState() == ITEM_UNCHANGED && bot->queue.empty(), "the fresh guarded stack stayed in the save queue");
-    bot->Save();
-    EXPECT(gDb.items.empty(), "the fresh guarded stack was saved");
+    run::RunRec rec;
+    Player* bot = MakeHunter(rec);
+    bot->backpack = 4;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_START + 4; ++slot)
+        Put(bot, INVENTORY_SLOT_BAG_0, slot, kJunk, 1);
+    run::RefillRunAmmo(rec, 4000);
+    EXPECT(bot->GetItemCount(kRoughArrow) == 0, "a full bag got run ammunition");
+    EXPECT(gLogged.size() == 1, "a full bag did not log exactly one line");
+    run::RefillRunAmmo(rec, 64000);
+    EXPECT(gLogged.size() == 1, "the no-room line was logged again inside a minute");
 }
 
 int main()
 {
     RunRefillGuardsEveryStack();
     OwnStackIsCountedNotToppedUp();
-    GuardedTopUpKeepsTheGuard();
+    GuardedTopUpKeepsTheGuardAndStaysUnsaved();
+    RunRefillSkipsOwnCharacters();
     RunRefillNotInCombat();
-    GuardExistingStackKeepsTheStack();
-    GuardFreshStackStaysInMemory();
+    RunRefillFullBagsLogsOneLine();
     if (gFailed)
     {
         std::printf("%d run ammo guard scenario(s) failed\n", gFailed);

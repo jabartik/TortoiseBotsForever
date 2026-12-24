@@ -16,7 +16,8 @@ STUBS = (
     "playerbot/strategy/actions/LootRollAction.h", "playerbot/strategy/AiObjectContext.h",
     "playerbot/strategy/values/ItemUsageValue.h", "runtime/DungeonRunPolicy.h", "runtime/DungeonRunTuning.h",
     "runtime/HireLifecycle.h", "runtime/RunItemNeedFacts.h", "SpellInfo.h", "SpellMgr.h", "QuestDef.h",
-    "host/TbH3.h", "host/run/TbRunSneak.h",
+    "host/TbH3.h", "host/run/TbRunSneak.h", "host/TbPetFactory.h", "WorldSession.h", "ItemDefines.h",
+    "runtime/AltBotService.h",
 )
 
 

@@ -19,5 +19,9 @@ void Tick(Player* bot);
 
 // Called when a hire ends: marks and sweeps the free ammunition this rule gave it.
 void ReleaseHire(ObjectGuid botGuid);
+
+// True: this rule serves the bot (hired or pool under a real player, not an owned character), so the item cheat gives
+// nothing while it does.
+bool Serves(Player* bot);
 }
 }

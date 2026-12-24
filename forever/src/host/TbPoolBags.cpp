@@ -163,20 +163,26 @@ bool EvacuateBag(Player* bot, std::uint8_t slot, std::set<std::uint8_t> const& e
     if (!bag || bag->IsEmpty())
         return true;
 
+    // Any other lent item keeps the whole bag: nothing moves, nothing is destroyed (free rations and guarded
+    // ammunition are dropped below).
     for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
         if (Item* item = bag->GetItemByPos(i))
-            if (RunGivenItems::Has(item->GetGUID().GetCounter()) && !RunGivenItems::IsRation(item->GetGUID().GetCounter()))
+        {
+            std::uint64_t const guid = item->GetGUID().GetCounter();
+            if (RunGivenItems::Has(guid) && !RunGivenItems::IsRation(guid) && !RunGivenItems::IsFreeAmmo(guid))
                 return false;
+        }
 
     for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
     {
         Item* item = bag->GetItemByPos(i);
         if (!item)
             continue;
-        // A free ration is never moved: thrown out here, stocked again later.
-        if (RunGivenItems::IsRation(item->GetGUID().GetCounter()))
+        std::uint64_t const guid = item->GetGUID().GetCounter();
+        // A free ration or guarded ammunition is never moved: thrown out here, stocked again later.
+        if (RunGivenItems::Has(guid) && (RunGivenItems::IsRation(guid) || RunGivenItems::IsFreeAmmo(guid)))
         {
-            RunGivenItems::All().erase(item->GetGUID().GetCounter());
+            RunGivenItems::Remove(guid);
             bot->DestroyItem(slot, std::uint8_t(i), true);
             continue;
         }

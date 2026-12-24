@@ -5,6 +5,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/TbBackpackSlots.h"
+#include "host/TbFreeAmmo.h"
 #include "host/run/TbRunGiveItems.h"
 #include "runtime/DungeonRunTuning.h"
 #include "runtime/HireLifecycle.h"
@@ -252,10 +253,7 @@ void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammo
         if (!item || item->GetEntry() != ammoId)
             continue;
         if (IsFreeAmmoStack(item) && item->GetCount() < kAmmoStackSize)
-        {
-            item->SetCount(kAmmoStackSize);
-            item->SetState(ITEM_CHANGED, bot);
-        }
+            item->SetCount(kAmmoStackSize);     // guard's own stack: memory only, no state change
     }
 }
 
@@ -265,10 +263,7 @@ void TopUpStack(Player* bot, Item* item, std::uint32_t ammoId, std::uint32_t bud
         return;
     std::uint32_t want = std::min(kAmmoStackSize, budget - total);
     if (IsFreeAmmoStack(item) && item->GetCount() < want)
-    {
-        item->SetCount(want);
-        item->SetState(ITEM_CHANGED, bot);
-    }
+        item->SetCount(want);               // guard's own stack: memory only, no state change
     total += item->GetCount();
 }
 
@@ -335,6 +330,8 @@ void FillBags(Player* bot, std::uint32_t ammoId)
 void RefillBot(Player* bot, std::uint32_t nowMs)
 {
     if (!bot || bot->GetClass() != CLASS_HUNTER || !bot->IsAlive() || bot->IsBeingTeleported())
+        return;
+    if (!freeammo::MayHoldGuardedAmmo(bot))
         return;
 
     Item* ranged = RangedWeapon(bot);
@@ -418,6 +415,7 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
         });
     }
 
+    std::uint32_t const beforeCount = bot->GetItemCount(ammoId);
     if (bagSlot >= 0)
     {
         Bag* bag = bot->GetBagByPos(static_cast<std::uint8_t>(bagSlot));
@@ -437,7 +435,10 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
     if (count && bot->GetAmmoId() != ammoId)
         bot->SetAmmo(ammoId);
 
-    sLog.outString("[run] ammo refill %s: %u x%u (bag %u/%u)", bot->GetName().c_str(), ammoId, count, bagId, bagSlots);
+    if (count > beforeCount)
+        sLog.outString("[run] ammo refill %s: %u x%u given (bag %u/%u)", bot->GetName().c_str(), ammoId, count - beforeCount, bagId, bagSlots);
+    else
+        freeammo::NoteNoAmmoRoom(bot, "run refill");
 }
 }
 

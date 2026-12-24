@@ -22,6 +22,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "WorldSession.h"
 
 #include "TbBotMgr.h"
 #include "PlayerbotAIStorage.h"
@@ -85,11 +86,18 @@ std::map<ObjectGuid, std::uint64_t>& NoticeStamps()
     return *table;
 }
 
+std::map<ObjectGuid, ObjectGuid>& PartyOwners()
+{
+    static auto* table = new std::map<ObjectGuid, ObjectGuid>();
+    return *table;
+}
+
 bool IsRealPlayerCharacter(ObjectGuid guid)
 {
-    // A real player stays "the real player" while loading a map or offline in the master grace:
-    // only a host bot is never one.
-    return !guid.IsEmpty() && !BotMgr::Instance().IsBot(guid);
+    if (guid.IsEmpty() || BotMgr::Instance().IsBot(guid))
+        return false;
+    Player* player = ObjectAccessor::FindPlayer(guid);
+    return player && player->IsInWorld() && player->GetSession() && !player->GetSession()->IsBot();
 }
 
 bool MasterIsRealPlayer(Player* bot)
@@ -152,7 +160,7 @@ bool IsThrownTemplate(ItemTemplate const* proto)
 bool HasThrownWeapon(Player* bot)
 {
     bool found = false;
-    bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item)
+    bot->ForEachItem(ItemSearchLocation::Default, [&](Item* item)
     {
         if (IsThrownTemplate(item ? item->GetTemplate() : nullptr))
         {
@@ -340,8 +348,11 @@ void FillGuardedBags(Player* bot, std::uint32_t ammoId)
     }
 }
 
-void FillProjectiles(Player* bot, std::uint32_t ammoId, AmmoKind kind)
+std::uint32_t FillProjectiles(Player* bot, std::uint32_t ammoId, AmmoKind kind)
 {
+    std::uint32_t const projectileSubclass = runammo::ProjectileSubclass(
+        kind == AmmoKind::Arrow ? runammo::AmmoKind::Arrow : runammo::AmmoKind::Bullet);
+    std::uint32_t const before = UsableRounds(bot, projectileSubclass);
     std::uint32_t const bagSubclass = runammo::BagSubclass(kind == AmmoKind::Arrow ? runammo::AmmoKind::Arrow : runammo::AmmoKind::Bullet);
     std::int8_t bagSlot = -1;
     for (std::uint8_t i = 0; i < 4; ++i)
@@ -357,18 +368,22 @@ void FillProjectiles(Player* bot, std::uint32_t ammoId, AmmoKind kind)
             break;
         }
     }
-    if (bagSlot < 0)
+    // A full quiver of the bot's own partial stacks can leave it below 200: fall back to the ordinary bags when the
+    // recount is still short, and report only what was really given.
+    if (UsableRounds(bot, projectileSubclass) < kRefillBelow)
         FillGuardedBags(bot, ammoId);
+    std::uint32_t const after = UsableRounds(bot, projectileSubclass);
     std::uint32_t const count = bot->GetItemCount(ammoId);
     if (count && bot->GetAmmoId() != ammoId)
         bot->SetAmmo(ammoId);
+    return after > before ? after - before : 0;
 }
 
-void FillThrown(Player* bot, std::uint32_t itemId)
+std::uint32_t FillThrown(Player* bot, std::uint32_t itemId)
 {
     std::uint64_t const guid = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::Ammo, 0, false);
     if (!guid)
-        return;
+        return 0;
     ObjectGuid const itemGuid = ObjectGuid::Create<HighGuid::Item>(guid);
     Item* held = bot->GetItemByGuid(itemGuid);
     if (held && !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
@@ -385,7 +400,23 @@ void FillThrown(Player* bot, std::uint32_t itemId)
         after->m_lootGenerated = true;
         after->SetState(ITEM_UNCHANGED, bot);
     }
+    return 1;
 }
+}
+
+bool Serves(Player* bot)
+{
+    if (!bot)
+        return false;
+    BotFacts facts;
+    ObjectGuid const guid = bot->GetGUID();
+    facts.bot = BotMgr::Instance().IsBot(guid);
+    facts.pool = BotMgr::Instance().IsPoolBot(guid);
+    facts.hired = HireLifecycle::Instance().IsHired(guid);
+    facts.owned = BotMgr::Instance().IsOwnedBot(guid);
+    facts.masterIsRealPlayer = MasterIsRealPlayer(bot);
+    facts.groupHasRealPlayer = GroupHasRealPlayer(bot);
+    return MayHoldFreeAmmo(facts);
 }
 
 void Tick(Player* bot)
@@ -409,15 +440,32 @@ void Tick(Player* bot)
     facts.groupHasRealPlayer = groupReal;
     facts.alive = bot->IsAlive();
     facts.inWorld = true;
+    facts.inBattleground = bot->InBattleground();
 
-    if (!MayHoldFreeAmmo(facts) && !RunGivenItems::All().empty())
+    std::uint64_t const uid = guid.GetCounter();
+    auto const& botEntries = RunGivenItems::GuidsOfBot(uid);
+    if (!botEntries.empty())
     {
         bool marked = false;
-        for (auto& [entryGuid, entry] : RunGivenItems::All())
+        ObjectGuid const master = BotMgr::Instance().MasterOf(guid);
+        auto& owners = PartyOwners();
+        auto const ownerIt = owners.find(guid);
+        bool const ownerChanged = ownerIt != owners.end() && ownerIt->second != master;
+        if (ownerChanged)
+            owners.erase(ownerIt);
+        bool const mayHold = MayHoldFreeAmmo(facts);
+        for (std::uint64_t entryGuid : botEntries)
         {
-            if (entry.kind == RunGivenItems::Kind::Ammo && entry.bot == guid.GetCounter() && !entry.takeBack)
+            auto it = RunGivenItems::All().find(entryGuid);
+            if (it == RunGivenItems::All().end())
+                continue;
+            RunGivenItems::Entry& entry = it->second;
+            if (entry.kind != RunGivenItems::Kind::Ammo || entry.takeBack)
+                continue;
+            if (!mayHold || ownerChanged)
             {
                 entry.takeBack = true;
+                RunGivenItems::DirtyBots().insert(entry.bot);
                 marked = true;
             }
         }
@@ -449,11 +497,14 @@ void Tick(Player* bot)
         if (!DueFor(RefillStamps(), bot->GetGUID(), nowMs, kRefillCooldownMs))
             return;
         RecordStamp(RefillStamps(), bot->GetGUID(), nowMs, kRefillCooldownMs);
-        if (choice.kind == AmmoKind::Thrown)
-            FillThrown(bot, choice.itemId);
+        PartyOwners()[guid] = BotMgr::Instance().MasterOf(guid);
+        std::uint32_t const added = choice.kind == AmmoKind::Thrown
+            ? FillThrown(bot, choice.itemId)
+            : FillProjectiles(bot, choice.itemId, choice.kind);
+        if (added)
+            sLog.outString("[ammo] refill %s: %u x%u given", bot->GetName().c_str(), choice.itemId, added);
         else
-            FillProjectiles(bot, choice.itemId, choice.kind);
-        sLog.outString("[ammo] refill %s: %u x%u", bot->GetName().c_str(), choice.itemId, bot->GetItemCount(choice.itemId));
+            sLog.outString("[ammo] %s: no room for a new stack (party refill)", bot->GetName().c_str());
         return;
     }
     if (action == Action::Notice)

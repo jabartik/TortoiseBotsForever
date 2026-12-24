@@ -91,7 +91,7 @@
 // The portal walk's verdict (UpdatePortalFollow below).
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
-#include "host/run/TbRunGiveItems.h"
+#include "host/TbFreeAmmo.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/PartyFlightPolicy.h"
 #include "playerbot/TaxiRouteGuard.h"
@@ -1004,71 +1004,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
         }
         if (HasCheat(BotCheatMask::item) && (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_ROGUE || bot->GetClass() == CLASS_WARRIOR))
         {
-            // Server-managed ammo (Issue #401): InitAmmo picks the
-            // level/weapon-appropriate ammo, and a gun<->bow swap leaves a
-            // stale ammo id behind. Resync through InitAmmo first so the
-            // refill below tops up the right stack instead of the old one.
-            // Throttled to one attempt a minute: when bags are full the
-            // mismatch cannot resolve and must not busy-loop every tick.
-            bool ammoMismatch = false;
-            if (Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
-            {
-                uint32 wantSub = 0;
-                if (ItemTemplate const* rangedTpl = ranged->GetTemplate())
-                {
-                    switch (rangedTpl->GetSubClass())
-                    {
-                    case ITEM_SUBCLASS_WEAPON_GUN:
-                        wantSub = ITEM_SUBCLASS_BULLET;
-                        break;
-                    case ITEM_SUBCLASS_WEAPON_BOW:
-                    case ITEM_SUBCLASS_WEAPON_CROSSBOW:
-                        wantSub = ITEM_SUBCLASS_ARROW;
-                        break;
-                    case ITEM_SUBCLASS_WEAPON_THROWN:
-                        break;
-                    }
-                }
-                uint32 ammoId = bot->GetAmmoId();
-                ItemTemplate const* ammoTpl = ammoId ? sObjectMgr->GetItemTemplate(ammoId) : nullptr;
-                if (wantSub && (!ammoTpl || ammoTpl->GetClass() != ITEM_CLASS_PROJECTILE || ammoTpl->GetSubClass() != wantSub))
-                    ammoMismatch = true;
-            }
-            if (ammoMismatch)
-            {
-                uint32 nowMs = WorldTimer::getMSTime();
-                if (!m_lastAmmoResyncMs || nowMs - m_lastAmmoResyncMs >= 60 * 1000)
-                {
-                    m_lastAmmoResyncMs = nowMs;
-                    PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-                }
-            }
-            uint32 itemId = bot->GetAmmoId();
-            if (!itemId || !bot->GetItemCount(itemId))
-            {
-                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
-                itemId = bot->GetAmmoId();
-            }
-            if (itemId && bot->GetItemCount(itemId))
-            {
-                std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", this->chatHelper.formatQItem(itemId));
-
-                for (auto item : items)
-                {
-                    ItemTemplate const* itemTpl = item->GetTemplate();
-                    if (!itemTpl)
-                        break;
-                    if (bot->GetClass() == CLASS_HUNTER && itemTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN) //Do not replenish thrown weapons for hunters.
-                        break;
-
-                    item->SetCount(tbhost::GetItemStackable(itemTpl));
-                    TortoiseBots::run::GuardFreeAmmoStack(bot, item, TortoiseBots::RunGivenItems::Kind::CheatAmmo);
-                    break;
-                }
-            }
+            // The item cheat's guarded stacks (host/TbFreeAmmo.cpp): its own new CheatAmmo stack for the weapon and
+            // level, never an existing stack; nothing for a player's own character or while the party rule serves it.
+            TortoiseBots::freeammo::RefillCheatAmmo(bot);
             // The item cheat also hands a rogue or warrior the level's thrown
             // weapon; a bow/gun holder keeps its ammo instead.
-            PlayerbotFactory(bot, bot->GetLevel(), 0).InitThrown();
+            TortoiseBots::freeammo::EnsureCheatThrown(bot);
         }
         // Never-empty kit rations (owner addendum): pool-only sibling of the
         // ammo refill above. The cheat eat/drink runs on spells, so the stack
@@ -2228,7 +2169,7 @@ void PlayerbotAI::RefillPoolRations()
                 continue;
             if (foodTpl->GetBaseItemLevel() < wantTpl->GetBaseItemLevel())
             {
-                TortoiseBots::RunGivenItems::All().erase(foodItem->GetGUID().GetCounter());
+                TortoiseBots::RunGivenItems::Remove(foodItem->GetGUID().GetCounter());
                 bot->DestroyItem(foodItem->GetBagSlot(), foodItem->GetSlot(), true);
             }
         }

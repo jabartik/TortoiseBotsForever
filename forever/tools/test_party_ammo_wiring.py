@@ -82,7 +82,7 @@ class PartyAmmoWiring(unittest.TestCase):
         registry = code(REGISTRY)
         self.assertIn("Ammo", registry)
         barred = body(registry, r"inline bool Barred\(std::uint64_t itemGuidLow, std::uint64_t bot\)")
-        self.assertIn("Kind::Ammo", barred)
+        self.assertIn("IsFreeAmmoKind", barred)
         give_header = code(GIVE_H)
         self.assertIn("GiveRunItem(Player* bot", give_header)
 
@@ -93,7 +93,27 @@ class PartyAmmoWiring(unittest.TestCase):
         self.assertIn("withLootMark", fn)
         self.assertIn("given->m_lootGenerated = true;", fn)
         sweep = body(give, r"void SweepRunItems\(\)")
-        self.assertIn("Kind::Ammo", sweep)
+        self.assertIn("IsFreeAmmoKind", sweep)
+        self.assertIn("kFreeAmmoSweepMs", sweep)
+        self.assertIn("DirtyBots()", sweep)
+
+    def test_party_review_rules_are_wired(self):
+        src = code(HOST_CPP)
+        self.assertIn("RunGivenItems::GuidsOfBot", src)
+        self.assertIn("player && player->IsInWorld() && player->GetSession() && !player->GetSession()->IsBot()", src)
+        self.assertIn("ItemSearchLocation::Default", body(src, r"bool HasThrownWeapon\("))
+        fill = body(src, r"std::uint32_t FillProjectiles\(")
+        self.assertIn("UsableRounds(bot, projectileSubclass) < kRefillBelow", fill)
+        self.assertIn("FillGuardedBags(bot, ammoId)", fill)
+        self.assertIn("FillGuardedBags(bot, ammoId)", fill[fill.index("UsableRounds(bot, projectileSubclass) < kRefillBelow"):])
+        tick = body(src, r"void Tick\(Player\* bot\)")
+        self.assertIn("PartyOwners()", tick)
+        self.assertIn("ownerChanged", tick)
+        self.assertIn("facts.inBattleground = bot->InBattleground()", tick)
+        self.assertIn("bool Serves(Player* bot)", src)
+        policy = code(POLICY)
+        self.assertIn("inBattleground", policy)
+        self.assertIn("f.inBattleground", policy)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ class AmmoGuardWorld(unittest.TestCase):
     def test_scenarios(self):
         code, output = run_give_world.run_scenarios(
             "run_ammo_guard_scenarios.cpp",
-            ["TbRunGiveItems.cpp", "../TbPartyAmmo.cpp", "TbRunAmmo.cpp"])
+            ["TbRunGiveItems.cpp", "../TbPartyAmmo.cpp", "../TbFreeAmmo.cpp", "TbRunAmmo.cpp"])
         self.assertEqual(code, 0, output)
 
 

@@ -114,6 +114,21 @@ static void ARationIsThrownOutAndTheBagIsSwapped()
     EXPECT(!gItemInNoSlot, "the save found an item in no slot");
 }
 
+static void AGuardedAmmoStackIsDroppedAndMadeAgain()
+{
+    Player* bot = Bot(4);
+    uint64 const guarded = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::CheatAmmo);
+    Item* own = bot->Loot(kOwn, 1);
+    bool reached = false, carried = false;
+    Step(bot, bot->GetBagByPos(kOld), kOld, NewBag(0), reached, carried);
+    EXPECT(reached, "a bag holding guarded ammunition held the swap back");
+    EXPECT(!bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guarded)) && !RunGivenItems::Has(guarded),
+        "the guarded ammunition stayed in the bag");
+    EXPECT(own->GetBagSlot() == kOther && bot->GetItemCount(kOwn) == 1, "the bot's own item did not move as before");
+    bot->Save();
+    EXPECT(!gItemInNoSlot, "the save found an item in no slot");
+}
+
 static void WithoutALentItemTheBagEmptiesAsBefore()
 {
     Player* bot = Bot(4);
@@ -154,6 +169,7 @@ int main()
 {
     ALentStackStaysAndTheBagIsLeftWhole();
     ARationIsThrownOutAndTheBagIsSwapped();
+    AGuardedAmmoStackIsDroppedAndMadeAgain();
     WithoutALentItemTheBagEmptiesAsBefore();
     ABiggerBagCarriesOwnItemsWithTheSwap();
     WithNoRoomNothingIsTakenOut();

@@ -440,9 +440,21 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                 // The next attempt is the 300 s equipment audit's, or new loot's.
                 for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
                     if (Item* content = oldBagBag->GetItemByPos(i))
-                        if (TortoiseBots::RunGivenItems::Has(content->GetGUID().GetCounter()) &&
-                            !TortoiseBots::RunGivenItems::IsRation(content->GetGUID().GetCounter()))
-                            return;
+                    {
+                        std::uint64_t const contentGuid = content->GetGUID().GetCounter();
+                        if (!TortoiseBots::RunGivenItems::Has(contentGuid) ||
+                            TortoiseBots::RunGivenItems::IsRation(contentGuid))
+                            continue;
+                        // A guarded ammunition stack is dropped and made again after the swap; any other lent item
+                        // stays where it is (the core refuses a move of it) and leaves the whole bag alone.
+                        if (TortoiseBots::RunGivenItems::IsFreeAmmo(contentGuid))
+                        {
+                            TortoiseBots::RunGivenItems::Remove(contentGuid);
+                            bot->DestroyItem(newBagSlot, uint8(i), true);
+                            continue;
+                        }
+                        return;
+                    }
 
                 // The core's swap carries the old bag's content into an empty new bag taken from the inventory, so
                 // only what that bag cannot take has to move first. Nothing moves unless all of it has room to go
@@ -458,7 +470,7 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     if (Item* content = oldBagBag->GetItemByPos(i))
                         if (TortoiseBots::RunGivenItems::IsRation(content->GetGUID().GetCounter()))
                         {
-                            TortoiseBots::RunGivenItems::All().erase(content->GetGUID().GetCounter());
+                            TortoiseBots::RunGivenItems::Remove(content->GetGUID().GetCounter());
                             bot->DestroyItem(newBagSlot, uint8(i), true);
                         }
                 Bag* newBag = (Bag*)item;

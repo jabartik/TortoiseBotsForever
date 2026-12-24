@@ -100,7 +100,7 @@ struct WorldSession;
 
 template <typename T> using Optional = std::optional<T>;
 enum SellResult : std::uint32_t { SELL_ERR_CANT_SELL_ITEM = 1 };
-enum class ItemSearchLocation { Inventory };
+enum class ItemSearchLocation { Equipment = 1, Inventory = 2, Default = 3 };
 enum class ItemSearchCallbackResult { Stop, Continue };
 enum { SKILL_ENCHANTING = 333 };
 enum { TARGET_FLAG_ITEM = 16 };
@@ -325,6 +325,8 @@ public:
     bool combat = false;
     uint8 klass = CLASS_HUNTER;
     uint32 ammoId = 0;
+    bool sessionBot = false;
+    bool inBattleground = false;
     Pet* pet = nullptr;
     uint8 backpack = 16;
     Group* group = nullptr;
@@ -341,7 +343,17 @@ public:
     Pet* GetPet() const { return pet; }
     uint32 GetAmmoId() const { return ammoId; }
     bool SetAmmo(uint32 id) { ammoId = id; return true; }
-    bool CanEquipItem(uint8, uint16& dest, Item*, bool) const { dest = 0; return false; }
+    InventoryResult CanEquipItem(uint8, uint16& dest, Item* item, bool) const
+    {
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+        if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON || proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
+        {
+            dest = 0;
+            return EQUIP_ERR_BAG_FULL;
+        }
+        dest = uint16((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED);
+        return EQUIP_ERR_OK;
+    }
     InventoryResult CanEquipNewItem(uint8 slot, uint16& dest, uint32, bool) const { dest = slot; return EQUIP_ERR_OK; }
     Item* EquipNewItem(uint16 dest, uint32 entry, ItemContext, bool)
     {
@@ -352,7 +364,50 @@ public:
         slots[item->pos] = item;
         return item;
     }
-    void SwapItem(uint16, uint16) {}
+    void SwapItem(uint16 src, uint16 dst)
+    {
+        auto sit = slots.find(src);
+        if (sit == slots.end())
+            return;
+        Item* moving = sit->second;
+        auto dit = slots.find(dst);
+        if (dit != slots.end())
+        {
+            Item* other = dit->second;
+            other->pos = src;
+            slots[src] = other;
+        }
+        else
+            slots.erase(sit);
+        moving->pos = dst;
+        slots[dst] = moving;
+    }
+    bool InBattleground() const { return inBattleground; }
+    void SetPreferDrawableAmmo(bool) {}
+    void AutoSelectAmmo()
+    {
+        Item* ranged = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        ItemTemplate const* rangedProto = ranged ? ranged->GetTemplate() : nullptr;
+        if (!rangedProto || rangedProto->GetClass() != ITEM_CLASS_WEAPON)
+            return;
+        uint32 want = 0;
+        if (rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN)
+            want = ITEM_SUBCLASS_BULLET;
+        else if (rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_BOW ||
+                 rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_CROSSBOW)
+            want = ITEM_SUBCLASS_ARROW;
+        if (!want)
+            return;
+        for (auto const& [pos, item] : slots)
+        {
+            ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+            if (proto && proto->GetClass() == ITEM_CLASS_PROJECTILE && proto->GetSubClass() == want)
+            {
+                ammoId = item->entry;
+                return;
+            }
+        }
+    }
     bool IsBeingTeleported() const { return teleporting; }
     bool FindMap() const { return IsInWorld(); }
     Group* GetGroup() const { return group; }
@@ -509,11 +564,19 @@ public:
     uint32 equipErrors = 0;                  // what the bot was told
     void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
 
-    template <typename F> void ForEachItem(ItemSearchLocation, F&& visit) const
+    template <typename F> void ForEachItem(ItemSearchLocation location, F&& visit) const
     {
         for (auto const& [pos, item] : slots)
+        {
+            bool const equipped = item->IsEquipped();
+            int const flags = static_cast<int>(location);
+            bool const include = (equipped && (flags & static_cast<int>(ItemSearchLocation::Equipment))) ||
+                (!equipped && (flags & static_cast<int>(ItemSearchLocation::Inventory)));
+            if (!include)
+                continue;
             if (visit(item) == ItemSearchCallbackResult::Stop)
                 return;
+        }
     }
     uint32 casts = 0;                        // spell casts sent through the session
     uint64 money = 0;
@@ -710,6 +773,7 @@ struct AutoStoreBagItem
 struct WorldSession
 {
     Player* player = nullptr;
+    bool IsBot() const { return player && player->sessionBot; }
     template <typename Packet> void HandleCastSpellOpcode(Packet&);
     void HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBagItem& packet)
     {
@@ -777,9 +841,15 @@ inline FakeConfig sPlayerbotAIConfig;
 namespace ai
 {
 enum class ForceItemUsage : int { FORCE_USAGE_NONE = 0, FORCE_USAGE_BAG = 5 };
+template <class T> struct FakeValue
+{
+    T value{};
+    T Get() const { return value; }
+};
 struct AiObjectContext
 {
     bool HasValue(char const*, int32) const { return false; }
+    template <class T> FakeValue<T>* GetValue(char const*, int32) { static FakeValue<T> value; return &value; }
 };
 }
 using ai::AiObjectContext;
@@ -815,6 +885,12 @@ namespace TortoiseBots
 {
 inline uint8 BackpackSlotEnd(Player const* player) { return uint8(INVENTORY_SLOT_ITEM_START + player->GetInventorySlotCount()); }
 
+namespace p11
+{
+bool EnsureHunterStarterWeapon(Player* bot);
+void EnsureHunterStarterAmmo(Player* bot);
+}
+
 namespace h3
 {
 inline std::map<ObjectGuid, ObjectGuid>& Commanders() { static std::map<ObjectGuid, ObjectGuid> table; return table; }
@@ -829,17 +905,26 @@ inline ObjectGuid CommanderGuid(ObjectGuid bot) { return StoredCommander(bot); }
 class BotMgr
 {
 public:
-    std::set<uint64> bots, owned, pool;
+    std::set<uint64> bots, owned, pool, free;
     std::map<uint64, ObjectGuid> masters;
     static BotMgr& Instance() { static BotMgr mgr; return mgr; }
     bool IsBot(ObjectGuid guid) const { return bots.count(guid.GetCounter()) != 0; }
     bool IsOwnedBot(ObjectGuid guid) const { return owned.count(guid.GetCounter()) != 0; }
     bool IsPoolBot(ObjectGuid guid) const { return pool.count(guid.GetCounter()) != 0; }
+    bool IsFreeBot(ObjectGuid guid) const { return free.count(guid.GetCounter()) != 0; }
     ObjectGuid MasterOf(ObjectGuid guid) const
     {
         auto const it = masters.find(guid.GetCounter());
         return it == masters.end() ? ObjectGuid::Empty : it->second;
     }
+};
+
+class AltBotService
+{
+public:
+    std::set<uint64_t> autonomous;
+    static AltBotService& Instance() { static AltBotService service; return service; }
+    bool IsAutonomous(ObjectGuid guid) const { return autonomous.count(guid.GetCounter()) != 0; }
 };
 
 class HireLifecycle
@@ -949,9 +1034,13 @@ inline Player* AddPlayer(uint64 id, bool bot = true)
     Player* player = new Player;
     player->guid = ObjectGuid::Create<HighGuid::Player>(id);
     player->name = "p" + std::to_string(id);
+    player->sessionBot = bot;
     Players()[id] = player;
     if (bot)
+    {
         TortoiseBots::BotMgr::Instance().bots.insert(id);
+        TortoiseBots::BotMgr::Instance().free.insert(id);
+    }
     return player;
 }
 
@@ -963,6 +1052,9 @@ inline Player* Relog(Player* old)
     player->name = old->name;
     player->group = old->group;
     player->bags = old->bags;
+    player->sessionBot = old->sessionBot;
+    player->klass = old->klass;
+    player->level = old->level;
     Players()[old->guid.GetCounter()] = player;
     player->Load();
     return player;
@@ -998,7 +1090,9 @@ inline void ResetWorld()
     TortoiseBots::BotMgr::Instance().bots.clear();
     TortoiseBots::BotMgr::Instance().owned.clear();
     TortoiseBots::BotMgr::Instance().pool.clear();
+    TortoiseBots::BotMgr::Instance().free.clear();
     TortoiseBots::BotMgr::Instance().masters.clear();
+    TortoiseBots::AltBotService::Instance().autonomous.clear();
     TortoiseBots::HireLifecycle::Instance().hired.clear();
     TortoiseBots::run::Records().clear();
     ::PlayerbotAIStorage::Instance().ais.clear();

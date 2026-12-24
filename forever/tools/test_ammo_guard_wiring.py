@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Wiring pins for the closed ammunition gap: every free ammunition stack the host hands out carries the run-item guard
-(host/run/TbRunGiveItems.cpp): the dungeon run's refill (TbRunAmmo.cpp) goes through GiveRunItem and tops up only guarded
-stacks, and the item cheat (PlayerbotAI.cpp) guards the stack it tops up or creates.
+(host/run/TbRunGiveItems.cpp) as its own new stack. The dungeon run's refill (TbRunAmmo.cpp), the item cheat, starter
+rounds and maintenance (TbFreeAmmo.cpp) go through GiveRunItem; only a guard-created stack may be topped up, and a
+player's own character gets nothing from the item cheat.
 
 Run: python3 -m unittest forever/tools/test_ammo_guard_wiring.py
 """
@@ -11,10 +12,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 RUN_AMMO = ROOT / "forever" / "src" / "host" / "run" / "TbRunAmmo.cpp"
+FREE_AMMO = ROOT / "forever" / "src" / "host" / "TbFreeAmmo.cpp"
+FREE_AMMO_H = ROOT / "forever" / "src" / "host" / "TbFreeAmmo.h"
 GIVE_H = ROOT / "forever" / "src" / "host" / "run" / "TbRunGiveItems.h"
 GIVE_CPP = ROOT / "forever" / "src" / "host" / "run" / "TbRunGiveItems.cpp"
 REGISTRY = ROOT / "runtime" / "RunGivenItemRegistry.h"
 AI = ROOT / "ai" / "playerbot" / "PlayerbotAI.cpp"
+PET = ROOT / "forever" / "src" / "host" / "TbHostPetFactory.cpp"
+UPKEEP = ROOT / "forever" / "src" / "host" / "player" / "TbUpkeep.cpp"
 
 
 def code(path):
@@ -40,42 +45,75 @@ class AmmoGuardWiring(unittest.TestCase):
         src = code(RUN_AMMO)
         top = block(src, "void TopUpStack(Player* bot", "bool StoreFullStack(")
         self.assertIn("IsFreeAmmoStack(item)", top)
+        self.assertIn("item->SetCount(want);", top)
+        self.assertNotIn("ITEM_CHANGED", top)
         fill = block(src, "void FillAmmoBag(", "void TopUpStack(")
         self.assertIn("IsFreeAmmoStack(item)", fill)
-        self.assertEqual(fill.count("IsFreeAmmoStack(item)"), 1, "the quiver top-up must check the guard")
+        self.assertNotIn("ITEM_CHANGED", fill)
+        self.assertIn("freeammo::MayHoldGuardedAmmo(bot)", block(src, "void RefillBot(", "Item* ranged"))
 
-    def test_the_item_cheat_guards_its_ammo_stack(self):
+    def test_free_ammo_goes_only_through_the_guard(self):
+        src = code(FREE_AMMO)
+        for banned in ("StoreNewItem(", "StoreNewItemInBestSlots(", "Item::CreateItem(", "GuardFreeAmmoStack("):
+            self.assertNotIn(banned, src)
+        self.assertIn("run::GiveRunItem(bot, itemId, count, 0, kind)", src)
+        self.assertIn("RunGivenItems::Kind::CheatAmmo", src)
+        self.assertIn("RunGivenItems::Kind::StarterAmmo", src)
+        self.assertIn("partyammo::Serves(bot)", src)
+        self.assertIn("MayHoldGuardedAmmo(bot)", src)
+        self.assertIn("IsOwnCharacter(bot)", src)
+        self.assertIn("AltBotService::Instance().IsAutonomous(guid)", src)
+        self.assertEqual(code(GIVE_H).count("GuardFreeAmmoStack"), 0)
+        self.assertEqual(code(GIVE_CPP).count("GuardFreeAmmoStack"), 0)
+
+    def test_the_item_cheat_uses_the_guarded_host_functions(self):
         src = code(AI)
-        cheat = block(src, "HasCheat(BotCheatMask::item)", "InitThrown()")
-        self.assertIn("#include \"host/run/TbRunGiveItems.h\"", code(AI))
-        self.assertIn("GuardFreeAmmoStack(bot, item, TortoiseBots::RunGivenItems::Kind::CheatAmmo)", cheat)
-        self.assertIn("item->SetCount(tbhost::GetItemStackable(itemTpl));", cheat)
-        self.assertIn("break;", cheat[cheat.index("GuardFreeAmmoStack("):])
-        self.assertIn("InitAmmo();", cheat)
+        cheat = block(src, "if (HasCheat(BotCheatMask::item)", "RefillPoolRations()")
+        self.assertIn("freeammo::RefillCheatAmmo(bot)", cheat)
+        self.assertIn("freeammo::EnsureCheatThrown(bot)", cheat)
+        for banned in ("SetCount(", "InitAmmo()", "InitThrown()", "GuardFreeAmmoStack", "StoreNewItem"):
+            self.assertNotIn(banned, cheat)
 
-    def test_the_guard_helper_marks_and_records_the_stack(self):
-        give = code(GIVE_H)
-        self.assertIn("Item* GuardFreeAmmoStack(Player* bot, Item* item, RunGivenItems::Kind kind);", give)
-        impl = block(code(GIVE_CPP), "Item* GuardFreeAmmoStack(", "namespace")
-        for needed in ("item->SetBinding(true);", "item->m_lootGenerated = true;", "RunGivenItems::Add(",
-                       "ITEM_UNCHANGED", "ITEM_CHANGED"):
-            self.assertIn(needed, impl)
+    def test_the_cheat_thrown_weapon_and_maintenance_use_the_guard(self):
+        pet = code(PET)
+        init_thrown = block(pet, "void PlayerbotFactory::InitThrown()", "\n}")
+        self.assertIn("freeammo::EnsureCheatThrown(bot)", init_thrown)
+        self.assertNotIn("StoreNewItemInBestSlots", init_thrown)
+        self.assertNotIn("bot->DestroyItem", init_thrown)
+        upkeep = code(UPKEEP)
+        self.assertIn("freeammo::GiveMaintenanceAmmo(bot)", upkeep)
+        self.assertIn("freeammo::GiveMaintenanceThrown(bot)", upkeep)
+        self.assertNotIn("factory.InitAmmo()", upkeep)
+        self.assertNotIn("fieldkit::StockThrown", upkeep)
+        header = code(FREE_AMMO_H)
+        for fn in ("RefillCheatAmmo", "EnsureCheatThrown", "GiveMaintenanceAmmo", "GiveMaintenanceThrown",
+                   "IsOwnCharacter", "MayHoldGuardedAmmo", "GiveGuardedAmmo", "NoteNoAmmoRoom"):
+            self.assertIn(fn, header)
 
-    def test_registry_kinds_and_use_exemption(self):
+    def test_registry_kinds_index_and_no_overwrite(self):
         registry = code(REGISTRY)
-        self.assertIn("RunAmmo", registry)
-        self.assertIn("CheatAmmo", registry)
-        barred = block(registry, "inline bool Barred(", "inline void ForgetBot(")
-        self.assertIn("Kind::RunAmmo", barred)
-        self.assertIn("Kind::CheatAmmo", barred)
+        for kind in ("RunAmmo", "CheatAmmo", "StarterAmmo"):
+            self.assertIn(kind, registry)
+        add = block(registry, "inline bool Add(", "inline void Remove(")
+        self.assertIn("if (!itemGuidLow || All().count(itemGuidLow))", add)
+        self.assertIn("return false;", add)
+        self.assertIn("ByBot()[bot].insert(itemGuidLow);", add)
+        self.assertIn("GuidsOfBot(std::uint64_t bot)", registry)
         sweep = block(code(GIVE_CPP), "void SweepRunItems()", "Item* LentItemOf(")
-        self.assertIn("Kind::RunAmmo", sweep)
-        self.assertIn("Kind::CheatAmmo", sweep)
+        self.assertIn("kFreeAmmoSweepMs", sweep)
+        self.assertIn("DirtyBots()", sweep)
+        self.assertIn("IsFreeAmmoKind", sweep)
+        self.assertIn("GuidsOfBot(botGuid)", sweep)
+        take = block(registry, "inline void TakeBack(", "inline std::vector<std::uint64_t> Holders(")
+        self.assertIn("DirtyBots().insert(entry.bot)", take)
 
     def test_party_take_back_leaves_run_and_cheat_ammo_alone(self):
         party = code(ROOT / "forever" / "src" / "host" / "TbPartyAmmo.cpp")
-        self.assertNotIn("Kind::RunAmmo", party)
-        self.assertNotIn("Kind::CheatAmmo", party)
+        self.assertIn("RunGivenItems::Kind::Ammo", party)
+        self.assertNotIn("RunGivenItems::Kind::RunAmmo", party)
+        self.assertNotIn("RunGivenItems::Kind::CheatAmmo", party)
+        self.assertIn("RunGivenItems::GuidsOfBot", party)
+        self.assertIn("bool Serves(Player* bot);", code(ROOT / "forever" / "src" / "host" / "TbPartyAmmo.h"))
 
 
 if __name__ == "__main__":
