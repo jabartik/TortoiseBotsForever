@@ -8605,6 +8605,11 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 std::vector<FollowTrailPoint> const& trail = ai->GetOwnTrail();
                 int const back = AoeTrailBack(trail, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() },
                     anchorFailed ? &trailWalks : nullptr,
+                    [&](FollowTrailPoint const& point)
+                    {
+                        return !InsideAoeHazard(hazardCircle, point.x, point.y, point.z) &&
+                            !LandingInsideHazard(damagingHazards, point.x, point.y, point.z);
+                    },
                     [&](std::size_t k) { return readTrail(k, trail[k].x, trail[k].y, trail[k].z); },
                     [&](FollowTrailPoint const& point) { return walkTo(point.x, point.y, point.z); });
                 if (back >= 0)
