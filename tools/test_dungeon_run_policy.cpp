@@ -18825,6 +18825,16 @@ static Facts DoorFacts(const std::string& player, bool closed, bool botKeys = fa
     return f;
 }
 
+// The door plan with a second Door row on the same leg and key (another object).
+static DungeonPlan TwoDoorPlan()
+{
+    DungeonPlan plan = DoorPlan();
+    ai::PlanLegNeed second = plan.needs.front();
+    second.object = 176194;
+    plan.needs.push_back(second);
+    return plan;
+}
+
 // The door found near the lead bot for a bots-only party (no real players): doorNeedRead at x 55, closed or open.
 static Facts BotsDoorFacts(bool closed)
 {
@@ -19174,6 +19184,54 @@ static void TestBotsAloneDoorNotOpenedEvent()
     CHECK(noOpener[0].why.find("door 170560") != std::string::npos);
     CHECK(noOpener[0].why.find("no living bot carries Shadowforge Key (item 11000) and no living rogue has Lockpicking 250") !=
         std::string::npos);
+}
+
+// Several doors on one leg for one key (two Door rows, one object each): bots alone open them one at a time; an open
+// first door does not decide the leg, the second door gets its own open order.
+static void TestSeveralDoorsOneLegBotsAlone()
+{
+    DungeonPlan plan = TwoDoorPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(true);
+    f.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    CHECK(Tick(r, f).empty());
+    Facts firstOpen = BotsDoorFacts(false);
+    firstOpen.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, firstOpen).rfind("move ", 0) == 0);
+    CHECK(r.legNeedDecided.count(1) == 0 && r.doorsPassed.count(170560) == 1);
+    Facts second = BotsDoorFacts(true);
+    second.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, second) == "open entry:176194@55.0,0.0,0.0 Tanky");
+    CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
+    Facts secondOpen = BotsDoorFacts(false);
+    secondOpen.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, secondOpen).rfind("move ", 0) == 0);
+    CHECK(r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(176194) == 1);
+}
+
+// Several doors on one leg with a real player: the hold names the first closed door; when it reads open the leg is
+// not decided and the second closed door holds; a player whose Lockpicking reaches the lock passes both with no hold.
+static void TestSeveralDoorsOneLegPlayer()
+{
+    DungeonPlan plan = TwoDoorPlan();
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Hypeer", true);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused);
+    CHECK(r.note.find("object 170560") != std::string::npos);
+    CHECK(r.note.find("object 176194") == std::string::npos);
+    Facts firstOpen = DoorFacts("Hypeer", false);
+    CHECK(GlueDoorTick(r, firstOpen).rfind("move ", 0) == 0);
+    CHECK(r.state == State::Running && r.legNeedDecided.count(1) == 0 && r.doorsPassed.count(170560) == 1);
+    Facts secondClosed = DoorFacts("Hypeer", true);
+    CHECK(GlueDoorTick(r, secondClosed).empty());
+    CHECK(r.state == State::Paused && r.doorPaused && r.note.find("object 176194") != std::string::npos);
+    Run rogue = Start(&plan);
+    Facts rf = DoorFacts("Roguey", true);
+    rf.doorNeedLockpick = 250;
+    CHECK(Tick(rogue, rf).rfind("move ", 0) == 0);
+    CHECK(rogue.legNeedDecided.count(1) == 1 && rogue.doorsPassed.empty());
 }
 
 // `.bot run skip` from the door hold walks the party past the closed door by hand: the leg is decided.
@@ -123967,6 +124025,8 @@ int main()
     TestDoorRoguePicks();
     TestBotsAloneOpenTheDoor();
     TestBotsAloneDoorNotOpenedEvent();
+    TestSeveralDoorsOneLegBotsAlone();
+    TestSeveralDoorsOneLegPlayer();
     TestUseOnPausesNamingPlayerCarrier();
     TestUseOnWithoutTheItemPauses();
     TestUseOnResendsOnceThenPauses();

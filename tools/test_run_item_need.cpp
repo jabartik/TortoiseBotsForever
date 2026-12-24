@@ -103,6 +103,15 @@ static void TestNeedsFrom()
         CHECK(n.item != 5397);
     std::vector<std::uint32_t> const items = PlanNeedItems(plan, 0);
     CHECK(items == (std::vector<std::uint32_t>{5397, 5533, 7001}));
+    // Several Door rows of one leg and key are one need (no doubled warning, give or item).
+    ai::DungeonPlan two = plan;
+    ai::PlanLegNeed second = two.needs.front();
+    second.object = 75297;
+    two.needs.push_back(second);
+    CHECK(NeedsFrom(two, 0).size() == 3);
+    CHECK(PlanNeedItems(two, 0) == (std::vector<std::uint32_t>{5397, 5533, 7001}));
+    StartVerdict const gave = CheckStart(two, 0, { Bot("tank", {}), Bot("healer", {}) }, true);
+    CHECK(gave.give.size() == 6);
 }
 
 static void TestBotOnlyRefusal()
@@ -232,6 +241,17 @@ static void TestLegFacts()
     CHECK(f.doorNeedCarrier == "tank");
     std::vector<std::uint32_t> const items = LegNeedItems(run);
     CHECK(items == (std::vector<std::uint32_t>{5397}));
+    // Two Door rows on the leg for one key: one holder entry and the current door's carrier.
+    ai::DungeonPlan two = plan;
+    ai::PlanLegNeed second = two.needs.front();
+    second.object = 75297;
+    two.needs.push_back(second);
+    Run runTwo = DungeonRun::Start(&two, 1);
+    Facts f2;
+    FillLegNeedFacts(runTwo, party, f2);
+    CHECK(f2.legNeedHolders.size() == 1 && f2.legNeedHolders[0].second == "tank");
+    CHECK(f2.doorNeedCarrier == "tank");
+}
 }
 
 int main()

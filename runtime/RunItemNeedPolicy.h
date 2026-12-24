@@ -38,6 +38,7 @@ namespace RunItemNeed
 
 struct NeedItem
 {
+    std::uint8_t leg = 0;
     std::uint32_t item = 0;
     std::string name;
     ai::LegNeedMode mode = ai::LegNeedMode::None;
@@ -107,7 +108,17 @@ inline std::vector<NeedItem> NeedsFrom(const ai::DungeonPlan& plan, std::size_t 
         {
             if (need.leg < fromLeg)
                 continue;
+            bool seen = false;
+            for (const NeedItem& have : out)
+                if (have.leg == need.leg && have.item == need.item)
+                {
+                    seen = true;
+                    break;
+                }
+            if (seen)
+                continue;
             NeedItem n;
+            n.leg = need.leg;
             n.item = need.item;
             n.name = need.name;
             n.mode = need.mode;

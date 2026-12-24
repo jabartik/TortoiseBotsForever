@@ -38000,10 +38000,12 @@ LOCKED_DOOR_NEED_ROWS_1224 = (
      "Herod's Door 101854: leg 1 seq 45 crosses it"),
     ('scarlet_cathedral', 0, 7146, 2, 175, 104591, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)',
      'Chapel Door 104591: leg 0 seq 26 crosses it'),
-    ('stratholme_live', 0, 7146, 2, 175, 175967, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)',
-     'The Bastion Door 175967: leg 0 seq 162 crosses it'),
-    ('stratholme_live', 2, 7146, 2, 175, 176194, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)',
-     'Hall of the High Command 176194: leg 2 seq 14 crosses it'),
+    ('stratholme_live', 0, 7146, 2, 175, 175967, 'The Scarlet Key',
+     'Scarlet Monastery Library chest (Arcanist Doan) | doors: 176194',
+     'The Bastion Door 175967 (and Hall of the High Command 176194): leg 0 seq 162 crosses them'),
+    ('stratholme_live', 2, 7146, 2, 175, 176194, 'The Scarlet Key',
+     'Scarlet Monastery Library chest (Arcanist Doan) | doors: 175968',
+     'Hall of the High Command 176194 (and Hoard Door 175968): leg 2 seq 14 crosses them'),
 )
 LOCKED_DOOR_MAP_1224 = {'dire_maul_north': 429, 'dire_maul_west': 429, 'scarlet_armory': 189, 'scarlet_cathedral': 189,
                         'stratholme_live': 329}
@@ -38053,23 +38055,33 @@ def test_locked_door_need_rows_1224():
         problems.append('the migration touches blackrock_depths or scholomance')
 
     steps = {plan: final_plan(plan)[0] for plan in LOCKED_DOOR_MAP_1224}
-    # Every row's door spawn stands within 30 yd of a step of its leg (the walk line crosses or skims it).
+    # Every row's doors (the object and the further doors in its `how` list) have a spawn within 30 yd of a step of its
+    # leg (the walk line crosses or skims it). Stratholme living is the only plan with a door list.
+    door_list_marker = ' | doors:'
+    listed = {}
     for r in parsed:
         plan = r['plan']
-        spawns = []
-        for line in open(os.path.join(ROOT, 'data', 'plans', f'spawns-map{LOCKED_DOOR_MAP_1224[plan]}.tsv'), encoding='utf-8'):
-            if line.startswith('#') or not line.strip():
+        doors = [int(r['object'])]
+        if door_list_marker in r['how']:
+            doors += [int(x.strip()) for x in r['how'].split(door_list_marker, 1)[1].split(',') if x.strip()]
+        if plan != 'stratholme_live' and door_list_marker in r['how']:
+            problems.append(f"{plan} leg {r['leg']}: a door list outside Stratholme living")
+        listed[(plan, int(r['leg']))] = doors
+        lines = open(os.path.join(ROOT, 'data', 'plans', f'spawns-map{LOCKED_DOOR_MAP_1224[plan]}.tsv'), encoding='utf-8')
+        spawn_rows = [line.rstrip('\n').split('\t') for line in lines if line.strip() and not line.startswith('#')]
+        for door in doors:
+            spawns = [(float(c[2]), float(c[3]), float(c[4])) for c in spawn_rows
+                      if len(c) >= 8 and c[6] == 'object' and int(c[1]) == door]
+            if not spawns:
+                problems.append(f"{plan}: no object spawn for door {door}")
                 continue
-            cols = line.rstrip('\n').split('\t')
-            if len(cols) >= 8 and cols[6] == 'object' and int(cols[1]) == int(r['object']):
-                spawns.append((float(cols[2]), float(cols[3]), float(cols[4])))
-        if not spawns:
-            problems.append(f"{plan}: no object spawn for door {r['object']}")
-            continue
-        near = min((math.dist((float(s['x']), float(s['y']), float(s['z'])), p)
-                    for (leg, _seq), s in steps[plan].items() if int(leg) == int(r['leg']) for p in spawns), default=999.0)
-        if near > 30.0:
-            problems.append(f"{plan} leg {r['leg']}: door {r['object']} is {near:.1f} yd from every step of the leg")
+            near = min((math.dist((float(s['x']), float(s['y']), float(s['z'])), p)
+                        for (leg, _seq), s in steps[plan].items() if int(leg) == int(r['leg']) for p in spawns), default=999.0)
+            if near > 30.0:
+                problems.append(f"{plan} leg {r['leg']}: door {door} is {near:.1f} yd from every step of the leg")
+    if listed.get(('stratholme_live', 0)) != [175967, 176194] or listed.get(('stratholme_live', 2)) != [176194, 175968]:
+        problems.append(f'the Stratholme living door lists are {listed.get(("stratholme_live", 0))} and '
+                        f'{listed.get(("stratholme_live", 2))}')
 
     # Apply the migration in SQLite: guard 1, eight rows, a second run changes nothing, a changed step row inserts nothing.
     def replay(seed_mutate=None, seed_rows=()):
