@@ -20,6 +20,7 @@
 #include "playerbot/strategy/triggers/DungeonTriggers.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "host/TbSpellHelpers.h"
@@ -344,6 +345,13 @@ Unit* GuideSelected(PlayerbotAI* ai, Player* player)
     return ai->GetUnit(player->GetTarget());
 }
 
+// A crowd-control mark or the control itself is on the unit: the two halves the run's own DoT rule reads (CcGuard).
+bool GuideControlled(PlayerbotAI* ai, Unit* unit)
+{
+    CcGuard guard(ai);
+    return guard.IsCcMarkedUnit(unit) || guard.IsCrowdControlledUnit(unit);
+}
+
 // Who fights the party, without what a crowd control holds.
 std::vector<Unit*> GuideAttackers(PlayerbotAI* ai, Player* bot)
 {
@@ -351,17 +359,24 @@ std::vector<Unit*> GuideAttackers(PlayerbotAI* ai, Player* bot)
     AiObjectContext* context = ai->GetAiObjectContext();
     for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
         if (Unit* const unit = ai->GetUnit(guid); unit && unit->IsAlive() && bot->IsValidAttackTarget(unit) &&
-                !PossibleAttackTargetsValue::HasBreakableCC(unit, bot))
+                !PossibleAttackTargetsValue::HasBreakableCC(unit, bot) && !GuideControlled(ai, unit))
             out.push_back(unit);
     return out;
 }
 
-// The player's own order: the bot's ordered attack target, and the unit its crowd-control mark is on.
-bool GuideOrdered(PlayerbotAI* ai, Player* bot, Unit* unit)
+// The player's own order: the bot's ordered attack target; and for a control spell the unit this bot's crowd-control mark is on.
+bool GuideOrdered(PlayerbotAI* ai, Player* bot, Unit* unit, bool control)
 {
     AiObjectContext* context = ai->GetAiObjectContext();
     return (AI_VALUE(ObjectGuid, "explicit attack target") == unit->GetGUID() && ai::TargetOrderedByPlayer(ai, bot)) ||
-        AI_VALUE(Unit*, "rti cc target") == unit;
+        (control && AI_VALUE(Unit*, "rti cc target") == unit);
+}
+
+// A spell that only controls: a control mechanic and no damage of its own.
+bool GuideControlSpell(SpellInfo const* info)
+{
+    CharmedAllySpellShape const shape = SpellDamageShape(info, TbSpellHelpers::SpellName(info) ? TbSpellHelpers::SpellName(info) : "");
+    return shape.controlOrInterruptMechanic && !shape.directDamage && !shape.periodicDamage && !shape.interruptCast;
 }
 
 std::vector<Unit*> GuideEnemiesAround(PlayerbotAI* ai, Player* bot, float x, float y, float z, float radius)
@@ -387,12 +402,14 @@ gd::Enemy GuideEnemyOf(Player* bot, Player* player, Unit* unit)
 }
 
 // Whether `bot` may not harm `unit`; `area`: by an area spell or a cleave.
-bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bool area)
+bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bool area, bool control = false)
 {
     if (!unit || unit->IsPlayer() || !unit->IsAlive() || !bot->IsValidAttackTarget(unit))
         return false;
-    if (!area && GuideOrdered(ai, bot, unit))
+    if (!area && GuideOrdered(ai, bot, unit, control))
         return false;       // an order of the player always goes through
+    if (GuideControlled(ai, unit))
+        return true;        // a control mark lets only the control through
     bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
     return !gd::MayHarm(GuideEnemyOf(bot, player, unit), area, melee, melee && TortoiseBots::run::GuideNearestMelee(bot, unit));
 }
@@ -421,8 +438,10 @@ bool GuideHoldVeto(PlayerbotAI* ai, Player* bot, Action* action)
         return GuideHoldsArea(ai, bot, player, at->GetPositionX(), at->GetPositionY(), at->GetPositionZ(), kCharmedAllyAreaYd);
     }
     Unit* const aimed = action->GetTarget();
+    bool const control = dynamic_cast<CastCrowdControlSpellAction*>(action) ||
+        (dynamic_cast<ReachTargetAction*>(action) && action->GetName() == "reach cc");
     return aimed && (IsHarmfulTargetedAction(action) || dynamic_cast<ReachTargetAction*>(action)) &&
-        GuideHoldsUnit(ai, bot, player, aimed, false);
+        GuideHoldsUnit(ai, bot, player, aimed, false, control);
 }
 
 // The target choice under the guide: an enemy the bot may not harm is nobody's pick. First one that stays on the healer or a
@@ -483,7 +502,7 @@ bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const*
     float radius = 0.0f;
     float const scripted = CharmedAllyScriptedAreaYd(info->Id);
     if (!cleave && !EnemyAreaOf(info, atTarget, radius) && !IsEnemyAreaSpell(info) && scripted <= 0.0f)
-        return GuideHoldsUnit(ai, bot, player, target, false);
+        return GuideHoldsUnit(ai, bot, player, target, false, GuideControlSpell(info));
     float x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
     if (dst)
         x = dst[0], y = dst[1], z = dst[2];
@@ -610,7 +629,8 @@ void GuideStopHeld(PlayerbotAI* ai)
             !TortoiseBots::spelltarget::TargetsEnemy(spell->m_spellInfo->Id, spell->m_spellInfo->IsPositive()))
             continue;
         ObjectGuid const aimed = spell->m_targets.GetUnitTargetGUID();
-        if (!aimed.IsEmpty() && GuideHoldsUnit(ai, bot, player, ObjectAccessor::GetUnit(*bot, aimed), false))
+        if (!aimed.IsEmpty() && GuideHoldsUnit(ai, bot, player, ObjectAccessor::GetUnit(*bot, aimed), false,
+                GuideControlSpell(spell->m_spellInfo)))
             bot->InterruptSpell(slot);
     }
     // The pet: the same. A passive pet stays at its owner; the stand leash's own park and release.

@@ -67,6 +67,7 @@ struct CastHealingSpellAction : CastSpellAction {};
 struct CastBuffSpellAction : CastSpellAction {};
 struct CastProtectSpellAction : CastSpellAction {};
 struct CurePartyMemberAction : CastSpellAction {};
+struct CastCrowdControlSpellAction : CastSpellAction {};
 struct AttackAction : Action {};
 struct ReachTargetAction : Action {};
 gd::HitLog hits; std::uint32_t now = 0; std::uint32_t weakMs = 0; bool nearest = true; bool guided = true;
@@ -80,7 +81,9 @@ std::uint32_t GuideOnWeakMs(Player*, Unit* u) { return weakBy.count(u) ? weakBy[
 bool GuideNearestMelee(Player*, Unit*) { return nearest; }
 } }
 bool IsAreaDamageAction(PlayerbotAI*, Action* a) { return a && a->area; }
-bool GuideOrdered(PlayerbotAI*, Player*, Unit* u) { return u == ordered; }
+Unit* marked = nullptr; Unit* sheep = nullptr;
+bool GuideOrdered(PlayerbotAI*, Player*, Unit* u, bool control) { return u == ordered || (control && u == sheep); }
+bool GuideControlled(PlayerbotAI*, Unit* u) { return u == marked; }
 Unit* GuideSelected(PlayerbotAI*, Player*) { return selected; }
 std::vector<Unit*> GuideAttackers(PlayerbotAI*, Player*) { return attackers; }
 std::vector<Unit*> GuideEnemiesAround(PlayerbotAI*, Player*, float, float, float, float) { return area; }
@@ -146,6 +149,13 @@ int main()
     // his own attack or crowd-control order goes through, by single targets only
     hits = gd::HitLog(); CHECK(held(single)); ordered = &a; CHECK(!held(single)); CHECK(!held(melee)); CHECK(!held(reach)); CHECK(pick() == &a); CHECK(held(nova));
     ordered = nullptr; selected = nullptr;
+    // the Moon he set for the sheep: only the control goes through, also when he has hit the enemy before
+    hits.Note(1, a.id, 1000); now = 50000; attackers = { &a }; area = { &a };
+    CastCrowdControlSpellAction polymorph; polymorph.name = "polymorph"; polymorph.target = &a;
+    marked = &a; sheep = &a;
+    CHECK(held(single)); CHECK(held(melee)); CHECK(held(nova)); CHECK(pick() == nullptr); CHECK(!held(polymorph));
+    ordered = &a; CHECK(!held(single));      // his attack order on it still goes through
+    ordered = nullptr; marked = nullptr; sheep = nullptr; CHECK(!held(single));
     // healing is never held, and no guide holds nothing
     CastHealingSpellAction heal; heal.target = &a; heal.area = true; CHECK(!held(heal));
     CastHealingSpellAction flash; flash.targetName = "party member to heal"; flash.target = &bot; CHECK(!held(flash));
