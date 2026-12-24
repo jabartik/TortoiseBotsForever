@@ -26066,9 +26066,10 @@ inline const PlayerFact* PlayerHealerManaShort(const Run& r, const Facts& f)
 // under the floor, and never for a player (he drinks on his own, and may be away). True: held or paused this tick.
 inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order, std::string* outNote)
 {
-    // A spirit's 15 s start no new pull: the priest is dead already and the party goes in without her.
+    // A spirit's 15 s start no new pull: the priest is dead already and the party goes in without her. Not inside an event: a
+    // hold's pull cannot wait.
     for (const MemberFact& m : f.members)
-        if (m.spirit)
+        if (m.spirit && !InEvent(r))
         {
             r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the wait is the step's work, not idling
             r.note = "pull held: " + m.name + " is a Spirit of Redemption: no pull until it ends";
@@ -55809,6 +55810,16 @@ inline bool LivingPlayer(const Facts& f)
     return false;
 }
 
+// PartyAllDead over the dead-now set (DeadNow): the facts count a Spirit of Redemption among the living bots, but she is dead. A
+// wipe counted at her blow is held (Run::wiped) through her corpse, so the one wipe is never counted again.
+inline bool PartyAllDeadNow(const Facts& f)
+{
+    std::uint32_t spirits = 0;
+    for (const MemberFact& m : f.members)
+        spirits += m.spirit ? 1u : 0u;
+    return f.total > 0 && f.alive <= spirits && !LivingPlayer(f);
+}
+
 // The run's full-wipe count (#937 decision 3, dme-4: 5 of 5 dead twice and the report said 0 wipes). Every member dead
 // at the same time, however far apart their deaths were in the fight (PartyAllDead), is one wipe, counted once while it
 // lasts. Counted from Tick on the party's own read, every tick the run is not done, as the wipe return's latch is: a
@@ -55816,12 +55827,14 @@ inline bool LivingPlayer(const Facts& f)
 // bring, a route return, the death-loop pauses) count too. Idempotent within a tick (NoteWipes calls it again on its view).
 inline void CountFullWipe(Run& r, const Facts& f)
 {
-    bool const partyWiped = PartyAllDead(f);
+    bool const partyWiped = PartyAllDeadNow(f);
     if (partyWiped && !r.wiped && !r.windowWiped)
     {
         ++r.wipes;
         r.lastWipeMs = r.runMs;
         r.incidentWipeCounted = true;
+        if (!PartyAllDead(f))
+            r.windowWiped = true; // counted at a spirit's blow: her death's time can be noted after this count
     }
     r.wiped = partyWiped;
 }
@@ -58131,7 +58144,7 @@ inline void NoteWipes(Run& r, const Facts& f)
         r.pullLosFailedGuid = 0; // a lead death clears the latched sight failure
     // A wipe (the whole party dead: every bot and every real player) counts once, however long it lasts (CountFullWipe;
     // Tick counted it already on this tick's read where it saw it).
-    bool const partyWiped = PartyAllDead(f);
+    bool const partyWiped = PartyAllDeadNow(f);
     bool const windowWipe = !partyWiped && WindowWipe(r, f);
     if (windowWipe && !r.windowWiped && !r.wiped)
     {

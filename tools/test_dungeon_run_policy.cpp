@@ -47861,6 +47861,46 @@ static void TestSpiritOfRedemptionDeathsReachTheDeathCap()
     CHECK(r.note.find("a death loop: Healer died 3 times at this step") == 0);
 }
 
+// One full wipe is one, whatever comes later: the spirit's corpse read on a later tick is no second wipe. `spread`: the other four
+// died more than kWipeWindowMs apart, so the window never covers them. `paused`: the run counts on the paused read alone.
+static void TestSpiritOfRedemptionWipeThenCorpseIsOne(bool spread, bool paused)
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    (void)Tick(r, SpiritWipeParty());
+    std::vector<std::string> const four = {"Tanky", "Mage", "Rogue", "Hunter"};
+    Facts down = SpiritWipeParty();
+    if (spread)
+        for (std::size_t n = 1; n < four.size(); ++n)
+        {
+            Facts some = SpiritWipeParty();
+            some.deadNames.assign(four.begin(), four.begin() + n);
+            some.dead = static_cast<std::uint32_t>(n);
+            some.alive = 5 - some.dead;
+            (void)Tick(r, some);
+            (void)Tick(r, some, kWipeWindowMs);
+        }
+    if (paused)
+        r.state = State::Paused;
+    down.deadNames = four;
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    (void)Tick(r, down);
+    Facts corpses = down;
+    corpses.deadNames.push_back("Healer");
+    corpses.dead = 5;
+    corpses.alive = 0;
+    corpses.members.clear();
+    (void)Tick(r, corpses);
+    (void)Tick(r, corpses);
+    CHECK(r.wipes == 1);
+}
+
 // #909: a member back from the dead within walk reach of the lead bot gets no bring: the ordinary follow takes it.
 static void TestSelfReleasedMemberNearGetsNoBring()
 {
@@ -99327,6 +99367,12 @@ static void TestSpiritOfRedemptionHoldsTheNextPull()
     CHECK(r.note == "pull held: Wcpri is a Spirit of Redemption: no pull until it ends");
     f.members[1].spirit = false;
     CHECK(FirstOrder(r, f) == "pullback 7");
+    // Inside an event a hold's pull cannot wait: the spirit holds nothing.
+    Run event = Start(&plan);
+    event.eventOn = true;
+    f.members[1].spirit = true;
+    std::string order;
+    CHECK(!PullManaGateHold(event, f, 1000, order));
 }
 
 // Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
@@ -123206,6 +123252,9 @@ int main()
     TestSpiritOfRedemptionReleaseIsBrought(false);
     TestSpiritOfRedemptionReleaseIsBrought(true);
     TestSpiritOfRedemptionLastToFallIsAWipe();
+    TestSpiritOfRedemptionWipeThenCorpseIsOne(false, false);
+    TestSpiritOfRedemptionWipeThenCorpseIsOne(true, false);
+    TestSpiritOfRedemptionWipeThenCorpseIsOne(false, true);
     TestSpiritOfRedemptionDeathsReachTheDeathCap();
     TestSpiritOfRedemptionHoldsTheNextPull();
     TestSelfReleasedMemberWithAPlayerGetsNoBring();
