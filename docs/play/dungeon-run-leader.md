@@ -156,7 +156,7 @@ The loader skips rows it cannot use and names them in the server log: an unknown
 | `64` | `move` | Exact waypoint: the lead bot must stand on the point (1.5 yd, still 2 s). |
 | `256` | `loot`, `open`, `wait_object` | Gone from the world counts as done. |
 | `512` | `gossip` | Dead is done. |
-| `1024` | `pull` | Never defers an unreachable unit; pauses instead. |
+| `1024` | `pull` | Never defers an unreachable unit; pauses instead. It also pauses, rather than passing the unit, after two pulls the tank had to cancel beside the stand. |
 | `2048` | `open_proof`, `use_item_at` | The proof is a living creature. |
 | `4096` | `boss`, `gossip`, `lua` | `boss`: out of reach ends the step skipped, not paused (kept for rows written before the default waiver; a gate on the boss's own leg upgrades it to `262144`). `gossip`: an opener gone/dead with the door shut ends the step skipped, not paused. `lua`: without Tortulua (or an engine with run hooks) the row is skipped with that note instead of pausing. |
 | `8192` | `pull` | Pulls from the prior move stand. |
