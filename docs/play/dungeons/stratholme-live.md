@@ -136,6 +136,10 @@ earlier row, so the newest file in name order wins.
   and supplied the group 30 and post-boss rest fixes; full runs 4b and 6b supplied the patroller and rest fixes named
   above.
 
+## Rows for core 0.1.44
+
+Stratholme Live: the hall rows of the full run of 12-24, Cannon Master Willey dies first. These rows are not proven yet.
+
 ## Known limits
 
 - **Timmy the Cruel is a summoned boss.** He has no map spawn; if the Crimson Guardsman 20054070 dies without summoning
