@@ -10,6 +10,7 @@ doorNeedX	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items,
 doorNeedY	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedZ	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedCarrier	1586	no	skipped	6	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+doorNeedPicker	0	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedLockpick	1589	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 botKeysForPlayers	1592	no	skipped	2	not read by an RFC run (config copy (aiplayerbot.conf key read once per tick)): the Facts() default stands
 luaHooksOn	2365	no	skipped	2	not read by an RFC run (no lua rows; the host glue fills it each tick from the Tortulua run-hook availability): the Facts() default stands
@@ -255,6 +256,7 @@ summonSeen	1915	no	skipped	1	not read by an RFC run (rescue, fetch, return, rejo
 proofRead	1919	no	filled	2	TbRunFacts.cpp CoreStepWorld::ProofAt (#1035): the open_proof row's one `entries` entry within its radius of the row's point, a spawned game object (GameObject::isSpawned) or, with flag 2048, a living creature; read only when the lead is alive on the plan's map, the point in reach and its grid loaded, or the instance's done Secret Circle on Sunken Temple (#1107)
 proofUp	1920	no	filled	2	TbRunFacts.cpp CoreStepWorld::ProofAt (#1035): the open_proof row's one `entries` entry within its radius of the row's point, a spawned game object (GameObject::isSpawned) or, with flag 2048, a living creature; read only when the lead is alive on the plan's map, the point in reach and its grid loaded, or the instance's done Secret Circle on Sunken Temple (#1107)
 carrierHasItem	1921	no	skipped	5	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+carrierPicks	0	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 carrierHasEntryItem	1922	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 carrierBusy	1923	no	skipped	10	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 questStepsOn	2278	no	config	1	copied from TortoiseBots.Run.QuestSteps by TbRunFacts.cpp ReadConfig (default on); no quest row in the RFC plan

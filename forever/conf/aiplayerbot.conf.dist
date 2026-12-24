@@ -333,6 +333,7 @@ AiPlayerbot.DungeonRunPlayerLedAwayMinutes = 10
 AiPlayerbot.DungeonRunGiveItems = 1
 
 # AiPlayerbot.DungeonRunBotKeysForPlayers  (bool, PlayerbotAIConfig.cpp:308)
+#   only about handing out the plan's key items (and letting a player's tactical .bot order reach a bot of a running run, which then pauses): 0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key
 AiPlayerbot.DungeonRunBotKeysForPlayers = 0
 
 # AiPlayerbot.BotLfgGroups  (bool, PlayerbotAIConfig.cpp:309)

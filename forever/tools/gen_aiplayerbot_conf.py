@@ -100,6 +100,9 @@ TEMPLATE_NOTES = {
         "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",
     "AiPlayerbot.DungeonRunRaidAuraTactics":
         "1 (with DungeonRunAuraTactics on): the aura rules act in raids too. Off by default: they are unproven there",
+    "AiPlayerbot.DungeonRunBotKeysForPlayers":
+        "only about handing out the plan's key items (and letting a player's tactical .bot order reach a bot of a running run, which then pauses): "
+        "0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key",
     "AiPlayerbot.HunterSummonHawk":
         "off until the core checks that the hawk's target is still in the world; it can stop the server",
     "AiPlayerbot.HireBagsByLevel":
