@@ -43,5 +43,5 @@ enum class RouteKind : uint8_t
 // finished route that still fits is handed out once; anything else queues a search (at most one per bot) and answers
 // Pending.
 Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const& end, Answer& out,
-    RouteKind kind = RouteKind::FullPath);
+    RouteKind kind = RouteKind::FullPath, float maxLegYd = 0.0f);
 }

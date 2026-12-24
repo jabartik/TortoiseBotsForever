@@ -12,6 +12,7 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/travel/TownGuardNamePolicy.h"
 #include "playerbot/policy/travel/TravelGraphGenPolicy.h"
+#include "playerbot/policy/travel/TravelPathLegPolicy.h"
 
 #include "Map.h"
 
@@ -1940,7 +1941,7 @@ bool WorldPosition::cropPathTo(std::vector<WorldPosition>& path, const float max
 }
 
 //A sequential series of pathfinding attempts. Returns the complete path and if the patfinder eventually found a way to the destination.
-std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, uint8 maxAttempt) const
+std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, uint8 maxAttempt, const float maxLegYd) const
 {
     //We start at the end of the last path.
     WorldPosition currentPos = startPath.back();
@@ -1975,8 +1976,18 @@ std::vector<WorldPosition> WorldPosition::getPathFromPath(const std::vector<Worl
     //Limit the pathfinding attempts
     for (uint32 i = 0; i < maxAttempt; i++)
     {
+        // One search covers at most a core-default path leg (296 yd); a longer
+        // walk continues from the leg end in the next attempt.
+        WorldPosition stepTarget = *this;
+        if (maxLegYd > 0.0f)
+        {
+            ai::TravelPathLeg const leg = ai::TravelPathLegTo(currentPos.getX(), currentPos.getY(), currentPos.getZ(),
+                getX(), getY(), getZ(), maxLegYd);
+            if (leg.clamped)
+                stepTarget = WorldPosition(getMapId(), leg.x, leg.y, leg.z, getO());
+        }
         //Try to pathfind to this position.
-        subPath = getPathStepFrom(currentPos, pathfinder, bot);
+        subPath = stepTarget.getPathStepFrom(currentPos, pathfinder, bot);
 
         //If we could not find a path return what we have now.
         if (subPath.empty() || currentPos.distance(subPath.back()) < sPlayerbotAIConfig.targetPosRecalcDistance)

@@ -121,6 +121,7 @@ namespace ai
             cachedMovePathType = other.cachedMovePathType;
             positionMoveFailMs = other.positionMoveFailMs;
             followFarLockUntilMs = other.followFarLockUntilMs;
+            travelPathLockUntilMs = other.travelPathLockUntilMs;
             routePending = other.routePending;
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
@@ -317,6 +318,9 @@ namespace ai
         // WorldTimer ms until which a far follow (Follow, > sightDistance) does not ask another full path after a
         // failed or long search (ai/playerbot/policy/follow/FollowFarPathPolicy.h). 0 = no lock; clear() leaves it alone.
         uint32 followFarLockUntilMs = 0;
+        // WorldTimer ms until which a travel target move does not ask another long path after a failed or long search
+        // (ai/playerbot/policy/travel/TravelPathLegPolicy.h). 0 = no lock; clear() leaves it alone.
+        uint32 travelPathLockUntilMs = 0;
         // The last MoveTo2 left the bot waiting for its long route from the travel path workers: no move was made, so
         // the travel action's no-progress watch does not count this wait as a stand.
         bool routePending = false;

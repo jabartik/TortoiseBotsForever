@@ -389,12 +389,12 @@ namespace ai
         std::vector<WorldPosition> PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const;
         std::vector<WorldPosition> getPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath = false) const;
         std::vector<WorldPosition> GetPathStepFrom(const WorldPosition& startPos, const Unit* bot, bool forceNormalPath = false) const { return getPathStepFrom(startPos, bot, forceNormalPath); }
-        std::vector<WorldPosition> getPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, const uint8 maxAttempt = 40) const;
-        std::vector<WorldPosition> GetPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, const uint8 maxAttempt = 40) const { return getPathFromPath(startPath, bot, maxAttempt); }
-        std::vector<WorldPosition> getPathFrom(const WorldPosition& startPos, const Unit* bot) { return getPathFromPath({ startPos }, bot); };
-        std::vector<WorldPosition> GetPathFrom(const WorldPosition& startPos, const Unit* bot) { return getPathFrom(startPos, bot); }
-        std::vector<WorldPosition> getPathTo(WorldPosition endPos, const Unit* bot) const { return endPos.getPathFrom(*this, bot); }
-        std::vector<WorldPosition> GetPathTo(WorldPosition endPos, const Unit* bot) const { return getPathTo(endPos, bot); }
+        std::vector<WorldPosition> getPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, const uint8 maxAttempt = 40, const float maxLegYd = 0.0f) const;
+        std::vector<WorldPosition> GetPathFromPath(const std::vector<WorldPosition>& startPath, const Unit* bot, const uint8 maxAttempt = 40, const float maxLegYd = 0.0f) const { return getPathFromPath(startPath, bot, maxAttempt, maxLegYd); }
+        std::vector<WorldPosition> getPathFrom(const WorldPosition& startPos, const Unit* bot, const float maxLegYd = 0.0f) { return getPathFromPath({ startPos }, bot, 40, maxLegYd); };
+        std::vector<WorldPosition> GetPathFrom(const WorldPosition& startPos, const Unit* bot, const float maxLegYd = 0.0f) { return getPathFrom(startPos, bot, maxLegYd); }
+        std::vector<WorldPosition> getPathTo(WorldPosition endPos, const Unit* bot, const float maxLegYd = 0.0f) const { return endPos.getPathFrom(*this, bot, maxLegYd); }
+        std::vector<WorldPosition> GetPathTo(WorldPosition endPos, const Unit* bot, const float maxLegYd = 0.0f) const { return getPathTo(endPos, bot, maxLegYd); }
         bool isPathTo(const std::vector<WorldPosition>& path, float const maxDistance = 0, float const maxZDistance = 2.0f) const;
         bool IsPathTo(const std::vector<WorldPosition>& path, float const maxDistance = 0, float const maxZDistance = 2.0f) const { return isPathTo(path, maxDistance, maxZDistance); }
         bool cropPathTo(std::vector<WorldPosition>& path, const float maxDistance = 0) const;

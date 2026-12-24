@@ -21,6 +21,7 @@
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/TravelLegChainPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "playerbot/policy/travel/TravelPathLegPolicy.h"
 #include "playerbot/policy/travel/FlightErrandPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -1986,16 +1987,34 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     if (bot->isMoving() && AI_VALUE2(time_t, "manual time", "travel step until") > time(0))
         return true;
 
+    // A failed or long path search is not repeated at once; the bot waits a few seconds instead of asking again every tick.
+    LastMovement& legMove = AI_VALUE(LastMovement&, "last movement");
+    std::uint32_t const moveNow = WorldTimer::getMSTime();
+    if (!ai::TravelPathLegAllowed(legMove.travelPathLockUntilMs, moveNow))
+    {
+        SetDuration(sPlayerbotAIConfig.reactDelay);
+        return true;
+    }
+
     TravelNodeMap::LastRouteFail().clear();
     bool const wasMoving = bot->isMoving();
     int32 const remainBefore = (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
         ? bot->movespline->timeRemaining() : -1;
+    std::uint32_t const moveStarted = WorldTimer::getMSTime();
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
+    std::uint32_t const moveTook = WorldTimer::getMSTime() - moveStarted;
+    bool const pathFailed = !canMove && (legMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE ||
+        legMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY ||
+        legMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH);
+    if (canMove || pathFailed)
+        legMove.travelPathLockUntilMs = ai::TravelPathLegLockAfter(canMove, moveTook, moveStarted);
+    else if (moveTook >= ai::kTravelPathSlowMs)
+        legMove.travelPathLockUntilMs = moveStarted + ai::kTravelPathLockMs;
     if (canMove)
     {
         // Record the travel destination itself (not this leg's staging point, e.g. a lift foot on the way): a
         // replacement order is told by the target changing, not by the leg ending somewhere else.
-        LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+        LastMovement& lastMove = legMove;
         lastMove.travelDestSet = true;
         lastMove.travelDestMapId = location.GetMapId();
         lastMove.travelDestX = location.getX();

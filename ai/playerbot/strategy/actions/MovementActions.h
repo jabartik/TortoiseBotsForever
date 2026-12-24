@@ -304,7 +304,8 @@ namespace ai
             const WorldPosition& endPosition,
             Unit* mover,
             LastMovement& lastMove,
-            bool& routePending);
+            bool& routePending,
+            const float maxLegYd = 0.0f);
 
         bool HandleSpecialMovement(TravelPath& path);
 
