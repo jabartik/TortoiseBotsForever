@@ -1754,6 +1754,71 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
     return {};
 }
 
+namespace
+{
+struct DoorPick
+{
+    uint32 triggerId = 0;
+    uint32 safeLocId = 0;
+    float pickedYd = 0.0f;    // the bot to the picked door
+    float nearestYd = 1.0e9f; // the bot to the nearest door into that map
+};
+
+// The door on the bot's map into the player's that lands nearest him (PickPortalDoor). Read from where he stands now.
+DoorPick PortalDoorFor(Player* me, Player* master)
+{
+    std::vector<PortalDoor> doors;
+    std::vector<std::pair<uint32, uint32>> ids;
+    DoorPick pick;
+    for (AreaTriggerEntry const* at : sAreaTriggerStore)
+    {
+        if (uint32(at->ContinentID) != me->GetMapId())
+            continue;
+        AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(at->ID);
+        if (!target || target->Loc.GetMapId() != master->GetMapId())
+            continue;
+        float const botYd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
+        float const farSideYd = master->GetExactDist(target->Loc.GetPositionX(), target->Loc.GetPositionY(), target->Loc.GetPositionZ());
+        doors.push_back({ botYd, farSideYd });
+        ids.emplace_back(at->ID, target->ID);
+        pick.nearestYd = std::min(pick.nearestYd, botYd);
+    }
+    int const best = PickPortalDoor(doors);
+    if (best < 0)
+        return pick;
+    pick.triggerId = ids[std::size_t(best)].first;
+    pick.safeLocId = ids[std::size_t(best)].second;
+    pick.pickedYd = doors[std::size_t(best)].botYd;
+    return pick;
+}
+}
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+namespace
+{
+// The way from the door is long and nothing is going on: the bot appears next to its player, by the summon's own teleport.
+void SummonAfterEntry(Player* me, ObjectGuid playerGuid)
+{
+    Player* const player = ObjectAccessor::FindPlayer(playerGuid);
+    if (!player || !player->IsInWorld() || player->IsBeingTeleported() || !me->IsInWorld())
+        return;
+    bool fighting = me->IsInCombat() || player->IsInCombat();
+    if (Group* const group = player->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                fighting = fighting || (member->IsInWorld() && member->GetMap() == player->GetMap() && member->IsInCombat());
+    InstanceMap* const copy = player->GetMap()->ToInstanceMap();
+    InstanceScript* const script = copy ? copy->GetInstanceScript() : nullptr;
+    if (!SummonsAfterEntry(me->GetExactDist(player), me->GetMap() == player->GetMap(), player->IsAlive(), fighting,
+            script && script->IsEncounterInProgress()))
+        return;
+    h3::Rec rec("summon");
+    bool const started = h4::TeleportBotNextTo(me, player, false, rec, nullptr, false, false, false, true).started;
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} is {} to {} after its entry", me->GetName(), started ? "summoned" : "not summoned", player->GetName());
+}
+}
+#endif
+
 void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 {
     Entry& e = bot.entry;
@@ -1797,6 +1862,10 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         if (e.triggerId && instanceId && (!s_entryTriggers.Find(me->GetMapId(), instanceId) || (landedScript && landedScript->GetEntranceLocation() == 0)))
             s_entryTriggers.Set(me->GetMapId(), instanceId, me->GetMap()->GetWeakPtr(), e.triggerId);
         TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) via {} (trigger {})", me->GetName(), e.targetMap, instanceId, bot.entered, e.triggerId);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (e.portal)
+            SummonAfterEntry(me, e.leader);
+#endif
         bot.entry = Entry();
         return;
     }
@@ -1870,6 +1939,11 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 return;
             case enterpure::Follow::Wait:
                 leaderIn = false;
+                if (e.portal && leader && leader->IsBeingTeleported() && (e.loadingMs += 500) > kEntryLoadingWaitMs)
+                {
+                    FailEntry(bot, "leader-refused", "you were still loading after 15 s");
+                    return;
+                }
                 break;
             case enterpure::Follow::Ready:
                 e.instanceId = state.leaderInstance;   // the copy the landing is checked against (0: not an instance)
@@ -2005,6 +2079,16 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         return;
     }
 
+    // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
+    if (e.portal && leaderIn)
+        if (Player* const player = ObjectAccessor::FindPlayer(e.leader); player && player->IsInWorld() && player->GetMapId() == e.targetMap)
+            if (DoorPick const door = PortalDoorFor(me, player); door.triggerId)
+            {
+                e.triggerId = door.triggerId;
+                e.safeLocId = door.safeLocId;
+                e.direct = door.pickedYd > kPortalFollowYd;
+            }
+
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
     if (!at)
     {
@@ -2057,7 +2141,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     {
         // D1's fallback: the handler's last step without the walk (MiscHandler.cpp:796-802): the instance's entrance when it names one, else the trigger's target.
         AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(e.triggerId);
-        WorldSafeLocsEntry const* entrance = me->GetInstanceEntrance(e.targetMap);
+        WorldSafeLocsEntry const* entrance = e.portal ? nullptr : me->GetInstanceEntrance(e.targetMap);   // the player's wing, not the copy's entrance
         bool const started = target && (entrance ? me->TeleportTo(entrance->Loc, TELE_TO_NOT_LEAVE_TRANSPORT) : me->TeleportTo(target->Loc, TELE_TO_NOT_LEAVE_TRANSPORT));
         if (!started)
         {
@@ -3321,36 +3405,20 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     };
     if (!follows(0.0f))
         return false;
-    // The portals in reach of the bot that lead to the player's map; of those, the one whose far side he stands nearest.
-    uint32 triggerId = 0;
-    float portalYd = 0.0f;
-    float bestFarSideYd = 1.0e9f;
-    for (AreaTriggerEntry const* at : sAreaTriggerStore)
-    {
-        if (uint32(at->ContinentID) != me->GetMapId())
-            continue;
-        AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(at->ID);
-        if (!target || target->Loc.GetMapId() != master->GetMapId())
-            continue;
-        float const botYd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
-        float const farSideYd = master->GetExactDist(target->Loc.GetPositionX(), target->Loc.GetPositionY(), target->Loc.GetPositionZ());
-        if (BetterPortal(botYd, farSideYd, bestFarSideYd))
-        {
-            triggerId = at->ID;
-            portalYd = botYd;
-            bestFarSideYd = farSideYd;
-        }
-    }
-    if (!triggerId || !follows(portalYd))
+    // The door into the player's wing, once the bot stands at one of the dungeon's doors.
+    DoorPick const door = PortalDoorFor(me, master);
+    if (!door.triggerId || !follows(door.nearestYd))
     {
         bot.portalTriedInstance = master->GetInstanceId();   // no door in reach, and a bot without its engine gets no nearer: not searched again
         return false;
     }
+    uint32 const triggerId = door.triggerId;
     bot.portalTriedInstance = master->GetInstanceId();
     EntryStart const started = StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false);
     if (started.code.empty())
     {
         bot.entry.portal = true;
+        bot.entry.direct = door.pickedYd > kPortalFollowYd;
         return true;
     }
     TC_LOG_INFO("tortoisebots", "BotMgr: {} does not follow {} through area trigger {}: {}", me->GetName(), master->GetName(), triggerId, started.text);

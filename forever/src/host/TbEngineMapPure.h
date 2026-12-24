@@ -2,7 +2,10 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -39,11 +42,43 @@ inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool mast
         portalYd <= kPortalFollowYd;
 }
 
-// Of the portals within reach of the bot, the one whose far side is nearest the player: two doors of one building can stand closer to each
-// other than the bot stands to the one he used (Scarlet Monastery's Library and Armory, 23 yd apart, one map).
-inline bool BetterPortal(float botYd, float playerFromFarSideYd, float bestFarSideYd)
+// Which door a bot takes to its player inside: of all the doors from the bot's map into his, the one whose far side is nearest
+// him, once the bot stands at any of them (a dungeon with several wings has its doors in one place outside). A door past the
+// bot's reach is not walked to: the entry takes it straight there. -1: the bot stands at no door.
+struct PortalDoor
 {
-    return botYd <= kPortalFollowYd && playerFromFarSideYd < bestFarSideYd;
+    float botYd = 0.0f;                 // the bot to the door outside
+    float playerFromFarSideYd = 0.0f;   // the player to where the door lands
+};
+inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
+{
+    int best = -1;
+    bool atADoor = false;
+    for (std::size_t i = 0; i < doors.size(); ++i)
+    {
+        atADoor = atADoor || doors[i].botYd <= kPortalFollowYd;
+        if (best < 0 || doors[i].playerFromFarSideYd < doors[static_cast<std::size_t>(best)].playerFromFarSideYd)
+            best = static_cast<int>(i);
+    }
+    return atADoor ? best : -1;
+}
+
+// A bot that came in through a portal to its player and still has a long way to him is summoned next to him, when the summon
+// rules allow it: the same copy, the player alive, nobody of the party fighting, no boss fight.
+constexpr float kEntrySummonYd = 150.0f;
+constexpr std::uint32_t kEntryLoadingWaitMs = 15000;   // a player still loading is waited for this long
+inline bool SummonsAfterEntry(float wayYd, bool sameCopy, bool playerAlive, bool partyInCombat, bool bossFight)
+{
+    return wayYd > kEntrySummonYd && sameCopy && playerAlive && !partyInCombat && !bossFight;
+}
+
+// The one line of a run that starts with members far away; empty with none.
+inline std::string FarMembersLine(std::vector<std::string> const& names)
+{
+    std::string list;
+    for (std::string const& name : names)
+        list += (list.empty() ? "" : ", ") + name;
+    return list.empty() ? list : "waiting for " + list + " (over 150 yd away)";
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the

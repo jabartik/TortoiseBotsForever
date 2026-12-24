@@ -8,7 +8,6 @@
 #include <vector>
 
 using TortoiseBots::EngineKeptOnOtherMap;
-using TortoiseBots::BetterPortal;
 using TortoiseBots::FollowsThroughPortal;
 using TortoiseBots::RemembersCopy;
 using TortoiseBots::MovementOrder;
@@ -317,11 +316,26 @@ int main()
 
     TestThePlayersMovementOrder();
 
-    // Two doors within reach (Scarlet Monastery's Library and Armory, 23 yd apart): the one whose far side is by the player, not the
-    // one nearest the bot (args: bot's yards to the door, the player's yards from its far side, the best so far).
-    Check(BetterPortal(30.0f, 5.0f, 1400.0f), "the door the player used wins over a nearer door");
-    Check(!BetterPortal(7.0f, 1400.0f, 5.0f), "the nearer door into another wing does not");
-    Check(!BetterPortal(41.0f, 5.0f, 1400.0f), "a door out of reach is none");
+    // Live 2026-12-24 (Scarlet Monastery): the bots stood by the Graveyard door, their player in the Armory. Two wings.
+    {
+        using TortoiseBots::PickPortalDoor;
+        Check(PickPortalDoor({{3.0f, 1400.0f}, {60.0f, 20.0f}}) == 1, "the wing the player is in, though its door is past reach");
+        Check(PickPortalDoor({{60.0f, 1400.0f}, {3.0f, 20.0f}}) == 1, "the near door that is his");
+        Check(PickPortalDoor({{41.0f, 20.0f}, {900.0f, 1400.0f}}) == -1, "a bot at none of the doors takes none");
+        Check(PickPortalDoor({}) == -1, "no door");
+        // Two doors in reach (Library and Armory, 23 yd apart): the one by the player, not the one by the bot.
+        Check(PickPortalDoor({{7.0f, 1400.0f}, {30.0f, 5.0f}}) == 1, "the door the player used wins over a nearer door");
+        using TortoiseBots::SummonsAfterEntry;
+        Check(SummonsAfterEntry(1200.0f, true, true, false, false), "a long way, all quiet: summoned");
+        Check(!SummonsAfterEntry(150.0f, true, true, false, false), "150 yd is walked");
+        Check(!SummonsAfterEntry(1200.0f, false, true, false, false), "another copy");
+        Check(!SummonsAfterEntry(1200.0f, true, false, false, false), "a dead player");
+        Check(!SummonsAfterEntry(1200.0f, true, true, true, false), "the party fights");
+        Check(!SummonsAfterEntry(1200.0f, true, true, false, true), "a boss fight");
+        using TortoiseBots::FarMembersLine;
+        Check(FarMembersLine({}).empty(), "nobody far: no line");
+        Check(FarMembersLine({"Ab", "Cd"}) == "waiting for Ab, Cd (over 150 yd away)", "one line names them");
+    }
 
     // A party that formed inside a dungeon has no copy written down (args: a real player in the party, the copy is the party's own,
     // the copy's id, the id the party has): its copy is recorded, and nobody else's ever.
