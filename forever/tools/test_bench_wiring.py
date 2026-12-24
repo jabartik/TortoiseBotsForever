@@ -112,12 +112,21 @@ class BenchWiringTest(unittest.TestCase):
         # The bot is beside the dummy before anything moves it or attacks.
         tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
         self.assertLess(tick.index("bot->GetMap() != dummy->GetMap()"), tick.index("spellcheck::Step("))
-        self.assertLess(tick.index("run::BotInRunningRun(bot)"), tick.index("spellcheck::Step("))
+        self.assertLess(tick.index("run::BotInLiveRun(bot)"), tick.index("spellcheck::Step("))
         hit = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
         self.assertIn("spellcheck::OnHit(", hit)
         self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
         for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn(".tb spellcheck <bot>", read(rel), rel)
+
+    def test_spell_check_prints_its_one_verdict(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        # Before the casts and after them, both with the compiled-in reference; no second judgement or line beside it.
+        self.assertEqual(cpp.count("SpellVerdict(s.botName, bot->GetLevel(),"), 2)
+        self.assertEqual(cpp.count("s.data, TheReference(), "), 2)
+        self.assertIn("Report(s, line.text);", cpp)
+        for own in ("CheckData(", "Judge(", "ResultLine(", "DataLine("):
+            self.assertNotIn(own, cpp)
 
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_pure_checks_build_and_pass(self):

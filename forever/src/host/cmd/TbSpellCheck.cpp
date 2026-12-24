@@ -5,12 +5,10 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
-#include "host/TbDashboardAutostartPure.h"
 #include "host/TbSpellHelpers.h"
 #include "host/data/TbSpellReference.gen.h"
 
 #include "Chat.h"
-#include "Config.h"
 #include "Creature.h"
 #include "DB2Stores.h"
 #include "GitRevision.h"
@@ -24,7 +22,6 @@
 #include "WorldSession.h"
 
 #include <cmath>
-#include <fstream>
 #include <map>
 #include <vector>
 
@@ -234,8 +231,8 @@ double TargetFactor(Player* bot, Creature* dummy, SpellInfo const* info)
     return factor * sSpellMgr->GetClassicVersusFactor(info->Id, ClassicVersusBonus::Kind::Damage, dummy);
 }
 
-// The expectation as things stand right now (procs come and go), averaged over the casts.
-void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r, uint32 sample)
+// The expectation as things stand when the spell is picked, on the clean dummy.
+void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r)
 {
     Range hit, tick;
     double hitBonus = 0.0, tickBonus = 0.0;
@@ -261,11 +258,10 @@ void Expect(Player* bot, Creature* dummy, SpellInfo const* info, SpellResult& r,
     r.tickShare = Unit::ClassicTickResistShare(info, true);
     double const armor = TargetFactor(bot, dummy, info);
     double const direct = armor * (1.0 - r.resist), periodic = armor * (1.0 - r.resist * r.tickShare);
-    double const old = double(sample), now = 1.0 / (old + 1.0);
-    r.hit = Scale(Add(Scale(r.hit, old), Scale(hit, direct)), now);
-    r.tick = Scale(Add(Scale(r.tick, old), Scale(tick, periodic)), now);
-    r.hitBonus = (r.hitBonus * old + hitBonus * direct) * now;
-    r.tickBonus = (r.tickBonus * old + tickBonus * periodic) * now;
+    r.hit = Scale(hit, direct);
+    r.tick = Scale(tick, periodic);
+    r.hitBonus = hitBonus * direct;
+    r.tickBonus = tickBonus * periodic;
     r.critMult = double(Unit::SpellCriticalDamageBonus(bot, info, kProbe, dummy)) / kProbe;      // of a tick
     r.ticks = period ? uint32(std::max(info->CalcDuration(bot), 0)) / period +
         (info->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD) ? 1u : 0u) : 0u;
@@ -276,8 +272,6 @@ std::vector<SpellInfo const*> Pick(Player* bot, Args const& args)
 {
     std::map<std::string, SpellInfo const*> picked;
     ChrClassesEntry const* own = sChrClassesStore.LookupEntry(bot->GetClass());
-    uint32 wantedId = 0;
-    bool const byId = ParseNumber(args.spell, wantedId);
     for (auto const& entry : bot->GetSpellMap())
     {
         if (entry.second.state == PLAYERSPELL_REMOVED || entry.second.disabled)
@@ -292,7 +286,7 @@ std::vector<SpellInfo const*> Pick(Player* bot, Args const& args)
             if (!own || info->SpellFamilyName != own->SpellClassSet || !(f.direct || f.periodic || f.triggered || f.groundArea))
                 continue;
         }
-        else if (byId ? info->Id != wantedId : name != args.spell)
+        else if (name != args.spell)
             continue;
         SpellInfo const*& best = picked[name];
         if (!best || info->SpellLevel > best->SpellLevel || (info->SpellLevel == best->SpellLevel && info->Id > best->Id))
@@ -319,7 +313,7 @@ struct Session
 
     SpellInfo const* info = nullptr;        // the spell being measured
     SpellResult result;
-    std::string warning;
+    std::vector<DataRow> data;              // the core's numbers of it
     uint32 wanted = 0, attempts = 0, landed = 0;
     bool waiting = false;
     uint32 waitMs = 0;
@@ -339,12 +333,15 @@ void Report(Session const& s, std::string const& line)
             ChatHandler(gm->GetSession()).SendSysMessage(line);
 }
 
-void Finish(Session& s)
+void Print(Session& s, SpellLine const& line)
 {
-    std::string why;
-    Verdict const verdict = Judge(s.result, why);
-    ++(verdict == Verdict::Pass ? s.pass : verdict == Verdict::Fail ? s.fail : s.skip);
-    Report(s, ResultLine(s.botName, s.info->Id, NameOf(s.info), s.result) + s.warning);
+    ++(line.verdict == Verdict::Pass ? s.pass : line.verdict == Verdict::Fail ? s.fail : s.skip);
+    Report(s, line.text);
+}
+
+void Finish(Session& s, Player* bot)
+{
+    Print(s, SpellVerdict(s.botName, bot->GetLevel(), s.info->Id, NameOf(s.info), s.data, TheReference(), &s.result));
     s.info = nullptr;
 }
 
@@ -356,40 +353,6 @@ void Skip(Session& s, SpellInfo const* info, std::string const& reason)
 }
 
 bool Held(Creature* dummy) { return dummy->IsInCombat() && !dummy->IsInEvadeMode(); }
-
-// The next spell: its data against the reference first, then how many casts a judgement takes.
-void Next(Session& s, Player* bot, Creature* dummy)
-{
-    SpellInfo const* info = s.spells[s.next++];
-    Facts const facts = FactsOf(info);
-    if (char const* reason = SkipReason(facts))
-        return Skip(s, info, reason);
-    std::vector<DataRow> const rows = DataRows(info);
-    std::string diff;
-    DataState const state = CheckData(rows, TheReference(), diff);
-    if (state != DataState::Same)
-    {
-        ++(state == DataState::Differs ? s.fail : s.skip);
-        return Report(s, DataLine(s.botName, info->Id, NameOf(info), state, diff));
-    }
-    if (dummy->IsImmunedToDamage(bot, info))
-        return Skip(s, info, "immune");
-
-    s.result = SpellResult{};
-    s.result.direct = facts.direct;
-    s.result.dot = facts.periodic;
-    Expect(bot, dummy, info, s.result, 0);
-    s.wanted = CastsWanted(s.result, s.casts);
-    if (!s.wanted)
-        return Skip(s, info, "not-enough-spell-power-to-judge");
-    // A plain direct nuke: one damage effect, a school, a cast time.
-    s.warning = facts.direct && !facts.periodic && !s.result.floor && rows.size() == 1 && info->GetSchoolMask() != SPELL_SCHOOL_MASK_NORMAL
-        ? CastTimeWarning(rows[0].coeff, rows[0].castMs, ClassicSpellValue::LevelPenalty(int32(info->SpellLevel))) : std::string();
-    s.info = info;
-    s.attempts = s.landed = 0;
-    s.waiting = false;
-    s.waitMs = 0;
-}
 
 // Cooldowns, resources, a clean dummy, and the spot the spell is cast from: behind the dummy in melee, or the arrival spot.
 void Prepare(Session& s, Player* bot, Creature* dummy)
@@ -420,10 +383,37 @@ void Prepare(Session& s, Player* bot, Creature* dummy)
     bot->Attack(dummy, !ranged);            // on-next-swing spells land with the swing
 }
 
+// The next spell: its data against the reference first, then how many casts a judgement takes.
+void Next(Session& s, Player* bot, Creature* dummy)
+{
+    SpellInfo const* info = s.spells[s.next++];
+    Facts const facts = FactsOf(info);
+    if (char const* reason = SkipReason(facts))
+        return Skip(s, info, reason);
+    s.data = DataRows(info);
+    SpellLine const data = SpellVerdict(s.botName, bot->GetLevel(), info->Id, NameOf(info), s.data, TheReference(), nullptr);
+    if (!data.text.empty())
+        return Print(s, data);
+    if (dummy->IsImmunedToDamage(bot, info))
+        return Skip(s, info, "immune");
+
+    s.info = info;
+    Prepare(s, bot, dummy);
+    s.result = SpellResult{};
+    s.result.direct = facts.direct;
+    s.result.dot = facts.periodic;
+    Expect(bot, dummy, info, s.result);
+    s.wanted = CastsWanted(s.result, s.casts);
+    if (!s.wanted)
+        return Skip(s, info, "not-enough-spell-power-to-judge");
+    s.attempts = s.landed = 0;
+    s.waiting = false;
+    s.waitMs = 0;
+}
+
 void Cast(Session& s, Player* bot, Creature* dummy)
 {
     Prepare(s, bot, dummy);
-    Expect(bot, dummy, s.info, s.result, s.result.casts);
     s.attempt = Attempt{};
     s.hitRolled = s.crit = false;
     s.held = Held(dummy);
@@ -441,7 +431,7 @@ void Cast(Session& s, Player* bot, Creature* dummy)
         Skip(s, s.info, res == SPELL_FAILED_NO_POWER ? std::string("resource-never-enough")
             : std::string("cast-refused:") + EnumUtils::ToConstant(res));
     else if (++s.attempts >= s.wanted * 3)
-        Finish(s);
+        Finish(s, bot);
 }
 
 // The cast is over: the hit or the miss is in, and damage over time has run out.
@@ -459,7 +449,7 @@ void Collect(Session& s, Player* bot, Creature* dummy)
     if (Record(s.result, a))
         ++s.landed;
     if (s.landed >= s.wanted || s.attempts >= s.wanted * 3)
-        Finish(s);
+        Finish(s, bot);
 }
 } // namespace
 
@@ -478,20 +468,15 @@ std::shared_ptr<Session> Open(Player* bot, Args const& args, ObjectGuid requeste
 
 std::string Export(Player* bot, Args const& args)
 {
-    std::string const path = dashboard_autostart::EffectiveLogsDir(sConfigMgr->GetStringDefault("LogsDir", "")) +
-        "/spell-reference-" + std::to_string(bot->GetClass()) + ".tsv";
-    std::ofstream file(path);
     uint32 rows = 0;
     for (SpellInfo const* info : Pick(bot, args))
         if (!SkipReason(FactsOf(info)))
             for (DataRow const& row : DataRows(info))
             {
-                std::string const line = FormatRow(row);
-                TC_LOG_INFO("tortoisebots", "[SPELLREF] {}", line);
-                file << line << '\n';
+                TC_LOG_INFO("tortoisebots", "[SPELLREF] {}", FormatRow(row));
                 ++rows;
             }
-    return "spellcheck export rows=" + std::to_string(rows) + " file=" + (file ? path : std::string("failed,see-[SPELLREF]-log-lines"));
+    return "spellcheck export rows=" + std::to_string(rows) + " in-the-server-log-as-[SPELLREF]";
 }
 
 bool Step(Session& s, Player* bot, Creature* dummy, uint32 diff)

@@ -57,15 +57,24 @@ int main()
     // Core data against the reference file: the ticket's proof that a deliberately broken coefficient FAILs.
     std::vector<DataRow> now{ ref.at({ 900001u, 0u }) };
     CHECK(CheckData(now, ref, diff) == DataState::Same && diff.empty());
+    // The command's own verdict: a good measurement does not save data that is not the reference's.
+    SpellResult landed = Nuke(200.0);
+    Cast(landed, 0.857, 22);
+    auto const verdictOf = [&](std::uint32_t level, std::vector<DataRow> const& data, SpellResult const* measured)
+    {
+        return SpellVerdict("Bot", level, 900001, "Test Bolt", data, ref, measured);
+    };
+    CHECK(verdictOf(60, now, &landed).verdict == Verdict::Pass);
+    CHECK(verdictOf(60, now, nullptr).text.empty());                        // the data holds: cast it
     now[0].coeff = 0.429;
-    CHECK(CheckData(now, ref, diff) == DataState::Differs);
-    CHECK(diff == "coefficient 0.857 -> 0.429 (reference core a7675fb9b7)");
-    CHECK(DataLine("Bot", 900001, "Test Bolt", DataState::Differs, diff).find(
+    CHECK(verdictOf(60, now, &landed).verdict == Verdict::Fail);
+    CHECK(verdictOf(60, now, nullptr).text.find(
         "[SPELLCHECK] FAIL data: coefficient 0.857 -> 0.429 (reference core a7675fb9b7) bot=Bot spell=900001") == 0);
+    now[0].coeff = 0.857;
+    CHECK(verdictOf(51, now, nullptr).verdict == Verdict::Skip);
+    CHECK(verdictOf(51, now, nullptr).text.find("reason=level-60-only") != std::string::npos);
     now[0].spell = 900003;
-    CHECK(CheckData(now, ref, diff) == DataState::Missing);
-    CHECK(DataLine("Bot", 900003, "New", DataState::Missing, diff).find("[SPELLCHECK] SKIP bot=Bot spell=900003") == 0);
-    CHECK(DataLine("Bot", 900003, "New", DataState::Missing, diff).find("reason=no-reference") != std::string::npos);
+    CHECK(verdictOf(60, now, nullptr).text.find("reason=no-reference") != std::string::npos);
 
     // What the exporter writes, the reader reads back.
     Reference again;
@@ -134,10 +143,6 @@ int main()
     CHECK(!Record(none, miss) && none.misses == 1);
     CHECK(Judge(none, why) == Verdict::Skip && why == "every-cast-missed");
 
-    // A plain nuke far off its cast time is warned about, never failed for it.
-    CHECK(CastTimeWarning(0.857, 3000, 1.0).empty());
-    CHECK(CastTimeWarning(0.429, 3000, 1.0).find(" WARN coefficient=0.429 cast-time-says=0.857") == 0);
-
     Facts f;
     CHECK(std::string(SkipReason(f)) == "no-damage");
     f.triggered = true;
@@ -147,8 +152,8 @@ int main()
     f.stealth = true;
     CHECK(std::string(SkipReason(f)) == "needs-stealth");
 
-    Args a = ParseArgs({ "Bot", "Shadow", "Bolt", "casts=8", "level=60" });
-    CHECK(a.ok && a.bot == "Bot" && a.spell == "shadow bolt" && a.casts == 8 && a.level == 60 && !a.exportData);
+    Args a = ParseArgs({ "Bot", "Shadow", "Bolt", "casts=8" });
+    CHECK(a.ok && a.bot == "Bot" && a.spell == "shadow bolt" && a.casts == 8 && !a.exportData);
     a = ParseArgs({ "Bot", "export" });
     CHECK(a.ok && a.exportData && a.spell.empty() && a.casts == kDefaultCasts);
     CHECK(!ParseArgs({}).ok && !ParseArgs({ "Bot", "casts=0" }).ok && !ParseArgs({ "Bot", "casts=99" }).ok);

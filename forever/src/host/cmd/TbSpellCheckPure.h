@@ -22,6 +22,7 @@ constexpr double kCritTickOverHi = 1.25;        // a tick this far over the high
 constexpr double kZFail = 3.02;                 // two-sided 0.25 %: hit and dot together stay under 0.5 % false FAIL per spell
 constexpr double kZCatch = 1.645;               // a halved coefficient is caught in 95 %
 constexpr double kFloor = 0.5;                  // a weapon hit: at least half of weapon damage plus the flat part
+constexpr std::uint32_t kJudgedLevel = 60;      // below it a level 63 dummy resists more than the cast count allows for
 
 inline std::string Fixed(double value, int digits = 1)
 {
@@ -102,15 +103,6 @@ inline DataState CheckData(std::vector<DataRow> const& now, Reference const& ref
             }
     }
     return DataState::Same;
-}
-
-// A plain direct nuke whose coefficient is far from cast time / 3.5 (with the low-level `penalty`): worth a look, never a FAIL.
-inline std::string CastTimeWarning(double coeff, std::uint32_t castMs, double penalty)
-{
-    double const usual = std::clamp<double>(castMs, 1500.0, 3500.0) / 3500.0 * penalty;
-    if (coeff <= 0.0 || !castMs || std::fabs(coeff - usual) <= 0.25 * usual)
-        return "";
-    return " WARN coefficient=" + Fixed(coeff, 3) + " cast-time-says=" + Fixed(usual, 3);
 }
 
 // ---- what lands against what the core's data promises ----
@@ -276,9 +268,8 @@ struct Args
     bool ok = false;
     bool exportData = false;        // write the reference rows instead of casting
     std::string bot;
-    std::string spell;              // lower case name or an id; empty: every damage spell of the class
+    std::string spell;              // lower case name; empty: every damage spell of the class
     std::uint32_t casts = kDefaultCasts;
-    std::uint32_t level = 63;       // the dummy's level
 };
 
 inline bool ParseNumber(std::string const& word, std::uint32_t& out)
@@ -311,11 +302,6 @@ inline Args ParseArgs(std::vector<std::string> const& words)
             if (!ParseNumber(word.substr(6), a.casts) || !a.casts || a.casts > kMaxCasts)
                 return a;
         }
-        else if (word.rfind("level=", 0) == 0)
-        {
-            if (!ParseNumber(word.substr(6), a.level) || !a.level || a.level > 63)
-                return a;
-        }
         else if (word == "export" && a.spell.empty())
             a.exportData = true;
         else
@@ -336,14 +322,6 @@ inline std::string SkipLine(std::string const& bot, std::uint32_t spellId, std::
     return "[SPELLCHECK] SKIP" + Who(bot, spellId, name) + " reason=" + reason;
 }
 
-// The line of a spell whose data is not the reference's: it is not cast.
-inline std::string DataLine(std::string const& bot, std::uint32_t spellId, std::string const& name, DataState state,
-    std::string const& diff)
-{
-    return state == DataState::Missing ? SkipLine(bot, spellId, name, "no-reference")
-        : "[SPELLCHECK] FAIL data: " + diff + Who(bot, spellId, name);
-}
-
 inline std::string ResultLine(std::string const& bot, std::uint32_t spellId, std::string const& name, SpellResult const& r)
 {
     std::string why;
@@ -362,6 +340,31 @@ inline std::string ResultLine(std::string const& bot, std::uint32_t spellId, std
             " dotexpect=" + Fixed(r.tick.mean * r.ticks) + " ticks=" + std::to_string(r.ticks);
     line += " coef=" + Fixed(r.coeff, 3) + " power=" + Fixed(r.power, 0);
     return v == Verdict::Fail ? line + " off=" + why : line;
+}
+
+struct SpellLine
+{
+    Verdict verdict = Verdict::Pass;
+    std::string text;
+};
+
+// The one verdict of a spell: the core's data against the reference, the bot's level, then what landed against that data.
+// Without `measured` an empty text means: cast it.
+inline SpellLine SpellVerdict(std::string const& bot, std::uint32_t botLevel, std::uint32_t spellId, std::string const& name,
+    std::vector<DataRow> const& data, Reference const& ref, SpellResult const* measured)
+{
+    std::string diff;
+    DataState const state = CheckData(data, ref, diff);
+    if (state == DataState::Differs)
+        return { Verdict::Fail, "[SPELLCHECK] FAIL data: " + diff + Who(bot, spellId, name) };
+    if (state == DataState::Missing)
+        return { Verdict::Skip, SkipLine(bot, spellId, name, "no-reference") };
+    if (botLevel < kJudgedLevel)
+        return { Verdict::Skip, SkipLine(bot, spellId, name, "level-60-only") };
+    if (!measured)
+        return { Verdict::Pass, "" };
+    std::string why;
+    return { Judge(*measured, why), ResultLine(bot, spellId, name, *measured) };
 }
 } // namespace spellcheck
 } // namespace TortoiseBots

@@ -649,7 +649,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         char const* ended = !dummy || !dummy->IsAlive() ? "dummy-gone"
             : bot->IsBeingTeleported() || bot->GetMap() != dummy->GetMap() || !bot->IsWithinDist(dummy, kSpellCheckLeashYd)
                 ? "bot-left-the-arena"
-            : run::BotInRunningRun(bot) ? "in-a-run"
+            : run::BotInLiveRun(bot) ? "in-a-run"
             : !bot->IsAlive() ? "bot-died"
             : fight.fightMs >= fight.durationMs ? "time-limit" : nullptr;
         fight.movedAway = ended && (std::string(ended) == "bot-left-the-arena" || std::string(ended) == "in-a-run");
@@ -832,14 +832,14 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     Words const words = Split(tail);
     spellcheck::Args const args = spellcheck::ParseArgs(words.w);
     if (!args.ok)
-        return Say(handler, "usage: .tb spellcheck <bot> [spell name|spell id] [casts=5] [level=63] | .tb spellcheck <bot> export [spell]");
+        return Say(handler, "usage: .tb spellcheck <bot> [spell] [casts=5] | .tb spellcheck <bot> export [spell]");
 
     Player* bot = ResolveBot(args.bot);
     if (!bot)
         return Refuse(handler, args.bot, "unknown-bot");
     if (args.exportData)
         return Say(handler, spellcheck::Export(bot, args));         // reads spell data only: the bot stays where it is
-    if (run::BotInRunningRun(bot))
+    if (run::BotInLiveRun(bot))
         return Refuse(handler, bot->GetName(), "in-a-run");
     ObjectGuid requester;
     if (handler->GetSession() && handler->GetSession()->GetPlayer())
@@ -857,7 +857,7 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (!fight.check)
         return Refuse(handler, bot->GetName(), "no-spell");
     fight.mobName = NameWithUnderscores(tmpl->Name);
-    fight.levelWanted = args.level;
+    fight.levelWanted = bench::kDefaultLevel;
     fight.dummy = true;
     fight.durationMs = kSpellCheckMaxMs;
     int slot = -1;
