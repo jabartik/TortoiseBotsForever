@@ -26,6 +26,11 @@ func TestCommandersJS(t *testing.T) {
 	runCheck(t, "commanders_check.js", "../../web/static/js/commanders.js")
 }
 
+// TestView3DDebugJS runs scripts/view3d_debug.mjs: the 3D view's Run box, unit facts and marks, on the page's own code.
+func TestView3DDebugJS(t *testing.T) {
+	runCheck(t, "../../scripts/view3d_debug.mjs")
+}
+
 // TestCoreNoticeUIJS runs core_notice_ui_check.js: the Raids and Commanders tabs say so when GET /api/v1/core reports a core that
 // does not feed them (ForeverCore), and say nothing on the Turtle core or without the route.
 func TestCoreNoticeUIJS(t *testing.T) {
@@ -635,6 +640,11 @@ func TestGuildOrdersUIJS(t *testing.T) {
 // TestRosterSearchJS runs roster_search_check.js: #bot-search comma-separated OR filter and AND semantics across words.
 func TestRosterSearchJS(t *testing.T) {
 	runCheck(t, "roster_search_check.js", "../../web/static/js/app.js")
+}
+
+// TestCampUIJS runs camp_ui_check.js: the camp summary parser, the Camp column badges and filter values, and the Camp dropdown wiring.
+func TestCampUIJS(t *testing.T) {
+	runCheck(t, "camp_ui_check.js", "../../web/static/js/app.js")
 }
 
 // TestBehaviourRefreshJS runs behaviour_refresh_check.js: a queued snapshot must not re-enable a Behaviour panel

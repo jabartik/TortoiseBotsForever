@@ -18,6 +18,8 @@ FACTS = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
 FACTS_PURE = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text()
 UNITS = (ROOT / "forever/src/host/run/TbPlanUnits.cpp").read_text()
 UNITS_HEADER = (ROOT / "forever/src/host/run/TbPlanUnits.h").read_text()
+# an unloaded spawn's life asks its pool (`.tb plan check`, the loot-ahead pack rows)
+assert "UnloadedSpawnAlive(" in UNITS and "GetPoolData().IsSpawnedObject<Creature>(spawnId)" in UNITS
 POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
 COMMANDS_DOC = (ROOT / "forever/docs/TB-COMMANDS.md").read_text()
 
@@ -71,7 +73,7 @@ class WaitClearReadsItsSpawns(unittest.TestCase):
         # #946: a waypoint walker is still listed, marked, so the wait may finish it when it runs (GuardFleeFinishable).
         self.assertIn("fact.walksPath = addon && addon->PathId;", read)
         ctor = body(FACTS, "if (step->kind == ai::PlanStepKind::WaitClear)", "_waitRows.push_back")
-        self.assertIn("MatchedSpawnsOfStep(*held, before.leg, before.seq)", ctor)
+        self.assertIn("BoundSpawnsOfStep(*held, rows, c.map, before.leg, before.seq, &c.rec->repullShared)", ctor)
         self.assertIn("SpawnsAroundOnMap(c.map, step->x, step->y, step->z", ctor)
         self.assertIn("kWaitGuardZYd", ctor)
 

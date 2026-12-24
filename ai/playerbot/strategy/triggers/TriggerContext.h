@@ -20,6 +20,7 @@
 #include "PullTriggers.h"
 #include "ResistGearTriggers.h"
 #include "DungeonTriggers.h"
+#include "BossPlanTriggers.h"
 #include "playerbot/strategy/generic/TempleOfAhnQirajStrategies.h"
 #include "OnyxiasLairDungeonTriggers.h"
 #include "BossTacticsTriggers.h"
@@ -59,6 +60,7 @@ namespace ai
             creators["return"] = [](PlayerbotAI* ai) { return new ReturnTrigger(ai); };
             creators["sit"] = [](PlayerbotAI* ai) { return new SitTrigger(ai); };
             creators["return to stay position"] = [](PlayerbotAI* ai) { return new ReturnToStayPositionTrigger(ai); };
+            creators["run recall"] = [](PlayerbotAI* ai) { return new RunRecallTrigger(ai); };
             creators["return to pull position"] = [](PlayerbotAI* ai) { return new ReturnToPullPositionTrigger(ai); };
             creators["collision"] = [](PlayerbotAI* ai) { return new CollisionTrigger(ai); };
 
@@ -74,6 +76,7 @@ namespace ai
             creators["target critical health"] = [](PlayerbotAI* ai) { return new TargetCriticalHealthTrigger(ai); };
 
             creators["critical health"] = [](PlayerbotAI* ai) { return new CriticalHealthTrigger(ai); };
+            creators["run tank potion"] = [](PlayerbotAI* ai) { return new RunTankPotionTrigger(ai); };
             creators["low health"] = [](PlayerbotAI* ai) { return new LowHealthTrigger(ai); };
             creators["medium health"] = [](PlayerbotAI* ai) { return new MediumHealthTrigger(ai); };
             creators["almost full health"] = [](PlayerbotAI* ai) { return new AlmostFullHealthTrigger(ai); };
@@ -92,7 +95,7 @@ namespace ai
             creators["healer should attack"] = [](PlayerbotAI* ai) { return new HealerShouldAttackTrigger(ai); };
             creators["healer should wand"] = [](PlayerbotAI* ai) { return new HealerShouldAttackTrigger(ai, "healer should wand", false); };
             creators["melee medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "melee medium aoe", "healer should attack"); };
-            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe", "healer should attack"); };
+            creators["ranged medium aoe and healer should attack"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ranged medium aoe::chain lightning", "healer should attack"); };
 
             creators["party member critical health"] = [](PlayerbotAI* ai) { return new PartyMemberCriticalHealthTrigger(ai); };
             creators["party member low health"] = [](PlayerbotAI* ai) { return new PartyMemberLowHealthTrigger(ai); };
@@ -115,6 +118,7 @@ namespace ai
             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
             creators["no target"] = [](PlayerbotAI* ai) { return new NoTargetTrigger(ai); };
             creators["self defence needed"] = [](PlayerbotAI* ai) { return new SelfDefenceNeededTrigger(ai); };
+            creators["runner to slow"] = [](PlayerbotAI* ai) { return new RunnerToSlowTrigger(ai); };
             creators["dangerous elite near"] = [](PlayerbotAI* ai) { return new DangerousEliteNearTrigger(ai); };
             creators["target in sight"] = [](PlayerbotAI* ai) { return new TargetInSightTrigger(ai); };
             creators["not dps target active"] = [](PlayerbotAI* ai) { return new NotDpsTargetActiveTrigger(ai); };
@@ -151,6 +155,7 @@ namespace ai
 
             creators["has area debuff"] = [](PlayerbotAI* ai) { return new HasAreaDebuffTrigger(ai); };
             creators["aoe threat nearby"] = [](PlayerbotAI* ai) { return new AoeThreatNearbyTrigger(ai); };
+            creators["standing in magma"] = [](PlayerbotAI* ai) { return new StandingInMagmaTrigger(ai); };
             creators["has aura"] = [](PlayerbotAI* ai) { return new HasAuraTrigger(ai); };
 
             creators["potion cooldown"] = [](PlayerbotAI* ai) { return new PotionCooldownTrigger(ai); };
@@ -202,6 +207,7 @@ namespace ai
             creators["formation station"] = [](PlayerbotAI* ai) { return new FormationStationTrigger(ai); };
             creators["master target active"] = [](PlayerbotAI* ai) { return new MasterTargetActiveTrigger(ai); };
             creators["stop follow"] = [](PlayerbotAI* ai) { return new StopFollowTrigger(ai); };
+            creators["exit follow"] = [](PlayerbotAI* ai) { return new ExitFollowTrigger(ai); };
 
             // Register freefollow triggers
             creators["wander far"] = [](PlayerbotAI* ai) { return new WanderFarTrigger(ai); };
@@ -361,6 +367,7 @@ namespace ai
             creators["breath low"] = [](PlayerbotAI* ai) { return new BreathWatchTrigger(ai); };
             creators["charmed ally shoot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleShootTrigger(ai); };
             creators["charmed ally auto shot"] = [](PlayerbotAI* ai) { return new CharmedAllySoleAutoShotTrigger(ai); };
+            creators["boss plan tank spot"] = [](PlayerbotAI* ai) { return new BossPlanTankSpotTrigger(ai); };
             creators["charmed ally melee"] = [](PlayerbotAI* ai) { return new CharmedAllySoleMeleeTrigger(ai); };
             creators["leave raid dungeon"] = [](PlayerbotAI* ai) { return new RaidDungeonLeaveTrigger(ai); };
             creators["raid boss fight start"] = [](PlayerbotAI* ai) { return new RaidBossFightStartTrigger(ai); };

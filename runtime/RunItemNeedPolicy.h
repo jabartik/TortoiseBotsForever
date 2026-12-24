@@ -1,7 +1,7 @@
 #pragma once
 
 // Spec item-leg-skip C1 (+D glue contract, F1-6/6b/6c/15-21): which items a run
-// needs, who gets them at start, and the ledger glue.
+// needs, who gets them at start, and the per-tick glue.
 //
 // - NeedsFrom: every PlanLegNeed of a leg >= the leg of fromStep (one entry per
 //   (leg, item)), plus DERIVED Blocking needs: an open (item), use_on (item) or
@@ -46,6 +46,7 @@ struct NeedItem
     std::string how;
     std::size_t firstStep = 0; // the plan index of the first step of the leg (rows) or the step (derived)
     std::string where;         // "leg <name|n>" or "step <n>"
+    bool everyone = false;     // #1265: a sneak row's item: EVERY living bot needs its own (not one carrier for the party)
 };
 
 struct Member
@@ -128,6 +129,20 @@ inline std::vector<NeedItem> NeedsFrom(const ai::DungeonPlan& plan, std::size_t 
     {
         const ai::PlanStep& s = plan.steps[i];
         std::uint32_t item = 0;
+        if (s.kind == ai::PlanStepKind::Sneak)
+        {
+            // #1265: every bot drinks its own; no need row or earlier loot covers that, so it is always derived.
+            if (!s.item)
+                continue;
+            NeedItem n;
+            n.item = s.item;
+            n.mode = ai::LegNeedMode::Blocking;
+            n.firstStep = i;
+            n.where = "step " + std::to_string(i + 1);
+            n.everyone = true;
+            out.push_back(n);
+            continue;
+        }
         if (s.kind == ai::PlanStepKind::Open || s.kind == ai::PlanStepKind::UseOn)
             item = s.item;
         else if (s.kind == ai::PlanStepKind::UseItem)
@@ -214,17 +229,32 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
             if ((n.mode != ai::LegNeedMode::Blocking && n.mode != ai::LegNeedMode::Door) || MadeEarlier(plan, fromStep, n))
                 continue;
             bool carried = false;
-            for (const Member& m : party)
-                if (m.bot && Carries(m, n.item))
-                {
-                    carried = true;
-                    break;
-                }
+            std::string missing; // a sneak row: the first bot without its own
+            if (n.everyone)
+            {
+                carried = true;
+                for (const Member& m : party)
+                    if (m.bot && !Carries(m, n.item))
+                    {
+                        carried = false;
+                        missing = m.name;
+                        break;
+                    }
+            }
+            else
+                for (const Member& m : party)
+                    if (m.bot && Carries(m, n.item))
+                    {
+                        carried = true;
+                        break;
+                    }
             if (carried)
                 continue;
             v.refuse = true;
             v.text = "This run needs " + NeedDisplay(n) + " for " + n.where +
-                ": no bot of the party carries it and AiPlayerbot.DungeonRunGiveItems is 0. Give it to a bot (.additem " +
+                (n.everyone ? ": every bot drinks its own and " + missing + " does not carry it"
+                            : ": no bot of the party carries it") +
+                " and AiPlayerbot.DungeonRunGiveItems is 0. Give it to " + (n.everyone ? "every bot" : "a bot") + " (.additem " +
                 std::to_string(n.item) + "), then start again." +
                 (n.mode == ai::LegNeedMode::Door ? " A bot cannot pick the lock: the key has to be carried." : "");
             return v;
@@ -276,6 +306,20 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
     }
     v.warn = warn;
     return v;
+}
+
+// #1265: the give orders of the sneak row at `step` (one instance per bot and row, given shortly before the row): every living
+// bot of `party` that carries none of the row's item. Empty for any other row.
+inline std::vector<GiveOrder> SneakGiveOrders(const ai::DungeonPlan& plan, std::size_t step, const std::vector<Member>& party)
+{
+    std::vector<GiveOrder> out;
+    if (step >= plan.steps.size() || plan.steps[step].kind != ai::PlanStepKind::Sneak || !plan.steps[step].item)
+        return out;
+    std::uint32_t const item = plan.steps[step].item;
+    for (const Member& m : party)
+        if (m.bot && !Carries(m, item))
+            out.push_back(GiveOrder{m.name, item});
+    return out;
 }
 
 // The items the glue reads the party's bags for (RunNeedParty): every item of

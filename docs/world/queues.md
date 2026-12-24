@@ -42,6 +42,10 @@ apply, and joining is a normal group invite. There is no queue, role check or te
   even when the bot you removed is the one that listed it; the listing ends when you leave the group or log out, not when
   you teleport, change map, enter an instance or a battleground. A bot you remove while
   it is in a battleground or battlefield raid stays in that match and is handed back to the free pool when it ends.
+- The listing belongs to the real player who joined it and took the group over. A second real player you invite, or a party
+  turned into a raid, stays a member without taking over: when you leave the party or log out, the listing ends and its bots
+  are released even though the other player or the raid keeps the group. If another feature makes a real player the leader of
+  a still bot-led group before a player applies, that player takes the listing over the same way.
 - While bots still lead it, a bot-led listing disappears when the group fills, the group enters the instance, a member is
   lost, the group breaks up, or the fill is switched off. The number listed per faction never exceeds the bound above.
 
@@ -69,7 +73,7 @@ bot per pass ([`AiPlayerbot.RandomBotLftMaxFillsPerInterval`](../server/settings
 - A bot fills a role its own spec covers: a tanking spec for the tank slot, a healing spec for the healer slot, anything for damage. With [`AiPlayerbot.RandomBotLftAllowRoleBorrow`](../server/settings/queues.md#aiplayerbotrandombotlftallowroleborrow) on, any class that has the kit may be pulled into a missing role instead.
 - The bot joins through the core's own invite and accept, wears the group's role bit, and is rebuilt into the role's kit (the same rebuild `.tb role` runs). When the party breaks up or you leave, its role and group are cleared again. Your own bots keep their master and are not sent back to the pool.
 
-The fill never teleports anyone: the party walks to the instance portal. To bring a straggler, use [`.bot summon`](../play/commands/roster-and-hiring.md#bot-summon).
+The fill never teleports anyone: the party walks to the instance portal. To bring a straggler, use [`.bot summon`](../play/commands/roster-and-hiring.md#summon).
 
 <a id="bot-formed-lfg-crews"></a>
 ## Bot-formed crews in LookingForGroup
@@ -97,7 +101,7 @@ post a listing or run a command first:
   ([`AiPlayerbot.BotLfgGroupsPer100Bots`](../server/settings/queues.md#aiplayerbotbotlfggroupsper100bots), default `1`
   per hundred) and is capped by [`AiPlayerbot.BotLfgMaxGroups`](../server/settings/queues.md#aiplayerbotbotlfgmaxgroups)
   (default `5`). A new crew forms at most once a minute. With
-  [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](../server/settings/queues.md#aiplayerbotbotlfggroupsonlywithplayersonline)
+  [`AiPlayerbot.BotLfgOnlyWithPlayersOnline`](../server/settings/queues.md#aiplayerbotbotlfgonlywithplayersonline)
   on (default), no new crew forms while no real player is online. With
   [`AiPlayerbot.BotLfgChat`](../server/settings/queues.md#aiplayerbotbotlfgchat) off, a crew still forms but never posts
   or answers a whisper.

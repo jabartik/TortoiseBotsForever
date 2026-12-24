@@ -199,6 +199,21 @@ struct LeadCandidate
     bool online = true;        // a bot of the party out of the world is never bound, and naming it says so
 };
 
+// `.bot run start` on a party no bot of which can tank, or with `tank <own name>` (live 12-23: a player tank was told to
+// name the tank, named himself and was told he is not a bot): a player cannot be the tank of a run yet, and what to type.
+constexpr char const* kRunNeedsBotTank =
+    "This run needs a bot as tank (a player cannot be its tank yet). Make a warrior, druid or paladin bot of your party the "
+    "tank with .bot run start [<plan>] tank <Bot> (to lead the run yourself: .bot run start [<plan>] lead=player tank <Bot>), or hire one at a companion recruiter with .bot hire warrior tank "
+    "(a full party needs a free place first: /uninvite <Bot>).";
+
+inline bool NamesSelfAsTank(std::vector<std::string> const& words, std::string const& self)
+{
+    for (std::size_t i = 0; i + 1 < words.size(); ++i)
+        if (LowerWord(words[i]) == "tank" && LowerWord(words[i + 1]) == LowerWord(self))
+            return true;
+    return false;
+}
+
 struct LeadPick
 {
     std::size_t index = 0;     // into the candidates, when code is empty
@@ -385,6 +400,57 @@ inline BindRefusal DecideBind(BindFacts const& facts)
 // The order words the player surface takes: `.tb cmd`'s player-safe set and nothing more, after the two-word folds below.
 // Anything else is refused, so a future GameMaster-only `.tb cmd` verb never leaks to players (`#` words are refused
 // before this by the caller). The list is the one `.bot help` prints, so the two cannot drift apart.
+// The run's texts are the GameMaster surface's. Most count steps from 1, as the status line does; these few count from 0 (the plan
+// index, what `.tb run` takes). A player reads every step from 1, the number `.bot run start ... from step` takes.
+inline std::string PlayerStepNumbers(std::string text)
+{
+    // A sentence that counts from 0: `before` the number and `after` it ("" = anything), only past `anchor` ("" = anywhere) where the
+    // same words elsewhere already count from 1.
+    struct FromZero { char const* anchor; char const* before; char const* after; };
+    static constexpr FromZero kFromZero[] = {
+        { "", "step ", ": move unreachable " },
+        { "", "step=", "" },                                            // step=, open-step=, resume-step=
+        { "", "left to the loot row at step ", "" },
+        { "", "stand pull step ", "" },
+        { "", "the run left step ", "" },
+        { "the run left step ", " for step ", "" },
+        { "", " for step ", ", body " },                                // a loot-ahead record
+        { "", "after step ", "" },
+        { "", "restarted at step ", "" },
+        { "(died as an add) for item ", " before step ", "" },          // never `stopped before step N`
+    };
+    auto const digit = [&text](std::size_t i) { return i < text.size() && text[i] >= '0' && text[i] <= '9'; };
+    for (FromZero const& sentence : kFromZero)
+    {
+        std::string const before = sentence.before;
+        std::string const after = sentence.after;
+        std::size_t pos = text.find(sentence.anchor);
+        while (pos != std::string::npos && (pos = text.find(before, pos)) != std::string::npos)
+        {
+            pos += before.size();
+            std::size_t end = pos;
+            while (digit(end) && end - pos < 9)
+                ++end;
+            if (end == pos || text.compare(end, after.size(), after) != 0)
+                continue;
+            std::string const shown = std::to_string(std::stoul(text.substr(pos, end - pos)) + 1);
+            text.replace(pos, end - pos, shown);
+            pos += shown.size();
+        }
+    }
+    return text;
+}
+
+// What a status line says after the step: why a run stopped; why it is paused and what to type; what a player-led run waits for.
+inline std::string RunStatusWhy(std::string const& state, bool playerLed, std::string const& stopReason, std::string const& note)
+{
+    if (state == "stopped")
+        return stopReason;
+    if (state == "paused")
+        return (note.empty() ? std::string() : note + " ") + "(.bot run resume goes on, .bot run skip leaves this step out)";
+    return state == "running" && playerLed ? note : std::string();
+}
+
 inline std::vector<std::string> const& PlayerCmdVerbs()
 {
     static std::vector<std::string> const kVerbs = {
@@ -688,6 +754,14 @@ inline bool AutoBindsParty(std::string const& verb, bool bound, bool inGroup, RC
 {
     return verb == "start" && !bound && inGroup && RC::RunSurfaceOn(gates) &&
         RC::BindingKindEnabled(RC::BindingKind::InParty, gates) && RC::RunAllowed(RC::BindingKind::InParty, gates);
+}
+
+// A binding the party has moved on from (bots logged out and added again after a stopped run): its lead stands in the caller's own
+// party, which the caller leads, and may not lead a run there. A start drops it and binds the party as if there were none, when it
+// could bind (`couldBind`: AutoBindsParty with no binding) and no run holds the lead.
+inline bool StaleStartBinding(bool callerLeads, bool leadInParty, bool leadMayLead, bool liveRun, bool couldBind)
+{
+    return callerLeads && leadInParty && !leadMayLead && !liveRun && couldBind;
 }
 
 enum class StartPath : std::uint8_t

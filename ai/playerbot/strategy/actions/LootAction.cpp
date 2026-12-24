@@ -12,6 +12,7 @@
 #include "../../policy/loot/GameObjectPickupPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
 #include "LootAction.h"
+#include "playerbot/strategy/values/NearestGameObjects.h"
 #include "LootAddonPush.h"
 #include "LootRollAction.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
@@ -91,6 +92,8 @@ bool OpenLootAction::Execute(Event& event)
 {
     // First, before any early return: LastRefusal() names this call's refusal or none, never an earlier call's.
     refusal = nullptr;
+    if (StandsInGroundCloud(ai, bot)) // #1265: the walk out comes first
+        return false;
     // mod-playerbots parity (OpenLootAction::Execute): never re-issue the
     // gather cast while one is running. The failure count below must not see
     // this tick either, or the three-strike abandon wedged the node before
@@ -332,7 +335,7 @@ bool OpenLootAction::DoLoot(LootObject& lootObject)
         bool isForQuest = false;
         if (go && sObjectMgr->IsGameObjectForQuests(lootObject.guid.GetEntry()))
         {
-            if (go->ActivateToQuest(bot))
+            if (LootObject::NeedsQuestFromNode(bot, go))
             {
                 std::list<uint32> lootItems = GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", -1*int32(go->GetEntry()));
                 isForQuest = !lootItems.empty() || go->getLootState() != GO_READY;
@@ -706,7 +709,12 @@ bool StoreLootAction::Execute(Event& event)
             continue;
         }
 
-        if (!isWonItem && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
+        bool const orderedItemFits = commanderOrder && orderedItem == itemid && [&]()
+        {
+            ItemPosCountVec dest;
+            return bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) == EQUIP_ERR_OK;
+        }();
+        if (!isWonItem && !orderedItemFits && AI_VALUE2(uint32, "stack space for item", itemid) < itemcount)
         {
             sLog.outDebug("[BOT LOOT] %s: skip item=%u (no stack space, need=%u)", (bot->GetName()).c_str(), itemid, itemcount);
             std::optional<TortoiseBots::GuildOrders::OrderRecord> order =

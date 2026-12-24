@@ -314,9 +314,9 @@ template <class AI>
 inline bool HasThrownSkillCompat(AI* /*ai*/) { tbcompat::Unported(tbcompat::Feature::Skills); return false; }
 
 // PROPER (R9): the creature template's immunity masks. T keeps them as two masks on the template (`CreatureInfo::school_immune_mask`, bit
-// `1 << school`; `mechanic_immune_mask`, bit `1 << (mechanic - 1)`, Creature.cpp:2195). F keeps them in a CreatureImmunities row that the template names
+// `1 << school`; `mechanic_immune_mask`, bit `1 << (mechanic - 1)`, Creature.cpp:2208). F keeps them in a CreatureImmunities row that the template names
 // (`CreatureTemplate::CreatureImmunitiesId`, CreatureData.h:533; the row is `SpellMgr::GetCreatureImmunities(id)`, SpellMgr.h:570 / :750) and
-// `Creature::LoadTemplateImmunities` (Creature.cpp:2585) applies as the creature's school (`1 << school`) and mechanic (index = the Mechanics value)
+// `Creature::LoadTemplateImmunities` (Creature.cpp:2598) applies as the creature's school (`1 << school`) and mechanic (index = the Mechanics value)
 // immunities. The helpers rebuild T's two masks from that row, so the school gate (`SpellSchoolImmune`) and the stun selection
 // (`StunMechanicImmune`, bit MECHANIC_STUN - 1) read what they read on T. A template with no row is immune to nothing, as on T.
 inline uint32 CreatureSchoolImmuneMaskCompat(CreatureTemplate const* info)
@@ -465,7 +465,7 @@ inline void BroadcastFacingCompat(Player* /*bot*/) {}
 
 // Whether a bot may enter an area trigger's map: the instance is full, an encounter is in progress, or the bot is locked to a
 // different instance. T asks its dungeon persistent state and player bind; F asks the instance locks, in the same order its own
-// InstanceMap::CannotEnter applies (Map.cpp:3165-3194), so a bot and a player disagree on nothing.
+// InstanceMap::CannotEnter applies (Map.cpp:3173-3202), so a bot and a player disagree on nothing.
 // Only random bots ask (PlayerbotAI::CanEnterArea), and a host bot is never one.
 template <class Area>
 inline bool CanEnterAreaCompat(Player* bot, Area const* area)
@@ -513,11 +513,8 @@ inline void DismountCompat(Player* player)
     player->UpdateSpeed(MOVE_RUN);
 }
 
-// Skill writes of the auto tools kit and the camp kit (T SetSkill(skill, value, max)); the lockpicking and survival lines.
+// Skill writes of the auto tools kit (T SetSkill(skill, value, max)); the lockpicking line.
 inline void EnsureLockpickSkillCompat(Player* /*bot*/, uint32 /*lockpickMax*/) { tbcompat::Unported(tbcompat::Feature::Skills); }
-inline void EnsureCampSurvivalSkillCompat(Player* /*bot*/, uint32 /*cap*/) { tbcompat::Unported(tbcompat::Feature::Camp); }
-inline void SetRestBonusCompat(Player* /*bot*/, float /*bonus*/) { tbcompat::Unported(tbcompat::Feature::Camp); }
-inline void ClearWaterBreathingCompat(Player* /*bot*/) { tbcompat::Unported(tbcompat::Feature::Camp); }
 // The zone of a fishing area (T `AreaEntry::GetById(id)->ZoneId`). Failure value: 0 ("no zone found": the caller keeps the area id).
 inline uint32 FishingZoneOfAreaCompat(uint32 areaId)
 {
@@ -525,7 +522,7 @@ inline uint32 FishingZoneOfAreaCompat(uint32 areaId)
     return area ? area->ParentAreaID : 0;
 }
 // The movespeed cheat: T `UpdateSpeed(type, true, 10)` forces a 10x rate for walk, run and swim; F sets that rate directly
-// (Unit::SetSpeedRate is where the forced update writes it, Unit.cpp:9732), and the core recomputes its aura part on top.
+// (Unit::SetSpeedRate is where the forced update writes it, Unit.cpp:9751), and the core recomputes its aura part on top.
 inline void SpeedCheatCompat(Player* bot)
 {
     bot->SetSpeedRate(MOVE_WALK, 10.0f);

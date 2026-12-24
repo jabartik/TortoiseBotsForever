@@ -56,4 +56,18 @@ namespace ai
             return true;
         return std::uint32_t(nowMs - state.failedAtMs) >= retryMs;
     }
+
+    // #1265: a reaction that must keep trying (leaving magma burns a tenth of the health every second) is exempt from the stand-down: a failed
+    // execution never takes the next pick away from it; the action keeps its own, shorter retry.
+    inline bool ReactionCastRetryReadyFor(bool breaksCast, bool exemptFromStandDown, ReactionCastRetryState const& state,
+                                          std::uint32_t nowMs, std::uint32_t retryMs = REACTION_CAST_RETRY_MS)
+    {
+        if (exemptFromStandDown)
+            return true;
+        return ReactionCastRetryReady(breaksCast, state, nowMs, retryMs);
+    }
+    inline bool ReactionCastStandDownNoted(bool breaksCast, bool exemptFromStandDown)
+    {
+        return breaksCast && !exemptFromStandDown;
+    }
 } // namespace ai

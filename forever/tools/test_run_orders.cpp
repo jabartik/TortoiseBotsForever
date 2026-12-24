@@ -2,8 +2,10 @@
 //   g++ -std=c++17 -O1 -Wall -Wextra -I. forever/tools/test_run_orders.cpp -o /tmp/test_run_orders && /tmp/test_run_orders
 // It runs next to the run leader's own header (runtime/DungeonRunPolicy.h) so that every refusal text is checked against the policy's parsers.
 #include "forever/src/host/run/TbRunOrdersPure.h"
+#include "forever/src/host/TbOrderOutcomePure.h"
 #include "runtime/DungeonRunPolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <map>
 
@@ -56,6 +58,12 @@ static void TestParse()
     Parse("move 1.0 2.0 3.0 range x", false);
     Parse("move 1.0 2.0 3.0 direct range 1.0", false);
     Parse("walk Prist 1.0 2.0 3.0 range -1", false);
+    // Issue #1265: `walk <bot> <x> <y> <z> direct` is one bot's own direct crossing (DungeonRun::NotLandedArrivalHeld's resend); it takes no range.
+    p = Parse(DR::WalkOrder("Prist", 14.0f, 1.0f, 5.0f) + " direct");
+    CHECK(p.verb == od::Verb::Walk && p.direct && p.bot == "Prist" && p.z == 5.0f && p.stayRangeYd == 0.0f);
+    p = Parse(DR::WalkOrder("Prist", 14.0f, 1.0f, 5.0f));
+    CHECK(p.verb == od::Verb::Walk && !p.direct);
+    Parse("walk Prist 14.0 1.0 5.0 direct range 1.0", false);
     p = Parse("pull 12 body");
     CHECK(p.verb == od::Verb::Pull && p.handle == 12 && p.body);
     p = Parse("pull 12");
@@ -167,6 +175,31 @@ static void TestParse()
     CHECK(CodeOf("bring Mheal Mheal") == "invalid");
     p = Parse("ritual entry:130511@104.8,272.5,-26.5 Abtank Abhunt Abrogue");
     CHECK(p.verb == od::Verb::Ritual && p.ritual.bots.size() == 3 && p.ritual.spec.entry == 130511);
+    // #1265 the sneak row's aggregate orders (the policy's SneakOrderText); a broken one is `invalid`.
+    p = Parse("sneak pets away");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "pets");
+    p = Parse("sneak drink 9172 92.0 155.0 109.5 3.0");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "drink" && p.item == 9172 && p.x == 92.0f && p.z == 109.5f && p.radiusYd == 3.0f);
+    p = Parse("sneak walk 92.0 155.0 109.5 4.0");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.x == 92.0f && p.y == 155.0f && p.z == 109.5f && p.radiusYd == 4.0f);
+    CHECK(p.bot.empty());
+    p = Parse("sneak walk 163.0 154.0 109.5 3.0 Mheal");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "walk" && p.bot == "Mheal" && p.x == 163.0f);
+    CHECK(CodeOf("sneak drink 9172 1 2 3 3 Mheal") == "invalid");
+    p = Parse("sneak quiet off");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "quiet");
+    p = Parse("sneak end");
+    CHECK(p.verb == od::Verb::Sneak && p.sneakSub == "end");
+    CHECK(CodeOf("sneak") == "invalid");
+    CHECK(CodeOf("sneak drink") == "invalid");
+    CHECK(CodeOf("sneak drink 9172") == "invalid");
+    CHECK(CodeOf("sneak drink 0 1 2 3 3") == "invalid");
+    CHECK(CodeOf("sneak drink x 1 2 3 3") == "invalid");
+    CHECK(CodeOf("sneak walk 1 2 3") == "invalid");
+    CHECK(CodeOf("sneak walk 1 2 3 0") == "invalid");
+    CHECK(CodeOf("sneak pets") == "invalid");
+    CHECK(CodeOf("sneak quiet on") == "invalid");
+    CHECK(CodeOf("sneak end now") == "invalid");
     CHECK(CodeOf("ritual 5 A a") == "invalid");
     CHECK(CodeOf("ritual 5 A") == "invalid");
     CHECK(CodeOf("ritual bad-target A B") == "invalid");
@@ -561,6 +594,355 @@ static void TestCommanderP3()
     }
 }
 
+// A landed follower is held on the landing: never judged for a join (a denied one included) and never given a crossing route back
+// to the lead bot's spot and across (the all-landed exact hop).
+static void TestDirectLandedFollowerHeldOut()
+{
+    float const arrive = DR::kArriveYd;
+    CHECK(od::DirectFollowerLanded(13.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(od::DirectFollowerLanded(11.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));  // on the 3 yd tolerance
+    CHECK(!od::DirectFollowerLanded(10.9f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(!od::DirectFollowerLanded(std::nanf(""), 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    // H4 (review r1): the landing needs the resolved destination floor: a follower 2.5 yd under the ramp is not landed.
+    CHECK(!od::DirectFollowerLanded(14.0f, 1.0f, 2.5f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(!od::DirectFollowerLanded(13.0f, 1.0f, 2.5f, 14.0f, 1.0f, 5.0f, arrive, 5.0f));
+    CHECK(od::DirectFollowerLanded(14.0f, 1.0f, 4.5f, 14.0f, 1.0f, 5.0f, arrive, 5.0f)); // on the resolved floor
+    CHECK(!RC::DirectLandedOnGround(14.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive, false, 5.0f)); // no verified floor
+
+    // The old route for the landed rogue: ChooseDirectJoin(13,0,true,true,18,true) picks Path (to the launch, then across).
+    od::DirectFollower landed;
+    landed.name = "Roguey";
+    landed.landed = true;
+    landed.horizontalToLead = 13.0f;
+    landed.seesLead = true;
+    landed.pathComplete = true;
+    landed.pathLength = 18.0f;
+    landed.ownLine = true;
+    CHECK(RC::ChooseDirectJoin(landed.horizontalToLead, landed.verticalToLead, landed.seesLead, landed.pathComplete,
+        landed.pathLength, landed.ownLine) == RC::DirectJoin::Path);
+    od::DirectFollowerPlan const held = od::PlanDirectFollower(true, landed.landed, landed, 0.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f);
+    CHECK(held.hold && !held.walk.ok && !held.walk.launch); // held on the landing: no move-direct back to the launch
+
+    // A denied join on a landed follower is skipped by the judge too: it never refuses the step.
+    od::DirectFollower denied;
+    denied.name = "Roguey";
+    denied.landed = true;
+    CHECK(RC::ChooseDirectJoin(denied.horizontalToLead, denied.verticalToLead, denied.seesLead, denied.pathComplete,
+        denied.pathLength, denied.ownLine) == RC::DirectJoin::None);
+    std::vector<od::DirectFollower> party = {denied};
+    CHECK(od::JudgeDirect("Tanky", 14.0f, 0.0f, true, 5.0f, 5.0f, true, party).ok);
+
+    // All landed: every follower holds; no plan has a crossing route.
+    od::DirectFollower landed2 = landed;
+    landed2.name = "Nearby";
+    std::vector<od::DirectFollower> all = {landed, landed2};
+    for (od::DirectFollower const& f : all)
+    {
+        od::DirectFollowerPlan const p = od::PlanDirectFollower(f.alive, f.landed, f, 0.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f);
+        CHECK(p.hold && !p.walk.ok && !p.walk.launch && p.join == RC::DirectJoin::None);
+    }
+
+    // A follower behind the lead still takes the lead bot's line.
+    od::DirectFollower behind;
+    behind.name = "Behind";
+    behind.horizontalToLead = 2.0f;
+    behind.seesLead = true;
+    od::DirectFollowerPlan const crosses = od::PlanDirectFollower(true, false, behind, 0.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f);
+    CHECK(!crosses.hold && crosses.join == RC::DirectJoin::Straight && crosses.walk.ok && crosses.walk.launch);
+}
+
+// Review r5 H2: the queued follower's landing decision is rechecked where the order executes. A crossing order for
+// a follower that has since landed is already done (never sent back); a hold order for a follower that has left the
+// landing is refused (never freezes it short of the landing). FailureOf reports a recoverable not-landed failure.
+static void TestDirectFollowerLandingRecheck()
+{
+    float const arrive = DR::kArriveYd;
+    CHECK(od::DirectFollowerOnLanding(13.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(od::DirectFollowerOnLanding(11.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(!od::DirectFollowerOnLanding(10.0f, 1.0f, 5.0f, 14.0f, 1.0f, 5.0f, arrive));
+    CHECK(!od::DirectFollowerOnLanding(13.0f, 1.0f, 2.5f, 14.0f, 1.0f, 5.0f, arrive)); // under the floor
+    // (a) landed while queued: not sent back.
+    CHECK(od::DirectFollowerExecution(false, true) == od::DirectFollowerExec::AlreadyLanded);
+    CHECK(od::DirectFollowerExecution(false, false) == od::DirectFollowerExec::Cross);
+    // (b) still moving off the landing when a stay runs: not frozen short of the landing.
+    CHECK(od::DirectFollowerExecution(true, true) == od::DirectFollowerExec::Hold);
+    CHECK(od::DirectFollowerExecution(true, false) == od::DirectFollowerExec::RefusedHoldNotLanded);
+    // Review r7: a follower that landed while its crossing was queued is held like one that had landed at dispatch.
+    CHECK(od::DirectFollowerPlacesHold(od::DirectFollowerExecution(false, true)));
+    CHECK(od::DirectFollowerPlacesHold(od::DirectFollowerExecution(true, true)));
+    CHECK(!od::DirectFollowerPlacesHold(od::DirectFollowerExecution(false, false)));
+    CHECK(!od::DirectFollowerPlacesHold(od::DirectFollowerExecution(true, false)));
+    std::string const fail = od::FailureOf("fail:not-landed");
+    CHECK(fail.compare(0, 11, "not-landed:") == 0);
+    CHECK(fail.find("fail:not-landed") != std::string::npos);
+}
+
+// Review r2: the landing decision must round-trip serialise -> parse -> executor at the 2.99 / 3.03 yd boundary. The
+// direct order preserves the plan's authored point (up to three decimals); 2.99 counts as landed (no gather move), 3.03
+// does not. The real path is taken: the policy's emitted order is parsed, then the executor's own landing decision runs.
+static ai::DungeonPlan HopPlan(float landX, float landY, float landZ)
+{
+    ai::DungeonPlan plan;
+    plan.name = "lbrs";
+    ai::PlanStep exact;
+    exact.kind = ai::PlanStepKind::Move;
+    exact.x = 0; exact.y = 1; exact.z = 5;
+    exact.flags = ai::kPlanFlagExact;
+    ai::NormalizePlanStep(exact);
+    ai::PlanStep hop;
+    hop.kind = ai::PlanStepKind::MoveDirect;
+    hop.x = landX; hop.y = landY; hop.z = landZ;
+    ai::NormalizePlanStep(hop);
+    hop.exactLaunch = true;
+    ai::PlanStep rest;
+    rest.kind = ai::PlanStepKind::Rest;
+    ai::NormalizePlanStep(rest);
+    plan.steps = {exact, hop, rest};
+    return plan;
+}
+
+static DR::Facts PartyAtHop()
+{
+    DR::Facts f;
+    f.total = 5;
+    f.alive = 5;
+    f.leadX = 0; f.leadY = 1; f.leadZ = 5;
+    f.carrier = "Tanky";
+    f.seen = true;
+    f.holdUnitsRead = true;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    return f;
+}
+
+static DR::Run ProvedAtHop(const ai::DungeonPlan& plan, DR::Facts& f)
+{
+    f = PartyAtHop();
+    DR::Run r = DR::Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(DR::Tick(r, f).empty());
+    CHECK(r.step == 1 && r.exactProved == 0);
+    return r;
+}
+
+static DR::MemberFact HopMember(const char* name, float x, float y, float z, float yd)
+{
+    DR::MemberFact m;
+    m.name = name;
+    m.x = x; m.y = y; m.z = z;
+    m.yd = yd;
+    return m;
+}
+
+static void TestExactHopLandingBoundaryRoundTrip()
+{
+    float const arrive = DR::kArriveYd;
+    {
+        // 2.99 yd from the authored landing: the real path emits the direct order, no gather move.
+        ai::DungeonPlan plan = HopPlan(14.06f, 1, 5);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        DR::MemberFact roguey = HopMember("Roguey", 11.07f, 1, 5, 11.07f);
+        roguey.withLead = false;
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), roguey};
+        f.maxMemberYd = 11.07f;
+        std::string const order = DR::Tick(r, f);
+        CHECK(order == "move 14.06 1.0 5.0 direct"); // 2.99 yd landed: no gather move
+        od::Parsed const hop = Parse(order);
+        CHECK(hop.verb == od::Verb::Move && hop.direct);
+        CHECK(std::fabs(hop.x - 14.06f) < 0.001f);
+        bool const landed = od::DirectFollowerLanded(11.07f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f);
+        CHECK(landed);
+        od::DirectFollower const follower;
+        od::DirectFollowerPlan const planOut =
+            od::PlanDirectFollower(true, landed, follower, 0.0f, 1.0f, 5.0f, hop.x, hop.y, hop.z);
+        CHECK(planOut.hold && !planOut.walk.ok && !planOut.walk.launch);
+    }
+    {
+        // 3.03 yd from the authored landing: not landed, the pre-hop gather move goes out (no direct order).
+        ai::DungeonPlan plan = HopPlan(14.04f, 1, 5);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 11.01f, 1, 5, 11.01f)};
+        f.maxMemberYd = 11.01f;
+        std::string const order = DR::Tick(r, f);
+        CHECK(order == "move 0.0 1.0 5.0"); // not landed: the pre-hop gather move, no direct order
+        od::Parsed const gather = Parse(order);
+        CHECK(gather.verb == od::Verb::Move && !gather.direct);
+        // The serializer's direct order for the same plan parses to the authored point and is not landed at 3.03 yd.
+        od::Parsed const hop = Parse(DR::MoveOrder(plan.steps[1].x, plan.steps[1].y, plan.steps[1].z, true));
+        CHECK(hop.verb == od::Verb::Move && hop.direct);
+        CHECK(std::fabs(hop.x - 14.04f) < 0.001f);
+        CHECK(!od::DirectFollowerLanded(11.01f, 1.0f, 5.0f, hop.x, hop.y, hop.z, arrive, 5.0f));
+    }
+}
+
+// A plain `move_direct` crossing (no exact launch): the start row, the crossing, a rest.
+static ai::DungeonPlan PlainPlan()
+{
+    ai::DungeonPlan plan = HopPlan(14, 1, 5);
+    plan.steps[0].flags = 0;
+    ai::NormalizePlanStep(plan.steps[0]);
+    plan.steps[1].exactLaunch = false;
+    return plan;
+}
+
+// The run with the plain crossing's order out, the lead bot still on the start.
+static DR::Run AtPlainCrossing(const ai::DungeonPlan& plan, DR::Facts& f)
+{
+    f = PartyAtHop();
+    f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2.0f;
+    DR::Run r = DR::Start(&plan, 1);
+    std::string order;
+    for (int i = 0; i < 12 && order.find(" direct") == std::string::npos; ++i)
+        order = DR::Tick(r, f);
+    CHECK(order == "move 14.0 1.0 5.0 direct" && r.step == 1);
+    return r;
+}
+
+// Ticks until a member's own crossing goes out (the landing hold's resend); "" when none does.
+static std::string TickToJump(DR::Run& r, const DR::Facts& f)
+{
+    for (std::uint32_t ms = 0; ms < 2 * DR::kLandingResendFirstMs + 5000; ms += DR::kTickMs)
+    {
+        std::string const order = DR::Tick(r, f);
+        if (order.compare(0, 5, "walk ") == 0 && order.find(" direct") != std::string::npos)
+            return order;
+    }
+    return std::string();
+}
+
+// #1265: the glue's slot read and Settle over the real outcome ring. A required follower's crossing that failed is read by its own
+// number although a newer order of that bot has taken its record, and the answer reaches the run.
+static void TestReplacedFollowerCrossingKeepsItsOwnAnswer()
+{
+    TortoiseBots::h3::OrderOutcomeRing ring;
+    bool cancelCounts = false;
+    auto const own = [&ring](uint32_t seq, std::string& word) { return ring.Find(seq, word); };
+    auto const look = [&](int, uint32_t seq) { return od::ReadSlot(seq, 40u, std::string("ok"), own, cancelCounts); };
+    od::PendingOrder<int> crossing;
+    crossing.order = "move 14.0 1.0 5.0 direct";
+    crossing.queuedMs = 100;
+    crossing.slots.push_back({ 1, 30, false, true });
+    crossing.slots.push_back({ 2, 31, false, true });
+    std::string failure;
+    ring.Push(30, "ok");
+    ring.Push(31, "queued");
+    CHECK(!od::Settle(crossing, 100, look, failure));                       // its own order has not run yet
+    ring.Push(31, "fail:not-landed");
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.compare(0, 11, "not-landed:") == 0);
+    std::string const notLanded = failure;
+    ring.Push(31, "fail:cancelled");
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.empty());     // the host withdrew it
+    cancelCounts = true;
+    CHECK(od::Settle(crossing, 100, look, failure) && !failure.empty());    // the stand hold's walk is refunded by it
+    cancelCounts = false;
+    crossing.slots[1].seq = 32;                                             // no word of its own is known
+    CHECK(od::Settle(crossing, 100, look, failure) && failure.empty());
+
+    ai::DungeonPlan const plan = PlainPlan();
+    DR::Facts f;
+    DR::Run r = AtPlainCrossing(plan, f);
+    DR::OrderRefused(r, crossing.order, notLanded, &f);
+    CHECK(r.state == DR::State::Running && r.phase != DR::Phase::Walk && r.note.find("re-reading") != std::string::npos);
+}
+
+// #1265: a plain direct crossing does not end while a member is still on the start's side; a member past the landing is across.
+static void TestPlainCrossingDoesNotEndWithAFollowerBehind()
+{
+    ai::DungeonPlan const plan = PlainPlan();
+    {
+        DR::Facts f;
+        DR::Run r = AtPlainCrossing(plan, f);
+        f.leadX = 14.0f;
+        f.members = {HopMember("Tanky", 14, 1, 5, 0), HopMember("Roguey", 2, 1, 5, 12)};
+        f.maxMemberYd = 12.0f;
+        DR::Tick(r, f);
+        CHECK(r.step == 1 && r.note.find("waiting for the party on the landing") != std::string::npos);
+        std::string const jump = TickToJump(r, f);
+        CHECK(jump == "walk Roguey 14.0 1.0 5.0 direct" && r.step == 1); // the retry: he crosses from the start again
+        f.members[1] = HopMember("Roguey", 13, 1, 5, 1);
+        DR::Tick(r, f);
+        CHECK(r.step == 2);
+    }
+    {
+        DR::Facts f;
+        DR::Run r = AtPlainCrossing(plan, f);
+        f.leadX = 14.0f;
+        f.members = {HopMember("Tanky", 14, 1, 5, 0), HopMember("Roguey", 19, 1, 5, 5)};
+        f.maxMemberYd = 5.0f;
+        DR::Tick(r, f);
+        CHECK(r.step == 2);
+    }
+}
+
+// #1265: the refusal of a jump sent on an earlier pass of the same landing carries the same text; its number tells it apart.
+static void TestOldJumpRefusalOfAnEarlierPassIsDropped()
+{
+    ai::DungeonPlan const plan = HopPlan(14, 1, 5);
+    DR::Facts f;
+    DR::Run r = ProvedAtHop(plan, f);
+    f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2.0f;
+    CHECK(DR::Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    DR::NoteOrderWindow(r, 10);
+    f.leadX = 14.0f;
+    f.members = {HopMember("Tanky", 14, 1, 5, 0), HopMember("Roguey", 0, 1, 5, 14)};
+    f.maxMemberYd = 14.0f;
+    std::string const first = TickToJump(r, f);
+    CHECK(first == "walk Roguey 14.0 1.0 5.0 direct");
+    DR::ResetStep(r); // a resume: the same landing again
+    std::string const again = TickToJump(r, f);
+    DR::NoteOrderWindow(r, 20);
+    CHECK(again == first);
+    std::string const refused = "refused \"unreachable: no line\"";
+    DR::OrderRefused(r, first, refused, &f, 12);
+    CHECK(r.landingRefused.empty());
+    DR::OrderRefused(r, again, refused, &f, 21);
+    CHECK(r.landingRefused.count("Roguey") == 1);
+}
+
+// #1265: once a plain crossing's hold is armed (a not-landed refusal, a member left behind), a member is landed only strictly: a
+// follower on a separate floor 2.5 yd under the landing is not. On a slope of the same floor a walking route to the landing counts.
+static void TestArmedPlainCrossingJudgesTheFloorStrictly()
+{
+    ai::DungeonPlan const plan = PlainPlan();
+    std::string const lost = od::FailureOf("fail:not-landed");
+    auto const crossed = [&](DR::Facts& f, DR::Run& r, float x, float z, float pathYd)
+    {
+        r = AtPlainCrossing(plan, f);
+        std::string const order = "move 14.0 1.0 5.0 direct";
+        f.leadX = 14.0f;
+        f.pointFloorZ = [](float, float, float pz) { return pz < 4.0f ? pz : 5.0f; }; // each stands on the floor read under him
+        DR::MemberFact m = HopMember("Roguey", x, 1, z, 1);
+        if (pathYd > 0.0f)
+        {
+            m.landPathRead = true;
+            m.landPathReaches = true;
+            m.landPathLenYd = pathYd;
+        }
+        f.members = {HopMember("Tanky", 14, 1, 5, 0), m};
+        DR::OrderRefused(r, order, lost, &f);
+        DR::Tick(r, f);
+    };
+    DR::Facts f;
+    DR::Run r;
+    float lx = 0, ly = 0, lz = 0;
+    bool fresh = false;
+    crossed(f, r, 14.0f, 2.5f, 0.0f); // under the landing, no way up
+    CHECK(r.step == 1 && r.note.find("waiting for the party on the landing") != std::string::npos);
+    CHECK(DR::HopLandingPathWanted(r, "Roguey", 2.5f, lx, ly, lz, fresh) && lx == 14.0f && lz == 5.0f);
+    crossed(f, r, 14.0f, 2.5f, 30.0f); // ... or only a long way round
+    CHECK(r.step == 1);
+    crossed(f, r, 12.0f, 3.0f, 0.0f); // lower, no route read yet
+    CHECK(r.step == 1);
+    crossed(f, r, 12.0f, 3.0f, 3.0f); // a slope of the same floor: he walks to the landing
+    CHECK(r.step == 2);
+    crossed(f, r, 13.0f, 5.0f, 0.0f); // on the landing's floor within the radius
+    CHECK(r.step == 2);
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -672,6 +1054,13 @@ int main()
     TestTexts();
     TestSettle();
     TestCommanderP3();
+    TestDirectLandedFollowerHeldOut();
+    TestDirectFollowerLandingRecheck();
+    TestExactHopLandingBoundaryRoundTrip();
+    TestReplacedFollowerCrossingKeepsItsOwnAnswer();
+    TestPlainCrossingDoesNotEndWithAFollowerBehind();
+    TestOldJumpRefusalOfAnEarlierPassIsDropped();
+    TestArmedPlainCrossingJudgesTheFloorStrictly();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();

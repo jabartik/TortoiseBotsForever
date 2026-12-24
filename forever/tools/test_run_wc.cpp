@@ -3305,7 +3305,8 @@ void TestEscortReadRules(ai::DungeonPlan const* plan)
         CHECK(escortOrders == DungeonRun::kGuardOrdersPerUnit);  // its own retries, no more
         CHECK(at.guardUnitOrders[7845] == DungeonRun::kGuardOrdersPerUnit);
         CHECK(picked);
-        CHECK(at.guardOrders == 1);             // only the pick-up's own order: the escort orders charged nothing
+        CHECK(at.guardPicks == 1);              // only the pick-up's own order, in the pick-ups' own budget
+        CHECK(at.guardOrders == 0);             // the engage budget: the escort orders charged nothing
     }
 }
 
@@ -3700,6 +3701,13 @@ void TestPlacedStartNumbering(ai::DungeonPlan const* plan)
     CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Leg, "8", step) == DungeonRun::FromResult::Ok && step == 80);
     CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Leg, "pythas_c", step) == DungeonRun::FromResult::Ok && step == 80);
     CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Leg, "nowhere", step) == DungeonRun::FromResult::NoSuchLeg);
+    // The player's `.bot run start ... from step N`: N is the number every `.bot run` answer says (`step N/M`, from 1).
+    CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Step, "54", step, true) == DungeonRun::FromResult::Ok && step == 53);
+    CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Step, "1", step, true) == DungeonRun::FromResult::Ok && step == 0);
+    CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Step, "302", step, true) == DungeonRun::FromResult::Ok && step == 301);
+    CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Step, "303", step, true) == DungeonRun::FromResult::NoSuchStep);
+    CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Step, "0", step, true) == DungeonRun::FromResult::NoSuchStep);
+    CHECK(fx::ResolvePlacedStart(*plan, DungeonRun::StartFrom::Leg, "8", step, true) == DungeonRun::FromResult::Ok && step == 80);
     // The run that starts there: its current step is exactly the one named, and a walk back never goes before it.
     DungeonRun::Run r = DungeonRun::Start(plan, 53);
     r.startStep = 53;

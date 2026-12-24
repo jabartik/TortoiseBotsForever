@@ -31,32 +31,53 @@ DEFAULTS = {
     "PatrolLapSec": "90",
     "PatrolWaitCapSec": "1800",
     "TwoLapRowTimeout": "0",
-    "FightBackRangedFollow": "0",
+    "FightBackRangedFollow": "1",
     "PullStallSec": "180",
     "IdleStallSec": "90",
     "WalkMovingCapSec": "120",
     "DeepUnitYd": "5.0",
     "WadeDepthYd": "2.03128",
-    "StandHoldRecallSec": "0",
+    "StandHoldRecallSec": "6",
     "StandHoldRangedHitKeep": "0",
-    "StandPullAdoptArrival": "0",
-    "PostClearTetherYd": "0",
+    "StandHoldOwnsTank": "1",
+    "LedgeLetGo": "0",
+    "StandPullAdoptArrival": "1",
+    "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
+    "FleeFinishJoinerPct": "0",
+    "RescueArrivalCancel": "0",
+    "ReplanWalkToStand": "0",
     "StealthPassedDeadClear": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
-    "StandPullWanderWaitSec": "0",
+    "StandPullWanderWaitSec": "20",
     "RestFightIdleMates": "0",
     "ReviveStandRead": "0",
     "HeldLeadJoinsOwnRow": "0",
-    "PatrolGateDirection": "0",
+    "PatrolGateDirection": "1",
+    "PatrolGateEndPull": "1",
+    "RepullSharedSpawns": "1",
+    "DeferredOpenAnyStep": "1",
+    "TorchBodyMarginYd": "8",
+    "RespawnedPackClears": "0",
+    "PullStepCapSec": "0",
+    "PullShotStop": "0",
+    "RestSettleMs": "4000",
+    "MoveHealerGather": "0",
+    "HoldUnreachableLead": "0",
+    "RunnerGuard": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
-    "BodyPullFloorFilter": "0",
-    "StandPullBodyAfterLap": "0",
+    "BodyPullFloorFilter": "1",
+    "StandPullBodyAfterLap": "1",
+    "PackMopUp": "1",
+    "HazardRest": "1",
+    "CrewSweepInsideRadius": "0",
+    "GossipWaitCountsFight": "0",
+    "QuestLootTooFarNext": "0",
 }
 
 
@@ -136,11 +157,17 @@ class RunTuningWiring(unittest.TestCase):
         read = function_body(pure, r"inline void ReadStepCreatures\(")
         self.assertIn("            if (Tuning().patrollerShotGate)\n                u.patrols = c.ownWaypoint || c.followsWaypointLeader;", read)
 
+    def test_quest_loot_too_far_next_is_read_by_the_policy(self):
+        policy = POLICY.read_text()
+        self.assertIn("Tuning().questLootTooFarNext", policy)
+        tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
+        self.assertIn("bool questLootTooFarNext = false;", tuning)
+
     def test_fight_back_ranged_follow_is_read_by_the_policy(self):
         policy = POLICY.read_text()
         self.assertIn("Tuning().fightBackRangedFollow", policy)
         tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
-        self.assertIn("bool fightBackRangedFollow = false;", tuning)
+        self.assertIn("bool fightBackRangedFollow = true; ", tuning)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

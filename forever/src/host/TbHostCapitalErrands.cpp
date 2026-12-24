@@ -12,6 +12,7 @@
 #include "host/TbHostProfession.h"
 #include "host/TbHostTown.h"
 #include "host/TbMountShop.h"
+#include "host/TbPetGrimoire.h"
 #include "host/run/TbRunHooks.h"
 
 #include "Bag.h"
@@ -36,8 +37,10 @@
 #include "Random.h"
 #include "WorldSession.h"
 
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
 #include "playerbot/policy/world/CapitalErrandPolicy.h"
+#include "runtime/PlayerbotAIStorage.h"
 
 #include <algorithm>
 #include <list>
@@ -59,6 +62,8 @@ constexpr uint64_t kErrandWalkTimeoutMs = 45000;
 constexpr uint64_t kDebugRefusalIntervalMs = 60000;
 constexpr uint64_t kMountNoPlanCooldownMs = 60000;
 constexpr uint64_t kMountStepPauseMs = 3000;
+constexpr uint64_t kGrimoireStepPauseMs = 15000;
+constexpr uint64_t kGrimoireFailBackoffMs = 600000;
 constexpr uint32_t kSpellDuel = 7266;
 
 struct ActiveErrand
@@ -67,6 +72,7 @@ struct ActiveErrand
     CapitalErrandKind kind = CapitalErrandKind::None;
     ObjectGuid targetGuid;
     bool targetIsGameObject = false;
+    bool grimoire = false;
     uint64_t startedAtMs = 0;
 };
 
@@ -79,6 +85,7 @@ struct BotErrandState
     uint64_t bankCooldownUntilMs = 0;
     uint64_t ahCooldownUntilMs = 0;
     uint64_t mountCooldownUntilMs = 0;
+    uint64_t grimoireCooldownUntilMs = 0;
     uint64_t duelCooldownUntilMs = 0;
     uint8_t duelRoll = 0;
     bool duelRollSet = false;
@@ -384,6 +391,27 @@ void FinishMountErrand(BotErrandState& st, uint64_t nowMs, bool ok, mountshop::S
     st.nextGlobalTryMs = nowMs + pause;
 }
 
+// A book is bought and used in one visit; the pet learns it when the cast lands, so the next look waits. A refusal
+// (full bags, a vendor that will not sell) backs off long instead of retrying every pass.
+void FinishGrimoireErrand(BotErrandState& st, uint64_t nowMs, bool ok)
+{
+    st.grimoireCooldownUntilMs = nowMs + (ok ? kGrimoireStepPauseMs : kGrimoireFailBackoffMs);
+    st.nextGlobalTryMs = nowMs + kErrandGlobalIntervalMs;
+}
+
+void RunGrimoireStep(Player* bot, BotErrandState& st, petgrimoire::Plan const& plan, uint64_t nowMs)
+{
+    std::string refusal;
+    uint32_t spent = 0;
+    bool const ok = petgrimoire::ExecutePlan(bot, plan, &spent, &refusal);
+    TC_LOG_INFO("tortoisebots", "[W2] capital-errand bot={} kind=pet-grimoire step={} item={} spell={} ok={} spent={} {}",
+        bot->GetName(), petgrimoire::StepToken(plan.step), plan.itemId, plan.spellId, ok ? 1 : 0, spent, refusal);
+    FinishGrimoireErrand(st, nowMs, ok);
+    // A book still in the bags (the reading was cut short or refused) is tried again, at a slower pace.
+    if (ok && plan.step == petgrimoire::Step::UseItem)
+        st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+}
+
 uint8_t DuelMinLevel()
 {
     return static_cast<uint8_t>(std::clamp<uint32_t>(TortoiseBots::engine::DuelMinimumLevel(), 1, 255));
@@ -444,9 +472,18 @@ bool SameGroup(Player* a, Player* b)
     return group && group == b->GetGroup();
 }
 
+// The owner tier of the whisper gate: the bot's owner (any game account of the same Battle.net account), a guild bot's claimer or officer,
+// a GameMaster.
+bool OwnerOrGm(Player* bot, Player* from)
+{
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    return ai && from && ai->IsBotOwnerOrGm(*from);
+}
+
 // Answers whatever duel the core has put this bot in. A challenger the bot knows as its real player master is accepted at any health, anyone
 // else only at 90% or more (TB's, AcceptDuelAction.h:16-38); a bot challenge to a bot in a player's setup is declined. A real player's
-// challenge still follows the same rules.
+// challenge follows the same rules on a free pool bot; any other bot takes it only from its master, its group, its owner or a GameMaster
+// (DuelChallengerIsStranger), and says no otherwise. No bot accepts while a `.tb run` drives it.
 void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
 {
     if (!bot->duel)
@@ -476,6 +513,9 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
         bool const duelWilling = !challengerIsBot ||
             (DuelWilling(bot, st) && initiator && DuelWilling(initiator, States()[initiator->GetGUID()]));
         uint8_t const myHpPct = static_cast<uint8_t>(std::clamp<float>(bot->GetHealthPct(), 0.0f, 100.0f));
+        // A player's bot (an alt, a hire, a claimed or bound bot) is not there for strangers to duel.
+        bool const stranger = initiator && TortoiseBots::world::DuelChallengerIsStranger(challengerIsBot, challengerIsMaster,
+            mgr.IsFreePoolBot(bot->GetGUID()), SameGroup(bot, initiator), !challengerIsBot && OwnerOrGm(bot, initiator));
         // A bot working a guild order does not take a duel: the fight would
         // drop the order's travel target and keep it from the hand-over. The
         // bot's own player master can still call it to one.
@@ -486,13 +526,15 @@ void RespondToDuel(Player* bot, BotErrandState& st, uint64_t nowMs)
             challengerIsMaster,
             bot->GetLevel(),
             DuelMinLevel(),
-            myHpPct) && (!orderOwnsBot || challengerIsMaster);
+            myHpPct) && (!orderOwnsBot || challengerIsMaster) && !stranger && !TortoiseBots::run::BotInRunningRun(bot);
 
         WorldPackets::Duel::DuelResponse resp{ WorldPacket(CMSG_DUEL_RESPONSE) };
         resp.ArbiterGUID = *bot->m_playerData->DuelArbiter;
         resp.Accepted = accept;
         resp.Forfeited = !accept;
         bot->GetSession()->HandleDuelResponseOpcode(resp);
+        if (stranger)
+            bot->Whisper("No duel, thank you: I only duel my own people.", LANG_UNIVERSAL, initiator);
         st.duelCooldownUntilMs = nowMs + kDuelCooldownMs;
         TC_LOG_INFO("tortoisebots", "[W2] duel-response bot={} initiator={} accept={}",
             bot->GetName(), initiator ? initiator->GetName() : "?", accept ? 1 : 0);
@@ -676,7 +718,15 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
         if (bot->GetDistance(target) <= INTERACTION_DISTANCE)
         {
             bot->StopMoving();
-            if (st.current.kind == CapitalErrandKind::Mount)
+            if (st.current.grimoire)
+            {
+                petgrimoire::Plan const plan = petgrimoire::FindPlan(bot, INTERACTION_DISTANCE + 1.0f);
+                if (plan.step != petgrimoire::Step::None)
+                    RunGrimoireStep(bot, st, plan, nowMs);
+                else
+                    FinishGrimoireErrand(st, nowMs, false);
+            }
+            else if (st.current.kind == CapitalErrandKind::Mount)
             {
                 mountshop::Plan const plan = mountshop::FindPlan(bot, INTERACTION_DISTANCE + 1.0f);
                 std::string refusal;
@@ -735,6 +785,39 @@ void TickCapitalErrands(Player* bot, uint32_t /*diffMs*/)
         needsMount = mountPlan.step != mountshop::Step::None;
         if (!needsMount)
             st.mountCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+    }
+
+    if (!needsMount && nowMs >= st.grimoireCooldownUntilMs)
+    {
+        petgrimoire::Plan const grimoirePlan = petgrimoire::FindPlan(bot, kMountSearchDistYd);
+        if (grimoirePlan.step == petgrimoire::Step::None)
+            st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+        else
+        {
+            Creature* const vendor = grimoirePlan.step == petgrimoire::Step::BuyGrimoire
+                ? ObjectAccessor::GetCreature(*bot, grimoirePlan.npc) : nullptr;
+            if (grimoirePlan.step == petgrimoire::Step::UseItem ||
+                (vendor && bot->GetDistance(vendor) <= INTERACTION_DISTANCE))
+            {
+                bot->StopMoving();
+                RunGrimoireStep(bot, st, grimoirePlan, nowMs);
+                return;
+            }
+            if (vendor)
+            {
+                if (bot->isMoving())
+                    bot->StopMoving();
+                st.current.active = true;
+                st.current.kind = CapitalErrandKind::None;
+                st.current.targetGuid = vendor->GetGUID();
+                st.current.targetIsGameObject = false;
+                st.current.grimoire = true;
+                st.current.startedAtMs = nowMs;
+                bot->GetMotionMaster()->MovePoint(0, vendor->GetPositionX(), vendor->GetPositionY(), vendor->GetPositionZ());
+                return;
+            }
+            st.grimoireCooldownUntilMs = nowMs + kMountNoPlanCooldownMs;
+        }
     }
 
     bool const inCapital = IsInCapitalArea(bot);

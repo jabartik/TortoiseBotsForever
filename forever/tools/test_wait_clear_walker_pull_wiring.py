@@ -255,7 +255,10 @@ class ReviewRoundNine(unittest.TestCase):
         self.assertLess(stay.index("IsCommandStationary()"), stay.index('act("stay chat shortcut"'))
         self.assertIn("CancelStationaryPull();", stay)
         run_orders = (ROOT / "forever" / "src" / "host" / "run" / "TbRunOrders.cpp").read_text()
-        self.assertIn('ctx.commander.IsEmpty()) ? "stay" : "follow"', run_orders)
+        self.assertIn("bool const botLed = ctx.fromRun && ctx.commander.IsEmpty();", run_orders)
+        self.assertIn("run::RunFollowVerb(botLed, bot == party.lead, tankWalksBack)", run_orders)
+        hold = (ROOT / "forever" / "src" / "host" / "run" / "TbRunHoldPure.h").read_text()
+        self.assertIn('return tankWalksBack ? "" : "stay";', hold)
 
     def test_the_pull_action_revets_the_walker_before_the_opener(self):
         actions = (ROOT / "ai" / "playerbot" / "strategy" / "actions" / "PullActions.cpp").read_text()

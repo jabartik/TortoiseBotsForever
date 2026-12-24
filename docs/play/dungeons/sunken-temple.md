@@ -2,7 +2,7 @@
 id: play-dungeons-sunken-temple
 title: Sunken Temple Guide
 category: play
-summary: The cleared Sunken Temple route for the run leader, with its eight legs, 101 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full-run proof, its keys, its known spots and its limits.
+summary: "The Sunken Temple route for the run leader, with its eight legs, 101 pull groups, six boss steps, the Jammal'an room and Hakkar patroller holds, the Eranikus sweep, the level-54 full run, its keys, its known spots and its limits."
 tags: [guide, dungeon, sunken-temple, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,26 +16,37 @@ order: 3
 reference_order: 26
 level: 54
 proof: full run
-proof_date: 2026-12-16
-proof_note: "cleared; one member died at the Shade"
-players_blurb: "The cleared route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 proof's limits."
-guide_blurb: "the eight legs, 101 pull groups and six bosses, cleared at level 54 (one member died at the Shade)"
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+players_blurb: "The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits."
+guide_blurb: "the eight legs, 101 pull groups and six bosses, run to the end at level 54"
 reference_bosses: "Atal'alarion (8580, statue event hold), Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719), Shade of Eranikus (5709)"
 ---
 
 # Sunken Temple Guide
 
-Status: cleared — a bot run finished the whole plan with every boss dead (level 54); the tank never died, and one member died at the Shade of Eranikus.
+Status: full run to the end on ForeverCore 0.1.44 on 2026-12-23 at level 54: 0 wipes, 0 pauses, 0 helps, 0 deaths.
 
-Sunken Temple is a five-man dungeon of map 109. The `sunken_temple` plan is cleared end to end: a full self-driven run
+Sunken Temple is a five-man dungeon of map 109. The `sunken_temple` plan has been run end to end: a full self-driven run
 finished all 4357 steps and all 101 pull groups, with every boss dead, 0 wipes, 0 pauses, 0 helps and 0 assertions.
-The tank survived the whole run; one member died, at the Shade of Eranikus (step 4356).
+Nobody died, the tank included (the Shade of Eranikus was killed without a death).
 
 - **Recommended level:** 54 (the proof ran a level-54 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank, a priest, a
   mage, a rogue and a second mage.
-- **No pet class.** Do not add a hunter: in an earlier run a hunter's pet pulled an extra pack. The proof had no hunter.
+- **Time:** plan on about seven and a half hours: the run on 0.1.44 took 452 minutes, inside the default time cap of 720.
+- **Hunter:** the run on 0.1.44 had a marksmanship hunter and finished clean. In an earlier run on 0.1.43 a hunter's pet
+  pulled an extra pack; if that happens, keep the pet passive or bring another damage dealer.
 - **Plan:** `sunken_temple` (8 legs, 4357 steps, 101 pull groups).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 54): a full run of all 4357 steps in 452 minutes, all six bosses dead,
+0 deaths, 0 wipes, 0 pauses, 0 helps, with a warrior tank, a priest, a mage, a rogue and a hunter.
+
+- **Potions:** the run hands them out itself. The priest drank about 90 mana potions, the mage and the hunter about
+  70 to 80 each, and nobody needed a healing potion.
+- **Settings:** nothing to switch on; the settings the run used are the defaults.
+- **Watch:** the healer's mana. At step 2935 (Jammal'an room, groups 2 and 3 together) it fell to 16 %; nobody died. The
+  lowest health of the whole run was the priest's 29 % at the last step.
 
 ## Before you start
 
@@ -99,28 +110,31 @@ a kill. This proof reported every boss dead.
 Start from a full party at level 54, with the tank bound to the lead bot. Check the status after the first few legs
 with `.tb run status <leader>`. If the run pauses, read the status for the step and the reason, fix the situation and
 retry with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the
-run. A pause is not a wipe: the proof had none.
+run. A pause is not a wipe: the proof runs had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-16 | level 54 | CLEARED: plan done end to end, 4357 of 4357 steps, every boss dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, the tank never died, 1 member death at the Shade of Eranikus (step 4356). |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 54 | 4357 of 4357 steps in 452 minutes, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
+| Full run, 2026-12-18 (started 2026-12-17) | level 54 | Plan done end to end, 4357 of 4357 steps, every boss dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, the tank never died, 0 member deaths. |
 
 ## The keys the proof used
 
+The table is of the 2026-12-18 run. All of these are the defaults now, so there is nothing to set.
+
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
 
 ## Known limits
 
-- **One member death.** The proof lost one member, at the Shade of Eranikus at step 4356. The tank did not die.
+- **No member death.** Nobody died in either proof run, the tank included.
 - **The Shade's first pull is the hard step.** The sweep and the rest before it are what keep his pull safe; a run that
   skips the sweep can meet respawned dragonkin during his fight.
 - **Kill order is the party's own.** The plan carries no per-boss tactic rows for these bosses, so interrupts, add

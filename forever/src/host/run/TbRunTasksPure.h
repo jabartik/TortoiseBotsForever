@@ -89,6 +89,7 @@ constexpr int kLootNone = -1;                   // the policy's "no group / not 
 
 // ---- the words the policy matches (runtime/DungeonRunPolicy.h kLootRightsText, kLootEmptyText, TaskResendable, GoneIsDone) ----
 inline char const* LootRightsText() { return "nothing this bot may loot"; }
+inline char const* LootNobodyText() { return "(refused: nobody-has-quest)"; }
 inline char const* LootEmptyText() { return "Nothing is left to loot"; }
 
 // #940: a game object the loot code finds empty (ai::LootObject IsEmpty) either reads open now or is one the loot code will
@@ -104,6 +105,18 @@ inline bool ChestReadsOpen(bool isChest, bool spawned, uint32_t lootState, bool 
     if (!isChest || lootState == kLootStateNotReady)
         return false;
     return !spawned || lootState == kLootStateActivated || lootState == kLootStateJustDeactivated || inUse || !goStateReady;
+}
+// #1265: the run's all-at-once "nobody has the quest" for a quest-only row's chest. Only a ready chest with every member read is judged:
+// the core answers "no quest use" for a chest not ready yet, whatever the member's quests, and a member offline or on another map is unknown.
+struct QuestChestMember { bool read = false; bool alive = false; bool wants = false; };
+inline bool QuestChestNobodyCanUse(uint32_t lootState, std::vector<QuestChestMember> const& members)
+{
+    if (lootState != kLootStateReady)
+        return false;
+    for (QuestChestMember const& m : members)
+        if (!m.read || (m.alive && m.wants))
+            return false;
+    return true;
 }
 inline char const* LootChestOpenText() { return "The object cannot be looted right now: the chest is open already (used, or despawning)."; }
 inline char const* LootObjectSkippedText() { return "The object cannot be looted by this bot (on its skip list, not a chest, or a lock it has no way to open)."; }
@@ -500,7 +513,8 @@ struct TaskRec
     RC::TaskState state;
     bool actStarted = false;
     uint32_t actTries = 0;
-    uint32_t rewalks = 0;           // Buy/Quest/Gossip: walks sent after the NPC left interaction range
+    uint32_t rewalks = 0;           // walks sent from the act stage: the target (or the bot) left range after a refused act
+    bool tooFarWalked = false;      // ... and one of them answered a too-far loot act
     uint32_t baseline = 0;          // the packed state of the object when the act began (Open on a door or lever)
     uint32_t atPointMs = 0;
     uint32_t sinceWalkOrderMs = kWalkReorderMs;   // the first look sends the bot (or finds it in range)
@@ -740,11 +754,15 @@ inline Step Advance(TaskRec& r, Obs const& o, uint32_t diffMs)
     {
         if (r.actTries >= RC::kActTries)
             return Failed(r.lastCode.empty() ? RC::kCodeFailed : r.lastCode.c_str(), r.lastMessage);
-        if (!o.inRange && r.state.walks && r.lastCode == RC::kCodeUnreachable &&
-            (r.kind == Kind::Buy || r.kind == Kind::Quest || r.kind == Kind::Gossip))
+        // A loot object or corpse is judged by where the bot stands now, whatever the last answer was (busy, in use, too far): out of the
+        // loot range it is walked back (#1265). Only one such walk answers a too-far; still too far after it, the refusal is the answer.
+        if (!o.inRange && r.state.walks && (r.lootLike || (r.lastCode == RC::kCodeUnreachable &&
+            (r.kind == Kind::Buy || r.kind == Kind::Quest || r.kind == Kind::Gossip))))
         {
-            if (r.rewalks < kActRewalks)
+            bool const tooFar = r.lootLike && r.lastCode == RC::kCodeTooFar;
+            if (r.rewalks < kActRewalks && !(tooFar && r.tooFarWalked))
             {
+                r.tooFarWalked = r.tooFarWalked || tooFar;
                 r.state.stage = RC::TaskStage::Walk;
                 r.sinceWalkOrderMs = kWalkReorderMs;
                 ++r.rewalks;

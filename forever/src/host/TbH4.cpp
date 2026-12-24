@@ -1,4 +1,5 @@
 // Slice 4, host package H4: see TbH4.h. Core headers only (no legacy header), so this file builds with and without TORTOISEBOTS_SLICE1.
+#include "ai/playerbot/ExitTriggerSpotPolicy.h"
 #include "host/TbH4.h"
 #include "host/TbEnterPure.h"
 #include "host/TbSummonPartyPure.h"
@@ -105,6 +106,8 @@ uint32 TriggerIdOf(AreaTriggerTeleport const* entry)
 // never repeated per request.
 std::unordered_map<uint32, enterpure::AtCandidate> g_serverAtIndex;
 bool g_serverAtIndexBuilt = false;
+// The exits: per map, the spawns whose teleport action leads off it. Built with the index above, ids only for the same reason.
+std::unordered_map<uint32, std::vector<uint32>> g_serverExits;
 
 void CollectServerAtCandidates(std::vector<enterpure::AtCandidate>& candidates)
 {
@@ -271,7 +274,48 @@ void BuildServerAtIndex()
     std::vector<enterpure::AtCandidate> candidates;
     CollectServerAtCandidates(candidates);
     g_serverAtIndex = enterpure::BuildServerAtIndex(candidates);
+    g_serverExits.clear();
+    for (enterpure::AtCandidate const& candidate : candidates)
+        if (AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(candidate.spawnId))
+            if (spawn->mapId != candidate.safeLocMap)
+                g_serverExits[spawn->mapId].push_back(candidate.spawnId);
     g_serverAtIndexBuilt = true;
+}
+
+bool InExitTrigger(uint32 mapId, float x, float y, float z, float reach)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    auto const itr = g_serverExits.find(mapId);
+    if (itr == g_serverExits.end())
+        return false;
+    for (uint32 const spawnId : itr->second)
+    {
+        AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+        enterpure::AtShape shape;
+        if (spawn && BuildServerAtShape(*spawn, shape) && enterpure::ShapeContains(shape, { x, y, z }, reach))
+            return true;
+    }
+    return false;
+}
+
+bool ExitTriggerWithin(uint32 mapId, float x, float y, float reach, float unitReach)
+{
+    if (!g_serverAtIndexBuilt)
+        BuildServerAtIndex();
+    auto const itr = g_serverExits.find(mapId);
+    if (itr == g_serverExits.end())
+        return false;
+    for (uint32 const spawnId : itr->second)
+    {
+        AreaTriggerSpawn const* spawn = sAreaTriggerDataStore->GetAreaTriggerSpawn(spawnId);
+        enterpure::AtShape shape;
+        if (spawn && BuildServerAtShape(*spawn, shape) &&
+            ai::ExitWithinFollow(x, y, reach, shape.origin.x, shape.origin.y, enterpure::ShapeFootprintRadius(shape),
+                unitReach))
+            return true;
+    }
+    return false;
 }
 
 bool ResolveServerAtEntry(uint32 mapId, uint32& spawnId, uint32& safeLocId)
@@ -856,7 +900,7 @@ bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return true;
     }
 
-    // ---- reset: the core's rules (HandleResetInstancesOpcode MiscHandler.cpp:1033-1050, Group::ResetInstances Group.cpp:1387, InstanceMap::Reset Map.cpp:3444) ----
+    // ---- reset: the core's rules (HandleResetInstancesOpcode MiscHandler.cpp:1033-1050, Group::ResetInstances Group.cpp:1387, InstanceMap::Reset Map.cpp:3452) ----
     if (!IsHostBot(leader))
         return Fail(handler, args, "instance", "not-a-bot", args.w[0] + " is not a logged-in host bot");
     if (Map* here = leader->GetMap(); here && here->Instanceable())      // the opcode returns silently for a leader inside an instance
@@ -878,7 +922,7 @@ bool HandleInstance(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Fail(handler, args, "instance", "target-not-found", "the party owns no instance");
     for (InstanceMap* instance : owned)
     {
-        if (instance->HavePlayers())      // a bot, a body, a GM: InstanceMap::Reset answers NotEmpty and notifies the players (Map.cpp:3461-3471)
+        if (instance->HavePlayers())      // a bot, a body, a GM: InstanceMap::Reset answers NotEmpty and notifies the players (Map.cpp:3469-3479)
             return Fail(handler, args, "instance", "not-empty", Trinity::StringFormat("someone is still on map {} instance {} (a bot, a body or a GM): the core would not reset it", instance->GetId(), instance->GetInstanceId()));
         if (InstanceLock const* lock = instance->GetInstanceLock(); lock && !lock->IsNew())
             return Fail(handler, args, "instance", "locked", Trinity::StringFormat("map {} instance {} has a lock (a boss was killed): the core cannot reset it", instance->GetId(), instance->GetInstanceId()));
@@ -1032,10 +1076,10 @@ TeleportResult TeleportBotNextTo(Player* source, Player* dest, bool revive, Rec&
         else
         {
             InstanceMap* const destInstance = destMap->ToInstanceMap();
-            // The core's group bind rule: a GM may join any instance (InstanceMap::CannotEnter, Map.cpp:3166-3167); anyone else only the instance its own group owns.
+            // The core's group bind rule: a GM may join any instance (InstanceMap::CannotEnter, Map.cpp:3174-3175); anyone else only the instance its own group owns.
             if (!source->IsGameMaster() && (!source->GetGroup() || source->GetGroup() != dest->GetGroup()))
                 return refuse("not-in-group", source->GetName() + " is neither a GM nor in the party of " + dest->GetName() + ": the core would refuse it the instance");
-            // N8 (package N): being in the same party is not enough: the instance must be the one that party OWNS (Map.cpp:3190-3192, the owning-group test), or the core
+            // N8 (package N): being in the same party is not enough: the instance must be the one that party OWNS (Map.cpp:3198-3200, the owning-group test), or the core
             // refuses at the worldport ack and sends the bot HOME (which does more than asked). Read with the public InstanceMap::GetOwningGroup.
             if (!source->IsGameMaster())
             {
@@ -1486,8 +1530,8 @@ bool HandleKill(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 }
 
 // ---- `.tb gm <character> on|off` ----
-// Player::SetGameMaster (Player.h:1349): a GM passes InstanceMap::CannotEnter before the cap and owning-group tests (Map.cpp:3166-3167), takes no seat in an instance
-// and is valid in every instance (Player::CheckInstanceValidity, Player.cpp:22163). The commander of a party is a GM that stands outside the party.
+// Player::SetGameMaster (Player.h:1349): a GM passes InstanceMap::CannotEnter before the cap and owning-group tests (Map.cpp:3174-3175), takes no seat in an instance
+// and is valid in every instance (Player::CheckInstanceValidity, Player.cpp:22165). The commander of a party is a GM that stands outside the party.
 bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 {
     Words const args = Split(tail);
@@ -1600,6 +1644,8 @@ bool HandleGm(ChatHandler* handler, Trinity::ChatCommands::Tail args)       { re
 // This build has no entry job that walks or teleports (the command above answers engine-not-built): nothing to index, and
 // the gate refuses, so the always-compiled BotMgr::StartEntryAt cannot start a teleport either.
 void BuildServerAtIndex() { }
+bool InExitTrigger(uint32, float, float, float, float) { return false; }
+bool ExitTriggerWithin(uint32, float, float, float, float) { return false; }
 bool ResolveServerAtEntry(uint32, uint32& spawnId, uint32& safeLocId)
 {
     spawnId = 0;

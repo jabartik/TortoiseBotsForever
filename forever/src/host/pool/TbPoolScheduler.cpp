@@ -44,6 +44,7 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "WorldSession.h"
+#include "playerbot/CampMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "Random.h"
 #include "StringFormat.h"
@@ -123,6 +124,7 @@ struct State
     std::uint32_t accMs = 0;
     bool ladderConfigTried = false;
     std::int64_t watchClockMs = 0;             // the stall watchdog's previous pass (0 = the next pass only starts it)
+    std::int64_t nextClaimsReadMs = 0;         // the next try at guild bot claims that could not be read
     world::PoolScheduleSettings settings;
     std::uint32_t baseTarget = 0;              // the configured target; the effective one is `settings.targetOnline`
     std::int64_t rhythmLastPassMs = 0;         // the ramp's clock (0 = the next pass only starts it)
@@ -399,10 +401,13 @@ std::vector<world::PoolBotState> StatesOf(State const& s)
     for (auto const& [guid, bot] : s.bots)
     {
         world::PoolBotState state = bot.state;
-        state.guild = ClaimLifecycle::Instance().IsClaimed(std::uint32_t(state.guid));
+        state.guild = ClaimLifecycle::Instance().MayBeClaimed(std::uint32_t(state.guid));
         // Only a bot still holding its slot needs the fact; an offline one is not a logout candidate.
+        // A bot that lit a camp keeps its session too: its fire goes out the moment it leaves, and the camp ends by itself
+        // within the fire's 15 minutes.
         state.guildOrder = state.phase != world::PoolPhase::Offline
-            && tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid));
+            && (tbhost::guild_orders::OrderKeepsBotOnline(std::uint32_t(state.guid))
+                || sCampMgr.IsActiveCampOwner(std::uint32_t(state.guid)));
         state.accountOnline = state.accountId
             && (sWorld->FindSession(state.accountId) != nullptr
                 || std::binary_search(botAccounts.begin(), botAccounts.end(), state.accountId));
@@ -737,8 +742,19 @@ bool Pass(State& s)
     s.watchClockMs = now;
     if (Enabled())
         Refresh(s, now);                  // a disabled pool keeps its tracks: the drain needs them, the registry does not answer
+    // Guild bot claims that could not be read at world start are tried again once a minute. Until they answer, every bot
+    // may be a player's guild bot: none is logged out on the schedule, relogged, seeded or moved.
+    if (!ClaimLifecycle::Instance().ClaimsKnown() && now >= s.nextClaimsReadMs)
+    {
+        s.nextClaimsReadMs = now + world::kPoolMinuteMs;
+        ClaimLifecycle::Instance().Initialize();
+    }
     for (auto& [guid, bot] : s.bots)
+    {
         Sync(s, bot, now);
+        // On the tracked state too: the stall relog and the gear seed below read it.
+        bot.state.guild = ClaimLifecycle::Instance().MayBeClaimed(std::uint32_t(guid));
+    }
 
     // Pool health: a stalled bot leaves before the plan counts it, and a fresh unseeded one gets its kit on its window.
     WatchStalls(s, now, elapsedMs);

@@ -30,8 +30,9 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Casts *Ice Lance* on a frozen target or a Fingers of Frost proc; instant, on its own 8-second cooldown, so it never replaces the Frostbolt filler.
 - Roots attackers with *Frost Nova* — only when a mob within reach is attacking the mage itself, skipping targets already frozen or immune.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
-- Casts *Flamestrike* on 3 or more grouped enemies, layering channeled *Blizzard* over the burning zone (6-second window); a running *Blizzard* is cancelled when a mob under the party's crowd control stands in it.
+- Casts *Flamestrike* on 3 or more grouped enemies, layering channeled *Blizzard* over the burning zone (6-second window); *Blizzard* is not started while a mob under the party's crowd control stands in its area (the 8-yard blast plus 2 yards, 5 yards for a sheep, which wanders), and the running channel is looked at every half second with the same reach: it stops when a crowd-controlled mob comes inside it, or when no enemy that fights the group has stood in the blast for 1 second. A new idle creature walking into the blast does not stop it. Area spells are also not cast while an enemy the group is not fighting yet (hostile or neutral, awake) stands inside the blast plus 2 yards, so a *Blizzard* does not pull a pack nobody wanted; a player's direct `cast` order is carried out, and enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
 - A Frost mage withholds *Flamestrike* for the first 10 seconds of a fight, the same opener gate *Blizzard* has, so it does not open a fresh pack before the tank holds it.
+- The 10 seconds run on one clock per fight: it starts at the first engage and is not restarted by pull orders or by re-entering combat inside the same fight (a break of 5 seconds or more out of combat starts a new fight). A Frost mage casts *Blizzard* before *Flamestrike* on a pack of 5 or more enemies; on 3 or 4 the order is unchanged.
 - Weaves *Cone of Cold* against 2 or more enemies at ranged scan, cast only inside 10 yards while facing the target.
 - Activates *Cold Snap* when any Frost cooldown (*Frost Nova*, *Cone of Cold*, *Ice Barrier*, *Ice Block*, *Frost Ward*) is spent.
 - Area spells (*Blizzard*, *Flamestrike*, *Cone of Cold*) pause during [party threat back-off](overview.md#shared-bot-behaviors) if holding 50% or more tank threat.
@@ -40,7 +41,9 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 ### Fire Mage
 - Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability debuffs (refreshing before the 7-second expiry).
 - On Forever, critical strikes with *Fireball*, *Frostfire Bolt*, *Fire Blast* and *Scorch* stack *Heating Up* on the mage (up to the client's 3 stacks, 20 seconds). Each stack shortens the next *Pyroblast*'s cast time; the bot spends the proc at the last stack, and also spends a partial stack in the last 3 seconds before the aura expires rather than let it go unused. The Turtle *Hot Streak* row is not on Forever: its proc ids are absent from the client.
+- Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*.
 - Consumes *Presence of Mind* with instant *Pyroblast*.
+- Never starts a full-length *Pyroblast* only to renew its burn: without *Heating Up* or *Presence of Mind*, *Fireball* does more in the same time.
 - Uses *Fire Blast* as an instant finishing blow below 20% target health.
 - Uses *Blast Wave* on enemies that reach it inside 10 yards, but holds it while a sheeped or sapped mob, a mob marked for crowd control (whichever party member was ordered to control it, even before its pack is pulled and it joins the fight, hostile or still neutral), or a mob ordered ignored with `.tb ignore` stands inside the same 10-yard burst, so the pack's crowd control is not shattered and the ignored mob is left alone.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
@@ -71,7 +74,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 ## Custom abilities
 
 - **Arcane Power:** The bot enforces a 70% mana floor and requires a live hostile target before activating, and never cancels the buff once active.
-- **Evocation:** Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
+- **Evocation:** Not started while an enemy attacks the mage (a mana potion is tried instead). Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
 - **Arcane Rupture:** Not on ForeverCore yet.
 - **Icicles:** Not on ForeverCore yet.
 - **Hot Streak:** Not on ForeverCore yet; Forever's version of the proc is *Heating Up* above.
@@ -80,7 +83,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 ## Utility & interrupts
 
-- **Polymorph CC:** Casts *Polymorph* on assigned CC marks and, with `auto cc` on (the default for a real player's party in the open world and 5-man dungeons), on a loose beast, humanoid or critter that hits a non-tank party member or that member's pet, that the tank is not attacking or targeting and that is above 80% health. A healer bot leaves the add to another non-tank party bot whose automatic crowd control fits the creature. Damage dealers leave a sheeped mob for the tank's target or the next valid one. Stands still during casting and prevents AoE spells near sheeped mobs.
+- **Polymorph CC:** Casts *Polymorph* on assigned CC marks and, with `auto cc` on (the default for a real player's party in the open world and 5-man dungeons), on one beast or humanoid of the pack (casters first, never a critter): a loose one, in a pack of three or more also one on the tank that nobody means to kill now ([rules](../play/commands/party-actions.md)). The party's bots leave that mob alone from the pick on. A healer bot leaves the add to another non-tank party bot whose automatic crowd control fits the creature. Damage dealers leave a sheeped mob for the tank's target or the next valid one. Stands still during casting and prevents AoE spells near sheeped mobs.
 - **Interrupts:** Casts *Counterspell* immediately upon detecting dangerous enemy spell casts, locking the school.
 - **Food & Drink Conjuration:** Conjures food and water out of combat for itself when it has none. You can also order conjuration with `.bot service <Name> conjure <food|water>` and trade it through the addon.
 - **Portals:** `.bot service <Name>` lists the portals the mage knows, and `.bot service <Name> portal <spellId>` casts one (the addon's service action does the same). Out of combat only, rune is free. Only the mage's group can use the portal, so invite the bot first.

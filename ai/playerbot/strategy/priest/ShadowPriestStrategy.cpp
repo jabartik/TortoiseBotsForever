@@ -20,6 +20,12 @@ void ShadowPriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     PriestStrategy::InitCombatTriggers(triggers);
 
+    // Finisher only: fires while the smallest hit kills the target, so the
+    // backlash is not paid and a healer spends nothing on it.
+    triggers.push_back(new TriggerNode(
+        "shadow word: death",
+        NextAction::array(0, new NextAction("shadow word: death", ACTION_HIGH + 0.5f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "mind blast",
         NextAction::array(0, new NextAction("mind blast", ACTION_HIGH), NULL)));

@@ -15,12 +15,16 @@
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
+#include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
+#include "playerbot/policy/class/MageFightClockPolicy.h"
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
@@ -28,6 +32,7 @@
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
+#include "playerbot/SharedEnemyScanPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -367,6 +372,8 @@ public:
     // when the leader camps at the entrance, so the trail still covers the
     // ground the bot walked in on.
     std::vector<FollowTrailPoint> const& GetLeadTrail() const { return leadTrail; }
+    // The bot's own steps, oldest first; kept only with AiPlayerbot.AvoidAoePackGuard.
+    std::vector<FollowTrailPoint> const& GetOwnTrail() const { return ownTrail; }
 
     void HandleCommands();
     // Chat commands waiting for the next reaction pass (HandleCommands drains them).
@@ -509,6 +516,8 @@ public:
     static bool HandlesMasterIncomingOpcode(uint16 opcode);
     static bool HandlesMasterOutgoingOpcode(uint16 opcode);
 	void HandleTeleportAck();
+    // A teleport was acknowledged: the transition generation moves on and the shared enemy scan is forgotten.
+    void NoteTeleportAcked();
     // Any teleport moves the bot off the route it planned from its old position. Drops the stored leg and its rebuild
     // cache (LastMovementValue.h ClearRoute) without a reset, so a Blink or a GM/command teleport is not followed by
     // replaying that leg. HandleTeleportAck calls it for every acknowledged teleport, near or far.
@@ -558,7 +567,10 @@ public:
     static GameObject* GetGameObject(std::pair<ObjectGuid::LowType const, GameObjectData> const* gameObjectDataPair);
     WorldObject* GetWorldObject(ObjectGuid guid);
     std::vector<Player*> GetPlayersInGroup();
-    void DropQuest(uint32 questId);
+    // True when the quest left the log; false when it is kept (lent item, or the core refused) or was not there.
+    bool DropQuest(uint32 questId);
+    // The player's answer for a quest DropQuest kept.
+    char const* WhyQuestKept(uint32 questId);
     std::vector<const Quest*> GetAllCurrentQuests();
     std::vector<const Quest*> GetCurrentIncompleteQuests();
     std::set<uint32> GetAllCurrentQuestIds();
@@ -640,7 +652,8 @@ public:
     uint8 GetManaPercent(const Unit& target) const;
     uint8 GetManaPercent() const;
 
-    virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask);
+    // stunCounts: take a stun as an interrupt whatever AiPlayerbot.InterruptAllowStun says.
+    virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask, bool stunCounts = false);
     virtual bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override = nullptr);
     bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading);
     bool canDispel(SpellInfo const* entry, uint32 dispelType, const DispelOverride* override = nullptr);
@@ -671,6 +684,8 @@ public:
     bool CanCastSpell(uint32 spellid, float x, float y, float z, uint8 effectMask, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
 
     virtual bool CastSpell(std::string name, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
+    // The rank the two casts by name above use: `spellId`, or in combat one rank lower for an unpayable HoT or shield.
+    uint32 PayableRank(uint32 spellId) const;
     bool CastSpell(uint32 spellId, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
@@ -927,6 +942,14 @@ public:
     // A series of random running jumps, like a player's: the jumps still to come after this one's landing.
     void SetJumpChainLeft(uint8 left) { jumpChainLeft = left; }
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
+    void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
+    // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    {
+        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpAsked = asked;
+        keptJumpOwner = owner;
+    }
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
@@ -962,9 +985,25 @@ public:
     bool IsSpatialScanIdle() const;
     bool ShouldReuseSpatialScan();
     void NoteSpatialScan() { m_lastSpatialScanMs = WorldTimer::getMSTime(); }
+    // Combat, damage or mana spent, revive/teleport grace, a human near: no scan is put off.
+    bool SpatialScanNeedsFullRate();
+
+    // AiPlayerbot.SharedEnemyScan: the raw result of the widest usual enemy scan, which every enemy list filters with its
+    // own live checks (SharedEnemyScanPolicy.h). World thread only.
+    struct EnemyScanStore
+    {
+        ai::EnemyScanStamp stamp;
+        std::vector<ObjectGuid> guids;
+    };
+    EnemyScanStore& EnemyScan() { return m_enemyScan; }
+    // A list asking now for `range` yards.
+    ai::EnemyScanRead NewEnemyScanRead(float range);
 
     bool IsStateActive(BotState state) const;
     time_t GetCombatStartTime() const;
+    // Mage area spells: the fight is past its opener (one clock per fight, not restarted by pull orders or re-entry).
+    bool MageAreaOpenerOver() const { return mageFightClock_.OpenerOver(time(0)); }
+    void ObserveMageFightClock();
 
     void OnCombatStarted();
     void OnCombatEnded();
@@ -1260,6 +1299,10 @@ public:
     SpellCastResult GetLastCastCheckFail() const { return lastCastCheckFail; }
     void ClearLastCastCheckFail() { lastCastCheckFail = SPELL_CAST_OK; }
     void NoteCastCheckFail(SpellCastResult result) { lastCastCheckFail = result; }
+    // A channel a player ordered: noted after the order ran (`before` is the channel that was running before it, so the
+    // bot's own channel is never taken for the player's), and read by the channel checks' target count.
+    void NoteOrderedChannel(Spell const* before);
+    bool OrderedChannelSpared(Spell const* channel) const;
     ai::Event& GetLastEvent() { return lastEvent; }
 
 #ifdef BUILD_ELUNA
@@ -1271,6 +1314,7 @@ private:
     bool UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned);
     void UpdateFaceTarget(uint32 elapsed, bool minimal);
     void UpdateLeadTrail();
+    void UpdateOwnTrail();
     void UpdateOwnerSteps();
     void UpdatePortalFollow(Player* master, Group* group);
     void UpdatePartyFlight(Player* master, Group* group);
@@ -1283,6 +1327,8 @@ public:
     bool OwnerStepsWalking() const { return ownerSteps.walk.active; }
 private:
     std::vector<FollowTrailPoint> leadTrail;
+    std::vector<FollowTrailPoint> ownTrail;
+    uint32 ownTrailInstance = 0, ownTrailMap = 0;
     OwnerStepsState ownerSteps;
     std::set<ObjectGuid> recoveringPets;
 
@@ -1340,7 +1386,7 @@ protected:
     uint32 channelWaitSpellId = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
-    std::unordered_map<ObjectGuid, uint32> staleCombatNoVictimSince;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
     uint32 staleCombatCheckMs = 0;
     void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
@@ -1348,6 +1394,9 @@ protected:
     uint32 jumpTime;
     WorldPosition runOnAfterJump;
     uint8 jumpChainLeft = 0;
+    ai::JumpOrderKept keptJumpOrder;
+    std::string keptJumpAsked;
+    ObjectGuid keptJumpOwner;
     bool fallAfterJump;
     // Last SpeedChange diagnostic row, in milliseconds (RaidBossDiagnostics).
     uint32 speedChangeAckLogMs = 0;
@@ -1357,12 +1406,16 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
+    bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.
     uint64_t transitionGeneration = 0;
     uint32 faceTargetUpdateDelay = 0;
     ai::HealerDiagnostics healerDiagnostics;
     // Phase 2 spatial-scan cadence (ms clock + grace windows).
     uint32 m_lastSpatialScanMs = 0;
+    EnemyScanStore m_enemyScan;
+    // The AI update that was last found to need the full rate: mana spent is seen by one read, and holds for the update.
+    uint32 m_enemyScanFullRateUpdate = UINT32_MAX;
     uint32 m_reviveGraceUntilMs = 0;
     uint32 m_teleportGraceUntilMs = 0;
     // Last ms clock InitAmmo ran from the per-tick ammo refill (#401): a
@@ -1402,6 +1455,7 @@ protected:
     std::vector<std::string> m_recordedMessages;
     ai::Event lastEvent;
     SpellCastResult lastCastCheckFail = SPELL_CAST_OK;
+    ai::OrderedChannel orderedChannel;
     LastKillerInfo lastKiller_;
     LastKillerInfo lastDamager_; // last non-self damager (UNITHOOK_ON_DAMAGE); fallback for a death with no killer
     // Self-defence damage memory (NoteDamager): the last few units that damaged
@@ -1431,6 +1485,8 @@ protected:
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
+    ai::MageFightObserveGate mageFightObserveGate_;
+    ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
@@ -1541,17 +1597,26 @@ protected:
     void NoteReactionMetricCast(SpellInfo const* info, int32 castOrChannelMs);
     void TickReactionMetrics();
 
+    // Interrupt latency (same key): the casts picked and not yet seen end. Defined in InterruptTargetValue.cpp.
+    ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
+    void TickReactionKicks(ai::reaction::Role role);
+
 public:
+    // The "interrupt target" pick returned `target`.
+    void NoteReactionKickPick(Unit* target);
+    // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.
+    ObjectGuid ReactionCastId(Unit* target) const;
+    // The core accepted the bot's interrupt of that cast; `landed`: the cast bar is gone or changed.
+    void NoteReactionKick(Unit* target, ObjectGuid const& castId, bool landed);
+
     enum class CampPhase : uint8
     {
         Idle = 0,
         MovingToSpot = 1,
         SettingUp = 2,
-        WaitingTentCast = 3,
-        MovingToFire = 4,
-        WaitingFireCast = 5,
-        MovingToSeat = 6,
-        Camping = 7
+        WaitingFireCast = 3,
+        MovingToSeat = 4,
+        Camping = 5
     };
 
     struct CampSessionState
@@ -1565,6 +1630,9 @@ public:
         float z = 0.0f;
         float orientation = 0.0f;
         std::string spotName;
+        ObjectGuid fireGuid;            // the fire the bot sits at (its own once lit, or the one it joined)
+        int fireKit = -1;               // CampMgr::GetFireKits() index of the fire it lights
+        float seatAngle = 0.0f;
         uint32 startedMs = 0;
         uint32 moveStartedMs = 0;
         uint32 stayCapMs = 0;
@@ -1572,10 +1640,9 @@ public:
         uint32 lastScanMs = 0;
         uint32 cooldownUntilMs = 0;
         uint32 lastGreetMs = 0;
-        uint8 emoteStep = 0;
+        uint32 lastCampEndMs = 0;       // when the last camp it lit ended: AiPlayerbot.CampCooldownMin counts from here
         bool isJoiner = false;
-        float savedRestBonus = 0.0f;
-        bool hasSavedRestBonus = false;
+        bool forced = false;            // `.tb camp now`: no chance roll and no cooldown
     };
 
     CampSessionState& GetCampState() { return m_campState; }

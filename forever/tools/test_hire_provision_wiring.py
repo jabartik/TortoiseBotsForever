@@ -83,6 +83,35 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("HighestUnlockedTier(hirer)", self.provision)
         self.assertIn("EquipTierSet(bot, pending.gearTier, pending.specIndex, variety)", self.provision)
 
+    def test_provision_gives_the_bags_first(self):
+        i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
+        provision = self.provision[i:self.provision.index("void SendParty", i)]
+        self.assertIn('poolbags::Sync(bot, "hire");', provision)
+        self.assertIn("sPlayerbotAIConfig.hireBagsByLevel", provision)
+        # With the key off too: the level's own bag pass waits for the bot's next think, after the kit.
+        self.assertNotRegex(provision, r'if \([^\n]*hireBagsByLevel\)\s+poolbags::Sync\(bot, "hire"\);')
+        self.assertLess(provision.index("GiveLevel(pending.level)"), provision.index('poolbags::Sync(bot, "hire");'))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("SetGearForTarget"))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("fieldkit::Stock(bot);"))
+        # A hunter's quiver or pouch is chosen after the gear gave him his weapon, before the field kit.
+        self.assertIn('poolbags::Sync(bot, "hire-ammo");', provision)
+        self.assertGreater(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("EquipTierSet("))
+        self.assertLess(provision.index('poolbags::Sync(bot, "hire-ammo");'), provision.index("fieldkit::Stock(bot);"))
+
+    def test_provision_binds_everything_it_gave(self):
+        i = self.provision.index("bool Provision(Player* bot, Pending const& pending)")
+        provision = self.provision[i:self.provision.index("void SendParty", i)]
+        self.assertIn("poolbags::BindHireInventory(bot);", provision)
+        # Whatever the bag key says: the call is not under the key.
+        self.assertNotIn("hireBagsByLevel)\n        poolbags::BindHireInventory", provision)
+        self.assertGreater(provision.index("poolbags::BindHireInventory(bot);"), provision.index("fieldkit::Stock(bot);"))
+        self.assertLess(provision.index("poolbags::BindHireInventory(bot);"), provision.index("bot->SaveToDB();"))
+        host = read(HOST / "TbPoolBags.cpp")
+        binder = host[host.index("void BindOne("):host.index("bool HireItemMayLeave(")]
+        self.assertIn("SetBinding(true)", binder)
+        self.assertIn("SetState(ITEM_CHANGED, bot)", binder)
+        self.assertIn("bag->GetItemByPos(i)", binder)   # the stacks inside the bags too
+        self.assertIn("IsHired(bot->GetGUID())", binder)
 
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""
@@ -111,6 +140,12 @@ class HireProvisionWiring(unittest.TestCase):
         # The kit reads the forced spec tab only, never the role tree.
         factory = read(SRC / "slice" / "SliceAiFactory.cpp")
         self.assertNotIn("RoleTree", factory)
+
+
+class RecruiterTextTest(unittest.TestCase):
+    def test_the_refusal_says_to_talk_to_the_recruiter(self):
+        pure = (Path(__file__).resolve().parents[2] / "forever/src/host/hire/TbHireProvisionPure.h").read_text()
+        self.assertIn("talk to a <Mercenary Hire> recruiter (in inns) and choose your companion there.", pure)
 
 
 if __name__ == "__main__":

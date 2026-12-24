@@ -465,7 +465,7 @@ inline PetRankLadder const* WarlockPetLadder(uint32_t petEntry, char const* line
     switch (petEntry)
     {
         case 416: // imp
-            if (line[0] == 'b')
+            if (line[0] == 'b' && line[1] == 'l')
                 return &impBloodPact;
             if (line[0] == 's' && line[1] == 'h')
                 return &impFireShield;

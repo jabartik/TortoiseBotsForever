@@ -73,7 +73,7 @@ record_produced_from_trace() {
     trace=$2
     for path in $outputs; do
         abs=$(realpath -- "$root/$path" 2>/dev/null || printf '%s' "$root/$path")
-        h=$(awk -F '	' -v p="$abs" '$1 == p {h = $2} END {if (h != "") print h}' "$trace" 2>/dev/null || true)
+        h=$(awk -F '	' -v p="$abs" '$1 == p {h = $2 " " $3 " " $4} END {if (h != "") print h}' "$trace" 2>/dev/null || true)
         if [ -n "$h" ]; then
             printf '%s %s\n' "$path" "$h" >> "$produced_hashes"
         fi
@@ -104,9 +104,16 @@ on_exit() {
         # generator wrote (captured before validation): a concurrent save to any output or unwritten
         # file is never discarded. Mixed docs restore only their generated blocks, keeping authored edits.
         if [ "$touched" = 1 ] && [ -s "$produced_hashes" ]; then
-            while read -r path produced; do
+            while read -r path produced pdev pino; do
                 [ -n "$path" ] || continue
                 now=$(git hash-object -- "$path" 2>/dev/null || true)
+                # Roll back only a file that is still the one the generator wrote: same hash AND same
+                # device+inode. An editor that replaced the file (new inode) after the write keeps its save.
+                now_id=$(stat -c '%d %i' -- "$path" 2>/dev/null || true)
+                if [ "$now" = "$produced" ] && [ -n "$pdev" ] && [ "$now_id" != "$pdev $pino" ]; then
+                    echo "tbf-regen: leaving $path in place (the file was replaced after the generator wrote it)" >&2
+                    continue
+                fi
                 if is_mixed "$path"; then
                     if [ "$now" != "$produced" ]; then
                         snap="$base_dir/$(printf '%s' "$path" | tr '/' '_')"
@@ -319,6 +326,7 @@ generate() {
     active_outputs=""
     active_trace=""
     if [ "$rc" -ne 0 ]; then
+        record_produced_from_trace "$outputs" "$trace"
         rm -f "$trace"
         exit "$rc"
     fi
@@ -337,12 +345,26 @@ import builtins
 import hashlib
 import io
 import os
+import sys
 
 _log = os.environ.get("TBF_REGEN_WRITE_LOG")
 if _log:
-    _fd = os.open(_log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     _orig_open = builtins.open
     _orig_io_open = io.open
+    _orig_os_open = os.open
+    _orig_os_close = os.close
+    _orig_os_write = os.write
+    _orig_os_fdopen = os.fdopen
+    _orig_os_replace = os.replace
+    _orig_os_rename = os.rename
+    _log_fd = _orig_os_open(_log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    _fds = {}
+
+    def _abs_path(value):
+        try:
+            return os.path.realpath(os.path.abspath(os.fspath(value)))
+        except (TypeError, ValueError):
+            return None
 
     def _record(path):
         try:
@@ -351,7 +373,8 @@ if _log:
             digest = hashlib.sha1()
             digest.update(b"blob %d\0" % len(data))
             digest.update(data)
-            os.write(_fd, ("%s\t%s\n" % (path, digest.hexdigest())).encode("utf-8"))
+            st = os.stat(path)
+            _orig_os_write(_log_fd, ("%s\t%s\t%d\t%d\n" % (path, digest.hexdigest(), st.st_dev, st.st_ino)).encode("utf-8"))
         except OSError:
             pass
 
@@ -399,18 +422,84 @@ if _log:
 
     def _wrap_open(open_fn):
         def traced_open(file, mode="r", *args, **kwargs):
+            pending = None
+            if isinstance(file, int):
+                pending = _fds.pop(file, None)
             raw = open_fn(file, mode, *args, **kwargs)
             if any(ch in mode for ch in "wax+"):
-                try:
-                    path = os.path.realpath(os.path.abspath(os.fspath(file)))
-                except (TypeError, ValueError):
-                    return raw
-                return _TraceFile(raw, path)
+                path = pending if pending is not None else _abs_path(file)
+                if path is not None:
+                    return _TraceFile(raw, path)
             return raw
         return traced_open
 
+    def traced_os_open(path, flags, *args, **kwargs):
+        fd = _orig_os_open(path, flags, *args, **kwargs)
+        if kwargs.get("dir_fd") is None and flags & (
+                os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+            resolved = _abs_path(path)
+            if resolved is not None:
+                _fds[fd] = resolved
+        return fd
+
+    def traced_os_write(fd, data):
+        written = _orig_os_write(fd, data)
+        path = _fds.get(fd)
+        if path is not None:
+            _record(path)
+        return written
+
+    def traced_os_close(fd):
+        path = _fds.pop(fd, None)
+        closed = _orig_os_close(fd)
+        if path is not None:
+            _record(path)
+        return closed
+
+    def traced_os_fdopen(fd, *args, **kwargs):
+        path = _fds.pop(fd, None)
+        raw = _orig_os_fdopen(fd, *args, **kwargs)
+        if path is not None:
+            return _TraceFile(raw, path)
+        return raw
+
+    def _wrap_replace(replace_fn):
+        def traced_replace(src, dst, **kwargs):
+            result = replace_fn(src, dst, **kwargs)
+            if kwargs.get("dst_dir_fd") is None:
+                resolved = _abs_path(dst)
+                if resolved is not None:
+                    _record(resolved)
+            return result
+        return traced_replace
+
     builtins.open = _wrap_open(_orig_open)
     io.open = _wrap_open(_orig_io_open)
+    os.open = traced_os_open
+    os.write = traced_os_write
+    os.close = traced_os_close
+    os.fdopen = traced_os_fdopen
+    os.replace = _wrap_replace(_orig_os_replace)
+    os.rename = _wrap_replace(_orig_os_rename)
+
+here = os.path.dirname(os.path.realpath(__file__))
+_search = []
+for _entry in sys.path:
+    try:
+        _resolved = os.path.realpath(_entry) if _entry else os.path.realpath(os.getcwd())
+    except (OSError, ValueError):
+        _resolved = _entry
+    if _resolved != here:
+        _search.append(_entry)
+try:
+    import importlib.machinery
+    import importlib.util
+    _spec = importlib.machinery.PathFinder.find_spec("sitecustomize", _search)
+except (ImportError, OSError, ValueError):
+    _spec = None
+if _spec is not None and _spec.loader is not None and _spec.origin:
+    _module = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_module)
 PY
 PYTHONPATH="$hook_dir${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH

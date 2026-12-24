@@ -25,7 +25,7 @@ class RezBodyHeldWiring(unittest.TestCase):
         self.assertIn("    r.rezBodyScanWanted = RezBodyScanDue(r, f);", policy)
         # the regroup's revive sends nothing while every body it would raise is held
         self.assertIn("bool const heldAll = ReviveBodyHeldAll(r, f);", policy)
-        self.assertIn("if (!heldAll && (!r.reviveSent || r.regroupMs % 60000 < dt))", policy)
+        self.assertIn("if (!heldAll && !r.entranceWay && (!r.reviveSent || r.regroupMs % 60000 < dt))", policy)
         # the pause names the pack, never the generic "still dead after"
         self.assertIn(": no revive there while the pack is alive and not pulled", policy)
         # the rez hold stands down for a held target

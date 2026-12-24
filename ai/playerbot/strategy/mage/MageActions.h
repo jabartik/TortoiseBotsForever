@@ -141,7 +141,13 @@ namespace ai
 	public:
 		CastBlizzardAction(PlayerbotAI* ai) : CastSpellAction(ai, "blizzard") {}
         virtual ActionThreatType getThreatType() { return ActionThreatType::ACTION_THREAT_AOE; }
-        virtual bool isUseful() override { return CastSpellAction::isUseful() && ai->GetCombatStartTime() && (time(0) - ai->GetCombatStartTime()) > 10; }
+        // Once the fight is past its opener (one clock per fight of the whole group); a player's direct order
+        // (`do blizzard`) does not wait.
+        virtual bool isUseful() override
+        {
+            return CastSpellAction::isUseful() &&
+                (playerOrder || ai->MageAreaOpenerOver());
+        }
 	};
 
 	class CastArcaneIntellectAction : public CastBuffSpellAction
@@ -332,6 +338,14 @@ namespace ai
 	    // (live H8: vetoed on the ticks the mage needed it most). Same
 	    // precedent as CastBuffSpellAction's threat-None self casts.
 	    virtual ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
+	    // TortoiseBots #1747: hits push the channel back. Impossible (not useless) while
+	    // attacked, so the row's "mana potion" alternative runs instead.
+	    bool isPossible() override
+	    {
+	        if (!CastSpellAction::isPossible())
+	            return false;
+	        return playerOrder || AI_VALUE(uint8, "my attacker count") == 0;
+	    }
 	};
 
     class CastCounterspellOnEnemyHealerAction : public CastSpellOnEnemyHealerAction

@@ -24,8 +24,10 @@
 
 #include "host/TbAutoCc.h"
 #include "host/TbCharStore.h"
+#include "host/cmd/TbPlace.h"
 #include "DatabaseEnv.h"
 
+#include <algorithm>
 #include <list>
 #include <set>
 #include <string>
@@ -242,7 +244,9 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         return;
     }
 
-    auto collect = [ai](BotState state)
+    TortoiseBots::MovementOrder const move = TortoiseBots::BotMgr::Instance().MovementOrderOf(ai->GetBot()->GetGUID());
+    bool const lent = ai->RunHoldActive() || TortoiseBots::place::IsPlaced(ai->GetBot()->GetGUID());
+    auto collect = [ai, move, lent](BotState state)
     {
         std::list<std::string_view> strategies = ai->GetStrategies(state);
         if (ai->PullWindowAdded(state))
@@ -254,6 +258,11 @@ void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         // A run's temporary sight-pull hold is an overlay on the live engines, never part of the saved settings: its stay is left out and the mode it
         // replaced is written in its place (#1248).
         ai->SightHoldSnapshot(state, out);
+        // A stay a run or a placement put on the bot is never a saved setting: the player's movement order is (the combat engine has none).
+        if (state == BotState::BOT_STATE_NON_COMBAT || state == BotState::BOT_STATE_REACTION)
+            TortoiseBots::SavedMovement(out, move.word, lent);
+        else if (!move.Holds() && lent)
+            out.erase(std::remove(out.begin(), out.end(), std::string("stay")), out.end());
         return FormatStrategies(out);
     };
 

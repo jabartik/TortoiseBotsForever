@@ -11,6 +11,7 @@
 #include "host/TbCc.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostCamp.h"
 #include "host/hire/TbHireProvision.h"
 #include "host/run/TbRun.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -81,6 +82,7 @@ Feature const kFeatures[] = {
     { "world-lockboxes", "TortoiseBots.World.Lockboxes", true, 1, "Rogue lockbox opening" },
     { "world-lockbox-mail", "TortoiseBots.World.LockboxMail", true, 1, "Lockbox by guild mail" },
     { "dungeon-teleport", "TortoiseBots.Player.DungeonTeleport", true, 1, "Dungeon teleport" },
+    { "boss-plans", "TortoiseBots.Player.BossPlans", true, 1, "Boss plans" },
     { "rest-health", "TortoiseBots.Slice.RestHealthPct", false, 90, "Rest at health %" },
     { "rest-mana", "TortoiseBots.Slice.RestManaPct", false, 80, "Rest at mana %" },
 };
@@ -120,6 +122,7 @@ void HandleFeatures(Player* requester, std::string_view args)
         // Same file: the two alt-bot switches.
         for (std::string const& line : tbhost::altbots::FeatureLines())
             addon::Send(requester, line);
+        addon::Send(requester, tbhost::camp::FeatureLine());
 #endif
         return;
     }

@@ -143,18 +143,24 @@ void FrostMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("arcane explosion", ACTION_HIGH + 1.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged light aoe",
+        "ranged light aoe::cone of cold",
         NextAction::array(0, new NextAction("cone of cold", ACTION_HIGH), NULL)));
+
+    // A pack of 5 or more: Blizzard above Flamestrike (the 10 s fight clock
+    // still gates it, in CastBlizzardAction::isUseful).
+    triggers.push_back(new TriggerNode(
+        "ranged pack aoe::blizzard",
+        NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 1.5f), NULL)));
 
     // Donor order (flamestrike above blizzard), but flamestrike waits for
     // the same 10 s opener gate blizzard has, so it no longer opens a pack
     // before the tank holds it.
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe after opener",
+        "ranged medium aoe after opener::flamestrike",
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::blizzard",
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH), NULL)));
 }
 

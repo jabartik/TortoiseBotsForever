@@ -59,6 +59,9 @@
 // level 1); the manual "pet voidwalker" here would be read as a player order and would stand the spec pet rows down. Left out on purpose (the spec's list): the full
 // kits' "cc" (Scare Beast, Freezing Trap through Feign Death, Fear), "aoe" (Multi-Shot, Rain of Fire), "boost", the warlock's "flee".
 #include "playerbot/playerbot.h"
+#include "host/TbAoeKeepLanding.h"
+#include "host/run/TbRunHooks.h"
+#include "playerbot/AvoidAoePolicy.h"
 #include "host/TbUnitHelpers.h"
 #include "host/TbBotSay.h"
 #include "host/TbResistHelpers.h"
@@ -119,8 +122,27 @@ static_assert(unsigned(ai::ClassDruid) == unsigned(CLASS_DRUID), "OffSpecPolicy.
 
 namespace TortoiseBots
 {
+namespace aoe
+{
+bool KeepLandingOn(Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    bool const raid = (bot->GetMap() && bot->GetMap()->IsRaid()) || (group && group->isRaidGroup());
+    return ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,
+        TortoiseBots::run::BotInLiveRun(bot), raid); // paused too: a fight goes on through a pause
+}
+}
+
 namespace autocc
 {
+bool KeyOn(Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    bool const raid = (bot->GetMap() && bot->GetMap()->IsRaid()) || (group && group->isRaidGroup());
+    return ai::autocc::AutoCcKeyOn(sPlayerbotAIConfig.dungeonRunAutoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet,
+        TortoiseBots::BotCommands::IsInRunningDungeonRun(bot), raid);
+}
+
 void ApplyAutoCcDefault(Player* player, PlayerbotAI* ai)
 {
     if (!player || !ai || !ai->GetAiObjectContext())

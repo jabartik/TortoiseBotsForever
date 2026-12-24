@@ -15,6 +15,8 @@
 #include "playerbot/policy/combat/SpellReflectPolicy.h"
 #include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/WandPolicy.h"
+#include "playerbot/HunterHawkPolicy.h"
+#include "playerbot/SpellPickPolicy.h"
 #include "host/TbSchool.h"
 #include "strategy/values/LastMovementValue.h"
 #include "strategy/values/LastSpellCastValue.h"
@@ -31,8 +33,11 @@
 #include "strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
+#include "playerbot/strategy/actions/EnemyAreaSpell.h"
+#include "runtime/BossPlanQuery.h"
 #include <shared_mutex>
 #include <unordered_map>
+#include "host/TbRunLent.h"
 
 using namespace ai;
 
@@ -557,13 +562,19 @@ namespace
 // A denied crowd-control kind refuses the cast before any other check, so the
 // rotation moves on to its next spell. The mask is 0 unless the host pushed
 // an order, which keeps this free for every bot that has no setting.
-bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, SpellCastResult* checkResult)
+bool CcKindDenied(PlayerbotAI* ai, std::uint32_t kind, Unit* target, SpellCastResult* checkResult)
 {
-    if (!ai || kind == 0 || (ai->GetCcDeniedMask() & kind) == 0)
+    if (!ai || kind == 0 || ((ai->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(ai, target)) & kind) == 0)
         return false;
     if (checkResult)
         *checkResult = SPELL_FAILED_NOT_READY;
     return true;
+}
+
+// Whether any crowd-control permission is in force for this bot: its commander's setting, or a boss plan somebody stored.
+bool CcPermissionsApply(PlayerbotAI* ai)
+{
+    return ai->GetCcDeniedMask() != 0 || TortoiseBots::bossplan::DeniedCc(ai, nullptr) != 0;
 }
 
 // Spell reflect (#1077): the schools the unit's reflect auras cover, 0 when it has none. SPELL_AURA_REFLECT_SPELLS covers every
@@ -579,15 +590,49 @@ uint32 ReflectSchoolMaskOf(Unit const* unit)
 }
 } // namespace
 
+bool ai::HunterHawkHeldByConfig(std::uint32_t spellId)
+{
+    return ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk);
+}
+
+// A cast by name takes the highest rank. In a fight, a heal over time or an absorb shield the bot cannot pay at that rank
+// drops exactly one rank; every other spell is refused as before (SpellPickPolicy.h).
+uint32 PlayerbotAI::PayableRank(uint32 spellId) const
+{
+    if (!spellId || !bot->IsInCombat())
+        return spellId;
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (!info || TbSpellHelpers::PowerType(info) != POWER_MANA)
+        return spellId;
+    std::vector<uint32> auras;
+    for (SpellEffectInfo const& effect : info->GetEffects())
+        auras.push_back(uint32(effect.ApplyAuraName));
+    if (!ai::MayDropARank(auras, info->IsPositive()))
+        return spellId;
+    ai::RankCost below;
+    uint32 const belowId = TortoiseBots::spells::PrevRank(spellId);
+    if (SpellInfo const* belowInfo = belowId && bot->HasSpell(belowId) ? sSpellMgr->GetSpellInfo(belowId, DIFFICULTY_NONE) : nullptr)
+        below = { belowId, TbSpellHelpers::PowerCost(belowInfo, bot) };
+    return ai::PickPayableSpellId({ spellId, TbSpellHelpers::PowerCost(info, bot) }, below, true, bot->GetPower(POWER_MANA));
+}
+
 bool PlayerbotAI::CanCastSpell(std::string name, Unit* target, uint8 effectMask, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
-    if (GetCcDeniedMask() != 0 && CcKindDenied(this, CcPermissions::KindFromSpellName(name), checkResult))
+    if (CcPermissionsApply(this) && CcKindDenied(this, CcPermissions::KindFromSpellName(name), target, checkResult))
         return false;
-    return CanCastSpell(aiObjectContext->GetValue<uint32>("spell id", name)->Get(), target, 0, true, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
+    return CanCastSpell(PayableRank(aiObjectContext->GetValue<uint32>("spell id", name)->Get()), target, 0, true, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
 }
 
 bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    // Held back, not a failed check: the last real reason of a failed cast stays noted.
+    if (ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+
     if (checkResult)
         return CheckCanCastSpell(spellid, target, effectMask, checkHasSpell, itemTarget, ignoreRange, ignoreInCombat, ignoreMount, checkResult);
 
@@ -603,19 +648,27 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
 
 bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    // A dungeon run's lent item is not spent by a bot's own casting.
+    if (TortoiseBots::SpendsLentItem(bot, spellid, itemTarget))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_REAGENTS;
+        return false;
+    }
+
     // Denied crowd-control kinds first: before the pet bypass below (a
     // succubus casts Seduction through its own spellbook) and before any
     // other check. The name comes from the template, so its case varies.
-    if (GetCcDeniedMask() != 0 && spellid)
+    if (CcPermissionsApply(this) && spellid)
     {
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE);
-        if (spellInfo && CcKindDenied(this, CcPermissions::KindFromSpellName(TbSpellHelpers::SpellName(spellInfo)), checkResult))
+        if (spellInfo && CcKindDenied(this, CcPermissions::KindFromSpellName(TbSpellHelpers::SpellName(spellInfo)), target, checkResult))
             return false;
     }
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
     if (ViscidusBlocksSpell(this, spellid, target) || FankrissBlocksAoe(this, spellid) ||
-        PatchwerkOpeningBlocksSpell(this, spellid, target))
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, target))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1013,7 +1066,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, GameObject* goTarget, uint8 effec
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
+    if (FankrissBlocksAoe(this, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1145,7 +1199,8 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, float x, float y, float z, uint8 
 {
     // An opted-in Fankriss DPS casts no area, chain or swing-copy spell
     // while the boss is engaged.
-    if (FankrissBlocksAoe(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
+    if (FankrissBlocksAoe(this, spellid) || ai::HunterHawkHeld(spellid, sPlayerbotAIConfig.hunterSummonHawk) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellid) || PatchwerkOpeningBlocksSpell(this, spellid, nullptr))
     {
         if (checkResult)
             *checkResult = SPELL_FAILED_NOT_READY;
@@ -1284,7 +1339,7 @@ uint8 PlayerbotAI::GetManaPercent() const
 
 bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    bool result = CastSpell(aiObjectContext->GetValue<uint32>("spell id", name)->Get(), target, itemTarget, waitForSpell, outSpellDuration);
+    bool result = CastSpell(PayableRank(aiObjectContext->GetValue<uint32>("spell id", name)->Get()), target, itemTarget, waitForSpell, outSpellDuration);
     if (result)
     {
         aiObjectContext->GetValue<time_t>("last spell cast time", name)->Set(time(0));
@@ -1295,8 +1350,14 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
+    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+        return false;
+
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
-        PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;
 
     if (!spellId)
@@ -1450,11 +1511,10 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_DEST_LOCATION)
     {
-        WorldPosition aoe = aiObjectContext->GetValue<WorldPosition>("aoe position")->Get();
-        if (aoe.x != 0)
-            targets.SetDst(aoe.x, aoe.y, aoe.z, 0.0f);
-        else if (target && target->GetGUID() != bot->GetGUID())
-            targets.SetDst(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f);
+        // The same point the cast-start crowd-control guard judged (GenericSpellActions.cpp BreaksCcInArea).
+        float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+        if (ai::AreaSpellGroundPoint(this, pSpellInfo, target, gx, gy, gz))
+            targets.SetDst(gx, gy, gz, 0.0f);
     }
     else if (pSpellInfo->Targets & TARGET_FLAG_SOURCE_LOCATION)
     {
@@ -1624,7 +1684,14 @@ bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool
 
 bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
+    if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
+    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+        return false;
+
+    if (FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksSpell(this, spellId, nullptr))
         return false;
 
@@ -1779,7 +1846,14 @@ bool PlayerbotAI::CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarg
 
 bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
-    if (FankrissBlocksAoe(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
+    if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
+        return false;
+
+    if (ai::HunterHawkHeld(spellId, sPlayerbotAIConfig.hunterSummonHawk))
+        return false;
+
+    if (FankrissBlocksAoe(this, spellId) ||
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, nullptr) ||
         CharmedAllyBlocksAreaSpell(this, spellId, x, y, z))
         return false;
 
@@ -1950,7 +2024,7 @@ bool PlayerbotAI::CastSpell(uint32 spellId, float x, float y, float z, Item* ite
 bool PlayerbotAI::CastPetSpell(uint32 spellId, Unit* target)
 {
     if (ViscidusBlocksSpell(this, spellId, target) || FankrissBlocksAoe(this, spellId) ||
-        PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
+        TortoiseBots::bossplan::BlocksSpell(this, spellId) || PatchwerkOpeningBlocksSpell(this, spellId, target) || CharmedAllyBlocksSpell(this, spellId, target))
         return false;
 
     if (IsStandLeashPetParked() && target && !bot->IsFriendlyTo(target))
@@ -1996,6 +2070,19 @@ void PlayerbotAI::WaitForSpellCast(Spell *spell)
 {
     SetAIInternalUpdateDelay(GetSpellCastDuration(spell));
     channelWaitSpellId = (spell && spell->m_spellInfo && spell->m_spellInfo->IsChanneled()) ? spell->m_spellInfo->Id : 0;
+}
+
+void PlayerbotAI::NoteOrderedChannel(Spell const* before)
+{
+    Spell const* const now = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (now && now != before && now->m_spellInfo)
+        orderedChannel = { now->m_spellInfo->Id, WorldTimer::getMSTime() };
+}
+
+bool PlayerbotAI::OrderedChannelSpared(Spell const* channel) const
+{
+    return channel && channel->m_spellInfo &&
+        ai::TargetCountSpared(orderedChannel, channel->m_spellInfo->Id, WorldTimer::getMSTime());
 }
 
 void PlayerbotAI::InterruptSpell(bool withMeleeAndAuto, const char* site, float movedYd)
@@ -2049,7 +2136,7 @@ bool PlayerbotAI::RemoveAura(const std::string& name)
     return false;
 }
 
-bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, uint8 effectMask)
+bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, uint8 effectMask, bool stunCounts)
 {
     if (!target)
         return false;
@@ -2089,7 +2176,7 @@ bool PlayerbotAI::IsInterruptableSpellCasting(Unit* target, std::string spell, u
     ai::InterruptSpellInfo interrupt;
     interrupt.interruptFlags = spellInfo->InterruptFlags.AsUnderlyingType();
     interrupt.preventionType = spellInfo->PreventionType;
-    bool const allowStun = sPlayerbotAIConfig.interruptAllowStun;
+    bool const allowStun = sPlayerbotAIConfig.interruptAllowStun || stunCounts;
     if (allowStun)
     {
         // IsImmuneToSpellEffect is not enough to say a target can be stunned:

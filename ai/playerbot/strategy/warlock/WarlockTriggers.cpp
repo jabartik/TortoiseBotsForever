@@ -1,7 +1,10 @@
+#include "playerbot/GroupMembers.h"
 
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/values/AoeValues.h"
 #include "host/TbSpellHelpers.h"
 #include "WarlockTriggers.h"
+#include "../../../../runtime/policy/class/WarlockElementsPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "WarlockActions.h"
 #include "WarlockCurseOrder.h"
@@ -18,6 +21,8 @@
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
 #include "../../policy/class/WarlockHavocPolicy.h"
 #include "playerbot/strategy/values/AttackerWithoutAuraTargetValue.h"
+#include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
+#include "playerbot/ServerFacade.h"
 
 using namespace ai;
 
@@ -317,6 +322,18 @@ bool LifeTapTopUpTrigger::IsActive()
     return TortoiseBots::DecideWarlockTap(inputs, ai->GetBot()->IsInCombat()) == TortoiseBots::WarlockTapDecision::TapTopUp;
 }
 
+// Shards worth keeping: the solo band, more in a party whose bots want a Healthstone each.
+static uint32 ShardKeep(Player* bot)
+{
+    Group* group = bot->GetGroup();
+    return TortoiseBots::WarlockShardKeep(sPlayerbotAIConfig.partyHealthstones, group ? group->GetMembersCount() : 1);
+}
+
+bool TooManySoulShardsTrigger::IsActive()
+{
+    return !bot->IsInCombat() && bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM) > ShardKeep(bot);
+}
+
 bool DrainSoulTrigger::IsActive()
 {
 	if (!ai->HasSpell("drain soul"))
@@ -335,7 +352,8 @@ bool DrainSoulTrigger::IsActive()
 		raidRotation && warlock::WarlockBossTarget(ai, AI_VALUE(Unit*, "current target")),
 		bot->GetItemCount(6265),
 		AI_VALUE2(uint8, "health", "current target"),
-		AI_VALUE(uint8, "bag space") > 0);
+		AI_VALUE(uint8, "bag space") > 0,
+		ShardKeep(bot));
 }
 
 bool CurseOfDoomTrigger::IsActive()
@@ -400,30 +418,11 @@ bool NoCurseTrigger::IsActive()
 			return false;
 		if (!WarlockDotTargetAllowed(ai, target))
 			return false;
-		return !ai->HasAura("curse of agony", target, false, true) &&
-			   !ai->HasAura("curse of doom", target, false, true) &&
-			   !ai->HasAura("curse of recklessness", target, false, true) &&
-			   !ai->HasAura("curse of the elements", target, false, true) &&
-			   !ai->HasAura("curse of weakness", target, false, true) &&
-			   !ai->HasAura("curse of tongues", target, false, true) &&
-			   !ai->HasAura("curse of exhaustion", target, false, true);
+		// The Bane slot only: a Curse of ours stands beside Agony.
+		return !HasMyCurseInSlot(ai, target, "curse of agony");
 	}
     return false;
 }
-
-namespace
-{
-// The spread's "this attacker already wears my curse" test. It reads the same
-// slot as HasMyCurseOn, plus the Destruction Bane of Havoc: on Forever the Bane
-// is a curse there, so the Agony spread must not replace it.
-bool SpreadCurseOnAttacker(PlayerbotAI* ai, Unit* attacker)
-{
-    if (HasMyCurseOn(ai, attacker))
-        return true;
-    // Own aura only: another warlock's Bane does not occupy this bot's slot.
-    return ai->HasAura(HAVOC_AURA_ID, attacker, true);
-}
-}  // namespace
 
 bool CurseOfRecklessnessRaidTrigger::IsActive()
 {
@@ -437,10 +436,47 @@ bool CurseOfRecklessnessRaidTrigger::IsActive()
     return DebuffTrigger::IsActive() && !HasMyCurseOn(ai, GetTarget());
 }
 
+bool CurseOfTheElementsForCastersTrigger::IsActive()
+{
+    if (!DebuffTrigger::IsActive())
+        return false;
+    Unit* target = GetTarget();
+    Group* group = bot->GetGroup();
+    if (!target || !group)
+        return false;
+
+    TortoiseBots::WarlockElementsInputs inputs;
+    inputs.bossTarget = warlock::WarlockBossTarget(ai, target);
+    if (!inputs.bossTarget)
+        return false;
+    inputs.targetHealthPct = target->GetHealthPct();
+    inputs.ownManaPct = AI_VALUE2(uint8, "mana", "self target");
+    std::string const ordered = OrderedCurseFor(ai);
+    inputs.curseSlotChosen = !ordered.empty() && !TortoiseBots::WarlockCurseIsBane(ordered);
+    static char const* const curseSlot[] = { "curse of the elements", "curse of weakness",
+        "curse of tongues", "curse of recklessness", "curse of exhaustion" };
+    for (char const* curse : curseSlot)
+        inputs.curseSlotChosen = inputs.curseSlotChosen || CurseManualRowActive(ai, curse);
+    inputs.ownCurseOnTarget = HasMyCurseInSlot(ai, target, "curse of the elements");
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId() ||
+            member->GetDistance(target) > sPlayerbotAIConfig.sightDistance)
+            continue;
+        if (TortoiseBots::WarlockElementsProfits(member->GetClass(), ai->IsRanged(member), PlayerbotAI::IsHeal(member),
+                bot->GetLevel()))
+        {
+            inputs.casterInParty = true;
+            break;
+        }
+    }
+    return TortoiseBots::WarlockElementsByItself(inputs);
+}
+
 bool NoCurseOnAttackerTrigger::IsActive()
 {
-	// The spread stays on Agony unless Agony itself is the order.
-	if (!OrderedCurseFor(ai).empty() && OrderedCurseFor(ai) != "curse of agony")
+	// The spread casts Agony: only another Bane-slot order stops it.
+	if (OrderedCurseFor(ai) != "curse of agony" && !ShouldNoCurseTriggerFire(OrderedCurseFor(ai)))
 		return false;
 	if (!ai->HasSpell("curse of agony") &&
 		!ai->HasSpell("curse of doom") &&
@@ -464,7 +500,7 @@ bool NoCurseOnAttackerTrigger::IsActive()
     {
         Unit* attacker = ai->GetUnit(*i);
         if (attacker && attacker != currentTarget && WarlockDotTargetAllowed(ai, attacker, true) &&
-            !SpreadCurseOnAttacker(ai, attacker))
+            !HasMyCurseInSlot(ai, attacker, "curse of agony"))
             return true;
     }
 
@@ -825,6 +861,145 @@ uint32 SoulstoneTrigger::GetItemId()
     return TortoiseBots::PickSoulstoneItem(bot->GetLevel(), [this](uint32 itemId) { return bot->GetItemCount(itemId); });
 }
 
+// Whether the Create Healthstone spell the bot would cast takes a Soul Shard. Read from the spell, so a rank
+// or a core that lists no reagent never blocks the make; a spell not resolved counts as needing one.
+static bool CreateHealthstoneNeedsShard(PlayerbotAI* ai)
+{
+    uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", "create healthstone")->Get();
+    SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!info)
+        return true;
+    for (size_t i = 0; i < info->Reagent.size(); ++i)
+        if (info->Reagent[i] == int32(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM) && info->ReagentCount[i] > 0)
+            return true;
+    return false;
+}
+
+// The warlock's Soulstone is up on itself or a group member.
+static bool OwnSoulstoneUp(PlayerbotAI* ai, Player* bot)
+{
+    if (ai->HasAura("soulstone resurrection", bot, false, false, -1, true))
+        return true;
+    if (Group* group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsAlive() && member->GetMapId() == bot->GetMapId() &&
+                ai->HasAura("soulstone resurrection", member, false, false, -1, true))
+                return true;
+    return false;
+}
+
+// A stone the party can wait for (a spare Soulstone, a Spellstone, a Firestone) leaves the last shards to the Healthstones.
+static bool OptionalStoneAllowed(Player* bot)
+{
+    return TortoiseBots::OptionalStoneMayUseShard(sPlayerbotAIConfig.partyHealthstones && bot->GetGroup(),
+        bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM));
+}
+
+bool HasSpellstoneTrigger::IsActive()
+{
+    return WarlockConjuredItemTrigger::IsActive() && OptionalStoneAllowed(bot);
+}
+
+bool HasFirestoneTrigger::IsActive()
+{
+    return WarlockConjuredItemTrigger::IsActive() && OptionalStoneAllowed(bot);
+}
+
+// A Soulstone is due (none of any rank held or up, level for the spell): its create row takes the first shard.
+static bool SoulstoneDue(PlayerbotAI* ai, Player* bot)
+{
+    if (bot->GetLevel() < TortoiseBots::WARLOCK_SOULSTONE_MIN_LEVEL)
+        return false;
+    if (OwnSoulstoneUp(ai, bot))
+        return false;
+    for (uint32 itemId : TortoiseBots::WARLOCK_SOULSTONE_ITEMS)
+        if (bot->GetItemCount(itemId) > 0)
+            return false;
+    return true;
+}
+
+bool HasHealthstoneTrigger::IsActive()
+{
+    if (!WarlockConjuredItemTrigger::IsActive())
+        return false;
+
+    TortoiseBots::HealthstoneUpkeepFacts facts;
+    facts.inCombat = bot->IsInCombat();
+    facts.healthstonesHeld = 0; // the count check above already found none
+    facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
+    facts.createNeedsShard = CreateHealthstoneNeedsShard(ai);
+    facts.soulstoneWanted = SoulstoneDue(ai, bot);
+    return TortoiseBots::ShouldCreateHealthstone(facts);
+}
+
+namespace
+{
+class PlayerWithoutHealthstonePredicate : public FindPlayerPredicate, public PlayerbotAIAware
+{
+public:
+    PlayerWithoutHealthstonePredicate(PlayerbotAI* ai, ItemTemplate const* stone) :
+        FindPlayerPredicate(), PlayerbotAIAware(ai), stone(stone) {}
+
+    bool Check(Unit* unit) override
+    {
+        Player* member = dynamic_cast<Player*>(unit);
+        Player* self = ai->GetBot();
+        if (!member || member == self)
+            return false;
+
+        TortoiseBots::HealthstoneRecipientFacts facts;
+        facts.isWarlock = member->GetClass() == CLASS_WARLOCK;
+        facts.alive = member->IsAlive();
+        facts.inCombat = member->IsInCombat();
+        facts.inGroup = IsInGroup_Helper(member, self);
+        facts.sameMap = member->GetMapId() == self->GetMapId();
+        if (!facts.alive || facts.inCombat || !facts.inGroup || !facts.sameMap || facts.isWarlock)
+            return false;
+
+        PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        facts.isBot = memberAi != nullptr;
+        if (!memberAi)
+            return false;
+        facts.holdsHealthstone =
+            memberAi->GetAiObjectContext()->GetValue<uint32>("item count", "healthstone")->Get() > 0;
+        facts.canUseStone = stone && member->CanUseItem(stone) == EQUIP_ERR_OK;
+        facts.distance = sServerFacade.GetDistance2d(self, member);
+        return TortoiseBots::IsHealthstoneRecipient(facts);
+    }
+
+private:
+    ItemTemplate const* stone;
+};
+}
+
+FindPlayerPredicate* PartyMemberWithoutHealthstoneValue::CreatePredicate()
+{
+    ItemTemplate const* stone = nullptr;
+    std::list<Item*> held = ai->InventoryParseItems("healthstone", IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
+    if (!held.empty())
+        stone = held.front()->GetTemplate();
+    return new PlayerWithoutHealthstonePredicate(ai, stone);
+}
+
+bool GiveHealthstoneTrigger::IsActive()
+{
+    if (!sPlayerbotAIConfig.partyHealthstones)
+        return false;
+
+    TortoiseBots::HealthstoneHandoutFacts facts;
+    facts.inGroup = bot->GetGroup() != nullptr;
+    facts.inCombat = bot->IsInCombat();
+    facts.alive = bot->IsAlive();
+    facts.healthstonesHeld = AI_VALUE2(uint32, "item count", "healthstone");
+    facts.recipientWaiting = true;
+    facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
+    facts.createNeedsShard = CreateHealthstoneNeedsShard(ai);
+    facts.soulstoneWanted = SoulstoneDue(ai, bot);
+    if (!TortoiseBots::ShouldHandOutHealthstone(facts))
+        return false;
+    return AI_VALUE(Unit*, "party member without healthstone") != nullptr;
+}
+
 bool HasSoulstoneTrigger::IsActive()
 {
     if (!WarlockConjuredItemTrigger::IsActive())
@@ -837,7 +1012,9 @@ bool HasSoulstoneTrigger::IsActive()
     facts.soulShards = bot->GetItemCount(TortoiseBots::WARLOCK_SOUL_SHARD_ITEM);
     facts.soulstonesHeld = 0; // the count check above already found none
     facts.inCombat = bot->IsInCombat();
-    return TortoiseBots::ShouldCreateSoulstone(facts);
+    if (!TortoiseBots::ShouldCreateSoulstone(facts))
+        return false;
+    return OptionalStoneAllowed(bot) || !OwnSoulstoneUp(ai, bot);
 }
 
 bool RainOfFireChannelCheckTrigger::IsActive()
@@ -850,12 +1027,14 @@ bool RainOfFireChannelCheckTrigger::IsActive()
             if (id == 5740 || id == 6219 || id == 11677 || id == 11678 || id == 27212)
             {
                 // A unit under our crowd control inside the rain breaks the
-                // hold on its next tick: stop the channel at once.
+                // hold on its next tick, and a rain over no fighting enemy is
+                // wasted: both are looked at every 500 ms
+                // (CcGuard::AreaChannelStop). Immune units do not count.
                 CcGuard ccGuard(ai);
-                if (ccGuard.CcInRunningArea(spell))
+                if (ccGuard.AreaChannelStop(spell))
                     return true;
-                uint8 aoeCount = AI_VALUE(uint8, "aoe count");
-                return aoeCount < 2;
+                // Not at the start of a channel a player ordered: its damage has not pulled the pack yet.
+                return !ai->OrderedChannelSpared(spell) && AoeCountValue::CountFor(bot, spell->m_spellInfo) < 2;
             }
         }
     }

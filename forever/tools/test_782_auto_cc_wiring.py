@@ -32,6 +32,24 @@ def block(source, marker, end_marker):
 
 
 class AutoCcGlue(unittest.TestCase):
+    def test_no_config_line_is_off_in_a_five_man_run_only(self):
+        config = (ROOT / "ai" / "playerbot" / "PlayerbotAIConfig.cpp").read_text()
+        self.assertIn('config.GetBoolDefault("AiPlayerbot.DungeonRunAutoCc", true)', config)
+        self.assertIn('dungeonRunAutoCcSet = !config.GetStringDefault("AiPlayerbot.DungeonRunAutoCc", "").empty();', config)
+        facts = text("host/run/TbRunFacts.cpp")
+        self.assertIn("f.autoCc = ai::autocc::AutoCcKeyOn(f.autoCc, sPlayerbotAIConfig.dungeonRunAutoCcSet, true, rec.raid);", facts)
+        self.assertLess(facts.index("fx::ApplyConfig(f, cfg);"), facts.index("f.autoCc = ai::autocc::AutoCcKeyOn("))
+        gate = block(text("slice/SliceAiFactory.cpp"), "bool KeyOn(Player* bot)", "void ApplyAutoCcDefault(")
+        self.assertIn("group && group->isRaidGroup()", gate)
+        self.assertIn("IsInRunningDungeonRun(bot), raid);", gate)
+        # Every bot-side read goes through it.
+        for path in ("strategy/actions/GenericSpellActions.cpp", "strategy/values/AttackerWithoutAuraTargetValue.cpp",
+                     "strategy/values/CcTargetValue.cpp", "strategy/warlock/WarlockSpreadTargeting.h"):
+            source = (ROOT / "ai" / "playerbot" / path).read_text()
+            self.assertIn("TortoiseBots::autocc::KeyOn(", source, path)
+            self.assertNotIn("sPlayerbotAIConfig.dungeonRunAutoCc ", source, path)
+            self.assertNotIn("sPlayerbotAIConfig.dungeonRunAutoCc &&", source, path)
+
     def test_the_reader_copies_the_three_keys(self):
         facts = text("host/run/TbRunFacts.cpp")
         config = block(facts, "fx::Config ReadConfig()", "// ---- crowd control")
@@ -148,7 +166,9 @@ class AutoCcGlue(unittest.TestCase):
         self.assertIn('config.GetIntDefault("AiPlayerbot.DungeonRunAutoCcAbove", 2)', config)
         conf = (ROOT / "forever" / "conf" / "aiplayerbot.conf.dist").read_text()
         self.assertIn("AiPlayerbot.DungeonRunAutoCcAbove = 2", conf)
-        self.assertIn("AiPlayerbot.DungeonRunAutoCc = 1", conf)   # #1296: on by default in dungeons
+        # No line in the template: a copied one must not switch raids and parties (AutoCcKeyOn).
+        self.assertNotRegex(conf, r"(?m)^AiPlayerbot\.DungeonRunAutoCc =")
+        self.assertIn("# AiPlayerbot.DungeonRunAutoCc =", conf)
         policy = (ROOT / "runtime" / "DungeonRunPolicy.h").read_text()
         self.assertIn("std::uint32_t autoCcAbove = 2;", policy)
 

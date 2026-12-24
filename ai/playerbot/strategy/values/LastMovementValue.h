@@ -10,8 +10,11 @@
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
+#include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
+#include "../../../../runtime/IdleClearPolicy.h"
 
 namespace ai
 {
@@ -40,6 +43,8 @@ namespace ai
         MOVE_FAIL_NO_LAND_PATH = 15,  // WalkChecked: no real navmesh path (NOPATH/shortcut/no progress)
         MOVE_FAIL_SUPPORT_WALK_PACK = 16, // DispatchMovement: the member's route crosses an idle pack during a stand pull (StandPullLeashPolicy.h)
         MOVE_FAIL_STAND_LEASH = 17,   // MoveTo2: the stand-leash policy holds this move (StandLeashJudgeMove)
+        MOVE_FAIL_EXIT_LATCH = 18,    // MoveTo2/DispatchMovement: the way out of a damaging liquid is under way and is not replaced (ExitLatch)
+        MOVE_FAIL_LEAD_UNREACHABLE = 19, // MoveTo2: the route to the fighting run lead stops short and leads away (LeadRoutePolicy.h)
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -63,6 +68,8 @@ namespace ai
             case MOVE_FAIL_NO_LAND_PATH: return "no-land-path";
             case MOVE_FAIL_SUPPORT_WALK_PACK: return "support-walk-pack";
             case MOVE_FAIL_STAND_LEASH: return "stand-leash";
+            case MOVE_FAIL_EXIT_LATCH: return "exit-latch";
+            case MOVE_FAIL_LEAD_UNREACHABLE: return "lead-unreachable";
             default: return "none";
         }
     }
@@ -89,6 +96,7 @@ namespace ai
             plannedRouteSplineId = other.plannedRouteSplineId;
             plannedRouteSplineEnd = other.plannedRouteSplineEnd;
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
+            directFollowerSplineId = other.directFollowerSplineId;
             routeCache = other.routeCache;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
@@ -115,6 +123,9 @@ namespace ai
             routePending = other.routePending;
             moveTries = other.moveTries;
             magmaLogAt = other.magmaLogAt;
+            playerOrderMs = other.playerOrderMs;
+            exitLatch = other.exitLatch;
+            magmaTurnBacks = other.magmaTurnBacks;
             swimHandoffLogAt = other.swimHandoffLogAt;
             swimSettleWindowMs = other.swimSettleWindowMs;
             swimSettleTries = other.swimSettleTries;
@@ -126,12 +137,24 @@ namespace ai
             breathSeenLogMs = other.breathSeenLogMs;
             routeReplayLogAt = other.routeReplayLogAt;
             magmaRefusal = other.magmaRefusal;
+            leadRoute = other.leadRoute;
             shaftRefusal = other.shaftRefusal;
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            idleClear = other.idleClear;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
+            reachWalkSplineId = other.reachWalkSplineId;
+            reachWalkRange = other.reachWalkRange;
+            reachWalkTarget = other.reachWalkTarget;
+            reachWalkSight = other.reachWalkSight;
+            reachWalkHealPick = other.reachWalkHealPick;
+            healSightRefused = other.healSightRefused;
+            healSightRefusedMs = other.healSightRefusedMs;
+            reachWalkEndX = other.reachWalkEndX;
+            reachWalkEndY = other.reachWalkEndY;
+            reachWalkEndZ = other.reachWalkEndZ;
             moveEvent = Event();
         }
 
@@ -144,6 +167,7 @@ namespace ai
             plannedRouteSplineId = 0;
             plannedRouteSplineEnd = WorldPosition();
             plannedRouteSplineEndSet = false;
+            directFollowerSplineId = 0;
             routeCache = TravelRouteCacheEntry();
             lastFollow = NULL;
             lastAreaTrigger = 0;
@@ -162,6 +186,7 @@ namespace ai
             moveFailReason = 0;
             movePathType = 0;
             splineId = 0;
+            reachWalkSplineId = 0;
             splineTravel = false;
             splineWalk = false;
             travelDestSet = false;
@@ -238,6 +263,9 @@ namespace ai
         uint32 plannedRouteSplineId = 0;
         WorldPosition plannedRouteSplineEnd;
         bool plannedRouteSplineEndSet = false;
+        // Spline id a direct step's follower launched across the hole: a woken follow must not clear it before the follower lands
+        // (RemoteCommander::DirectFollowerSplineRunning, checked in FollowAction::Execute).
+        uint32 directFollowerSplineId = 0;
         // What the last long-route rebuild was asked and produced (TravelRouteCachePolicy.h):
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.
@@ -256,6 +284,18 @@ namespace ai
         // Spline id launched by DispatchMovement's own MovebyPath, so a travel leg still in flight can be told
         // from another movement owning the spline (TravelLegChainDue). 0 = none / not our leg.
         uint32 splineId = 0;
+        // The spline a ranged reach launched at a hostile, the reach's range and its target (RangedReachWalkSupervise).
+        uint32 reachWalkSplineId = 0;
+        float reachWalkRange = 0.0f;
+        ObjectGuid reachWalkTarget;
+        // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
+        bool reachWalkSight = false;
+        bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
+        ObjectGuid healSightRefused;    // the friend whose sight walk was last refused, and when
+        uint32 healSightRefusedMs = 0;
+        float reachWalkEndX = 0.0f;
+        float reachWalkEndY = 0.0f;
+        float reachWalkEndZ = 0.0f;
         // True when the stamped spline was launched by an actual travel dispatch (MoveToTravelTargetAction):
         // only such a leg may be chained (TravelLegChainDue); other module legs keep splineId above for swim state.
         bool splineTravel = false;
@@ -283,6 +323,13 @@ namespace ai
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
+        // #1265: WorldTimer ms of the last explicit movement order a player gave this bot (follow, stay, come, move: not the run's own
+        // orders; TbOrders.cpp RunVerb), 0 = none. The leave-the-magma rule does not turn such an order back for 3 s. clear() leaves it alone.
+        uint32 playerOrderMs = 0;
+        // #1265: the exit latch of the leave-the-magma rule and the personal chase-route wait after it (RunnerLiquidPolicy.h ExitLatch). clear() leaves it alone.
+        ai::ExitLatch exitLatch;
+        // #1265: where the leave-the-magma reaction turned the bot back, for the retry cap (MagmaHazardPolicy.h). clear() leaves it alone.
+        ai::MagmaTurnBacks magmaTurnBacks;
         // Wall-clock of the last "swim hand-off" log line (one per bot per 10 s, MovementActions.cpp);
         // clear() leaves it alone.
         time_t swimHandoffLogAt = 0;
@@ -311,6 +358,9 @@ namespace ai
         // MoveTo2 refuses it again from memory, without terrain queries, for
         // kMagmaRefusalSeconds. clear() leaves it alone too.
         MagmaRefusal magmaRefusal;
+        // TortoiseBots.Run.HoldUnreachableLead: the walk to the run lead refused last (LeadRoutePolicy.h). clear() leaves it alone:
+        // the refusal's own StopMoving must not forget it.
+        LeadRouteRefusal leadRoute;
         // The destination refused at a shaft (RouteReplayPolicy.h): MoveTo2
         // backs off from the same origin->destination cell for kShaftRefusalMs.
         // clear() leaves it alone so StopMoving cannot erase the back-off.
@@ -327,6 +377,8 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
+        ai::IdleClearMemory idleClear;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

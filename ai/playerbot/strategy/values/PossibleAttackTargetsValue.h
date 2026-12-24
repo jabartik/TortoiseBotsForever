@@ -21,6 +21,10 @@ namespace ai
         // strip (CC unless RTI-ignored, plus damage immunity) so pets stay
         // off CC'd/banished targets on manual attacks.
         static bool IsImmuneToDamage(Unit* target, Player* player);
+        // Immune to all damage while another enemy can be hurt (ImmuneTargetPolicy.h): no pick, no current target.
+        static bool LeftAsImmune(Unit* target, Player* player);
+        // The list plus the all-immune attackers it left out, for what does no damage (interrupt, taunt).
+        static std::list<ObjectGuid> WithImmune(PlayerbotAI* ai);
         static bool HasIgnoreCCRti(Unit* target, Player* player);
         // Deliberate damage-breakable CC that splash damage would waste
         // (sheep, sap, gouge, trap, ...). Frost Nova's frozen state is left

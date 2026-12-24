@@ -339,6 +339,31 @@ inline bool RethrowCarriesApex(bool sameInstance, bool teleporting, bool flyingN
     return sameInstance && !teleporting && flyingNow && !fallSpline;
 }
 
+// A replacement knockback that started and finished between two watcher updates: the bot is no longer flying and no falling spline
+// is running, but it left the fall's column on the same map and instance without a teleport. The carried apex still applies to
+// its landing. A teleport, another map or instance, the fall itself, and a flight still in the air never take this path. A fall
+// that was grounded into water ended there unseen (its own landing is not charged): a bot found on dry ground later was moved on by
+// something else, and the old apex is no charge for that move.
+inline bool FinishedReplacement(bool sameInstance, bool teleporting, bool flyingNow, bool fallSpline, bool moved, bool fallWasIntoWater)
+{
+    return moved && sameInstance && !teleporting && !flyingNow && !fallSpline && !fallWasIntoWater;
+}
+
+// Turn a replacement that finished between watcher updates into one landing sample at where the bot is: the state starts a flight
+// there with the carried apex, so Observe reports Land once and the normal landing path charges or grounds it. The flight is over,
+// so no jump wait is set.
+inline void SeedFinishedReplacement(State& state, Sample const& s, float apexZ)
+{
+    state = State();
+    state.flying = true;
+    state.landed = false;
+    state.apexZ = apexZ;
+    state.mapId = s.mapId;
+    state.instanceId = s.instanceId;
+    state.x = s.x;
+    state.y = s.y;
+}
+
 // A finished spline that still reads Falling (the core's DisableSpline only sets Done) keeps Unit::IsFalling() true, and the
 // engine's CanMove refuses every walk: retire it once nothing of the watcher's own grounding is still to fly.
 inline bool SpentFallBlocksMove(bool splineDone, bool splineFalling, bool groundPending, bool snapPending)
@@ -413,6 +438,67 @@ inline bool OnTheFallsPath(float x, float y, float z, float fromX, float fromY, 
 inline bool FallRanUnseen(float z, float floorZ, float fromZ)
 {
     return FallArrived(z, floorZ) && z < fromZ - kFallArrivedYd;
+}
+
+// The net under a thrown bot. A knockback that starts from under a floor meets its underside at once and the core then lands the
+// bot on whatever lies below (Stratholme step 36: thrown from 132.4 under the 133.6 ramp, down to the terrain at 79.2, dead).
+// Such a bot is put on the floor at its own x, y.
+// It cannot help a run past an obstacle: it acts only on a bot the core has thrown (never on a walk or a jump of its own), only
+// with no ground under its feet (it would fall otherwise), never sideways, at most kUnderFloorMaxUpYd up, never more than
+// kUnderFloorAboveThrowYd above where the throw ended when judged at the landing, and only onto a static floor that the walk
+// mesh has too.
+constexpr float kUnderFloorMinYd = 0.3f;          // nearer than this it stands on the floor
+constexpr float kUnderFloorMaxUpYd = 4.0f;        // the most it is ever raised
+constexpr float kUnderFloorAboveThrowYd = 2.0f;   // at the landing: never higher than this over the height it was thrown from
+constexpr float kThrownThroughYd = 6.0f;          // at the start: the throw's end this far below is a drop through the floor
+
+// The throw is aimed far below where it starts: looked at before the flight, not after it.
+inline bool ThrownThrough(float startZ, float endZ) { return startZ - endZ > kThrownThroughYd; }
+
+// Who and where the net is for. Every field must allow it.
+struct Net
+{
+    bool on = false;             // TortoiseBots.Run.ThrownFloorNet
+    bool thrown = false;         // a knockback or a pull: no jump or charge of its own, no fall, no path
+    bool botSession = false;     // never a player's own character
+    bool instanceMap = false;    // a dungeon or raid map ...
+    bool withParty = false;      // ... that another member of its party is in too
+    bool alive = false;
+    bool inWater = false;
+    bool onTransport = false;    // a lift or a ship
+    bool onTaxi = false;
+};
+
+inline bool NetAllows(Net const& n)
+{
+    return n.on && n.thrown && n.botSession && n.instanceMap && n.withParty && n.alive && !n.inWater && !n.onTransport && !n.onTaxi;
+}
+
+// The floor to put a bot at feet height `z` back on, no higher than `capZ`. `groundUnder()`: a floor right under its feet.
+// `floorFrom(probeZ, out)`: the highest static floor at or under probeZ. `meshAt(floorZ)`: the walk mesh has that floor too.
+// The nearest floor above wins (a deck over a ramp is not taken before the ramp).
+template <class GroundUnder, class FloorFrom, class MeshAt>
+inline bool FloorToPutBack(Net const& n, float z, float capZ, GroundUnder&& groundUnder, FloorFrom&& floorFrom, MeshAt&& meshAt,
+    float& floorZ)
+{
+    if (!NetAllows(n) || groundUnder())
+        return false;
+    for (float const up : { 1.5f, 2.5f, kUnderFloorMaxUpYd })
+    {
+        float found = 0.0f;
+        if (!floorFrom(z + up, found))
+            continue;
+        // The floor at its feet after all (the ground read above missed it by a hair): it stands on it, whatever lies higher.
+        if (found <= z + kUnderFloorMinYd && found >= z - kReleaseGroundYd)
+            return false;
+        if (found - z <= kUnderFloorMinYd || found - z > up || found > capZ)
+            continue;
+        if (!meshAt(found))
+            continue;
+        floorZ = found;
+        return true;
+    }
+    return false;
 }
 }
 }

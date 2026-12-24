@@ -30,12 +30,14 @@
 #include "playerbot/policy/raid/TankSwapPolicy.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbGuidKey.h"
+#include "host/run/TbRunPlan.h"   // StandLeashOfMember: a stand pull's leash takes the boss seat (#1265)
 #include "playerbot/GroupMembers.h"
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/HealReservePolicy.h"
 #include "playerbot/BossMovementOwnerPolicy.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/CommandedGroupQuery.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "Pet.h"
@@ -247,15 +249,20 @@ StandRole StandRoleFor(PlayerbotAI* ai,Player* bot)
 }
 namespace
 {
+// The aura tactics for this bot's map: in a raid they need their raid key too (AuraTacticsOnMap).
+bool AuraTactics(Player const* bot)
+{
+    return AuraTacticsOnMap(bot->GetMapId(),sPlayerbotAIConfig.dungeonRunAuraTactics,sPlayerbotAIConfig.dungeonRunRaidAuraTactics);
+}
 // Whether a kind's own opt-in key is off. Every gated kind keeps its own key so a server that never turned one on
 // behaves exactly as before that kind existed.
-bool RowKindKeyOff(BossTacticKind kind)
+bool RowKindKeyOff(Player const* bot,BossTacticKind kind)
 {
     switch(kind)
     {
         case BossTacticKind::DpsHoldAfter: case BossTacticKind::DispelPriority: case BossTacticKind::FleeOnAura:
         case BossTacticKind::FreezeOnAura: case BossTacticKind::TauntAfterCast: case BossTacticKind::SwapOnAura:
-            return !sPlayerbotAIConfig.dungeonRunAuraTactics;
+            return !AuraTactics(bot);
         case BossTacticKind::UseObject: return !sPlayerbotAIConfig.dungeonRunUseObject;
         case BossTacticKind::BurnMana: return !sPlayerbotAIConfig.dungeonRunBurnMana;
         case BossTacticKind::RangedOnly: return !sPlayerbotAIConfig.dungeonRunRangedOnly;
@@ -367,10 +374,10 @@ BossTacticsFight ScanBossTactics(PlayerbotAI* ai,Player* bot)
         int const bossHpPct=gatePick<0?0:gateUnits[gatePick].hpPct;
         for (auto const& row:*rows)
         {
-            if (!TacticKindRuns(map,row.kind) || RowKindKeyOff(row.kind)) continue;
+            if (!TacticKindRuns(map,row.kind) || RowKindKeyOff(bot,row.kind)) continue;
             // tank_post's health band is the kind's own arming gate, read under its own key.
             bool const tankPost=row.kind==BossTacticKind::TankPost;
-            if (!RowGateOpen(row,tankPost?true:sPlayerbotAIConfig.dungeonRunAuraTactics,bossHpPct,
+            if (!RowGateOpen(row,tankPost?true:AuraTactics(bot),bossHpPct,
                     row.botAura && bot->HasAura(row.botAura))) continue;
             fight.rows.push_back(&row);
         }
@@ -389,7 +396,10 @@ BossInterruptScan FindBossInterrupt(PlayerbotAI* ai,Player*,BossTacticsFight con
 }
 Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)
 {
-    if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot) || Ordered(ai)) return nullptr;
+    if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot)) return nullptr;
+    TortoiseBots::bossplan::KillPick const plan=TortoiseBots::bossplan::PickKill(ai,bot);
+    if (plan.unit) return plan.unit;
+    if (plan.playerOrder || Ordered(ai)) return nullptr;
     FiveManKillFirstPick pick;
     for (size_t i=0;i<fight.units.size();++i)
     {
@@ -473,6 +483,12 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
 {
     if (!Ready(ai,bot)) { ForgetStandMemory(GuidKeyCompat(bot->GetGUID()));return {}; }
     std::uint64_t const self=GuidKeyCompat(bot->GetGUID());
+    // #1265: a stand pull holds the member from the pull order until the fight is over or releases him: no seat meanwhile.
+    StandPullLeash leash;
+    bool tankFighting=false;
+    std::uint64_t tankTarget=0;
+    bool const armed=TortoiseBots::run::StandLeashOfMember(bot,leash,tankFighting,tankTarget);
+    if (StandLeashTakesSeat(armed,leash.membersSuspended,bot->GetMap()->IsRaid())) { ForgetStandMemory(self);return {}; }
     StandRole const role=StandRoleFor(ai,bot);
     std::uint32_t const mapId=bot->GetMapId();
     std::uint32_t const now=WorldTimer::getMSTime();
@@ -506,6 +522,9 @@ BossStandTarget FindBossStand(PlayerbotAI* ai,Player* bot)
         if (role==StandRole::Tank && (unit->GetVictim()!=bot || !bot->IsWithinMeleeRange(unit))) continue;
         auto* unitRows=GetBossStands().Rows(mapId,unit->GetEntry());
         if (!unitRows) continue;
+        // A player's tank spot moves the boss away from the ground these seats were measured on.
+        if ((role==StandRole::Healer || role==StandRole::Ranged) &&
+            TortoiseBots::bossplan::SkipsSeats(bot,unit->GetEntry())) continue;
         if (memory.hold.armed && memory.hold.bossEntry && unit->GetEntry()!=memory.hold.bossEntry) continue;
         sawBoss=true;
         casting=CastId(unit,CURRENT_GENERIC_SPELL);
@@ -680,7 +699,7 @@ std::uint64_t SoleKillGuid(PlayerbotAI* ai,std::uint32_t entry)
 bool IsDpsHeld(PlayerbotAI* ai,Player* bot,Unit* unit,DpsHoldTrigger* trigger)
 {
     if (trigger) *trigger=DpsHoldTrigger::None;
-    if (!ai || !bot || !unit || !sPlayerbotAIConfig.dungeonRunAuraTactics) return false;
+    if (!ai || !bot || !unit || !AuraTactics(bot)) return false;
     if (!GetBossTactics().HasAuraTacticMap(bot->GetMapId()) ||
         !ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT)) return false;
     if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot) ||
@@ -1099,7 +1118,7 @@ DispelVerdict DispelMemberState(Unit* member,std::uint32_t dispelType,ActiveBoss
 
 bool SweepBossDispelCures(PlayerbotAI* ai,Player* bot,bool apply)
 {
-    if (!ai || !bot || !sPlayerbotAIConfig.dungeonRunAuraTactics) return false;
+    if (!ai || !bot || !AuraTactics(bot)) return false;
     if (!GetBossTactics().HasDispelMap(bot->GetMapId()) ||
         !ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT)) return false;
     ActiveBossRows const rows=DispelRowsOf(ScanBossTactics(ai,bot));
@@ -1163,9 +1182,9 @@ bool SweepBossDispelCures(PlayerbotAI* ai,Player* bot,bool apply)
 
 bool DispelCastBlocked(PlayerbotAI* ai,Unit* target,std::uint32_t spellId)
 {
-    if (!ai || !target || !sPlayerbotAIConfig.dungeonRunAuraTactics) return false;
+    if (!ai || !target) return false;
     Player* bot=ai->GetBot();
-    if (!bot || !GetBossTactics().HasDispelMap(bot->GetMapId()) ||
+    if (!bot || !AuraTactics(bot) || !GetBossTactics().HasDispelMap(bot->GetMapId()) ||
         !ai->HasStrategy("boss tactics",BotState::BOT_STATE_COMBAT)) return false;
     ActiveBossRows const rows=DispelRowsOf(ScanBossTactics(ai,bot));
     if (rows.empty()) return false;
@@ -1299,7 +1318,7 @@ BossTacticRow const* ActiveFleeRow(PlayerbotAI*,Player* bot,BossTacticsFight con
 
 bool FleeRowListsAura(PlayerbotAI* ai,Player* bot,std::uint32_t spellId)
 {
-    if (!ai || !bot || !sPlayerbotAIConfig.dungeonRunAuraTactics) return false;
+    if (!ai || !bot || !AuraTactics(bot)) return false;
     BossTacticsFight const fight=ScanBossTactics(ai,bot);
     for (BossTacticRow const* row:fight.rows)
         if (row->kind==BossTacticKind::FleeOnAura && row->spellId==spellId) return true;
@@ -1869,7 +1888,7 @@ std::map<TauntAfterKey,TauntAfterEpisode> g_tauntAfter;
 BossTauntAfter FindBossTauntAfter(PlayerbotAI* ai,Player* bot,BossTacticsFight const& fight)
 {
     BossTauntAfter task;
-    if (!ai || !bot || !sPlayerbotAIConfig.dungeonRunAuraTactics || !bot->IsAlive()) return task;
+    if (!ai || !bot || !AuraTactics(bot) || !bot->IsAlive()) return task;
     RaidTankRoles const roles=GetRaidTankRoles(ai);
     for (BossTacticRow const* row:fight.rows)
     {
@@ -2557,11 +2576,11 @@ namespace
 {
 thread_local TickMemo<BossMover> ownerMemo;
 
-bool OwnershipOn()
+bool OwnershipOn(Player const* bot)
 {
-    return BossMovementOwnershipOn(sPlayerbotAIConfig.dungeonRunTankPost,sPlayerbotAIConfig.dungeonRunTankPostHealers,
+    return bot && BossMovementOwnershipOn(sPlayerbotAIConfig.dungeonRunTankPost,sPlayerbotAIConfig.dungeonRunTankPostHealers,
         sPlayerbotAIConfig.dungeonRunSeekAura,sPlayerbotAIConfig.dungeonRunBossSpread,
-        sPlayerbotAIConfig.dungeonRunAuraTactics);
+        AuraTactics(bot));
 }
 
 // Whether `unit` is a live kill_first subject of this fight (any row's priority): the target a re-rank left behind
@@ -2586,7 +2605,7 @@ bool KillPickOutOfSeatReach(PlayerbotAI* ai,Player* bot,BossTacticsFight const& 
     auto refused=[&](Unit* unit){
         for (AoeHazardCircle const& ring:rings)
             if (InsideAoeHazard(ring,bot->GetPositionX(),bot->GetPositionY(),bot->GetPositionZ()) ||
-                InsideAoeHazard(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ()))
+                InsideAoeEffect(ring,unit->GetPositionX(),unit->GetPositionY(),unit->GetPositionZ()))
                 return true;
         return false;
     };
@@ -2651,9 +2670,14 @@ BossMoverClaims ReadBossMoverClaims(PlayerbotAI* ai,Player* bot)
 
 BossMover BossMovementOwnerOf(PlayerbotAI* ai,Player* bot)
 {
-    if (!ai || !bot || !OwnershipOn() || !Ready(ai,bot)) return BossMover::None;
+    if (!ai || !bot || !OwnershipOn(bot) || !Ready(ai,bot)) return BossMover::None;
     if (!ScanScopeOpen()) return BossMovementOwner(ReadBossMoverClaims(ai,bot));
     return ownerMemo.Get(ai,bot,scanScopeEpoch,[&]{ return BossMovementOwner(ReadBossMoverClaims(ai,bot)); });
+}
+
+bool BossSurvivalMoveDue(PlayerbotAI* ai,Player* bot)
+{
+    return ai && bot && Ready(ai,bot) && ReadBossMoverClaims(ai,bot).survival;
 }
 
 bool BossMovementOwnedByTactics(PlayerbotAI* ai,Player* bot)
@@ -2663,7 +2687,7 @@ bool BossMovementOwnedByTactics(PlayerbotAI* ai,Player* bot)
 
 bool BossOwnerHoldsCasterReach(PlayerbotAI* ai,Player* bot,Unit* target)
 {
-    if (!ai || !bot || !OwnershipOn()) return false;
+    if (!ai || !bot || !OwnershipOn(bot)) return false;
     BossMover const owner=BossMovementOwnerOf(ai,bot);
     if (owner==BossMover::None) return false;
     bool targetIsKillPick=false;
@@ -2678,7 +2702,7 @@ bool BossOwnerHoldsCasterReach(PlayerbotAI* ai,Player* bot,Unit* target)
 
 bool BossOwnerHoldsMeleeReach(PlayerbotAI* ai,Player* bot,Unit* target)
 {
-    if (!ai || !bot || !OwnershipOn()) return false;
+    if (!ai || !bot || !OwnershipOn(bot)) return false;
     BossMover const owner=BossMovementOwnerOf(ai,bot);
     if (owner==BossMover::None) return false;
     bool targetIsKillPick=false;
@@ -2692,7 +2716,7 @@ bool BossOwnerHoldsMeleeReach(PlayerbotAI* ai,Player* bot,Unit* target)
 
 bool BossOwnerHoldsHealReach(PlayerbotAI* ai,Player* bot,Unit* target)
 {
-    if (!ai || !bot || !OwnershipOn()) return false;
+    if (!ai || !bot || !OwnershipOn(bot)) return false;
     BossMover const owner=BossMovementOwnerOf(ai,bot);
     if (owner==BossMover::None) return false;
     bool targetIsDutyFocus=false;
@@ -2712,7 +2736,7 @@ bool BossHealerHeldOnPost(PlayerbotAI* ai,Player* bot)
 bool BossSeatVetoesReach(PlayerbotAI* ai,Player* bot)
 {
     bool const seatValid=FindBossStand(ai,bot).valid;
-    if (!seatValid || !OwnershipOn()) return seatValid;
+    if (!seatValid || !OwnershipOn(bot)) return seatValid;
     return SeatVetoesReach(seatValid,BossMovementOwnerOf(ai,bot));
 }
 
@@ -2851,7 +2875,7 @@ bool BossTacticsStandTrigger::IsActive()
 }
 float BossTacticsFreezeMultiplier::GetValue(Action* action)
 {
-    if (!action || !sPlayerbotAIConfig.dungeonRunAuraTactics) return 1.0f;
+    if (!action || !AuraTactics(bot)) return 1.0f;
     // The breath watchdog is not the bot's own movement: a frozen bot under water still comes up.
     if (action->getName() == "surface for breath") return 1.0f;
     if (!GetBossTactics().HasAuraTacticMap(bot->GetMapId())) return 1.0f;
@@ -2867,7 +2891,7 @@ float BossTacticsSeekHoldMultiplier::GetValue(Action* action)
     if (action->getName() == "surface for breath") return 1.0f;
     // With the owner rule on, the hold follows the owner (BossMovementOwnerPolicy.h): a gathering bot is held in place
     // at the source too, and a survival owner's step behind is never held.
-    if (OwnershipOn())
+    if (OwnershipOn(bot))
     {
         bool const seek=dynamic_cast<BossTacticsSeekAction*>(action)!=nullptr;
         bool const survival=dynamic_cast<BossTacticsFleeAction*>(action) || dynamic_cast<BossTacticsAvoidCastAction*>(action) ||
@@ -3036,6 +3060,9 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode("charmed ally melee",
         NextAction::array(0, new NextAction("melee", ACTION_NORMAL + 5), nullptr)));
     triggers.push_back(new TriggerNode("enter boss tactics",NextAction::array(0,new NextAction("enable boss tactics strategy",100),nullptr)));
+    // Here, not among the boss tactics: a map without rows never starts those, and a player's plan works there too.
+    // Above the reach, charge and taunt rows (up to ACTION_INTERRUPT+): they run back to a boss that has not followed yet.
+    triggers.push_back(new TriggerNode("boss plan tank spot",NextAction::array(0,new NextAction("boss plan tank spot",ACTION_DISPEL+5),nullptr)));
     // A bot summoned straight into a raid goes to combat without a non-combat tick, so the map switch lives here too.
     triggers.push_back(new TriggerNode("enter raid dungeon",NextAction::array(0,new NextAction("enable raid dungeon strategy",100),nullptr)));
 }

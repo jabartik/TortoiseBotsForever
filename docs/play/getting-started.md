@@ -48,12 +48,12 @@ A pool bot you invite into your guild becomes a **guild bot**: you and your guil
 - Up to four of your own characters can be online as bots at once by default (`TortoiseBots.Player.MaxBots`; a server may raise it to 39). An account can hold only one session, so a character already logged in by a person cannot become a bot.
 - Want to play the alt yourself? Log into it from the character screen; the bot session ends by itself.
 - `.bot stats` shows the fleet in one line; `.bot stats <Name>` shows one bot's level, class, health, mana, money, zone and whether it follows, stays or is free.
-- A summoned bot arrives beside you (on the ground the core finds in your sight) only when the summons allow it: by default the bot must be alive and neither of you in combat, on a taxi or being teleported, and neither of you in a battleground; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default). The five `AiPlayerbot.OwnedBotSummon*` switches (combat, dead master, dead bot, revive, repair) open the refusals; all are off by default.
+- A summoned bot arrives beside you (on the ground the core finds in your sight) only when the summons allow it: by default the bot must be alive and neither of you in combat, on a taxi or being teleported, and neither of you in a battleground; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default). One exception for a fight: a bot of yours that fights alone far from you, while nobody else in your group is fighting, comes when you ask again 60 seconds after the first refusal (never out of a fight with a boss or a player). The five `AiPlayerbot.OwnedBotSummon*` switches (combat, dead master, dead bot, revive, repair) open the refusals; all are off by default.
 - Invite a bot in your party from the game client: it accepts and follows you. With `AiPlayerbot.OwnedBotSummonWhenGroup = 1` it is summoned to you on the accept when it stands farther than sight range on your map. A warlock's Ritual of Summoning, or a meeting stone or innkeeper used with a bot of yours selected, also brings the bot to you (or you to a bot standing at a stone); see [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game).
 - A dead bot is raised where it fell with `.bot revive <Name>` (or `.bot revive all`); with the word `here` it is raised and brought to you. You must be alive and out of combat, both of you, and the same short wait applies.
 - To travel the other way, `.bot goto <Name>` takes you to one of your own bots when the server enables `AiPlayerbot.PlayerGotoOwnBot` (off by default), with its own wait and fee and the same instance rules. See [Go to](commands/roster-and-hiring.md#go-to).
 
-`.bot help` prints the commands your server allows. The player `.bot` verbs are: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `goto`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`.
+`.bot help` prints the commands your server allows. For example: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `goto`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`, `hire`, `dungeon` and `run`. The full list is in [Player commands](commands/README.md).
 
 ## Ordering bots in the field
 
@@ -76,7 +76,7 @@ The addon's `action` command sends the same party orders `.tb order` gives (play
 | Train / rest / repair / sell | `learn`, `rest`, `drink`, `eat`, `repair`, `sell` | Runs the errand at a nearby NPC. |
 | Release | `release` | Releases the bot's spirit. |
 
-Other actions of the Turtle build — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loot`, `corpse run`, `trade`, `use`, `ready`, `raid ...` — answer `unsupported` on ForeverCore. The technical reason is in [Known limitations](known-limitations.md).
+Other party orders — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loot`, `corpse run`, `trade`, `use`, `ready`, `raid ...` — work too; see [Party Actions](commands/party-actions.md).
 
 ## Free bots and the pool
 

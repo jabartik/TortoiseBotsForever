@@ -6,6 +6,8 @@
 
 #include "host/TbBackpackSlots.h"
 #include "runtime/DungeonRunTuning.h"
+#include "runtime/HireLifecycle.h"
+#include "runtime/policy/hire/HireBagPolicy.h"
 #include "runtime/RunAmmoPolicy.h"
 
 #include "Bag.h"
@@ -389,7 +391,12 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
         break;
     }
 
-    if (bagSlot < 0 && freeSlot >= 0)
+    // A hire's four bags are given once at the hire (#1314): a free slot of a provisioned hire stays free, the
+    // refill only tops up the ammunition of a quiver or pouch it already wears.
+    bool const hireBagsGiven = sPlayerbotAIConfig.hireBagsByLevel &&
+        HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
+        HireLifecycle::Instance().BagsGiven(bot->GetGUID()) >= TortoiseBots::hirebags::kMaxHireBags;
+    if (bagSlot < 0 && freeSlot >= 0 && !hireBagsGiven)
     {
         SelectBag(kind, bot->GetLevel(), [&](BagChoice const& choice)
         {

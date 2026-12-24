@@ -112,6 +112,23 @@ void TestReleaseReasons()
         facts.leadDeadMs = 900000;
         CHECK(L::Decide(party, facts) == L::End::LeadDead);
     }
+    // #1265: the live run of a player's in-party binding holds the lead: its death ends nothing (the run pauses instead).
+    {
+        L::Facts facts = Healthy();
+        facts.leadAlive = false;
+        facts.leadDeadGraceMs = 180000;
+        facts.leadDeadMs = 900000;
+        facts.runHoldsLead = true;
+        CHECK(L::Decide(party, facts) == L::End::None);
+        facts.commanderOnline = false;
+        facts.commanderGraceMs = 300000;
+        facts.commanderGoneMs = 300000;
+        CHECK(L::Decide(party, facts) == L::End::CommanderAway); // every other verdict stands
+        // A binding made outside the party (the bot-led runs with a parked commander) never holds it: as before.
+        facts.runHoldsLead = false;
+        facts.commanderOnline = true;
+        CHECK(L::Decide(party, facts) == L::End::LeadDead);
+    }
     // The commander logged out: held for the grace (a quick re-login keeps the binding, and the bots wait for their master), released past it.
     {
         L::Facts facts = Healthy();

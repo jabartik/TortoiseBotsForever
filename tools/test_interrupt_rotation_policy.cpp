@@ -252,6 +252,35 @@ int main()
 
     InterruptRotationRegistry::Clear(group);
 
+    // Keep-for-listed: the best ready kicker for the listed caster holds back; the others may spend theirs.
+    {
+        std::vector<InterruptKicker> const party{ { 10, true, true, 3.0f }, { 20, true, false, 30.0f },
+            { 30, false, true, 1.0f } };
+        CHECK(InterruptReserveKicker(party) == 10);                     // ready and in reach first
+        // out of reach of the listed caster: no reserve, so he kicks what is beside him
+        CHECK(InterruptReserveKicker({ { 20, true, false, 30.0f }, { 30, false, true, 1.0f } }) == 0);
+        CHECK(InterruptReserveKicker({ { 30, false, true, 1.0f } }) == 0);
+        CHECK(InterruptKeptForListed(false, true, 10, 10));             // the reserve keeps its kick
+        CHECK(!InterruptKeptForListed(false, true, 20, 10));            // another one is ready: free
+        CHECK(!InterruptKeptForListed(false, true, 10, 0));             // nobody ready for him (immune): nobody holds
+        CHECK(!InterruptKeptForListed(true, true, 10, 10));             // a listed cast is always taken
+        CHECK(!InterruptKeptForListed(false, false, 10, 10));           // no listed caster: kick as before
+    }
+    // Every bot walks the free listed casters by guid and takes the first that has a reserve.
+    {
+        auto const reserveOf = [](std::uint64_t caster) -> std::uint64_t
+        {
+            return caster == 5 ? 0 : caster * 10;       // 5: immune, or nobody reaches him
+        };
+        CHECK(FightReserve({ { 9, false }, { 7, false } }, reserveOf) == 70);
+        CHECK(FightReserve({ { 7, false }, { 5, false } }, reserveOf) == 70);  // the immune one is passed over
+        CHECK(FightReserve({ { 9, false }, { 7, true } }, reserveOf) == 90);   // the sheeped one is skipped
+        CHECK(FightReserve({ { 5, false } }, reserveOf) == 0);
+        CHECK(FightReserve({ { 7, true } }, reserveOf) == 0);
+        CHECK(FightReserve({}, reserveOf) == 0);
+    }
+    std::cout << "  [PASS] the kick kept for a listed cast\n";
+
     std::cout << "All interrupt-rotation policy tests passed.\n";
     return 0;
 }

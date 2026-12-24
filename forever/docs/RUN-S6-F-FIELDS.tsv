@@ -23,6 +23,7 @@ nearWipeStopWindowMs	1602	A	config	4	PlayerbotAIConfig (aiplayerbot.conf keys Du
 leadAlive	1603	A	filled	63	the lead Player (Player::IsAlive, position, GetName, GetTeam)
 doors	1607	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 anyInCombat	1608	A	filled	49	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
+stepSharedPack	1609	A	filled	1	the run's RepullBinding (TbRun.cpp TickRun): the current pull row owns the spawns an earlier row claimed; the policy ends a NoWalk shared row not cleared at its wait's end (StandPullWaitPause)
 leadInCombat	1609	A	filled	7	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
 staleCombat	1613	A	filled	4	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
 engagedUnits	1617	A	filled	33	Unit::getAttackers Unit.h:741, GetVictim :743, IsInCombat :1075 of the bots and their pets
@@ -108,6 +109,7 @@ minManaPct	1747	A	filled	2	Unit::GetHealth/GetPower of the living bots; priest, 
 eating	1748	A	filled	4	PlayerbotAI::HasSeatedMeal(food/drink) PlayerbotAI.h:1060
 rezzer	1749	A	filled	1	Unit::GetHealth/GetPower of the living bots; priest, paladin or shaman out of combat
 rezzerAlive	2229	A	filled	1	RollUpParty: a living bot that knows its resurrection (RunRezzerCounts), in combat or not; NearWipeLeadLost
+raiserName	3055	A	filled	1	RollUpParty: a living bot that can resurrect, a healer first; PlayerRaiseTick
 rezHold	1754	A	forced	2	forced off: the rescue and return teleports are GM powers (spec 5.2), the revive stand-still hold and the dry walk have no reader
 rezMembers	1755	check	skipped	7	not read by an RFC run (rez hold, resurrection): the Facts() default stands
 rezInProgress	1756	check	skipped	2	not read by an RFC run (rez hold, resurrection): the Facts() default stands
@@ -124,6 +126,8 @@ goodSpotCut	1781	check	notknown	1	default: the stall fallback reads (second isla
 units	1782	A	filled	47	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942) and cycleMs (one lap of the patrol's waypoint path, #1028)
 patrollers	1790	A	filled	11	grid search of the step's entries, classified by the policy's own ClassifyPullRead; Creature::GetCreatureData spawnPoint, GetDefaultMovementType, GetFormation; on a stand-pull row with a shot, losLead (IsWithinLOSInMap) and patrols (fx::FillStandPullUnits, #942) and cycleMs (one lap of the patrol's waypoint path, #1028)
 standPatrols	1794	no	filled	1	on a stand-pull pull row with a shot, out of combat (fx::StandPatrolsWanted, #943): one grid scan of unfriendly units (AnyUnfriendlyUnitInObjectRangeCheck) out to max(kStandPullClearMaxYd, shot + kStandPullPathClearYd); hostile, alive, out of combat, WAYPOINT or a living WAYPOINT leader's follower, on the row's floor (lead/row z band +-kPackResidueZYd), not the row's own, the 16 nearest (fx::FillStandPatrols)
+standPartyLevel	3045	no	filled	1	with standPatrols (#1265): the lowest level of the lead bot and the living party bots on its map
+standPatrolsCut	3047	no	filled	1	with standPatrols (#1265): a patrol was left out by the list's or the scan's cut
 standPullOwnRead	1798	no	filled	1	on a stand-pull pull row, the lead alive (fx::StandPullOwnWanted, #942): the formations (FormationOf) of the row's own spawns (fx::StandPullOwnSpawnIds: its matched spawns; of an entry no unit row names, the spawns in radius + kSpawnOwnTolYd no later step owns), resolved by spawn id (Map::GetCreatureBySpawnId), each once (fx::FillStandPullOwn)
 standPullOwnAlive	1799	no	filled	1	the standPullOwnRead formations with a member alive (CreatureGroup::HasAliveMembers; no group: the creature), each once (fx::FillStandPullOwn, #942)
 standPullOwnUnread	2677	no	filled	1	an own observation was unresolved (a despawned spawn or a loaded dead body whose formation has a visible or unloaded member, or an unloaded spawn: fx::StandPullOwnObs::unread), read into Facts::standPullOwnUnread by fx::FillStandPullOwn; the unseen stand-pull completion holds the row
@@ -148,6 +152,9 @@ packNearestLeftRead	1825	yes	filled	1	grid search of the step's entries, classif
 hopUnits	1826	A	filled	3	Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries
 bossDeadNearSpot	1830	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossDeadNearLead	1831	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
+bossReadAlive	1831	A	filled	1	grid search of the boss entry: a living one, before the row's radius filter
+bossEncounterKnown	1832	A	filled	1	BossRecordOf of the boss row's entry (InstanceScript::GetBossState by encounter name)
+bossEncounterDone	1833	A	filled	1	that encounter state reads DONE
 bossCorpseGuid	1835	A	filled	2	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossCorpseX	1836	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossCorpseY	1836	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
@@ -191,7 +198,16 @@ lootAheadPackUnits	2767	yes	filled	0	the plan unit rows near a point for the loo
 lootAheadPackRowsRead	2803	yes	filled	1	true when serializable nearby plan unit rows (lootAheadPackRows) were read for the active loot-ahead corpse or loot step target
 lootAheadPackRows	2804	yes	filled	1	serializable plan unit rows near the active loot-ahead corpse or loot step target for decision capture and replay
 lootAheadOnDeath	2867	A	config	6	TortoiseBots.Run.LootAheadOnDeath (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that turns loot-ahead on death on
+lootAheadInCombat	2878	A	config	6	TortoiseBots.Run.LootAheadInCombat (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig); the key that lets a death record near decay be looted during a fight by one DPS bot
 lootAheadDeadRead	2868	yes	filled	3	the dead bodies of the wanted entries within 80 yd of the lead read (StepWorld::LootAheadBodies, TbRunFacts.cpp CoreStepWorld) while a fight, its grace or a death record needs them (ReadLootAheadDeadFacts)
+lootAheadInCombatRead	2888	A	filled	5	TaskBags of the probe or ordered in-combat loot row (ReadLootAheadInCombatFacts)
+lootAheadInCombatItemHeld	2889	A	filled	3	the in-combat loot item is in a party bag
+lootAheadInCombatHolder	2890	A	filled	3	the party bot holding the in-combat loot item
+lootAheadInCombatLootersRead	2891	A	filled	2	the in-combat body's per-party-member loot-rights read
+lootAheadInCombatLooters	2892	A	filled	6	the party bots allowed to loot the in-combat body's item (LootAheadSlotEligible)
+lootAheadInCombatReply	2893	A	filled	3	the in-combat loot task's answer since the order (0 none, 1 ACK, 2 ERR)
+lootAheadInCombatText	2894	A	filled	2	the in-combat loot task's answer text
+lootAheadInCombatLost	2895	A	filled	2	the in-combat loot carrier departed or its matching task is gone
 lootAheadDead	2869	yes	filled	3	the dead bodies listed by that read, each with its entry, place, corpse time left and the party's loot view of the wanted item (dead bodies only)
 wipeReturnOwnStand	2584	A	config	2	TortoiseBots.Run.WipeReturnOwnStand (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that lets a wipe's return pass its own pull's firing stand (WipeOwnStandExempt)
 bossPatrolCycleMs	1960	yes	filled	1	the boss step own spawn waypoint path (sWaypointMgr, creature_addon or creature_template_addon PathId): one full round at the path speed, its node delays and a script's waypoint pause included
@@ -342,6 +358,12 @@ corpseRead	2181	A	filled	1	the corpse regroup's own pack read answered (Run::cor
 corpseReach	2182	A	filled	2	the live, not friendly creatures within kCorpseScanYd of the dead lead bot's body with their aggro reach (ReadCorpseFacts, the flee read's scan keyed to a living member)
 rezBodiesRead	2379	check	skipped	0	not read by an RFC run (the run's revive read): the glue's ReadRezBodyFacts (TbRunFacts.cpp) answers it only for a run the policy asks (Run::rezBodyScanWanted), and the scripted world answers no body scan, so the Facts() default stands
 rezBodies	2380	check	skipped	0	not read by an RFC run (the run's revive read): the dead bodies' own live-pack scan the policy asks for (Run::rezBodyScanWanted); the scripted world answers none, so the Facts() default stands and no body is held
+raiseLandings	3140	check	skipped	0	not read by an RFC run (the dead-lead raise): the glue's ReadRaiseLandings (TbRunFacts.cpp) answers it only for the spots the policy asks (Run::raiseSpots, a lead bot dead with a bring owed); the scripted world answers none, so the Facts() default stands
+bossWakeRead	3141	check	skipped	0	not read by an RFC run (the skip of a living boss): the glue's ReadStepBossWake (TbRunFacts.cpp) fills it on a boss row with the boss in the world; the scripted world answers none, so the Facts() default stands
+bossWakeX	3141	check	skipped	0	not read by an RFC run (the skip of a living boss): the glue's ReadStepBossWake (TbRunFacts.cpp) fills it on a boss row with the boss in the world; the scripted world answers none, so the Facts() default stands
+bossWakeY	3141	check	skipped	0	not read by an RFC run (the skip of a living boss): the glue's ReadStepBossWake (TbRunFacts.cpp) fills it on a boss row with the boss in the world; the scripted world answers none, so the Facts() default stands
+bossWakeZ	3141	check	skipped	0	not read by an RFC run (the skip of a living boss): the glue's ReadStepBossWake (TbRunFacts.cpp) fills it on a boss row with the boss in the world; the scripted world answers none, so the Facts() default stands
+bossWakeYd	3141	check	skipped	0	not read by an RFC run (the skip of a living boss): the glue's ReadStepBossWake (TbRunFacts.cpp) fills it on a boss row with the boss in the world; the scripted world answers none, so the Facts() default stands
 swim	1912	A	config	1	PlayerbotAIConfig AiPlayerbot.DungeonRunSwim (default 0): the run's moves may swim, copied once per read
 walkSwim	1913	A	filled	2	the live walk point over deep water: a liquid probe in ReadWalk, judged by ai::BotSwimPolicy::SwimGoalZ
 walkSwimX	1914	A	filled	2	the walk point the swim read was made for (Run::walkX)
@@ -363,6 +385,7 @@ leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive
 standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read
 standPullShotAbortYd	3111	A	config	2	TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort
 pullCastLosFailed	3164	A	filled	1	the lead bot's failed pull cast read from its BotSession (TortoiseBots.Run.StandPullShotLosAhead): a newer SPELL_FAILED_LINE_OF_SIGHT failure while AwaitPull; the policy ends the pull at once
+pullDeadZoneCancelled	3585	A	filled	1	the lead bot's PullStrategy note of a dropped dead-zone pull, taken once while AwaitPull; the policy ends the pull
 bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanX/Y/Z, claimed by Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
 bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
 standPullOwnBodies	2698	no	filled	1	a living body of each own formation (StandPullOwnObs bodyGuid/entry/x/y/z/attackable/bodyStealthed/evading/health/maxHealth, the row's own read in TbRunFacts.cpp StandPullOwn), filled by FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h); the off-lap locate pulls it where it stands
@@ -379,3 +402,9 @@ taskBagsRow	2972	no	filled	1	set by ReadTaskFacts / ReadStepFacts to the step th
 taskBagsUnresolved	2973	no	filled	1	member guid keys the task bag read could not resolve
 taskCarrierPinned	2974	no	filled	1	an outstanding task order pinned the carrier
 taskItemHolders	2975	no	filled	1	holders of the task row item with guid, remaining lifetime and eligibility
+standAssistRadiusYd	2825	no	filled	1	the core's active CreatureFamilyAssistanceRadius (sWorld->getFloatConfig, TbRunFacts.cpp ReadFacts; 0 disables): the reach of the foreign-unit release
+deferredOpenReads	3087	no	filled	3	the read of every deferred open entry on any step while TortoiseBots.Run.DeferredOpenAnyStep is on (fx::ReadDeferredOpenFacts, TbRunFactsPure.h): the party bags for the open inputs (StepWorld::TaskBags), the open object state (StepWorld::ObjectAt) and a path from the lead bot to the entry stand (StepWorld::PathFromLead); read by DungeonRun::DeferredOpenReturnTick and DeferredOpenWatchTick
+hazardClouds	2603	A	filled	4	ReadMemberHazard (TortoiseBots.Run.HazardRest): the hostile ground effects round each member out of combat, as circles; empty with the key off
+sneakRead	3136	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
+sneakNear	3137	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
+sneakAuraMaxMs	3139	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands

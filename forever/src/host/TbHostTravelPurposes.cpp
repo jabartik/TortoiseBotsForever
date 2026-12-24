@@ -7,6 +7,7 @@
 #include "host/TbHostTown.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/TbMountShop.h"
+#include "host/TbPetGrimoire.h"
 #include "host/TbTownHelpers.h"
 #include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbGatherNodeSearch.h"
@@ -987,10 +988,18 @@ std::vector<int32_t> MountVendorEntries(Player* bot)
     return cache[key];
 }
 
+std::vector<int32_t> MountTripVendorEntries(Player* bot)
+{
+    if (mountshop::NeedsAffordableMount(bot))
+        return MountVendorEntries(bot);
+    return petgrimoire::VendorEntries(bot);
+}
+
 void WarmTravelErrandData()
 {
     (void)Catalog();
     (void)MountVendorItemIndex();
+    petgrimoire::WarmIndex();
 }
 
 ai::PartitionedTravelList ClassTrainerSearch(ai::WorldPosition const& center, ai::PlayerTravelInfo const& info,
@@ -1035,6 +1044,26 @@ bool KeepAreaKey(ai::WorldPosition const* spawn, Map const* botMap, uint16_t& ke
 // is the tile's real area, WMO included, then released, and the released grids are freed every kBootFillCleanupEvery
 // grids, so at most that many stay in memory. The loaded-grid read on the bot's thread stays for any spawn still
 // missing a key.
+// Never destroyed: a start that fails after OnWorldInitialized calls no OnShutdown, and ~TerrainInfo at static
+// destruction would call vmap and mmap managers that may be gone.
+static std::vector<std::shared_ptr<TerrainInfo>>& HeldContinents()
+{
+    static std::vector<std::shared_ptr<TerrainInfo>>* const held = new std::vector<std::shared_ptr<TerrainInfo>>();
+    return *held;
+}
+
+void HoldContinentTerrain()
+{
+    for (uint32 mapId : { 0u, 1u })
+        if (std::shared_ptr<TerrainInfo> continent = TerrainMgr::Instance().LoadTerrain(mapId))
+            HeldContinents().push_back(std::move(continent));
+}
+
+void ReleaseContinentTerrain()
+{
+    HeldContinents().clear();
+}
+
 void FillGatherSpawnAreasAtBoot()
 {
     if (!GatherIndexOn())
@@ -1676,9 +1705,11 @@ bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifi
 
     if (qualifier == "mount")
     {
+        bool const wantsMount = mountshop::NeedsAffordableMount(bot);
         return ai::travel_errand::MountVendorTripAllowed(freeBot, realPlayerMaster, autonomousAlt,
             TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
-            mountshop::NeedsAffordableMount(bot), !MountVendorEntries(bot).empty());
+            wantsMount || petgrimoire::NeedsAffordableGrimoire(bot),
+            wantsMount ? !MountVendorEntries(bot).empty() : !petgrimoire::VendorEntries(bot).empty());
     }
 
     if (qualifier.compare(0, 7, "trainer") != 0)

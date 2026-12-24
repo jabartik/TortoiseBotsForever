@@ -48,6 +48,7 @@ Unit* FindBossKillFirst(PlayerbotAI*,Player*,BossTacticsFight const&){return pic
 struct AoeHazardCircle{};
 void CollectDamagingDynObjHazards(PlayerbotAI*,Player*,std::vector<AoeHazardCircle>& r,bool){if(hazard)r.push_back({});}
 bool InsideAoeHazard(AoeHazardCircle const&,float,float,float){return true;}
+bool InsideAoeEffect(AoeHazardCircle const&,float,float,float){return true;}
 int FreezeAuraOnBot(PlayerbotAI*,Player*,BossTacticsFight const&){return survival;}
 bool FleeRowClaims(PlayerbotAI*,Player*,BossTacticsFight const&){return false;}
 Task FindBossCastDanger(PlayerbotAI*,Player*,BossTacticsFight const&){return {};}
@@ -64,7 +65,7 @@ bool BossSpreadJoinsBot(PlayerbotAI*,Player*){return true;}
 bool BossSeeking(PlayerbotAI*,Player*){return false;}
 bool BossSpreadSlotApplies(bool joins,bool seeks,bool crowded){return joins&&!seeks&&crowded;}
 bool SpreadSlotClear(float yd,float limit){return yd>=limit;}
-bool OwnershipOn(){return on;} bool Ready(PlayerbotAI*,Player*){return true;} bool ScanScopeOpen(){return true;}
+bool OwnershipOn(Player*){return on;} bool Ready(PlayerbotAI*,Player*){return true;} bool ScanScopeOpen(){return true;}
 """
 pre += "constexpr unsigned kViscidusEncounterType="+re.search(r"kViscidusEncounterType\s*=\s*(\d+)",source)[1]+";\n"
 main=r"""

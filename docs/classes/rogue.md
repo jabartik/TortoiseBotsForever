@@ -25,7 +25,7 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 ## What the bot does in combat
 
 ### Stealth & Openers
-- Automatically enters *Stealth* out of combat when a nearby target is present and Stealth is ready.
+- Automatically enters *Stealth* out of combat when a nearby target is present and Stealth is ready, never while the party fights. A rogue that stealthed on its own and is still stealthed when the party is attacked opens or leaves *Stealth* within 3 seconds; one you ordered into *Stealth* stays.
 - Manoeuvres behind targets to open with *Ambush* (with main-hand daggers) or *Garrote* (bleed, no weapon requirement).
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
 - The openers are tried only while the rogue is stealthed. Once the fight runs, the spec's own builder decides: *Mutilate* (needs daggers) or *Backstab* for Assassination, *Sinister Strike* for Combat.
@@ -33,7 +33,7 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 - A stealthed rogue still ends a pull's join window on time.
 
 ### Combo Points & Finisher Priority
-- **Builders:** Uses *Sinister Strike* (Combat), *Mutilate* with a *Backstab* fallback (Assassination, once Mutilate is trained at 40), or *Hemorrhage* (Subtlety).
+- **Builders:** Uses *Sinister Strike* (Combat), *Mutilate* with a *Backstab* fallback (Assassination, once Mutilate is trained at 40), or *Hemorrhage* (Subtlety). An Assassination or Subtlety rogue without a dagger in the main hand builds with *Sinister Strike*.
 - **Slice and Dice:** Combat prioritizes *Slice and Dice* above *Eviscerate*; Assassination and Subtlety prioritize *Eviscerate*.
 - **Spenders:** At 4 or more combo points, casts *Eviscerate*; *Rupture* fires at 4 combo points for Combat and at 3 or more for Assassination and Subtlety. Dumps banked combo points (1+) into *Eviscerate* if the target falls below 25% health. With a full combo bar, *Death Mark* outranks *Eviscerate* on targets above 30% health, storing the damage for six seconds before it lands.
 - *Expose Armor* is withheld if the target already carries *Sunder Armor*.
@@ -59,6 +59,7 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 ## Custom abilities
 
 - **Death Mark:** Forever's delayed-detonation finisher. Spent at a full combo bar on targets above 30% health; the stored damage lands six seconds later.
+- **Shank:** Forever's off-hand strike that generates energy and can trigger the Venom and Boot Knife talents. Used in combat at 5-80 energy (5-65 with Flash of Steel) with a weapon in the off hand, out of stealth and with the target in range; off by default behind [`TortoiseBots.Run.RogueShank`](../server/configuration.md).
 - **Mutilate:** Forever's Assassination builder, learned from the class line and the trainer at 40; it replaces Backstab, which stays as the fallback.
 - **Surprise Attack, Noxious Assault, Envenom, Shadow of Death and Mark for Death:** Not on ForeverCore yet.
 
@@ -66,7 +67,7 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 
 ## Utility & interrupts
 
-- **Poisons:** Automatically applies poisons based on context: raid and generic combat use Instant Poison (main hand) and Deadly Poison (off hand); general PvE uses Instant Poison on both hands; PvP uses Crippling Poison (off hand). Gated by poison item required level and stock. [`.bot choice <bot> poison_mh|poison_oh <instant|deadly|crippling|wound|auto>`](../play/commands/bot-panel.md#bot-choice) orders the poison per hand; every automatic poison row for that hand then stands down, so the two never overwrite each other. Without the poison item (and without the item cheat) the rogue keeps what the weapon carries. *Mind Poison* is Not on ForeverCore yet.
+- **Poisons:** Automatically applies poisons based on context: raid and generic combat use Instant Poison (main hand) and Deadly Poison (off hand); general PvE uses Instant Poison on both hands; PvP uses Crippling Poison (off hand). Gated by poison item required level and stock. [`.bot choice <bot> poison_mh|poison_oh <instant|deadly|crippling|wound|auto>`](../play/commands/bot-panel.md#choices) orders the poison per hand; every automatic poison row for that hand then stands down, so the two never overwrite each other. Without the poison item (and without the item cheat) the rogue keeps what the weapon carries. *Mind Poison* is Not on ForeverCore yet.
 - **Interrupts:** Casts *Kick* immediately to lock out enemy spell casts. Uses *Kidney Shot* as a stun fallback. With `AiPlayerbot.InterruptIgnoresThreat = 1` (recommended) *Kick* also goes out while the rogue is over the threat back-off line, which otherwise holds it, as long as the Kick would not pull the caster off the tank (under 110 % of the tank's threat on it).
 - **Self-Defense CC:** Uses *Gouge* at medium health (50–70%) and *Blind* at critical health (below 20%) to disorient attackers. *Gouge* only works while the target faces the rogue; with `AiPlayerbot.SpellFacingPrecheck = 1` (recommended) a rogue behind its target skips it instead of trying it over and over. *Sap* is a pre-pull CC on an assigned mark (or a marked humanoid out of combat); the automatic `auto cc` pick does not use it because the rogue and target must be out of combat.
 
@@ -90,3 +91,4 @@ The presets follow the level-60 picks of Forever rogues on aotc.gg (read 2026-11
 
 - [`AiPlayerbot.RogueDungeonThreatDrops`](../server/settings/class-behaviour.md#aiplayerbotroguedungeonthreatdrops): Enables Feint on medium threat and Vanish on high threat in 5-man dungeons.
 - [`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack): The pre-pull Sap approach goes round the pack, or the Sap is skipped when no safe route exists. Off by default.
+- [`TortoiseBots.Run.RogueShank`](../server/configuration.md): Adds Shank to the rogue rotation at 5-80 energy with an off-hand weapon. Off by default; read on every check, so `.reload config` applies it.

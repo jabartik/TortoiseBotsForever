@@ -67,6 +67,8 @@ struct RosterRow
     bool grouped = false;
     std::string location;
     std::string className;
+    std::string camp;
+    std::uint32_t campCdSec = 0;
 };
 
 // One guild-tab row (TB's TBM:CLAIMED shape): a guild bot or an own alt playing
@@ -85,6 +87,8 @@ struct ClaimedRow
     std::string profs = "-";
     std::uint32_t isAlt = 0;
     std::string className;
+    std::string camp;
+    std::uint32_t campCdSec = 0;
 };
 
 // TB's claimed-row professions field (runtime/policy/hire/ClaimedProfsPolicy.h):
@@ -144,13 +148,48 @@ inline std::string RosterBegin(std::size_t count)
     return "TBM:ROSTER_BEGIN|" + std::to_string(count);
 }
 
+// The camp fields at the end of a line, cut to what one addon line still carries: whole features go first, so the cooldown
+// behind them always arrives.
+inline std::string CampFields(std::string const& camp, std::uint32_t cooldownSec, std::size_t lineBytes)
+{
+    std::string const tail = "|" + std::to_string(cooldownSec);
+    std::string text = camp.empty() ? "-" : addon::pure::Safe(camp);
+    std::size_t const used = lineBytes + tail.size();
+    std::size_t const room = used < addon::pure::kMaxLineBytes ? addon::pure::kMaxLineBytes - used : 0;
+    static std::string const more = " ...";
+    while (text.size() > room)
+    {
+        if (text.size() > more.size() && text.compare(text.size() - more.size(), more.size(), more) == 0)
+            text.resize(text.size() - more.size());
+        std::size_t const cut = text.rfind(" / ");
+        if (cut == std::string::npos)
+        {
+            text = "-";
+            break;
+        }
+        text = text.substr(0, cut) + more;
+    }
+    return text + tail;
+}
+
 inline std::string RosterLine(RosterRow const& row)
 {
-    // TB's field order exactly (Info.cpp HandleRoster); older addons read the
-    // first six fields and ignore the class-name tail.
-    return "TBM:ROSTER|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
+    // TB's field order (Info.cpp HandleRoster): older addons read the first six
+    // fields and ignore the tail. When camp info is appended, field 7 carries
+    // "-" for ccMark so TBFM's f7/f8 split keeps className in field 8.
+    std::string line = "TBM:ROSTER|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
         std::to_string(row.classId) + "|" + addon::pure::Safe(row.state) + "|" + (row.grouped ? "1" : "0") + "|" +
-        addon::pure::Safe(row.location) + "|" + addon::pure::Safe(row.className);
+        addon::pure::Safe(row.location) + "|";
+    if (!row.camp.empty() || row.campCdSec > 0)
+    {
+        line += "-|" + addon::pure::Safe(row.className) + "|";
+        line += CampFields(row.camp, row.campCdSec, line.size());
+    }
+    else
+    {
+        line += addon::pure::Safe(row.className);
+    }
+    return line;
 }
 
 inline std::string AltBotsLine(std::vector<std::string> const& names)
@@ -176,11 +215,17 @@ inline std::string ClaimedBegin(std::size_t count)
 
 inline std::string ClaimedLine(ClaimedRow const& row)
 {
-    return "TBM:CLAIMED|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
+    std::string line = "TBM:CLAIMED|" + std::to_string(row.guidLow) + "|" + addon::pure::Safe(row.name) + "|" +
         std::to_string(row.classId) + "|" + std::to_string(row.level) + "|" + addon::pure::Safe(row.state) + "|" +
         (row.grouped ? "1" : "0") + "|" + addon::pure::Safe(row.location) + "|" + std::to_string(row.gearLocked) +
         "|" + addon::pure::Safe(row.profs) + "|" + std::to_string(row.isAlt) + "|" +
         addon::pure::Safe(row.className);
+    if (!row.camp.empty() || row.campCdSec > 0)
+    {
+        line += "|";
+        line += CampFields(row.camp, row.campCdSec, line.size());
+    }
+    return line;
 }
 
 inline std::string BotStateBegin(std::size_t count)
@@ -225,29 +270,44 @@ inline constexpr std::string_view kVerbsEnd = "TBM:VERBS_END";
 // One TBM:VERBS| line per chunk, each within the channel cap and never
 // split mid-token. A token longer than the cap (no real token is) rides
 // alone rather than split.
-inline std::vector<std::string> VerbsChunks(std::vector<std::string> const& verbs)
+inline std::vector<std::string> TokenChunks(std::string_view firstPrefix, std::string_view nextPrefix,
+    std::vector<std::string> const& tokens)
 {
-    static constexpr std::string_view kPrefix = "TBM:VERBS|";
     std::vector<std::string> chunks;
-    std::string current(kPrefix);
-    for (std::string const& token : verbs)
+    std::string current(firstPrefix);
+    std::size_t prefixSize = firstPrefix.size();
+    for (std::string const& token : tokens)
     {
-        std::string const piece = (current.size() == kPrefix.size() ? "" : ",") + token;
-        if (current.size() + piece.size() > addon::pure::kMaxLineBytes && current.size() > kPrefix.size())
+        if (current.size() > prefixSize && current.size() + 1 + token.size() > addon::pure::kMaxLineBytes)
         {
             chunks.push_back(current);
-            current = std::string(kPrefix);
+            current = std::string(nextPrefix);
+            prefixSize = nextPrefix.size();
         }
-        current += (current.size() == kPrefix.size() ? "" : ",") + token;
+        if (current.size() > prefixSize)
+            current += ",";
+        current += token;
     }
-    if (current.size() > kPrefix.size() || verbs.empty())
+    if (current.size() > prefixSize || tokens.empty())
         chunks.push_back(current);
     return chunks;
+}
+
+inline std::vector<std::string> VerbsChunks(std::vector<std::string> const& verbs)
+{
+    return TokenChunks("TBM:VERBS|", "TBM:VERBS|", verbs);
 }
 
 inline std::string CapsLine(std::vector<std::string> const& caps)
 {
     return "TBM:CAPS|" + JoinTokens(caps);
+}
+
+// The list as sent: a `TBM:CAPS|` line starts it anew, `TBM:CAPS_MORE|` lines add what one 255-byte message cannot hold.
+// Addons up to 1.3.0 read only the first line, so the caller puts the flags that show a control first.
+inline std::vector<std::string> CapsLines(std::vector<std::string> const& caps)
+{
+    return TokenChunks("TBM:CAPS|", "TBM:CAPS_MORE|", caps);
 }
 
 // AddonCommandChannel verdict: "party" when the addon channel is on and the

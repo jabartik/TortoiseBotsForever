@@ -24,13 +24,27 @@ import gen_decision_capture as gen  # noqa: E402
 #   passed             the units a pull already passed
 #   stealthPassed      plan rows walked through while their pack was stealthed (game state)
 #   stepPass/aheadNotedPass  run counters (how many times a step was entered)
+#   orderPass          the step pass the run's queued orders were sent in (#1265), a copy of stepPass
 #   goalKey            the no-motion guard's goal (StallGoalKey: a hash of a spot, not a credential)
 #   liquidExitSkip     a count of dry points a refused lead walk passed over ("Skip" ends in ip)
 #   keyNpc*            the plan's key NPC (#1055 crew guard): creature handle, entry, name, state and death time, not a credential
 #   victimKey          whether a creature is attacking the key NPC (creature data)
+#   respawnPassed      creature handles of respawned guards put into the step's passed set ("Passed" holds "pass")
+#   savedPassed        the passed set (creature handles) kept while a deferred open returns
+#   savedRespawnPassed the respawned guards in that set (creature handles), kept with it
+#   missingCredited    a flag: a creature that left the read already counted as progress ("Credited" holds "cred")
+#   skip               a count of dry points one member's walk passed over ("skip" ends in ip)
 PRIVACY_ALLOW = {
+    "bossWakeY": "bossPoint",
+    "bossWakeYd": "bossReach",
+    "respawnPassed": "pullPassed",
+    "savedPassed": "pullPassed",
+    "savedRespawnPassed": "pullPassed",
+    "missingCredited": "creatureCredit",
+    "skip": "dryPointSkip",
     "botKeysForPlayers": "doorKeys",
     "stepPass": "runPass",
+    "orderPass": "runPass",
     "passes": "routePass",
     "aheadNotedPass": "runPass",
     "passSpotKnown": "islandPass",

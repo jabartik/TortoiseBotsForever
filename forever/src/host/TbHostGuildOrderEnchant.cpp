@@ -1,3 +1,4 @@
+#include "host/TbPlayerGiven.h"
 #include "runtime/GuildOrderNeedPolicy.h"
 // Enchant orders on the ForeverCore build (TBF #155).
 //
@@ -7,7 +8,7 @@
 // giver puts the item in the "will not be traded" slot, the bot records the
 // enchant on the window (TradeData::SetSpell) and accepts; the core casts it
 // on the item and takes the bot's reagents when both sides accept
-// (TradeHandler.cpp:387-407 creates the spell, Spell.cpp:3865-3875 stores a trade
+// (TradeHandler.cpp:387-407 creates the spell, Spell.cpp:3870-3880 stores a trade
 // cast until the accept). The item is verified in the giver's bags before the
 // row ends done.
 //
@@ -500,6 +501,7 @@ void AcceptTrade(Player* bot, Player* giver)
         return;
     WorldPackets::Trade::AcceptTrade accept{ WorldPacket(CMSG_ACCEPT_TRADE) };
     accept.StateIndex = giver->GetTradeData()->GetServerStateIndex();
+    tbhost::playergiven::NoteTradeOffer(bot);
     bot->GetSession()->HandleAcceptTradeOpcode(accept);
 }
 
@@ -737,7 +739,7 @@ void HandleEnchantTrade(Player* bot, Player* giver, uint32_t botGuidLow, Session
     {
         // The client's trade-slot cast, in the state it leaves behind:
         // TradeHandler reads it on the accept and casts the spell at the
-        // giver's non-traded slot (Spell.cpp:3875 stores the cast).
+        // giver's non-traded slot (Spell.cpp:3880 stores the cast).
         mine->SetSpell(record.itemId);
         session.spellSet = true;
         session.parkedItemGuidLow = parkedGuid;

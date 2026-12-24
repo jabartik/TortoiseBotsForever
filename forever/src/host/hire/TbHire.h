@@ -33,6 +33,8 @@ struct Selection
     uint8 level = 0;       // 0 = the hirer's level (runtime/HireLevelPolicy.h clamps)
     bool anyFaction = false;
     bool raidSlot = false; // one seat of an accepted `.bot hire raid`: the group checks are the job's, and the login may join a raid
+    uint32 raidMap = 0;    // the raid that job is for (0: it names none): its entry rule is judged again before the fee
+    uint32 raidBatch = 0;  // that job's own id: a later refusal stops and counts this batch only
 };
 
 enum class Status

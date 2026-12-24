@@ -5,6 +5,7 @@
 #include "FankrissFocusActions.h"
 #include "PatchwerkSoakerActions.h"
 #include "UseItemAction.h"
+#include "host/TbRunLent.h"
 #include "UseItemNamePolicy.h"
 #include "host/TbBehaviourStats.h"
 #include "host/text/TbBotTexts.h"
@@ -28,6 +29,7 @@
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "runtime/BossPlanQuery.h"
 #include "playerbot/TravelMgr.h"
 
 // The "opening object/lock" spell target flag in this core; the shim's old 0x100 was TARGET_FLAG_UNIT_UNK.
@@ -358,9 +360,18 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
     // Look the copy up either way; only fail here when the item is required and missing.
     Item* itemUsed = nullptr;
     std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", ChatHelper::formatQItem(itemId));
+    // A dungeon run's loan the bot may no longer use is not its item.
+    items.remove_if([this](Item* stack) { return TortoiseBots::RunGivenItems::Barred(stack->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
     if (!items.empty())
     {
         itemUsed = items.front();
+        // A dungeon run's given stack of it is used before the bot's own.
+        for (Item* stack : items)
+            if (TortoiseBots::RunGivenItems::Has(stack->GetGUID().GetCounter()))
+            {
+                itemUsed = stack;
+                break;
+            }
     }
     else if (RequiresItemToUse(proto, ai, bot))
     {
@@ -467,7 +478,7 @@ bool UseAction::UseItemInternal(Player* requester, uint32 itemId, Unit* unit, Ga
             continue;
         }
 
-        if (FankrissBlocksAoe(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr) ||
+        if (FankrissBlocksAoe(ai, spellInfo->Id) || TortoiseBots::bossplan::BlocksSpell(ai, spellInfo->Id) || PatchwerkOpeningBlocksSpell(ai, spellInfo->Id, nullptr) ||
             CharmedAllyBlocksSpell(ai, spellInfo->Id, unit))
             continue;
 
@@ -639,7 +650,7 @@ bool UseAction::UseQuestGiverItem(Player* requester, Item* item)
     if (bot->CanCompleteQuest(quest->GetQuestId()))
         bot->CompleteQuest(quest->GetQuestId());
 
-    bot->DestroyItemCount(proto->GetId(), 1, true);
+    TortoiseBots::DestroyOwnItems(bot, proto->GetId(), 1);
 
     if (verbose)
     {

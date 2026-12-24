@@ -64,6 +64,22 @@ int main()
         DeathCause out;
         Check(TakeDeathCause(9, 1000, out) && out.killerName == "New", "the newer death replaces the older cause");
         Check(!TakeDeathCause(9, 1000, out), "the replaced cause is gone");
+        // #1265: the run policy's tick reads a cause without taking it (the observer takes it after the tick).
+        {
+            DeathCause mob;
+            mob.killerKnown = true;
+            mob.killerName = "Fire Elemental";
+            mob.killerEntry = 5000;
+            mob.atMs = 900;
+            RecordDeathCause(11, mob);
+            DeathCause peeked;
+            Check(PeekDeathCause(11, 1000, peeked) && peeked.killerKnown && peeked.killerEntry == 5000, "a cause is peeked");
+            Check(PeekDeathCause(11, 1000, peeked), "a peek does not take it");
+            Check(!PeekDeathCause(12, 1000, peeked), "no cause for an unrecorded victim");
+            Check(!PeekDeathCause(11, 900 + kDeathCauseMaxAgeMs + 1, peeked), "a stale cause is no cause");
+            Check(TakeDeathCause(11, 1000, peeked) && peeked.killerEntry == 5000, "the observer still takes it after the peek");
+            Check(!PeekDeathCause(11, 1000, peeked), "taken: nothing to peek");
+        }
     }
     // a record older than the age limit is no cause for a later death (its hook was missed); one at the limit still is
     {
@@ -141,6 +157,13 @@ int main()
     Check(!PartyWiped(5, 5, 0), "5 members, all out of the world (logout or between maps): no wipe");
     Check(!PartyWiped(0, 0, 0), "an empty party is no wipe");
     Check(PartyWiped(1, 0, 0), "a party of one, dead: a wipe");
+    Check(!PartyWiped(5, 0, 0, true), "every bot dead, a real player up: no wipe");
+    Check(PartyWiped(5, 0, 0, false), "every bot dead and no player up: a wipe");
+
+    // #1265: the released are up again before the read, so only the run saw the wipe; the same wipe seen by both is one.
+    Check(ReportedWipes(0, 1) == 1, "the run's wipe the host never read is reported");
+    Check(ReportedWipes(1, 1) == 1, "a wipe both saw is one");
+    Check(ReportedWipes(1, 0) == 1, "a wipe only the host read is reported");
 
     // ---- the seen-dead marks: an absent member keeps its mark, so a dead logout is no second death on return ----
     {
@@ -159,6 +182,28 @@ int main()
         std::set<std::string> const deadInWorld{};     // it is absent, so the facts list it in deadNames but not here
         std::set<std::string> const absent{ "Mtank" };
         Check(SeenDeadNext(seen, deadInWorld, absent).count("Mtank"), "the dead member absent keeps its mark");
+    }
+
+    // ---- Spirit of Redemption: one death, counted at the blow and not again at the spirit's end ----
+    {
+        std::set<std::string> seen;
+        std::uint32_t deaths = 0;
+        auto tick = [&](std::vector<std::string> const& deadNames, std::vector<std::string> const& spirit)
+        {
+            std::set<std::string> const dead = DeadInWorld(deadNames, {}, spirit);
+            for (std::string const& name : dead)
+                deaths += seen.count(name) ? 0 : 1;
+            seen = SeenDeadNext(seen, dead, {});
+        };
+        tick({}, { "Mpri" });
+        Check(deaths == 1, "a priest in Spirit of Redemption is counted dead");
+        tick({}, { "Mpri" });
+        tick({ "Mpri" }, {});     // the spirit ends, the body lies there
+        Check(deaths == 1, "the spirit's end is no second death");
+        tick({}, {});             // released and revived at the entrance
+        Check(deaths == 1 && seen.empty(), "alive again: the mark is dropped");
+        tick({}, { "Mpri" });
+        Check(deaths == 2, "the next blow is a new death");
     }
 
     // ---- the members that really left the world: a connected member between maps did not leave ----

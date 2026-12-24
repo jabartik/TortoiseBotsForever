@@ -108,7 +108,7 @@ void RpgStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
     triggers.push_back(new TriggerNode(
         "rpg camp",
-        NextAction::array(0, new NextAction("rpg camp", 7.5f), NULL)));
+        NextAction::array(0, new NextAction("rpg camp", 15.0f), NULL)));
 }
 
 void RpgStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
@@ -190,31 +190,14 @@ void RpgMaintenanceStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trig
 
 void RpgGuildStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "rpg buy petition",
-        NextAction::array(0, new NextAction("rpg buy petition", 1.040f), NULL)));
 }
 
 void RpgBgStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "rpg queue bg",
-        NextAction::array(0, new NextAction("rpg queue bg", 1.085f), NULL)));
 }
 
 void RpgPlayerStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "rpg trade useful",
-        NextAction::array(0, new NextAction("rpg trade useful", 1.030f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "rpg enchant",
-        NextAction::array(0, new NextAction("rpg enchant", 1.029f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "rpg duel",
-        NextAction::array(0, new NextAction("rpg duel", 1.010f), NULL)));
 }
 
 void RpgCraftStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

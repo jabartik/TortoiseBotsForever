@@ -224,6 +224,7 @@ namespace ai
                 creators["silence"] = [](PlayerbotAI* ai) { return new SilenceTrigger(ai); };
                 creators["silence on enemy healer"] = [](PlayerbotAI* ai) { return new SilenceEnemyHealerTrigger(ai); };
                 creators["mind blast"] = [](PlayerbotAI* ai) { return new MindBlastTrigger(ai); };
+                creators["shadow word: death"] = [](PlayerbotAI* ai) { return new ShadowWordDeathFinisherTrigger(ai); };
                 creators["smite"] = [](PlayerbotAI* ai) { return new SmiteTrigger(ai); };
                 creators["holy fire"] = [](PlayerbotAI* ai) { return new HolyFireTrigger(ai); };
                 creators["wand blocks cast"] = [](PlayerbotAI* ai) { return new PriestWandBlocksCastTrigger(ai); };

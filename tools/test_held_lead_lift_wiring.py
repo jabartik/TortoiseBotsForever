@@ -147,7 +147,9 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
 
     def test_an_ended_or_stopped_run_does_not_send_its_former_lead_out_of_fight(self):
         lift = body(ORDERS, "void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)")
-        self.assertIn("bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped && runRec->run.state != DungeonRun::State::Done;", lift)
+        # The pure rule (test_run_hold_policy.cpp): an ended or stopped run is live only while its end-fight goes on.
+        self.assertIn("bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,\n"
+                      "        runRec->run.state == DungeonRun::State::Done, runRec->endFight);", lift)
         self.assertIn("bool const leadOutOfFight = !leadInCombat && isRunLead && runLive;", lift)
         self.assertIn("run::RunHoldLiftedForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember)", lift)
         self.assertIn("run::RunHoldLiftedInFightForLead(true, isRunLead, runLive, leadInCombat, mobOnPartyMember,", lift)

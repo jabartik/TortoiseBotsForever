@@ -14,7 +14,9 @@
 // after the engine tick; no database call.
 #include "host/TbHostProfessionUpkeep.h"
 
+#include "host/TbRunLent.h"
 #include "host/TbHostCapitalErrands.h"
+#include "runtime/policy/hire/HireStockPolicy.h"
 #include "host/TbHostGuild.h"
 #include "host/TbHostGuildMail.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -56,11 +58,11 @@ namespace
 using TortoiseBots::GuildOrders::EnchantEntry;
 
 // The client's Disenchant, the same spell the mail service casts (the core
-// validates the effect and the item at Spell.cpp:8259).
+// validates the effect and the item at Spell.cpp:8268).
 constexpr uint32_t kSpellDisenchant = 13262;
 // The strongest rod: the enchanting totem requirement accepts its category,
 // so one rod covers every enchant the catalogue holds.
-constexpr uint32_t kArcaniteRod = 16207;
+constexpr uint32_t kArcaniteRod = TortoiseBots::hirestock::kArcaniteRodItemId;
 
 constexpr uint32_t kDisenchantCooldownMs = 5000;
 constexpr uint32_t kEnchantCooldownMs = 15000;
@@ -216,7 +218,7 @@ void EnsureEnchantKit(Player* bot, BotState& st)
 
 bool StartCast(Player* bot, BotState& st, uint32_t spellId, Item* item, bool enchant, uint32_t enchantId)
 {
-    if (!bot->GetSession() || !item)
+    if (!bot->GetSession() || !item || TortoiseBots::SpendsLentItem(bot, spellId, item))
         return false;
     if (bot->isMoving())
         bot->StopMoving();
@@ -343,6 +345,8 @@ Item* FindDisenchantItem(Player* bot, BotState& st, bool sharesWithRealPlayer)
         if (!proto || item->IsInTrade())
             return ItemSearchCallbackResult::Continue;
         uint64_t const guidLow = item->GetGUID().GetCounter();
+        if (TortoiseBots::RunGivenItems::Has(guidLow))     // lent for a dungeon run: never broken down
+            return ItemSearchCallbackResult::Continue;
         auto const failed = st.failedItems.find(guidLow);
         if (failed != st.failedItems.end() && st.nowMs < failed->second)
             return ItemSearchCallbackResult::Continue;
@@ -395,6 +399,8 @@ EnchantChoice FindEnchant(Player* bot, BotState& st)
     for (EnchantEntry const& entry : Catalogue())
     {
         if (entry.reagents.empty() || !bot->HasSpell(entry.spellId))
+            continue;
+        if (TortoiseBots::SpendsLentItem(bot, entry.spellId, nullptr))
             continue;
         SpellInfo const* spell = sSpellMgr->GetSpellInfo(entry.spellId, DIFFICULTY_NONE);
         if (!spell)

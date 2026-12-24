@@ -1,5 +1,6 @@
 #include "TbDashboard.h"
 #include "TbBotMgr.h"
+#include "TbVersion.h"
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardAppearancePure.h"
 #include "dash/TbDashboardStatePure.h"
@@ -12,6 +13,9 @@
 #include "host/pool/TbPoolRegistry.h"
 #include "host/pool/TbPoolLineage.h"
 #include "ai/playerbot/policy/world/PoolCompositionPolicy.h"
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "ai/playerbot/InstanceBoss.h"
+#endif
 #include "CharacterCache.h"
 #include "Config.h"
 #include "Creature.h"
@@ -74,6 +78,16 @@ namespace pool = TortoiseBots::pool;
 namespace talents = TortoiseBots::talents;
 namespace world = TortoiseBots::world;
 namespace dashlook = TortoiseBots::dashboard_appearance;
+
+// The boss marks of the feed (ai/playerbot/InstanceBoss.h). The boss list is the engine's; without it only the rank says.
+bool DashBoss(Creature const* creature)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    return ai::IsInstanceBoss(creature);
+#else
+    return creature->isWorldBoss();
+#endif
+}
 
 // The dashboard's model.ProtocolVersion this sender writes.
 constexpr int ProtocolVersion = 13;
@@ -501,7 +515,7 @@ void SendServerInfo()
     TortoiseBots::BotMgr& mgr = TortoiseBots::BotMgr::Instance();
     std::ostringstream ss;
     ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << s.seq << ",\"ts\":" << GameTime::GetGameTime()
-       << ",\"type\":\"SERVER_INFO\",\"module_version\":\"forever-port\",\"core_revision\":\"" << Escape(GitRevision::GetHash())
+       << ",\"type\":\"SERVER_INFO\",\"module_version\":\"" << Escape(TortoiseBots::BuildVersion()) << "\",\"core_revision\":\"" << Escape(GitRevision::GetHash())
        << "\",\"core_date\":\"" << Escape(GitRevision::GetDate()) << "\",\"uptime\":" << GameTime::GetUptime()
        << ",\"max_level\":" << sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)
        << ",\"rates\":{\"xp_kill\":" << sWorld->getRate(RATE_XP_KILL) << ",\"xp_quest\":" << sWorld->getRate(RATE_XP_QUEST)
@@ -882,7 +896,7 @@ void SendDungeonMobs(std::vector<Player*> const& bots, uint64 seq, time_t now)
                 break;
             char const* reaction = viewer->IsHostileTo(mob) ? "h" : viewer->IsFriendlyTo(mob) ? "f" : "n";
             CreatureClassifications const cls = mob->GetCreatureClassification();
-            char const* rank = mob->IsDungeonBoss() ? "b" : (cls == CreatureClassifications::Elite || cls == CreatureClassifications::RareElite) ? "e"
+            char const* rank = DashBoss(mob) ? "b" : (cls == CreatureClassifications::Elite || cls == CreatureClassifications::RareElite) ? "e"
                 : cls == CreatureClassifications::Rare ? "r" : "";
             std::string cast;
             if (Spell const* spell = mob->GetCurrentSpell(CURRENT_GENERIC_SPELL))
@@ -1096,7 +1110,7 @@ void NoteEnemy(FightAcc& fight, Unit const* unit)
     auto& entry = fight.engaged[creature->GetEntry()];
     entry.first = creature->GetName();
     entry.second.insert(creature->GetGUID());
-    if (creature->IsDungeonBoss() && !fight.boss)
+    if (!fight.boss && DashBoss(creature))
     {
         fight.boss = creature->GetEntry();
         fight.bossName = creature->GetName();
@@ -1411,7 +1425,16 @@ void SendCycle()
                << "\",\"travel_status\":\"" << Escape(engineState.travelStatus) << "\",\"travel_dist\":" << engineState.travelDist
                << ",\"xp\":" << bot->GetXP() << ",\"next_xp\":" << bot->GetXPForNextLevel()
                << ",\"guild\":\"" << Escape(bot->GetGuildName()) << "\"" << UiMapFields(bot)
-               << DriverFields(bot, s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].since : now, now) << "}";
+               << DriverFields(bot, s.track.count(bot->GetGUID()) ? s.track[bot->GetGUID()].since : now, now);
+            if (TortoiseBots::engine::CampEnabled())
+            {
+                std::string const camp = TortoiseBots::engine::CampSummary(bot);
+                if (!camp.empty())
+                    ss << ",\"camp\":\"" << Escape(camp) << "\"";
+                if (uint32 const campCd = TortoiseBots::engine::CampCooldownSec(bot))
+                    ss << ",\"camp_cd_s\":" << campCd;
+            }
+            ss << "}";
         }
         ss << "]}";
         Send(ss.str());
@@ -1868,7 +1891,7 @@ void OnKill(Player* killer, Creature* killed)
     {
         QueueEvent(killer, "Kill", killed->GetName(), std::to_string(killed->GetEntry()));
         if (RunRec* run = RunOf(killed))
-            if (killed->IsDungeonBoss() || std::find(run->bosses.begin(), run->bosses.end(), killed->GetName()) != run->bosses.end())
+            if (DashBoss(killed) || std::find(run->bosses.begin(), run->bosses.end(), killed->GetName()) != run->bosses.end())
                 run->killedAt.try_emplace(killed->GetName(), uint32(time(nullptr) - run->started));
     }
 }

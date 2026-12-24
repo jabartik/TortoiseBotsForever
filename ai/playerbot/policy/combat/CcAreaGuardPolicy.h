@@ -2,7 +2,7 @@
 
 // The enemy-area scan both crowd-control area guards read: the cast-start guard
 // (GenericSpellActions.cpp BreaksCcInArea) and the running channel or ground
-// effect's cancel (CcGuard::CcInRunningArea). A crowd-controlled unit attacks
+// effect's cancel (CcGuard::AreaChannelStop). A crowd-controlled unit attacks
 // nobody, so it carries no threat on this bot and never enters "attackers":
 // a sheep placed before this bot touched the pack was invisible to the start
 // guard while the channel check found it, and the area spell was cast,
@@ -18,6 +18,81 @@
 
 namespace ai
 {
+    // The ground point an area spell is cast at: the densest cluster ("aoe position", x != 0 when there is one), else the
+    // current target when it is not the caster, else none. The cast (PlayerbotAISpells.cpp) and the cast-start guard
+    // (GenericSpellActions.cpp BreaksCcInArea) both ask this, so the guard judges the point the spell lands on, not the
+    // unit it is aimed at.
+    inline bool AreaGroundPoint(float aoeX, float aoeY, float aoeZ, bool hasTarget, float targetX,
+        float targetY, float targetZ, float& x, float& y, float& z)
+    {
+        if (aoeX != 0.0f)
+        {
+            x = aoeX;
+            y = aoeY;
+            z = aoeZ;
+            return true;
+        }
+        if (hasTarget)
+        {
+            x = targetX;
+            y = targetY;
+            z = targetZ;
+            return true;
+        }
+        return false;
+    }
+
+    // How far a crowd-controlled, held or ignored unit may stand from the point and still stop the cast: the spell's real
+    // radius plus this margin (the dynamic object grows a little and the cluster is not exact).
+    constexpr float kCcAreaGuardMarginYd = 2.0f;
+    // A radius from the spell data above this is the spell's cast range (30-35 yd), not an area.
+    constexpr float kCcAreaRealRadiusMaxYd = 15.0f;
+
+    // Flare (hunter, its one rank): reveals every hidden enemy within 10 yd of the point it is thrown at.
+    constexpr float kFlareRadiusYd = 10.0f;
+
+    // The four scripted ground areas: Blizzard, Volley, Rain of Fire and Hurricane (all ranks). Their damage is in a script,
+    // so the spell data shows no enemy-area effect; they are ground blasts of 8 yd. 0 for any other spell.
+    inline float ScriptedGroundAreaYd(std::uint32_t spellId)
+    {
+        switch (spellId)
+        {
+            case 10: case 6141: case 8427: case 10185: case 10186: case 10187:     // Blizzard
+            case 1510: case 14294: case 14295:                                     // Volley
+            case 5740: case 6219: case 11677: case 11678:                          // Rain of Fire
+            case 16914: case 17401: case 17402:                                    // Hurricane
+                return 8.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above
+    // Flamestrike (5 yd, all ranks) and Flare (10 yd); any other spell keeps what the data says.
+    inline float AreaGuardRadius(std::uint32_t spellId, float dataRadius)
+    {
+        if (dataRadius > 0.0f && dataRadius <= kCcAreaRealRadiusMaxYd)
+            return dataRadius;
+        if (ScriptedGroundAreaYd(spellId) > 0.0f)
+            return ScriptedGroundAreaYd(spellId);
+        switch (spellId)
+        {
+            case 2120: case 2121: case 8422: case 8423: case 10215: case 10216:    // Flamestrike
+                return 5.0f;
+            case 1543:                                                             // Flare
+                return kFlareRadiusYd;
+            default:
+                return dataRadius;
+        }
+    }
+
+    // The reach around the point inside which such a unit refuses the cast.
+    inline float AreaGuardReach(std::uint32_t spellId, float dataRadius)
+    {
+        float const radius = AreaGuardRadius(spellId, dataRadius);
+        return radius > 0.0f ? radius + kCcAreaGuardMarginYd : 0.0f;
+    }
+
     // The core's enemy-area shape (WorldObjectSpellAreaTargetCheck): horizontal
     // reach and vertical separation are tested separately, i.e. a cylinder. A
     // mob on stairs or a slope can be inside both while its straight-line

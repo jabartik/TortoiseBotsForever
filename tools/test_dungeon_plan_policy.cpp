@@ -1206,6 +1206,28 @@ static void TestDeadGossipFlagOnlyOnUnitsHold()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
 }
 
+// The `kill order` flag (32768) on a pull or boss row. The bit is kPlanFlagDeadGossipOk's: no free bit is left, and the
+// row's kind says which of the two it is.
+static void TestKillOrderFlagOnPullAndBossRows()
+{
+    PlanStep pull = Step(0, 36, PlanStepKind::Pull);
+    pull.entries = {11450};
+    pull.flags = 32768;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None && pull.flags == 32768);
+    pull.flags = 32768 | kPlanFlagStandPull;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+    PlanStep boss = Step(0, 37, PlanStepKind::Boss);
+    boss.entry = 14325;
+    boss.flags = 32768;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::None && boss.flags == 32768);
+    PlanStep move = Step(0, 38, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
+    move.flags = 32768;
+    CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+    PlanStep rest = Step(0, 39, PlanStepKind::Rest);
+    rest.flags = 32768;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::BadParam);
+}
+
 static void TestPlainOpenUnchanged()
 {
     // A plain open with a radius, extra entries and no param still loads: none
@@ -1331,10 +1353,18 @@ static void TestRestFullFlag()
     PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);
     move.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::BadParam);
+    // Bit 20 on a pull is kPlanFlagPullShotStop (a walking tank is stopped for his shot), with any pull shape.
+    CHECK(kPlanFlagPullShotStop == 1048576);
     PlanStep pull = Step(0, 42, PlanStepKind::Pull);
     pull.entries = {7286};
-    pull.flags = kPlanFlagRestFull;
-    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::BadParam);
+    pull.flags = 1048576u;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None && (pull.flags & 1048576u));
+    pull.flags = kPlanFlagStandPull | kPlanFlagStandPullNoWalk | 1048576u;
+    CHECK(NormalizePlanStep(pull) == PlanStepRefusal::None);
+    PlanStep boss = Step(0, 43, PlanStepKind::Boss, 1.0f, 2.0f, 3.0f);
+    boss.entry = 7286;
+    boss.flags = kPlanFlagRestFull;
+    CHECK(NormalizePlanStep(boss) == PlanStepRefusal::BadParam);
 }
 
 // wait_for_npc (4194304, kPlanFlagWaitForNpc, #1008): a gossip row sends its order again while the NPC is not there yet; any other
@@ -1452,6 +1482,52 @@ static void TestQuestRow()
     other.vendor = 0;
     other.objectState = 1;
     CHECK(NormalizePlanStep(other) == PlanStepRefusal::BadParam);
+}
+
+// #1265 a `sneak` row: item and creatures it is about, an end point; refused without them. Its flags are the team flags only.
+static void TestSneakRow()
+{
+    PlanStep s = Step(3, 4, PlanStepKind::Sneak, 92.0f, 155.0f, 109.5f);
+    s.item = 9172;
+    s.entries = { 11000, 11001 };
+    s.radius = 4.0f;
+    s.timeoutS = 20;
+    PlanStepKind parsed = PlanStepKind::None;
+    bool exact = false, proof = false;
+    ParsePlanStepRowKind("sneak", parsed, exact, proof);
+    CHECK(parsed == PlanStepKind::Sneak && !exact && !proof);
+    CHECK(std::string(PlanStepKindName(PlanStepKind::Sneak)) == "sneak");
+    CHECK(NormalizePlanStep(s) == PlanStepRefusal::None);
+    s.flags = kPlanFlagHorde;
+    CHECK(NormalizePlanStep(s) == PlanStepRefusal::None);
+    PlanStep bad = s;
+    bad.item = 0;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::MissingEntry);
+    bad = s;
+    bad.entries.clear();
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::MissingEntry);
+    bad = s;
+    bad.x = bad.y = bad.z = 0.0f;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadPoint);
+    bad = s;
+    bad.param = 1;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    bad = s;
+    bad.flags = kPlanFlagSkipUnreachable;
+    CHECK(NormalizePlanStep(bad) == PlanStepRefusal::BadParam);
+    // A plan that carries one keeps it through the seal, in its row order, and its long line is no long hop.
+    DungeonPlanTable table;
+    CHECK(table.AddPlan("sneak_plan", 289));
+    PlanStep before = Step(3, 3, PlanStepKind::Move, 163.0f, 154.0f, 109.5f);
+    PlanStep after = Step(3, 5, PlanStepKind::Move, 80.0f, 155.0f, 109.5f);
+    s.flags = 0;
+    CHECK(table.AddStep("sneak_plan", before) == PlanStepRefusal::None);
+    CHECK(table.AddStep("sneak_plan", s) == PlanStepRefusal::None);
+    CHECK(table.AddStep("sneak_plan", after) == PlanStepRefusal::None);
+    table.Seal();
+    DungeonPlan const* plan = table.Find("sneak_plan");
+    CHECK(plan && plan->steps.size() == 3 && plan->steps[1].kind == PlanStepKind::Sneak);
+    CHECK(plan && CountLongHops(*plan, 40.0f) == 0);
 }
 
 static void TestLuaRow()
@@ -1667,6 +1743,7 @@ int main()
     TestSwimFlagOnRowKinds();
     TestResetToGossipFlagOnlyOnUnitsHold();
     TestDeadGossipFlagOnlyOnUnitsHold();
+    TestKillOrderFlagOnPullAndBossRows();
     TestHoldTimeoutCeiling();
     TestBossStepsJoinTheirTacticSubjects();
     TestPlanUnits();
@@ -1676,6 +1753,7 @@ int main()
     TestKinds();
     TestQuestRow();
     TestLuaRow();
+    TestSneakRow();
     TestEntries();
     TestNormalize();
     TestRestFullFlag();

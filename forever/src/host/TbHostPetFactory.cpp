@@ -2,17 +2,19 @@
 //
 // The legacy PlayerbotFactory made a hunter's first pet and trained its spells through the 1.12 pet classes; on ForeverCore those five members were link stand-ins
 // that did nothing (SliceLinkStubs.cpp, slice 1). They are real here, written against the core's own pet API: a stable of active slots (PetDefines.h:40-48), the classic
-// hunter loyalty and training-point rules (Pet.h:112-128), `Unit::CreateTamedPetFrom` (Unit.cpp:12075) and the four steps of `Spell::EffectTameCreature`
+// hunter loyalty and training-point rules (Pet.h:112-128), `Unit::CreateTamedPetFrom` (Unit.cpp:12094) and the four steps of `Spell::EffectTameCreature`
 // (SpellEffects.cpp:2781-2798). Core read only at the pin; no core change. The ForeverCore team's own bot setup does the same for its hunters (~/ref-wfb,
-// BotSetupPipeline.cpp:2009-2104) and is the reference for the order of the steps and for why the pet number is written at once: read, never copied.
+// BotSetupPipeline.cpp:3283-3378) and is the reference for the order of the steps and for why the pet number is written at once: read, never copied.
 // The ammo and thrown members are here because they share the bot's ranged slot: InitThrown hands a random-pool rogue or warrior
 // the level's thrown weapon when the item cheat is on, and leaves a bow, gun or crossbow holder its ammo.
 //
 // Rules this file keeps (forever/docs/SLICE1-FINDINGS.md): a call that cannot be made does LESS (no pet, nothing learned), never something else, and the answer a
 // caller gets is read back from the world after the change.
 #include "host/TbSpellHelpers.h"
+#include "runtime/RunGivenItemRegistry.h"
 
 #include "host/TbPetFactory.h"
+#include "host/run/TbRunSneakQuery.h"
 #include "host/TbPetSummonPure.h"
 #include "slice/SliceLog.h"
 
@@ -138,6 +140,7 @@ char const* GiveResultCode(GiveResult result)
         case GiveResult::CreateFailed: return "create-failed";
         case GiveResult::NoMap:        return "no-map";
         case GiveResult::NotSummoned:  return "not-summoned";
+        case GiveResult::Held:         return "held";
     }
     return "failed";
 }
@@ -156,6 +159,7 @@ char const* GiveResultText(GiveResult result)
         case GiveResult::CreateFailed: return "the core refused to make the pet (no free active slot, or no stats for the level)";
         case GiveResult::NoMap:        return "the pet has no map";
         case GiveResult::NotSummoned:  return "the pet was made but is not out";
+        case GiveResult::Held:         return "a sneak row holds the bot's pets: the pet is given after it";
     }
     return "failed";
 }
@@ -181,6 +185,9 @@ GiveResult GiveHunterPet(Player* bot, bool saveToDb)
         return GiveResult::HasPet;
     if (HasStoredPetCompat(bot))
         return GiveResult::HasStoredPet;
+    // #1265: a `sneak` row holds this bot's pets: none walks beside the invisible party.
+    if (run::sneakrow::HoldsStarterPet(bot))
+        return GiveResult::Held;
     uint32 const entry = StarterPetEntry(bot);
     if (!entry)
         return GiveResult::NoEntry;
@@ -323,7 +330,8 @@ void PlayerbotFactory::InitThrown()
         for (Item* spare : spares.GetResult())
         {
             ItemTemplate const* spareTpl = spare ? spare->GetTemplate() : nullptr;
-            if (!spareTpl || spare->GetEntry() == entry)
+            if (!spareTpl || spare->GetEntry() == entry ||
+                TortoiseBots::RunGivenItems::Has(spare->GetGUID().GetCounter()))   // a run's loan stays
                 continue;
             if (spareTpl->GetBaseRequiredLevel() < tierTpl->GetBaseRequiredLevel())
                 bot->DestroyItem(spare->GetBagSlot(), spare->GetSlot(), true);

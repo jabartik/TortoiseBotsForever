@@ -7,6 +7,7 @@
 // `list` aliases `roster` here: TB's plain-text HandleList stays a chat-side
 // shape and is not ported.
 #include "host/TbAddonRoster.h"
+#include "TbVersion.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbAddonChannel.h"
@@ -20,6 +21,7 @@
 #include "runtime/HireLifecycle.h"
 #include "runtime/policy/provision/ProfessionSnapshotPolicy.h"
 #include "TbBotMgr.h"
+#include "host/TbEngineBrain.h"
 #include "host/TbHostAltBots.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
@@ -32,7 +34,6 @@
 #include "Config.h"
 #include "DB2Stores.h"
 #include "Define.h"
-#include "GitRevision.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -195,6 +196,11 @@ RosterRow ToRosterRow(Player* bot, bool grouped)
     row.grouped = grouped;
     row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
     row.className = ClassName(bot->GetClass());
+    if (TortoiseBots::engine::CampEnabled())
+    {
+        row.camp = TortoiseBots::engine::CampSummary(bot);
+        row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+    }
     return row;
 }
 
@@ -214,6 +220,11 @@ ClaimedRow ToClaimedRow(Player* requester, std::uint32_t guidLow, bool isAlt)
         row.grouped = InRequesterGroup(requester, bot);
         row.location = RosterLocation(bot->GetMapId(), bot->GetZoneId(), bot->GetAreaId());
         row.profs = ClaimedProfsOf(bot);
+        if (TortoiseBots::engine::CampEnabled())
+        {
+            row.camp = TortoiseBots::engine::CampSummary(bot);
+            row.campCdSec = TortoiseBots::engine::CampCooldownSec(bot);
+        }
     }
     else if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
     {
@@ -265,7 +276,7 @@ std::string TransportFor(Player* requester)
 
 void SendTrailer(Player* requester)
 {
-    addon::Send(requester, VersionLine(GitRevision::GetFullVersion()));
+    addon::Send(requester, VersionLine(BuildVersion()));
     addon::Send(requester, ProtoLine());
     addon::Send(requester, LatestLine(updatecheck::LatestModule(), updatecheck::LatestAddon()));
     // Counted like ROSTER: the token list exceeds one 255-byte message, so
@@ -275,10 +286,13 @@ void SendTrailer(Player* requester)
     for (std::string const& chunk : VerbsChunks(verbs))
         addon::Send(requester, chunk);
     addon::Send(requester, std::string(kVerbsEnd));
-    std::vector<std::string> caps = CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester));
-    addonorders::AppendDynamicOrderCaps(caps);
+    std::vector<std::string> caps;
     addonverbs::AppendDynamicVerbCaps(caps);
-    addon::Send(requester, CapsLine(caps));
+    addonorders::AppendDynamicOrderCaps(caps);
+    for (std::string const& cap : CapsFor(addon::AdvertisedCaps(), HasTbPermission(requester)))
+        caps.push_back(cap);
+    for (std::string const& line : CapsLines(caps))
+        addon::Send(requester, line);
     addon::Send(requester, TransportLine(TransportFor(requester)));
 }
 

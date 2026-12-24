@@ -23,9 +23,9 @@ def func(text_, signature, end_signature):
 
 
 class MidBindWiring(unittest.TestCase):
-    def test_the_key_is_read_with_default_false_at_each_start(self):
+    def test_the_key_is_read_with_default_true_at_each_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", false)', cmd)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.MidBindResume", true)', cmd)
         self.assertIn("bool const midBindOn =", func(cmd, "bool StartRun(Player* player", "void ControlRun("))
         other = "\n".join(text(p) for p in (
             "forever/src/host/run/TbRun.cpp",
@@ -41,8 +41,8 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("run::ReadMidBindSteps(map, *check.plan, spot, group)", body)
         self.assertIn("midbind::ChooseStart(obs, onPlanMap,", body)
         self.assertIn("run::facts::ResolvePlacedStart(*check.plan, DungeonRun::StartFrom::Step, std::to_string(pick.start), resolved)", body)
-        self.assertIn('"starting at step " + std::to_string(pick.start + 1) +', body)
-        self.assertIn(", the first step with a living enemy or an unopened object", body)
+        self.assertIn("run::midbind::StartLine(startFrom, check.plan->steps.size(),", body)
+        self.assertIn("run::MidBindStepName(check.plan->steps[startFrom])", body)
 
     def test_every_step_cleared_refuses_the_start(self):
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
@@ -51,11 +51,20 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn('RefuseRun(player, "run start", "all-cleared",', body)
         self.assertIn('"every step of " + check.plan->name + " is already cleared; nothing to run"', body)
 
+    def test_the_read_counts_unseen_units_and_the_done_boss_state(self):
+        src = text("forever/src/host/run/TbRunMidBind.cpp")
+        self.assertIn("out.unseen = !map->IsGridLoaded(", src)
+        self.assertIn("EncounterState const state = script->GetBossState(boss);", src)
+        self.assertIn("midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry))", src)
+        self.assertIn("if (row.entry == step.entry)", src)
+        self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen)", src)
+        self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)
+
     def test_conf_docs_and_changelog(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertIn("TortoiseBots.Run.MidBindResume = 0", conf)
+        self.assertIn("TortoiseBots.Run.MidBindResume = 1", conf)
         docs = text("docs/server/configuration.md")
-        self.assertIn("| `TortoiseBots.Run.MidBindResume` | `0` |", docs)
+        self.assertIn("| `TortoiseBots.Run.MidBindResume` | `1` |", docs)
         play = text("docs/play/dungeon-run-leader.md")
         self.assertIn("TortoiseBots.Run.MidBindResume", play)
         self.assertIn("every step of <plan> is already cleared; nothing to run", play)
@@ -76,14 +85,14 @@ class MidBindWiring(unittest.TestCase):
         run = text("forever/src/host/run/TbRun.cpp")
         start = func(run, "StartOutcome StartRun(", "StartOutcome StartPlayerLedRun(")
         self.assertIn("StartOutcome StartRun(Player* leader, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep, size_t untilStep,", start)
-        self.assertIn("std::string const& untilText, size_t walkFrom)", start)
+        self.assertIn("std::string const& untilText, size_t walkFrom, bool dry, RunRec const* replacing, bool playerSteps)", start)
         self.assertIn("size_t const distanceStep = walkFrom != size_t(-1) ? walkFrom : fromStep;", start)
         self.assertIn("StartDistanceStep(*plan, distanceStep,", start)
         self.assertLess(start.index("StartDistanceStep(*plan, distanceStep"), start.index("Group* group = leader->GetGroup();"))
         self.assertIn("rec->run.startStep = walkFrom;", start)
         self.assertIn("DungeonRun::ArmPlacedReplay(rec->run, walkFrom);", start)
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
-        self.assertIn("run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom)", cmd)
+        self.assertIn("run::StartRun(lead, check.plan, nowMs, startFrom, check.untilStep, check.untilText, walkFrom, false, nullptr, true)", cmd)
 
 
 if __name__ == "__main__":

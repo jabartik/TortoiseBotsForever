@@ -29,7 +29,7 @@ class AttackRelease(unittest.TestCase):
         attack_target = ('bool RunAttackTarget(Player* bot, PlayerbotAI* ai, Player* owner, ObjectGuid unit, bool fromRun, bool autonomous = false) '
                          + block(orders, 'bool RunAttackTarget('))
         # The Run wrapper clears an ordinary order's hold before the verb runs (RunVerb).
-        ownership = orders[orders.index('bool const holdOrder ='):orders.index('std::string const result = RunVerb(', orders.index('bool const holdOrder ='))]
+        ownership = orders[orders.index('bool const holdOrder ='):orders.index('std::string const result = RunOrderDispatch(', orders.index('bool const holdOrder ='))]
         release = block(player, 'void PlayerbotAI::EndStayForOrder()')
         active = block(player, 'bool PlayerbotAI::HasActiveMovementStrategy()')
         park = 'if (RunLeads().count(bot->GetGUID())) ' + block(orders, 'if (RunLeads().count(guid))')
@@ -41,7 +41,10 @@ class AttackRelease(unittest.TestCase):
 #include <map>
 #include <sstream>
 #include <iostream>
+#include "MOVEMENT_ORDER_HEADER"
+using TortoiseBots::MovementOrder;
 using ObjectGuid = int;
+using uint32 = unsigned;
 namespace BotState { enum State { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_REACTION }; }
 using namespace BotState;
 struct Unit { bool IsAlive() { return true; } int GetGUID() { return 2; } };
@@ -72,6 +75,8 @@ struct PlayerbotAI {
   runHold=false;
  }
  void SetRunHoldActive(bool v){runHold=v;}
+ bool RunHoldActive(){return runHold;}
+ uint32 MovementEpoch(){return strategyEdits;}
  bool HasActiveMovementStrategy();
  std::string GetDefaultMovementStrategy(){return "follow";}
  int GetState(){return BOT_STATE_COMBAT;}
@@ -80,6 +85,7 @@ struct PlayerbotAI {
 };
 namespace ai { constexpr char const* kMovementModeStrategies[]={"stay","follow","guard","free","passive","wander"}; struct PullStrategy { static PullStrategy* Get(PlayerbotAI*){return nullptr;} bool HasPullStarted(){return false;} bool IsCommandActive(){return false;} }; }
 namespace TortoiseBots { namespace i13 { void NoteExplicitTarget(Player*,int){++ignoreNotes;} } }
+namespace bossplan { template<class G,class U> void NoteMark(G*,U const&,bool){} template<class A,class U> bool OverridesRunOrder(A*,Player*,U const&){return false;} }
 std::set<int> leads{1};
 auto& RunLeads(){return leads;}
 std::map<int,int> holds;
@@ -90,6 +96,8 @@ void MarkRunAttackTarget(PlayerbotAI*,bool,int){}
 bool AttackThroughMark(Player*,PlayerbotAI* ai,Player*,int unit,char const*, bool runIssued) {ai->selected=unit; return true;}
 ATTACK_TARGET
 struct Order {std::string verb="attack"; bool fromRun=true; int unit=2,who=0;};
+// The player's kept movement order: none here, the order under test is the stay the doubles set.
+struct BotMgr { static BotMgr& Instance(){static BotMgr m; return m;} MovementOrder MovementOrderOf(int){return {};} };
 bool ShouldHoldLead(bool following,bool inCombat,bool pullActive) SHOULD_HOLD
 void Park(Player* bot, PlayerbotAI* ai) { PARK }
 bool PlayerbotAI::HasActiveMovementStrategy() ACTIVE
@@ -166,6 +174,7 @@ int main(){
  return failures ? 1 : 0;
 }
 '''
+        code = code.replace('MOVEMENT_ORDER_HEADER', str(ROOT / 'forever/src/host/MovementOrderPure.h'))
         for key, value in [('SHOULD_HOLD',should_hold),('PARK',park),('ACTIVE',active),('RELEASE',release),('USEFUL',useful),('OWNERSHIP',ownership),('DISPATCH',dispatch),('ATTACK_TARGET',attack_target)]:
             code = code.replace(key, value)
         with tempfile.TemporaryDirectory(prefix='tb-attack-release-') as tmp:

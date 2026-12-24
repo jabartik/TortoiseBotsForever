@@ -73,6 +73,28 @@ namespace ai
         return rage >= WARRIOR_BATTLE_SHOUT_RAGE_COST;
     }
 
+    // Battle Shout as the Protection tank's threat shout: a self cast that adds flat threat on every enemy near the
+    // warrior, so it is held for a real pack (3+ enemies within 10 yd), a bar that still pays the builders (40+ rage),
+    // and not more often than every 10 s - the spell has no cooldown of its own, so without the gap the row would
+    // repeat on every free global cooldown. It sits below Shield Slam, Revenge, Thunder Clap and Taunt in the row order.
+    constexpr uint32_t WARRIOR_BATTLE_SHOUT_THREAT_ENEMIES = 3;
+    constexpr float WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD = 10.0f;
+    constexpr uint32_t WARRIOR_BATTLE_SHOUT_THREAT_RAGE = 40;
+    constexpr uint32_t WARRIOR_BATTLE_SHOUT_THREAT_GAP_MS = 10000;
+
+    // `lastCastMs` is the WorldTimer ms of the last threat cast, 0 for never; the difference is wrap-safe.
+    inline bool BattleShoutThreatGapElapsed(uint32_t lastCastMs, uint32_t nowMs)
+    {
+        return lastCastMs == 0 || uint32_t(nowMs - lastCastMs) >= WARRIOR_BATTLE_SHOUT_THREAT_GAP_MS;
+    }
+
+    inline bool ShouldBattleShoutForThreat(bool protection, bool inCombat, uint32_t enemiesNear, uint32_t rage,
+                                           bool gapElapsed)
+    {
+        return protection && inCombat && enemiesNear >= WARRIOR_BATTLE_SHOUT_THREAT_ENEMIES &&
+            rage >= WARRIOR_BATTLE_SHOUT_THREAT_RAGE && gapElapsed;
+    }
+
     constexpr uint32_t WARRIOR_REND_RAGE_COST = 10;
     constexpr uint32_t WARRIOR_MAIN_STRIKE_RAGE_COST = 30; // Mortal Strike / Bloodthirst
 
@@ -131,4 +153,26 @@ namespace ai
     {
         return !isTank && isArms && grouped && !pvpOrBg;
     }
+    // The protection tank's Shield Wall and Last Stand. Low health spends Shield Wall only while Last Stand is not learned
+    // (else it is kept for critical health), and neither follows the other within a few seconds.
+    constexpr std::uint32_t WARRIOR_DEFENSIVE_GAP_MS = 5000;
+    inline bool TankDefensiveAllowed(bool lowRowShieldWall, bool knowsLastStand, bool otherRunning, std::uint32_t otherAgeMs)
+    {
+        if (lowRowShieldWall && knowsLastStand)
+            return false;
+        return !otherRunning || otherAgeMs >= WARRIOR_DEFENSIVE_GAP_MS;
+    }
+
+    // Arms Slam is a cast: only standing, at 20 % target health or more (below it Execute spends the rage), over (cast or
+    // global cooldown, `busyMs`) before Mortal Strike is ready again, and, once the strike is known, with its 30 rage left
+    // over Slam's 15.
+    constexpr std::uint8_t WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE = 45;
+    inline bool ShouldSlam(bool moving, std::uint8_t targetHealth, bool knowsMortalStrike, std::uint32_t mortalStrikeLeftMs,
+                           std::uint32_t busyMs, std::uint8_t rage)
+    {
+        if (moving || targetHealth < 20)
+            return false;
+        return !knowsMortalStrike || (mortalStrikeLeftMs >= busyMs && rage >= WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE);
+    }
+
 } // namespace ai

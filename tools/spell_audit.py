@@ -57,7 +57,7 @@ SPELL_BASES = PET_BASES | {
 SPELL_BASE_PATTERN = re.compile(r'^Cast\w*Action$')
 # Bases with a string first argument that is not a spell name (an action key, an item, an aura to strip, ...).
 NOT_SPELL_BASES = {
-    'Action', 'MovementAction', 'AttackAction', 'UpdateStrategyDependenciesAction', 'RpgSubAction', 'Trigger',
+    'GiveItemAction', 'Action', 'MovementAction', 'AttackAction', 'UpdateStrategyDependenciesAction', 'RpgSubAction', 'Trigger',
     'Multiplier', 'ReturnPositionResetAction', 'ReachTargetAction', 'SetSpellTargetAction', 'PullRequestAction',
     'PullEndAction', 'TrapOnCcTargetActionBase', 'UseItemIdAction', 'ApplyPoisonAction', 'RemoveAuraAction',
     'ChooseTravelTargetAction', 'ChatCommandAction', 'ChangeCombatStrategyAction', 'ChangeAllStrategyAction',
@@ -250,6 +250,11 @@ def all_literals(directory):
     return out
 
 
+# Spells the module renames back to their Classic names (forever/src/host/TbSpellHelpers.h SpellName): the snapshot carries the
+# core's names, the bot asks by these.
+HOST_NAMES = {'bane of agony': 'curse of agony', 'bane of doom': 'curse of doom'}
+
+
 def load_snapshot(path=SNAPSHOT):
     """{class: {name: {'ids': [..], 'sources': set, 'level': int or None}}}"""
     table = defaultdict(dict)
@@ -259,7 +264,8 @@ def load_snapshot(path=SNAPSHOT):
             ids = [int(i) for i in row['spell_ids'].split(';') if i]
             if not ids:
                 continue  # a talent label with no spell of that name: nothing a bot can cast
-            entry = table[row['class']].setdefault(row['name'], {'ids': [], 'sources': set(), 'level': None})
+            name = HOST_NAMES.get(row['name'], row['name'])
+            entry = table[row['class']].setdefault(name, {'ids': [], 'sources': set(), 'level': None})
             entry['ids'].extend(ids)
             entry['sources'].update(row['sources'].split('+'))
             if row['min_level']:

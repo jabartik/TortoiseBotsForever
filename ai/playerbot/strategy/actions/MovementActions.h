@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
+#include "playerbot/AvoidAoePolicy.h"
 
 #include "playerbot/strategy/Action.h"
 #include "playerbot/strategy/NamedObjectContext.h"
@@ -13,11 +14,13 @@
 #include "playerbot/policy/combat/SetBehindPolicy.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/MagmaHazardPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <set>
 
@@ -81,6 +84,9 @@ namespace ai
     // The destination rule: Allow, Hold (the move is not made) or ToEdge (made to the returned point inside the edge).
     StandLeashMoveVerdict StandLeashJudgeDestination(PlayerbotAI* ai, Player* bot, StandLeashSource source, float x, float y, float z,
         ObjectGuid const& servedTarget = ObjectGuid());
+    // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
+    // vertices to be walked, else the path to the spot is read.
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
@@ -104,7 +110,10 @@ namespace ai
     // A point spline launched outside the guard (a player-ordered walk, a hazard step-out): the live-path read skips it until
     // another spline takes its place.
     void StandLeashRouteExempt(Player* bot);
+    void StandLeashRouteExemptEnd(Player* bot); // the exempt walk is judged again like any other
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
+    // A ranged reach's walk ends once its target is in sight and in reach.
+    void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
     bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z);
     // Records the launched point move AND reads the spline the core launched against the live idle packs at once (stopped on the spot when
@@ -133,7 +142,7 @@ namespace ai
     // leashed keep-out rings and live mine rings, the fight tether's bound, and the stand bound (a defence target the
     // edge point cannot reach or see keeps the reach's Free exemption).
     bool StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObject* target, float x, float y, float z, float reachYd = 0.0f);
-    // TortoiseBots.Run.ChasePathCache: read on use so `.reload config` applies it; default off keeps today's per-tick reads.
+    // TortoiseBots.Run.ChasePathCache: read on use so `.reload config` applies it; on by default, 0 keeps the per-tick reads.
     bool StandLeashChasePathCacheOn();
     // A pet already on a unit the leash holds it from is recalled (GenericActions.cpp; the host's engine tick).
     void StandLeashPetSupervise(PlayerbotAI* ai, Player* bot);
@@ -147,6 +156,16 @@ namespace ai
     // No pick for a runner the reach action would stop at the liquid's edge (see MovementActions.cpp).
     bool RunnerNotPicked(PlayerbotAI* ai, Player* bot, Unit* unit);
     RunnerChase DecideRunnerChaseAt(Player* bot, Unit* target, bool runner, float& exitX, float& exitY, float& exitZ, DryExitCache& cache);
+
+    // #1265: the leave-the-magma rule (RunnerLiquidPolicy.h LeaveMagmaWanted): true while the bot stands in magma (or a liquid that names a
+    // damage spell) and nothing in the rule's yield list holds it (a player's order, a boss tactic's move, a walk the walk rule lets finish). A bot that
+    // stands dry pays one cached status read. The trigger and the action's isUseful ask this.
+    bool LeaveMagmaWantedNow(PlayerbotAI* ai, Player* bot);
+    // #1265: the exit latch holds: another movement of the module (dispatch, chase, follow) must not replace, stop or turn the way out of a damaging
+    // liquid that is under way (RunnerLiquidPolicy.h ExitLatch). Cheap when no exit is under way.
+    bool ExitLatchBlocks(PlayerbotAI* ai, Player* bot);
+    // The same liquid at a point (contact only, no slack above the surface): the stay walk is not due toward a stay point in it.
+    bool DamagingLiquidAtPoint(Player* bot, float x, float y, float z);
 
     class MovementAction : public Action
     {
@@ -227,8 +246,11 @@ namespace ai
         // BOTPERF window counters for ResolveMovePath: a call answered from the cached
         // route is a reuse, a call that plans the route again is a rebuild. BotManager
         // reads and resets both when it writes the BOTPERF line.
+        // Asked with the vertices about to be launched (the mover's first), right before the launch; false: no launch.
+        using LaunchGuard = std::function<bool(std::vector<G3D::Vector3> const&)>;
+        // `launchMsOut`: what Launch() returned (0 = the core dropped the walk), or the duration of the walk under way that is kept.
         static bool LaunchLandWalk(Player* bot, const WorldPosition& endPos, bool walk = false, uint32* pathTypeOut = nullptr,
-            char const* actionName = "land walk");
+            char const* actionName = "land walk", int32* launchMsOut = nullptr, LaunchGuard const* launchGuard = nullptr);
         static std::atomic<uint32_t> routeReuseCount;
         static std::atomic<uint32_t> routeRebuildCount;
     protected:
@@ -298,6 +320,15 @@ namespace ai
         // walk at all. `exactRoute`: the caller's points are the checked route, so the hazard rewrite and the stored-leg
         // replay (which both re-path it) are skipped.
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false, bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false);
+        // Whether this action's walks are the way out of a damaging liquid: the ledge hold never refuses them.
+        virtual bool LeavesDamagingLiquid() const { return false; }
+        // Set by DispatchMovement when the ledge hold refused a step out of a ground effect or a mine.
+        bool ledgeStepRefused = false;
+        // Set by DispatchMovement: false when the core dropped the walk it was to launch (Launch() returned 0).
+        bool dispatchLaunched = false;
+        // Set by the pack guard of `avoid aoe` round its own walks: DispatchMovement asks it, a walk with it keeps no spline
+        // under way and breaks a cast only once launched.
+        LaunchGuard launchGuard;
         // The navmesh-island unstick (AiPlayerbot.DungeonRunPlaceUnstick, PlaceUnstickPolicy.h): feeds a
         // failed MoveTo2 dispatch into the NOPATH clock and teleports the bot to its master once the
         // policy says so. True when the bot was teleported.
@@ -356,6 +387,8 @@ namespace ai
         // no hazard. Shared by point moves that must not end inside geometry.
         bool IsValidPosition(const WorldPosition& position, const WorldPosition& visibleFromPosition);
         bool IsHazardNearPosition(const WorldPosition& position, HazardPosition* outHazard = nullptr);
+        // Beside an instance exit: walks (or holds) a checked follow spot in place of the core follow. True when it did.
+        bool HoldFollowOutOfExit(Unit* target, float distance, float angle);
         // AiPlayerbot.AvoidCreatureAuras: when the follow goal lies inside a
         // listed creature's hazard, approach, hold or back off outside it
         // (PlanCreatureAuraFollow) instead of following in. True when it
@@ -391,6 +424,15 @@ namespace ai
         // the bot, with an explicit angle the core honours for a nonzero
         // offset. All magma: held. True when it handled the chase.
         bool HoldMeleeChaseOutOfMagma(WorldObject* target);
+        // #1265 B2 (AiPlayerbot.MagmaChaseRouteGuard, default off): a dry bot's route to the chased target is read once per memo window and the
+        // chase holds when its stretches of magma add up to more than ai::kMagmaChaseCrossYd. The key is for instances; a bot that has just walked
+        // out of magma gets the same check without it on every map with magma. False otherwise.
+        bool HoldMeleeChaseRoute(Unit* chased);
+        // #1265: the follow's start check outside the instance guard: a dry follower waits in front of magma the walk rule does not let him
+        // finish (MagmaHazardPolicy.h MagmaFollowAllowed).
+        bool HoldFollowAtMagma(Unit* target, float distance, float angle);
+        // #1265: true when the retry cap's rest refuses `route` (walked from the bot's spot): a dry bot, a resting place, magma there.
+        bool MagmaRouteResting(std::vector<ai::MagmaPoint> const& route);
         // AiPlayerbot.AvoidCreatureAuras: true when a move's end point lies in
         // a listed creature's ring (rear flank, set behind, move out of
         // collision refuse it; the hazard registry only bends the path). A
@@ -412,7 +454,8 @@ namespace ai
         // lower, clear of lava, slime and hazards, with a complete path to the
         // target. Paced per action (LedgeStepDownClock); true only when that
         // move was launched. See LedgeStepDownPolicy.h.
-        bool StepDownOffLedge(Unit* target);
+        // clearOfSleepers: no step whose legs or landing pass an idle pack, with or without a stand leash.
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
         void ClearIdleState();
         void UpdateMovementState();
 
@@ -471,6 +514,11 @@ namespace ai
         };
         MagmaSlotMemo magmaFollowMemo;
         MagmaSlotMemo magmaChaseMemo;
+        MagmaSlotMemo magmaChaseRouteMemo; // HoldMeleeChaseRoute
+        MagmaSlotMemo magmaFollowRouteMemo; // HoldFollowAtMagma
+        ai::MagmaFollowStep magmaFollowRouteStep = ai::MagmaFollowStep::Native;
+        bool magmaFollowRouteWet = false;
+        bool magmaFollowRouteWalks = false; // the leader walked at that check: the health a crossing costs was reckoned so
         // The melee ring's last sampled verdicts (HoldMeleeChaseOutOfMagma):
         // reused while the target, its radius and the ring centre are inside
         // the re-check window, so a held melee chase costs no ring queries.
@@ -546,10 +594,19 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isPossible() override { return MovementAction::isPossible() && ai->CanMove(); }
+        // With a ledge line, or AiPlayerbot.AvoidAoePackGuard, the step may be refused: the cast is broken by the launched
+        // step, not by the pick.
+        virtual bool ReactionDefersCastBreak() const override;
+        // Under the pack guard staying is a planned answer: the engine's 5 s stand-down is not for it (isUseful's 1 s is).
+        virtual bool ReactionExemptFromStandDown() const override;
+        // With a ledge line the walk under way is not stopped at the pick (AoeStepStopsAtPick).
+        virtual bool ShouldReactionInterruptMovement() const override;
+        // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk; this ends it early (AoeKeptJudge).
+        virtual bool ReactionEndsEarly() const override;
 
     private:
         // How a step-out ended, for the proximity mine's decision log.
-        enum class AoeStepOutcome { None, Moved, LastResort };
+        enum class AoeStepOutcome { None, Moved, LastResort, LedgeHeld };
 
         bool AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& outCenter);
         bool AvoidDamagingTrap(float& outRadius, WorldPosition& outCenter);
@@ -557,6 +614,11 @@ namespace ai
         bool StrafeToSafety(const WorldPosition& hazardCenter, float radius, AoeStepOutcome* outcome = nullptr);
         void RecallPetFromHazard(float radius, const WorldPosition& center);
         void LogMineStep(AoeStepOutcome outcome, bool moved);
+        // The ledge hold left no step out of the ground effect: the member stays, one trace line per 2 s.
+        void LogLedgeStay();
+        bool ledgeStayLogged = false;
+        uint32 ledgeStayLogMs = 0;
+        float ledgeStayX = 0.0f, ledgeStayY = 0.0f, ledgeStayZ = 0.0f; // the last step the line left out or refused
         void LogMineHold(ObjectGuid const& mine, float dist, float ringYd);
 
         // Creature aura keep-out (AiPlayerbot.AvoidCreatureAuras): the listed
@@ -566,6 +628,23 @@ namespace ai
         ObjectGuid keepoutSource;
         CreatureAuraKeepout const* keepoutRow = nullptr; // the row of keepoutSource
         uint32 keepoutNoLandingUntilMs = 0;
+        // AiPlayerbot.AvoidAoePackGuard: the last search that found no way, and the last `cloud-step` line.
+        uint32 packNoWayMs = 0;
+        uint32 packStepLogMs = 0;
+        AoeStayClock ledgeStay;       // the steps that found no way on a row with a ledge line
+        // Its own read of the enemies round the bot (AoeEnemyReadDue).
+        std::vector<ObjectGuid> packEnemies;
+        uint32 packEnemiesMs = 0, packEnemiesMap = 0, packEnemiesInstance = 0;
+        // The pack guard's enemies (packEnemies) that could still wake, with their wake range and height on this bot.
+        void PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const;
+        mutable AoeKeptStep keptStep;
+        mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
+        bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
+        bool PackGuardOn() const;        // for the effect isUseful last found
+        bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
+        void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,
+            std::vector<AoeSleeper> const& sleepers, std::vector<Creature*> const& units);
         // The hazard this step-out leaves is a proximity mine: its escape must
         // not cut across the mine (a landing on the far side stays inside the
         // detonation range longer than the lead time covers).
@@ -586,6 +665,37 @@ namespace ai
         // each: pruned when the mine leaves the trigger list, cleared when the
         // fight ends.
         std::set<ObjectGuid> mineHoldLogged;
+    };
+
+    // #1265: leaves a damaging liquid (magma, or a liquid that names a damage spell) the bot stands in: to the nearest dry floor on the mesh within
+    // 21 yd, by the shortest real way the run's exit judge takes (at most 30 yd of liquid), on the party's side when two are equal. On every bot's reaction engine (AvoidAoeStrategy), above
+    // "avoid aoe": it beats eating, drinking, resting, loot, follow, stay and return, in a run, behind a player and in the open world, in and
+    // out of combat. It yields to the dead, the rooted and stunned, a boss tactic's move and a player's order of
+    // the last 3 s, and to a walk under way that the walk rule lets finish (ai::LeaveMagmaWantedNow). Nothing found: one log line, a step
+    // toward the party, a new search after 2 s.
+    class LeaveMagmaAction : public MovementAction
+    {
+    public:
+        LeaveMagmaAction(PlayerbotAI* ai) : MovementAction(ai, "leave magma") {}
+        virtual bool Execute(Event& event) override;
+        virtual bool isUseful() override;
+        // The run's return hold (a revive or a summon) does not keep a bot in the fire: MovementAction::isPossible asks CanMove() without that override.
+        virtual bool isPossible() override { return ai->CanMove(true); }
+        virtual bool ShouldReactionInterruptCast() const override { return true; }   // the cast and the meal are broken for it
+        // A failed exit never silences the row for the cast stand-down's seconds: it retries from a new search after ai::kLeaveMagmaRetryMs.
+        virtual bool ReactionExemptFromStandDown() const override { return true; }
+        virtual bool LeavesDamagingLiquid() const override { return true; }
+        // The reaction lasts the walk out (its booked time) and ends when the bot stands dry.
+        virtual bool ReactionEndsEarly() const override;
+
+    private:
+        bool StepTowardsParty();
+        void BookWalk(float x, float y, float z);
+        ai::DryExitCache dryExit;
+        ai::ExitRejects leaveRejects; // points that did not get the bot out, until a search runs out
+        uint32 leaveHoldMs = 0;      // how long the "no exit" above holds: 2 s after a failed search, 0.5 s after a refused move
+        uint32 leaveSkip = 0;        // exit candidates already turned down: the next search starts after them
+        uint32 leaveLogMs = 0;       // the last "no exit" line
     };
 
     // Steps away from the roaming elite of the "dangerous elite" value.
@@ -730,14 +840,19 @@ namespace ai
         static float CalculateJumpTime(float srcZ, float destZ, float vSpeed, float hSpeed, float distance);
         static float CalculateJumpTime(float z_diff, float vSpeed, bool ascending);
 
-        WorldPosition GetPossibleJumpStartFor(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom);
-        WorldPosition GetPossibleJumpStartForInRange(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float distanceTo, float distanceFrom);
-        bool CanJumpTo(const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance = 10.0f);
+        WorldPosition GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom);
+        WorldPosition GetPossibleJumpStartForInRange(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float distanceTo, float distanceFrom);
+        bool CanJumpTo(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, float& jumpAngle, Unit* jumper, float jumpSpeed, float maxDistance = 10.0f, int firstDirection = 0, int directions = ai::kJumpDirections, bool ownSpot = false);
+        // Walking and running speed from where the bot stands, over `directions` directions from `firstDirection`.
+        bool CanJumpFromHere(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possiblelanding, Unit* jumper, float& requiredSpeed, float maxDistance, int firstDirection, int directions);
         bool CanWalkTo(const WorldPosition& src, const WorldPosition& dest, Unit* jumper, float maxDistance = sPlayerbotAIConfig.sightDistance);
         bool IsJumpFasterThanWalking(const WorldPosition& src, const WorldPosition& dest, const WorldPosition& jumpLanding, Unit* jumper, float maxDistance = sPlayerbotAIConfig.sightDistance);
 
         static bool IsJumpSafe(const WorldPosition& src, const WorldPosition& dest, Unit* jumper);
         static bool CanLand(const WorldPosition& dest, Unit* jumper);
         static bool IsNotMagmaSlime(const WorldPosition& dest, Unit* jumper);
+
+        ai::JumpRetryPause retryPause; // this bot's wait after a failed try of this kind (follow, chase, position)
+        ai::JumpSearchResume directionResume; // where its last try stopped among the directions
     };
 }

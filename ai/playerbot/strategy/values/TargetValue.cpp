@@ -5,6 +5,7 @@
 #include "TargetValue.h"
 #include "ObjectAccessor.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "CcMarkHoldPolicy.h"
@@ -19,12 +20,99 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "host/TbCombatClockPure.h"
 #include "host/TbGuidKey.h"
+#include "playerbot/GroupMembers.h"
 #include "host/TbIgnore.h"
+#include "runtime/BossPlanQuery.h"
 
+#include <algorithm>
+#include <atomic>
 #include <ctime>
+#include <map>
 #include <mutex>
 
 using namespace ai;
+
+namespace
+{
+    std::mutex g_autoCcHoldsLock;
+    ai::autocc::AutoCcHolds g_autoCcHolds;
+    // The last time any reservation was confirmed: every target pick asks, and outside a crowd-controlled fight the
+    // answer needs no lock.
+    std::atomic<std::uint32_t> g_autoCcConfirmedMs{ 0 };
+
+    uint64 GroupKey(Group* group)
+    {
+        return group ? TortoiseBots::guid::Key(group->GetGUID()) : 0;
+    }
+}
+
+bool ai::autocc::FindReservation(Group* group, Unit* mob, AutoCcHold& hold)
+{
+    if (!group || !mob)
+        return false;
+    if (WorldTimer::getMSTimeDiff(g_autoCcConfirmedMs.load(std::memory_order_relaxed), WorldTimer::getMSTime()) >
+        HoldFreshMs)
+        return false;
+    {
+        std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+        AutoCcHold const* const found = g_autoCcHolds.Find(TortoiseBots::guid::Key(mob->GetGUID()), GroupKey(group),
+            WorldTimer::getMSTime());
+        if (!found)
+            return false;
+        hold = *found;
+    }
+    for (uint8 icon = 0; icon < 8; ++icon)
+        if (group->GetTargetIcon(icon) == mob->GetGUID())
+            return false;
+    return true;
+}
+
+bool ai::autocc::ReservedBy(Player* caster, Unit* mob)
+{
+    AutoCcHold hold;
+    return caster && FindReservation(caster->GetGroup(), mob, hold) &&
+        hold.caster == TortoiseBots::guid::Key(caster->GetGUID());
+}
+
+std::uint64_t ai::autocc::ReservedMob(Player* caster)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    return g_autoCcHolds.MobOf(TortoiseBots::guid::Key(caster->GetGUID()), WorldTimer::getMSTime());
+}
+
+bool ai::autocc::ReservesAnother(Player* caster, Unit* mob)
+{
+    std::uint64_t const reserved = ReservedMob(caster);
+    return reserved && reserved != TortoiseBots::guid::Key(mob->GetGUID());
+}
+
+bool ai::autocc::Reserve(Player* caster, Unit* mob)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    g_autoCcConfirmedMs.store(WorldTimer::getMSTime(), std::memory_order_relaxed);
+    return g_autoCcHolds.Take(TortoiseBots::guid::Key(caster->GetGUID()), TortoiseBots::guid::Key(mob->GetGUID()),
+        GroupKey(caster->GetGroup()), WorldTimer::getMSTime());
+}
+
+void ai::autocc::ReservationLanded(Player* caster, Unit* mob, std::uint32_t leftMs)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    g_autoCcConfirmedMs.store(WorldTimer::getMSTime(), std::memory_order_relaxed);
+    g_autoCcHolds.Landed(TortoiseBots::guid::Key(caster->GetGUID()), TortoiseBots::guid::Key(mob->GetGUID()), leftMs,
+        WorldTimer::getMSTime());
+}
+
+void ai::autocc::ReleaseReservation(Player* caster, bool auraUp)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    g_autoCcHolds.Release(TortoiseBots::guid::Key(caster->GetGUID()), WorldTimer::getMSTime(), auraUp);
+}
+
+std::uint8_t ai::autocc::ReservationBreaks(Unit* mob)
+{
+    std::lock_guard<std::mutex> guard(g_autoCcHoldsLock);
+    return g_autoCcHolds.Breaks(TortoiseBots::guid::Key(mob->GetGUID()), WorldTimer::getMSTime());
+}
 
 Unit* TargetValue::FindTarget(FindTargetStrategy* strategy)
 {
@@ -53,8 +141,9 @@ Unit* TargetValue::GetExplicitAttackTarget()
     // An explicit order carries the walk to the target with it, so it stays valid
     // out to the order range, not just the background sight distance. The bot closes
     // the distance through the combat reach chain after accepting the order.
-    if (!target || !PossibleAttackTargetsValue::IsValid(target, bot,
-            sPlayerbotAIConfig.reactDistance, false, false))
+    // A run's own order (kill-first focus) does not stick to an all-immune unit; a player's order does.
+    if (!target || PossibleAttackTargetsValue::LeftAsImmune(target, bot) || !PossibleAttackTargetsValue::IsValid(target,
+            bot, sPlayerbotAIConfig.reactDistance, false, false))
         return nullptr;
 
     return target;
@@ -201,10 +290,61 @@ bool CcGuard::IsHeldCcMark(Unit* unit)
 
 bool CcGuard::IsOwnReadyCcMark(Unit* unit)
 {
-    // Cheap test first: only this bot's own assigned mark qualifies.
-    if (!unit || ai->GetAiObjectContext()->GetValue<Unit*>("rti cc target")->Get() != unit)
+    // Cheap test first: only this bot's own mark or reserved mob qualifies.
+    if (!unit || (ai->GetAiObjectContext()->GetValue<Unit*>("rti cc target")->Get() != unit &&
+        !autocc::ReservedBy(ai->GetBot(), unit)))
         return false;
     return IsCcBotReadyFor(ai, ai->GetBot(), unit);
+}
+
+bool ai::AreaSpellGroundPoint(PlayerbotAI* botAi, SpellInfo const* spellInfo, Unit* target, float& x, float& y, float& z)
+{
+    if (!botAi || !spellInfo || !(spellInfo->Targets & TARGET_FLAG_DEST_LOCATION))
+        return false;
+    Player* const bot = botAi->GetBot();
+    WorldPosition const aoe = botAi->GetAiObjectContext()->GetValue<WorldPosition>("aoe position")->Get();
+    bool const hasTarget = target && bot && target->GetGUID() != bot->GetGUID();
+    return AreaGroundPoint(aoe.x, aoe.y, aoe.z, hasTarget, hasTarget ? target->GetPositionX() : 0.0f,
+        hasTarget ? target->GetPositionY() : 0.0f, hasTarget ? target->GetPositionZ() : 0.0f, x, y, z);
+}
+
+bool CcGuard::AreaSpellBlockedAt(float x, float y, float z, float radius, SpellInfo const* spell)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld() || radius <= 0.0f)
+        return false;
+    if (IgnoredMobNearPoint(x, y, z, radius))
+        return true;
+    if (BreakableCcNear(x, y, z, bot->GetMapId(), radius))
+        return true;
+    uint32 const mapId = bot->GetMapId();
+    return ProtectedEnemyNearImpl(
+        [x, y, mapId, radius](Unit* unit)
+        {
+            return unit->GetMapId() == mapId && unit->GetExactDist2d(x, y) <= radius + unit->GetCombatReach();
+        },
+        [z](Unit* unit) { return unit->GetPositionZ() - z; },
+        radius, true, nullptr, spell);
+}
+
+bool CcGuard::IgnoredMobNearPoint(float x, float y, float z, float blastRadius)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot)
+        return false;
+    std::list<ObjectGuid> const possible =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    for (ObjectGuid const& guid : possible)
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive() || unit->GetMapId() != bot->GetMapId())
+            continue;
+        if (!TortoiseBots::i13::IsIgnored(bot, unit->GetGUID()) || PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot))
+            continue;
+        if (ai::AoEBlockedByIgnored(blastRadius, bot->GetDistance(unit), unit->GetExactDist(x, y, z)))
+            return true;
+    }
+    return false;
 }
 
 bool CcGuard::ProtectedEnemyNear(WorldObject* center, float radius, bool includeMarks, Unit* skip,
@@ -212,13 +352,23 @@ bool CcGuard::ProtectedEnemyNear(WorldObject* center, float radius, bool include
 {
     if (!center)
         return false;
+    return ProtectedEnemyNearImpl(
+        [center, radius](Unit* unit) { return center->IsWithinDistInMap(unit, radius, false); },
+        [center](Unit* unit) { return unit->GetPositionZ() - center->GetPositionZ(); },
+        radius, includeMarks, skip, spell);
+}
+
+bool CcGuard::ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::function<float(Unit*)> heightOf, float radius,
+    bool includeMarks, Unit* skip, SpellInfo const* spell)
+{
     Player* bot = ai->GetBot();
     std::list<ObjectGuid> attackers = ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get();
     for (ObjectGuid const& guid : attackers)
     {
         Unit* unit = ai->GetUnit(guid);
+        // An area spell does not reach another floor: the same height bound the mark icons get below.
         if (!unit || !CcGuardCountsUnit(unit == skip) || !sServerFacade.IsAlive(unit) ||
-            !center->IsWithinDistInMap(unit, radius, false))
+            !inReach(unit) || (spell && !CcMarkInAreaCylinder(true, radius, heightOf(unit))))
             continue;
         // Cheapest test first; each later one only runs when the earlier
         // ones did not already protect the unit.
@@ -255,8 +405,7 @@ bool CcGuard::ProtectedEnemyNear(WorldObject* center, float radius, bool include
         // also stand inside the blast's cylinder: a mark on another floor is
         // horizontally close but out of vertical reach.
         if (!unit || !CcGuardCountsUnit(unit == skip) || !sServerFacade.IsAlive(unit) ||
-            !CcMarkInAreaCylinder(center->IsWithinDistInMap(unit, radius, false), radius,
-                unit->GetPositionZ() - center->GetPositionZ()) ||
+            !CcMarkInAreaCylinder(inReach(unit), radius, heightOf(unit)) ||
             !CcMarkIconHoldsArea(IsCcMark(unit), bot->IsValidAttackTarget(unit, spell)))
             continue;
         // Same verdicts as for an in-list mark, except that an untouched mark
@@ -296,7 +445,7 @@ bool CcGuard::ReadyCcMarkNear(WorldObject* center, float radius)
                 player->GetMapId() != unit->GetMapId())
                 continue;
             PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(player);
-            if (memberAi && PAI_VALUE(Unit*, "rti cc target") == unit &&
+            if (memberAi && (PAI_VALUE(Unit*, "rti cc target") == unit || autocc::ReservedBy(player, unit)) &&
                 IsCcBotReadyFor(memberAi, player, unit))
                 return true;
         }
@@ -401,10 +550,12 @@ bool CcGuard::BreakableCcNear(float x, float y, float z, uint32 mapId, float rad
         // The core's enemy-area shape, not a 3D distance: a sheep on the stairs
         // can be inside the horizontal and vertical limits while its
         // straight-line distance exceeds the radius.
+        // A unit that wanders while held (polymorph and the other confuse effects) gets the wider 5 yd margin.
         [](Unit* unit, float px, float py, float pz, float radius)
         {
-            return ai::CcAreaCylinderContains(unit->GetExactDist2d(px, py),
-                unit->GetPositionZ() - pz, radius, unit->GetCombatReach());
+            bool const wanders = ai::CcWanders(unit->IsPolymorphed(), unit->HasAuraType(SPELL_AURA_MOD_CONFUSE));
+            return ai::CcUnitInAreaReach(unit->GetExactDist2d(px, py),
+                unit->GetPositionZ() - pz, radius, unit->GetCombatReach(), wanders);
         },
         [this, bot](Unit* unit) { return PossibleAttackTargetsValue::HoldsBreakableCc(ai, unit, bot); },
         mapId, x, y, z, radius);
@@ -454,17 +605,22 @@ bool CcGuard::IgnoredMobNear(WorldObject* blastCenter, float blastRadius)
     return false;
 }
 
-bool CcGuard::CcInRunningArea(Spell const* spell)
+namespace
 {
-    if (!spell || !spell->m_spellInfo)
+// Where the running channel's blast stands and how far it reaches: the same area function the cast-start guard judged
+// (GuardedAreaOf), at the ground destination the cast was given or the unit a chain jumps from. False when the spell has no
+// enemy area.
+bool RunningAreaOf(Player* bot, Spell const* spell, float& x, float& y, float& z, uint32& mapId, float& radius, float& reach)
+{
+    if (!bot || !spell || !spell->m_spellInfo)
         return false;
     bool atTarget = false;
-    float radius = 0.0f;
-    if (!EnemyAreaOf(spell->m_spellInfo, atTarget, radius) || radius <= 0.0f)
+    if (!ai::GuardedAreaOf(spell->m_spellInfo, atTarget, radius, reach))
         return false;
-    Player* const bot = ai->GetBot();
-    float x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
-    uint32 mapId = bot->GetMapId();
+    x = bot->GetPositionX();
+    y = bot->GetPositionY();
+    z = bot->GetPositionZ();
+    mapId = bot->GetMapId();
     if (atTarget)
     {
         // Where the effect runs: the ground destination the cast was given, or
@@ -484,7 +640,159 @@ bool CcGuard::CcInRunningArea(Spell const* spell)
             }
         }
     }
-    return BreakableCcNear(x, y, z, mapId, radius);
+    return true;
+}
+
+// One watch per bot: a channel is looked at between ticks, so the state outlives one trigger call. The map is guarded
+// because the continent and instance updates run on concurrent thread pools; the lock never covers a game call.
+std::mutex& AreaChannelWatchMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+std::map<uint64, ai::AreaChannelWatch>& AreaChannelWatches()
+{
+    static std::map<uint64, ai::AreaChannelWatch> watches;
+    return watches;
+}
+}
+
+bool CcGuard::FightsGroup(Unit* unit)
+{
+    Player* const bot = ai->GetBot();
+    if (!unit || !bot)
+        return false;
+    // The bot, the group and the master (who need not be grouped with it).
+    std::list<Player*> party{ bot };
+    if (Group* const group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member != bot)
+                party.push_back(member);
+    Player* const master = ai->GetMaster();
+    if (master && std::find(party.begin(), party.end(), master) == party.end())
+        party.push_back(master);
+    return ai::AnyOfPartyUnits(party,
+        [](Player* member, auto&& fn)
+        {
+            if (member->IsInWorld())
+                for (Unit* controlled : member->m_Controlled)
+                    fn(controlled);
+        },
+        [unit](Unit* mine)
+        {
+            return mine->IsInWorld() && mine->GetMapId() == unit->GetMapId() &&
+                (unit->GetVictim() == mine || unit->GetThreatManager().GetThreat(mine) > 0.0f);
+        });
+}
+
+bool CcGuard::UninvolvedEnemyNear(float x, float y, float z, float reach, SpellInfo const* spell, bool spareNeutral,
+    float coneDegrees, float faceX, float faceY, float chainSourceReach)
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !bot->IsInWorld() || reach <= 0.0f)
+        return false;
+    std::list<ObjectGuid> const possible =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+    uint32 const mapId = bot->GetMapId();
+    return ai::AnyUninvolvedEnemyInArea(possible,
+        [this, bot, spell, x, y, z, mapId, reach, coneDegrees, faceX, faceY, chainSourceReach](ObjectGuid const& guid, ai::AreaEnemyFacts& f)
+        {
+            Unit* const unit = ai->GetUnit(guid);
+            if (!unit || unit->GetMapId() != mapId)
+                return false;
+            // Cheap tests first: the area, then the unit's kind, then the group's fight, then the attack test.
+            f.horizontalDistance = unit->GetExactDist2d(x, y);
+            f.heightDifference = unit->GetPositionZ() - z;
+            f.combatReach = unit->GetCombatReach();
+            f.chainSourceReach = chainSourceReach;
+            if (!ai::SpellHitsUnit(f.horizontalDistance, f.heightDifference, reach, f.combatReach, chainSourceReach) ||
+                !ai::InCone(faceX, faceY, unit->GetPositionX() - x, unit->GetPositionY() - y, coneDegrees,
+                    unit->GetCombatReach()))
+                return false;
+            Creature* const creature = unit->ToCreature();
+            f.alive = unit->IsAlive();
+            f.critter = creature && creature->GetCreatureType() == CREATURE_TYPE_CRITTER;
+            f.totem = unit->IsTotem();
+            f.trigger = creature && creature->IsTrigger();
+            f.unselectable = unit->HasUnitFlag(static_cast<UnitFlags>(0x02000000u /* UNIT_FLAG_NOT_SELECTABLE */)) ||
+                unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_UNINTERACTIBLE)) ||
+                unit->HasUnitFlag(static_cast<UnitFlags>(UNIT_FLAG_NOT_ATTACKABLE_1));
+            f.petOrGuardian = unit->IsPet() || unit->HasUnitTypeMask(UNIT_MASK_GUARDIAN) || !unit->GetOwnerGUID().IsEmpty();
+            f.playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+            if (!ai::IsUninvolvedEnemy(f))
+                return false;
+            f.fightsGroup = FightsGroup(unit);
+            if (f.fightsGroup)
+                return false;
+            f.attackable = bot->IsValidAttackTarget(unit, spell);
+            f.neutral = !bot->IsHostileTo(unit);
+            return true;
+        },
+        reach, spareNeutral);
+}
+
+bool CcGuard::UninvolvedEnemyInSwingReach()
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !ai::UninvolvedVetoApplies(true, ai->IsTank(bot)))
+        return false;
+    // The copied swing is a melee chain from the caster.
+    return UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+        float(ATTACK_DISTANCE) + ai::kAreaUninvolvedMarginYd, nullptr, false, 0.0f, 0.0f, 0.0f, bot->GetCombatReach());
+}
+
+bool CcGuard::AreaChannelStop(Spell const* spell)
+{
+    Player* const bot = ai->GetBot();
+    float x = 0.0f, y = 0.0f, z = 0.0f, radius = 0.0f, reach = 0.0f;
+    uint32 mapId = 0;
+    if (!RunningAreaOf(bot, spell, x, y, z, mapId, radius, reach))
+        return false;
+
+    ai::AreaChannelWatch watch;
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    {
+        std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
+        std::map<uint64, ai::AreaChannelWatch>& watches = AreaChannelWatches();
+        auto const it = watches.find(key);
+        if (it != watches.end())
+            watch = it->second;
+    }
+    uint32 const now = WorldTimer::getMSTime();
+    SpellInfo const* const info = spell->m_spellInfo;
+    bool const stop = ai::AreaChannelShouldStop(watch, info->Id, now, [this, bot, info, x, y, z, mapId, radius, reach]()
+    {
+        ai::AreaChannelLook look;
+        look.ccInReach = BreakableCcNear(x, y, z, mapId, ai::AreaChannelCcReach(reach));
+        if (look.ccInReach)
+            return look;
+        // Any living enemy that fights the group inside the radius keeps the channel going (the unit's own reach counts,
+        // as the core's area test adds it).
+        std::list<ObjectGuid> const possible =
+            ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get();
+        for (ObjectGuid const& guid : possible)
+        {
+            Unit* const unit = ai->GetUnit(guid);
+            if (!unit || !unit->IsAlive() || unit->GetMapId() != mapId)
+                continue;
+            if (!ai::SpellHitsUnit(unit->GetExactDist2d(x, y), unit->GetPositionZ() - z, radius, unit->GetCombatReach()))
+                continue;
+            bool const playerControlled = unit->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+            if (ai::CountsAsFightingInChannel(playerControlled, playerControlled && bot->IsValidAttackTarget(unit, info),
+                    !playerControlled && FightsGroup(unit)))
+            {
+                look.fightingEnemyInside = true;
+                break;
+            }
+        }
+        return look;
+    }, ai->OrderedChannelSpared(spell));
+    {
+        std::lock_guard<std::mutex> lock(AreaChannelWatchMutex());
+        AreaChannelWatches()[key] = watch;
+    }
+    return stop;
 }
 
 bool CcGuard::GroupCastsCcAt(Unit* unit)
@@ -526,6 +834,10 @@ bool FindNonCcTargetStrategy::IsCcProtected(Unit* unit)
     if (creature)
         state.combatSeconds = static_cast<long>(CombatTime(creature));
     bool const inWindow = state.combatSeconds >= 0 && state.combatSeconds <= CcMarkHoldSeconds;
+    // A reserved mob waits from its reservation, not from its first combat second: an add can be picked late.
+    autocc::AutoCcHold hold;
+    bool const reserved = autocc::FindReservation(group, unit, hold) && !hold.landed &&
+        WorldTimer::getMSTime() - hold.waitingSinceMs <= autocc::HoldLandMs;
 
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
@@ -548,6 +860,9 @@ bool FindNonCcTargetStrategy::IsCcProtected(Unit* unit)
         }
 
         if (CcMarkHeld(state))
+            return true;
+        if (reserved && hold.caster == TortoiseBots::guid::Key(player->GetGUID()) &&
+            IsCcBotReadyFor(PlayerbotAIStorage::Instance().GetAI(player), player, unit))
             return true;
     }
 
@@ -578,7 +893,7 @@ bool FindNonCcTargetStrategy::IsCcBotReadyFor(PlayerbotAI* memberAi, Player* pla
         if (!ai::autocc::SpellFitsCreature(ccSpell, unit->GetCreatureType()))
             continue;
         std::uint32_t const kind = ai::autocc::SpellPermissionKind(ccSpell);
-        if (kind != 0 && (memberAi->GetCcDeniedMask() & kind) != 0)
+        if (kind != 0 && ((memberAi->GetCcDeniedMask() | TortoiseBots::bossplan::DeniedCc(memberAi, unit)) & kind) != 0)
             continue;
         return true;
     }
@@ -590,6 +905,10 @@ bool FindNonCcTargetStrategy::IsCcMark(Unit* attacker)
     Group* group = ai->GetBot()->GetGroup();
     if (group)
     {
+        autocc::AutoCcHold hold;
+        if (autocc::FindReservation(group, attacker, hold))
+            return true;
+
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {

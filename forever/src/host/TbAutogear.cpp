@@ -17,6 +17,7 @@
 #include "host/hire/TbHire.h"
 #include "host/run/TbRunHooks.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/PlayerbotAIStorage.h"
 #include "runtime/ReplacedGear.h"
 
 #include "Bag.h"
@@ -45,9 +46,11 @@ inline void LogPlayerAutogear(std::string const& line)
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "World.h"
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/policy/item/GearSetPolicy.h"
+#include "playerbot/strategy/values/ItemUsageValue.h"
 #include "runtime/GearItemLevelCapPolicy.h"
 
 #include <algorithm>
@@ -241,7 +244,10 @@ void RunAutogearPass(Player* target,
 
         Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         ItemTemplate const* curTpl = existing ? existing->GetTemplate() : nullptr;
-        uint32 const currentScore = ScoreEquippedSlot(target, playerClass, specId, slot);
+        // A worn weapon the spec cannot strike with (a dagger spec's fist weapon) counts as an empty slot, whatever it scores.
+        bool const wornBlocksSpec = curTpl && ai::WornWeaponBlocksSpec(playerClass, canonicalSpec, slot,
+            uint8(curTpl->GetInventoryType()), uint8(curTpl->GetClass()), uint8(curTpl->GetSubClass()));
+        uint32 const currentScore = wornBlocksSpec ? 0 : ScoreEquippedSlot(target, playerClass, specId, slot);
         RangedAmmoKind const currentRanged = curTpl ? RangedKindOf(curTpl->GetClass(), curTpl->GetSubClass()) : RangedAmmoKind::Empty;
 
         std::vector<ai::GearItemCandidate> candidates;
@@ -294,11 +300,17 @@ void RunAutogearPass(Player* target,
         }
 
         bool const isRanged = (slot == EQUIPMENT_SLOT_RANGED);
-        bool const slotOccupied = existing != nullptr;
+        bool const slotOccupied = existing != nullptr && !wornBlocksSpec;
         uint32 const wornEntry = existing ? existing->GetEntry() : 0;
         for (ai::GearItemCandidate const& cand : candidates)
         {
             RangedAmmoKind const candRanged = RangedKindOf(cand.itemClass, cand.subClass);
+            // The shared judgement (RangedUpgradePolicy.h): a bot pass never takes the pull's weapon for one the bot
+            // cannot shoot. Skipped like a cap; it never ends the slot's search.
+            if (ammoAwareRanged && !variety.regear && isRanged &&
+                !ai::ItemUsageValue::ShootsAfterRangedSwap(target, PlayerbotAIStorage::Instance().GetAI(target),
+                    sObjectMgr->GetItemTemplate(cand.itemId)))
+                continue;
             if (variety.on)
             {
                 // A bow or gun the bags cannot feed is skipped; it never ends the slot's search.
@@ -313,12 +325,12 @@ void RunAutogearPass(Player* target,
             }
             else if (ammoAwareRanged)
             {
-                if (!ShouldEquipAutogearUpgrade(existing != nullptr, currentScore, cand.score, isRanged, currentRanged, candRanged, hasArrows, hasBullets))
+                if (!ShouldEquipAutogearUpgrade(slotOccupied, currentScore, cand.score, isRanged, currentRanged, candRanged, hasArrows, hasBullets))
                     continue;
             }
             else
             {
-                if (!ShouldEquipAutogearUpgrade(existing != nullptr, currentScore, cand.score, false, RangedAmmoKind::Empty, RangedAmmoKind::Empty, false, false))
+                if (!ShouldEquipAutogearUpgrade(slotOccupied, currentScore, cand.score, false, RangedAmmoKind::Empty, RangedAmmoKind::Empty, false, false))
                     continue;
             }
 

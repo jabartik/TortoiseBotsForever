@@ -30,7 +30,7 @@ Liveness (plan order, legs ascending, seq ascending):
     or a lane with no spawn row) is only ever a WARNING (`UNPULLED lane`, never hidden: dire_maul_north's corridor Brute was such a
     patrol and wiped a run); `unpulled_lanes=True` makes them errors. Pool alternates (guid >= 25000000) are left out;
   `pool_twins_only=True` drops only a high-guid spawn at the same point as a low-guid twin, keeping a custom map's own
-  high-guid spawns; `MAP_OPTIONS[map_id]` (the CLI applies it too) supplies the per-map neutral entries and this flag.
+  high-guid spawns; `MAP_OPTIONS[map_id]` supplies the per-map neutral entries and this flag, applied for every caller.
   `neutral`
     entries are in no pull and ignored; a wanderer's `wander` (yd, optional 9th column of the spawns lists; the committed lists do not
     carry it yet: 0) is taken off the distance.
@@ -105,6 +105,9 @@ BOSS_DEFAULT_RADIUS_YD = 30.0
 # (`pool_twins_only=True` keeps them, dropping only a high-guid pool twin beside a low-guid spawn), and each map's
 # ambient creatures and DNT triggers that are not hostile packs (`neutral`).
 MAP_OPTIONS = {
+    289: {
+        'neutral': (4075,),   # adult rat critter (type 8, not trash; data/sql/world/20261023150200_world.sql)
+    },
     3001: {
         'neutral': (1420, 2914, 4953, 13321, 261791, 261866, 261941, 261952, 261980, 263277, 263458, 263460,
                     263461, 263462, 263714, 263715, 263716, 263717, 263878, 272457, 272458, 272459, 272460),
@@ -112,6 +115,12 @@ MAP_OPTIONS = {
     },
     2970: {
         'neutral': (263055, 263061, 263064),
+        'pool_twins_only': True,
+    },
+    # Blackrock Depths: ForeverCore 0.1.44 stands four Anvilrage Patrols on guids above the pool range (real spawns). The
+    # friendly Rugged Traveler (222530) and Ragged Traveler (222531) of the same ledge are in no fight.
+    230: {
+        'neutral': (222530, 222531),
         'pool_twins_only': True,
     },
 }
@@ -274,8 +283,10 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
     pull_walk_yd = walk_yd if pull_walk_yd is None else pull_walk_yd
     pull_walk_error_yd = walk_error_yd if pull_walk_error_yd is None else pull_walk_error_yd
     spawns, paths = spawn_data or P.read_spawns(map_id)
-    neutral = set(neutral)
-    if pool_twins_only:
+    # The map's own neutral entries and real high-guid spawns hold for every caller, so no check can leave them out.
+    options = MAP_OPTIONS.get(map_id, {})
+    neutral = set(neutral) | set(options.get('neutral', ()))
+    if pool_twins_only or options.get('pool_twins_only'):
         # A custom map's live spawns all carry high guids with no low-guid twin (48140010+): keep them real, dropping
         # only the high-guid pool alternative beside a low-guid spawn at the same point.
         low_points = {(s['x'], s['y'], s['z']) for s in spawns if s['guid'] < POOL_GUID}
@@ -458,6 +469,9 @@ def clearance_findings(steps, units, map_id, walk_yd=15.0, walk_error_yd=10.0, s
             if s_pull is not None and (inscope or in_scope(s_pull)):
                 own, own_lanes = own_of(s_pull)
                 check(q, [here], (stand_yd, stand_yd, stand_lane_yd, stand_lane_yd), own, own_lanes, 'stand')
+            pos, pos_row, alt_pos, alt_row = here, q, None, None
+        elif kind == 'sneak':
+            # the party drinks and walks to the end point unseen (no walk is checked); the next walk starts there
             pos, pos_row, alt_pos, alt_row = here, q, None, None
         elif kind == 'rest':
             if inscope and stand_pull(i) is None:   # a rest before a stand pull is the stand, checked on its move row

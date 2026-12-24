@@ -142,8 +142,11 @@ int main()
     CHECK(DecideChoicePet("imp", true, false, false, false, false) == ChoicePetDecision::Summon);
 
     CHECK(ai::ShouldNoCurseTriggerFire(""));
-    CHECK(!ai::ShouldNoCurseTriggerFire("curse of the elements"));
+    // Only a Bane-slot order stands the automatic Bane of Agony down.
+    CHECK(ai::ShouldNoCurseTriggerFire("curse of the elements"));
+    CHECK(ai::ShouldNoCurseTriggerFire("curse of weakness"));
     CHECK(!ai::ShouldNoCurseTriggerFire("curse of agony"));
+    CHECK(!ai::ShouldNoCurseTriggerFire("curse of doom"));
 
     std::printf("All choice policy checks PASSED!\n");
     return 0;

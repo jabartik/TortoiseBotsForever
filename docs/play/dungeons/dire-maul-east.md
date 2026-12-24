@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-east
 title: Dire Maul East Guide
 category: play
-summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-58 full-run proof, its keys, its known spots and its limits.
+summary: The proven Dire Maul East route for the run leader, with its four legs, 94 pulls, four bosses, the Conservatory Door and Pusillin, the level-60 full-run proof, its keys, its known spots and its limits.
 tags: [guide, dungeon, dire-maul-east, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,23 +15,27 @@ dungeon: Dire Maul East
 reference_name: Dire Maul (East)
 order: 7
 reference_order: 8
-level: 58
+level: 60
 proof: full run
-proof_date: 2026-12-13
-players_blurb: "The proven route, four bosses, the Conservatory Door and Pusillin, and the level-58 proof's limits."
-guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 58"
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+players_blurb: "The proven route, four bosses, the Conservatory Door and Pusillin, and the level-60 proof's limits."
+guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 60"
 ---
 
 # Dire Maul East Guide
 
 Dire Maul East is a five-man wing of map 429. The `dire_maul_east` plan is proven end to end: a full self-driven run
-finished all 379 steps and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the Wildshaper,
+finished all 379 steps of the plan as it was then, and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the Wildshaper,
 with 0 wipes, 0 pauses, 0 helps and 2 member deaths, in 6646 seconds (about 110 minutes). The tank never died.
 
-- **Recommended level:** 58 (the plan's own band is 53-58). The proof ran a level-58 party.
+- **Recommended level:** 60, the level of the run on ForeverCore 0.1.44. The plan's own band is 53-58, and the earlier
+  proof below ran a level-58 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
-- **Plan:** `dire_maul_east` (4 legs, 379 steps, 94 pulls).
+- **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 60): a full run of all 380 steps in 105 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -52,7 +56,7 @@ The plan is four legs, and the run plays them in order. Steps and pulls are the 
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `zevrim_thornhoof` | 198 | 57 | The courtyard, the south pods and the basin corridor on the walk down to Zevrim Thornhoof. |
+| 0 | `zevrim_thornhoof` | 199 | 57 | The courtyard, the south pods and the basin corridor on the walk down to Zevrim Thornhoof. |
 | 1 | `hydrospawn` | 79 | 30 | The rest of the basin, the Ironbark gossip and Hydrospawn. |
 | 2 | `lethtendris` | 28 | 1 | The climb to Lethtendris' balcony; Pimgib first, then Lethtendris. |
 | 3 | `alzzin_the_wildshaper` | 74 | 6 | The walk back to the Conservatory Door, its wait, the Conservatory halls and the cave descent to Alzzin. |
@@ -82,7 +86,7 @@ a kill. This proof killed all four.
 ## The Conservatory Door and Pusillin
 
 The Conservatory Door (176907) is the gate between the basin and Alzzin's cave. It opens only through Redeemed
-Ironbark's (14241) gossip once Zevrim is dead; the plan gossips with him in leg 1, at about step 245, so the door is
+Ironbark's (14241) gossip once Zevrim is dead; the plan gossips with him in leg 1, at about step 246, so the door is
 already open when the party comes back in leg 3. A fixed floor point before the gossip keeps the party walkable to the
 treant; earlier runs stalled there with "no walkable path" when the gossip was read from the far side of the wing.
 
@@ -98,18 +102,21 @@ first pulls in the halls single-target, or expect the chase.
   Regrowth heals the pack, which is why 11461 is fourth on the kill-first list, after the Warpwood Treant, the Warpwood
   Tangler and the Phase Lasher. Kill it as soon as those three are down and do not let the fight drift into the next
   loop.
-- **Step 176, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
+- **Step 177, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
   spawns are 10 yards apart, so they always come together. The group's stand sits 13.4 yards from the Phase Lasher
   (inside the plan's kill-first reach), 22.7 yards from the Fel Lash, and clear of group 47 and Hydrospawn's patrol
   lane. Fight them at that stand: the lasher's volleys killed the priest in an earlier run, and the proof passed this
   step without a death.
-- **Steps 220-222, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
-  the east end of the basin. The proof's priest died at step 222. The approach and the ambush point were moved off
+- **Steps 221-223, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
+  the east end of the basin. The proof's priest died at this pull (step 222 then). The approach and the ambush point were moved off
   group 26's camp and the stalker's patrol lane, and group 26 is a stand pull with 60 yards of patrol clearance. If a
   patroller joins anyway, the rogue's damage is usually what kills.
 
 ## Known limits
 
+- **Pull group 34 (step 134) can wipe a tired party.** In a full run on the newer core (379 of 379 steps, 8 deaths) that
+  one fight took 7 of the deaths and the only wipe; the healer went in with 66% mana. The plan now rests the party to
+  full just before it (step 132). The proof below ran without that rest; the run on ForeverCore 0.1.44 played it.
 - **Two deaths, no wipe.** The proof lost the rogue at step 82 (Warpwood Guardian) and the priest at step 222
   (Wildspawn Rogue); the priest revived both, and the tank stayed alive for the whole run. 0 wipes, 0 pauses, 0 helps.
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
@@ -119,15 +126,16 @@ first pulls in the halls single-target, or expect the chase.
   first because they stand on the tank; the Hellcaller's Fireball and Rain of Fire hurt most.
 - **Two trash mobs flee at 15 percent health** (the Wildspawn Betrayer 11454 and the Wildspawn Hellcaller 11457).
   Nothing scripts a chase; finish a fleeing mob before the next pull.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The run
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark; every trash unit in this wing is a demon or an elemental, so no Polymorph lands anyway.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, shipped default `0`): when a pack's
+- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The run's time cap was raised for the proof** (`AiPlayerbot.DungeonRunMaxMinutes = 300`, shipped default `180`).
+- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 300`); the default is `720` since 1.0,
+  so there is nothing to raise.
   The run took about 111 minutes, so the default would also have fit.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
@@ -143,11 +151,11 @@ first pulls in the halls single-target, or expect the chase.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `300` | The run's own time cap, from its shipped default of `180`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `300` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

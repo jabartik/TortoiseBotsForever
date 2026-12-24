@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for the fight-tether idle guard (TortoiseBots.Run.TetherIdleGuard, off by default; brd-r23-1217 Fix B).
+"""Wiring checks for the fight-tether idle guard (TortoiseBots.Run.TetherIdleGuard, on by default since 1.0; brd-r23-1217 Fix B).
 
 The behaviour is tested in C++ (tools/test_fight_tether_policy.cpp, the ring and wake policy). This file pins the pieces that connect
 it: the key read by the run glue with default false, the policy field it sets, its default in the shipped conf, its docs row, the
@@ -34,24 +34,24 @@ def function_body(source, signature):
     raise AssertionError("unbalanced braces")
 
 
-class KeyIsReadAndDefaultsOff(unittest.TestCase):
+class KeyIsReadAndDefaultsOn(unittest.TestCase):
     def test_run_glue_reads_the_key_with_default_false_and_warns_only_once(self):
         glue = text("forever/src/host/run/TbRun.cpp")
         self.assertIn("static std::atomic<bool> idleGuardQuiet{false};", glue)
         self.assertIn("bool const quiet = idleGuardQuiet.exchange(true, std::memory_order_relaxed);", glue)
-        self.assertIn(f'out.idleGuard = sConfigMgr->GetBoolDefault("{KEY}", false, quiet);', glue)
+        self.assertIn(f'out.idleGuard = sConfigMgr->GetBoolDefault("{KEY}", true, quiet);', glue)
 
     def test_policy_carries_the_flag_and_defaults_off(self):
         policy = text("ai/playerbot/policy/combat/FightTetherPolicy.h")
         self.assertIn("bool idleGuard = false;", policy)
 
-    def test_shipped_conf_default_is_zero(self):
+    def test_shipped_conf_default_is_one(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
 
     def test_docs_row_present(self):
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `1` |", docs)
 
 
 class GuardInTheSupervise(unittest.TestCase):
@@ -91,7 +91,9 @@ class GuardInTheSupervise(unittest.TestCase):
 
     def test_partial_paths_are_rejected_by_the_wake_and_ring_reads(self):
         reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        self.assertEqual(reach.count("to.IsPathTo(route)"), 2)
+        self.assertEqual(reach.count("to.IsPathTo(route)"), 3)
+        self.assertIn("bool const reaches = route.size() >= 2 && to.IsPathTo(route);",
+                      function_body(reach, "bool ai::BuffWalkRefused("))
         wake = function_body(reach, "static bool FightTetherWalkWakesIdle(")
         self.assertIn("route.size() < 2 || !to.IsPathTo(route)", wake)
         self.assertIn("route.size() < 2 || !to.IsPathTo(route) || FightTetherRouteWakesIdle(route, packs)", self.body)

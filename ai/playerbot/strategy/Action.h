@@ -118,6 +118,9 @@ namespace ai
         virtual bool IsCrowdControlAction() const { return false; }
         virtual std::string GetCrowdControlSpellName() const { return {}; }
         void MakeVerbose(bool enabled) { verbose = enabled; }
+        // Set by the engine around isUseful while it runs a player's own order (Engine::ExecuteAction): a guard that only
+        // holds back the bot's own choices reads it.
+        void SetPlayerOrder(bool inOrder) { playerOrder = inOrder; }
 
         void setRelevance(float relevance1) { relevance = relevance1; };
         virtual float getRelevance() { return relevance; }
@@ -127,11 +130,17 @@ namespace ai
 
         // Used when this action is executed as a reaction
         virtual bool ShouldReactionInterruptCast() const { return false; }
+        // #1265: a cast-breaking reaction that is never stood down after a failed execution (ReactionCastRetryPolicy.h): it keeps its own retry.
+        virtual bool ReactionExemptFromStandDown() const { return false; }
+        // #1265: a reaction that books a long duration (the walk out of a damaging liquid) and ends before it when this holds.
+        virtual bool ReactionEndsEarly() const { return false; }
         virtual bool ShouldReactionInterruptMovement() const { return false; }
         // A positioning reaction whose typical pass ends without a step (the seek at the gather, a held spread
         // slot) stands down for a healer's heal that has not got far instead of breaking it at pick time
         // (ReactionCastGuardPolicy.h, AiPlayerbot.ReactionHealCastGuardPct). Every emergency keeps cutting.
         virtual bool ReactionYieldsToHealCast() const { return false; }
+        // A reaction that may still be refused when it acts breaks no cast at its pick: its own move breaks it once launched.
+        virtual bool ReactionDefersCastBreak() const { return false; }
 
 #ifdef GenerateBotHelp
         virtual std::string GetHelpName() { return "dummy"; } //Must equal internal name
@@ -149,6 +158,7 @@ namespace ai
         bool verbose;
         float relevance = 0;
         bool reaction = false;
+        bool playerOrder = false;
 
     private:
         uint32 duration;
@@ -278,6 +288,7 @@ namespace ai
         // A request pushed from a lent entry is borrowed: it carries the fallback (the chain's own rank and event) it
         // stands for, and only that may update a destination entry's saved state, never the borrowed rank and event.
         void setBorrowed(float fallbackRel, const Event& fallbackEv) { borrowed = true; fallbackRelevance = fallbackRel; fallbackEvent = fallbackEv; }
+        void clearBorrowed() { borrowed = false; }
         bool isBorrowed() const { return borrowed; }
         float getFallbackRelevance() const { return fallbackRelevance; }
         Event getFallbackEvent() const { return fallbackEvent; }

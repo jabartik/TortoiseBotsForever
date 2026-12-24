@@ -16,6 +16,7 @@
 #include "playerbot/FourHorsemenRotationPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
+#include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/policy/combat/PackSafeKillPolicy.h"
 #include "Map.h"
@@ -26,6 +27,8 @@
 #include "host/TbGuidKey.h"
 #include "host/TbIgnore.h"
 #include "host/run/TbRunPlan.h"
+#include "playerbot/BossPlanTarget.h"
+#include "runtime/BossPlanQuery.h"
 
 using namespace ai;
 
@@ -237,7 +240,9 @@ namespace
     // first lookup), then the strategy, then the role gate the hold-kill action uses (IsFreeDps: a tank or a healer keeps
     // its own pick, an explicit attack order wins). The blocker counts are the "hold kill blockers" and "fighting
     // blockers" values, one grid search per bot and entry per second, never a search of its own inside a candidate loop.
-    bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
+    // `runOrderLiftsHold`: any explicit order lifts a hold_kill or gate_hold row. The boss plan passes false: it also picks while the
+    // bot-led run's own order stands, and that order is not the player's word to break the hold.
+    bool HeldDpsTarget(PlayerbotAI* ai, Player* bot, Unit* unit, bool runOrderLiftsHold = true)
     {
         if (!unit || !ai || !bot)
             return false;
@@ -280,7 +285,9 @@ namespace
         if (PlayerbotAI::IsTank(bot) || PlayerbotAI::IsHeal(bot))
             return false;
         AiObjectContext* context = ai->GetAiObjectContext();
-        const bool ordered = !context->GetValue<ObjectGuid>("explicit attack target")->Get().IsEmpty();
+        ObjectGuid const orderedGuid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+        const bool ordered = !orderedGuid.IsEmpty() &&
+            (runOrderLiftsHold || orderedGuid != context->GetValue<ObjectGuid>("automated attack target")->Get());
         // one_at_a_time: an explicit order does not lift it, so a focus-ordered bot is not the fourth on the same
         // Servant either. The pick itself stays attackable (it is what everyone is sent to).
         if (pacedRow && OneAtATimeHolds(SoleKillGuid(ai, unit->GetEntry()), TortoiseBots::guid::Key(unit->GetGUID())))
@@ -577,7 +584,8 @@ namespace
         if (!target || !sServerFacade.IsAlive(target) ||
             !PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.sightDistance, false, false) ||
             !bot->IsWithinLOSInMap(target) ||
-            (!target->IsInCombat() && !IsAttackedByParty(target, group)))
+            (!target->IsInCombat() && !IsAttackedByParty(target, group)) ||
+            PossibleAttackTargetsValue::LeftAsImmune(target, bot))
             return nullptr;
 
         // The tank's victim skips the attackers list, so a mob this bot set
@@ -605,6 +613,59 @@ namespace
             unit->GetPositionY(), unit->GetPositionZ(), packs, pulled);
     }
 
+    // Whether `bot` hits `unit` from where it stands.
+    bool HitsFromHere(PlayerbotAI* ai, Player* bot, Unit* unit)
+    {
+        return bot->IsWithinLOSInMap(unit) &&
+            (ai->IsRanged(bot) ? bot->GetDistance(unit) <= ai->GetRange("spell") : bot->IsWithinMeleeRange(unit));
+    }
+
+    // What the fight holds besides a runner (ai::RunnerGuardScene): mobs on healers, and mobs that are not nearly dead.
+    struct FightShape
+    {
+        unsigned onHealers = 0;
+        unsigned toKeep = 0;
+    };
+
+    bool OnHealer(Unit* mob)
+    {
+        Unit* const victim = mob->GetVictim();
+        Player* const player = victim ? victim->ToPlayer() : nullptr;
+        return player && PlayerbotAI::IsHeal(player);
+    }
+
+    FightShape ReadFightShape(PlayerbotAI* ai)
+    {
+        FightShape shape;
+        for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (!unit || !unit->IsAlive() || unit->IsPlayer() ||
+                PossibleAttackTargetsValue::HasBreakableCC(unit, ai->GetBot()))
+                continue;
+            if (OnHealer(unit))
+                ++shape.onHealers;
+            if (unit->GetHealthPct() >= ai::kRunnerFinishHealthPct)
+                ++shape.toKeep;
+        }
+        return shape;
+    }
+
+    // The guard's read of one attacker: what is seen, and whether the data says it will run.
+    ai::RunnerFacts GuardMobFacts(PlayerbotAI* ai, Player* bot, Unit* unit, GeneralDpsStrategy& ccProbe, bool& canFlee)
+    {
+        ai::RunnerFacts facts;
+        facts.alive = unit->IsAlive();
+        facts.inPartyFight = true;
+        facts.running = AttackersValue::IsRunningMob(unit);
+        facts.healthPct = unit->GetHealthPct();
+        facts.distance = bot->GetDistance(unit);
+        facts.feared = unit->HasAuraType(SPELL_AURA_MOD_FEAR);
+        facts.ccTarget = unit == ai->GetAiObjectContext()->GetValue<Unit*>("cc target")->Get() || ccProbe.IsCcTarget(unit);
+        canFlee = !facts.running && facts.healthPct < ai::kRunnerFinishHealthPct && TortoiseBots::run::UnitCanFlee(unit);
+        return facts;
+    }
+
     // A run leader's chase order on a runner that has run past the runner leash from where this step's fight started,
     // or that has a live unpulled pack by its way: the run's own chase is bounded the same way (DungeonRun::
     // FleeFinishTarget, FleeChaseIntoPack), so the order is let go there rather than walking the party into the pack
@@ -615,6 +676,9 @@ namespace
         float ax = 0.0f, ay = 0.0f, az = 0.0f;
         if (!target || !AttackersValue::IsRunningMob(target) || target->GetHealthPct() >= ai::kRunnerFinishHealthPct ||
             !TortoiseBots::run::FightAnchorOfMember(bot, ax, ay, az))
+            return false;
+        // TortoiseBots.Run.RunnerGuard: a shot from where the bot stands is no chase.
+        if (TortoiseBots::run::RunnerGuardOfMember(bot) && HitsFromHere(ai, bot, target))
             return false;
         if (RunPackBlocksRunner(ai, bot, target))
             return true;
@@ -646,6 +710,8 @@ namespace
         float ax = 0.0f, ay = 0.0f, az = 0.0f;
         bool const runBound = TortoiseBots::run::FightAnchorOfMember(bot, ax, ay, az);
 
+        bool const guard = bot != ai->GetMaster() && TortoiseBots::run::RunnerGuardOfMember(bot);
+        FightShape const shape = guard ? ReadFightShape(ai) : FightShape();
         Unit* const ccTarget = ai->GetAiObjectContext()->GetValue<Unit*>("cc target")->Get();
         Unit* best = nullptr;
         ai::RunnerFacts bestFacts;
@@ -676,15 +742,29 @@ namespace
                 facts.anchorDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
             }
             facts.ccTarget = unit == ccTarget || ccProbe.IsCcTarget(unit);
-            if (!ai::IsFinishableRunner(facts))
+            // TortoiseBots.Run.RunnerGuard: a mob the data says will run is finished before it does.
+            bool const canFlee = guard && !facts.running && facts.healthPct < ai::kRunnerFinishHealthPct &&
+                TortoiseBots::run::UnitCanFlee(unit);
+            if (!ai::GuardedRunner(facts, canFlee))
                 continue;
             // A live unpulled pack by its way: no chase (the run's own flee guard, the same rule and the same read).
-            if (runBound)
+            if (runBound || guard)
                 facts.besidePack = RunPackBlocksRunner(ai, bot, unit);
             // #947 (liquid r2): no pick for a runner the reach action would not chase (RunnerNotPicked), asked only for one that
             // passed every other test.
             facts.chaseVetoed = RunnerNotPicked(ai, bot, unit);
-            if (!ai::ShouldFinishRunner(facts, chaser))
+            if (guard)
+            {
+                ai::RunnerGuardScene scene;
+                scene.besidePack = facts.besidePack;
+                scene.inReach = HitsFromHere(ai, bot, unit);
+                scene.healerHit = shape.onHealers > (OnHealer(unit) ? 1u : 0u);
+                scene.othersToKeep = shape.toKeep > 0;
+                scene.wakesPack = !scene.inReach && KillWakesPack(ai, bot, unit);
+                if (!ai::ShouldFinishGuardedRunner(facts, chaser, canFlee, scene))
+                    continue;
+            }
+            else if (!ai::ShouldFinishRunner(facts, chaser))
                 continue;
             if (IsWastedDpsTarget(ai, unit) || HeldDpsTarget(ai, bot, unit) ||
                 AttackersValue::IsKeepoutSetAside(unit, bot))
@@ -701,7 +781,153 @@ namespace
     }
 }
 
+namespace
+{
+    // The guard has a say on this bot's way to `target`: it runs, the guard is on, and no player ordered this attack.
+    bool GuardedChase(PlayerbotAI* ai, Player* bot, Unit* target)
+    {
+        if (!ai || !bot || !target || bot == ai->GetMaster() || !AttackersValue::IsRunningMob(target) ||
+            !TortoiseBots::run::RunnerGuardOfMember(bot))
+            return false;
+        ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+        return ordered != target->GetGUID() || !ai::TargetOrderedByPlayer(ai, bot);
+    }
+}
 
+bool ai::RunnerGuardBeside(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return GuardedChase(ai, bot, target) && RunPackBlocksRunner(ai, bot, target);
+}
+
+bool ai::RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!GuardedChase(ai, bot, target) || HitsFromHere(ai, bot, target))
+        return false;
+    // The tank keeps the others and his stand: a nearly dead runner is the damage dealers'.
+    if (PlayerbotAI::IsTank(bot) && target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep)
+        return true;
+    return RunPackBlocksRunner(ai, bot, target);
+}
+
+Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !TortoiseBots::run::RunnerGuardOfMember(bot) || bot == ai->GetMaster() || PlayerbotAI::IsHeal(bot))
+        return nullptr;
+    // The tank keeps the others. A mob on a healer forbids no slow: a slow walks nowhere.
+    if (PlayerbotAI::IsTank(bot) && ReadFightShape(ai).toKeep)
+        return nullptr;
+    GeneralDpsStrategy ccProbe(ai, 0.0f);
+    Unit* best = nullptr;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
+            unit->GetHealthPct() >= (best ? best->GetHealthPct() : ai::kRunnerFinishHealthPct))
+            continue;
+        bool canFlee = false;
+        ai::RunnerFacts const facts = GuardMobFacts(ai, bot, unit, ccProbe, canFlee);
+        if (!ai::GuardedRunner(facts, canFlee) || facts.distance > ai->GetRange("spell") ||
+            !bot->IsWithinLOSInMap(unit) || unit->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED) ||
+            unit->HasAuraType(SPELL_AURA_MOD_STUN) || unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+            PossibleAttackTargetsValue::HasBreakableCC(unit, bot) || HeldDpsTarget(ai, bot, unit) ||
+            (TortoiseBots::i13::IsIgnored(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot)))
+            continue;
+        best = unit;
+    }
+    return best;
+}
+
+bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
+{
+    // The raw cast has none of the AoE action's own checks: never over a sheep.
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && bot->GetDistance(unit) <= ai::kRunnerNovaRadiusYd + ai::kRunnerNovaMarginYd &&
+            PossibleAttackTargetsValue::HasBreakableCC(unit, bot))
+            return false;
+    }
+    std::vector<ai::RunnerPackReach> packs;
+    if (!TortoiseBots::run::RunnerPacksOfMember(bot, bot, packs))
+        return false; // unread: no nova
+    auto const pulled = [ai](std::uint64_t guid) { return InThisFight(ai, guid); };
+    return ai::RunnerNovaSafe(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), packs, pulled);
+}
+
+bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)
+{
+    if (GetFankrissDpsTarget(ai) || GetFankrissSpawnTarget(ai) || GetViscidusCombatTarget(ai) ||
+        CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
+        return true;
+    if (!sPlayerbotAIConfig.dungeonRunLinkedDeath || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
+        return false;
+    // A released group without a burn order picks nobody any more.
+    BossLinkedDeathScan const scan = ScanBossLinkedDeath(ai, bot);
+    return scan.active && ((!scan.released && !scan.latched) || !scan.order.empty());
+}
+
+bool ai::TargetOrderedByPlayer(PlayerbotAI* ai, Player* bot)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    ObjectGuid const guid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+    if (guid.IsEmpty() || guid == context->GetValue<ObjectGuid>("automated attack target")->Get())
+        return false;
+    // The order ends with its target: the same test as GetExplicitAttackTarget.
+    Unit* const target = ai->GetUnit(guid);
+    return target && PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.reactDistance, false, false) &&
+        !OrderedOneAtATimeNonPick(ai, bot, target);
+}
+
+bool ai::TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank)
+{
+    yieldsToTank = false;
+    Group* const group = bot->GetGroup();
+    RtiTargetValue* const focus =
+        dynamic_cast<RtiTargetValue*>(ai->GetAiObjectContext()->GetValue<Unit*>("rti target"));
+    Unit* const marked = group && focus ? focus->CalculateFocus() : nullptr;
+    if (!marked || TortoiseBots::bossplan::IsRunMark(group, marked->GetGUID()) ||
+        AttackersValue::IgnoresTrainingDummy(marked, bot) || AttackersValue::IsKeepoutSetAside(marked, bot) ||
+        HeldDpsTarget(ai, bot, marked))
+        return false;
+    if (marked->GetGUID() == group->GetTargetIcon(7))
+    {
+        Unit* const tankTarget = GetGroupTankTarget(ai);
+        yieldsToTank = ai::SkullYieldsToTank(true, tankTarget != nullptr, tankTarget == marked);
+    }
+    return true;
+}
+
+void ai::BeginDamageDealerPick()
+{
+    g_packSafeBudget = ai::kPackSafeSightBudget;
+}
+
+char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!unit || !unit->IsAlive() || unit->IsPlayer() || !bot->IsValidAttackTarget(unit))
+        return "not-attackable";
+    if (PossibleAttackTargetsValue::HasBreakableCC(unit, bot) || PossibleAttackTargetsValue::HasUnBreakableCC(unit, bot))
+        return "crowd-control";
+    // InvalidTargetValue drops it: the plan must not pick it again.
+    if (PossibleAttackTargetsValue::LeftAsImmune(unit, bot))
+        return "immune";
+    if (!PossibleAttackTargetsValue::IsValid(unit, bot, sPlayerbotAIConfig.reactDistance, false, false))
+        return "no-valid-target";
+    if (AttackersValue::IgnoreTarget(unit, bot))
+        return "unreachable";
+    if (!bot->IsWithinLOSInMap(unit) && ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != unit)
+        return "no-sight";
+    GeneralDpsStrategy ccProbe(ai, 0.0f);
+    if (ccProbe.IsCcTarget(unit) || FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, unit))
+        return "crowd-control";
+    if (IsWastedDpsTarget(ai, unit))
+        return "spared";
+    if (HeldDpsTarget(ai, bot, unit, false))
+        return "held";
+    if (RunnerNotPicked(ai, bot, unit))
+        return "runs-away";
+    return KillWakesPack(ai, bot, unit) ? "wakes-pack" : nullptr;
+}
 
 Unit* DpsTargetValue::Calculate()
 {
@@ -718,6 +944,11 @@ Unit* DpsTargetValue::Calculate()
     // Opt-in "viscidus glob focus" encounter selection (map 531): ahead of stale
     // explicit orders and raid marks, inactive everywhere else.
     if (Unit* viscidus = GetViscidusCombatTarget(ai)) return viscidus;
+
+    // The player's boss plan. It answers only when no hard rule and no live player order comes first, so what is left below it are
+    // the run's own orders and the default picks.
+    if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
+        return planned;
 
     // Explicit orders and raid marks remain ahead of tank assistance. A one_at_a_time non-pick is the one exception:
     // the ordered bot falls through to the normal pick, which converges on the sole pick with everyone else.
@@ -759,6 +990,7 @@ Unit* DpsTargetValue::Calculate()
     // the only thing that outranks the tactic, and a mark anywhere else still wins.
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && AttackersValue::IgnoresTrainingDummy(rti, bot)) rti = nullptr;   // a marked dummy is no pick without an order
+    if (rti && PossibleAttackTargetsValue::LeftAsImmune(rti, bot)) rti = nullptr;   // the run's skull on an immune unit
 
     // #846: the tank's fight comes before the mark. With the group tank on a mob that is not the skull (or with the
     // skull on a pull target no tank holds), DPS assists the tank's target instead of the skull - the kill that keeps
@@ -896,13 +1128,17 @@ Unit* DpsAoeTargetValue::Calculate()
         if (spawn->GetEntry() == 15630)
             return spawn;
 
+    if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
+        return planned;
+
     // (No recursion: the non-pick falls through to the picks below, which never read the explicit target.)
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget))
             return explicitTarget;
 
     Unit* rti = RtiTargetValue::CalculateFocus();
-    if (rti && !AttackersValue::IgnoresTrainingDummy(rti, bot) && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti)) return rti;
+    if (rti && !AttackersValue::IgnoresTrainingDummy(rti, bot) && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti) &&
+        !PossibleAttackTargetsValue::LeftAsImmune(rti, bot)) return rti;
 
     FindMaxHpTargetStrategy strategy(ai);
     return TargetValue::FindTarget(&strategy);

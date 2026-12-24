@@ -1,3 +1,4 @@
+#include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/CastCancelLog.h"
@@ -78,6 +79,8 @@
 #include "playerbot/InterruptCastingPolicy.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
+#include "../../runtime/RunGivenItemRegistry.h"
+#include "host/TbAutoFood.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
     // Follow-first (owner report 2026-11-01): seated bots stand when the
     // master pulls away, instead of finishing the meal.
@@ -112,6 +115,7 @@
 #include "../../runtime/AutoToolsKitPolicy.h"
 #include "CampMgr.h"
 #include "policy/rpg/CampPolicy.h"
+#include "strategy/actions/RpgCampAction.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/Talentspec.h"
 #include "../../behavior/PlayerConvenience.h"
@@ -489,7 +493,7 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
 }
 
 // #1296 point 9: a creature in combat with the bot that has had no victim for 10 s (a water mob that cannot reach anybody)
-// is sent home, so the party's combat flag drops and it can rest (StaleCombatMobPolicy.h).
+// and that nothing happened to is sent home, so the party's combat flag drops and it can rest (StaleCombatMobPolicy.h).
 void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
 {
     if (staleCombatCheckMs > elapsed)
@@ -505,7 +509,7 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
     }
     uint32 const now = WorldTimer::getMSTime();
     std::vector<Creature*> stale;
-    std::unordered_map<ObjectGuid, uint32> seen;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> seen;
     for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
     {
         Unit* other = ref ? ref->GetOther(bot) : nullptr;
@@ -516,18 +520,42 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.alive = creature->IsAlive();
         f.inCombat = creature->IsInCombat();
         f.hasVictim = creature->GetVictim() != nullptr;
-        f.crowdControlled = creature->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_STUNNED) ||
+        f.crowdControlled = creature->HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_STUNNED) ||
             creature->HasBreakableByDamageCrowdControlAura();
+        // #1265: the flee state, or the run for help and the wait after it (they set no unit state of their own). Asked of
+        // the whole movement stack: a knock-back on top does not end the flight.
+        f.fleeing = creature->HasUnitState(UNIT_STATE_FLEEING) ||
+            creature->GetMotionMaster()->HasMovementGenerator([](MovementGenerator const* gen)
+            {
+                MovementGeneratorType const type = gen->GetMovementGeneratorType();
+                return type == ASSISTANCE_MOTION_TYPE || type == ASSISTANCE_DISTRACT_MOTION_TYPE;
+            });
         f.boss = creature->IsDungeonBoss() || creature->isWorldBoss();
         f.immuneToPc = creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) ||
             creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE);
         f.evading = creature->IsInEvadeMode();
+        f.passive = creature->HasReactState(REACT_PASSIVE);
+        f.searchedAssistance = creature->HasSearchedAssistance();
+        f.scripted = creature->GetScriptId() != 0;
+        // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever). So does a
+        // long quiet: the clock runs only while nothing attacks a member near it (the script's own waves).
+        if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                    if (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd))
+                    {
+                        f.partyNear = true;
+                        f.partyAttacked = f.partyAttacked || !member->getAttackers().empty() ||
+                            (member->GetPet() && !member->GetPet()->getAttackers().empty());
+                    }
         if (!ai::StaleCombatMobCandidate(f))
             continue;
+        // Something happened to it since the last look (a hit on it or by it): the clock starts again.
         auto const it = staleCombatNoVictimSince.find(creature->GetGUID());
-        uint32 const since = it != staleCombatNoVictimSince.end() ? it->second : now;
-        seen[creature->GetGUID()] = since;
-        f.msWithoutVictim = WorldTimer::getMSTimeDiff(since, now);
+        ai::StaleCombatLook look = it != staleCombatNoVictimSince.end() ? it->second : ai::StaleCombatLook();
+        ai::StaleCombatLookAgain(f, look, ai::StaleHits().Watch(creature->GetInstanceId(),
+            TortoiseBots::guid::Key(creature->GetGUID()), now), now);
+        seen[creature->GetGUID()] = look;
         if (ai::StaleCombatMobEvades(f))
             stale.push_back(creature);
     }
@@ -539,7 +567,16 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
             creature->GetPositionZ());
         staleCombatNoVictimSince.erase(creature->GetGUID());
         if (creature->IsAIEnabled() && creature->AI())
+        {
+            // Read before the evade: the walk home clears the searched-for-help flag. Before it too, so a script's reset
+            // on evade has the last word.
+            ai::StaleCombatMobFacts react;
+            react.passive = creature->HasReactState(REACT_PASSIVE);
+            react.searchedAssistance = creature->HasSearchedAssistance();
+            if (ai::StaleCombatMobRestoresReact(react))
+                creature->InitializeReactState();
             creature->AI()->EnterEvadeMode(EvadeReason::NoHostiles);
+        }
     }
 }
 
@@ -565,11 +602,38 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
 
+    // One line when a creature takes this bot (Possess 17244, any creature charm) and one when it lets it go. Logging only.
+    ObjectGuid const takenBy = bot->GetCharmerGUID();
+    if ((!takenBy.IsEmpty() && !takenBy.IsPlayer()) != creatureCharmed)
+    {
+        creatureCharmed = !creatureCharmed;
+        if (creatureCharmed)
+            sLog.outString("TortoiseBots: %s is possessed by creature %u (health %u%%)", bot->GetName().c_str(),
+                takenBy.GetEntry(), uint32(bot->GetHealthPct()));
+        else
+            sLog.outString("TortoiseBots: %s is released (health %u%%)", bot->GetName().c_str(), uint32(bot->GetHealthPct()));
+    }
+
+    // The mage area-spell clock runs on the group's fight, on every update (at most every 250 ms): not tied to action
+    // selection (a long channel skips the decision turns) and not to attack or pull orders (OnCombatStarted runs on
+    // those before any fight, while the bot is still walking up).
+    ObserveMageFightClock();
+
     // TEMP JUMP HACK (jump tests only, disabled): uncomment to make a running bot near a real player, in combat or not, jump
     // at every AI turn.
     // if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight() && !IsJumping() && HasPlayerNearby() &&
     //     !bot->movespline->Finalized())
     //     DoSpecificAction("jump", ai::Event("jump hack", "random"), true);
+
+    // A player's `jump` order that got no search time (JumpAction::Execute), tried again for kJumpOrderKeepMs.
+    if (keptJumpOrder.armed && !IsJumping())
+    {
+        Player* const owner = keptJumpOrder.Due(WorldTimer::getMSTime()) ? ObjectAccessor::FindPlayer(keptJumpOwner) : nullptr;
+        if (!owner)
+            keptJumpOrder.armed = false;
+        else if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight())
+            DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);
+    }
 
     // The next jump of a series of random running jumps (JumpAction::Execute), once the previous one has landed. A bot that
     // stopped, fights or cannot jump ends the series.
@@ -638,6 +702,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // not called while the core follow runs: a straggler needs the points from
     // before it fell behind, and a back-off needs the ground the group came from.
     UpdateLeadTrail();
+    UpdateOwnTrail();
     // The player's own way, his jumps included, and the catch-up that brings a bot beside him when it still cannot follow
     // (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner).
     UpdateOwnerSteps();
@@ -816,7 +881,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     }
 
     // force stop if moving but should not
-    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) && !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
+    // #1265: the way out of a damaging liquid is not stopped by the run's revive hold either (the same override as the leave-magma action's).
+    if (!bot->IsStopped() && !IsJumping() && !CanMove() && !ai::ExitLatchBlocks(this, bot) && !bot->IsInFlight() && !bot->HasUnitFlag(UNIT_FLAG_FLEEING) && !bot->HasUnitFlag(UNIT_FLAG_CONFUSED))
     {
         StopMoving();
     }
@@ -1267,7 +1333,7 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
                 }
             }
 
-            if (ReactionCastBreakDue(interruptCast, reaction->YieldsToHealCast(),
+            if (!reaction->DefersCastBreak() && ReactionCastBreakDue(interruptCast, reaction->YieldsToHealCast(),
                     sPlayerbotAIConfig.reactionHealCastGuardPct, IsHeal(bot), &cast) &&
                 reactionEngine->CastBreakAllowed(reaction->GetAction()))
             {
@@ -1317,6 +1383,24 @@ void PlayerbotAI::UpdateLeadTrail()
         return;
     if (!bot->IsInCombat() && !followTarget->IsInCombat())
         FollowTrailRecord(leadTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+}
+
+// The bot's own recent steps: the way back for a step out of a ground effect when no heading is free of packs
+// (AiPlayerbot.AvoidAoePackGuard). A leader records no lead trail, so his own is the only one. Nothing with the key off.
+void PlayerbotAI::UpdateOwnTrail()
+{
+    if (!sPlayerbotAIConfig.avoidAoePackGuard || !bot || !bot->FindMap() || !bot->IsAlive() || bot->GetTransport())
+    {
+        ownTrail.clear();
+        return;
+    }
+    if (ownTrailMap != bot->GetMapId() || ownTrailInstance != bot->GetInstanceId())
+    {
+        ownTrail.clear();
+        ownTrailMap = bot->GetMapId();
+        ownTrailInstance = bot->GetInstanceId();
+    }
+    FollowTrailRecord(ownTrail, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
 // The player's way for the jumps a follower cannot walk (AiPlayerbot.FollowOwnerSteps) and the catch-up for a bot that still cannot
@@ -1886,6 +1970,54 @@ bool PlayerbotAI::IsGroupMemberNearInCombat()
     return false;
 }
 
+void PlayerbotAI::ObserveMageFightClock()
+{
+    // Only mages read the clock: nobody else looks through his group for it.
+    if (!bot || bot->GetClass() != CLASS_MAGE || !bot->IsInWorld() || !sServerFacade.IsAlive(bot) ||
+        !mageFightObserveGate_.Due(WorldTimer::getMSTime()))
+        return;
+
+    bool fight = sServerFacade.IsInCombat(bot);
+    Group* group = fight ? nullptr : bot->GetGroup();
+    if (group && !bot->InBattleground())
+    {
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (member == bot || !IsSafe(member) || !member->IsInWorld())
+                continue;
+            ai::MageFightMemberFacts facts;
+            facts.alive = sServerFacade.IsAlive(member);
+            facts.sameMap = member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId();
+            facts.inCombat = sServerFacade.IsInCombat(member);
+            if (!facts.alive || !facts.sameMap || !facts.inCombat)
+                continue;
+            facts.distance = sServerFacade.GetDistance2d(bot, member);
+            if (facts.distance > ai::kMageFightMemberRange)
+                continue;
+            for (Unit* attacker : member->getAttackers())
+            {
+                if (attacker && sServerFacade.IsAlive(attacker))
+                {
+                    facts.enemyAttacksMember = true;
+                    break;
+                }
+            }
+            if (!facts.enemyAttacksMember)
+            {
+                Unit* victim = member->GetVictim();
+                facts.enemyAttacksMember = victim && sServerFacade.IsAlive(victim) && victim->GetVictim() == member;
+            }
+            if (ai::MageFightObserved(false, &facts, 1))
+            {
+                fight = true;
+                break;
+            }
+        }
+    }
+    if (fight)
+        mageFightClock_.Touch(time(0));
+}
+
 void PlayerbotAI::OnCombatStarted()
 {
     AbandonCamp("combat");
@@ -2088,19 +2220,17 @@ void PlayerbotAI::RefillPoolRations()
         for (Item* foodItem : visitor.GetResult())
         {
             ItemTemplate const* foodTpl = foodItem ? foodItem->GetTemplate() : nullptr;
-            if (!foodTpl || foodItem->GetEntry() == wantId)
+            if (!foodTpl || foodItem->GetEntry() == wantId ||
+                (TortoiseBots::RunGivenItems::Has(foodItem->GetGUID().GetCounter()) &&   // a run's loan stays
+                    !TortoiseBots::RunGivenItems::IsRation(foodItem->GetGUID().GetCounter())))
                 continue;
             if (foodTpl->GetBaseItemLevel() < wantTpl->GetBaseItemLevel())
+            {
+                TortoiseBots::RunGivenItems::All().erase(foodItem->GetGUID().GetCounter());
                 bot->DestroyItem(foodItem->GetBagSlot(), foodItem->GetSlot(), true);
+            }
         }
-        uint32 have = bot->GetItemCount(wantId);
-        uint32 want = tbhost::GetItemStackable(wantTpl);
-        if (have >= want)
-            continue;
-        ItemPosCountVec dest;
-        if (bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, wantId, want - have) != EQUIP_ERR_OK)
-            continue;
-        bot->StoreNewItem(dest, wantId, true, 0);
+        TortoiseBots::autofood::GiveRation(bot, wantId, tbhost::GetItemStackable(wantTpl));
     }
 }
 
@@ -2165,30 +2295,6 @@ void PlayerbotAI::EnsureAutoToolsKit()
         if (!bot->HasSpell(TortoiseBots::PICK_LOCK_SPELL_ID))
             bot->LearnSpell(TortoiseBots::PICK_LOCK_SPELL_ID, false);
         EnsureCheatItem(TortoiseBots::THIEVES_TOOLS_ITEM_ID, 1);
-    }
-    if (TortoiseBots::BotWantsCampKit(
-            sPlayerbotAIConfig.campEnabled,
-            sRandomBotFacade.IsFreeBot(bot),
-            HasRealPlayerMaster(),
-            TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
-            false,
-            bot->GetLevel(),
-            sPlayerbotAIConfig.campMinLevel) &&
-        IsAutonomousCampEligible())
-    {
-        // The bag walk stops at two free slots: that is all the check needs, and
-        // it keeps the scan off the 30 s kit pass's normal path otherwise.
-        uint32 freeSlots = 0;
-        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot) && freeSlots < 2; ++slot)
-            if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
-                ++freeSlots;
-        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END && freeSlots < 2; ++bagSlot)
-            if (Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot))
-                if (ItemTemplate const* bagTpl = bag->GetTemplate())
-                    if (bagTpl->GetBagFamily() == 0)
-                        freeSlots += bag->GetFreeSlots();
-        if (TortoiseBots::CampTentFitsBags(freeSlots))
-            EnsureCheatItem(TortoiseBots::CAMP_TENT_ITEM_ID, 1);
     }
     // MC rune douse: map gate first so open-world bots skip the bag counts;
     // one Quintessence while inside Molten Core so the rune actions never
@@ -2266,9 +2372,8 @@ bool PlayerbotAI::IsAutonomousCampEligible()
         }
     }
 
-    bool const campEnabled = sPlayerbotAIConfig.campEnabled && TortoiseBots::idcheck::CampExists();
     return TortoiseBots::IsBotEligibleForCamp(
-        campEnabled,
+        sPlayerbotAIConfig.campEnabled,
         sRandomBotFacade.IsFreeBot(bot),
         HasRealPlayerMaster(),
         TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
@@ -2284,9 +2389,10 @@ void PlayerbotAI::AbandonCamp(char const* reason)
     if (m_campState.phase == CampPhase::Idle)
         return;
 
+    bool const litOwnFire = !m_campState.isJoiner && !m_campState.fireGuid.IsEmpty();
     if (bot)
     {
-        sLog.outDetail("TortoiseBots: [Camp] %s: abandoned (%s) at spot %u (%s).",
+        sLog.outDetail("TortoiseBots: [Camp] %s: camp ended (%s) at spot %u (%s).",
             bot->GetName().c_str(),
             reason ? reason : "unknown",
             m_campState.spotId,
@@ -2295,36 +2401,31 @@ void PlayerbotAI::AbandonCamp(char const* reason)
         if (m_campState.phase == CampPhase::Camping)
         {
             bot->HandleEmoteCommand(EMOTE_ONESHOT_NONE);
-            if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
+            if (bot->IsAlive() && bot->GetStandState() != UNIT_STAND_STATE_STAND)
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
-            if (Pet* pet = bot->GetPet())
-            {
-                if (pet->IsAlive() && pet->GetStandState() != UNIT_STAND_STATE_STAND)
-                    pet->SetStandState(UNIT_STAND_STATE_STAND);
-            }
+            if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                if (WorldSession* session = bot->GetSession())
+                    session->UpdateCampfireRest(UNIT_STAND_STATE_STAND);
         }
 
-        if (!m_campState.isJoiner)
-            sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
+        sCampMgr.ClearActiveCamp(bot->GetGUID().GetCounter());
+        sCampMgr.SetLastEndReason(bot->GetGUID().GetCounter(), reason);
+        // Only a camp that was at a cast has one to stop: a fight that ends a sit must not cost the bot its first spell.
+        uint32 const guidKey = uint32(bot->GetGUID().GetCounter());
+        if (!sCampMgr.HasOrderPlaceJob(guidKey) &&
+            (m_campState.phase == CampPhase::WaitingFireCast || sCampMgr.GetPlaceJob(guidKey)))
+            ai::camp::DropPlacement(bot);
     }
 
-    m_campState.phase = CampPhase::Idle;
-    m_campState.spotId = 0;
-    m_campState.mapId = 0;
-    m_campState.zoneId = 0;
-    m_campState.x = 0.0f;
-    m_campState.y = 0.0f;
-    m_campState.z = 0.0f;
-    m_campState.orientation = 0.0f;
-    m_campState.spotName.clear();
-    m_campState.startedMs = 0;
-    m_campState.moveStartedMs = 0;
-    m_campState.stayCapMs = 0;
-    m_campState.nextEmoteMs = 0;
-    m_campState.emoteStep = 0;
-    m_campState.isJoiner = false;
-    m_campState.savedRestBonus = 0.0f;
-    m_campState.hasSavedRestBonus = false;
+    uint32 const lastCampEndMs = litOwnFire ? std::max<uint32>(1, WorldTimer::getMSTime()) : m_campState.lastCampEndMs;
+    uint32 const lastScanMs = m_campState.lastScanMs;
+    uint32 const cooldownUntilMs = m_campState.cooldownUntilMs;
+    uint32 const lastGreetMs = m_campState.lastGreetMs;
+    m_campState = CampSessionState();
+    m_campState.lastCampEndMs = lastCampEndMs;
+    m_campState.lastScanMs = lastScanMs;
+    m_campState.cooldownUntilMs = cooldownUntilMs;
+    m_campState.lastGreetMs = lastGreetMs;
 }
 
 void PlayerbotAI::RefreshPublicNote()
@@ -3281,6 +3382,27 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
         return;
     }
 
+    // A bot placing a fire or a camp feature for its player's `campfire` order (the world tick drives the walk and the cast) waits
+    // for it; a fight or a newer order from the player ends the placement (ai::camp::TickPartyOrders).
+    if (bot && sCampMgr.HasOrderPlaceJob(uint32(bot->GetGUID().GetCounter())) && !sServerFacade.IsInCombat(bot))
+    {
+        SetAIInternalUpdateDelay(500);
+        return;
+    }
+
+    // A free bot lighting its fire (a ten second cast) or sitting at one does nothing else: any other action would move it, change
+    // its form or cast over the fire. Combat ends the camp first (OnCombatStarted), and only free bots camp, so no order waits here.
+    if ((m_campState.phase == CampPhase::SettingUp || m_campState.phase == CampPhase::WaitingFireCast ||
+            m_campState.phase == CampPhase::Camping) && !sServerFacade.IsInCombat(bot))
+    {
+        DoSpecificAction("rpg camp", Event("camp hold"), true);
+        if (m_campState.phase != CampPhase::Idle)
+        {
+            SetAIInternalUpdateDelay(500);
+            return;
+        }
+    }
+
     SC_PHASE("UpdateAIInternal.DoNextAction", bot ? bot->GetName().c_str() : "(null)");
 	DoNextAction(minimal);
     if (sPlayerbotAIConfig.reactionMetrics)
@@ -3291,12 +3413,19 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.exit", bot ? bot->GetName().c_str() : "(null)");
 }
 
+void PlayerbotAI::NoteTeleportAcked()
+{
+    ++transitionGeneration;
+    // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
+    m_enemyScan.stamp = {};
+}
+
 void PlayerbotAI::HandleTeleportAck()
 {
     // Issue #84 (P2): the single choke point every BotManager-driven ack
     // flows through (UpdateBots skips AI updates this tick). Engines compare
     // this counter to drain stale queues on arrival, however short the hop.
-    ++transitionGeneration;
+    NoteTeleportAcked();
     // Phase 2: 15s full-rate scan grace after any teleport (spawn-camp guard).
     m_teleportGraceUntilMs = WorldTimer::getMSTime() + PlayerbotAI::kReviveTeleportGraceMs;
     if (IsRealPlayer() && bot->IsBeingTeleportedFar())
@@ -3450,6 +3579,8 @@ void PlayerbotAI::Reset(bool full)
     LastSpellCast & lastSpell = AI_VALUE(LastSpellCast&,"last spell cast");
     lastSpell.Reset();
     m_reactionGcd.Reset();
+    if (sPlayerbotAIConfig.reactionMetrics)
+        m_reactionKick.Reset();
 
     if (bot->GetTradeData())
         bot->TradeCancel(true);
@@ -3995,6 +4126,7 @@ void PlayerbotAI::TickReactionMetrics()
         : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
     m_reactionGcd.OnTurnEnd(WorldTimer::getMSTime(), bot->IsInCombat(), bot->IsAlive(),
         bot->IsNonMeleeSpellCast(true), role, ai::reaction::GlobalReactionAggregator());
+    TickReactionKicks(role);
 }
 
 void PlayerbotAI::NoteSpellGlobalCooldown(SpellInfo const* spellInfo)
@@ -4415,10 +4547,23 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
         if (master->GetStandState() == UNIT_STAND_STATE_SIT && aiInternalUpdateDelay < 1000 && !bot->IsInCombat())
         {
             if (!sServerFacade.isMoving(bot) && sServerFacade.GetDistance2d(bot, master) < 10.0f)
+            {
+                bool const wasSitting = bot->GetStandState() == UNIT_STAND_STATE_SIT;
                 bot->SetStandState(UNIT_STAND_STATE_SIT);
+                // The core starts the camp rest only from a sit it is told about: a master resting at a fire rests the
+                // party that sits with it (checked on the sit and whenever the master rests and the bot does not).
+                if ((!wasSitting || master->HasAura(TortoiseBots::CAMP_SPELL_REST)) && !bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                    if (WorldSession* session = bot->GetSession())
+                        session->UpdateCampfireRest(UNIT_STAND_STATE_SIT);
+            }
         }
         else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping)
+        {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
+            if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))
+                if (WorldSession* session = bot->GetSession())
+                    session->UpdateCampfireRest(UNIT_STAND_STATE_STAND);
+        }
 
         // A live bot-led run's lead never follows its master: no summon into the dungeon with it, no mage-portal walk and
         // no party flight. The binding's commander only gives the run's orders; the run's plan map is where the lead belongs.
@@ -5056,7 +5201,9 @@ void PlayerbotAI::SightHoldSnapshot(BotState type, std::vector<std::string>& nam
 {
     if (type != BotState::BOT_STATE_NON_COMBAT && type != BotState::BOT_STATE_REACTION)
         return;
-    ai::SightHoldPersistable(names, sightHold_ == SightHoldState::Installed, sightHold_ != SightHoldState::None,
+    bool const installed = sightHold_ == SightHoldState::Installed;
+    ai::SightHoldPersistable(names, installed,
+        ai::SightHoldDebtStands(installed, sightHold_ == SightHoldState::Owed, sightHoldOwedEpoch_, sightHoldEdits_),
         sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);
 }
 

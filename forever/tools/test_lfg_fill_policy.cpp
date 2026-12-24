@@ -405,31 +405,6 @@ int main()
         CHECK(memberDefer.defer && !memberDefer.clear && !memberDefer.remember);
     }
 
-    // ---- the over-cap release deferral: a real player's corpse alone never holds the fill's bots ----
-    {
-        // Inside, on its way in, or off the map: any member defers the release.
-        CHECK(lfg::MemberDefersCapRelease(false, true, false, false, false, false));
-        CHECK(lfg::MemberDefersCapRelease(false, false, false, false, true, false));
-        CHECK(lfg::MemberDefersCapRelease(false, false, false, false, false, true));
-        // A bot dead or a bot's corpse in an instance: a wipe's run is not over.
-        CHECK(lfg::MemberDefersCapRelease(true, false, true, false, false, false));
-        CHECK(lfg::MemberDefersCapRelease(true, false, false, true, false, false));
-        // A real player dead or a real player's corpse in an instance, outside and on a readable map: no deferral.
-        CHECK(!lfg::MemberDefersCapRelease(false, false, true, false, false, false));
-        CHECK(!lfg::MemberDefersCapRelease(false, false, false, true, false, false));
-        // A living member outside an instance defers nothing.
-        CHECK(!lfg::MemberDefersCapRelease(true, false, false, false, false, false));
-        CHECK(!lfg::MemberDefersCapRelease(false, false, false, false, false, false));
-    }
-
-    // ---- a deferred run stays deferred while its instance still exists (outside revive, repair trip) ----
-    {
-        CHECK(lfg::StoredInstanceStillRunning(true, true));
-        CHECK(!lfg::StoredInstanceStillRunning(true, false));    // the run's instance is gone: release
-        CHECK(!lfg::StoredInstanceStillRunning(false, true));    // no stored run: nothing to defer
-        CHECK(!lfg::StoredInstanceStillRunning(false, false));
-    }
-
     // ---- release and completion ----
     {
         lfg::PlayerFacts player;

@@ -44,6 +44,11 @@ ai::DungeonPlan const* PlanOfMember(Player* member);
 // started a fight yet.
 bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
+// TortoiseBots.Run.RunnerGuard: the key is on and `member` is in a running dungeon run (bot-led or player-led).
+bool RunnerGuardOfMember(Player* member);
+// Whether the data says this creature runs for help at low health (a smart_scripts flee-for-assist row).
+bool UnitCanFlee(Unit* unit);
+
 // Whether a unit runs from the fight (the same read as UnitFact::fleeing: the core's flee state, or the low-hp flee for help).
 bool UnitIsFleeing(Unit* unit);
 
@@ -65,6 +70,15 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFig
 // read as StandLeashOfMember.
 bool StandLeashLeadOfMember(Player* member);
 
+// #1265: whether the running run's stand hold has this member's recall walk to its fight point out now (the run ends it when
+// the member is back). Same lock-free read as StandLeashOfMember.
+bool RunRecallOf(Player* member);
+// The running run keeps this lead bot on its stand hold's walk back (TortoiseBots.Run.StandHoldWalkFirst).
+bool StandHoldWalkOfLead(Player* bot);
+// TortoiseBots.Run.HoldClearOfIdle: whether this member's run fights a released stand hold now (DungeonRun::StandIdleClearNow);
+// `fight` names that fight, `lead` is its lead bot. False at once with the key off. Same lock-free read as StandLeashOfMember.
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead);
+
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same
 // lock-free read as StandLeashOfMember.
@@ -80,6 +94,8 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit);
 // the row's own units walks it, or the row's fight record marking it a survivor), or AiPlayerbot.DungeonRunStandPullLeash is
 // 0 (no new key). Read by the
 // tank's own reach (ReachTargetActions.cpp StandChaseVetoHeld). Same lock-free read as above.
+// The member's running run is moving the party out of the shooters' sight or holding it there (LosPull Go / Hold).
+bool SightPullOfMember(Player* member);
 bool StandChaseVetoOfMember(Player* member, Unit* target, ai::StandChaseVeto& out);
 
 // fu-holdleash: the sweeping hold's fight leash for the tank of the bot-led running run it leads (DungeonRun::HoldTankLeashFor): the
@@ -98,6 +114,17 @@ bool FightTetherOfMember(Player* member, ai::FightTether& tether);
 // running run, a player-led run or a party with a real player, or neither the lead bot nor the member is in combat
 // now. Same lock-free read as above.
 bool LedgeHoldOfMember(Player* member, ai::LedgeHold& hold);
+// The same row read without the combat test (#1265 ledge hold v3, B.1: the route test holds in and out of combat): the key on, the
+// member in a running bot-only run, the run's current row (or the armed leash's row) with a parsed ledge line. Same thread rules.
+bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& hold);
+// The line the hazard rest's walk-out keeps to: LedgeHoldRowOfMember's, and between rows (Begin, Rest, Gather) the line of the row just
+// fought when the current one has none (ai::LedgeHoldRowBefore).
+bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& hold);
+// #1265: where the member's running run fights now: the current stand-pull row's fight point (else its stand), on any other row
+// where the tank stood when this fight began. False: no run, a player-led one, neither, or more than 40 yd off.
+bool TankFightAnchorOfMember(Player* member, float& x, float& y, float& z);
+// The same for the member's pets and guardians: after the row, the last marked row still holds while its fight goes on.
+bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& hold);
 // How the player's way moves a bot (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner): None (no run), BotLed (a member of a live bot-led
 // run or its lead: the run's own orders and summons move it), PlayerLedLead (the lead bot of a live player-led run: it walks the run's pulls)
 // or PlayerLedMember (a follower of the player of a player-led run). A run that has ended counts as none. Called from a bot's AI update on a map thread: it only reads the run table, which the world thread writes outside the map-update phase (as PlanOfMember does).
@@ -126,5 +153,17 @@ void NoteInterrupt(Player* caster, std::uint32_t spellId, std::uint32_t targetEn
 // walked off is no blocker). A report whose unit came or was hurt since pauses nothing. Does nothing when the tank is in no run,
 // its run is not running, or its leash is not on.
 void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker);
+
+// #1265 ledge hold v3: one refusal of the hold (a reach, a chase, a gap closer or a pet attack at a unit beyond the row's ledge
+// line), queued for the run's next tick and written to the member's run ring as a `ledge-hold` event: member, `source` (what was
+// refused), the target's entry and the point the refused move would have ended at. At most one per member per
+// ai::kLedgeHoldEventThrottleMs (the unsigned clock difference, ai::LedgeHoldEventDue). Safe to call from a map thread; does
+// nothing when the member is in no run.
+void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry, float x, float y, float z);
+
+// AiPlayerbot.AvoidAoePackGuard (#1265): one step out of a ground effect (`why`: who, the effect, from, to, the branch and the
+// nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The
+// caller spaces them. Safe to call from a map thread; does nothing when the member is in no run.
+void NoteCloudStep(Player* member, char const* why);
 }
 }

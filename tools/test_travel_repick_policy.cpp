@@ -14,6 +14,7 @@ using ai::IsNoPathTrapped;
 using ai::NoPathTrapStreak;
 using ai::ShouldKeepTravelAcrossStuckReset;
 using ai::ShouldRetireStuckTravelKeep;
+using ai::TravelInvalidFutureReason;
 using ai::TravelInvalidParkKey;
 using ai::TravelIsNoRouteFallbackPoint;
 using ai::TravelIsResetToNull;
@@ -63,6 +64,12 @@ int main()
     CHECK(TravelInvalidParkKey("4096") == "4096");
     CHECK(ai::TRAVEL_FUTURE_INVALID_PARK_SECONDS == 60);
     std::cout << "  [PASS] invalid-result park key and duration\n";
+
+    // A quest destination reload discards every pending search; those rows
+    // must say "reloaded" so they do not count as invalid async results.
+    CHECK(TravelInvalidFutureReason(true) == "reloaded");
+    CHECK(TravelInvalidFutureReason(false) == "invalid");
+    std::cout << "  [PASS] invalid-future reason separates reloads from invalid results\n";
 
     // (d) Null recognition: no destination, or the null destination. A real
     // destination is not null. The caller snapshots the old target BEFORE

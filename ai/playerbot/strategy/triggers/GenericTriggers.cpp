@@ -1,4 +1,5 @@
 #include "playerbot/playerbot.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
@@ -25,6 +26,11 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "host/run/TbRunPlan.h"   // #1265: the run's member recall
+#include "playerbot/policy/combat/RunRecallPolicy.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
+#include "Config.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/SellAction.h"
 #include "playerbot/strategy/generic/ThreatStrategy.h"
@@ -1061,7 +1067,12 @@ bool NoThreatTrigger::IsActive()
 
 bool AoeTrigger::IsActive()
 {
-    std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range);
+    // The count is for the spell the row casts (the trigger's qualifier): a unit immune to it or to its school does not
+    // count, so fire elementals are no Flamestrike pack but still a Blizzard one.
+    SpellInfo const* countSpell = nullptr;
+    if (!qualifier.empty())
+        countSpell = sSpellMgr->GetSpellInfo(AI_VALUE2(uint32, "spell id", qualifier), DIFFICULTY_NONE);
+    std::list<ObjectGuid> aoeEnemies = AoeCountValue::FindMaxDensity(bot, range, countSpell);
     if (aoeEnemies.size() < (size_t)amount)
         return false;
 
@@ -1590,8 +1601,8 @@ bool HasCcTargetTrigger::CcTargetPending()
     // keep it too (marks are advisory there, packs are scripted).
     // Bypass: the "auto cc" strategy (default on for a real player's party
     // in a 5-man dungeon, toggleable via `.bot action auto cc [on|off]`)
-    // lets the bot CC its own smart pick (a loose add on any non-tank group
-    // member that the tank is not on, above 80% health and undotted) in
+    // lets the bot CC its own smart pick (one mob of the pack that nobody
+    // means to kill now, policy/combat/AutoCcPolicy.h) in
     // dungeons. Explicit marks still win: CcTargetValue returns the assigned
     // target first, so an assigned bot never falls through to its auto pick.
     if (!ai->HasStrategy("auto cc", BotState::BOT_STATE_COMBAT) &&
@@ -1604,7 +1615,10 @@ bool HasCcTargetTrigger::CcTargetPending()
         if (!ccTarget || ccTarget != rtiCcTarget)
             return false;
     }
-    return AI_VALUE2(Unit*, "cc target", getName()) && !AI_VALUE2(Unit*, "current cc target", getName());
+    Unit* const pending = AI_VALUE2(Unit*, "cc target", getName());
+    Unit* const holding = AI_VALUE2(Unit*, "current cc target", getName());
+    // Holding one mob does not keep the bot from the player's mark on another (CcTargetValue moves the hold).
+    return pending && (!holding || (holding != pending && pending == AI_VALUE(Unit*, "rti cc target")));
 }
 
 bool WandBlocksCcTrigger::IsActive()
@@ -1784,6 +1798,11 @@ Value<Unit*>* InterruptEnemyHealerTrigger::GetTargetValue()
     return context->GetValue<Unit*>("enemy healer target", spell);
 }
 
+bool RunnerToSlowTrigger::IsActive()
+{
+    return RunnerGuardSlowTarget(ai, bot) != nullptr;
+}
+
 Value<Unit*>* SnareTargetTrigger::GetTargetValue()
 {
     return context->GetValue<Unit*>("snare target", spell);
@@ -1819,6 +1838,11 @@ bool IsFallingFarTrigger::IsActive()
 bool HasAreaDebuffTrigger::IsActive()
 {
     return AI_VALUE2(bool, "has area debuff", "self target");
+}
+
+bool StandingInMagmaTrigger::IsActive()
+{
+    return ai::LeaveMagmaWantedNow(ai, bot);
 }
 
 bool AoeThreatNearbyTrigger::IsActive()
@@ -1930,6 +1954,51 @@ bool ReturnToStayPositionTrigger::IsActive()
     }
 
     return false;
+}
+
+bool RunRecallTrigger::IsActive()
+{
+    // TortoiseBots.Run.StandHoldWalkFirst: the lead tank's walk back to the stand goes before his attacks.
+    if (sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldWalkFirst", false, true) &&
+        TortoiseBots::run::StandHoldWalkOfLead(bot))
+    {
+        std::vector<ai::StandWalkMember> members;
+        if (Group* group = bot->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                    members.push_back({ PlayerbotAI::IsHeal(member, true), member->IsAlive() && member->IsInMap(bot),
+                        !member->getAttackers().empty(), member->GetHealthPct() });
+        ai::StandHoldWalkFacts lead;
+        lead.keyOn = true;
+        lead.walking = true;
+        lead.casting = bot->IsNonMeleeSpellCast(false, false, true);
+        lead.healerInDanger = ai::StandWalkHealerInDanger(members, sPlayerbotAIConfig.criticalHealth);
+        if (ai::StandHoldWalksFirst(lead) && ReturnToStayPositionTrigger::IsActive())
+            return true;
+    }
+    // The key first: off (the default) no run table is read and the walk keeps its weight.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true))
+        return false;
+    ai::RunRecallFacts f;
+    f.keyOn = true;
+    f.recalled = TortoiseBots::run::RunRecallOf(bot);
+    if (!f.recalled)
+        return false;
+    for (Unit* attacker : bot->getAttackers())
+        if (attacker && attacker->IsAlive())
+        {
+            f.hasAttacker = true;
+            break;
+        }
+    f.casting = bot->IsNonMeleeSpellCast(false, false, true);
+    if (PlayerbotAI::IsHeal(bot))
+    {
+        Unit* const hurt = AI_VALUE(Unit*, "party member to heal");
+        f.healNeeded = hurt && hurt->GetHealthPct() < sPlayerbotAIConfig.criticalHealth;
+    }
+    // The stay walk's own rule last (its range, hazards, magma, a walk that rests after failures). When the member is back is the
+    // run's to say: it ends the recall.
+    return ai::RunRecallWalksFirst(f) && ReturnToStayPositionTrigger::IsActive();
 }
 
 bool ReturnToPullPositionTrigger::IsActive()

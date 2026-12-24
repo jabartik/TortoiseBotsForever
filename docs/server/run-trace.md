@@ -73,7 +73,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 
 **Hostile sample** (in `frame.mobs`): `g`, `hp` (% of max), `x`, `y`, `z`, `cb`, and when set `tg`, `cs`, `ev` (evading), `cc` (controlled), `thr` (top three threat entries). Hostiles are what the bots fight, target or are attacked by (at most 24 per frame).
 
-**Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s).
+**Events** (`ev`): `death`, `boss_kill`, `combat_on`, `combat_off`, `loot`, `cast_interrupted`, `action_loop` (the same action failed more than 8 times in 10 s), `reaction_step` (an action of the reaction engine, such as `avoid aoe`, started a walk of bot `a`, or could not: `s` the action, `s2` `to x y z` or why the bot stays, `b` the bot's victim). Reaction actions have no `action` records.
 
 **Action outcomes** (`res`): `OK`, `FAILED`, `IMPOSSIBLE`, `USELESS`, `PREREQ`, `VETOED`, `BACKOFF`. `rel` is the relevance after multipliers. A bot repeating the same action with the same outcome and trigger within one second is one record: `t` is the first, `tl` the last, `n` how many.
 
@@ -85,7 +85,7 @@ Every line is a flat JSON object with the same five leading fields: `"v":1` (sch
 
 ```json
 {"v":1,"schema":"bt-trace","run":"r1","src":"server","status":"complete","end_reason":"stop",
- "scope":"party","scope_name":"Aldo","requester":"Aldo","tb_version":"forever-port",
+ "scope":"party","scope_name":"Aldo","requester":"Aldo","tb_version":"0.4.1+0123456789",
  "trace_file":"r1.jsonl","start_unix":1760000000,"end_unix":1760000600,"duration_ms":600000,
  "interval_ms":500,"map":70,"instance":12,
  "counters":{"frames":1200,"events":14,"actions":3100,"party":5,"mobs":22,"deaths":0,"loops":1,

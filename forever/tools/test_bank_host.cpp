@@ -27,6 +27,10 @@
 #include <string>
 #include <vector>
 
+// The hire's exit check (TbPoolBags.cpp, #1314): the test decides what it answers.
+bool g_itemMayLeave = true;
+namespace TortoiseBots { namespace poolbags { bool HireItemMayLeave(Player*, Item*) { return g_itemMayLeave; } } }
+
 namespace
 {
 namespace go = tbhost::guild_orders;
@@ -327,6 +331,15 @@ void TestUnknownItemAndFullBank()
     StageBesideNewtonBurnside();
 
     CHECK_LINE(Ask(g_owner, "bank 999").Joined(), "bank: no '999' in my bags");
+
+    // A hired bot's own kit stays with him: one clear answer, nothing moves.
+    PutInBackpack(2592, 1, 35);
+    g_itemMayLeave = false;
+    CHECK_LINE(Ask(g_owner, "bank 2592").Joined(), "That is part of my kit, I can't give it away.");
+    g_itemMayLeave = true;
+    CHECK(g_bot.backpack.count(35) == 1);
+    CHECK(g_bot.bankTabs[0].contents[0] == nullptr);
+    g_bot.backpack.erase(35);
     CHECK_LINE(Ask(g_owner, "bank -999").Joined(), "bank: no '999' in my bank");
 
     for (uint32_t index = 0; index < g_bot.bankTabs[0].contents.size(); ++index)

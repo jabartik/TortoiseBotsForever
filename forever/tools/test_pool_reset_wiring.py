@@ -115,6 +115,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("s.phase = Phase::Complete;", rebuilding)
         self.assertIn("s.maintenance = false;", rebuilding)
         self.assertLess(rebuilding.index("ApplyGeneration("), rebuilding.index("StartCreate("))
+        self.assertLess(rebuilding.index("lineage::store::Reset(stays,"), rebuilding.index("ApplyGeneration("))
 
     def test_the_preflight_refuses_before_maintenance_and_deletes_nothing(self):
         start = func(RESET, "void PlanAtStartup(")
@@ -237,6 +238,15 @@ class PurgeWiring(unittest.TestCase):
         self.assertIn("PoolPurgeBlocksStart(", paused)
         self.assertNotIn("PauseLatchState", RESET)
 
+    def test_a_release_while_the_claims_are_unknown_goes_to_the_stored_row(self):
+        # pool_reset_check.cpp proves the shared step; this pins that both releases of the module take it first.
+        claims = (ROOT / "forever/src/host/claim/TbClaimLifecycle.cpp").read_text()
+        unclaim = func(claims, "bool ClaimLifecycle::Unclaim(")
+        self.assertLess(unclaim.index('claim::ReleaseStoredWhileUnknown(*this, "bot_guid", botGuidLow);'),
+                        unclaim.index("m_claimedByBotGuid.count(botGuidLow)"))
+        disband = func(claims, "void ClaimLifecycle::OnGuildDisband(")
+        self.assertIn('claim::ReleaseStoredWhileUnknown(*this, "guild_id", guildId);', disband)
+
     def test_the_chat_reply_is_capped(self):
         # A broken read on a big pool would otherwise send one chat line per target.
         purge = func(SCRIPTS, "bool HandlePoolPurge(")
@@ -255,7 +265,7 @@ class PurgeWiring(unittest.TestCase):
         purge_branch = update[update.index("if (s.mode == State::Mode::Purge)"):update.index("if (!ApplyGeneration(s.setting))")]
         self.assertNotIn("StartCreate(", purge_branch)
         self.assertNotIn("ApplyGeneration(", purge_branch)
-        self.assertIn("lineage::store::Reset();", purge_branch)
+        self.assertIn("lineage::store::Reset({}, lineage::store::kPoolIsEmpty)", purge_branch)
 
     def test_a_guild_claim_is_shown_and_refuses(self):
         build = func(RESET, "bool BuildPurgePlan(")
@@ -321,6 +331,7 @@ class Behaviour(unittest.TestCase):
             tmp_path = pathlib.Path(tmp)
             for rel in ("forever/tools/pool_reset_check.cpp",
                         "forever/src/host/pool/TbPoolReset.h", "forever/src/host/pool/TbPoolReset.cpp",
+                        "forever/src/host/claim/TbClaimRead.h",
                         "forever/src/host/pool/TbPoolRegistry.h", "forever/src/host/pool/TbPoolRegistry.cpp",
                         "forever/src/host/pool/TbPoolCreate.h", "forever/src/host/pool/TbPoolCreate.cpp",
                         "forever/src/host/pool/TbPoolDb.h", "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h",

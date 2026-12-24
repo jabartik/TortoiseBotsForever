@@ -104,8 +104,11 @@ class AddonServerSideWiring(unittest.TestCase):
         handle_order = function_body(self.orders_cpp, r"bool HandleOrder\([^\)]*\)\s*\{")
         self.assertIn("if (ai::OrderWakesBot(verb))\n            tbhost::ritualfill::ReleaseForOrder(bot);", handle_order)
         run_body = function_body(self.orders_cpp, r"std::string Run\(Player\* bot, PlayerbotAI\* ai, Order const& o\)\s*\{")
-        self.assertIn("ai::OrderWakesBot(o.verb)", run_body)
-        self.assertIn("ai::OrderStandsBot(o.verb)", run_body)
+        self.assertIn("RunOrderDispatch(o.verb,", run_body)
+        self.assertIn("return RunVerb(bot, ai, o, directSleepMs);", run_body)
+        dispatch = read(HOST / "TbOrderDispatchPure.h")
+        self.assertIn("ai::OrderWakesBot(verb)", dispatch)
+        self.assertIn("ai::OrderStandsBot(verb)", dispatch)
 
     def test_capabilities_reflect_live_features(self):
         reg = function_body(self.verbs_cpp, r"void RegisterAddonVerbsPassthrough\(\)\s*\{")
@@ -121,7 +124,7 @@ class AddonServerSideWiring(unittest.TestCase):
         self.assertIn("ownedBotAutogearEnabled", self.autogear_cpp)
         trailer = function_body(self.roster_cpp, r"void SendTrailer\(Player\* requester\)\s*\{")
         self.assertIn("addonverbs::AppendDynamicVerbCaps(caps);", trailer)
-        self.assertLess(trailer.index("addonverbs::AppendDynamicVerbCaps(caps);"), trailer.index("CapsLine(caps)"))
+        self.assertLess(trailer.index("addonverbs::AppendDynamicVerbCaps(caps);"), trailer.index("CapsLines(caps)"))
         # Documentation sync for capabilities.
         caps_section = self.addon_doc.split("### Capabilities")[1]
         self.assertIn("`focus-mark`", caps_section)

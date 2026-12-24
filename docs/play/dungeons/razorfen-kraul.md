@@ -18,7 +18,7 @@ level: 30
 proof: full run
 proof_date: 2026-12-10
 players_blurb: "The proven route, six bosses and the level-30 proof's limits."
-guide_blurb: "the nine legs, 107 pulls and six bosses, proven at level 30"
+guide_blurb: "the nine legs, 108 pulls and six bosses, proven at level 30"
 ---
 
 # Razorfen Kraul Guide
@@ -30,7 +30,7 @@ server logged no ASSERT.
 
 - **Recommended level:** 30 (25-35 range, the band the plan's own LFG row uses). The proof ran a level-30 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `razorfen_kraul` (9 legs, 449 steps, 107 pulls).
+- **Plan:** `razorfen_kraul` (9 legs, 486 steps, 108 pulls).
 
 Every row of the plan is a walk, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
@@ -83,6 +83,11 @@ pulled with.
 | Agathelos the Raging (4422) | 5 | A plain boss step at the end of the pen floor's packs. | The pen floor's packs are dense; the run pulls them one at a time. |
 | Charlga Razorflank (4421) | 8 | Pulled with 4517 first; it is the plan's last step. | The last fight: the run ends when she dies, so a member left dead afterwards stays dead. |
 
+## Rows for core 0.1.44
+
+Razorfen Kraul: the way as it is walked, gaps crossed by direct steps. Proven by one full run on core 0.1.44 at level 30: 486 of 486 steps, all six bosses, 0 deaths, 0 wipes and
+0 pauses in 101 minutes. Step numbers in the older runs on this page are those of the earlier rows.
+
 ## Known limits
 
 - **Most of the time goes to walking.** Legs 4, 7 and 8 are long detours round the floors this world does not
@@ -121,7 +126,7 @@ run before the run's own limit; the run finished well inside both.
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `205` | The run's time cap, raised from its shipped `180` for the proof. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `205` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the
 whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

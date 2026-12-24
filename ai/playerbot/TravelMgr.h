@@ -253,17 +253,16 @@ namespace ai
 	class EntryTravelDestination : public TravelDestination
 	{
 	public:
-		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { if (entry > 0) creatureInfo = sObjectMgr->GetCreatureTemplate(entry); else goInfo = sObjectMgr->GetGameObjectTemplate(-1 * entry); }
+		EntryTravelDestination(TravelDestinationPurpose purpose, int32 entry) : TravelDestination(), purpose(purpose), entry(entry) { }
 		virtual int32 GetEntry() const override { return entry; }
-		virtual GameObjectTemplate const* GetGoInfo() const { return goInfo; }
-		virtual CreatureTemplate const* GetCreatureTemplate() const { return creatureInfo; }
+		// Looked up by entry at every use, never cached: a reload of the templates replaces the objects.
+		virtual GameObjectTemplate const* GetGoInfo() const { return entry < 0 ? sObjectMgr->GetGameObjectTemplate(-1 * entry) : nullptr; }
+		virtual CreatureTemplate const* GetCreatureTemplate() const { return entry > 0 ? sObjectMgr->GetCreatureTemplate(entry) : nullptr; }
 		virtual TravelDestinationPurpose GetPurpose() const override { return purpose; }
 		bool HasNpcFlag(uint32 flag) { if(GetCreatureTemplate() && (GetCreatureTemplate()->npcflag & flag)) return true; return false; }
 
 		virtual std::string GetShortName() const override;
 	private:
-		CreatureTemplate const* creatureInfo = nullptr;
-		GameObjectTemplate const* goInfo = nullptr;
 		int32 entry = 0;
 		TravelDestinationPurpose purpose = TravelDestinationPurpose::None;
 	};
@@ -272,19 +271,18 @@ namespace ai
 	class QuestTravelDestination : public EntryTravelDestination
 	{
 	public:
-		QuestTravelDestination(TravelDestinationPurpose purpose, uint32 questId, int32 entry) : EntryTravelDestination(purpose, entry), questId(questId) { questTemplate = sObjectMgr->GetQuestTemplate(questId); };
+		QuestTravelDestination(TravelDestinationPurpose purpose, uint32 questId, int32 entry) : EntryTravelDestination(purpose, entry), questId(questId) { };
 
 		virtual bool IsActive(Player* bot, const PlayerTravelInfo& info) const override { return bot->IsActiveQuest(questId); }
 
 		virtual std::string GetTitle() const override;
 
-		virtual bool IsClassQuest() const { return questTemplate->GetAllowableClasses(); }
+		virtual bool IsClassQuest() const { Quest const* quest = GetQuestTemplate(); return quest && quest->GetAllowableClasses(); }
 		virtual uint32 GetQuestId() const { return questId; }
 	protected:
-		virtual Quest const* GetQuestTemplate() const { return questTemplate; }
+		virtual Quest const* GetQuestTemplate() const { return sObjectMgr->GetQuestTemplate(questId); }
 	private:
 		uint32 questId;
-		Quest const* questTemplate;
 	};
 
 	//A quest giver or taker.
@@ -525,7 +523,10 @@ namespace ai
 	{
 	public:
 		TravelMgr() {};
-        ~TravelMgr() { Clear(); };
+        // The static is destroyed at process exit, when the core's ObjectAccessor singleton is already gone and
+        // touching it throws inside the destructor (terminate, 0xC0000409). The destructor frees only what this
+        // object owns; Clear() (player targets too) is for callers while the core is alive.
+        ~TravelMgr() { ClearData(); };
 		void LoadQuestTravelTable();
 		// Rebuilds only the quest relation/objective destinations from the current quest relations, retiring any
 		// in-flight travel target that pointed at a destination being removed.
@@ -648,6 +649,8 @@ namespace ai
 		uint32 GetTaxiNodeZoneId(uint32 taxiNodeId) const;
 	private:
 		void Clear();
+		// Frees only what this manager owns (no core singleton): the destructor's half of Clear().
+		void ClearData();
 		DestinationList GetDestinationsLocked(const PlayerTravelInfo& info, uint32 purposeFlag,
 			const std::vector<int32>& entries, bool onlyPossible, float maxDistance, bool allMaps) const;
 		void SetNullTravelTarget(Player* player) const;

@@ -293,6 +293,14 @@ static void TestSharedHelpers()
         CHECK(hasT2);
         CHECK(!hasT1);
     }
+    // The imp's Firebolt line is its own ladder, not the Blood Pact one ("bolt" and "blood" share a first letter).
+    CHECK(WarlockPetLadder(416, "bolt") != WarlockPetLadder(416, "blood"));
+    CHECK(TopRankAtLevel(*WarlockPetLadder(416, "bolt"), 20) == 7800);
+    {
+        bool firebolt = false;
+        ForEachWarlockWantedSpell(416, 20, [&](PetWantedSpell wanted) { firebolt = firebolt || wanted.spellId == 7800; });
+        CHECK(firebolt);
+    }
     // Spell Lock is a ladder too: a level-52 Felhunter wants rank 2 only, so
     // the check cannot stay true on rank 1 the core already replaced.
     {

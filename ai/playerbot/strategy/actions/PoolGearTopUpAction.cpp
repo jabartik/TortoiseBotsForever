@@ -12,7 +12,7 @@ bool PoolGearTopUpAction::isUseful()
     if (!TortoiseBots::PoolGearTopUpEligible(sPlayerbotAIConfig.poolGearTopUpOnLevel,
             tbs_poolgear::IsPoolBot(bot),
             tbs_poolgear::IsHired(bot),
-            TortoiseBots::ClaimLifecycle::Instance().IsClaimed(bot->GetGUID().GetCounter()),
+            TortoiseBots::ClaimLifecycle::Instance().MayBeClaimed(bot->GetGUID().GetCounter()),
             ai->HasRealPlayerMaster()))
         return false;
 

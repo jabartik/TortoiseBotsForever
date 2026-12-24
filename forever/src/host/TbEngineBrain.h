@@ -19,6 +19,7 @@ class WorldPacket;
 
 namespace TortoiseBots
 {
+struct MovementOrder;           // host/MovementOrderPure.h
 namespace engine
 {
 // Opaque: holds the PlayerbotAI of one bot.
@@ -114,6 +115,9 @@ bool NavFloorUnder(Player* bot, float& z);
 // (`polyZ` is the nearest point's height, `polyDxyYd` its horizontal distance from the bot). False when there is none, no mmap tile is loaded, or this build has no engine.
 bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd);
 
+// NavPolyAround at (x, y) on the bot's map instead of at the bot's own spot.
+bool NavPolyAt(Player* bot, float x, float y, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd);
+
 // #1027: AiPlayerbot.JumpHeightLimit, the deepest drop a map-only floor may be taken for (a deck over deeper terrain is no landing).
 float JumpHeightLimit();
 
@@ -175,10 +179,23 @@ bool ReadTelemetry(Player* bot, Telemetry& out, bool withStrategies = false);
 // getters, so a build or a failed config load reports no engine settings.
 bool ConfigReady();
 
+// Re-reads aiplayerbot.conf and the engine's reloadable run keys (AiPlayerbot.DungeonRun*, including
+// AiPlayerbot.DungeonRunMaxMinutes) after `.reload config`. Called only once ConfigReady(). False when the engine
+// is off or the file could not be read again; the reloaded keys then keep their values.
+bool ReloadRunKeys();
+
 // The engine settings for the Server panel, as JSON object members without braces. Empty when the engine config is
 // not loaded. `ServerBotsJson` feeds SERVER_INFO's `bots` object, `ServerDiagnosticsJson` its `diagnostics` object.
 std::string ServerBotsJson();
 std::string ServerDiagnosticsJson();
+
+// Bot camping summary & remaining shared Camping cooldown (empty / 0 when camps are off or the engine is not built in).
+bool CampEnabled();
+std::string CampSummary(Player* bot);
+uint32 CampCooldownSec(Player* bot);
+
+// Keeps the bot's engine still for a cast the host started (its next step would interrupt it). No-op without a brain.
+void HoldForCast(Player* bot, uint32 castMs);
 
 // The engine's XP multiplier for bots (rates.bot_xp_mult). 1.0 before the engine config is loaded.
 float BotXpRate();
@@ -211,6 +228,10 @@ bool HasActiveTravelTarget(Player* bot);
 
 // True while `.tb travel` holds a pinned travel destination on `bot`.
 bool HasPinnedTravelTarget(Player* bot);
+
+// Puts the bot's engine on the player's movement order. None: left as it is; `follow` only takes a stay or guard off. No-op without a brain.
+constexpr float kGuardReturnYd = 60.0f;
+void HoldMovement(Player* bot, MovementOrder const& order);
 
 struct TbTravelOutcome
 {
@@ -265,7 +286,7 @@ bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet);
 // this writes the cumulative action_counts.csv rows. No-op without the engine or with the key off.
 void DumpActionCounts();
 
-// Per-role GCD gap lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or with the key off.
+// Per-role GCD gap and interrupt latency lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or with the key off.
 std::vector<std::string> TakeReactionMetricLines();
 
 struct BrainDeleter

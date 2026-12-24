@@ -6,6 +6,8 @@
 # row of the plan to this list by point: every move point of the plan is listed, none over 5 yd (leg and seq only say where it was probed). Regenerate it after any change to a move row.
 # Two `hold` lines (TBF #977, leg 12 seq 17 and leg 13 seq 0: the pyramid event's spot) are probed the same way; test_zulfarrak_stairs_event reads them.
 # The two hold lines at (1887.42 1268.07 42.03) (TBF #1055, the crew-guard spot with Bly's crew) are a point of the probed route up the ramp (tbf-953-probe2: a complete route 1889.09 1244.13 -> 1887 1274 passes it), so off_yd is 0; test_zulfarrak_crew_guard reads them.
+# The two stand lines at (1627 887) and (1636 1193) (TBF #1265) are not probed: a party member stood on each point in the live check of 2026-12-23; off_yd is the height difference to that position.
+# The camp stand (1640 1250) (TBF #1265) was probed on the live box on 2026-12-23: floor at z 21.8, a walk from (1652 1220) completes.
 # leg	seq	kind	x	y	z	off_yd	mesh_z
 0	0	move	1252.3	836.4	9.1	0.08	9.18
 1	0	move	1289.9	816.1	9.4	0.54	9.94
@@ -19,6 +21,7 @@
 3	1	move	1520	840	9.5	0.70	10.20
 3	2	move	1535	834	9	0.10	9.10
 3	8	move	1620	880	8.97	0.20	9.17
+3	8	move	1627	887	8.97	0.07	8.90
 3	10	move	1630	878	8.93	0.16	9.09
 4	0	move	1642.018	890.733	10.404	1.32	9.08
 4	1	move	1633	868	10.5	0.48	10.98
@@ -73,6 +76,8 @@
 8	13	move	1685.333	1173.333	8.933	0.05	8.98
 9	0	move	1652.84	1168.99	10.67	0.78	11.45
 9	4	move	1640	1205	9.2	0.28	9.48
+9	3	move	1636	1193	9.2	0.30	8.90
+9	7	move	1640	1250	21.8	0.00	21.80
 9	6	move	1682	1226	9.2	0.45	9.65
 9	11	move	1706.0	1206.0	9.15	0.00	9.15
 9	12	move	1690.667	1199.733	9.433	0.75	8.68

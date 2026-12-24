@@ -185,11 +185,11 @@ void ArcaneMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::flamestrike",
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::blizzard",
         NextAction::array(0, new NextAction("blizzard", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(

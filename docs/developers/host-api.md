@@ -70,7 +70,7 @@ Rules the manager enforces:
 - **A bot is always a free bot when it has no master** and the engine is wanted: it grinds, loots and corpse-runs on its own. A masterless bot without the engine stands still.
 - **A masterless bot that keeps dying is moved out.** On the dead-to-alive transition `BotMgr::TrackLife` calls `relocate::PostRevive` (`host/TbHostRelocate.cpp`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): a pool or otherwise free bot, with no master and no real player in its group, standing where the validated area level exceeds its own by more than five (or in a guarded hostile town, an isolated start zone or a town death loop) after the deaths the rule needs, is teleported once to a validated level-fitting zone; a sub-10 bot woken outside its band is sent home instead. `AiPlayerbot.RelocateHopelessDeaths = 0` turns both off.
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
-- **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out.
+- **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out. An owned (`.bot add`) bot does not wait: it logs out with its owner.
 - **Shutdown.** The world script saves and logs out every bot while the world is still up.
 
 ## 4. Script hooks
@@ -180,7 +180,7 @@ The module reads item and spell data through ForeverCore's own `ItemTemplate` an
 
 - `host/TbItemTemplateHelpers.h` — item facts the core keeps behind accessors or in another table (damage rows, required level, stack size, effect category/spell id, resistances).
 - `host/TbSpellHelpers.h` — classic spell values from the core's `classic_spell_value`/`classic_spell_cost` rows (effect base points, dice, mana), the school index of a school mask, the Classic name for a core-renamed spell, and the immunity/power questions.
-- `host/TbSpellChains.h` — the rank chains (the core's own chain, the SkillLineAbility links and the trainer prerequisite links), so no rank question is answered by name or level.
+- `host/TbSpellChains.h` — the rank chains (the core's own chain, the SkillLineAbility links, the trainer prerequisite links and the module's own links in `host/TbSpellChainLinks.h`, which win over the others; refresh the spell snapshot the guard test reads with `forever/tools/spell_chain_extract.py`), so no rank question is answered by name or level.
 
 Features that do not work yet are listed in `forever/docs/UNPORTED.md`, counted through `host/TbUnported.h`, logged once (`TortoiseBots: not ported yet: <name>`) and printed by `.tb unported`. A helper returns "the action did not happen", never an invented value.
 

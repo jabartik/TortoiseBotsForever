@@ -36,6 +36,10 @@ namespace run
 // StepUnit, StepUnitLoad, UnitResult, UnitCheck, PlanCheck: TbPlanMatch.h (the pure part).
 StepUnitLoad const& LastStepUnitLoad();
 
+// Counts the installs of the unit store (the boot load, every successful `.tb plan reload`): a run that took a binding of it earlier
+// takes it again when this moved (#1265).
+unsigned UnitStoreGeneration();
+
 // The unit rows of a plan, in (leg, seq, idx) order; empty when the plan has none or the rows were not read.
 std::vector<StepUnit> const& UnitsOfPlan(std::string const& plan);
 

@@ -85,6 +85,10 @@ type BotSnapshot struct {
 	// "cooldown", ...); TravelDist the yards left (-1 when idle).
 	TravelStatus string `json:"travel_status,omitempty"`
 	TravelDist   int32  `json:"travel_dist,omitempty"`
+	// Camp is the bot's best campfire and placeable camp features (e.g.
+	// "Journeyman fire · Molten Foundry T3"); omitted when camps are off.
+	Camp            string `json:"camp,omitempty"`
+	CampCooldownSec uint32 `json:"camp_cd_s,omitempty"`
 	// AiVisits counts AI updates since login; AiAgeMs is ms since the last.
 	AiVisits uint32 `json:"ai_visits,omitempty"`
 	AiAgeMs  uint32 `json:"ai_age_ms,omitempty"`
@@ -703,6 +707,12 @@ type View3DUnit struct {
 	PowerType string  `json:"power_type,omitempty"`
 	Target    string  `json:"target,omitempty"`
 	Dead      bool    `json:"dead,omitempty"`
+	// From the commander report (absent from an older module): the verdict letter of the newest action, the
+	// crowd control the unit is under (s c f r), drinking or eating (d e), and whether it moves.
+	Result    string  `json:"result,omitempty"`
+	CC        string  `json:"cc,omitempty"`
+	Rest      string  `json:"rest,omitempty"`
+	Moving    bool    `json:"moving,omitempty"`
 }
 
 // View3DCast is the spell a unit has in hand: the id and name when known, the

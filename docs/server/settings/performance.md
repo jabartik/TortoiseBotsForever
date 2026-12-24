@@ -34,6 +34,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.TickBudgetMaxUs`](#aiplayerbottickbudgetmaxus) | `60000` | How far the self-tuning budget may grow past the two ceilings when the tick has room. |
 | [`AiPlayerbot.TargetWorldTickMs`](#aiplayerbottargetworldtickms) | `100` | The tick length the self-tuning budget aims for. |
 | [`AiPlayerbot.ValueRefreshAtInterval`](#aiplayerbotvaluerefreshatinterval) | `0` | Refreshes cached values at their full interval to save CPU. |
+| [`AiPlayerbot.SharedEnemyScan`](#aiplayerbotsharedenemyscan) | `0` | All of a bot's enemy lists read one shared scan, so none goes stale. |
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
 | [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
 | [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
@@ -58,7 +59,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`PlayerSaveInterval`](#playersaveinterval) | `90000` | How often characters are saved, in milliseconds. |
 | [`GridUnload`](#gridunload--basemaploadallgrids) | `1` | Unload unused grids to save memory. |
 | [`BaseMapLoadAllGrids`](#gridunload--basemaploadallgrids) | `0` | Load every grid of the base maps at startup. |
-| [`Respawn.DynamicMode`](#respawn-dynamicmode) | `1` | Scale respawn timers with the number of players in the zone. |
+| [`Respawn.DynamicMode`](#respawndynamicmode) | `1` | Scale respawn timers with the number of players in the zone. |
 
 ## Bot scheduling and budgets
 
@@ -193,6 +194,21 @@ Values that sense the fight (attackers, aggro, possible targets, hazards, boss t
 
 </details>
 
+### `AiPlayerbot.SharedEnemyScan`
+Bots see enemies around them without delay: all of a bot's enemy lists are filled from one shared search.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+A bot keeps several lists of the enemies around it (targets in sight, targets whether seen or not, everything around, enemies very close). Out of combat a bot searches the world for them at most once a second. With this off, that one clock is shared but the results are not: the list that searched is current and the others keep what they found the last time they were first, which can be many seconds old.
+
+With this on, the bot keeps what its search at [`AiPlayerbot.SightDistance`](combat.md#aiplayerbotsightdistance) found, and every list picks from it, checking again who is alive, how far away they are now, whether they are friendly and whether they are in sight. Out of combat the shared search is at most about a second old. In combat, while dead, hurt, just revived or teleported, or with a player near, a list is searched again at least as often as before. No list is used 1.5 seconds after its search, nothing found before a teleport is used after it, and a follower waiting at a pack keeps looking, so it sees a patrol that takes the pack's place.
+
+To compare, turn on `AiPlayerbot.PerfMonEnabled`: `.tb perf` then prints, per list, the searches made, the reads served from the shared search and the age of what was served.
+
+</details>
+
 ### `AiPlayerbot.TravelPickBudgetUs`
 Microseconds one bot may spend picking a travel destination per AI pass.
 **Default:** `4000` · **Values:** microseconds (`0` = no limit) · **Restart:** needed
@@ -211,7 +227,7 @@ Runs travel destination searches as background work.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, the search over map partitions runs asynchronously instead of on the world thread. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+With this on, the search over map partitions runs asynchronously instead of on the world thread. Searches for quest givers, objectives and takers stay on the world thread either way, so a quest reload is safe. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
 
 </details>
 

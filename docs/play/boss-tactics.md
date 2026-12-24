@@ -48,9 +48,10 @@ fire no rule until their rows land.
   otherwise the seat is skipped, logged once (`rule=stand-skip`), and the bot fights from where it stands. A hold is
   dropped at once when the boss it was for dies or changes entry. A seat is given up after three refused moves, and
   the bot falls back to its ordinary reach. After reaching its seat the bot attacks and casts from there; the hold
-  only stops further movement.
+  only stops further movement. In a dungeon run a stand pull gives no seat from the pull order until the fight is
+  over: the party stays at the stand. Where the pull releases its members to follow the tank, the seats apply again.
 - **One mover at a time**: with any of `DungeonRunTankPost`, `DungeonRunTankPostHealers`, `DungeonRunSeekAura`,
-  `DungeonRunBossSpread` or `DungeonRunAuraTactics` on, a bot obeys one boss mover per tick, in this order: survival
+  `DungeonRunBossSpread` or `DungeonRunAuraTactics` (in a raid with `DungeonRunRaidAuraTactics` too) on, a bot obeys one boss mover per tick, in this order: survival
   (freeze, flee, avoid cast, step behind), tank post, post healer, gather (until the buff lands), the walk to its
   kill-first pick when that pick is out of reach from its seat, its seat, the spread. A lower mover waits instead of
   walking the bot back (`ai/playerbot/BossMovementOwnerPolicy.h`). All five off: each mover acts as before.
@@ -91,7 +92,7 @@ written; his trash-mob rows and the spells our table has no kind for stay out.
 |:---|:---|:---|
 | The Stockade | Hamhock (1717) | interrupt Chain Lightning 421 |
 | Shadowfang Keep | Archmage Arugal (4275) | interrupt Void Bolt 7588 |
-| Blackfathom Deeps | Twilight Lord Kelris (4832) | interrupt Sleep 8399; cleanse Sleep 8399 from a party member (needs `AiPlayerbot.DungeonRunAuraTactics`) |
+| Blackfathom Deeps | Twilight Lord Kelris (4832) | interrupt Sleep 8399; cleanse Sleep 8399 from a party member (needs `AiPlayerbot.DungeonRunAuraTactics`, on by default) |
 
 A boss with no row (Dextren Ward, Kam Deepfury, Targorr, Bazil Thredd, the rest of Shadowfang Keep's bosses,
 Ghamoo-ra, Lady Sarevess, Gelihast, Lorgus Jett, Old Serra'kis, Aku'mai) has nothing his table counters with a
@@ -150,13 +151,45 @@ Bots run boss tactics when all of these hold:
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides
 in combat, so a threat wipe does not cost a bot its seat.
 
+## Boss plans
+
+You can change how the bots play a boss, in dungeons and raids, without asking an admin. The server's own tactics are never touched: your plan sits on top of them, and a reset only removes your plan.
+
+**What you can set, per boss**
+
+| Setting | Choices | What the bots do while that boss fights |
+| :--- | :--- | :--- |
+| Kill order | Default, Adds first, Boss first, Custom | Adds first: the damage dealers leave the boss to the tank while an add is up. Boss first: they stay on the boss and the tanks keep the adds. Custom: the order you gave for this boss's adds and the boss (addon only). |
+| Area spells | Default, No AoE | No area spells. |
+| Fear | Default, Never | No fear effects. |
+| Other crowd control | Default, Never | No sheep, banish, shackle, sap, sleep, trap or charm. |
+| Tank position | Default, Tank here | The tank holding the boss drags it to the spot where you stood when you set it. The bots at range then keep their normal distance instead of the seats that fit the old place. A boss that will not follow (it stands and casts) is fought where it stands. |
+
+A plan can only hold something back: it never turns on something your party has switched off. A fight of several bosses (the Four Horsemen and similar) has one plan for the whole fight, and its kill order is off. A boss whose own rows already place the tank keeps that place. A tank spot is refused on another map, without a walkable route to it, or inside a known hazard.
+
+**Whose plan counts.** The leader's plan counts for the whole group; if the leader is a bot, the plan of the player who commands it. A group without a real player has no plan. Everybody edits their own plan, and it becomes active when they become the leader. Other players' plans are not shown.
+
+**What wins, highest first**
+
+1. Survival and hard rules: running from a danger, standing still, avoid-cast, hold-kill, gate-hold, one-at-a-time, linked-death, needs-aura and the built-in Fankriss, Viscidus and Four Horsemen logic.
+2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target).
+3. Your boss plan.
+4. The orders a bot-led dungeon run gives by itself.
+5. The server's default rows.
+
+A change or a reset works at once, also in combat. If the preferred target cannot be attacked, the bot picks its usual target instead of standing idle. Bots do not announce the plan in chat.
+
+**Where to set it.** In the addon, the Boss plans entry in the left menu works also outside an instance, so you can prepare before a raid. In chat, `.bot tactics` shows the bosses you changed in your instance, `.bot tactics <boss>` shows one, and `.bot tactics <boss> adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset` changes it; `.bot tactics reset all` clears every plan you made. The boss is part of its name (any case; the instance you are in is searched first), its entry number, or `target`. A custom kill order can be set in the addon only. The server switch is `TortoiseBots.Player.BossPlans` (on by default); off, no plan is applied, the plans you made are kept, and the addon hides the entry.
+
 ## Raids
 
 The shared raid kinds read the same table: `spread`, `tank_post`, `hold_kill`, `one_at_a_time`, `linked_death`,
 `threat_successor`, `swap_on_aura`, `taunt_after_cast`, `dispel_priority`, `burn_mana`, `ranged_only`, `use_object`,
 `heal_reserve`, `gate_hold`, `seek_*` (cloud and gather), `carrier` and the protection potion. A GameMaster turns them on with
 `AiPlayerbot.DungeonTactics = 1` (or a commanded group), like the five-man rows. The raid rule kinds keep their own
-opt-in keys, off by default: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window),
+keys, off by default except the first: `AiPlayerbot.DungeonRunAuraTactics` (the aura holds and the swap window; on by default
+since 1.0 in five-man dungeons only: in a raid it also needs `AiPlayerbot.DungeonRunRaidAuraTactics = 1`, off by default
+because the raid behaviour is unproven),
 `AiPlayerbot.DungeonRunTankSwap` (the swap itself), `AiPlayerbot.DungeonRunTankPost` (the posts; `DungeonRunTankPostHoldSpot` enables dragging a held subject back to its post),
 `AiPlayerbot.DungeonRunBossSpread`, `AiPlayerbot.DungeonRunLinkedDeath`, `AiPlayerbot.DungeonRunSeekAura` and
 `AiPlayerbot.RaidReactions` (the ground-cloud dodge). Kill-first, behind and the stand seats need only `DungeonTactics`.

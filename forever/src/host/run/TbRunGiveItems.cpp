@@ -3,22 +3,105 @@
 
 #include "host/run/TbRun.h"
 
+#include "host/TbBackpackSlots.h"
+
+#include "Bag.h"
+#include "Item.h"
+#include "ItemTemplate.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "SharedDefines.h"
+
+// The one give stands in both builds: the free food and water are made with it too (host/TbAutoFood.cpp).
+namespace TortoiseBots
+{
+namespace run
+{
+namespace
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+bool LoanIsLive(uint32 run, uint64 bot);
+#endif
+
+bool InWorldPlayer(Player* player)
+{
+    return player && player->IsInWorld() && !player->IsBeingTeleported() && player->FindMap();
+}
+
+// A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
+{
+    auto const fits = [&](uint8 bag, uint8 slot)
+    {
+        if (bot->GetItemByPos(bag, slot))
+            return false;
+        dest.clear();
+        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
+            dest.front().pos == uint16((bag << 8) | slot);
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
+        if (fits(INVENTORY_SLOT_BAG_0, slot))
+            return true;
+    for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+        if (Bag* bag = bot->GetBagByPos(bagSlot))
+            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+                if (fits(bagSlot, uint8(slot)))
+                    return true;
+    return false;
+}
+}
+
+uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind)
+{
+    if (!InWorldPlayer(bot) || !count)
+        return 0;
+    // A container holds other items and a loot item stores its loot in the database: neither can live in memory alone.
+    ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item);
+    if (!proto || proto->GetInventoryType() == INVTYPE_BAG || proto->GetClass() == ITEM_CLASS_CONTAINER ||
+        proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
+        return 0;
+    ItemPosCountVec dest;
+    if (!EmptySlotFor(bot, item, count, dest))
+        return 0;
+    Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
+    if (!given)
+        return 0;
+    given->SetBinding(true);
+    // The item is never saved: only an ITEM_NEW item inserts its row (Item::SaveToDB; a later ITEM_CHANGED is an UPDATE by
+    // guid, which finds none), and after the store it leaves the save queue. The loot mark keeps every stack out of it
+    // (the core asks the target) and refuses a split, a trade, mail, auction, guild bank, bank deposit and equip of it.
+    // It does not stop the core's move into a bag (CanStoreItem), so the module's own moves ask the registry and leave a
+    // lent item where it is. A position row a later change may still write has no item row, so it is never read (the
+    // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
+    // unused.
+    given->FSetState(ITEM_UNCHANGED);
+    given->m_lootGenerated = true;
+    Item* stored = bot->StoreItem(dest, given, true);
+    if (!stored)
+        return 0;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    RunGivenItems::LoanLive() = &LoanIsLive;
+#endif
+    stored->SetState(ITEM_UNCHANGED, bot);
+    uint64 const guid = stored->GetGUID().GetCounter();
+    RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
+    return guid;
+}
+}
+}
+
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
-#include "host/TbCharStore.h"
-#include "runtime/RunGivenItemRegistry.h"
+#include "host/TbH3.h"
+#include "host/run/TbRunSneak.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
-#include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "Group.h"
-#include "Item.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
-#include "Player.h"
-#include "SharedDefines.h"
 
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -34,11 +117,6 @@ namespace run
 {
 namespace
 {
-bool InWorldPlayer(Player* player)
-{
-    return player && player->IsInWorld() && !player->IsBeingTeleported() && player->FindMap();
-}
-
 // The party as the policy's Member list: the lead bot first (the order everybody reads holders and give orders in), then the rest
 // of the group. An offline bot is skipped; an offline real player counts as a real player with nothing in its bags.
 std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32> const& items)
@@ -93,70 +171,6 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
     return out;
 }
 
-// ForeverCore aborts the world on a statement that names a missing table or column, so every statement on the run's
-// crash ledger asks the schema first: a character database without the migration refuses the give and has nothing to
-// clean up. A probe that could not ask (the pool down) is asked again on the next call.
-bool RunGivenTableReady()
-{
-    static int state = 0;   // 0 = not answered yet, 1 = the table has the columns, -1 = it does not
-    if (state == 0)
-    {
-        bool answered = false;
-        bool const there = TbCharStore::HasColumns("ai_run_given_item", { "item_guid", "guid", "item" }, &answered);
-        if (answered)
-            state = there ? 1 : -1;
-        return there;
-    }
-    return state > 0;
-}
-
-// The crash ledger's row: the row is written before the item is stored, so a crash mid-give leaves it for the bot's
-// login cleanup. A failed statement is the pool's own error line (the item then sits without a row and a later restart
-// leaves it unclaimed).
-void RunGivenRowInsert(uint32 itemGuidLow, uint32 botGuidLow, uint32 item)
-{
-    if (!RunGivenTableReady())
-        return;
-    TbCharStore::Execute("INSERT INTO `ai_run_given_item` (`item_guid`, `guid`, `item`) VALUES (" +
-        std::to_string(itemGuidLow) + ", " + std::to_string(botGuidLow) + ", " + std::to_string(item) + ")");
-}
-
-void RunGivenRowDelete(uint32 itemGuidLow)
-{
-    if (!RunGivenTableReady())
-        return;
-    TbCharStore::Execute("DELETE FROM `ai_run_given_item` WHERE `item_guid` = " + std::to_string(itemGuidLow));
-}
-
-// The run orders only its roster: its leader, or a member it bound. A player-led run's later joiner, and a member whose
-// commander changed, drop out of it at once, so no hand-out or reclaim may reach them.
-bool OnRoster(RunRec const& rec, ObjectGuid guid)
-{
-    return guid == rec.leader || rec.bound.count(guid) != 0;
-}
-
-// The instance and its ledger row go in ONE committed transaction: DestroyItem only marks the item ITEM_REMOVED for the
-// next inventory save, so a crash before that save could load a still-persisted item back with no ledger row left to
-// find it. Deleting the instance rows here makes the removal durable before the ledger row goes with it.
-//
-// The commit runs on the asynchronous path: the core prepares the item deletes for the async connection only
-// (CHAR_DEL_ITEM_INSTANCE and CHAR_DEL_CHAR_INVENTORY_BY_ITEM are CONNECTION_ASYNC), and a direct commit executes the
-// transaction on the synchronous one, where those statements do not exist (Execute asserts on m_mStmt). Both
-// statements and the ledger delete are queued as one transaction, so the database still has both or neither.
-void DropGivenItem(uint32 itemGuidLow)
-{
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    Item::DeleteFromDB(trans, itemGuidLow);
-    Item::DeleteFromInventoryDB(trans, itemGuidLow);
-    if (RunGivenTableReady())
-    {
-        std::string const sql = "DELETE FROM `ai_run_given_item` WHERE `item_guid` = " + std::to_string(itemGuidLow);
-        trans->Append(sql.c_str());
-    }
-    CharacterDatabase.CommitTransaction(trans);
-    RunGivenItems::Erase(itemGuidLow);
-}
-
 Player* PartyBotNamed(Player* lead, std::string const& name)
 {
     if (!lead || !lead->GetGroup())
@@ -169,6 +183,74 @@ Player* PartyBotNamed(Player* lead, std::string const& name)
     }
     return nullptr;
 }
+
+// What the bot AI's use of a loan asks (RunGivenItems::Barred): the run goes on or waits for its release, and the bot is its own.
+bool LoanIsLive(uint32 run, uint64 bot)
+{
+    for (RunRec* rec : All())
+        if (rec->runId == run)
+            return (!Ended(*rec) || rec->releasePending) && RunsBot(*rec, ObjectGuid::Create<HighGuid::Player>(bot));
+    return false;
+}
+}
+
+void SweepRunItems()
+{
+    auto& entries = RunGivenItems::All();
+    for (auto it = entries.begin(); it != entries.end();)
+    {
+        RunGivenItems::Entry& entry = it->second;
+        if (entry.kind == RunGivenItems::Kind::Ration)
+        {
+            ++it;                       // never taken back: nothing to watch (host/TbAutoFood.cpp drops its own)
+            continue;
+        }
+        ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(entry.bot);
+        if (!ObjectAccessor::FindConnectedPlayer(owner))
+        {
+            it = entries.erase(it);     // the item died with the Player object
+            continue;
+        }
+        Player* bot = ObjectAccessor::FindPlayer(owner);
+        if (!InWorldPlayer(bot))
+        {
+            ++it;                       // between two places: the next sweep
+            continue;
+        }
+        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first));
+        if (item)
+            entry.seen = item->GetCount();
+        else if (entry.seen > 1)
+        {
+            // A stack is drunk one at a time, so one that is gone with more left was not used up. Only reported: nothing
+            // of the bot's own is ever taken for it.
+            sLog.outString("TortoiseBots run: a lent stack of item %u is gone from %s with %u not used up: check its bags",
+                entry.item, bot->GetName().c_str(), entry.seen);
+            entry.seen = 0;
+        }
+        if (!entry.takeBack)
+        {
+            ++it;
+            continue;
+        }
+        if (item)                       // not found: used up
+            bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+        it = entries.erase(it);
+    }
+}
+
+Item* LentItemOf(Player* bot, uint32 item)
+{
+    for (auto const& [guid, entry] : RunGivenItems::All())
+        if (entry.bot == bot->GetGUID().GetCounter())
+            if (Item* held = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid)); held && held->GetEntry() == item)
+                return held;
+    return nullptr;
+}
+
+void ForgetGivenItems(ObjectGuid bot)
+{
+    RunGivenItems::ForgetBot(bot.GetCounter());
 }
 
 NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fromStep)
@@ -237,74 +319,67 @@ void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> c
 {
     if (!InWorldPlayer(lead) || !lead->GetGroup())
         return;
-    if (!orders.empty() && !RunGivenTableReady())
-    {
-        sLog.outString("TortoiseBots run: the ai_run_given_item table is missing (run the characters migration): no item is given");
-        return;
-    }
     for (RunItemNeed::GiveOrder const& order : orders)
     {
         if (!order.item || order.bot.empty())
             continue;
         Player* bot = PartyBotNamed(lead, order.bot);
-        if (!InWorldPlayer(bot) || !BotMgr::Instance().IsBot(bot->GetGUID()) || !OnRoster(rec, bot->GetGUID()))
+        if (!InWorldPlayer(bot) || !BotMgr::Instance().IsBot(bot->GetGUID()) || !RunsBot(rec, bot->GetGUID()))
             continue;
         if (bot->HasItemCount(order.item, 1, false))
-            continue;   // its own copy: nothing given, and the take-back never touches it (by item GUID)
-        ItemPosCountVec dest;
-        if (bot->CanStoreNewItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, order.item, 1) != EQUIP_ERR_OK)
+            continue;   // its own copy: nothing given
+        if (!GiveRunItem(bot, order.item, 1, rec.runId, RunGivenItems::Kind::Needed) &&
+            rec.bagsFullLogged.insert(bot->GetGUID()).second)
         {
-            if (rec.bagsFullLogged.insert(bot->GetGUID()).second)
-            {
-                sLog.outString("TortoiseBots run: %s cannot give item %u to %s (no bag space): the leg gate / step pause covers it",
-                    rec.leaderName.c_str(), order.item, bot->GetName());
-                if (!rec.run.note.empty())
-                    rec.run.note += " ";
-                rec.run.note += std::string(bot->GetName()) + "'s bags are full: item " + std::to_string(order.item) +
-                    " not given (the leg gate / step pause covers it)";
-            }
-            continue;
+            sLog.outString("TortoiseBots run: %s cannot give item %u to %s (no bag space): the leg gate / step pause covers it",
+                rec.leaderName.c_str(), order.item, bot->GetName().c_str());
+            if (!rec.run.note.empty())
+                rec.run.note += " ";
+            rec.run.note += std::string(bot->GetName()) + "'s bags are full: item " + std::to_string(order.item) +
+                " not given (the leg gate / step pause covers it)";
         }
-        // The exact instance: created, bound (the core refuses trade, mail and auction of a soulbound item), written to the ledger,
-        // and only then stored in the bot's bags.
-        Item* given = Item::CreateItem(order.item, 1, ItemContext::NONE, bot);
-        if (!given)
-            continue;
-        given->SetBinding(true);
-        uint32 const itemGuidLow = given->GetGUID().GetCounter();
-        RunGivenRowInsert(itemGuidLow, bot->GetGUID().GetCounter(), order.item);
-        Item* stored = bot->StoreItem(dest, given, true);
-        if (!stored || stored->GetGUID().GetCounter() != itemGuidLow)
-        {
-            // Merged into a stack the bot had after all: no instance of the run's own stands in its bags.
-            RunGivenRowDelete(itemGuidLow);
-            continue;
-        }
-        RunGivenItems::Add(itemGuidLow);
-        rec.given[bot->GetGUID()].push_back(RunRec::GivenItem{order.item, itemGuidLow});
     }
 }
 
 void TakeGiven(RunRec& rec, ObjectGuid bot)
 {
-    for (auto it = rec.given.begin(); it != rec.given.end();)
+    RunGivenItems::TakeBack(rec.runId, bot.GetCounter());
+    SweepRunItems();    // at once from a bot in the world: the next count of the bags no longer sees them
+}
+
+bool RunsBot(RunRec const& rec, ObjectGuid guid)
+{
+    if (guid != rec.leader && !rec.bound.count(guid))
+        return false;
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(guid);
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group || !group->IsMember(rec.leader) || !group->IsMember(guid))
+        return false;
+    if (IsPlayerLed(rec))
+        return h3::CommanderGuid(guid) == rec.commander;
+    if (guid != rec.leader)
     {
-        if (!bot.IsEmpty() && it->first != bot)
-        {
-            ++it;
-            continue;
-        }
-        Player* player = ObjectAccessor::FindPlayer(it->first);
-        if (InWorldPlayer(player))
-            for (RunRec::GivenItem const& row : it->second)
-            {
-                if (Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(row.itemGuid)))
-                    player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-                DropGivenItem(row.itemGuid);
-            }
-        it = rec.given.erase(it);
-        if (!bot.IsEmpty())
-            break;
+        // An empty entry is one the run puts back itself (SyncBinding); another commander's is a takeover.
+        ObjectGuid const stored = h3::StoredCommander(guid);
+        return stored.IsEmpty() || stored == rec.leader;
+    }
+    ObjectGuid const commander = h3::CommanderGuid(guid);
+    return commander.IsEmpty() || commander == rec.bindingPlayer || BotMgr::Instance().IsBot(commander);
+}
+
+void TakeLoans(RunRec& rec, ObjectGuid bot)
+{
+    sneakrow::RestoreBot(rec.leader, bot);
+    TakeGiven(rec, bot);
+}
+
+void TakeLostLoans(RunRec& rec)
+{
+    for (uint64 bot : RunGivenItems::Bots(rec.runId))
+    {
+        ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(bot);
+        if (!RunsBot(rec, guid))
+            TakeLoans(rec, guid);
     }
 }
 
@@ -312,8 +387,9 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
 {
     if (!lead)
         return false;
+    std::vector<uint64> const holders = RunGivenItems::Holders(rec.runId, RunGivenItems::Kind::Needed);
     // Nothing held and nothing the current step needs: no party read this tick (most runs have no need rows at all).
-    if (rec.given.empty() && (!rec.giveRun || !rec.run.plan || RunItemNeed::PlanNeedItems(*rec.run.plan, rec.run.step).empty()))
+    if (holders.empty() && (!rec.giveRun || !rec.run.plan || RunItemNeed::PlanNeedItems(*rec.run.plan, rec.run.step).empty()))
         return false;
     RunItemNeed::GiveTickIn in;
     in.giveRun = rec.giveRun;
@@ -322,28 +398,23 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
     in.system = false;      // the host has no system binding under a run; its plan's pauseForPlayer goes back to TickRun
     in.running = rec.run.state == DungeonRun::State::Running && !rec.stopped;
     in.done = Ended(rec) || rec.run.state == DungeonRun::State::Done;
-    for (auto const& entry : rec.given)
-        in.givenBots.push_back(entry.first.GetCounter());
+    for (uint64 bot : holders)
+        in.givenBots.push_back(bot);
     // The run's authorized roster, not every member of the lead bot's group: a bot off the roster (a player-led run's
     // later joiner, a member whose commander changed) may not hold a plan item, so its grants are reclaimed.
-    in.groupBots.push_back(rec.leader.GetCounter());
+    if (RunsBot(rec, rec.leader))
+        in.groupBots.push_back(rec.leader.GetCounter());
     for (auto const& entry : rec.bound)
-        in.groupBots.push_back(entry.first.GetCounter());
+        if (RunsBot(rec, entry.first))
+            in.groupBots.push_back(entry.first.GetCounter());
     RunItemNeed::GiveTickPlan const plan = RunItemNeed::DecideGiveTick(in);
+    RunGivenItems::Kind const needed = RunGivenItems::Kind::Needed;
     for (uint64 left : plan.takeBots)
-    {
-        ObjectGuid found;
-        for (auto const& entry : rec.given)
-            if (entry.first.GetCounter() == left)
-            {
-                found = entry.first;
-                break;
-            }
-        if (!found.IsEmpty())
-            TakeGiven(rec, found);
-    }
+        RunGivenItems::TakeBack(rec.runId, left, &needed);
     if (plan.takeAll)
-        TakeGiven(rec);
+        RunGivenItems::TakeBack(rec.runId, 0, &needed);
+    if (plan.takeAll || !plan.takeBots.empty())
+        SweepRunItems();    // before the give again and the pause's warning read the bags
     if (plan.giveAgain && rec.run.plan)
     {
         // Nothing held any more and no real player (or the key on): give again from the current step.
@@ -352,34 +423,17 @@ bool TickGiven(RunRec& rec, Player* lead, bool realPlayer)
             sPlayerbotAIConfig.dungeonRunGiveItems, sPlayerbotAIConfig.dungeonRunBotKeysForPlayers);
         GiveNeeded(rec, lead, again.give);
     }
-    return plan.takeAll && plan.pauseForPlayer;
-}
-
-void CleanupGivenOnLogin(Player* player)
-{
-    if (!InWorldPlayer(player))
-        return;
-    ObjectGuid const guid = player->GetGUID();
-    for (RunRec* rec : All())
-        if (!Ended(*rec) && rec->given.count(guid))
-            return;     // a live run still owns this bot's items
-    if (!RunGivenTableReady())
-        return;
-    std::string const sql = "SELECT `item_guid` FROM `ai_run_given_item` WHERE `guid` = " + std::to_string(guid.GetCounter());
-    QueryResult rows = TbCharStore::Query(sql);
-    if (!rows)
-        return;
-    std::vector<uint32> itemGuids;
-    do
+    // #1265: a sneak row gets one instance per bot and row, given shortly before it: while the row gathers and waits for the item
+    // (the start's give may have been used up by an earlier sneak row). A bot that holds one keeps it; the take-back ends it with the run.
+    if (rec.giveRun && rec.run.plan && !plan.takeAll && rec.run.state == DungeonRun::State::Running && !rec.stopped &&
+        rec.run.step < rec.run.plan->steps.size() &&
+        rec.run.plan->steps[rec.run.step].kind == ai::PlanStepKind::Sneak &&
+        (rec.run.sneakState.phase == DungeonRun::sneak::Phase::Gather || rec.run.sneakState.phase == DungeonRun::sneak::Phase::Ready))
     {
-        itemGuids.push_back(rows->Fetch()[0].GetUInt32());
-    } while (rows->NextRow());
-    for (uint32 itemGuidLow : itemGuids)
-    {
-        if (Item* item = player->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(itemGuidLow)))
-            player->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-        DropGivenItem(itemGuidLow);
+        std::vector<uint32> const items{ rec.run.plan->steps[rec.run.step].item };
+        GiveNeeded(rec, lead, RunItemNeed::SneakGiveOrders(*rec.run.plan, rec.run.step, ReadNeedParty(lead, items)));
     }
+    return plan.takeAll && plan.pauseForPlayer;
 }
 }
 }
@@ -390,7 +444,12 @@ namespace TortoiseBots
 {
 namespace run
 {
-void CleanupGivenOnLogin(Player*) {}
+void SweepRunItems() {}
+void ForgetGivenItems(ObjectGuid) {}
+bool RunsBot(RunRec const&, ObjectGuid) { return false; }
+void TakeLoans(RunRec&, ObjectGuid) {}
+void TakeLostLoans(RunRec&) {}
+Item* LentItemOf(Player*, uint32) { return nullptr; }
 }
 }
 

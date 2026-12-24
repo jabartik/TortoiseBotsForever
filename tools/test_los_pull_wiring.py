@@ -26,9 +26,9 @@ def body(text, start, end="\n}\n"):
 
 
 class LosPullWiringTest(unittest.TestCase):
-    def test_key_is_off_by_default_everywhere(self):
-        self.assertIn('dungeonRunLosPull = config.GetBoolDefault("AiPlayerbot.DungeonRunLosPull", false);', CONFIG)
-        self.assertRegex(CONF_DIST, r"(?m)^AiPlayerbot\.DungeonRunLosPull = 0$")
+    def test_key_is_on_by_default_everywhere(self):
+        self.assertIn('dungeonRunLosPull = config.GetBoolDefault("AiPlayerbot.DungeonRunLosPull", true);', CONFIG)
+        self.assertRegex(CONF_DIST, r"(?m)^AiPlayerbot\.DungeonRunLosPull = 1$")
         self.assertIn("bool losPull = false;", FACTS_PURE)
 
     def test_key_reaches_the_facts_every_tick(self):
@@ -202,7 +202,7 @@ class LosPullWiringTest(unittest.TestCase):
         self.assertIn("DungeonRun::LosPullPhase::Go", live)                # the move's own phase ...
         self.assertIn("DungeonRun::LosPullPhase::Hold", live)              # ... or the hold it leads to (the queued move may still place its stay)
         self.assertIn("DungeonRun::LosPullHoldIs(rec->run, rec->run.step, o.losSerial)", live)
-        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)")
+        run = body(ORDERS, "std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)")
         i = run.index("if (o.losSerial != 0 && !LosPullMoveLive(bot, o))")
         self.assertIn('return "ok";', run[i:i + 500])                      # never a late refusal the run would pause over
         self.assertLess(i, run.index('if (o.verb == "follow")'))            # before any state change
@@ -218,7 +218,7 @@ class LosPullWiringTest(unittest.TestCase):
         self.assertEqual(RUN_ORDERS.count("batch.Back().losSerial = ctx.losSerial;"), 2)
     def test_a_late_settlement_of_the_sight_move_is_no_pause(self):
         self.assertIn("losMoveOrder", POLICY)
-        refused = body(POLICY, "TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr)")
+        refused = body(POLICY, "TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,")
         i = refused.index("if (!r.losMoveOrder.empty() && order == r.losMoveOrder)")
         self.assertIn("return;", refused[i:i + 250])
         go = refused.index("r.losPhase == LosPullPhase::Go && !r.losOrder.empty()")
@@ -280,7 +280,7 @@ class LosPullWiringTest(unittest.TestCase):
         self.assertIn("ai->InstallSightHold(", place)
         self.assertIn("NoteRunHold(bot, ai, o);", place)
         self.assertNotIn("Reset(", place)
-        run = ORDERS[ORDERS.index("std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o)"):]
+        run = ORDERS[ORDERS.index("std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& directSleepMs)"):]
         stay = run.index('if (o.verb == "stay")')
         shortcut = run.index('act("stay chat shortcut"', stay)
         light = run[stay:shortcut]
@@ -317,7 +317,7 @@ class LosPullWiringTest(unittest.TestCase):
         stay = move.index("DungeonRun::LosMoveFollower::Stay")
         tail = move[stay:]
         ready = tail.index("h3::LosStragglerHoldReady(bot, ctx.losSerial, why)")
-        self.assertNotIn('batch.Add(bot, "stay"', move)                      # nothing about the hold goes through a bot's queue
+        self.assertNotIn('batch.Add(bot, "stay"', tail)                      # nothing about the hold goes through a bot's queue
         preflight = tail.index("if (!PreflightBatch(batch, refusal))")
         self.assertLess(ready, preflight)                                    # every hold knows it can go before any is placed
         apply = tail.index("if (!h3::ApplyLosStragglerHold(bot, ctx.losSerial, why))")
@@ -346,8 +346,8 @@ class LosPullWiringTest(unittest.TestCase):
         # give the follow back. Only an order that takes the movement (its stay gone, a mode back, the claim gone) ends it, as NewerMovementOrder.
         run = body(ORDERS, "std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)")
         self.assertIn("(ai->RunHoldActive() || ai->SightHoldActive() || sightHeld->second.lifted);", run)   # a deferred hold still belongs to the pull
-        self.assertIn("if (!holdOrder && !sightOwned)", run)              # an ordinary hold's claim still ends before the order
-        self.assertIn("std::string const result = RunVerb(bot, ai, o);", run)
+        self.assertIn("if (!holdOrder && !sightOwned && !keepsRunStay)", run)              # an ordinary hold's claim still ends before the order
+        self.assertIn("std::string const result = RunOrderDispatch(o.verb,", run)
         settle = run.index("if (sightOwned && !holdOrder)")
         self.assertIn("DungeonRun::SightHoldExit::NewerMovementOrder", run[settle:])
         self.assertLess(settle, run.index("return result;"))
@@ -540,14 +540,14 @@ class SightHoldOverlayTest(unittest.TestCase):
 
     def test_settings_save_leaves_the_hold_out_and_writes_the_replaced_mode(self):
         save = body(SLICE, "void SaveAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)")
-        collect = save[save.index("auto collect = [ai](BotState state)"):]
+        collect = save[save.index("auto collect = [ai, move, lent](BotState state)"):]
         self.assertIn("ai->SightHoldSnapshot(state, out);", collect)
         self.assertLess(collect.index("ai->SightHoldSnapshot(state, out);"), collect.index("return FormatStrategies(out);"))
         snap = body(AI_CPP, "void PlayerbotAI::SightHoldSnapshot(BotState type, std::vector<std::string>& names) const")
         self.assertIn("BotState::BOT_STATE_NON_COMBAT", snap)
         self.assertIn("BotState::BOT_STATE_REACTION", snap)
         self.assertNotIn("BOT_STATE_COMBAT", snap.replace("BOT_STATE_NON_COMBAT", ""))   # the combat list never carried the stay
-        self.assertIn("ai::SightHoldPersistable(names, sightHold_ == SightHoldState::Installed, sightHold_ != SightHoldState::None,\n        sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);", snap)
+        self.assertIn("ai::SightHoldDebtStands(installed, sightHold_ == SightHoldState::Owed, sightHoldOwedEpoch_, sightHoldEdits_),\n        sightHoldTaken_[type == BotState::BOT_STATE_REACTION ? 0 : 1]);", snap)
         policy = (ROOT / "ai/playerbot/MovementModePolicy.h").read_text()
         self.assertIn("inline void SightHoldPersistable(", policy)
 
@@ -569,7 +569,7 @@ class SightHoldOverlayTest(unittest.TestCase):
         table = [
             ("combat-only, non-combat and reaction edit", AI_CPP, "bool const yieldsHold = namesMovementMode && !sightHoldWriting_"),
             ("another movement order (chat shortcut, .tb order)", ORDERS, "ai->SightHoldActive() ? true : after->second.lifted"),
-            ("an order that leaves the movement alone", ORDERS, "if (!holdOrder && !sightOwned)"),
+            ("an order that leaves the movement alone", ORDERS, "if (!holdOrder && !sightOwned && !keepsRunStay)"),
             ("settings reload", AI_CPP, "DropSightHold();"),
             ("strategy reset", AI_CPP, "// #1248: the rebuild is a wipe the sight hold does not outlive"),
             ("settings save", SLICE, "ai->SightHoldSnapshot(state, out);"),

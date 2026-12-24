@@ -242,5 +242,13 @@ inline bool BotPairMayDuel(bool sameGroup, bool firstMayDuel, bool secondMayDuel
     return !sameGroup && firstMayDuel && secondMayDuel;
 }
 
+// Whether a player's challenge is a stranger's, which the bot refuses. A free pool bot takes anybody's. Any other bot is somebody's: it takes
+// the challenge of its master, of a member of its group, and of its owner (the Battle.net account), a guild bot's claimer or officer, or a
+// GameMaster (`ownerOrGm`, the whisper gate's owner tier). A bot's challenge is judged by the two rules above, not here.
+inline bool DuelChallengerIsStranger(bool challengerIsBot, bool challengerIsMaster, bool freePoolBot, bool sameGroup, bool ownerOrGm)
+{
+    return !challengerIsBot && !challengerIsMaster && !freePoolBot && !sameGroup && !ownerOrGm;
+}
+
 } // namespace world
 } // namespace TortoiseBots

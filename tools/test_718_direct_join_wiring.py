@@ -53,11 +53,31 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         follow_batch = direct[direct.index("Batch batch(ctx.fromRun);"):]
         self.assertIn('batch.Add(bot, "move-direct", false, true, true);', follow_batch)
         self.assertNotIn('batch.Add(bot, "follow", false, false);', follow_batch)
-        self.assertIn("walk = od::FollowerWalk(join,", follow_batch)
+        self.assertIn("od::PlanDirectFollower(true, follower && follower->landed,", follow_batch)
+        self.assertIn("plan.walk = FollowerWalk(plan.join, leadX, leadY, leadZ, x, y, z);", RUN_ORDERS_PURE)
         self.assertIn("batch.Back().directJoin = join == RemoteCommander::DirectJoin::Path ? h3::DirectJoinPath", follow_batch)
         self.assertIn("batch.Back().launchX = walk.launchX;", follow_batch)
         # The whole living party must cross: the order is the run's, every slot must succeed.
         self.assertIn('batch.Add(lead, "move-direct", false, true, true);', follow_batch)
+
+    def test_the_executor_holds_landed_followers_out_of_the_crossing(self):
+        # A follower already on the landing (its position within kArriveYd of the point on the lead's map) is held out of the
+        # crossing batch with a stay, never judged for a join (a denied one included) and never given the lead bot's crossing route.
+        self.assertIn("f.landed = bot->FindMap() == lead->GetMap() &&", RUN_ORDERS)
+        self.assertIn("od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground)",
+            RUN_ORDERS)
+        self.assertIn("if (!f.landed)", RUN_ORDERS)
+        self.assertIn("if (plan.hold)", RUN_ORDERS)
+        self.assertIn('batch.Add(bot, "stay", false, true, true);', RUN_ORDERS)
+        pure = RUN_ORDERS_PURE
+        self.assertIn("inline bool DirectFollowerLanded(", pure)
+        self.assertIn("inline DirectFollowerPlan PlanDirectFollower(", pure)
+        judge = body(pure, "inline Judged JudgeDirect(", "\n}\n")
+        self.assertIn("if (f.landed)", judge)
+        self.assertIn("plan.hold = true;", pure)
+        self.assertIn("RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ)", pure)
+        rcp = (ROOT / "runtime/RemoteCommanderPolicy.h").read_text()
+        self.assertIn("dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd", rcp)
 
     def test_the_refusal_is_the_tortoisebots_wording(self):
         judge = body(RUN_ORDERS_PURE, "inline Judged JudgeDirect(", "\n}\n")
@@ -84,6 +104,50 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         self.assertIn("SegmentPrefixRefusedOnMap(map, lineFrom.x, lineFrom.y, lineFrom.z, landing.x, landing.y, landing.z)", move)
         # The lead's own straight walk keeps its stay branch.
         self.assertIn("ai->SetMovementStrategy(\"stay\");", move)
+
+    def test_the_executor_rechecks_a_queued_landing_decision(self):
+        # Review r5 H2: the landing coordinates and instance travel with the queued order; the stay and the crossing
+        # both re-check landing where they run, before holding or building a route back to the launch.
+        self.assertIn("bool directHold = false;", ORDERS_API)
+        direct = body(RUN_ORDERS, "if (p.direct)", "\n    h3::OrderSpec leadComeSpec;")
+        hold = direct[direct.index("if (plan.hold)"):direct.index("od::DirectWalk const& walk")]
+        self.assertIn('batch.Add(bot, "stay", false, true, true);', hold)
+        self.assertIn("batch.Back().directHold = true;", hold)
+        self.assertIn("batch.Back().x = p.x;", hold)
+        self.assertIn("batch.Back().y = p.y;", hold)
+        self.assertIn("batch.Back().z = ground;", hold)
+        self.assertIn("batch.Back().map = lead->GetMapId();", hold)
+        self.assertIn("batch.Back().instance = lead->GetInstanceId();", hold)
+        stay = body(ORDERS, 'if (o.verb == "stay")', 'if (o.verb == "come"')
+        self.assertIn("if (o.directHold)", stay)
+        self.assertIn("PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId())", stay)
+        self.assertIn("DirectFollowerOnLanding(", stay)
+        self.assertIn("DirectFollowerExecution(true, onLanding)", stay)
+        self.assertIn('return "fail:not-landed";', stay)
+        self.assertLess(stay.index('return "fail:not-landed";'), stay.index('act("stay chat shortcut"'))
+        move = body(ORDERS, 'if (o.verb == "move-direct")', 'if (o.verb == "pullback")')
+        branch = move[move.index("if (o.directJoin != DirectJoinNone)"):
+                      move.index("if (run::liquid::SegmentPrefixRefusedOnMap(map")]
+        self.assertIn("DirectFollowerOnLanding(", branch)
+        self.assertIn("DirectFollowerExecution(false, landed)", branch)
+        # Review r7: the landed-while-queued follower is held like one landed at dispatch (queued movement dropped, a stay
+        # recorded as the run's hold), never left under its old follow or movement order.
+        self.assertIn("DirectFollowerPlacesHold(", branch)
+        held = branch[branch.index("DirectFollowerPlacesHold("):branch.index("G3D::Vector3 const from(")]
+        self.assertIn("ai->DropQueuedMovementOrders();", held)
+        self.assertIn('act("stay chat shortcut"', held)
+        self.assertIn("NoteRunHold(bot, ai, hold);", held)
+        self.assertIn('hold.verb = "stay";', held)
+        self.assertIn('return stayed ? "ok" : "fail:stay";', held)
+        self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("PathGenerator path"))
+        self.assertLess(branch.index("DirectFollowerOnLanding("), move.index("SegmentPrefixRefusedOnMap(map"))
+        self.assertIn("order.directHold = spec.directHold;", ORDERS)
+        self.assertIn("hold.spec.directHold = run::LiftedHoldReplayDirectHold(o.directHold);", ORDERS)
+        self.assertIn("inline bool DirectFollowerOnLanding(", RUN_ORDERS_PURE)
+        self.assertIn("inline DirectFollowerExec DirectFollowerExecution(", RUN_ORDERS_PURE)
+        self.assertIn('if (result == "fail:not-landed")', RUN_ORDERS_PURE)
+        policy = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
+        self.assertIn('answer.compare(0, 11, "not-landed:") == 0', policy)
 
 
 if __name__ == "__main__":

@@ -54,6 +54,7 @@
 #include "playerbot/CastCancelLog.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
+#include "playerbot/strategy/actions/RpgCampAction.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ReactionMetricsPolicy.h"
@@ -69,6 +70,7 @@
 #include "playerbot/strategy/values/PositionValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "PlayerbotAIStorage.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/BotManager.h"
 #include "runtime/HireLifecycle.h"
 #include "runtime/PoolBotIdentityPolicy.h"
@@ -505,6 +507,11 @@ bool ConfigReady()
     return g_configReady;
 }
 
+bool ReloadRunKeys()
+{
+    return sPlayerbotAIConfig.ReloadDungeonRunKeys();
+}
+
 float BotXpRate()
 {
     return g_configReady ? sPlayerbotAIConfig.playerbotsXPrate : 1.0f;
@@ -586,6 +593,24 @@ bool HasPinnedTravelTarget(Player* bot)
     ai::Value<ai::TravelTarget*>* value = pai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target");
     ai::TravelTarget* target = value ? value->Get() : nullptr;
     return target && target->IsTbPinned();
+}
+
+void HoldMovement(Player* bot, MovementOrder const& order)
+{
+    PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!pai || !pai->GetAiObjectContext())
+        return;
+    std::string const word = order.On(bot->GetMapId());
+    bool const holding = pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    if (word.empty() || (word == "follow" && !holding))
+        return;
+    pai->SetMovementStrategy(word);
+    pai->ChangeStrategy(word == "guard" ? "-stay" : "-guard", BotState::BOT_STATE_ALL);
+    // A guard goes back to its post when that is near; else both hold where the bot stands, never at a point an old save gave back.
+    if (word != "follow")
+        pai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[word].Set(
+            word == "guard" && bot->GetExactDist(order.x, order.y, order.z) <= kGuardReturnYd
+                ? ai::WorldPosition(order.map, order.x, order.y, order.z, bot->GetOrientation()) : ai::WorldPosition(bot));
 }
 
 TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, float z)
@@ -790,6 +815,31 @@ std::string ServerBotsJson()
     return ss.str();
 }
 
+bool CampEnabled()
+{
+    return g_configReady && sPlayerbotAIConfig.campEnabled;
+}
+
+std::string CampSummary(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return {};
+    return ai::camp::CampSummaryFor(bot);
+}
+
+uint32 CampCooldownSec(Player* bot)
+{
+    if (!CampEnabled() || !bot)
+        return 0;
+    return ai::camp::CampCooldownSec(bot);
+}
+
+void HoldForCast(Player* bot, uint32 castMs)
+{
+    if (PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->SetActionDuration(castMs + 500);
+}
+
 std::string ServerDiagnosticsJson()
 {
     if (!g_configReady)
@@ -955,6 +1005,7 @@ void Tick(Brain* brain, uint32 diff)
         DeliverCastResults(brain);
         DeliverChat(brain);                                        // S1-R2: the chat lines the hook queued since the last step
         TortoiseBots::h3::BeforeEngineTick(brain->bot, brain->ai);   // H3: the bot's queued orders, before its tick
+        TortoiseBots::bossplan::BeforeTick(brain->bot, brain->ai);
         {
             Group* const group = brain->bot->GetGroup();
             ObjectGuid const groupGuid = group ? group->GetGUID() : ObjectGuid();
@@ -1062,14 +1113,19 @@ bool NavFloorUnder(Player* bot, float& z)
 
 bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
 {
+    return bot && NavPolyAt(bot, bot->GetPositionX(), bot->GetPositionY(), z, rangeYd, heightYd, polyZ, polyDxyYd);
+}
+
+bool NavPolyAt(Player* bot, float x, float y, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd)
+{
     if (!bot)
         return false;
-    ai::WorldPosition probe(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), z);
+    ai::WorldPosition probe(bot->GetMapId(), x, y, z);
     if (!probe.isMmapLoaded(bot->GetInstanceId()) || !probe.ClosestCorrectPoint(rangeYd, heightYd, bot->GetInstanceId()))
         return false;
     polyZ = probe.getZ();
-    float const dx = probe.getX() - bot->GetPositionX();
-    float const dy = probe.getY() - bot->GetPositionY();
+    float const dx = probe.getX() - x;
+    float const dy = probe.getY() - y;
     polyDxyYd = std::sqrt(dx * dx + dy * dy);
     return true;
 }
@@ -1445,7 +1501,11 @@ std::vector<std::string> TakeReactionMetricLines()
 {
     if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
         return {};
-    return ai::reaction::FormatWindowLines(ai::reaction::GlobalReactionAggregator().TakeSnapshot());
+    ai::reaction::ReactionAggregator& agg = ai::reaction::GlobalReactionAggregator();
+    std::vector<std::string> lines = ai::reaction::FormatWindowLines(agg.TakeSnapshot());
+    for (std::string& line : ai::reaction::FormatKickWindowLines(agg.TakeKickSnapshot()))
+        lines.push_back(std::move(line));
+    return lines;
 }
 }
 }
@@ -1479,6 +1539,7 @@ void NoteThrown(Brain*, uint32, bool) {}
 void RunOnAfterJump(Brain*, Player*) {}
 bool NavFloorUnder(Player*, float&) { return false; }
 bool NavPolyAround(Player*, float, float, float, float&, float&) { return false; }
+bool NavPolyAt(Player*, float, float, float, float, float, float&, float&) { return false; }
 float JumpHeightLimit() { return 60.0f; }
 float PoolNearPlayerYd() { return 0.0f; }
 bool InFlight(Brain*) { return false; }
@@ -1490,8 +1551,13 @@ std::string InjectSpellDelay(Player*, uint32) { return "this build has no engine
 std::vector<std::string> Describe(Brain const*) { return { "engine: not built with the slice" }; }
 bool ReadTelemetry(Player*, Telemetry& out, bool /*withStrategies*/) { out = Telemetry{}; return false; }
 bool ConfigReady() { return false; }
+bool ReloadRunKeys() { return false; }
 std::string ServerBotsJson() { return {}; }
 std::string ServerDiagnosticsJson() { return {}; }
+bool CampEnabled() { return false; }
+std::string CampSummary(Player*) { return {}; }
+uint32 CampCooldownSec(Player*) { return 0; }
+void HoldForCast(Player*, uint32) {}
 float BotXpRate() { return 1.0f; }
 LootBoostRates BotLootBoostRates() { return LootBoostRates(); }
 void NoteBotSelfKill(Player*) {}
@@ -1499,6 +1565,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
+void HoldMovement(Player*, MovementOrder const&) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
     return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };

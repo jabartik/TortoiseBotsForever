@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 using TortoiseBots::run::HoldFate;
 using TortoiseBots::run::HoldFateNote;
@@ -19,6 +20,7 @@ using TortoiseBots::run::RunHoldLiftedInFight;
 using TortoiseBots::run::RunHoldLiftedInFightForLead;
 using TortoiseBots::run::RunHoldKeptForRetreat;
 using TortoiseBots::run::RunHoldRestoresDefault;
+using TortoiseBots::run::RunHoldRunLive;
 using TortoiseBots::run::RunHoldRetreatExcluded;
 using TortoiseBots::run::RunLeadEngageLiftMatches;
 using TortoiseBots::run::RunLeadEngageRetryAllowed;
@@ -117,6 +119,15 @@ int main()
     // Out of a fight the default is safe.
     CHECK(RunHoldRestoresDefault(true, false));
 
+    // A run that ended while something still attacks the party (its end-fight) still owns that fight: a held tank is freed for it and
+    // gets no `follow` to a far commander. Args: ended, stopped, done, endFight.
+    CHECK(RunHoldRunLive(false, false, false, false));
+    CHECK(!RunHoldRunLive(true, false, true, false));
+    CHECK(!RunHoldRunLive(true, true, false, false));
+    CHECK(!RunHoldRunLive(false, false, true, false));
+    CHECK(RunHoldRunLive(true, false, true, true));
+    CHECK(!RunHoldRestoresDefault(RunHoldRunLive(true, false, true, true), true));
+
     // A lifted hold goes back only while the same run is still running on the step that placed it.
     CHECK(RunHoldFate(true, 7, 7, true, 3, 3) == HoldFate::PutBack);
     // A step that moved on drops it: the order names a point the run has left.
@@ -179,6 +190,22 @@ int main()
     CHECK(LiftedHoldReplayToken(true, 7) == 7);
     CHECK(LiftedHoldReplayToken(true, 0) == 0);
     CHECK(LiftedHoldReplayToken(false, 7) == 0);
+
+    // Review r6 (point 2): a replayed hold is a plain stay where the follower stands; the landing check is the first order's.
+    using TortoiseBots::run::LiftedHoldReplayDirectHold;
+    CHECK(!LiftedHoldReplayDirectHold(true));
+    CHECK(!LiftedHoldReplayDirectHold(false));
+
+    // TortoiseBots.Run.StandHoldOwnsTank: the run's `attack` chase left the lead on his walk back, then a pack by the runner's
+    // way withdraws it with a party-wide `follow`. For the lead that is a `stay` at his present spot, over his return point:
+    // he is left out; the followers still withdraw.
+    using TortoiseBots::run::RunFollowVerb;
+    CHECK(std::strcmp(RunFollowVerb(true, true, true), "") == 0);
+    CHECK(std::strcmp(RunFollowVerb(true, false, true), "follow") == 0);
+    CHECK(std::strcmp(RunFollowVerb(true, true, false), "stay") == 0);
+    CHECK(std::strcmp(RunFollowVerb(true, false, false), "follow") == 0);
+    // A player-led run and a player's own order: everybody follows.
+    CHECK(std::strcmp(RunFollowVerb(false, true, true), "follow") == 0);
 
     std::printf("ok: %d checks\n", checks);
     return 0;

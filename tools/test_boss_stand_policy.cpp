@@ -1536,6 +1536,17 @@ int main()
         CHECK(!StandHoldBossGone(unset, false, false));
     }
 
+    // #1265: a stand pull's fight-back at the boss, fight point (97, 178): the two ranged seats of the row lie 33 and 45 yd
+    // from it, past every stand-pull leash. An armed leash takes the seat; with none, and in a raid, the seat stays.
+    {
+        CHECK(std::hypot(125.7f - 97.0f, 161.05f - 178.0f) > 30.0f);
+        CHECK(std::hypot(135.18f - 97.0f, 154.91f - 178.0f) > 30.0f);
+        CHECK(StandLeashTakesSeat(true, false, false));
+        CHECK(!StandLeashTakesSeat(true, true, false));   // the leash released its members: the seat is theirs again
+        CHECK(!StandLeashTakesSeat(false, false, false));
+        CHECK(!StandLeashTakesSeat(true, false, true));
+    }
+
     std::cout << "All boss stand policy tests passed.\n";
     return 0;
 }

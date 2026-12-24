@@ -182,7 +182,9 @@ TortoiseBots.Pool.Reset = "always"           # every startup: development only
 - A guild led by a pool character has any member outside the pool (including a member with no character row).
 - A target owns an auction listing (the core's character deletion does not remove listings).
 - A target account carries a player session.
-- A database read does not answer.
+- A database read does not answer, including a registry read that returns no rows while the registry is not proven empty (a purge refuses the same way).
+
+A question without an answer is never read as "no" later on either: if the database does not say whether a table with a bot's rows or guild gold exists, the reset stops before it deletes that character. If it does not say whether the pool is paused, the pool stays paused until `.tb pool start` or a restart.
 
 Unlike the Turtle build, there is no auction settlement phase: the reset refuses a target with a live listing instead of refunding bidders.
 
@@ -190,7 +192,7 @@ Unlike the Turtle build, there is no auction settlement phase: the reset refuses
 
 - The pool characters and their progress: levels, equipment, bags, bank, quests, professions. Deletion goes through the core's own character deletion.
 - The `tb_pool_character` rows for those targets, then the row's state changes to the new generation.
-- The `tortoise_bots_lineage` rows: every lineage alt the pool rolled. A reset is the only thing that clears them; the [population settings](settings/world-population.md) describe the lineages.
+- The `tortoise_bots_lineage` rows of the deleted characters; a bot the reset leaves out or keeps (in a party with a player, mastered, guild-claimed) keeps its row. A reset or a [purge](#retiring-the-pool) is the only thing that clears them; the [population settings](settings/world-population.md) describe the lineages.
 
 Login accounts are **not** deleted by a reset; the refill creates new characters on the accounts the registry already holds (or new pool accounts when it needs more). Player accounts and characters are never touched.
 
@@ -202,7 +204,7 @@ Login accounts are **not** deleted by a reset; the refill creates new characters
 4. Stop the world cleanly.
 5. Set `TortoiseBots.Pool.Reset = "once:<token>"` (and keep `Pool.Enable = 1`, `CreatePerMinute > 0`).
 6. Start the world and watch the server log and `.tb pool status`. The status line ends with `reset=<mode> phase=<phase> targets=<n> applied=<generation>`.
-7. Leave the token in place; a later start with the same token does nothing.
+7. Leave the token in place; a later start with the same token does nothing, and the server log says the token is used. The next reset needs a new token, also for bots this one left out.
 
 ## Retiring the pool
 

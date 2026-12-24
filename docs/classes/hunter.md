@@ -27,17 +27,18 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 ### Beast Mastery & Marksmanship (Ranged DPS)
 - Opens with *Hunter's Mark* and *Auto Shot*. With a living tank in the group the mark goes only on the mob the tank is fighting.
 - *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Bots keep a level-fitting ammo stack topped up on login, on level-up and while playing, and a hunter below level 5 whose ranged slot is empty gets the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
-- Fires *Aimed Shot* (Marksmanship, once trained, within range) or *Arcane Shot* on cooldown.
-- On Forever, a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* above *Aimed Shot*: a 4.5-second cast on its own 15-second cooldown, so it fires first when both are ready and *Aimed Shot* fills the gap. Both rows exist only in the Forever build.
+- A bot takes a weapon of the other ammunition kind by itself only when it can feed it: where the server refills its ammunition (the `item` cheat, outside a dungeon run, with a bag slot free for the new stack) it swaps freely; a hunter without that cheat, or in a run, stays with his kind of ammunition until he has 100 rounds of the other (or his worn weapon cannot shoot).
+- Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, *Arcane Shot* stops below 20% mana (40% inside dungeons and raids).
+- On Forever, a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* below *Aimed Shot* and *Arcane Shot*: a 4-second cast on its own 15-second cooldown, so it fires only while both are cooling down (or *Arcane Shot* is held back for mana). Both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
 - Uses *Multi-Shot* only when the splash around the target catches a second fighting enemy, and never into a crowd-controlled mob standing beside it.
-- Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs remain in the area or a mob under the party's crowd control stands in it.
+- Channels *Volley* against grouped mobs, cancelling the channel if fewer than 2 mobs (not counting enemies immune to it) remain in the area. *Volley* is not started while a mob under the party's crowd control stands in its area (8-yard blast plus 2 yards, 5 yards for a sheep), and the running channel is looked at every half second with the same reach: it stops when a crowd-controlled mob comes inside it or when no enemy that fights the group has stood in the blast for 1 second. It is also not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards. *Flare* does no damage and is never held back. Every rank may be cast at a hostile target (the cast gate used to refuse it as a friendly spell).
 - Multi-Shot and Volley respect [party threat back-off](overview.md#shared-bot-behaviors) when holding 50% or more of the tank's threat.
 - Keeps *Serpent Sting* ticking on high-health targets (skipping targets near death).
 - Replaces Serpent Sting with *Viper Sting* when the hunter's mana is below 50% and the target has mana (10% or more); a `.bot choice <bot> sting ...` order overrides this gate.
-- [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#bot-choice) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.
+- [`.bot choice <bot> sting <serpent|scorpid|viper|auto>`](../play/commands/bot-panel.md#choices) orders one sting per hunter: it goes on any target without a sting, and the automatic Serpent and Viper rows stand down while it is set.
 - Beast Mastery activates *Bestial Wrath* on cooldown. *Rapid Fire* fires for all specs on cooldown.
-- Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. On ForeverCore no trainer teaches the Viper (415423), so the switch only fires for a hunter that has been given the spell (see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#bot-choice) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
+- Switches between *Aspect of the Hawk* for damage and *Aspect of the Viper* when low on mana. On ForeverCore no trainer teaches the Viper (415423), so the switch only fires for a hunter that has been given the spell (see [Custom abilities](#custom-abilities)). [`.bot choice`](../play/commands/bot-panel.md#choices) orders one aspect per hunter instead; the Hawk upkeep and the low-mana Viper switch both stand down.
 - Threat handling (Feign Death, Disengage, multi-mob kiting): see [Threat drops](#threat-drops).
 
 ### Survival (Melee / Ranged Hybrid)
@@ -70,7 +71,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - When the pet is already fighting a hostile creature while the hunter is out of combat — for example after *Feign Death* dropped the hunter's combat and threat — the hunter attacks the pet's target again and rejoins the fight.
 - Sends pets to attack the primary target, holding them back for about two seconds after the group enters combat so a grouped tank can build a lead first (solo hunters and tankless groups send the pet in at once).
 - Casts *Mend Pet* below 40% in combat (channeled, below rotation shots in priority) and below 70% out of combat.
-- Controls pets in Defensive stance. Solo hunters keep *Growl* on autocast; when grouped with a tank, *Growl* is automatically disabled and the pet uses *Cower* on threat spikes — as soon as the pet's threat on the target passes the tank's, before the mob turns on the pet.
+- Controls pets in Defensive stance. Solo hunters keep *Growl* on autocast; when grouped with a tank, *Growl* is automatically disabled and the pet uses *Cower* on the mob it holds on threat spikes — as soon as the pet's threat on the target passes the tank's, before the mob turns on the pet.
 - When an enemy is crowd-controlled, pets are strictly prevented from attacking the controlled target (except a skull-marked focus target).
 
 </details>
@@ -95,7 +96,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - **Combat Traps:**
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
-- **Flare:** a hunter with *Flare* learned casts it at a hidden enemy within 30 yards — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid.
+- **Flare:** a hunter with *Flare* learned throws it at the ground where a stealthed or invisible enemy was last seen — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid. It only throws when an enemy that fights the group (or that was seen in the last 10 seconds) is hidden now and its last seen spot is within 30 yards, remembers spots only for the attackers it already tracks, and never throws without such an enemy.
 
 ---
 

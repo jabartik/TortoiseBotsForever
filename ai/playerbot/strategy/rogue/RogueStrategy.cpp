@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "host/run/TbRunPlan.h"  // RunRoleOf
+#include "Map.h"
 #include "RogueMultipliers.h"
 #include "RogueStrategy.h"
 
@@ -463,6 +465,11 @@ void RogueStealthStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "unstealth",
         NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+
+    // Above the openers: they had their window.
+    triggers.push_back(new TriggerNode(
+        "stealth party fight",
+        NextAction::array(0, new NextAction("unstealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -476,6 +483,11 @@ void RogueStealthStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& trigge
     triggers.push_back(new TriggerNode(
         "unstealth",
         NextAction::array(0, new NextAction("unstealth", ACTION_NORMAL), NULL)));
+
+    // Above the openers: they had their window.
+    triggers.push_back(new TriggerNode(
+        "stealth party fight",
+        NextAction::array(0, new NextAction("unstealth", ACTION_HIGH), NULL)));
 }
 
 void RogueStealthPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -604,6 +616,13 @@ public:
             (actionName == "dps assist") ||
             (actionName == "select new target") ||
             (actionName == "follow") ||
+            // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
+            // and takes nobody out of stealth.
+            (actionName == "return to stay position") ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. In a
+            // bot-led dungeon run only: elsewhere a slot is read against no idle pack (FormationIdlePacksRead).
+            ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
+                bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "reach sap") ||

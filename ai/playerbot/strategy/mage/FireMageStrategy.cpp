@@ -55,9 +55,11 @@ void FireMageStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "heating up",
         NextAction::array(0, new NextAction("pyroblast", ACTION_HIGH + 2), NULL)));
 
+    // The build takes Missile Barrage and Fireball gives the proc: a free,
+    // faster Arcane Missiles channel before the next Fireball.
     triggers.push_back(new TriggerNode(
-        "pyroblast",
-        NextAction::array(0, new NextAction("pyroblast", ACTION_NORMAL + 1), NULL)));
+        "missile barrage",
+        NextAction::array(0, new NextAction("arcane missiles", ACTION_NORMAL + 1.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "fire spells locked",
@@ -175,7 +177,7 @@ void FireMageAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("arcane explosion", ACTION_HIGH + 1.5f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "ranged medium aoe",
+        "ranged medium aoe::flamestrike",
         NextAction::array(0, new NextAction("flamestrike", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(

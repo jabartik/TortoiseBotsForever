@@ -553,6 +553,40 @@ static void TestRethrowCarriesApex()
     CHECK(!kb::RethrowCarriesApex(true, false, false, false)); // not flying: nothing to carry
 }
 
+// A replacement knockback that starts and finishes between watcher updates: the bot is already out of the fall's column on
+// the same instance without a teleport, so the watcher lands it from the carried apex at where it is now. A teleport,
+// another map or instance, the fall itself, and a flight still in the air are not this case.
+static void TestFinishedReplacementSeenAsLanding()
+{
+    CHECK(kb::FinishedReplacement(true, false, false, false, true, false));
+    CHECK(!kb::FinishedReplacement(true, false, false, false, false, false));  // still on the fall's column: no move to charge
+    CHECK(!kb::FinishedReplacement(true, true, false, false, true, false));    // a teleport never carries
+    CHECK(!kb::FinishedReplacement(false, false, false, false, true, false));  // another map or instance is not this throw
+    CHECK(!kb::FinishedReplacement(true, false, true, false, true, false));    // still flying: the Start path carries it
+    CHECK(!kb::FinishedReplacement(true, false, false, true, true, false));    // the grounding fall is not a re-throw
+    // A fall grounded into water finished unseen: a bot found on dry ground later is not charged the old apex.
+    CHECK(!kb::FinishedReplacement(true, false, false, false, true, true));
+    // The teleport flag can be missed: a drop no fall could have made counts as the teleport (the call site passes both).
+    {
+        bool const flagMissed = false;
+        bool const fellTooFast = kb::FasterThanAFall(20.0f, 0.0f, 100);
+        CHECK(fellTooFast);
+        CHECK(kb::FinishedReplacement(true, flagMissed, false, false, true, false));                  // the old call: a landing is seeded
+        CHECK(!kb::FinishedReplacement(true, flagMissed || fellTooFast, false, false, true, false));  // the fixed call: none
+    }
+    kb::Sample ground = Ground(1, 429, 18.0f, 10.0f, -3.4f, 2500);
+    kb::State state;
+    kb::SeedFinishedReplacement(state, ground, 20.0f);
+    kb::Step land = kb::Observe(state, ground, Dry);
+    CHECK(land.kind == kb::Kind::Land && land.chargesFall);
+    CHECK(land.apexZ > 19.9f && land.landZ < -3.3f);
+    CHECK(kb::Observe(state, ground, Dry).kind == kb::Kind::None);      // reported once
+    kb::State wet;
+    kb::SeedFinishedReplacement(wet, ground, 20.0f);
+    kb::Step wetLand = kb::Observe(wet, ground, Wet);
+    CHECK(wetLand.kind == kb::Kind::Land && !wetLand.chargesFall && wetLand.apexZ > 19.9f);
+}
+
 // The probe-only floor (the map lookup failed): the missing test for the review LOW, with the floor at 0 and a 10 yd drop.
 static void TestProbeOnlyFloorAtZero()
 {
@@ -612,6 +646,54 @@ static void TestSpentFallRelease()
     CHECK(!kb::ReleaseProbeDue(128, 0xFFFFFF00u));       // across the wrap: 0.4 s elapsed
 }
 
+// Stratholme step 36: the priest stood at 132.4 under the 133.6 ramp, with nothing but the terrain at 79.2 below; the knockback
+// was aimed there. It is put on the ramp; standing on the ramp the same throw is left alone.
+static void TestThrownFromUnderAFloorIsPutBack()
+{
+    kb::Net net;
+    net.on = net.thrown = net.botSession = net.instanceMap = net.withParty = net.alive = true;
+    auto floors = [](float probe, float& z) { z = 133.6f <= probe ? 133.6f : 79.2f; return true; };
+    auto mesh = [](float) { return true; };
+    auto noGround = [] { return false; };
+    float z = 0.0f;
+    CHECK(kb::ThrownThrough(132.4f, 79.2f));
+    CHECK(kb::FloorToPutBack(net, 132.4f, 132.4f + kb::kUnderFloorMaxUpYd, noGround, floors, mesh, z));
+    CHECK(z == 133.6f);
+    // At the landing too, within 2 yd of the height it was thrown from; not higher.
+    CHECK(kb::FloorToPutBack(net, 132.4f, 132.4f + kb::kUnderFloorAboveThrowYd, noGround, floors, mesh, z));
+    CHECK(!kb::FloorToPutBack(net, 132.4f, 133.0f, noGround, floors, mesh, z));
+    // Ground under the feet (under a deck, or on the ramp itself): left alone, also a throw that ends lower.
+    CHECK(!kb::FloorToPutBack(net, 133.6f, 137.6f, [] { return true; }, floors, mesh, z));
+    CHECK(!kb::FloorToPutBack(net, 132.4f, 136.4f, [] { return true; }, floors, mesh, z));
+    CHECK(!kb::ThrownThrough(133.6f, 129.0f));
+    // More than 4 yd up, no walk mesh, or no floor above: nothing.
+    CHECK(!kb::FloorToPutBack(net, 129.0f, 133.0f, noGround, floors, mesh, z));
+    CHECK(!kb::FloorToPutBack(net, 132.4f, 136.4f, noGround, floors, [](float) { return false; }, z));
+    CHECK(!kb::FloorToPutBack(net, 134.0f, 138.0f, noGround, floors, mesh, z));
+    // Standing on the ramp with the ground read missing it, a deck 3.5 yd up is not climbed.
+    auto over = [](float probe, float& out) { out = 137.1f <= probe ? 137.1f : (133.6f <= probe ? 133.6f : 79.2f); return true; };
+    CHECK(!kb::FloorToPutBack(net, 133.6f, 137.6f, noGround, over, mesh, z));
+    // The ramp before a deck 3.6 yd over the feet.
+    auto deck = [](float probe, float& out) { out = 136.0f <= probe ? 136.0f : (133.6f <= probe ? 133.6f : 79.2f); return true; };
+    CHECK(kb::FloorToPutBack(net, 132.4f, 136.4f, noGround, deck, mesh, z) && z == 133.6f);
+    // Every guard: the key, a jump of its own, a player's character, open world, a party elsewhere, dead, water, a lift, a taxi.
+    bool kb::Net::* const needed[] = { &kb::Net::on, &kb::Net::thrown, &kb::Net::botSession, &kb::Net::instanceMap,
+        &kb::Net::withParty, &kb::Net::alive };
+    for (auto const field : needed)
+    {
+        kb::Net off = net;
+        off.*field = false;
+        CHECK(!kb::FloorToPutBack(off, 132.4f, 136.4f, noGround, floors, mesh, z));
+    }
+    bool kb::Net::* const barred[] = { &kb::Net::inWater, &kb::Net::onTransport, &kb::Net::onTaxi };
+    for (auto const field : barred)
+    {
+        kb::Net off = net;
+        off.*field = true;
+        CHECK(!kb::FloorToPutBack(off, 132.4f, 136.4f, noGround, floors, mesh, z));
+    }
+}
+
 int main()
 {
     knockback_off_ledge_lands_once_with_apex();
@@ -645,9 +727,11 @@ int main()
     TestTeleportOntoTheFallsColumnIsNotTheFall();
     TestWaterOverAnUnmeshedBed();
     TestRethrowCarriesApex();
+    TestFinishedReplacementSeenAsLanding();
     TestProbeOnlyFloorAtZero();
     TestSpentFallBlocksMove();
     TestSpentFallRelease();
+    TestThrownFromUnderAFloorIsPutBack();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

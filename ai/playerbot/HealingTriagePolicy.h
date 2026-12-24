@@ -32,6 +32,8 @@ namespace ai
         // CapHuntedBoost set it: a tank is in this member's raw band or a more urgent one, so the hunt keeps only the
         // in-band lead and never lifts it over that tank.
         bool boostCapped = false;
+        // A healer's walk into sight of this member was just refused (HealSightWalkPolicy.h HealSightStillRefused).
+        bool walkRefused = false;
     };
 
     inline float PredictedHealHealth(HealingCandidate const& candidate)
@@ -96,14 +98,23 @@ namespace ai
 
     // A visible eligible target prevents opportunistic pursuit behind a wall.
     // Explicit focus assignments may still use their normal reach prerequisite.
+    // hiddenTankFirst (a dungeon run's healer, AiPlayerbot.HealerSightWalk): a hidden tank below 40 % stays a pick while
+    // every visible candidate but pets is above 60 %, and his more urgent band puts him first. Not one he could not walk to.
     inline void FilterHealingLineOfSight(std::vector<HealingCandidate>& candidates,
-                                         bool focused, bool canReach)
+                                         bool focused, bool canReach, bool hiddenTankFirst = false)
     {
+        bool const othersCanWait = hiddenTankFirst && std::none_of(candidates.begin(), candidates.end(),
+            [](HealingCandidate const& candidate)
+            { return candidate.inLos && !candidate.pet && std::uint64_t(candidate.health) * 100 <= std::uint64_t(candidate.maxHealth) * 60; });
         bool const visible = std::any_of(candidates.begin(), candidates.end(),
             [](HealingCandidate const& candidate) { return candidate.inLos; });
         candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
             [&](HealingCandidate const& candidate)
-            { return !candidate.inLos && (!canReach || (visible && !focused)); }), candidates.end());
+            {
+                bool const urgentTank = othersCanWait && candidate.tank && !candidate.walkRefused &&
+                    std::uint64_t(candidate.health) * 100 < std::uint64_t(candidate.maxHealth) * 40;
+                return !candidate.inLos && (!canReach || (visible && !focused && !urgentTank));
+            }), candidates.end());
     }
 
     inline bool HealingPriority(HealingCandidate const& left, HealingCandidate const& right,

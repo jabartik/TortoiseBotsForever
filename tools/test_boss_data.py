@@ -613,6 +613,14 @@ class BossDataTest(unittest.TestCase):
         self.assertFalse(boss_data._has_number([(1, "x = 1000 * 60 * 5;")], 3000))
         self.assertFalse(boss_data._has_number([(1, "a1000 * 10")], 10000))
 
+    def test_has_number_reads_cpp_duration_literals(self):
+        lines = [(1, "{ SPELL_X, CstTarget::Tank, 3600ms, 6s, 10s }"), (2, "_events.Repeat(17s);")]
+        self.assertTrue(boss_data._has_number(lines, 6000))
+        self.assertTrue(boss_data._has_number(lines, 10000))
+        self.assertTrue(boss_data._has_number(lines, 17000))
+        self.assertFalse(boss_data._has_number(lines, 7000))
+        self.assertFalse(boss_data._has_number([(1, "// 6 s later")], 6000))
+
     def test_duration_literals_count_as_milliseconds(self):
         self.assertTrue(boss_data._has_number([(1, "_events.ScheduleEvent(EV_SLAM, 12s);")], 12000))
         self.assertTrue(boss_data._has_number([(1, "_events.Repeat(20s, 25s);")], 25000))

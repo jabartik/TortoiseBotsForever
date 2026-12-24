@@ -19,6 +19,7 @@
 #include "host/run/TbRun.h"
 #include "host/run/TbRunFacts.h"
 #include "host/run/TbRunOrdersPure.h"
+#include "host/TbRunLent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +49,7 @@
 #include "NPCPackets.h"
 #include "ObjectAccessor.h"
 #include "PartyPackets.h"
+#include "Pet.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellInfo.h"
@@ -131,6 +133,7 @@ struct RitualTask
 struct RunTasks
 {
     std::map<ObjectGuid, Task> byBot;
+    std::vector<Task> portalWalks;
     std::map<ObjectGuid, BotTaskState> lastByBot;
     uint32 accumulatedMs = 0;
     uint32 queuedOrders = 0;        // `come` orders queued by tasks since TakeQueuedOrders
@@ -163,6 +166,23 @@ std::string NameOf(Player* player)
 
 // A run takes loot under group loot or need-before-greed (TbRollMethodsPure.h), for its whole life. The run tick pauses on a changed method once a second, but a task's act comes up
 // to four times a second: the method is read again right before every act, so no loot or object use starts under rules the policy does not know.
+// #1265: no living member of the lead's group can use this quest chest: the loot code's own not-for-quest test, for all at once.
+bool NobodyCanUseQuestChest(GameObject* go, Player* lead)
+{
+    if (!go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || !sObjectMgr->IsGameObjectForQuests(go->GetEntry()) || !lead || !lead->GetGroup())
+        return false;
+    std::vector<QuestChestMember> members;
+    for (auto const& slot : lead->GetGroup()->GetMemberSlots())
+    {
+        QuestChestMember m;
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (member && member->GetMap() == go->GetMap())
+            m = { true, member->IsAlive(), go->ActivateToQuest(member) };
+        members.push_back(m);
+    }
+    return QuestChestNobodyCanUse(uint32(go->getLootState()), members);
+}
+
 bool LeadGroupLoot(Player* lead, std::string& why)
 {
     Group* group = lead ? lead->GetGroup() : nullptr;
@@ -778,6 +798,12 @@ ActResult BeginQuestAct(Task& task, Player* bot, PlayerbotAI* ai, Creature* npc)
     if (!quest->HasFlag(QUEST_FLAGS_AUTO_COMPLETE) && !npc->hasInvolvedQuest(questId))
         return ActFailed("not-ender", "The NPC does not end quest " + std::to_string(questId) +
             " (it is not the quest's turn-in NPC).");
+    // A lent item is not handed in, as on the other hand-in paths. Before the accept: a quest can complete with it.
+    if (TortoiseBots::HandsInLent(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: it uses an item lent for the run.");
+    if (TortoiseBots::HandsInRation(bot, quest))
+        return ActFailed("lent-item", "Quest " + std::to_string(questId) + " waits: " + task.botName +
+            " has too few of its own, and a free ration does not count.");
     bool accepted = false;
     if (status == QUEST_STATUS_NONE)
     {
@@ -864,6 +890,10 @@ bool HoldForAct(PlayerbotAI* ai, Player* bot)
     return moving;
 }
 
+// Blackrock Depths' distinct brazier (plan open step, #1265): the carrier's walk ends at the stand point 1.5 yd off the object, and a
+// normal stay stops up to 4 yd short of it, outside the core's GO interaction range (the open then stalls 8 s). Its walk is precise.
+constexpr uint32 kCarrierBrazierEntry = 174744u;
+
 // ---- the stand: kApproachBackoff short of the object on the bot's side, on the floor ----
 bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 {
@@ -882,12 +912,15 @@ bool StandPoint(Player* bot, WorldObject* object, float& x, float& y, float& z)
 }
 
 // Queues the walk to the stand. False (with the task failed by the caller) when the host refuses the order.
-bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail)
+bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::string& code, std::string& detail,
+    std::uint64_t combatLootGuid = 0, bool deferred = true)
 {
     h3::OrderSpec spec;
     spec.verb = "come";
     spec.fromRun = true;
     spec.map = bot->GetMapId();
+    spec.placed = combatLootGuid != 0;
+    spec.combatLootGuid = combatLootGuid;
     if (task.useAtPoint)
     {
         spec.precisePoint = true;
@@ -901,6 +934,12 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
         detail = "The bot is on no map.";
         return false;
     }
+    // After StandPoint, so the point the stay walks to is the exact stand, not the stay's 4 yd arrival band.
+    if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
+        spec.precisePoint = true;
+    // A loot object's walk is judged at the stand: a follow range short of it can be outside the loot range for good.
+    if (task.rec.lootLike && task.goTarget)
+        spec.stayRangeYd = 1.0f;
     uint32 seq = 0;
     if (!h3::QueueOrder(bot, spec, code, detail, seq))
         return false;
@@ -909,7 +948,9 @@ bool OrderWalk(RunTasks& rt, Task& task, Player* bot, WorldObject* object, std::
     task.walkY = spec.y;
     task.walkZ = spec.z;
     task.walkMap = spec.map;
-    ++rt.queuedOrders;
+    // Executor calls baseline immediately. Only background tasks need a later baseline.
+    if (deferred)
+        ++rt.queuedOrders;
     return true;
 }
 
@@ -1201,6 +1242,16 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     // walk and the act do not stop in it, as the policy's own step does.
     RunRec* const runRec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
+    bool const lootAheadCombat = task.rec.kind == Kind::Loot && runRec &&
+        DungeonRun::LootAheadInCombatAllows(runRec->run, task.order);
+    bool const looterAttacked = bot && (!bot->getAttackers().empty() ||
+        ([&]() { Pet* const pet = bot->GetPet(); return pet && pet->IsAlive() && pet->IsInWorld() && !pet->getAttackers().empty(); })());
+    if (lootAheadCombat && looterAttacked)
+    {
+        Finish(owner, rt, task, false, RC::kCodeInCombat, "The looter came under attack.", nowMs);
+        return true;
+    }
+    bool const inCombatLoot = lootAheadCombat && !looterAttacked;
     auto runTaskOwns = [&](ObjectGuid botGuid)
     {
         bool const playerLed = runRec && !runRec->commander.IsEmpty();
@@ -1234,7 +1285,7 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
     {
         target = TargetOf(bot, task.target, task.rec.corpse || task.rec.lootLike, task.npcTarget);
         o.targetPresent = target.object() != nullptr;
-        o.inCombat = bot->IsInCombat() && !combatLetGo;
+        o.inCombat = bot->IsInCombat() && !combatLetGo && !inCombatLoot;
         if (task.useAtPoint)
         {
             ai::PlanStep const* step = runRec ? DungeonRun::Current(runRec->run) : nullptr;
@@ -1252,8 +1303,11 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
         else if (WorldObject* object = target.object())
         {
             o.distance = bot->GetDistance(object);
+            // A loot object must be inside the loot code's own range too (LootObject::IsInLootRange): the core's use rule alone is the
+            // opening spell's range on a locked chest, so the bot was never walked and the open was refused too-far (#1265).
             if (target.go)
-                o.inRange = target.go->IsWithinDistInMap(bot);
+                o.inRange = target.go->IsWithinDistInMap(bot) &&
+                    (!task.rec.lootLike || target.go->IsWithinDistInMap(bot, INTERACTION_DISTANCE, true));
             else if (target.npc)
                 o.inRange = target.npc->IsWithinDistInMap(bot, INTERACTION_DISTANCE);
             else
@@ -1335,7 +1389,8 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             if (!task.useAtPoint && !target.object())
                 return false;
             std::string code, detail;
-            if (!OrderWalk(rt, task, bot, target.object(), code, detail))
+            std::uint64_t const combatLootGuid = inCombatLoot && runRec ? runRec->run.lootAheadInCombat.orderGuid : 0;
+            if (!OrderWalk(rt, task, bot, target.object(), code, detail, combatLootGuid))
             {
                 Finish(owner, rt, task, false, RC::kCodeUnreachable, "The bot could not be sent to the object (" + code + ": " + detail + ").", nowMs);
                 return true;
@@ -1402,6 +1457,15 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
             Finish(owner, rt, task, true, "", step.message, nowMs);
             return true;
         case Do::Fail:
+            // #1265 step 829: a carrier brazier walk that still ends outside the interaction range names where it was sent and where it stopped.
+            if (task.verb == Verb::Open && task.entry == kCarrierBrazierEntry)
+            {
+                WorldObject* const go = target.object();
+                sLog.outString("TortoiseBots run: brazier %u open failed (%s): walk requested (%.2f, %.2f, %.2f) map %u, bot at (%.2f, %.2f, %.2f), "
+                    "object %.2f yd away, interaction range %s",
+                    task.entry, step.code.c_str(), task.walkX, task.walkY, task.walkZ, task.walkMap, bot->GetPositionX(), bot->GetPositionY(),
+                    bot->GetPositionZ(), go ? bot->GetExactDist(go) : -1.0f, go ? (go->IsWithinDistInMap(bot, INTERACTION_DISTANCE) ? "inside" : "outside") : "unknown (object gone)");
+            }
             Finish(owner, rt, task, false, step.code, step.message, nowMs);
             return true;
     }
@@ -1485,7 +1549,9 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
     // as the policy's own step does (DungeonRun::CombatLetGo).
     RunRec* const runRec = ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
     bool const combatLetGo = runRec && DungeonRun::CombatLetGo(runRec->run);
-    if (bot->IsInCombat() && !combatLetGo)
+    bool const inCombatLoot = isLoot && runRec &&
+        DungeonRun::LootAheadInCombatAllows(runRec->run, order.sourceOrder);
+    if (bot->IsInCombat() && !combatLetGo && !inCombatLoot)
         return Refuse(RC::kCodeInCombat, NameOf(bot) + " is in combat.");
     if (ownerKind == OwnerKind::Run)
     {
@@ -1562,6 +1628,10 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
                 return Refuse(GossipOrder::kCodeNoNpc, "No living NPC with that GUID is on the bot's map.");
             return Refuse(RC::kCodeInvalidTarget, isLoot ? "No corpse or game object with that GUID is on the bot's map." : "No game object with that GUID is on the bot's map.");
         }
+        ai::PlanStep const* const row = isLoot && runRec ? DungeonRun::Current(runRec->run) : nullptr;
+        if (row && row->kind == ai::PlanStepKind::Loot && (row->flags & ai::kPlanFlagQuestOnlyOk) && !row->item &&
+            NobodyCanUseQuestChest(target.go, lead))
+            return Refuse(RC::kCodeFailed, std::string("No living member has the quest this chest needs ") + LootNobodyText() + ".");
         distance = bot->GetDistance(target.object());
         if (!RC::WithinReactDistance(distance, sPlayerbotAIConfig.reactDistance))
             return Refuse(RC::kCodeTooFar, "The object is farther from the bot than AiPlayerbot.ReactDistance. Move the group closer first.");
@@ -1628,8 +1698,51 @@ OrderAnswer BeginTask(OwnerKind ownerKind, ObjectGuid owner, Player* lead, std::
 }
 }
 
-// The pinned core has no transition from Behemoth to Varrox. This is a
-// bot-led run order only, using a fixed same-copy landing after encounter 5.
+// The living hostile that would wake on the landing (the largest waking reach of any member plus 5 yd: a lower or larger
+// member is woken farther out than the lead bot), as a refusal's text; empty when the landing is clear. Entries the portal
+// row lists are expected there. A read that fails is no clear landing.
+static std::string LandingHostile(std::vector<Player*> const& bots, Map* map, ai::PlanStep const& gate,
+    bool waitForEvader = false)
+{
+    map->LoadGridsInRange(gate.x, gate.y, DungeonRun::kFleeScanYd);
+    for (Player* bot : bots)
+    {
+        if (!bot || bot->FindMap() != map)
+            continue; // the readiness check refuses a member who is not here
+        std::vector<RunnerPackFact> packs;
+        // A unit evading from beyond the scan is not missed by the raise: it waits 30 s or more after the last combat, the run home takes about 10 s.
+        if (!ReadRunnerPacks(bot, ObjectGuid::Empty, gate.x, gate.y, gate.z, packs))
+            return "the hostiles round the landing could not be read";
+        for (RunnerPackFact const& pack : packs)
+        {
+            // A unit running home is judged neither where it is nor where it goes: home in seconds, the landing is read
+            // again then.
+            if (waitForEvader && pack.evading)
+                return "a hostile (entry " + std::to_string(pack.entry) + ") is running home near the landing";
+            // A passive, unattackable or already engaged unit wakes on nobody.
+            if (pack.inert || std::find(gate.entries.begin(), gate.entries.end(), pack.entry) != gate.entries.end())
+                continue;
+            float const yd = ai::PlanDistance(gate.x, gate.y, gate.z, pack.x, pack.y, pack.z);
+            if (yd < pack.reachYd + 5.0f)
+                return "a hostile (entry " + std::to_string(pack.entry) + ") stands " + DungeonRun::Num(yd) +
+                    " yd from the landing";
+        }
+    }
+    return std::string();
+}
+
+// The same check for a spot that is no portal row: the dead-lead raise's landing (TbRunFacts.cpp).
+std::string LandingHostileAt(std::vector<Player*> const& bots, Map* map, float x, float y, float z)
+{
+    ai::PlanStep spot;
+    spot.x = x;
+    spot.y = y;
+    spot.z = z;
+    return LandingHostile(bots, map, spot, /*waitForEvader=*/true);
+}
+
+// The crossings the core has no way for (kBringRoutes: Behemoth to Varrox, Omokk's hall to the Spire's pit). This is a
+// bot-led run order only, onto the route's fixed landing in the same copy.
 static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> const& bots, ai::PlanStep const& gate)
 {
     auto const& r = rec.run;
@@ -1637,48 +1750,78 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     Map* map = lead->FindMap();
     auto* instance = map ? map->ToInstanceMap() : nullptr;
     InstanceScript* script = RitualScript(lead);
+    DungeonRun::BringRoute const* const route = r.plan ? DungeonRun::BringRouteAt(*r.plan, r.step, gate) : nullptr;
     if (!rec.commander.IsEmpty() || r.state != DungeonRun::State::Running || !r.caveBringPending ||
-        r.portalRow != r.step || !DungeonRun::CaveBringGate(r, gate) ||
-        !rt.byBot.empty() || rt.ritual.active || !instance || map->GetId() != 2974 ||
+        r.portalRow != r.step || !DungeonRun::CaveBringGate(r, gate) || !route ||
+        !rt.byBot.empty() || rt.ritual.active || !instance || map->GetId() != route->map ||
         !rec.instanceId || map->GetInstanceId() != rec.instanceId || instance->GetOwningGroup() != lead->GetGroup() ||
-        !script || script->GetBossState(5) != DONE)
-        return Refuse("unavailable", "Cave bring requires the owning bot party and a defeated Blackmaw Behemoth.");
+        (route->boss && (!script || script->GetBossState(route->bossState) != DONE)))
+        return Refuse("unavailable", route && route->guarded ? "The bring requires the owning bot party on the listed route."
+            : "Cave bring requires the owning bot party and a defeated Blackmaw Behemoth.");
 
-    WorldLocation const landing(2974, 3508.0f, 3030.0f, -60.687f, 4.0f);
+    WorldLocation const landing(route->map, route->x, route->y, route->z, 4.0f);
     if (!MapManager::IsValidMapCoord(landing) ||
         !(std::abs(GetHeightCompat(map, gate.x, gate.y, gate.z + 2.0f, true, 5.0f) - gate.z) <= 1.5f))
-        return Refuse("unreachable", "The cave floor could not be confirmed.");
+        return Refuse("unreachable", route->guarded ? "The floor at the landing could not be confirmed."
+            : "The cave floor could not be confirmed.");
+    if (route->guarded)
+        if (std::string const hostile = LandingHostile(bots, map, gate); !hostile.empty())
+            return Refuse("unavailable", "The bring waits: " + hostile + ".");
 
     h3::OrderSpec stay;
     stay.verb = "stay";
     stay.fromRun = true;
+    // A guarded route's second order leaves the members already down where they are.
+    auto down = [&](Player* bot)
+    {
+        return route->guarded && r.bringRetried && bot->FindMap() == map &&
+            (bot->IsBeingTeleported() ||
+                bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringArriveYd);
+    };
     auto ready = [&](Player* bot)
     {
         // Mirror the same-map TeleportTo refusal checks for every member first.
-        if (!RitualOwns(rec, bot, lead) || (bot != lead && !rec.bound.count(bot->GetGUID())) ||
-            !bot->GetSession() || bot->GetTransport() || bot->GetVehicle() ||
+        if (!RitualOwns(rec, bot, lead) || (bot != lead && !rec.bound.count(bot->GetGUID())) || !bot->GetSession())
+            return false;
+        if (down(bot))
+            return true;
+        if (bot->GetTransport() || bot->GetVehicle() ||
             bot->IsInCombat() || bot->IsFalling() || (bot->GetPet() && bot->GetPet()->IsInCombat()) ||
-            !DungeonRun::AtBehemothRoom(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()) ||
+            // The second order too: from the start point, or from just beside the landing.
+            (!(route->guarded && r.bringRetried &&
+                    bot->GetExactDist(route->x, route->y, route->z) <= DungeonRun::kBringRetryYd) &&
+                !DungeonRun::AtBringSource(*route, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ())) ||
             bot->GetSession()->GetExpansion() < map->GetEntry()->Expansion() ||
-            DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, 2974, bot))
+            DisableMgr::IsDisabledFor(DISABLE_TYPE_MAP, route->map, bot))
             return false;
         std::string code, detail;
         return h3::PreflightOrder(bot, stay, code, detail);
     };
     auto send = [&](Player* bot)
     {
+        if (down(bot))
+            return true;
         // TeleportBotNextTo refuses a self target. The lead uses the same
         // core primitive and explicit instance as the followers.
         if (bot == lead)
         {
+            Pet* const pet = route->guarded ? bot->GetPet() : nullptr;
+            bool const petFollows = pet && ai::SummonTeleportMovesPet(true, pet->IsAlive(),
+                bot->GetTemporaryUnsummonedPetNumber() == 0, !bot->IsPetNeedBeTemporaryUnsummoned());
+            if (petFollows)
+                bot->UnsummonPetTemporaryIfAny();
             if (!bot->TeleportTo(landing, TELE_TO_NONE, map->GetInstanceId()))
+            {
+                if (petFollows)
+                    bot->ResummonPetTemporaryUnSummonedIfAny();
                 return false;
-            BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", 2974);
+            }
+            BotMgr::Instance().NoteTeleportStarted(bot->GetGUID(), "setup", route->map);
         }
         else
         {
             h3::Rec record("bring");
-            if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing))
+            if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing, false, false, route->guarded))
                 return false;
         }
         if (PlayerbotAI* ai = AiOf(bot))
@@ -1691,8 +1834,20 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     auto identify = [](Player* bot) { return bot ? GuidKeyCompat(bot->GetGUID()) : 0; };
     uint32 const sent = BringPortalParty(r.portalMembers, bots, lead, identify, ready, send);
     if (!sent)
-        return Refuse("unavailable", "The original bot party must be ready together in Behemoth's room.");
+        return Refuse("unavailable", route->guarded ? "The original bot party must be ready together at the start point."
+            : "The original bot party must be ready together in Behemoth's room.");
     return Accepted("party", sent);
+}
+
+void ReleasePortalWalks(ObjectGuid leader)
+{
+    auto found = Table().find(leader);
+    if (found == Table().end())
+        return;
+    for (Task const& walk : found->second.portalWalks)
+        if (!h3::CancelRunOrders(walk.bot, walk.walkSeq))
+            ReleaseItemWalk(walk);
+    found->second.portalWalks.clear();
 }
 
 OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bots, bool gather)
@@ -1747,22 +1902,29 @@ OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bot
         for (Player* bot : bots)
             if (bot->GetExactDist(stand->x, stand->y, stand->z) > 40.0f)
                 return Refuse("unavailable", "Gather on the departure floor first.");
-        uint32 queued = 0;
+        ReleasePortalWalks(rec.leader);
+        auto& queued = Table()[rec.leader].portalWalks;
+        queued.reserve(bots.size());
         for (Player* bot : bots)
         {
             if (bot->GetGameObjectIfCanInteractWith(guid) == portal)
                 continue;
             Task walk;
+            walk.bot = bot->GetGUID();
             walk.useAtPoint = true;
             walk.walkX = stand->x;
             walk.walkY = stand->y;
             walk.walkZ = stand->z;
             std::string code, detail;
-            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail))
+            if (!OrderWalk(Table()[rec.leader], walk, bot, portal, code, detail, 0, false))
+            {
+                // OrderWalk enqueues immediately. Undo this gather before the next engine tick.
+                ReleasePortalWalks(rec.leader);
                 return Refuse(code.c_str(), detail);
-            ++queued;
+            }
+            queued.push_back(std::move(walk));
         }
-        return Accepted("party", queued);
+        return Accepted("party", uint32(queued.size()));
     }
     auto identify = [](Player* bot) { return GuidKeyCompat(bot->GetGUID()); };
     auto click = [&](Player* bot)
@@ -1978,6 +2140,7 @@ bool TakeQueuedOrders(ObjectGuid leader)
 
 void Cancel(ObjectGuid leader)
 {
+    ReleasePortalWalks(leader);
     auto found = Table().find(leader);
     if (found == Table().end())
         return;

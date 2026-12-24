@@ -2052,11 +2052,58 @@ constexpr float kDirectLosHeight = 2.0f;
 // behind a corner thus never walks its own straight line through it (Uldaman's
 // scorpid pit: the followers stood on the pit floor, a 2.5 yd ledge below the
 // ramp, and saw the point over it). Its AI sleeps for the walk, at most
-// kDirectMaxSleepMs, so a bot attacked on the way still reacts.
+// kDirectMaxSleepMs (the lead's cap: a bot attacked on the way still reacts);
+// a follower's crossing is one spline across the hole, so its sleep covers the
+// whole spline up to kDirectFollowerMaxSleepMs and the follow does not wake
+// mid-crossing to plan a navmesh route along the break.
 constexpr float kDirectNearLead = 5.0f;
 constexpr float kDirectNearLeadVertical = 1.0f;
 constexpr uint32_t kDirectMaxSleepMs = 4000;
+constexpr uint32_t kDirectFollowerMaxSleepMs = 10000;
 constexpr float kDirectMaxGatherPath = 40.0f;
+
+// How long a direct step's action sleeps for its straight walk: the whole
+// spline at the bot's run speed plus the reaction delay, capped at the lead's
+// 4 s or a follower's 10 s. A speed below 1 yd/s falls back to 7 yd/s.
+inline uint32_t DirectMoveSleepMs(float lengthYd, float speedYdPerSec, uint32_t reactDelayMs, bool follower)
+{
+    float const speed = speedYdPerSec > 1.0f ? speedYdPerSec : 7.0f;
+    uint32_t const whole = static_cast<uint32_t>(lengthYd / speed * 1000.0f) + reactDelayMs;
+    return std::min<uint32_t>(whole, follower ? kDirectFollowerMaxSleepMs : kDirectMaxSleepMs);
+}
+
+// True while the spline a direct follower launched is still the one running:
+// a woken follow must not clear it before the follower lands.
+inline bool DirectFollowerSplineRunning(bool splineInitialized, bool splineFinalized, uint32_t splineId, uint32_t directFollowerSplineId)
+{
+    return directFollowerSplineId != 0 && splineInitialized && !splineFinalized && splineId == directFollowerSplineId;
+}
+
+// The action clock Run leaves after an order's wake cleanup: ClearActionClock
+// erases a sleep set before the wake (OrderWakesBot accepts every nonempty
+// verb), so the direct step's sleep is applied after it. Combat keeps none.
+inline uint32_t DirectMoveClockAfterWake(bool woke, uint32_t sleepBeforeWakeMs, uint32_t directSleepMs, bool inCombat)
+{
+    uint32_t const surviving = woke ? 0u : sleepBeforeWakeMs;
+    uint32_t const clock = directSleepMs != 0 ? directSleepMs : surviving;
+    return inCombat ? 0u : clock;
+}
+
+// A direct follower's crossing starts only on a positive launch duration: a
+// zero launch left the old spline in place, so it claims no spline id and
+// starts no crossing sleep.
+struct DirectFollowerLaunch
+{
+    uint32_t splineId = 0;
+    uint32_t sleepMs = 0;
+};
+
+inline DirectFollowerLaunch DirectFollowerLaunchResult(int32_t launchDurationMs, uint32_t splineId, uint32_t wantedSleepMs)
+{
+    if (launchDurationMs <= 0)
+        return {};
+    return { splineId, wantedSleepMs };
+}
 
 struct MoveOrder
 {
@@ -2104,6 +2151,20 @@ inline DirectVerdict CheckDirectStep(float horizontal, float vertical)
         horizontal > kDirectMaxDistance || std::fabs(vertical) > kDirectMaxVertical)
         return DirectVerdict::TooFar;
     return DirectVerdict::Ok;
+}
+
+// A follower's direct-step landing: within arriveYd horizontally of the order's point and within a tight vertical
+// tolerance of the destination's resolved ground (a follower 2.5 yd under a ramp is not on the landing). groundValid
+// false (no verified floor): never landed.
+constexpr float kDirectLandingFloorYd = 1.0f;
+inline bool DirectLandedOnGround(float fx, float fy, float fz, float x, float y, float z, float arriveYd,
+    bool groundValid, float groundZ)
+{
+    if (!groundValid || !std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) || !std::isfinite(x) ||
+        !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(groundZ))
+        return false;
+    float const dx = fx - x, dy = fy - y, dz = fz - groundZ;
+    return dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd;
 }
 
 // The map height under the point (Map::GetHeight, searched down from just above

@@ -65,6 +65,10 @@ uint32_t TrainerTripSpendable(PlayerbotAI* ai, uint32_t type);
 // race and tier: the world sells the same mounts to every bot of a race.
 std::vector<int32_t> MountVendorEntries(Player* bot);
 
+// The vendors the "mount" trip walks to: the own-race mount vendors while the bot wants an affordable mount, otherwise
+// the demon trainers that sell the Grimoire its demon is missing (host/TbPetGrimoire.h).
+std::vector<int32_t> MountTripVendorEntries(Player* bot);
+
 // Builds the static trainer catalog and the mount-vendor index at boot (the first named-trainer ask would otherwise scan
 // every creature template on a bot tick). Cheap after the first call.
 void WarmTravelErrandData();
@@ -76,7 +80,8 @@ void WarmTravelErrandData();
 // `reachProbe`, the value's 30 s cache). "trainer mount/trade/pet": the same trip for a trainer of that type, the mount
 // one only while the bot still needs its riding skill. "city": auction business in the first 20 minutes of the hour.
 // "guild meeting": the guild message of the day carries "Meeting: <location> <start> <end>" and the local clock is inside
-// the window. "mount": the bot wants an affordable mount and a vendor of its own race's tier exists. Every other
+// the window. "mount": the bot wants an affordable mount and a vendor of its own race's tier exists, or its demon is missing a
+// Grimoire it can pay for and a demon trainer sells it. Every other
 // qualifier: false. The learnable lists are cached per bot on the level, known spells and required skills.
 bool NamedPurposeNeeded(PlayerbotAI* ai, Player* bot, std::string const& qualifier, ai::TravelProbeCache& reachProbe);
 
@@ -94,6 +99,12 @@ void RefreshQuestTravel();
 // Reads every herb and ore spawn's area once, grid by grid, at boot (OnWorldInitialized, world thread, before any map or
 // bot update). Only when the gather index is on.
 void FillGatherSpawnAreasAtBoot();
+
+// The terrain of both continents is held from boot to shutdown. The core keeps only a weak reference to it, so on a
+// continent nobody has been on each area read (a route check, a farm route probe) built it from disk again on the
+// caller's thread. The grids a read loads are still freed by the core's cleanup.
+void HoldContinentTerrain();
+void ReleaseContinentTerrain();
 
 // Logout: the bot's gather probe slots go; a search still running is kept until it ends (it is never waited for here).
 void ForgetGatherProbes(uint64_t botGuidCounter);

@@ -472,7 +472,7 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,druid,feral,5,104944,1,Feral Charge,aotc 60: 94.7%
 70959 trait tree,druid,feral,6,798,2,Sharpened Claws,aotc 60: 99.9%
 70959 trait tree,druid,feral,7,803,3,Predatory Strikes,aotc 60: 99.5%
-70959 trait tree,druid,feral,8,801,2,Blood Frenzy,aotc 60: 93.5%
+70959 trait tree,druid,feral,8,801,2,Blood Frenzy,replaces TB 276 (Primal Fury: extra rage and combo points on crit); aotc 60: 93.5%
 70959 trait tree,druid,feral,9,809,1,Leader of the Pack,aotc 60: 99.8%
 70959 trait tree,druid,feral,10,104951,1,Predatory Discipline,aotc 60: 76.8%
 70959 trait tree,druid,feral,11,104950,2,Natural Instinct,aotc 60: 97.4%
@@ -512,12 +512,12 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,druid,restoration,6,828,5,Gift of Nature,aotc 60: 96.3%
 70959 trait tree,druid,restoration,7,844,1,Swiftmend,aotc 60: 99.8%
 70959 trait tree,druid,restoration,8,830,3,Improved Rejuvenation,aotc 60: 98%
-70959 trait tree,druid,restoration,9,104911,3,Living Spirit,aotc 60: 97.5%
+70959 trait tree,druid,restoration,9,104911,3,Living Spirit,replaces TB 295 (Aessina's Bloom: faster and cheaper Healing Touch after a HoT heal); aotc 60: 97.5%
 70959 trait tree,druid,restoration,10,831,1,Nature's Swiftness,aotc 60: 98.5%
 70959 trait tree,druid,restoration,11,104924,5,Genesis,aotc 60: 97.4%
 70959 trait tree,druid,restoration,12,825,5,Improved Regrowth,aotc 60: 95%
 70959 trait tree,druid,restoration,13,104910,1,Wild Growth,aotc 60: 89.2%
 70959 trait tree,druid,restoration,14,104927,2,Nature's Majesty,aotc 60: 96.7%
-70959 trait tree,druid,restoration,15,783,3,Moonglow,aotc 60: 77.7%
+70959 trait tree,druid,restoration,15,783,3,Moonglow,replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%
 70959 trait tree,druid,restoration,16,104928,1,Nature's Splendor,aotc 60: 90.8%
 70959 trait tree,druid,restoration,17,764,2,Nature's Reach,aotc 60: 64.1%

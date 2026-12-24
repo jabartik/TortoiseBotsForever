@@ -76,6 +76,8 @@ KEYS = [
     ("action", "rpg buy"),
     ("action", "rpg repair"),
     ("action", "rpg train"),
+    ("action", "rpg camp"),
+    ("trigger", "rpg camp"),
     ("trigger", "no rpg target"),
     ("trigger", "far from rpg target"),
     ("trigger", "rpg"),
@@ -152,7 +154,6 @@ KEYS = [
 UNREGISTERED = [
     ("strategy", "rpg guild"),
     ("trigger", "rpg heal"),
-    ("trigger", "rpg camp"),
     ("trigger", "rpg repeat quest"),
     ("trigger", "rpg taxi"),
     ("trigger", "rpg discover"),

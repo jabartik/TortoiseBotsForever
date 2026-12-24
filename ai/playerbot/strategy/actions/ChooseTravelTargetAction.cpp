@@ -1,4 +1,5 @@
 #include "host/ModuleLog.h"
+#include "host/TbHostPortalLandings.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbTrainerTripPlan.h"
@@ -28,6 +29,7 @@
 #include "../../policy/gear/VendorTripPolicy.h"
 #include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/strategy/values/TravelValues.h"
+#include "playerbot/policy/quest/QuestTravelReloadPolicy.h"
 #include "host/TbHostShareMobs.h"
 #include "host/TbGameObjectUse.h"
 #include "host/TbTownHelpers.h"
@@ -301,9 +303,10 @@ bool ai::TravelBlockedInsideInstance(PlayerbotAI* ai)
 // per purpose per bot, like QuestTripNoTarget/VendorTripNoTarget but for
 // every purpose. info1 is the human purpose name, info2 "ranges:reason" -
 // ranges offered, plus why nothing was picked (invalid = async result
-// unusable; empty = no ranges; rejected = ranges came back and SetBestTarget
-// refused them all). Throttle key is per purpose so a stuck purpose cannot
-// starve the others' diagnostics.
+// unusable; reloaded = quest destination reload discarded the pending search;
+// empty = no ranges; rejected = ranges came back and SetBestTarget refused
+// them all). Throttle key is per purpose so a stuck purpose cannot starve the
+// others' diagnostics.
 inline void LogTravelSearchEmpty(PlayerbotAI* ai, Player* bot, std::string const& parkKey,
     std::string const& reason, std::size_t ranges)
 {
@@ -593,7 +596,8 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         // expiry; clearing here is what lets a parked-then-expired purpose
         // re-enter the roll instead of holding a stale win.
         SET_AI_VALUE2(time_t, "manual time", ai::RpgMixerUntilKey(), time_t(0));
-        LogTravelSearchEmpty(ai, bot, invalidParkKey, "invalid", 0);
+        LogTravelSearchEmpty(ai, bot, invalidParkKey,
+            TravelInvalidFutureReason(futureDestinations->reloaded()), 0);
         return false;
     }
 
@@ -2591,12 +2595,15 @@ namespace
     }
 
     // The teleport portals standing on the bot's map, with what the ranker needs. The destination is the portal
-    // spell's own target position; nothing here invents a landing point.
-    void CollectExitPortals(Player* bot, std::vector<ai::isolated_portal::PortalCandidate>& candidates,
-        std::vector<ai::TravelPortalExit>& portals)
+    // spell's own target position; nothing here invents a landing point. The ground there comes from the kept
+    // landings, never from the destination map itself (host/TbHostPortalLandings.h).
+    std::vector<ai::isolated_portal::PortalCandidate> CollectExitPortals(Player* bot,
+        std::vector<ai::TravelPortalExit> const& portals)
     {
         WorldPosition const botPosition(bot);
-        for (ai::TravelPortalExit const& portal : sTravelNodeMap.GetPortalExits(bot->GetMapId()))
+        std::vector<ai::isolated_portal::PortalCandidate> candidates;
+        candidates.reserve(portals.size());
+        for (ai::TravelPortalExit const& portal : portals)
         {
             ai::isolated_portal::PortalCandidate candidate;
             candidate.entry = portal.entry;
@@ -2604,22 +2611,23 @@ namespace
             candidate.walkDistanceYd = botPosition.distance(
                 WorldPosition(portal.mapId, portal.x, portal.y, portal.z, portal.o));
 
-            WorldPosition const destination(portal.destMapId, portal.destX, portal.destY, portal.destZ, portal.destO);
-            candidate.destCapital = destination.HasAreaFlag(AreaFlags::LinkedChat);
-            // A capital's own guards stand up to ~190 yd from where its portal lands, and only the other side's are
-            // hostile: the level tells the bot's own capital from the enemy's, which the area's faction mask does not.
-            candidate.destHostileLevel = destination.getHighestHostileLevelNear(250.0f, bot->GetTeam());
-
             MapEntry const* destinationMap = sMapStore.LookupEntry(portal.destMapId);
             candidate.destInstance = destinationMap && (destinationMap->IsDungeon() || destinationMap->IsRaid());
 
+            if (ai::isolated_portal::LandingMatters(bot->GetMapId(), portal.destMapId, candidate.destInstance))
+            {
+                ai::isolated_portal::Landing const landing = tbhost::portals::LandingOf(portal, bot->GetTeam());
+                candidate.destCapital = landing.capital;
+                candidate.destHostiles = landing.hostiles;
+            }
+
             candidates.push_back(candidate);
-            portals.push_back(portal);
         }
+        return candidates;
     }
 
-    // Index into `portals` of the one to walk to, or -1 when the exit does not apply. Fills `portals` with the same
-    // candidates either way.
+    // Index into `portals` of the one to walk to, or -1 when the exit does not apply; `portals` is filled only with an
+    // index. The facts about the bot come first: a bot that can never use a portal reaches no destination.
     int PickExitPortal(PlayerbotAI* ai, Player* bot, std::vector<ai::TravelPortalExit>& portals)
     {
         AiObjectContext* context = ai->GetAiObjectContext();
@@ -2642,21 +2650,12 @@ namespace
             AI_VALUE(bool, "should leave outgrown zone"),
             AI_VALUE2(bool, "manual bool", ai::isolated_portal::kOrderMailBlockedValue));
 
-        std::vector<ai::isolated_portal::PortalCandidate> candidates;
-        CollectExitPortals(bot, candidates, portals);
-        if (candidates.empty())
-            return -1;
-
-        std::size_t leavingMap = 0;
-        for (ai::isolated_portal::PortalCandidate const& candidate : candidates)
-            if (candidate.destMapId != bot->GetMapId())
-                ++leavingMap;
-        facts.portalCount = leavingMap;
-
-        if (!ai::isolated_portal::PortalExitApplies(facts))
-            return -1;
-
-        return ai::isolated_portal::ChooseExitPortal(bot->GetMapId(), candidates);
+        std::vector<ai::TravelPortalExit> const& exits = sTravelNodeMap.GetPortalExits(bot->GetMapId());
+        int const index = ai::isolated_portal::PickExit(bot->GetMapId(), facts, exits,
+            [&]() { return CollectExitPortals(bot, exits); });
+        if (index >= 0)
+            portals = exits;
+        return index;
     }
 }
 
@@ -2779,7 +2778,10 @@ bool RequestTravelTargetAction::Execute(Event& event)
     }
     else
     {
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        static_assert(ai::kQuestTravelPurposes == (uint32(TravelDestinationPurpose::QuestGiver) |
+            uint32(TravelDestinationPurpose::QuestAllObjective) | uint32(TravelDestinationPurpose::QuestTaker)));
+        bool const onWorker = ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose);
+        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((onWorker ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
@@ -3662,8 +3664,8 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
     {
         // #583: the vendors that sell this bot's own race's mount of its tier, read from the world database (the
         // `available mount vendors` value needs the full mount list and item vendor list, which this build does not
-        // build, and its stand-in answers empty).
-        std::vector<int32> mountVendorEntries = tbhost::travel::MountVendorEntries(bot);
+        // build, and its stand-in answers empty). With no mount wanted, the demon trainers that sell its demon's Grimoire.
+        std::vector<int32> mountVendorEntries = tbhost::travel::MountTripVendorEntries(bot);
 
         if (mountVendorEntries.empty())
         {
@@ -4125,7 +4127,8 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
             takers, objectives, givers);
     }
 
-    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
+    // Never on a worker, whatever AsyncTravelPartitions says: this search reads Quest templates (QuestTravelReloadPolicy.h).
+    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::deferred, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
         {
             PartitionedTravelList list;
             // One destination walk per (purpose, range) group instead of one

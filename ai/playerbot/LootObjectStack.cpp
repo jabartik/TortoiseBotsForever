@@ -2,6 +2,7 @@
 #include "policy/loot/CorpseLootPolicy.h"
 #include "policy/loot/CorpseRefusalReasonPolicy.h"
 #include "playerbot.h"
+#include "playerbot/CampMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/SharedValueContext.h"
@@ -228,6 +229,18 @@ bool LootObject::ReopenableByOrder(Player* bot, GameObject* go, bool playerOrder
     return ai::AllowReopenOrderedChest(true, true, playerOrder, lootLeftForBot, anotherLooter);
 }
 
+bool LootObject::NeedsQuestFromNode(Player* bot, GameObject* go)
+{
+    if (!bot || !go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST || go->getLootState() == GO_NOT_READY)
+        return false;
+    GameObjectTemplate const* info = go->GetGOInfo();
+    return bot->HasQuestForGO(go->GetEntry())
+        || bot->GetQuestStatus(info->chest.questID) == QUEST_STATUS_INCOMPLETE
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestLoot, bot)
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestPersonalLoot, bot)
+        || LootTemplates_Gameobject.HaveQuestLootForPlayer(info->chest.chestPushLoot, bot);
+}
+
 // A working farm order owns the bot's skinning: only a corpse whose skin can
 // yield the ordered item is queued. The free sweep otherwise emptied every
 // skinnable kill around the farm spot, so a Thick Leather order filled its
@@ -362,6 +375,13 @@ void LootObject::Refresh(Player* bot, ObjectGuid guid, bool debug)
         {
             if (debug)
                 ai->TellDebug(ai->GetMaster(), "Go is a Bone Chew Toy pile.", "debug loot");
+            return;
+        }
+        // Placed camp features (Fishing Rack, Toxin Study, Trapper's Workbench, ...) are buff stations, not chests to gather.
+        if (!playerOrder && sCampMgr.IsFeatureEntry(goId, false))
+        {
+            if (debug)
+                ai->TellDebug(ai->GetMaster(), "Go is a camp feature.", "debug loot");
             return;
         }
         std::set<uint32>& skipGoLootList = ai->GetAiObjectContext()->GetValue<std::set<uint32>&>("skip go loot list")->Get();
@@ -617,7 +637,7 @@ bool LootObject::IsLootPossible(Player* bot, char const** why)
             {
                 if (sObjectMgr->IsGameObjectForQuests(guid.GetEntry()))
                 {
-                    if (go->ActivateToQuest(bot))
+                    if (NeedsQuestFromNode(bot, go))
                     {
                         bool hasQuestItems = false;
                         for (auto& entry : GAI_VALUE2_COMPAT(std::list<uint32>, "entry loot list", -1*int(go->GetEntry())))

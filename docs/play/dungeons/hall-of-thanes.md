@@ -2,7 +2,7 @@
 id: play-dungeons-hall-of-thanes
 title: Hall of Thanes Guide
 category: play
-summary: The proven Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the north-room ramp walk, the level-16 full-run proof, its keys and its limits.
+summary: "The Hall of Thanes route for the run leader, with its five legs, 59 pulls, four bosses, the Magmatus Summoner stands, the north-room ramp walk, the level-16 full run, its keys and its limits."
 tags: [guide, dungeon, hall-of-thanes, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,15 +15,14 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-proof: full run
-proof_date: 2026-12-15
-players_blurb: "The proven route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 proof's limits."
-guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, proven at level 16"
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits."
+guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16"
 ---
 
 # Hall of Thanes Guide
 
-The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan is proven end to end: a full
+The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has been run end to end: a full
 self-driven run at level 16 finished all 78 steps and all 59 pulls, killed Faldrim Anvilmar, Magmatus, Plunder and
 Durgen Dirgehammer, with 0 deaths, 0 wipes, 0 pauses, 0 helps and no assertion, in 2024 seconds (about 34 minutes).
 The tank never died.
@@ -32,6 +31,8 @@ The tank never died.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
 - **Plan:** `hall_of_thanes` (5 legs, 78 steps, 59 pulls, 117 unit rows, 4 bosses).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 16): a full run of all 78 steps in 31 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -142,16 +143,16 @@ the navmesh.
 - **Only Magmatus has boss tactic rows.** The four map 3065 tactic rows are the Summoner kill-first order and the
   Combust, Fireball and Summon Fiery Assistant interrupts. Faldrim, Plunder and Durgen have none: interrupts, add
   control, dispels and movement there come from the general class AI.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The run
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own authored stand pulls, moves and rest are the rows that happen.
 - **The stall guards and the sight pull were on in the proof** (`AiPlayerbot.DungeonRunStallGuards = 1` and
-  `AiPlayerbot.DungeonRunLosPull = 1`, shipped defaults `0`). With the guards on, a walk re-sent without motion is
+  `AiPlayerbot.DungeonRunLosPull = 1`, both on by default since 1.0). With the guards on, a walk re-sent without motion is
   named and a partial route pauses as `stall:partial`; with the sight pull on, a pack's ranged units that stand and
   shoot are pulled by stepping the party out of their sight and holding.
 - **The run stayed inside the default time cap.** The proof took about 34 minutes against
-  `AiPlayerbot.DungeonRunMaxMinutes = 180`, so the shipped value fits this plan.
+  `AiPlayerbot.DungeonRunMaxMinutes = 180`; the default is `720` since 1.0.
 - **No deaths and no wipe.** The proof had 0 member deaths, 0 wipes, 0 pauses and 0 helps; the tank stayed alive for
   the whole run.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
@@ -162,16 +163,16 @@ the navmesh.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 16 | Plan done end to end: 78 of 78 steps, 59 of 59 pulls, all four bosses dead (Faldrim Anvilmar, Magmatus, Plunder, Durgen Dirgehammer), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, 2024 seconds (about 34 minutes). The tank never died. |
+| Full run, 2026-12-14 | level 16 | Plan done end to end: 78 of 78 steps, 59 of 59 pulls, all four bosses dead (Faldrim Anvilmar, Magmatus, Plunder, Durgen Dirgehammer), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, 2024 seconds (about 34 minutes). The tank never died. |
 
 ## The keys the proof used
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

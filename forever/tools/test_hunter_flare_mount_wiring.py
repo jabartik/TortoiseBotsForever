@@ -46,7 +46,8 @@ HUNTER_KEYS = [("trigger", "stealthed nearby"), ("action", "flare")]
 
 # The compiled sources that reference each new key by string, per the registry check's own scan.
 REFERRED_BY = {
-    ("value", "nearest stealthed unit"): {"ai/playerbot/strategy/hunter/HunterTriggers.h"},
+    # The hunter trigger `stealthed nearby` no longer reads `nearest stealthed unit`: Flare is thrown at the ground where a tracked
+    # attacker was last seen (HunterFlarePolicy.h), so the value stays registered but has no compiled reader here.
     ("trigger", "mounted"): {"ai/playerbot/strategy/generic/ClassStrategy.cpp",
                             "ai/playerbot/strategy/generic/CombatStrategy.cpp"},
 }

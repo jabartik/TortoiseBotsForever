@@ -84,6 +84,7 @@ struct LateFailure
 {
     std::string order;
     std::string text;
+    uint32 orderNo = 0;     // the order's number (its first queued sequence): DungeonRun::OrderStillOpen drops the answer of an earlier one
 };
 void TakeLateFailures(RunRec& rec, uint32 nowMs, std::vector<LateFailure>& out);
 

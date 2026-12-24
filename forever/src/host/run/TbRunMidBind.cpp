@@ -11,8 +11,10 @@
 #include "CreatureData.h"
 #include "GameObject.h"
 #include "GameTime.h"
+#include "DB2Structure.h"
 #include "GridDefines.h"
 #include "Group.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -22,6 +24,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <set>
 #include <vector>
@@ -47,6 +50,27 @@ bool PartyCarries(Player* lead, Group* group, std::uint32_t item)
             if (holds(ObjectAccessor::FindPlayer(slot.guid)))
                 return true;
     return false;
+}
+
+// How many pieces of each item a loot or use_item step gives are in the party's bags.
+std::map<std::uint32_t, int> HeldPieces(Player* lead, Group* group, ai::DungeonPlan const& plan)
+{
+    std::set<Player*> members;
+    if (lead && lead->IsInWorld())
+        members.insert(lead);
+    if (group)
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member->IsInWorld())
+                members.insert(member);
+    std::map<std::uint32_t, int> out;
+    for (PlanStep const& step : plan.steps)
+        if ((step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::UseItem) && step.item && !out.count(step.item))
+        {
+            int& have = out[step.item];
+            for (Player* const member : members)
+                have += static_cast<int>(member->GetItemCount(step.item, false));
+        }
+    return out;
 }
 
 // The legs the run's optional-need gate would skip: an optional item nobody in the party carries.
@@ -110,15 +134,14 @@ std::uint32_t BoundSpawnOfRow(PlanCheck const* check, StepUnit const& row)
     if (!check)
         return 0;
     UnitCheck const* const c = CheckOfRow(check->units, row);
-    if (!c || c->result != UnitResult::Matched || !c->spawnId)
-        return 0;
-    return c->spawnId;
+    return c ? midbind::ReadableSpawn(*c) : 0u;
 }
 
 struct RowRead
 {
     bool alive = false;
     bool dead = false;
+    bool unseen = false;
 };
 
 RowRead ReadUnitRow(Map* map, PlanCheck const* check, StepUnit const& row)
@@ -139,7 +162,15 @@ RowRead ReadUnitRow(Map* map, PlanCheck const* check, StepUnit const& row)
     }
     if (map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime())
         out.dead = true;
+    else if (CreatureData const* const data = sObjectMgr->GetCreatureData(spawnId))
+        out.unseen = !map->IsGridLoaded(data->spawnPoint.GetPositionX(), data->spawnPoint.GetPositionY());
     return out;
+}
+
+// An object step that reads nothing: unseen (living) while its part of the map is not loaded.
+bool PointLoaded(Map* map, PlanStep const& step)
+{
+    return !map || map->IsGridLoaded(step.x, step.y);
 }
 
 std::uint32_t GossipDoorTarget(ai::DungeonPlan const& plan, std::size_t index, PlanStep const& step)
@@ -172,7 +203,7 @@ midbind::StepState LootState(Map* map, PlanStep const& step, Player* lead, Group
                 continue;
             return midbind::StepState::Live;
         }
-    return midbind::StepState::Done;
+    return PointLoaded(map, step) ? midbind::StepState::Done : midbind::StepState::Live;
 }
 
 std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group,
@@ -188,7 +219,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
         o.x = step.x;
         o.y = step.y;
         o.z = step.z;
-        if (step.kind == PlanStepKind::Move || step.kind == PlanStepKind::MoveDirect)
+        if (step.kind == PlanStepKind::Move || step.kind == PlanStepKind::MoveDirect || step.kind == PlanStepKind::Sneak)
         {
             if (step.x != 0.0f || step.y != 0.0f || step.z != 0.0f)
                 o.walkPoint = true;
@@ -206,20 +237,26 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
             case PlanStepKind::Pull:
             case PlanStepKind::Boss:
             {
-                bool anyAlive = false, anyDead = false;
+                bool anyAlive = false, anyDead = false, anyUnseen = false;
+                bool bossAlive = false, bossDead = false;
                 for (StepUnit const& row : rows)
                     if (row.leg == step.leg && row.seq == step.seq)
                     {
                         RowRead const read = ReadUnitRow(map, check, row);
                         anyAlive = anyAlive || read.alive;
                         anyDead = anyDead || read.dead;
+                        anyUnseen = anyUnseen || read.unseen;
+                        if (row.entry == step.entry)
+                        {
+                            bossAlive = bossAlive || read.alive;
+                            bossDead = bossDead || read.dead;
+                        }
                     }
-                if (anyAlive)
-                    o.state = midbind::StepState::Live;
-                else if (anyDead)
-                    o.state = midbind::StepState::Done;
+                if (step.kind == PlanStepKind::Boss)
+                    o.state = midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry));
                 else
-                    o.state = midbind::StepState::Unknown;
+                    o.state = midbind::PackState(anyAlive, anyDead, anyUnseen);
+                o.reached = anyDead || o.state == midbind::StepState::Done;
                 break;
             }
             case PlanStepKind::Open:
@@ -228,7 +265,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                 if (GameObject* const go = ObjectNear(map, step.entry, step.x, step.y, step.z, ObjectRadius(step)))
                     o.state = go->GetGoState() == GO_STATE_READY ? midbind::StepState::Live : midbind::StepState::Done;
                 else
-                    o.state = midbind::StepState::Unknown;
+                    o.state = PointLoaded(map, step) ? midbind::StepState::Unknown : midbind::StepState::Live;
                 break;
             }
             case PlanStepKind::WaitObject:
@@ -255,33 +292,41 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
             case PlanStepKind::Loot:
                 o.state = LootState(map, step, lead, group);
                 break;
+            case PlanStepKind::UseItem:
+                o.state = step.item && PartyCarries(lead, group, step.item) ? midbind::StepState::Done : midbind::StepState::Unknown;
+                break;
             default:
-                o.state = midbind::StepState::Unknown;
+                o.state = midbind::ReadlessState(step.kind, step.entry);
                 break;
         }
         out.push_back(o);
     }
+    midbind::MarkNeededItems(out, plan, HeldPieces(lead, group, plan));
     return out;
 }
 
-// Loads the grids of unread pull/boss rows that lie before the last Done step: an unloaded grid must not hide a
-// live pack. True when a grid was loaded (the caller reads the steps again).
-bool LoadUnreadGridsBefore(Map* map, ai::DungeonPlan const& plan, std::vector<midbind::StepObs> const& obs,
+// Loads the grids of the unread pull/boss rows and object steps up to the furthest step the party reached: an unseen
+// unit counts as living, so these are read before the pick. True when a grid was loaded (the caller reads again).
+bool LoadUnreadGrids(Map* map, ai::DungeonPlan const& plan, std::vector<midbind::StepObs> const& obs,
     PlanCheck const* check, std::vector<StepUnit> const& rows)
 {
-    if (!map || !check)
+    if (!map)
         return false;
-    std::size_t lastDone = static_cast<std::size_t>(-1);
-    for (std::size_t i = 0; i < obs.size(); ++i)
-        if (obs[i].state == midbind::StepState::Done || obs[i].state == midbind::StepState::Ignored)
-            lastDone = i;
-    if (lastDone == static_cast<std::size_t>(-1))
+    std::size_t const last = midbind::LastReached(obs);
+    if (last == static_cast<std::size_t>(-1))
         return false;
     std::vector<PrekillMissingSpawn> missing;
     std::set<std::uint32_t> seen;
-    for (std::size_t i = 0; i < plan.steps.size() && i < lastDone; ++i)
+    for (std::size_t i = 0; i < plan.steps.size() && i <= last; ++i)
     {
         PlanStep const& step = plan.steps[i];
+        if (step.kind == PlanStepKind::Open || step.kind == PlanStepKind::UseOn || step.kind == PlanStepKind::Loot ||
+            step.kind == PlanStepKind::WaitObject || step.kind == PlanStepKind::Gossip || step.kind == PlanStepKind::Quest)
+        {
+            if (obs[i].state == midbind::StepState::Live)
+                missing.push_back(PrekillMissingSpawn{ step.x, step.y, false });
+            continue;
+        }
         if (step.kind != PlanStepKind::Pull && step.kind != PlanStepKind::Boss)
             continue;
         for (StepUnit const& row : rows)
@@ -319,6 +364,45 @@ bool LoadUnreadGridsBefore(Map* map, ai::DungeonPlan const& plan, std::vector<mi
 }
 }
 
+// The instance's own boss state of the encounter named after `entry`. The script's boss AI link needs the creature
+// in the world, which a killed boss is not, so the names are compared. A state nothing has set yet decides nothing.
+midbind::BossRecord BossRecordOf(Map* map, std::uint32_t entry)
+{
+    InstanceMap* const instance = map ? map->ToInstanceMap() : nullptr;
+    InstanceScript const* const script = instance ? instance->GetInstanceScript() : nullptr;
+    CreatureTemplate const* const info = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
+    if (!script || !info)
+        return midbind::BossRecord::None;
+    for (std::uint32_t boss = 0; boss < script->GetEncounterCount(); ++boss)
+        if (DungeonEncounterEntry const* const encounter = script->GetBossDungeonEncounter(boss))
+            if (midbind::EncounterNamed(encounter->Name[LOCALE_enUS], info->Name))
+            {
+                EncounterState const state = script->GetBossState(boss);
+                if (state == DONE)
+                    return midbind::BossRecord::Done;
+                return state == TO_BE_DECIDED ? midbind::BossRecord::None : midbind::BossRecord::NotDone;
+            }
+    return midbind::BossRecord::None;
+}
+
+// What a step is, for the player: its kind and the name of what it kills or uses.
+std::string MidBindStepName(ai::PlanStep const& step)
+{
+    std::string const kind = ai::PlanStepKindName(step.kind);
+    std::uint32_t const entry = step.entry ? step.entry : step.entries.empty() ? 0u : step.entries.front();
+    bool const object = step.kind == PlanStepKind::Open || step.kind == PlanStepKind::UseOn ||
+        step.kind == PlanStepKind::WaitObject || step.kind == PlanStepKind::Loot;
+    if (object && entry)
+        if (GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry))
+            return kind + " " + info->name;
+    bool const unit = step.kind == PlanStepKind::Pull || step.kind == PlanStepKind::Boss || step.kind == PlanStepKind::Loot ||
+        step.kind == PlanStepKind::Gossip || step.kind == PlanStepKind::Quest;
+    if (unit && entry)
+        if (CreatureTemplate const* const info = sObjectMgr->GetCreatureTemplate(entry))
+            return kind + " " + info->Name;
+    return step.label.empty() || step.label == kind ? kind : kind + " (" + step.label + ")";
+}
+
 std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group)
 {
     std::vector<StepUnit> const& rows = UnitsOfPlan(plan.name);
@@ -326,7 +410,7 @@ std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& 
     std::uint32_t const team = lead ? (lead->GetTeam() == ALLIANCE ? ai::kPlanFlagAlliance : ai::kPlanFlagHorde) : 0u;
     std::set<std::uint8_t> const skipped = SkippedLegs(lead, group, plan);
     std::vector<midbind::StepObs> obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
-    if (map && check && LoadUnreadGridsBefore(map, plan, obs, check.get(), rows))
+    if (LoadUnreadGrids(map, plan, obs, check.get(), rows))
         obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
     return obs;
 }
@@ -339,7 +423,17 @@ namespace TortoiseBots
 {
 namespace run
 {
+midbind::BossRecord BossRecordOf(Map*, std::uint32_t)
+{
+    return midbind::BossRecord::None;
+}
+
 std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*)
+{
+    return {};
+}
+
+std::string MidBindStepName(ai::PlanStep const&)
 {
     return {};
 }

@@ -47,7 +47,7 @@ The bot verifies that the target does not have the *Weakened Soul* debuff before
 1. Maintains *Shadowform*.
 2. Keeps *Vampiric Embrace* active on primary targets (party healing comes from the server spell effect).
 3. Applies and maintains *Shadow Word: Pain* (plus *Devouring Plague* wherever known — an undead racial, gated by the spellbook).
-4. Casts *Mind Blast* on cooldown.
+4. Casts *Mind Blast* on cooldown, and *Shadow Word: Death* only as a finisher: when its smallest hit kills the target and the priest is above half health, so the backlash is never paid.
 5. Channels *Mind Flay* as primary filler, stacking *Shadow Weaving* where talented.
 6. Casts *Silence* to interrupt dangerous enemy spellcasters and healers.
 7. Off-heals wounded allies (*Power Word: Shield*, *Greater Heal*, *Renew* by wound band) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`). In *Shadowform* the priest leaves a *Renew* to another healer who already covers that ally, and drops the form only when its heal can go out at once (not during a global cooldown or a wand swing).
@@ -75,7 +75,7 @@ The bot verifies that the target does not have the *Weakened Soul* debuff before
 - **Party Buffs:** Maintains *Power Word: Fortitude*, *Divine Spirit*, and *Shadow Protection*. Replaces single-target casts with group prayers (*Prayer of Fortitude*, etc.) when trained and reagents are stocked.
 - **Fear Ward:** Casts *Fear Ward* on the party tank first to prevent fear-based wipes, re-applying once the cooldown clears.
 - **Dispels:** Uses *Dispel Magic* on allies, and *Abolish Disease* (falling back to *Cure Disease*) on infected party members.
-- **Crowd Control:** Casts *Shackle Undead* on an undead CC target: an assigned mark always wins, and with `auto cc` on (the default for a real player's party in the open world and 5-man dungeons) it also shackles a loose undead that hits a non-tank group member or that member's pet, that the tank is not attacking or targeting and that is above 80% health. A healing priest leaves the add to a non-tank party bot whose automatic crowd control fits the creature first; open world and raids also free-pick. Damage dealers leave a shackled mob for the tank's target or the next valid one. *Psychic Scream* is off in dungeons, raids, and real-player groups unless that bot holds the `aoe fear` strategy ([`.bot strategy`](../play/commands/party-actions.md#strategies) `+aoe fear`; `-aoe fear` restores the default).
+- **Crowd Control:** Casts *Shackle Undead* on an undead CC target: an assigned mark always wins, and with `auto cc` on (the default for a real player's party in the open world and 5-man dungeons) it also shackles one undead of the pack (casters first): a loose one, in a pack of three or more also one on the tank that nobody means to kill now, that one only above 60% mana with everybody above 70% health ([rules](../play/commands/party-actions.md)). A healing priest leaves it to a non-tank party bot whose automatic crowd control fits the creature first; open world and raids also free-pick. Damage dealers leave a shackled mob for the tank's target or the next valid one. *Psychic Scream* is off in dungeons, raids, and real-player groups unless that bot holds the `aoe fear` strategy ([`.bot strategy`](../play/commands/party-actions.md#strategies) `+aoe fear`; `-aoe fear` restores the default).
 - **Resurrection:** Revives fallen allies out of combat with *Resurrection* (dropping *Shadowform* first).
 
 ---

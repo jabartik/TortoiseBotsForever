@@ -16,7 +16,8 @@ order: 1
 reference_order: 10
 level: 34
 proof: full run
-proof_date: 2026-12-10
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
 players_blurb: "The proven route, 79 pulls, four bosses and the level-34 proof's limits."
 guide_blurb: "the five legs, 79 pulls and four bosses, proven at level 34"
 ---
@@ -24,12 +25,14 @@ guide_blurb: "the five legs, 79 pulls and four bosses, proven at level 34"
 # Gnomeregan Guide
 
 Gnomeregan is a five-man instance on map 90. The `gnomeregan` plan is proven end to end: a full self-driven run
-finished all 180 steps (the last is step 179) and cleared all 79 pulls, with 0 wipes, 0 pauses, 0 helps and no
+finished all 180 steps of the plan as it was then (the last is step 179) and cleared all 79 pulls, with 0 wipes, 0 pauses, 0 helps and no
 ASSERT, in 4177 seconds (about 70 minutes). Three members died and the priest revived them; the run never paused.
 
 - **Recommended level:** 34 (29-38 range). The proof ran a level-34 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `gnomeregan` (5 legs, 180 steps, 79 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 34): a full run of all 180 steps in 64 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -79,7 +82,7 @@ listed trash unit when it joins a pull.
 
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   The two Gnomeregan trash interrupt rows (the Irradiated Pillager's Radiation Bolt and the Holdout Medic's Heal) need
-  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it is off by default and was off in the proof, so a kick is then only
+  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it was off in the proof (on by default since 1.0), so a kick is then only
   the class AI's own.
 - **The land mines are the real hazard.** A Dark Iron Agent summons a Dark Iron Land Mine (8035) at its feet; it arms
   for about 11 seconds, then blows up on anyone within 10 yards. Every bot but a tank in combat steps out of its
@@ -92,9 +95,9 @@ listed trash unit when it joins a pull.
   mark, so the plan's crowd-control priority list was not used.
 - **The stand-before-pull search was off** (`AiPlayerbot.DungeonRunStandPullPreCc = 0`). The approach row of a stand
   pull walks to the plan's point instead of holding outside the pack's reach for pre-pull crowd control.
-- **The two side packs below pull group 7's stand are pulled from the stand, with a plain-pull fallback.** When the
-  stand cannot see them, the row pulls them as a plain pull from the pack's point instead of pausing; a resume of a
-  paused row does the same.
+- **The two side packs below pull group 7's stand are plain pulls (steps 151 and 153).** The stand cannot see them and
+  on the newer core the run paused there, so the party now walks to each pack and pulls it. That stretch was tried twice
+  on its own, with no death and no pause; the run on ForeverCore 0.1.44 is the first full run with the change.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
 - **Three deaths are not a wipe.** The proof lost the tank and the mage in one fight after a fleeing Agent and the
@@ -112,9 +115,9 @@ listed trash unit when it joins a pull.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Off, the shipped default: a stand pull's approach row does not hold outside the pack's reach for pre-pull crowd control. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

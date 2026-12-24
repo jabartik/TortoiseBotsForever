@@ -332,7 +332,10 @@ namespace ai
         class ValueFactoryInternal : public NamedObjectContext<UntypedValue>
         {
         public:
-            ValueFactoryInternal() = default;
+            ValueFactoryInternal()
+            {
+                creators["paladin stun target"] = [](PlayerbotAI* ai) { return new PaladinStunTargetValue(ai); };
+            }
         };
 
         class AiObjectContextInternal : public NamedObjectContext<Action>
@@ -437,6 +440,7 @@ namespace ai
                 creators["righteous fury"] = [](PlayerbotAI* ai) { return new CastRighteousFuryAction(ai); };
                 creators["hammer of justice on enemy healer"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeOnEnemyHealerAction(ai); };
                 creators["hammer of justice on snare target"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeSnareAction(ai); };
+                creators["hammer of justice on casting enemy"] = [](PlayerbotAI* ai) { return new CastHammerOfJusticeOnCastingEnemyAction(ai); };
                 creators["divine favor"] = [](PlayerbotAI* ai) { return new CastDivineFavorAction(ai); };
                 creators["turn undead"] = [](PlayerbotAI* ai) { return new CastTurnUndeadAction(ai); };
                 creators["blessing of protection on party"] = [](PlayerbotAI* ai) { return new CastBlessingOfProtectionOnPartyAction(ai); };

@@ -5,10 +5,12 @@
 #include "runtime/ClaimLifecycle.h"
 #include "behavior/PlayerConvenience.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/TbOwnedReturn.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerCommanderPure.h"
+#include "host/player/TbLogoutHireReplyPure.h"
 #include "host/player/TbPlayerGotoPure.h"
 #include "host/player/TbPlayerGotoRefund.h"
 #include "host/player/TbPlayerDungeonTele.h"
@@ -18,6 +20,7 @@
 #include "host/hire/TbHireTiersPure.h"
 #include "host/TbSummonPartyPure.h"
 #include "host/player/TbUpkeep.h"
+#include "TbVersion.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -26,6 +29,9 @@
 #include "host/TbEngineBrain.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbHostAltBots.h"
+#include "host/TbHostCamp.h"
+#include "host/TbBossPlanStore.h"
+#include "host/TbHostBossPlanCmd.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
@@ -37,10 +43,11 @@
 #include "BattlenetAccountMgr.h"
 #include "Chat.h"
 #include "Config.h"
+#include "Creature.h"
 #include "DatabaseEnv.h"
 #include "DB2Stores.h"
 #include "Define.h"
-#include "GitRevision.h"
+#include "InstanceScript.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
@@ -307,10 +314,12 @@ bool HandleHelp(Player* player, Caller const& caller)
     Say(player, "TortoiseBots: help: .bot invite <bot> - your own bot or a guild bot you control joins your party");
     Say(player, "TortoiseBots: help: .bot revive <bot|all> [here] - raise a dead bot of yours with full health and mana (out of combat; a short per-bot wait)");
     Say(player, "TortoiseBots: help: .bot goto <bot> - travel to one of your own bots (the server's switch, wait and fee apply)");
+    Say(player, "TortoiseBots: help: .bot campfire [bot ...] - a bot lights a campfire next to you and your bots add their camp features; bot=Rock Garden; bot2 chooses the feature (bot camps must be on)");
     Say(player, "TortoiseBots: help: .bot dungeon list|<dungeon> - take your full group (tank, healer, 3 damage) to a dungeon's meeting stone (the server's switch applies)");
+    Say(player, "TortoiseBots: help: .bot tactics [boss] [adds-first|boss-first|default-order|no-aoe|default-aoe|no-fear|default-fear|no-cc|default-cc|tank-here|default-spot|reset] | reset all - how the bots play a boss (the server's switch applies; the addon's Boss plans view does more)");
     // Every player may add and log out its own characters (D-7), so the owner rows are shown to all: a new owner owns no bot yet.
     Say(player, "TortoiseBots: help: .bot add <name> - log one of your own characters in as a bot (it joins your party; an alt that plays on its own is taken back)");
-    Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out");
+    Say(player, "TortoiseBots: help: .bot logout <bot> - log your bot out; a hire is dismissed and its character deleted (no fee is returned)");
     Say(player, "TortoiseBots: help: .bot alts - your alts playing on their own, and what they did since your last logout");
     Say(player, "TortoiseBots: help: .bot role <self|bot> <tank|healer|dps|clear|spec> - the combat role and spec (the kit and gear follow)");
     Say(player, "TortoiseBots: help: .bot talents <bot> [reset] - spend the bot's free talent points, or reset and re-spend its build");
@@ -610,18 +619,34 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
     BotFacts const facts = FactsOf(player, bot, scope);
-    Verdict const verdict = Decide(caller, facts, Tier::Owner);
+    Verdict const verdict = DecideOwnerOrHirer(caller, facts);
     if (verdict != Verdict::Allowed)
     {
         Refuse(player, "logout", CodeOf(verdict), "you may not log that bot out");
         return true;
     }
+    // Sent away on purpose: a lost connection does not bring it back.
+    TortoiseBots::ownedreturn::Forget(bot->GetGUID());
     // A hire is not a bot that may be parked: logging it out ends the hire and deletes its character,
     // and no fee is returned (the fee is for the hire that ran).
+    // A hire with no ledger row is no hire any more and is logged out like any bot.
+    if (HireLifecycle::Instance().DropUnrecorded(bot->GetGUID()))
+        Say(player, playercmd::HireLogoutReply(bot->GetName(), playercmd::HireLogoutOutcome::NoRecord));
     if (HireLifecycle::Instance().IsHired(bot->GetGUID()))
     {
-        HireLifecycle::Instance().DismissNow(bot->GetGUID(), "dismissed by its owner");
-        Say(player, "TortoiseBots: logout " + bot->GetName() + ": ok dismissed the hire (its character is deleted, no fee is returned)");
+        ObjectGuid const hireGuid = bot->GetGUID();
+        std::string const hireName = bot->GetName();
+        bool const joined = HireLifecycle::Instance().HasJoinedGroup(hireGuid);
+        if (!HireLifecycle::Instance().DismissNow(hireGuid, "dismissed by its owner"))
+        {
+            // Nothing was queued. A hire that is still on the books may be dismissed again; one that ended anyway is
+            // finished by the next server start (the ledger row outlives it).
+            Say(player, playercmd::HireLogoutReply(hireName, HireLifecycle::Instance().IsHired(hireGuid)
+                ? playercmd::HireLogoutOutcome::NotQueuedStays : playercmd::HireLogoutOutcome::NotQueuedEnded));
+            return true;
+        }
+        Say(player, playercmd::HireLogoutReply(hireName, joined ? playercmd::HireLogoutOutcome::Queued
+            : playercmd::HireLogoutOutcome::QueuedBeforeJoin));
         return true;
     }
     if (!BotMgr::Instance().Logout(bot->GetGUID(), "logged out by its owner"))
@@ -652,7 +677,7 @@ bool HandleOrderVerb(Player* player, Caller const& caller, OwnerScope const& sco
     Verdict const verdict = Decide(caller, facts, Tier::Tactical);
     if (verdict != Verdict::Allowed)
     {
-        Refuse(player, std::string(verb), CodeOf(verdict), "you may not order that bot");
+        Refuse(player, std::string(verb), CodeOf(verdict), OrderRefusalText(verdict, bot->GetName()));
         return true;
     }
     h3::OrderSpec spec;
@@ -913,6 +938,29 @@ void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
+// The facts of DecideLoneFight, read off the live party, the instance and the bot's own combat list.
+LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
+{
+    LoneFight f;
+    f.ownRights = ownRights;
+    f.callerInCombat = player->IsInCombat();
+    f.botInCombat = bot->IsInCombat();
+    for (Group* const group : { player->GetGroup(), bot->GetGroup() })
+        if (group)
+            for (GroupReference const& ref : group->GetMembers())
+                if (Player* const member = ref.GetSource(); member && member != bot && member->IsInCombat())
+                    f.otherInCombat = true;
+    f.farOff = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
+    // A running encounter counts also when no boss is in the bot's own list (the party dead, the boss submerged, only adds left).
+    InstanceScript const* const script = bot->GetInstanceScript();
+    f.bossOrPlayer = bot->GetCombatManager().HasPvPCombat() || (script && script->IsEncounterInProgress());
+    for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+        if (Unit* const other = ref ? ref->GetOther(bot) : nullptr)
+            if (Creature* const creature = other->ToCreature(); creature && (creature->IsDungeonBoss() || creature->isWorldBoss()))
+                f.bossOrPlayer = true;
+    return f;
+}
+
 // D-8: the shared teleport's own refusal, read back out of its reply record (status=refused, code=, msg=; grammar v2 encodes every
 // value, hence the decode). Its wording is the only copy: the player line repeats it instead of restating the rules.
 void TeleportRefusal(h3::Rec const& rec, std::string& code, std::string& text)
@@ -1059,7 +1107,30 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     dials.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
     // #842: the owner dials follow the caller's own rights (a party member summoning a world bot nobody owns raises nothing, pulls
     // nothing out of a fight and repairs nothing).
-    TortoiseBots::SummonConditions const conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
+    TortoiseBots::SummonConditions conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
+    if (!conditions.allowInCombat && bot->IsAlive())
+    {
+        static std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> asked;   // world thread only, like the waits
+        std::uint32_t wait = 0;
+        // The wait counts one fight: with none of the foes of the last ask left, this is another one and its minute starts over.
+        static std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<ObjectGuid>> foes;
+        std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
+        std::vector<ObjectGuid>& seen = foes[key];
+        auto const& refs = bot->GetCombatManager().GetPvECombatRefs();
+        if (!refs.empty() && std::none_of(seen.begin(), seen.end(), [&refs](ObjectGuid const& foe) { return refs.count(foe) != 0; }))
+            asked[key] = 0;
+        seen.clear();
+        for (auto const& [guid, ref] : refs)
+            seen.push_back(guid);
+        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, asked[key], wait);
+        if (lone == LoneFightVerdict::Wait)
+        {
+            Refuse(player, "summon", "in-combat", bot->GetName() + " is fighting alone, away from you. If its fight does not end, "
+                "type .bot summon " + bot->GetName() + " again in " + std::to_string(wait) + " s and it comes to you anyway");
+            return true;
+        }
+        conditions.allowInCombat = lone == LoneFightVerdict::Come;
+    }
     TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
         TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false,
             /*joinDestParty*/ true);
@@ -1282,12 +1353,12 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         if (verdict != Verdict::Allowed)
         {
             code = CodeOf(verdict);
-            text = "you may not revive that bot";
+            text = verdict == Verdict::InRun ? ReviveInRunText(bot->GetName()) : std::string("you may not revive that bot");
         }
         else if (refusal != ReviveRefusal::None)
         {
             code = ReviveCodeOf(refusal);
-            text = ReviveText(refusal);
+            text = refusal == ReviveRefusal::InCombat ? ReviveCombatText(live.callerInCombat, args.all ? std::string("all") : bot->GetName()) : std::string(ReviveText(refusal));
         }
         else if (!caller.gm && !s_reviveTestMode &&
                  SummonCooldownLeft(nowMs, ReviveStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, waitLeft))
@@ -1345,7 +1416,8 @@ bool HandleRevive(Player* player, Caller const& caller, OwnerScope const& scope,
         {
             ++refused;
             if (args.all)
-                rows.push_back("TortoiseBots: revive-row " + bot->GetName() + ": refused " + code);
+                rows.push_back("TortoiseBots: revive-row " + bot->GetName() + ": refused " + code +
+                    (code == "in-run" || code == "in-combat" ? " - " + text : std::string()));
             else
             {
                 singleCode = code;
@@ -1638,12 +1710,12 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     return true;
 }
 
-// TB's `.bot version` / `.bot about` / `.bot credits` (commands/Info.cpp HandleVersion): the build id, the
-// addon version line and the author notice NOTICE.md requires.
+// TB's `.bot version` / `.bot about` / `.bot credits` (commands/Info.cpp HandleVersion): the version with the module's and
+// the core's commit (what a fault report needs), the addon version line and the author notice NOTICE.md requires.
 bool HandleVersion(Player* player)
 {
-    Say(player, "TortoiseBots: version: forever-port (core " + std::string(GitRevision::GetFullVersion()) + ")");
-    Say(player, "TBM:VERSION|forever-port");
+    Say(player, "TortoiseBots: version: " + VersionReport());
+    Say(player, "TBM:VERSION|" + BuildVersion());
     Say(player, "TortoiseBots: version: by Sagiroth - https://gitlab.com/tortoisebots/TortoiseBots (AGPL-3.0 or GPL-2.0+, source available)");
     return true;
 }
@@ -1879,7 +1951,7 @@ bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& 
     Verdict const verdict = Decide(caller, facts, Tier::Tactical);
     if (verdict != Verdict::Allowed)
     {
-        Refuse(player, "command", CodeOf(verdict), "you may not order that bot");
+        Refuse(player, "command", CodeOf(verdict), OrderRefusalText(verdict, bot->GetName()));
         return true;
     }
     chatin::Verdict const delivered = chatin::Hear(bot, player, chatin::KindWhisper, request.words);
@@ -2102,6 +2174,7 @@ bool MaySummonFromParty(Player* requester, Player* bot)
 void LoadConfig()
 {
     dungeontele::LoadConfig();
+    bossplan::LoadConfig();
     s_commands = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Commands", true);
     s_revive = sConfigMgr->GetBoolDefault("TortoiseBots.Player.Revive", true);
     s_reviveTestMode = sConfigMgr->GetBoolDefault("TortoiseBots.Player.ReviveTestMode", false);
@@ -2242,6 +2315,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return HandleGoto(player, caller, scope, AfterFirstWord(rest));
     if (verb == "dungeon")
         return dungeontele::Handle(player, caller.gm, AfterFirstWord(rest));
+    if (verb == "tactics")
+        return bossplan::HandleTactics(player, AfterFirstWord(rest));
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
     if (verb == "command")
@@ -2254,6 +2329,8 @@ bool Dispatch(Player* player, std::string_view rest)
         return playerops::HandleCc(player, AfterFirstWord(rest));
     if (verb == "ready")
         return playerops::HandleReady(player, AfterFirstWord(rest));
+    if (verb == "campfire")
+        return playerops::HandleCampfire(player, AfterFirstWord(rest));
     if (verb == "loot")
         return playerops::HandleLoot(player, AfterFirstWord(rest));
     if (verb == "focus")
@@ -2350,6 +2427,7 @@ public:
     {
         SettleGotoTrips();
         dungeontele::Tick();
+        tbhost::camp::TickPartyOrders();
     }
 };
 }

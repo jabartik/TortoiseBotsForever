@@ -1,10 +1,13 @@
 #include "../ai/playerbot/AvoidAoePolicy.h"
 #include "../ai/playerbot/policy/loot/CreatureAuraKeepoutPolicy.h"
+#include "../ai/playerbot/policy/combat/LedgeHoldPolicy.h"
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
+#include <string>
 #include <vector>
 
 #define CHECK(x) do { \
@@ -15,6 +18,19 @@
 } while (0)
 
 using ai::AoeEscapeStep;
+using ai::AoeWalkCrosses;
+using ai::AoeLineExit;
+using ai::AoeLineExitPick;
+using ai::AoeFloorCircle;
+using ai::AoeAuraClock;
+using ai::AoeTankSpotPick;
+using ai::AoeTrailWalks;
+using ai::AoeEndNearSleeper;
+using ai::AoeSleeper;
+using ai::kAoeRangedAnchorYd;
+using ai::kAoeTankAnchorYd;
+using ai::AoeQueryBudget;
+using ai::InsideAoeHazard;
 using ai::AoeFallbackHeadings;
 using ai::AoeHazardCircle;
 using ai::AoeLanding;
@@ -46,8 +62,727 @@ using ai::TankDragFitsCap;
 using ai::TankDragStep;
 using ai::TankLandingDragsTargetOut;
 
+// #1265: the ledge hold over the step out of a ground effect or a mine. The line runs along y = 115, the near side is north of it.
+static ai::LedgeHold LedgeLine()
+{
+    ai::LedgeHold line;
+    CHECK(ai::LedgeHoldFromText("190 115 215 115", line));
+    return line;
+}
+
+static bool StepCrosses(ai::LedgeHold const& line, float fx, float fy, float tx, float ty)
+{
+    ai::LedgeHoldXY const from{fx, fy};
+    return ai::LedgeHoldStepOutCrosses(line, from, std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{tx, ty}});
+}
+
+// The widened search as the host runs it: the ring at three step lengths, the landings over the line left out before the pick.
+static int SearchStepOut(ai::LedgeHold const& line, float bx, float by, AoeHazardCircle const& cloud,
+    std::vector<AoeLanding> const& offered, AoeLanding& out)
+{
+    std::vector<AoeLanding> landings;
+    for (AoeLanding const& l : offered)
+        if (!StepCrosses(line, bx, by, l.x, l.y))
+            landings.push_back(l);
+    int const pick = ChooseClearAoeLanding(std::vector<AoeHazardCircle>(), cloud, landings.data(), int(landings.size()));
+    if (pick >= 0)
+        out = landings[pick];
+    return pick;
+}
+
+static void TestLedgeStepOutStrictLine()
+{
+    ai::LedgeHold const line = LedgeLine();
+    CHECK(StepCrosses(line, 200.0f, 120.8f, 196.4f, 112.0f));      // the first step out of the cloud, 3 yd over the line
+    CHECK(StepCrosses(line, 196.4f, 112.0f, 196.9f, 101.4f));      // the second one: farther out from past the line
+    CHECK(!StepCrosses(line, 200.0f, 129.3f, 211.9f, 129.3f));     // along the line
+    CHECK(!StepCrosses(line, 196.4f, 112.0f, 200.0f, 121.0f));     // already over the line: the way back
+    CHECK(!StepCrosses(line, 196.4f, 112.0f, 206.0f, 112.0f));     // already over the line: not farther out
+    CHECK(StepCrosses(line, 196.4f, 112.0f, 196.4f, 111.4f));      // already over the line: 0.6 yd farther out
+    CHECK(!StepCrosses(line, 200.0f, 121.0f, 200.0f, 114.6f));     // 0.4 yd over
+    CHECK(StepCrosses(line, 200.0f, 121.0f, 200.0f, 114.4f));      // 0.6 yd over: strict, not the 3 yd route margin
+    // A route that dips over the line and comes back.
+    CHECK(ai::LedgeHoldStepOutCrosses(line, ai::LedgeHoldXY{200.0f, 121.0f},
+        std::vector<ai::LedgeHoldXY>{ai::LedgeHoldXY{200.0f, 113.0f}, ai::LedgeHoldXY{205.0f, 121.0f}}));
+    // Key off or a row without a line: nothing is refused.
+    CHECK(!StepCrosses(ai::LedgeHold(), 200.0f, 120.8f, 196.4f, 112.0f));
+}
+
+static void TestLedgeStepOutSearch()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const cloud{200.0f, 121.0f, 0.0f, 8.0f};
+    // South landing first, north one clear: north is picked. Only south ones: none, he stays.
+    AoeLanding out;
+    CHECK(SearchStepOut(line, 200.0f, 121.0f, cloud, {{200.0f, 111.0f, 0.0f}, {200.0f, 131.0f, 0.0f}}, out) >= 0);
+    CHECK(out.y == 131.0f);
+    CHECK(SearchStepOut(line, 200.0f, 121.0f, cloud, {{200.0f, 111.0f, 0.0f}, {203.0f, 110.0f, 0.0f}}, out) == -1);
+    // The whole ring from 6 yd north of the line: every pick there is stays north of it.
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    std::vector<AoeLanding> ring;
+    for (int i = 0; i < kAoeFallbackHeadings; ++i)
+    {
+        int const h = (i + 3 * kAoeFallbackHeadings / 4) % kAoeFallbackHeadings;       // south first
+        ring.push_back({200.0f + kAoeFallbackStepYd * std::cos(headings[h]), 121.0f + kAoeFallbackStepYd * std::sin(headings[h]), 0.0f});
+    }
+    CHECK(kAoeFallbackStepYd > 8.0f);
+    CHECK(SearchStepOut(line, 200.0f, 121.0f, cloud, ring, out) >= 0);
+    CHECK(out.y >= 114.5f);
+}
+
+// The widened search from 1 yd inside the line, 7 yd from the centre of an 8 yd cloud: walls stop every step of 8 yd and more that
+// does not cross the line, so the only way out is a short step away from the line.
+static void TestLedgeStepOutShortRing()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const cloud{200.0f, 109.0f, 0.0f, 8.0f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    bool leftOut = false;
+    bool armed = true;
+    std::vector<float> searched;
+    AoeLanding walked;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        searched.push_back(stepYd);
+        for (int i = 0; i < kAoeFallbackHeadings; ++i)
+        {
+            float const x = 200.0f + stepYd * std::cos(headings[i]), y = 116.0f + stepYd * std::sin(headings[i]);
+            if (armed && StepCrosses(line, 200.0f, 116.0f, x, y))
+                leftOut = true;
+            else if (stepYd < 8.0f)                     // the walls
+                out.push_back({x, y, 0.0f});
+        }
+    };
+    auto dispatch = [&](AoeLanding const& l) { walked = l; return ai::AoeDispatch::Moved; };
+    std::vector<AoeHazardCircle> const none;
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, dispatch));
+    CHECK(walked.y >= 115.0f && walked.y > 117.0f);
+    CHECK(searched.size() == 5 && searched[3] == 3.0f && searched[4] == 6.0f);
+    // Without a line nothing is left out and the search is the three steps, as before.
+    searched.clear();
+    leftOut = false;
+    armed = false;
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, collect, dispatch));
+    CHECK(searched.size() == 3);
+}
+
+// A mine's ring too: the member at (200,116), the line at y = 115, the mine north-west of him, walls on the safe side. The exit
+// east along the line is 3.4 yd out of the ring, under every usual step.
+static void TestLedgeStepOutShortRingForAMine()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const mine{195.0f, 127.8f, 0.0f, 14.5f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    bool leftOut = false;
+    AoeLanding walked;
+    std::vector<float> searched;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        searched.push_back(stepYd);
+        for (int i = 0; i < kAoeFallbackHeadings; ++i)
+        {
+            float const x = 200.0f + stepYd * std::cos(headings[i]), y = 116.0f + stepYd * std::sin(headings[i]);
+            if (StepCrosses(line, 200.0f, 116.0f, x, y))
+                leftOut = true;
+            else if (stepYd < 8.0f && std::fabs(y - 116.0f) < 0.5f)   // the walls: only straight along the line, only short
+                out.push_back({x, y, 0.0f});
+        }
+    };
+    auto dispatch = [&](AoeLanding const& l) { walked = l; return ai::AoeDispatch::Moved; };
+    CHECK(ai::AoeRingSearch(std::vector<AoeHazardCircle>(), mine, steps, leftOut, collect, dispatch));
+    CHECK(searched.size() == 5 && walked.x > 203.4f && walked.y >= 115.0f);
+}
+
+// A step out on a row with a line may be refused at its launch: it breaks a cast only once it has launched.
+static void TestLedgeStepOutDefersCastCut()
+{
+    CHECK(ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, true));
+    CHECK(!ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::StepOut, false));   // key off, no line, an exempt member: as before
+    CHECK(!ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::Route, true));
+    CHECK(!ai::LedgeHoldDefersCastCut(ai::LedgeHoldGate::None, true));       // out of magma, Blink, a player's order
+}
+
+// A picked landing whose dispatch is refused over the line (the path was rewritten): the next one, at most three.
+static void TestLedgeStepOutNextPick()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    std::vector<AoeHazardCircle> const none;
+    std::vector<float> dispatched;
+    bool leftOut = false;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out) { out.push_back({stepYd, 0.0f, 0.0f}); };
+    auto third = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l.x);
+        return dispatched.size() < 3 ? ai::AoeDispatch::OverLine : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, third));
+    CHECK(leftOut && dispatched.size() == 3 && dispatched[0] == 8.0f && dispatched[2] == kAoeFallbackWideStepYd);
+    // Never more than three in one ring (the refusals left landings out, so the short ring follows with three of its own).
+    dispatched.clear();
+    leftOut = false;
+    auto many = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        for (int i = 0; i < 5; ++i)
+            out.push_back({stepYd + float(i), 0.0f, 0.0f});
+    };
+    auto never = [&](AoeLanding const& l) { dispatched.push_back(l.x); return ai::AoeDispatch::OverLine; };
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, many, never));
+    CHECK(dispatched.size() == 6);
+    // Any other refusal ends the search at once, as before.
+    dispatched.clear();
+    leftOut = false;
+    auto refused = [&](AoeLanding const& l) { dispatched.push_back(l.x); return ai::AoeDispatch::Refused; };
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, many, refused));
+    CHECK(dispatched.size() == 1 && !leftOut);
+}
+
+// h-test9-q step 203 (#1265): a member 3.5 yd from a ghoul's cloud on a row with a ledge line. The move refused the first landing
+// for a reason that was not the line, the search ended there, and he stood in the cloud until he died.
+static void TestLedgeStepOutNextSide()
+{
+    ai::LedgeHold const line = LedgeLine();
+    AoeHazardCircle const cloud{200.0f, 121.5f, 0.0f, 5.0f};
+    float const steps[3] = {6.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    std::vector<AoeHazardCircle> const none;
+    bool leftOut = false;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        for (int i = 0; i < kAoeFallbackHeadings; ++i)
+        {
+            float const x = 200.0f + stepYd * std::cos(headings[i]), y = 125.0f + stepYd * std::sin(headings[i]);
+            if (StepCrosses(line, 200.0f, 125.0f, x, y))
+                leftOut = true;
+            else
+                out.push_back({x, y, 0.0f});
+        }
+    };
+    std::vector<AoeLanding> dispatched;
+    auto eastRefused = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l);
+        return l.x > 200.5f ? ai::AoeDispatch::Refused : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, eastRefused));
+    CHECK(leftOut && dispatched.size() == 3 && dispatched[0].x > 205.0f && dispatched.back().x < 200.0f);
+    // Each refused landing takes its neighbours with it, and the search gives up after kAoeLineRefusedTries.
+    dispatched.clear();
+    leftOut = false;
+    auto never = [&](AoeLanding const& l) { dispatched.push_back(l); return ai::AoeDispatch::Refused; };
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, collect, never));
+    CHECK(int(dispatched.size()) == ai::kAoeLineRefusedTries);
+    for (std::size_t i = 1; i < dispatched.size(); ++i)
+        CHECK(std::hypot(dispatched[i].x - dispatched[i - 1].x, dispatched[i].y - dispatched[i - 1].y) > ai::kAoeLineRefusedApartYd);
+}
+
+// The extra sides take a landing by an idle pack last; the first pick is chosen as before.
+static void TestLedgeStepOutIdlePackLast()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    std::vector<AoeHazardCircle> const none;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out)
+    {
+        if (stepYd != 8.0f)
+            return;
+        out.push_back({8.0f, 0.0f, 0.0f, 0, 0.0f, true});   // the first pick, by a pack as before
+        out.push_back({0.0f, 8.0f, 0.0f, 0, 0.0f, true});
+        out.push_back({-8.0f, 0.0f, 0.0f, 0, 0.0f, false});
+    };
+    std::vector<float> dispatched;
+    bool leftOut = true;
+    auto first = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l.x);
+        return dispatched.size() < 2 ? ai::AoeDispatch::Refused : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, first));
+    CHECK(dispatched.size() == 2 && dispatched[0] == 8.0f && dispatched[1] == -8.0f);
+    // With nothing else clear the landing by the pack is still taken.
+    AoeLanding const only[1] = {{0.0f, 8.0f, 0.0f, 0, 0.0f, true}};
+    CHECK(ChooseClearAoeLanding(none, cloud, only, 1, true) == 0);
+}
+
+// The walk under way is stopped at the pick as before, except on a row with a ledge line.
+static void TestLedgeStepOutLeavesTheWalk()
+{
+    CHECK(ai::AoeStepStopsAtPick(false));
+    CHECK(!ai::AoeStepStopsAtPick(true));
+}
+
+// A step that found no way: again after a second for the first three tries, then every three seconds.
+static void TestLedgeStepOutRetryClock()
+{
+    ai::AoeStayClock clock;
+    CHECK(!ai::AoeStayBackedOff(clock, 500));
+    std::uint32_t now = 1000;
+    for (int i = 1; i <= 3; ++i, now += 1000)
+    {
+        ai::AoeStayNote(clock, false, now);
+        CHECK(ai::AoeStayBackedOff(clock, now + 999) && !ai::AoeStayBackedOff(clock, now + 1000));
+    }
+    for (int i = 4; i <= 6; ++i, now += 3000)
+    {
+        ai::AoeStayNote(clock, false, now);
+        CHECK(ai::AoeStayBackedOff(clock, now + 2999) && !ai::AoeStayBackedOff(clock, now + 3000));
+    }
+    ai::AoeStayNote(clock, true, now);                        // a step that launched
+    CHECK(!ai::AoeStayBackedOff(clock, now));
+    for (int i = 0; i < 4; ++i)
+        ai::AoeStayNote(clock, false, now);
+    ai::AoeStayNote(clock, false, now + ai::kAoeStayResetMs); // another effect, long after
+    CHECK(clock.fails == 1);
+}
+
+// A landing whose launch the core dropped (duration 0): the next one, and the line left nothing out.
+static void TestLedgeStepOutNextAfterNoLaunch()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    float const steps[3] = {8.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd};
+    std::vector<AoeHazardCircle> const none;
+    std::vector<float> dispatched;
+    bool leftOut = false;
+    auto collect = [&](float stepYd, std::vector<AoeLanding>& out) { out.push_back({stepYd, 0.0f, 0.0f}); };
+    auto second = [&](AoeLanding const& l)
+    {
+        dispatched.push_back(l.x);
+        return dispatched.size() < 2 ? ai::AoeDispatch::NotLaunched : ai::AoeDispatch::Moved;
+    };
+    CHECK(ai::AoeRingSearch(none, cloud, steps, leftOut, collect, second));
+    CHECK(!leftOut && dispatched.size() == 2 && dispatched[1] == kAoeFallbackStepYd);
+    dispatched.clear();
+    auto never = [&](AoeLanding const& l) { dispatched.push_back(l.x); return ai::AoeDispatch::NotLaunched; };
+    CHECK(!ai::AoeRingSearch(none, cloud, steps, leftOut, collect, never));
+    CHECK(!leftOut && dispatched.size() == 3);                  // at most three, and no short ring: the line left nothing out
+}
+
+static void TestLedgeStepOutGate()
+{
+    using ai::LedgeHoldGate;
+    using ai::LedgeHoldGateFor;
+    //                     exact  hazard liquid blink  player
+    CHECK(LedgeHoldGateFor(false, true,  false, false, false) == LedgeHoldGate::StepOut);  // avoid aoe
+    CHECK(LedgeHoldGateFor(true,  true,  false, false, false) == LedgeHoldGate::StepOut);  // a mine's route
+    CHECK(LedgeHoldGateFor(true,  false, false, false, false) == LedgeHoldGate::StepOut);
+    CHECK(LedgeHoldGateFor(false, true,  true,  false, false) == LedgeHoldGate::None);     // leaving magma: at once, line or not
+    CHECK(LedgeHoldGateFor(false, false, false, true,  false) == LedgeHoldGate::None);     // Blink
+    CHECK(LedgeHoldGateFor(false, false, false, false, true)  == LedgeHoldGate::None);     // a player's order
+    CHECK(LedgeHoldGateFor(false, false, false, false, false) == LedgeHoldGate::Route);    // every other walk, as before
+    CHECK(ai::LedgeHoldStepOutExempt(false, false, false, false));   // dead
+    CHECK(ai::LedgeHoldStepOutExempt(true, true, false, false));     // feared or confused
+    CHECK(ai::LedgeHoldStepOutExempt(true, false, true, false));     // in the pit
+    CHECK(ai::LedgeHoldStepOutExempt(true, false, false, true));     // no floor under him
+    CHECK(!ai::LedgeHoldStepOutExempt(true, false, false, false));
+}
+
+static void TestLedgeStepOutStayLine()
+{
+    CHECK(ai::LedgeHoldStayLineDue(false, 0, 100));
+    CHECK(!ai::LedgeHoldStayLineDue(true, 1000, 2999));
+    CHECK(ai::LedgeHoldStayLineDue(true, 1000, 3000));
+    CHECK(ai::LedgeHoldStayLineDue(true, 0xFFFFFF00u, 2000u));       // a wrapped clock
+}
+
+// ---- #1265, AiPlayerbot.AvoidAoePackGuard: the step out of a cloud neither lands by nor walks past an idle pack ----
+
+// The widened search as MovementAction::StrafeToSafety runs it: sixteen headings at the step and the two wider ones, each a
+// straight walk from the bot; with the guard a walk that wakes a sleeper is no candidate and the shortest exit wins.
+template <class Sees>
+static bool RingPick(AoePoint const& bot, AoeHazardCircle const& cloud, std::vector<ai::AoeSleeper> const& sleepers,
+    bool guard, Sees sees, AoePoint& out)
+{
+    float headings[kAoeFallbackHeadings] = {};
+    AoeFallbackHeadings(headings);
+    std::vector<AoeLanding> landings;
+    for (float const stepYd : {6.0f, kAoeFallbackStepYd, kAoeFallbackWideStepYd})
+        for (float const heading : headings)
+        {
+            AoePoint const to{bot.x + stepYd * std::cos(heading), bot.y + stepYd * std::sin(heading), bot.z};
+            std::vector<AoePoint> const way{bot, to};
+            if (guard && ai::AoeWalkWakes(sleepers, way, sees))
+                continue;
+            AoeLanding landing{to.x, to.y, to.z};
+            landing.exitYd = guard ? ai::AoeExitYd(cloud, way) : 0.0f;
+            landings.push_back(landing);
+        }
+    int const pick = ChooseClearAoeLanding({cloud}, cloud, landings.data(), int(landings.size()));
+    if (pick < 0)
+        return false;
+    out = AoePoint{landings[pick].x, landings[pick].y, landings[pick].z};
+    return true;
+}
+
+static bool SeesAll(std::size_t, AoePoint const&) { return true; }
+
+static void TestPackLastResort()
+{
+    AoePoint const from{0.0f, 0.0f, 0.0f};
+    // (a) A party member outside every effect: the tank first, else the nearest, within 30 yd.
+    std::vector<ai::AoeMember> const party{{{8.0f, 0.0f, 0.0f}, false}, {{20.0f, 0.0f, 0.0f}, true}, {{0.0f, 40.0f, 0.0f}, false}};
+    auto const any = [](ai::AoeMember const&) { return true; };
+    CHECK(ai::AoePickMember(party, from, any) == 1);
+    CHECK(ai::AoePickMember(party, from, [](ai::AoeMember const& m) { return !m.tank; }) == 0);
+    CHECK(ai::AoePickMember(party, from, [](ai::AoeMember const& m) { return m.pos.y > 30.0f; }) == -1); // 40 yd
+    CHECK(ai::AoePickMember(party, from, [](ai::AoeMember const&) { return false; }) == -1);
+
+    // The walk towards him stops at the first 3 yd sample clear of every effect, not on his spot: a healer walking to the
+    // tank stays out of cleave range, and a tank walking to the healer does not carry his mobs there.
+    AoeHazardCircle const under{0.0f, 0.0f, 0.0f, 5.0f};
+    auto const clearOfCloud = [&under](AoePoint const& p) { return !ai::InsideAoeHazard(under, p.x, p.y, p.z); };
+    AoePoint stop;
+    CHECK(ai::AoeFirstClearOnWay({from, AoePoint{24.0f, 0.0f, 0.0f}}, clearOfCloud, stop)); // the healer, to the tank
+    CHECK(stop.x >= 5.0f && stop.x <= 8.0f && 24.0f - stop.x >= 15.0f);
+    CHECK(ai::AoeFirstClearOnWay({from, AoePoint{0.0f, 2.0f, 0.0f}, AoePoint{0.0f, 29.0f, 0.0f}}, clearOfCloud, stop)); // the tank
+    CHECK(stop.y >= 5.0f && stop.y <= 8.0f);
+    // A second effect on the way is passed over; a way that never comes clear is no way.
+    AoeHazardCircle const second{7.0f, 0.0f, 0.0f, 3.0f};
+    CHECK(ai::AoeFirstClearOnWay({from, AoePoint{24.0f, 0.0f, 0.0f}},
+        [&](AoePoint const& p) { return clearOfCloud(p) && !ai::InsideAoeHazard(second, p.x, p.y, p.z); }, stop));
+    CHECK(stop.x >= 10.0f && stop.x <= 13.0f);
+    CHECK(!ai::AoeFirstClearOnWay({from, AoePoint{3.0f, 0.0f, 0.0f}}, clearOfCloud, stop));
+
+    // Never onto the member himself: the only clear sample of a tank 6 yd off is his spot, so there is no stop at all.
+    CHECK(!ai::AoeFirstClearOnWay({from, AoePoint{6.0f, 0.0f, 0.0f}}, clearOfCloud, stop));
+    CHECK(!ai::AoeFirstClearOnWay({from, AoePoint{9.0f, 0.0f, 0.0f}}, clearOfCloud, stop)); // clear only from 5 yd: within 5 of him
+    CHECK(ai::AoeFirstClearOnWay({from, AoePoint{14.0f, 0.0f, 0.0f}}, clearOfCloud, stop) && 14.0f - stop.x >= 5.0f);
+
+    // (b) The same ways without the 2 yd margin, still outside every real wake range.
+    std::vector<ai::AoeSleeper> const sleeper{{16.0f, 0.0f, 0.0f, 9.0f}};
+    std::vector<AoePoint> const band{from, AoePoint{6.0f, 0.0f, 0.0f}}; // 10 yd from it: in the margin
+    CHECK(ai::AoeWalkWakes(sleeper, band, SeesAll));
+    CHECK(!ai::AoeWalkWakes(sleeper, band, SeesAll, 0.0f));
+    CHECK(ai::AoeWalkWakes(sleeper, {from, AoePoint{8.0f, 0.0f, 0.0f}}, SeesAll, 0.0f)); // 8 yd: it wakes
+
+    // The order: in a fight a member, then the margin-less ways, then the own trail; out of one the trail first.
+    std::string tried;
+    auto const run = [&tried](bool inFight, bool member, bool noMargin, bool trail)
+    {
+        tried.clear();
+        return ai::AoeLastResortRun(inFight, [&] { tried += 'm'; return member; }, [&] { tried += 'n'; return noMargin; },
+            [&] { tried += 't'; return trail; });
+    };
+    CHECK(run(true, true, true, true) == ai::AoeLastResort::Member && tried == "m");
+    CHECK(run(true, false, true, true) == ai::AoeLastResort::NoMargin && tried == "mn");
+    CHECK(run(true, false, false, true) == ai::AoeLastResort::Trail && tried == "mnt");
+    CHECK(run(false, true, true, true) == ai::AoeLastResort::Trail && tried == "t");
+    CHECK(run(false, false, true, false) == ai::AoeLastResort::NoMargin && tried == "tmn");
+    // (c) Nothing: it stays.
+    CHECK(run(true, false, false, false) == ai::AoeLastResort::Stays);
+
+    // The shortest exit is shortest by half a yard or it is not: the 6 yd step is not given up for rounding.
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, 5.0f};
+    std::vector<AoeLanding> rounding{{6.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}, {0.0f, 6.0f, 0.0f}};
+    rounding[0].exitYd = 5.000001f;
+    rounding[1].exitYd = 5.0f;
+    rounding[2].exitYd = 2.0f;
+    CHECK(ChooseClearAoeLanding({cloud}, cloud, rounding.data(), 2) == 0);
+    CHECK(ChooseClearAoeLanding({cloud}, cloud, rounding.data(), 3) == 2); // a real shorter exit still wins
+    int long_steps = 0;
+    for (int n = 0; n < 200; ++n)
+    {
+        AoePoint const bot{std::fmod(n * 0.37f, 4.0f) - 2.0f, std::fmod(n * 0.59f, 4.0f) - 2.0f, 0.0f};
+        AoePoint to;
+        if (!RingPick(bot, cloud, {}, true, SeesAll, to) || std::hypot(to.x - bot.x, to.y - bot.y) > 6.1f)
+            ++long_steps;
+    }
+    CHECK(long_steps == 0);
+    std::cout << "  [PASS] the last resort: a member, then no margin, then stay; the 6 yd step holds\n";
+}
+
+// What the launch is judged by (the route the dispatch really hands the core), sight round a corner, a flyer's height.
+static void TestPackLaunch()
+{
+    AoePoint const from{0.0f, 0.0f, 0.0f};
+    std::vector<ai::AoeSleeper> const pack{{10.0f, 8.0f, 0.0f, 9.0f}};
+    AoeHazardCircle const cloud{-12.0f, 0.0f, 0.0f, 4.0f};
+    auto const endHurts = [&cloud](AoePoint const& p) { return ai::InsideAoeHazard(cloud, p.x, p.y, p.z); };
+    auto const wakes = [&pack](std::vector<AoePoint> const& way) { return ai::AoeWalkWakes(pack, way, SeesAll); };
+    // The judged landing was clean; the dispatched route is another one (a cached way through the pack): not launched.
+    CHECK(ai::AoeLaunchAllowed(from, {from, AoePoint{0.0f, -6.0f, 0.0f}}, endHurts, wakes));
+    CHECK(!ai::AoeLaunchAllowed(from, {from, AoePoint{10.0f, 2.0f, 0.0f}, AoePoint{0.0f, -6.0f, 0.0f}}, endHurts, wakes));
+    CHECK(!ai::AoeLaunchAllowed(from, {from, AoePoint{-12.0f, 0.0f, 0.0f}}, endHurts, wakes)); // ends in an effect
+    // The core starts at the mover: the first vertex is not walked. A lone point is walked straight.
+    CHECK(ai::AoeLaunchAllowed(from, {AoePoint{10.0f, 2.0f, 0.0f}, AoePoint{0.0f, -6.0f, 0.0f}}, endHurts, wakes));
+    CHECK(!ai::AoeLaunchAllowed(from, {AoePoint{10.0f, 4.0f, 0.0f}}, endHurts, wakes));
+    CHECK(!ai::AoeLaunchAllowed(from, {}, endHurts, wakes));
+
+    // The pack read is the guard's own: the first decision reads, then once a second.
+    CHECK(ai::AoeEnemyReadDue(0, 5));
+    CHECK(!ai::AoeEnemyReadDue(5000, 5999));
+    CHECK(ai::AoeEnemyReadDue(5000, 6000));
+
+    // Round a corner: walking sideways into the sight of a mob whose range the bot is already inside wakes it, though no
+    // step is nearer. One that sees the bot already may be walked away from.
+    std::vector<ai::AoeSleeper> const hidden{{10.0f, 0.0f, 0.0f, 16.5f}};
+    std::vector<AoePoint> const out{from, AoePoint{-1.7f, 6.0f, 0.0f}};
+    CHECK(ai::AoeWalkWakes(hidden, out, [](std::size_t, AoePoint const& p) { return p.y > 3.0f; }));
+    CHECK(!ai::AoeWalkWakes(hidden, out, SeesAll));
+    // A flyer's height limit is its own: 7 yd above is in reach of it.
+    std::vector<ai::AoeSleeper> const flyer{{10.0f, 0.0f, 7.0f, 18.0f, 20.0f}};
+    CHECK(ai::AoeWalkWakes(flyer, {from, AoePoint{6.0f, 0.0f, 0.0f}}, SeesAll));
+}
+
+// AiPlayerbot.AvoidAoeKeepLanding (#1265): a member at (200,116) between the clouds of two ghouls, no target, the reaction
+// engine every 100 ms. AoeKeptJudge is the engine's question (ReactionEndsEarly) about the walk under way.
+static bool NoPack(std::vector<AoePoint> const&, float) { return false; }
+
+struct KeepSim
+{
+    std::vector<AoeHazardCircle> clouds{{201.0f, 124.0f, 0.0f, 8.0f}, {199.0f, 115.0f, 0.0f, 8.0f}};
+    AoePoint bot{200.0f, 116.0f, 0.0f};
+    ai::AoeKeptStep step;
+    bool walking = false, held = false;
+    int orders = 0, stops = 0;
+    std::vector<std::uint32_t> orderedMs;
+
+    bool Inside(AoePoint const& p) const { return LandingInsideHazard(clouds, p.x, p.y, p.z); }
+
+    // The nearest point clear of every cloud: sixteen headings, the near step first.
+    void Order(std::uint32_t nowMs)
+    {
+        float headings[kAoeFallbackHeadings] = {};
+        AoeFallbackHeadings(headings);
+        for (float const yd : {6.0f, 12.0f, 20.0f})
+            for (float const heading : headings)
+            {
+                AoePoint const to{bot.x + yd * std::cos(heading), bot.y + yd * std::sin(heading), 0.0f};
+                if (Inside(to))
+                    continue;
+                ++orders;
+                orderedMs.push_back(nowMs);
+                step = ai::AoeKeptStep{std::uint32_t(orders), to, bot, nowMs};
+                walking = held = true;
+                return;
+            }
+    }
+
+    // Runs `ms` of passes; `yd` walked each pass toward the landing.
+    void Run(std::uint32_t fromMs, std::uint32_t ms, float yd)
+    {
+        for (std::uint32_t now = fromMs; now < fromMs + ms; now += 100)
+        {
+            if (held)
+            {
+                ai::AoeKeptVerdict const verdict = ai::AoeKeptJudge(step, walking, bot, now, clouds, NoPack);
+                if (verdict == ai::AoeKeptVerdict::Stop)
+                {
+                    walking = false;
+                    ++stops;
+                }
+                held = verdict == ai::AoeKeptVerdict::Keep;
+            }
+            if (!held && Inside(bot))
+                Order(now);
+            if (!walking)
+                continue;
+            float const left = std::hypot(step.landing.x - bot.x, step.landing.y - bot.y);
+            if (left <= yd)
+            {
+                bot = step.landing;
+                walking = false;
+                continue;
+            }
+            bot.x += (step.landing.x - bot.x) * yd / left;
+            bot.y += (step.landing.y - bot.y) * yd / left;
+        }
+    }
+};
+
+static void TestKeepLanding()
+{
+    // Two clouds: one order, at most one a second, out of both.
+    KeepSim two;
+    two.Run(1000, 1000, 0.7f);
+    CHECK(two.orders == 1);
+    two.Run(2000, 3000, 0.7f);
+    CHECK(two.orders == 1 && two.stops == 0 && !two.walking && !two.Inside(two.bot));
+    // Blocked: nothing moves for a second, then a new order; not before.
+    KeepSim blocked;
+    blocked.Run(1000, 1000, 0.0f);
+    CHECK(blocked.orders == 1);
+    blocked.Run(2000, 500, 0.0f);
+    CHECK(blocked.orders == 2 && blocked.stops == 1 && blocked.orderedMs[1] - blocked.orderedMs[0] == ai::kAoeKeepStallMs);
+
+    AoeHazardCircle const under{0.0f, 0.0f, 0.0f, 5.0f};
+    auto const step = [](std::vector<AoePoint> const& way, float marginYd)
+    {
+        ai::AoeKeptStep kept{1, way.back(), way.front(), 1000};
+        kept.way = way;
+        kept.marginYd = marginYd;
+        return kept;
+    };
+    std::vector<ai::AoeSleeper> sleepers{{16.0f, 0.0f, 0.0f, 9.0f}};
+    auto const wakes = [&sleepers](std::vector<AoePoint> const& way, float marginYd)
+    { return ai::AoeWalkWakes(sleepers, way, SeesAll, marginYd); };
+    // The last resort's landing, taken without the margin, is judged without it to the end: never stopped.
+    ai::AoeKeptStep bare = step({{0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}}, 0.0f);
+    CHECK(ai::AoeKeptJudge(bare, true, {0.5f, 0.0f, 0.0f}, 1100, {under}, wakes) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeKeptJudge(bare, true, {3.0f, 0.0f, 0.0f}, 1200, {under}, wakes) == ai::AoeKeptVerdict::Keep);
+    // The margin it was not judged by would refuse it.
+    ai::AoeKeptStep tight = step({{0.0f, 0.0f, 0.0f}, {6.0f, 0.0f, 0.0f}}, ai::kAoePackMarginYd);
+    CHECK(ai::AoeKeptJudge(tight, true, {0.5f, 0.0f, 0.0f}, 1100, {under}, wakes) == ai::AoeKeptVerdict::Stop);
+    // A route bent round a pack is judged by its own remaining corners, not by the straight line to its end.
+    sleepers = {{10.0f, 8.0f, 0.0f, 9.0f}};
+    ai::AoeKeptStep bent = step({{0.0f, 0.0f, 0.0f}, {0.0f, -6.0f, 0.0f}, {20.0f, -6.0f, 0.0f}, {24.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(wakes({{0.0f, 0.0f, 0.0f}, {24.0f, 0.0f, 0.0f}}, 2.0f));
+    CHECK(ai::AoeKeptJudge(bent, true, {0.0f, -2.0f, 0.0f}, 1100, {under}, wakes) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeRemainingWay(bent.way, {10.0f, -6.0f, 0.0f}).size() == 3); // the corners behind him are gone
+    sleepers = {{20.0f, -6.0f, 0.0f, 9.0f}}; // a pack that walked onto the route ahead
+    CHECK(ai::AoeKeptJudge(bent, true, {0.0f, -3.0f, 0.0f}, 1200, {under}, wakes) == ai::AoeKeptVerdict::Stop);
+    // Out of the first cloud (not yet by the margin), another one covers the landing: our walk stops.
+    ai::AoeKeptStep covered = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    std::vector<AoeHazardCircle> const late{under, {12.0f, 0.0f, 0.0f, 3.0f}};
+    CHECK(ai::AoeKeptJudge(covered, true, {6.0f, 0.0f, 0.0f}, 1100, late, NoPack) == ai::AoeKeptVerdict::Stop);
+    // A command waiting for the engine ends the hold, but an unsafe walk of ours is stopped first.
+    ai::AoeKeptStep queued = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(ai::AoeKeptJudge(queued, true, {3.0f, 0.0f, 0.0f}, 1100, late, NoPack, true) == ai::AoeKeptVerdict::Stop);
+    CHECK(ai::AoeKeptJudge(queued, true, {3.0f, 0.0f, 0.0f}, 1200, {under}, NoPack, true) == ai::AoeKeptVerdict::Release);
+    // Clear of every cloud by the margin: the hold ends, the walk goes on by itself.
+    ai::AoeKeptStep out = step({{0.0f, 0.0f, 0.0f}, {12.0f, 0.0f, 0.0f}}, 2.0f);
+    CHECK(ai::AoeKeptJudge(out, true, {6.0f, 0.0f, 0.0f}, 1100, {under}, NoPack) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeKeptJudge(out, true, {7.5f, 0.0f, 0.0f}, 1200, {under}, NoPack) == ai::AoeKeptVerdict::Release);
+    // Another movement (a player's order, a teleport) or the arrival: not ours to stop.
+    CHECK(ai::AoeKeptJudge(out, false, {3.0f, 0.0f, 0.0f}, 1300, {under}, NoPack) == ai::AoeKeptVerdict::Over);
+    // Moving away is no harm only for a start the mob could reach: 7 yd above it with a 6 yd limit, the walk down into
+    // reach is news although every step is farther off.
+    std::vector<ai::AoeSleeper> const below{{0.0f, 0.0f, 0.0f, 16.5f, 6.0f}};
+    CHECK(ai::AoeWalkWakes(below, {{10.0f, 0.0f, 7.0f}, {14.0f, 0.0f, 5.0f}}, SeesAll));
+    CHECK(!ai::AoeWalkWakes(below, {{10.0f, 0.0f, 5.0f}, {14.0f, 0.0f, 5.0f}}, SeesAll)); // it could reach him there already
+    // The read covers the longest walk plus the core's widest aggro range (45 yd), the margin and both bodies.
+    CHECK(ai::kAoePackReadYd >= ai::kAoePackMemberYd + 45.0f + ai::kAoePackMarginYd + 5.0f);
+    CHECK(ai::kAoePackReadYd >= ai::kAoePackTrailBackYd + 45.0f + ai::kAoePackMarginYd + 5.0f);
+    std::cout << "  [PASS] a kept walk is judged by its own route and margin, stopped when unsafe, released when clear\n";
+}
+
+// The core reaches a unit whose centre is within the effect's radius plus its own combat reach (IsInRange2d): measured on a
+// ghoul cloud (radius 5.0), the tank stood 16.5 s at 5.0 yd and the rogue lost health at 5.8 yd while the run called them
+// clear. With AvoidAoeKeepLanding the circle carries the bot's reach (1.5 yd for a player).
+static void TestBodyReach()
+{
+    AoeHazardCircle const cloud{0.0f, 0.0f, 0.0f, ai::AoeCircleRadius(5.0f, 1.5f, true)};
+    CHECK(ai::InsideAoeHazard(cloud, 5.0f, 0.0f, 0.0f)); // the tank
+    CHECK(ai::InsideAoeHazard(cloud, 5.8f, 0.0f, 0.0f)); // the rogue
+    CHECK(!ai::InsideAoeHazard(cloud, 6.6f, 0.0f, 0.0f));
+    // The same circle judges the landing, and the release asks its margin past it: trigger and release never flip.
+    CHECK(LandingInsideHazard({cloud}, 6.4f, 0.0f, 0.0f));
+    ai::AoeKeptStep step{1, {12.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1000};
+    CHECK(ai::AoeKeptJudge(step, true, {7.5f, 0.0f, 0.0f}, 1100, {cloud}, NoPack) == ai::AoeKeptVerdict::Keep);
+    CHECK(ai::AoeKeptJudge(step, true, {8.6f, 0.0f, 0.0f}, 1200, {cloud}, NoPack) == ai::AoeKeptVerdict::Release);
+    // The target is no part of this bot's body: a boss 6 yd from the centre of a 5 yd cloud is clear of it, and a melee on
+    // the clear side walks in. Only the bot's own stand carries its reach.
+    AoeHazardCircle grown = cloud;
+    grown.effectRadius = 5.0f;
+    CHECK(!ai::InsideAoeEffect(grown, 6.0f, 0.0f, 0.0f));
+    CHECK(ai::InsideAoeHazard(grown, 6.0f, 0.0f, 0.0f));
+    CHECK(ai::InsideAoeEffect(grown, 4.9f, 0.0f, 0.0f));
+    CHECK(ai::InsideAoeEffect(AoeHazardCircle{0.0f, 0.0f, 0.0f, 7.0f}, 6.0f, 0.0f, 0.0f)); // a trap's circle is its own
+    // Without the key: the effect's radius alone, as every dungeon passed so far.
+    CHECK(ai::AoeCircleRadius(5.0f, 1.5f, false) == 5.0f);
+    // AiPlayerbot.AvoidAoeKeepLanding without a config line: on in a five-man dungeon run only (1.0).
+    CHECK(ai::AoeKeepLandingOn(false, false, true, false));    // five-man run
+    CHECK(!ai::AoeKeepLandingOn(false, false, true, true));    // raid run
+    CHECK(!ai::AoeKeepLandingOn(false, false, false, true));   // raid
+    CHECK(!ai::AoeKeepLandingOn(false, false, false, false));  // a party outside a run
+    // A config line rules everywhere.
+    for (bool run : {false, true})
+        for (bool raid : {false, true})
+        {
+            CHECK(ai::AoeKeepLandingOn(true, true, run, raid));
+            CHECK(!ai::AoeKeepLandingOn(false, true, run, raid));
+        }
+    std::cout << "  [PASS] the circle carries the bot's combat reach under the key\n";
+}
+
+static void TestPackGuard()
+{
+    // 1. The real case (Scholomance 12-23): the tank at (180.8, 89.0) in a 5 yd cloud, an idle elite at (197.6, 79.6).
+    AoePoint const tank{180.8f, 89.0f, 85.0f};
+    AoeHazardCircle const cloud{180.8f, 89.0f, 85.0f, 5.0f};
+    std::vector<ai::AoeSleeper> const elite{{197.6f, 79.6f, 85.0f, 18.0f}};
+    AoePoint to;
+    CHECK(RingPick(tank, cloud, elite, false, SeesAll, to));
+    CHECK(std::fabs(to.x - 186.8f) < 0.01f && std::fabs(to.y - 89.0f) < 0.01f); // today: due east, heading 0
+    CHECK(RingPick(tank, cloud, elite, true, SeesAll, to));
+    CHECK(std::hypot(to.x - 197.6f, to.y - 79.6f) >= std::hypot(tank.x - 197.6f, tank.y - 79.6f) - 0.5f); // no nearer the pack
+    CHECK(!ai::AoeWalkWakes(elite, {tank, to}, SeesAll));
+    CHECK(ai::AoeWalkWakes(elite, {tank, AoePoint{186.8f, 89.0f, 85.0f}}, SeesAll));
+
+    // 2. The landing is clean, the way passes a pack.
+    std::vector<ai::AoeSleeper> const beside{{10.0f, 8.0f, 0.0f, 9.0f}};
+    AoePoint const from{0.0f, 0.0f, 0.0f};
+    CHECK(!ai::AoeWalkWakes(beside, {from, AoePoint{-1.0f, 0.0f, 0.0f}}, SeesAll));
+    CHECK(ai::AoeWalkWakes(beside, {from, AoePoint{24.0f, 0.0f, 0.0f}}, SeesAll));
+    // A walk round it (the path the core takes) is judged by its corners, not by the straight line.
+    CHECK(!ai::AoeWalkWakes(beside, {from, AoePoint{0.0f, -6.0f, 0.0f}, AoePoint{20.0f, -6.0f, 0.0f}, AoePoint{24.0f, 0.0f, 0.0f}},
+        SeesAll));
+    // Standing inside the margin already: walking away is allowed, nearer is not.
+    std::vector<ai::AoeSleeper> const near{{10.0f, 0.0f, 0.0f, 9.0f}};
+    CHECK(!ai::AoeWalkWakes(near, {from, AoePoint{-6.0f, 0.0f, 0.0f}}, SeesAll));
+    CHECK(ai::AoeWalkWakes(near, {from, AoePoint{3.0f, 0.0f, 0.0f}}, SeesAll));
+
+    // 3. Several clean landings: the shortest way out of the effect, not the first heading. The bot stands 3 yd west of the
+    // cloud's centre, so west is the way out.
+    AoeHazardCircle const offCentre{3.0f, 0.0f, 0.0f, 5.0f};
+    CHECK(RingPick(from, offCentre, {}, false, SeesAll, to) && to.x > 0.0f);
+    CHECK(RingPick(from, offCentre, {}, true, SeesAll, to) && to.x < 0.0f);
+    CHECK(ai::AoeExitYd(offCentre, {from, to}) <= 2.5f); // within half a yard of the shortest, which is 2
+    CHECK(std::fabs(ai::AoeExitYd(offCentre, {from, AoePoint{-6.0f, 0.0f, 0.0f}}) - 2.0f) < 0.6f);
+
+    // 4. No clean landing: the bot's own trail, newest first, at most kAoePackTrailBackYd back; nothing passes: it stays.
+    std::vector<AoePoint> const trail{{-40.0f, 0.0f, 0.0f}, {-20.0f, 0.0f, 0.0f}, {-10.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
+    auto const outside = [&offCentre](AoePoint const& p) { return !ai::InsideAoeHazard(offCentre, p.x, p.y, p.z); };
+    CHECK(ai::AoeTrailStep(trail, from, outside) == 2);
+    CHECK(ai::AoeTrailStep(trail, from, [](AoePoint const& p) { return p.x < -30.0f; }) == -1); // beyond the bound
+    CHECK(ai::AoeTrailStep(std::vector<AoePoint>{}, from, outside) == -1);
+
+    // 5. A pack the bot does not see but the landing does: sight is asked from the point.
+    auto const seenFromEast = [](std::size_t, AoePoint const& p) { return p.x > 2.0f; };
+    CHECK(ai::AoeWalkWakes(near, {from, AoePoint{6.0f, 0.0f, 0.0f}}, seenFromEast));
+    // 6. Another floor, or no sight of the point, refuses nothing.
+    CHECK(!ai::AoeWalkWakes({{10.0f, 0.0f, 12.0f, 9.0f}}, {from, AoePoint{6.0f, 0.0f, 0.0f}}, SeesAll));
+    CHECK(!ai::AoeWalkWakes(near, {from, AoePoint{6.0f, 0.0f, 0.0f}}, [](std::size_t, AoePoint const&) { return false; }));
+    CHECK(!ai::AoeWalkWakes({{10.0f, 0.0f, 0.0f, 0.0f}}, {from, AoePoint{9.0f, 0.0f, 0.0f}}, SeesAll)); // never wakes
+
+    // Inside the margin the half yard of slack stops at the wake range: repeated steps cannot creep into it.
+    CHECK(ai::AoeWalkWakes({{8.9f, 0.0f, 0.0f, 9.0f}}, {from, AoePoint{0.3f, 0.0f, 0.0f}}, SeesAll));
+
+    // 7. Mines and creature keep-outs keep their own picks.
+    CHECK(ai::AoePackGuardOn(true, false, false));
+    CHECK(!ai::AoePackGuardOn(false, false, false));
+    CHECK(!ai::AoePackGuardOn(true, true, false));
+    CHECK(!ai::AoePackGuardOn(true, false, true));
+    {
+        // #1265 the tank rule (HazardWalkOutFirm) turns the guard on with the key off, and never for a mine or a keep-out.
+        bool const key = false, tankRule = true;
+        CHECK(ai::AoePackGuardOn(key || tankRule, false, false));
+        CHECK(!ai::AoePackGuardOn(key || tankRule, true, false)); // the armed mine's own escape: the tank leaves it
+        CHECK(!ai::AoePackGuardOn(key || tankRule, false, true));
+    }
+    std::cout << "  [PASS] the pack guard refuses the landing and the way, takes the shortest exit, then the own trail\n";
+}
+
 int main()
 {
+    TestLedgeStepOutStrictLine();
+    TestLedgeStepOutSearch();
+    TestLedgeStepOutShortRing();
+    TestLedgeStepOutNextPick();
+    TestLedgeStepOutNextSide();
+    TestLedgeStepOutIdlePackLast();
+    TestLedgeStepOutLeavesTheWalk();
+    TestLedgeStepOutRetryClock();
+    TestLedgeStepOutNextAfterNoLaunch();
+    TestLedgeStepOutShortRingForAMine();
+    TestLedgeStepOutDefersCastCut();
+    TestLedgeStepOutGate();
+    TestLedgeStepOutStayLine();
     std::cout << "Starting TortoiseBots avoid-aoe policy tests...\n";
 
     // Radius gate: positive and within the 15yd cap.
@@ -125,6 +860,164 @@ int main()
     CHECK(!TriggerSpellMarksGroundHazard(6, false, false));  // plain apply-aura (Locust Swarm 28786): no cloud
     CHECK(!TriggerSpellMarksGroundHazard(0, false, false));  // empty effect
     std::cout << "  [PASS] periodic trigger to a persistent area aura marks a ground hazard\n";
+
+    // #1265 Scholomance Diseased Ghoul 10495 (its data, read from the client tables): on death it casts 17742 "Cloud of Disease" on itself,
+    // effect 27 (persistent area aura, a dynamic object) with a periodic damage aura of 350 every 1 s, radius 5 yd (SpellRadius 8), 20 s
+    // (SpellDuration 18): the dynamic-object sensor's cloud, a hazard whoever laid it. On spawn it carries 12627 "Disease Cloud" (aura 23,
+    // periodic trigger of 12626: school damage, no ground radius) around the LIVING ghoul, a selectable mob's own fight: no hazard.
+    CHECK(DynObjIsHostileHazard(false, false, false, 5.0f));   // 17742's cloud, laid by a creature: hostile
+    CHECK(!DynObjIsHostileHazard(false, true, true, 5.0f));    // a friendly player's own cloud: never
+    CHECK(!TriggerSpellMarksSpinHazard(2, 22, 15, true));      // 12626 under 12627 on the selectable living ghoul
+    CHECK(!TriggerSpellMarksGroundHazard(2, false, true));
+    CHECK(!IsAvoidableAoeRadius(0.0f));                        // 12626 names no ground radius
+    {
+        AoeHazardCircle c;
+        CHECK(!c.friendlyCaster);                              // the circle says whose cloud it is, a friend's is told apart
+    }
+    std::cout << "  [PASS] Diseased Ghoul 17742 cloud is a hazard, 12627 on the living ghoul is not\n";
+
+    // #1265 a flee never crosses a cloud: the mage's death of 2026-12-24 (cloud 206.2 128.7, 5 yd plus his reach). His step-out had
+    // reached 211.1 128.8, and "flee from area" then ordered him west to 195.9 127.4, through the centre.
+    {
+        std::vector<AoeHazardCircle> const ghoul = {{206.2f, 128.7f, 0.0f, 6.5f}};
+        CHECK(AoeWalkCrosses(ghoul, 211.1f, 128.8f, 0.0f, 195.9f, 127.4f));   // the death: inside, through the centre
+        CHECK(AoeWalkCrosses(ghoul, 214.0f, 128.7f, 0.0f, 195.9f, 127.4f));   // from outside, through it
+        CHECK(AoeWalkCrosses(ghoul, 211.1f, 128.8f, 0.0f, 207.0f, 128.7f));   // inside, deeper in
+        CHECK(!AoeWalkCrosses(ghoul, 211.1f, 128.8f, 0.0f, 221.0f, 129.0f));  // inside, straight out
+        CHECK(!AoeWalkCrosses(ghoul, 214.0f, 128.7f, 0.0f, 214.0f, 145.0f));  // outside, past it on his side
+        CHECK(!AoeWalkCrosses(ghoul, 214.0f, 128.7f, 20.0f, 195.9f, 127.4f)); // another floor's cloud
+        CHECK(!AoeWalkCrosses({}, 214.0f, 128.7f, 0.0f, 195.9f, 127.4f));
+    }
+    std::cout << "  [PASS] a flee walk through a cloud is a crossing, one away from it is not\n";
+
+    // #1265 the mage of 2026-12-24 at step 208, 18.5 s in the cloud: the step-out took him east to x 211.5, "flee from area" took him
+    // back west to 197 through the centre, four times (positions rounded). With the wider circle the first walk ends outside, and no
+    // flee walk that is not a crossing can bring him back in.
+    {
+        std::vector<AoeHazardCircle> const ghoul = {{204.5f, 128.2f, 0.0f, 6.5f}};
+        CHECK(!AoeWalkCrosses(ghoul, 205.5f, 128.4f, 0.0f, 211.5f, 128.8f)); // the step out
+        CHECK(!InsideAoeHazard(ghoul[0], 211.5f, 128.8f, 0.0f));
+        for (int flee = 0; flee < 4; ++flee) // t 73, 76, 79, 82
+            CHECK(AoeWalkCrosses(ghoul, 211.5f, 128.8f, 0.0f, 197.0f, 127.4f));
+        for (int x = 190; x <= 220; ++x)
+            for (int y = 115; y <= 142; ++y)
+                CHECK(AoeWalkCrosses(ghoul, 211.5f, 128.8f, 0.0f, float(x), float(y)) ||
+                    !InsideAoeHazard(ghoul[0], float(x), float(y), 0.0f));
+    }
+    std::cout << "  [PASS] stepped out, no flee takes him back into the cloud\n";
+
+    // #1265 no landing on this side of a ledge line: the nearest free spot over it, 3 yd up or down at most.
+    {
+        std::vector<AoeLineExit> const spots = {{1.0f, 0.0f, 0.0f, 12.0f, true}, {2.0f, 0.0f, 3.5f, 4.0f, true},
+            {3.0f, 0.0f, 0.0f, 5.0f, false}, {4.0f, 0.0f, -2.5f, 8.0f, true}};
+        CHECK(AoeLineExitPick(spots, 0.0f) == 3);   // the nearer ones: too high, or waking a pack or no way
+        CHECK(AoeLineExitPick(spots, 6.0f) == 1);
+        CHECK(AoeLineExitPick(spots, 20.0f) == -1);
+        CHECK(AoeLineExitPick({}, 0.0f) == -1);
+    }
+    std::cout << "  [PASS] over the ledge line only to a near-level spot that wakes nobody\n";
+
+    // #1265 g1, Scholomance 2026-12-24: the cloud at 198.8 115.5 107.7 on the ramp, radius 5 plus reach 1.5. The rogue and the priest
+    // were sent 6.3 yd along the floor and 2.2 yd up: 6.7 yd in 3D, "clear" to the circle, poisoned on the server.
+    {
+        AoeHazardCircle cloud{198.8f, 115.5f, 107.7f, 6.5f};
+        CHECK(!InsideAoeHazard(cloud, 201.2f, 121.4f, 109.9f));
+        AoeAuraClock clock;
+        AoeHazardCircle dry = cloud;
+        AoeFloorCircle(dry, clock, false, 201.2f, 121.4f, 1000);
+        CHECK(InsideAoeHazard(dry, 201.2f, 121.4f, 109.9f));                 // the rogue
+        CHECK(InsideAoeHazard(dry, 203.1f, 120.0f, 110.0f));                 // the priest
+        CHECK(!InsideAoeHazard(dry, 201.2f, 121.4f, 120.0f));                // another floor
+        CHECK(LandingInsideHazard({dry}, 198.8f, 123.0f, 107.7f));           // 7.5 yd: not yet a landing
+        CHECK(!LandingInsideHazard({dry}, 198.8f, 123.6f, 107.7f));          // radius + reach + 1.5
+        // The aura rules: past the circle but still poisoned is inside, and a second after it is gone he is out.
+        AoeHazardCircle poisoned = cloud;
+        AoeFloorCircle(poisoned, clock, true, 198.8f, 122.5f, 2000);         // 7 yd
+        CHECK(InsideAoeHazard(poisoned, 198.8f, 122.5f, 109.9f));
+        AoeHazardCircle after = cloud;
+        AoeFloorCircle(after, clock, false, 198.8f, 122.5f, 2900);
+        CHECK(InsideAoeHazard(after, 198.8f, 122.5f, 109.9f));
+        AoeHazardCircle gone = cloud;
+        AoeFloorCircle(gone, clock, false, 198.8f, 122.5f, 3100);
+        CHECK(!InsideAoeHazard(gone, 198.8f, 122.5f, 109.9f));
+        // Still poisoned and standing 1.5 s past the landing distance: the circle grows past him, the next landing is further out.
+        AoeAuraClock stood;
+        AoeHazardCircle first = cloud;
+        AoeFloorCircle(first, stood, true, 198.8f, 124.0f, 5000);            // 8.5 yd
+        CHECK(!InsideAoeHazard(first, 198.8f, 124.0f, 109.9f));
+        AoeHazardCircle later = cloud;
+        AoeFloorCircle(later, stood, true, 198.8f, 124.0f, 6500);
+        CHECK(InsideAoeHazard(later, 198.8f, 124.0f, 109.9f));
+        CHECK(LandingInsideHazard({later}, 198.8f, 124.5f, 107.7f) && !LandingInsideHazard({later}, 198.8f, 126.0f, 107.7f));
+    }
+    std::cout << "  [PASS] a ground cloud is judged on the floor and by its aura\n";
+
+    // #1265 s1, Scholomance 2026-12-24, step 224: the fight point 200 130, the sleeping pack "east B" at 208 105 and further east. Three
+    // steps in a row went east: 203.1 108.7, 216.8 101.3, 218.3 104.1.
+    {
+        auto const yes = [](std::size_t) { return true; };
+        auto const no = [](std::size_t) { return false; };
+        // t 684: at 200.8 114.3. The eastern landings are farther from the fight than the limit: only the one near the fight point.
+        std::vector<AoeLineExit> const first = {{203.1f, 108.7f, 0, 0, true}, {200.8f, 124.6f, 0, 0, true},
+            {216.8f, 101.3f, 0, 0, true}};
+        CHECK(AoeTankSpotPick(first, 200.0f, 130.0f, 200.8f, 114.3f, kAoeTankAnchorYd, yes, no) == 1);
+        CHECK(AoeTankSpotPick(first, 200.0f, 130.0f, 200.8f, 114.3f, kAoeRangedAnchorYd, yes, no) == 1);
+        // Two clouds on the fight point (200 128 and 203 134): nothing free within 8 yd, the 20 yd try finds the spot short of them.
+        std::vector<AoeLineExit> const two = {{200.0f, 131.0f, 0, 0, true}, {200.0f, 117.0f, 0, 0, true}};
+        auto const clear = [&](std::size_t i)
+        {
+            return std::hypot(two[i].x - 200.0f, two[i].y - 128.0f) >= 8.0f && std::hypot(two[i].x - 203.0f, two[i].y - 134.0f) >= 8.0f;
+        };
+        CHECK(AoeTankSpotPick(two, 200.0f, 130.0f, 200.0f, 122.0f, kAoeTankAnchorYd, clear, no) == -1);
+        CHECK(AoeTankSpotPick(two, 200.0f, 130.0f, 200.0f, 122.0f, kAoeRangedAnchorYd, clear, no) == 1);
+        // A walk through another cloud comes last, then the shortest walk wins; a refused spot is left and the next taken.
+        std::vector<AoeLineExit> const near = {{200.0f, 127.0f, 0, 0, true}, {204.0f, 130.0f, 0, 0, true},
+            {196.0f, 131.0f, 0, 0, true}};
+        auto const through = [](std::size_t i) { return i == 0; };
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, yes, through) == 1);
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, [](std::size_t i) { return i != 1; }, through) == 2);
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, [](std::size_t i) { return i == 0; }, through) == 0);
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, no, through) == -1);
+        // The last resorts keep out of the aggro radius itself (margin 0), not radius + 5.
+        std::vector<AoeSleeper> const pack = {{215.0f, 100.0f, 104.7f, 20.0f, 6.0f}};
+        CHECK(AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {192.0f, 100.0f, 104.7f}));
+        CHECK(!AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {192.0f, 100.0f, 104.7f}, 0.0f));
+        CHECK(AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {197.0f, 100.0f, 104.7f}, 0.0f));
+    }
+    std::cout << "  [PASS] the steps are judged from the fight, never away past it\n";
+
+    // Six failed near paths do not starve the 20 yd try; one decision reads at most 18.
+    {
+        AoeQueryBudget reads;
+        for (int attempt = 0; attempt < 4; ++attempt)
+        {
+            reads.NextTry();
+            int got = 0;
+            for (int i = 0; i < 10; ++i)
+                got += reads.Take() ? 1 : 0;
+            CHECK(got == (attempt < 3 ? 6 : 0));
+        }
+        CHECK(reads.total == 18);
+    }
+
+    // #1265 s2: the rogue's and the hunter's steps into the west pack (x 187-192, y 101-104), and s1's tank into east B.
+    {
+        std::vector<AoeSleeper> const west = {{189.5f, 102.5f, 105.0f, 18.0f, 6.0f}};
+        CHECK(AoeEndNearSleeper(west, {199.6f, 110.6f, 105.5f}, {196.5f, 108.6f, 105.0f}));   // t 149
+        CHECK(AoeEndNearSleeper(west, {196.5f, 108.6f, 105.0f}, {196.6f, 103.8f, 105.0f}));   // t 152
+        CHECK(AoeEndNearSleeper(west, {197.5f, 108.9f, 105.0f}, {194.9f, 103.7f, 105.0f}));   // the hunter, t 159
+        CHECK(!AoeEndNearSleeper(west, {196.6f, 103.8f, 105.0f}, {202.0f, 111.0f, 105.5f}));  // out, away from them: no harm
+        CHECK(!AoeEndNearSleeper(west, {199.6f, 110.6f, 105.5f}, {200.0f, 130.0f, 109.8f}));
+        std::vector<AoeSleeper> const east = {{215.0f, 100.0f, 104.7f, 20.0f, 6.0f}};
+        CHECK(AoeEndNearSleeper(east, {200.8f, 114.3f, 107.1f}, {203.1f, 108.7f, 104.7f}));   // s1 t 684
+        // A ranged member's limit is 20 yd from the fight point: a step 15 yd from it is taken though not nearer than he stands.
+        std::vector<AoeLineExit> const spot = {{200.0f, 115.0f, 0, 0, false}};
+        auto const any = [](std::size_t) { return true; };
+        auto const none = [](std::size_t) { return false; };
+        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, kAoeRangedAnchorYd, any, none) == 0);
+        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, kAoeTankAnchorYd, any, none) == -1);
+    }
+    std::cout << "  [PASS] no step ends nearer to a sleeping pack than its aggro radius and 5 yd\n";
 
     // Inside a hostile dynamic object -> step out (the AvoidAuraWithDynamicObj
     // decision: DynObjIsHostileHazard gate, then the centre test). Failing
@@ -608,6 +1501,63 @@ int main()
         std::cout << "  [PASS] the shared hold engages, holds and releases each lane from a fake scan\n";
     }
 
+    TestPackGuard();
+    TestKeepLanding();
+    TestBodyReach();
+    TestPackLaunch();
+    TestPackLastResort();
+
     std::cout << "All avoid-aoe policy tests passed.\n";
+    // #1265 the way the bot came: a 5 yd cloud at 0 0, bot in its middle.
+    {
+        auto const any = [](std::size_t) { return true; };
+        auto const no = [](std::size_t) { return false; };
+        auto const pick = [&](AoeTrailWalks& trail, std::vector<AoeLineExit> const& spots, float pathYd, int& reads, float anchorX = 0.0f)
+        {
+            return AoeTankSpotPick(spots, anchorX, 0.0f, 0.0f, 0.0f, kAoeRangedAnchorYd, any, no,
+                [&](std::size_t i) { return trail.Of(i, spots[i], [&] { ++reads; return pathYd; }); });
+        };
+        int reads = 0;
+        AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false };
+        std::vector<AoeLineExit> const up = {{3, 0, 9, 0, true, true}, {7, 0, 0, 0, true}};
+        CHECK(pick(ramp, up, 9.5f, reads) == 1); // a trail point up the ramp is no way out
+        std::vector<AoeLineExit> const flat = {{3, 0, 0, 0, true, true}, {7, 0, 0, 0, true}};
+        AoeTrailWalks far{ 0, 0, 0, 0, 0, 5.0f, false }, longer = far, shorter = far;
+        CHECK(pick(far, flat, 17.5f, reads) == 1); // more than the radius and 12 yd of walking
+        CHECK(pick(longer, flat, 12.0f, reads) == 1); // ranked by the walk, not the map
+        CHECK(pick(shorter, flat, 6.0f, reads) == 0);
+        // Four path reads a decision, kept for its next try.
+        std::vector<AoeLineExit> six;
+        for (int k = 0; k < 6; ++k)
+            six.push_back({float(k + 1), 0, 0, 0, true, true});
+        AoeTrailWalks spent{ 0, 0, 0, 0, 0, 5.0f, false };
+        reads = 0;
+        CHECK(pick(spent, six, -1.0f, reads) == -1 && reads == 4);
+        CHECK(pick(spent, six, -1.0f, reads) == -1 && reads == 4);
+        // A tank keeps his anchor's bound, in the wide try too.
+        std::vector<AoeLineExit> const back = {{-4, 0, 0, 0, true, true}};
+        AoeTrailWalks tank{ 0, 0, 0, 6, 0, 5.0f, true }, mage{ 0, 0, 0, 6, 0, 5.0f, false };
+        CHECK(pick(tank, back, 4.0f, reads, 6.0f) == -1);
+        CHECK(pick(mage, back, 4.0f, reads, 6.0f) == 0);
+    }
+    std::cout << "  [PASS] a trail point is on the bot's floor, a short walk and inside the tank's bound\n";
+
+    // #1265 the walk back after an anchored step that found nothing judges the way the same: not the 44 yd ramp.
+    {
+        std::vector<AoePoint> const way{{-9.0f, 0, 0}, {-4.0f, 0, 0}};
+        auto const any = [](AoePoint const&) { return true; };
+        auto const back = [&](ai::AoeTrailWalks* walks, float lastYd, float restYd)
+        {
+            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
+        };
+        AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false }, flat = ramp;
+        CHECK(back(&ramp, 44.0f, 10.0f) == 0);
+        CHECK(back(&flat, 4.0f, 10.0f) == 1);
+        CHECK(back(nullptr, 44.0f, 10.0f) == 1); // no anchored step: as before
+        AoeTrailWalks tank{ 0, 0, 0, 6, 0, 5.0f, true };
+        CHECK(back(&tank, 4.0f, 9.0f) == -1); // both farther than 8 yd from the fight point
+    }
+    std::cout << "  [PASS] the walk back keeps the trail rule\n";
+
     return 0;
 }

@@ -11,6 +11,10 @@
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbAreaTriggers.h"
+#include "host/TbSpellHelpers.h"
+#include "host/TbUnitFacts.h"
+#include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "../../../../runtime/SpellSchoolImmunePolicy.h"
 #include "host/TbGuidKey.h"
 #include "AreaTrigger.h"
 #include "DynamicObject.h"
@@ -20,7 +24,27 @@ using namespace ai;
 #include <set>
 
 
-std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
+bool AoeCountValue::ImmuneToAreaSpell(Player* bot, Unit* unit, SpellInfo const* spell)
+{
+    if (!unit || !spell)
+        return false;
+    bool const immuneToSpell = TbSpellHelpers::IsImmuneToSpell(unit, spell, false, bot);
+    bool immuneToSchool = !spell->IsPositive() && TbSpellHelpers::IsImmuneToDamage(unit, spell, bot);
+    if (!immuneToSchool && unit->IsCreature() && !spell->IsPositive())
+    {
+        CreatureTemplate const* const info = static_cast<Creature*>(unit)->GetCreatureTemplate();
+        immuneToSchool = info && TortoiseBots::SpellSchoolImmune(static_cast<uint32>(spell->GetSchoolMask()),
+            tbhost::CreatureSchoolImmuneMask(info));
+    }
+    return !ai::CountsForAreaTargets(immuneToSpell, immuneToSchool);
+}
+
+uint8 AoeCountValue::CountFor(Player* bot, SpellInfo const* spell)
+{
+    return static_cast<uint8>(FindMaxDensity(bot, 100.0f, spell).size());
+}
+
+std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range, SpellInfo const* spell)
 {
     if (!bot)
         return std::list<ObjectGuid>();
@@ -46,6 +70,20 @@ std::list<ObjectGuid> AoeCountValue::FindMaxDensity(Player* bot, float range)
             }
             units = kept;
         }
+    }
+
+    // A unit immune to the spell or its school is no target of it.
+    if (spell)
+    {
+        std::list<ObjectGuid> kept;
+        for (const ObjectGuid& guid : units)
+        {
+            Unit* const unit = botAi->GetUnit(guid);
+            if (unit && ImmuneToAreaSpell(bot, unit, spell))
+                continue;
+            kept.push_back(guid);
+        }
+        units = kept;
     }
 
     // Dedup, cluster scoring, tie-breaking and result ordering are the pure

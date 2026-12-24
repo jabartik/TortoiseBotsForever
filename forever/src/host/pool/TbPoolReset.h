@@ -11,7 +11,8 @@
 //   Planning   - log out pool bots and wait until no target is in the world (bounded);
 //   Deleting   - one target per tick, every safety fact re-read first;
 //   Verifying  - the core commits asynchronously, so a bounded retry until no target row is left;
-//   Rebuilding - record the generation last, clear lineage rows if that table is there, then normal creation refills.
+//   Rebuilding - record the generation last, clear the deleted characters' lineage rows if that table is there, then
+//                normal creation refills.
 // A refusal before maintenance leaves the pool fully available; a failure after it keeps the pool paused and the
 // generation unrecorded, so the next start plans again from the remaining rows.
 //

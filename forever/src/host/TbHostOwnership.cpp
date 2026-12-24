@@ -27,6 +27,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRun.h"                 // #313 (c): a live run's member or leader holds the Dungeon lease
+#include "host/run/TbRunPlan.h"             // RunRoleOf
 #include "TbBotMgr.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -78,7 +79,9 @@ namespace
 bool HeldNoEntrance(Player* bot)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    return bot && !bot->IsAlive() && TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot);
+    // #1265: a run whose dead take the entrance way holds them too (a release would raise one where he lies).
+    return bot && !bot->IsAlive() && (TortoiseBots::run::LiveRunMember(bot->GetGUID(), true) ||
+        (TortoiseBots::h3::IsCommandedBot(bot) && !BotMgr::Instance().ReleaseHasEntrance(bot)));
 #else
     (void)bot;
     return false;
@@ -230,6 +233,11 @@ bool IsInOwnBindingGroup(Player* commander, Player* bot)
 bool IsInRunningDungeonRun(Player* bot)
 {
     return run::BotInRunningRun(bot);
+}
+
+bool IsInServerLedDungeonRun(Player* bot)
+{
+    return run::BotInRunningRun(bot) && run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
 }
 
 // The bot's running run has an active walk covering it (party move/follow or a walk/summon naming it).

@@ -95,6 +95,13 @@ void AvoidAoeStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
 {
     InitCombatTriggers(triggers);
 
+    // #1265: standing in magma (or a liquid that names a damage spell): leave it, above every other row (eating, resting, loot, follow, stay,
+    // return and the AoE step-out below). Every bot's reaction engine carries this strategy, so the rule holds in a run, behind a player and
+    // in the open world, in and out of combat. Not in the combat engine: the reaction engine runs while the combat engine's own action goes on.
+    triggers.push_back(new TriggerNode(
+        "standing in magma",
+        NextAction::array(0, new NextAction("leave magma", ACTION_EMERGENCY + 6), NULL)));
+
     // A taunt-immune boss on a non-tank (AiPlayerbot.DungeonRunImmuneBossVictimEscape), from the reaction engine too:
     // the combat engine sleeps through the bot's own cast, and the boss's 2-4 k swings kill cloth inside one, so the
     // escape breaks that cast (ShouldReactionInterruptCast). Every bot's reaction engine carries this strategy; the

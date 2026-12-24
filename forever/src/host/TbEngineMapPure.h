@@ -2,6 +2,8 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
+#include <cstdint>
+
 namespace TortoiseBots
 {
 // An ALIVE bot outside its master's map keeps its engine inside an instance its own party stands in (the engine follows the group's leader there and
@@ -9,9 +11,11 @@ namespace TortoiseBots
 // holds its movement: the transport's own dock end must run even though the bot crossed the map without its master. Elsewhere the engine goes: its follow
 // cannot path across maps, and the host's own catch-up teleport (open world only) is what reunites the bot with its master. A dead bot is not this rule's
 // (it has its own, dead-engine one).
-inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false)
+// A bot attacked in the open world keeps it too, until that fight ends: without its engine it never hits back and no stale-combat cure
+// runs, so catch-up and `.bot summon` are refused `in-combat` for as long as the enemy stays (live 12-23: a priest, over four minutes).
+inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bool rideHoldsMove = false, bool inCombat = false)
 {
-    return alive && ((inInstance && partyHere) || rideHoldsMove);
+    return alive && ((inInstance && partyHere) || rideHoldsMove || (!inInstance && inCombat));
 }
 
 // "Its party is here" for EngineKeptOnOtherMap, asked of ONE group member: a party stands beside the bot when a member that is ANOTHER character is in
@@ -21,5 +25,31 @@ inline bool EngineKeptOnOtherMap(bool alive, bool inInstance, bool partyHere, bo
 inline bool PartyMemberOnMap(bool isTheBot, bool inWorld, bool teleporting, bool sameMap)
 {
     return !isTheBot && inWorld && !teleporting && sameMap;
+}
+
+// A bot's player went from the open world through a dungeon portal the bot stands by: the bot walks in after him (the host's own entry
+// job, so the core's entry rules apply, with the player as its leader: only into his copy). Only a bot of his party: a commander outside
+// it walking into a dungeon takes nobody along. Not one told to stay, not from farther off (`.bot summon` brings that one), and tried
+// once per copy of the dungeon, so a refusal is not asked again every pass.
+constexpr float kPortalFollowYd = 40.0f;
+inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool masterInInstance, bool botInInstance, bool alive, bool inCombat,
+    bool stays, bool tried, float portalYd)
+{
+    return masterIsPlayer && inHisParty && masterInInstance && !botInInstance && alive && !inCombat && !stays && !tried &&
+        portalYd <= kPortalFollowYd;
+}
+
+// Of the portals within reach of the bot, the one whose far side is nearest the player: two doors of one building can stand closer to each
+// other than the bot stands to the one he used (Scarlet Monastery's Library and Armory, 23 yd apart, one map).
+inline bool BetterPortal(float botYd, float playerFromFarSideYd, float bestFarSideYd)
+{
+    return botYd <= kPortalFollowYd && playerFromFarSideYd < bestFarSideYd;
+}
+
+// Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the
+// party itself owns (never another group's), and only when the record says otherwise.
+inline bool RemembersCopy(bool partyHasPlayer, bool ownedByParty, std::uint32_t instanceId, std::uint32_t recentId)
+{
+    return partyHasPlayer && ownedByParty && instanceId != 0 && instanceId != recentId;
 }
 }

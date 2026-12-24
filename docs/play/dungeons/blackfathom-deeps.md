@@ -2,7 +2,7 @@
 id: play-dungeons-blackfathom-deeps
 title: Blackfathom Deeps Guide
 category: play
-summary: The proven Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full-run proof, its keys, its known gaps and its limits.
+summary: "The Blackfathom Deeps route for the run leader, with its seven legs, 142 pulls, five bosses, the shrine event, the level-26 full run, its keys, its known gaps and its limits."
 tags: [guide, dungeon, blackfathom-deeps, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,16 +15,14 @@ dungeon: Blackfathom Deeps
 order: 12
 reference_order: 4
 level: 26
-proof: full run
-proof_date: 2026-12-15
-proof_note: "Old Serra'kis left alone"
-players_blurb: "The proven route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 proof's known gaps and limits."
-guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, proven at level 26"
+status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 26: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
+guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
 ---
 
 # Blackfathom Deeps Guide
 
-Blackfathom Deeps is map 48. The `blackfathom_deeps` plan is proven end to end: a full self-driven run finished all
+Blackfathom Deeps is map 48. The `blackfathom_deeps` plan reached its end in a full self-driven run: it finished all
 388 steps and all 142 pulls, killed Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai, with 0
 wipes, 0 pauses, 0 helps and 0 assertions, and one member death at step 350. The tank never died. Old Serra'kis is left
 alone, not killed. The run needs the swimmer-bring run fix (it ships with this release).
@@ -32,7 +30,9 @@ alone, not killed. The run needs the swimmer-bring run fix (it ships with this r
 - **Recommended level:** 26 (the proof ran a level-26 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank with
   a priest, a mage, a rogue and a hunter.
-- **Plan:** `blackfathom_deeps` (7 legs, 388 steps, 142 pulls).
+- **Plan:** `blackfathom_deeps` (7 legs, 384 steps, 142 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 26): a full run of all 384 steps in 106 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -109,7 +109,7 @@ end note as a kill. This proof killed all five boss steps.
 ## Known gaps
 
 - **The Twilight Elementalist pull at step 350 is the proof's one death.** Step 350 (leg 5) is a Twilight Elementalist
-  (4814) pull. The full run cleared the pull, finished all 388 steps with no wipe, no pause and no help, and the tank
+  (4814) pull. The full run finished the pull, finished all 388 steps with no wipe, no pause and no help, and the tank
   stayed alive.
 - **Old Serra'kis is left alone.** He stands on the pool floor 6-18 yd below the surface, out of reach from the
   surface, and no gate or key needs him. Leg 4 stays on the dry ledge and has no boss step for him; he is left alive,
@@ -117,6 +117,11 @@ end note as a kill. This proof killed all five boss steps.
 - **The run needs the swimmer-bring fix.** A swimming member whose walk to the lead bot is refused as unreachable is
   brought to the lead bot at once, and a stranded lead waits up to 20 seconds for swimmers behind it before its
   teleport. The fix ships with this release; without it a wet step can stall on a swimmer off the navmesh.
+
+## Rows for core 0.1.44
+
+Rows for the places that failed on core 0.1.44: stands and pull order where packs or a fleeing enemy joined. The plan has 384 steps with them; step numbers in the runs described on this page are those of the earlier
+rows. Proof: one full run on core 0.1.44: 384 of 384 steps, all five bosses, 106 minutes, 0 deaths, 0 wipes, 0 pauses.
 
 ## Known limits
 
@@ -127,18 +132,19 @@ end note as a kill. This proof killed all five boss steps.
   boss fights are the party's ordinary class AI.
 - **The kill-first list is the plan's own.** It runs in this order: 4809 (Twilight Acolyte), then 4813 (Twilight
   Shadowmage). It orders the focus inside a fight; it does not make a pack hit the party at once.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   plan's `cc_priority` names 4820, 4809 (Twilight Acolyte), 4811 (Twilight Aquamancer), 4799 and 4814 (Twilight
   Elementalist), and `cc_always` names 4820 and 4809; the run placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own eight authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, shipped default `0`): when a pack's
+- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in. Leg 5's group 8 is a
   plain pull that relies on it: its waiting point has no line of sight to the Shadowmage (4813), so the tank opens
   from where it has sight.
-- **The run's time cap was raised for the proof** (`AiPlayerbot.DungeonRunMaxMinutes = 230`, shipped default `180`).
+- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 230`); the default is `720` since 1.0,
+  so there is nothing to raise.
   The run took about 103 minutes.
 - **The swim mode is on for this map whatever the key says.** The plan's 40 deep-water rows (flag `524288`) switch
   the swim mode on for map 48 even with `AiPlayerbot.DungeonRunSwim` at its shipped default `0`.
@@ -150,18 +156,18 @@ end note as a kill. This proof killed all five boss steps.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 26 | CLEAN: plan done end to end: 388 of 388 steps, 142 of 142 pulls, Ghamoo-ra (4887), Lady Sarevess (4831), Gelihast (6243), Twilight Lord Kelris (4832) and Aku'mai (4829) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 1 member death (step 350, leg 5, a Twilight Elementalist 4814), the tank alive throughout, 6196 seconds (about 103 minutes). Old Serra'kis (4830) left alone. |
+| Full run, 2026-12-15 | level 26 | Plan done end to end: 388 of 388 steps, 142 of 142 pulls, Ghamoo-ra (4887), Lady Sarevess (4831), Gelihast (6243), Twilight Lord Kelris (4832) and Aku'mai (4829) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 1 member death (step 350, leg 5, a Twilight Elementalist 4814), the tank alive throughout, 6196 seconds (about 103 minutes). Old Serra'kis (4830) left alone. |
 
 ## The keys the proof used
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | The run's own time cap, from its shipped default of `180`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 | `AiPlayerbot.DungeonRunSwim` | `0` | The shipped default; not needed for this map, because the plan's 40 deep-water rows switch the swim mode on for map 48 whatever the key says. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

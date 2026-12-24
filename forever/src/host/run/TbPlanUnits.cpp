@@ -12,6 +12,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "ObjectMgr.h"
+#include "Pools/PoolMgr.h"
 
 #include "host/TbSqlNames.h"
 #include <algorithm>
@@ -162,8 +163,15 @@ struct Installed
     SpawnIndex index;
 };
 
+unsigned& StoreGeneration()
+{
+    static unsigned generation = 0;
+    return generation;
+}
+
 void Install(Installed&& staged)
 {
+    ++StoreGeneration();
     UnitStore() = std::move(staged.units.store);
     LoadState() = staged.units.load;
     InstalledIndex() = std::move(staged.index);
@@ -172,6 +180,8 @@ void Install(Installed&& staged)
 }
 
 StepUnitLoad const& LastStepUnitLoad() { return LoadState(); }
+
+unsigned UnitStoreGeneration() { return StoreGeneration(); }
 
 std::vector<StepUnit> const& UnitsOfPlan(std::string const& plan)
 {
@@ -250,8 +260,8 @@ h3::Rec PlanRecord(ai::DungeonPlan const& plan, int64 units, std::string const* 
     uint32 moves = 0, pulls = 0, bosses = 0;
     for (ai::PlanStep const& step : plan.steps)
     {
-        if (step.kind == ai::PlanStepKind::Move || step.kind == ai::PlanStepKind::MoveDirect)
-            ++moves;
+        if (step.kind == ai::PlanStepKind::Move || step.kind == ai::PlanStepKind::MoveDirect || step.kind == ai::PlanStepKind::Sneak)
+            ++moves;   // #1265: a sneak row walks the party to its point like a move
         else if (step.kind == ai::PlanStepKind::Pull)
             ++pulls;
         else if (step.kind == ai::PlanStepKind::Boss)
@@ -316,7 +326,9 @@ bool SpawnAliveOnMap(Map const* map, uint32 spawnId)
                 return true;
         return false;
     }
-    return !(map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime());
+    bool const pooled = sPoolMgr->IsPartOfAPool<Creature>(spawnId) != 0;
+    return UnloadedSpawnAlive(map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime(), pooled,
+        pooled && map->GetPoolData().IsSpawnedObject<Creature>(spawnId));
 }
 
 std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& planName, Map const* map, bool refresh)

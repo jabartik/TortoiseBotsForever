@@ -5,6 +5,8 @@
 
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/UseItemAction.h"
+#include "playerbot/strategy/actions/GiveItemAction.h"
+#include "host/TbRunLent.h"
 #include "playerbot/AoeFearPolicy.h"
 #include "../../../runtime/policy/pet/VoidwalkerPolicy.h"
 #include "WarlockPetTaunt.h"
@@ -13,6 +15,7 @@
 #include "../../../runtime/policy/pet/HealthFunnelPolicy.h"
 #include "../../../runtime/policy/pet/SeductionPolicy.h"
 #include "../../../../runtime/policy/class/WarlockSoulstonePolicy.h"
+#include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
 
 namespace ai
 {
@@ -83,11 +86,12 @@ namespace ai
         bool Execute(Event& event) override
         {
             (void)event;
+            Group* group = bot->GetGroup();
+            uint32 const keep = TortoiseBots::WarlockShardKeep(sPlayerbotAIConfig.partyHealthstones, group ? group->GetMembersCount() : 1);
             uint32 count = bot->GetItemCount(6265);
-            if (count <= 5)
+            if (count <= keep)
                 return false;
-            bot->DestroyItemCount(6265, count - 5, true);
-            return true;
+            return TortoiseBots::DestroyOwnItems(bot, 6265, count - keep) != 0;
         }
     };
 
@@ -223,15 +227,14 @@ namespace ai
             // curse in its slot; an automatic pick leaves the running one
             // alone. A running curse that is itself an order for the same slot
             // stays, so two manual rows cannot swap the one aura every cast.
+            // A curse in the other slot (Curse beside Bane) is never in the way.
             bool const playerOrdered = CurseCastPlayerOrdered(ai, GetSpellName());
             for (const char* curse : curses)
             {
-                if (GetSpellName() == curse || !ai->HasAura(curse, target, false, true))
+                if (!ai->HasAura(curse, target, false, true))
                     continue;
-                bool const sameSlot = TortoiseBots::WarlockCurseIsBane(curse) ==
-                                      TortoiseBots::WarlockCurseIsBane(GetSpellName());
-                if (!TortoiseBots::WarlockCurseSwapsRunning(
-                        playerOrdered, sameSlot && CurseCastPlayerOrdered(ai, curse)))
+                if (TortoiseBots::WarlockCurseRunningBlocks(
+                        curse, GetSpellName(), playerOrdered, CurseCastPlayerOrdered(ai, curse)))
                     return false;
             }
             if (BuffClaimRegistry::IsTargetClaimedByOther(bot, target, GetSpellName()))
@@ -250,7 +253,12 @@ namespace ai
             return true;
         }
     private:
-        std::string OwnSlotKey() const { return "curse slot " + std::to_string(GuidKeyCompat(bot->GetGUID())); }
+        // One pending cast per slot: a Bane in flight does not hold back a Curse.
+        std::string OwnSlotKey() const
+        {
+            return (TortoiseBots::WarlockCurseIsBane(GetSpellName()) ? "bane slot " : "curse slot ") +
+                   std::to_string(GuidKeyCompat(bot->GetGUID()));
+        }
     };
 
     class CastCurseOfExhaustionAction : public CastCurseSlotAction
@@ -571,6 +579,23 @@ namespace ai
         bool isUseful() override { return !ai->HasAura("blood pact", bot); }
     };
 
+    // The imp's Fire Shield on the group's main tank (the imp's own autocast shields only its owner). Only while the
+    // imp is the demon out and the tank does not carry the shield yet.
+    class CastFireShieldAction : public CastPetSpellAction
+    {
+    public:
+        CastFireShieldAction(PlayerbotAI* ai) : CastPetSpellAction(ai, "fire shield") {}
+        std::string GetTargetName() override { return "main tank"; }
+        bool isUseful() override
+        {
+            Unit* pet = AI_VALUE(Unit*, "pet target");
+            Unit* tank = GetTarget();
+            if (!pet || pet->GetEntry() != 416 || !pet->IsAlive() || !tank || !tank->IsAlive())
+                return false;
+            return !ai->HasAura("fire shield", tank) && CastPetSpellAction::isUseful();
+        }
+    };
+
     class CastFireboltAction : public CastPetSpellAction
     {
     public:
@@ -677,6 +702,15 @@ namespace ai
 		CastCreateHealthstoneAction(PlayerbotAI* ai) : CastSpellAction(ai, "create healthstone") {}
         std::string GetTargetName() override { return "self target"; }
 	};
+
+    // The warlock's own Healthstone moves into a party bot's bags (no trade, no new item).
+    class GiveHealthstoneAction : public GiveItemAction
+    {
+    public:
+        GiveHealthstoneAction(PlayerbotAI* ai) : GiveItemAction(ai, "give healthstone", "healthstone") {}
+        virtual Unit* GetTarget() override { return AI_VALUE(Unit*, "party member without healthstone"); }
+        virtual bool isUseful() override { return !bot->IsInCombat() && GiveItemAction::isUseful(); }
+    };
 
         class CastCreateSoulstoneAction : public CastSpellAction
         {

@@ -3,9 +3,12 @@
 #include "NearestGameObjects.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "host/TbAoeKeepLanding.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.HazardWalkOutFirm
 #include "host/TbAreaTriggers.h"
 #include "host/TbGridHelpers.h"
 #include "AreaTrigger.h"
@@ -272,7 +275,20 @@ void PushDynObjHazard(PlayerbotAI* ai, Player* bot, DynamicObject* dyn, std::vec
     hazard.x = dyn->GetPositionX();
     hazard.y = dyn->GetPositionY();
     hazard.z = dyn->GetPositionZ();
-    hazard.radius = radius;
+    // With AiPlayerbot.AvoidAoeKeepLanding the circle is what the core ticks on this bot (the dodge cap reads the effect's own).
+    hazard.radius = AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot));
+    hazard.effectRadius = radius;
+    hazard.spellId = dyn->GetSpellId();
+    hazard.friendlyCaster = casterFriendly;
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot))
+    {
+        static thread_local std::unordered_map<uint64, AoeAuraClock> clocks;
+        if (clocks.size() > 4096)
+            clocks.clear();
+        AoeFloorCircle(hazard, clocks[(uint64(bot->GetGUID().GetCounter()) << 40) ^ dyn->GetGUID().GetCounter()],
+            bot->HasAura(dyn->GetSpellId(), dyn->GetCasterGUID()), bot->GetPositionX(), bot->GetPositionY(),
+            WorldTimer::getMSTime());
+    }
     out.push_back(hazard);
 }
 // A live ground ring that marks a hazard (a hurting, non-positive spell effect,
@@ -321,7 +337,12 @@ void PushAreaTriggerHazard(PlayerbotAI* ai, Player* bot, TortoiseBots::hazards::
     hazard.x = info.x;
     hazard.y = info.y;
     hazard.z = info.z;
-    hazard.radius = hazardRadius;
+    // With AiPlayerbot.AvoidAoeKeepLanding the bot's own reach counts too, in place of a smaller caster's.
+    hazard.radius = std::max(hazardRadius,
+        AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot)));
+    hazard.effectRadius = hazardRadius;
+    hazard.spellId = info.spellId;
+    hazard.friendlyCaster = casterFriendly;
     out.push_back(hazard);
 }
 
@@ -437,6 +458,15 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
             PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
     }
+}
+
+bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
+        return false;
+    std::vector<AoeHazardCircle> clouds;
+    CollectDamagingDynObjHazards(ai, bot, clouds, true);
+    return LandingInsideHazard(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
 void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,

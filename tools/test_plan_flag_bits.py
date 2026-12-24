@@ -15,6 +15,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "ai", "playerbot", "DungeonPlanPolicy.h")
 FLAG = re.compile(r"constexpr\s+std::uint32_t\s+(kPlanFlag\w+)\s*=\s*(\d+)\s*;")
 
+# Bits two names may share, each name read on its own step kind. DeadGossipOk is a `hold` row's flag, KillOrder a `pull` or
+# `boss` row's (no free bit was left). A third name on such a bit, or any other pair, fails.
+SHARED_BY_KIND = {
+    frozenset(("kPlanFlagDeadGossipOk", "kPlanFlagKillOrder")): ("Hold", "Pull or Boss"),
+    frozenset(("kPlanFlagRestFull", "kPlanFlagPullShotStop")): ("Rest", "Pull"),
+}
+
 
 class PlanFlagBits(unittest.TestCase):
     def test_every_flag_is_one_distinct_bit(self):
@@ -27,8 +34,12 @@ class PlanFlagBits(unittest.TestCase):
         self.assertEqual([], bad, "a plan flag must be one bit: " + repr(bad))
         seen = {}
         for name, value in flags:
-            self.assertNotIn(value, seen, "flags %s and %s share %d" % (seen.get(value), name, value))
-            seen[value] = name
+            seen.setdefault(value, []).append(name)
+        for value, names in seen.items():
+            if len(names) == 1:
+                continue
+            self.assertIn(frozenset(names), SHARED_BY_KIND, "flags %s share %d" % (" and ".join(names), value))
+            self.assertEqual(len(SHARED_BY_KIND[frozenset(names)]), len(names), names)
 
 
 if __name__ == "__main__":

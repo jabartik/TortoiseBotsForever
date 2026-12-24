@@ -1,16 +1,8 @@
 #pragma once
 
-// Release version stamped by the GitLab release job
-// (.gitlab-ci.yml) into the root VERSION file.
-// The CMake build defines TORTOISEBOTS_BUILD_VERSION from that file and
-// falls back to "dev" for checkouts without it; keep the same default here
-// so static analysis and any TU compiled without the define still build.
-//
-// The -D value arrives as a quoted literal ("2026-09-25-v8"), so strip the
-// quotes at runtime instead of stringifying (which would keep them).
-#ifndef TORTOISEBOTS_BUILD_VERSION
-#define TORTOISEBOTS_BUILD_VERSION "dev"
-#endif
+// The module's own version (BuildVersion) is baked in at build time from VERSION.txt and the checkout's commit:
+// forever/src/TbVersion.h.
+#include "TbVersion.h"
 
 // Core revision the module is compiled into. The core's own compiled values
 // from <revision.h> are always the source; ForeverCore's revision.h is
@@ -24,24 +16,6 @@
 #include <string>
 
 namespace TortoiseBots {
-
-// The -D values arrive as quoted literals ("2026-09-25-v8"), so strip the
-// quotes at runtime instead of stringifying (which would keep them).
-inline std::string StripQuotes(std::string raw)
-{
-    if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"')
-        raw = raw.substr(1, raw.size() - 2);
-    return raw;
-}
-
-// Human-readable build id, e.g. "2026-09-25-v3" or "dev".
-inline std::string BuildVersion()
-{
-    std::string raw = StripQuotes(TORTOISEBOTS_BUILD_VERSION);
-    if (raw.empty())
-        return "dev";
-    return raw;
-}
 
 // Revision/date of the core the module runs inside.
 inline std::string CoreRevision()

@@ -55,6 +55,7 @@ enum class Verb : uint8_t
     Rescue,         // rescue from <x> <y> <z> to <x> <y> <z>: the stranded lead bot's own teleport (the run's, never a `cmd`)
     Bring,          // bring <bot>: the run's own teleport of one member to the lead bot (the route return, never a `cmd`)
     Ritual,         // ritual <object> <bot1> <bot2> ... (run-owned aggregate task)
+    Sneak,          // #1265 sneak pets away | drink <item> <x y z r> | walk <x y z r> | quiet off | end (the run's own sneak row, TbRunSneak.cpp)
     Unsupported,    // a verb of the grammar the module does not carry out on ForeverCore
 };
 
@@ -76,6 +77,9 @@ struct Parsed
     std::string family;         // cc: the family token the policy named after the bot ("" for the plan's own orders)
     RemoteCommander::RitualOrder ritual;
     tasks::TaskOrder task;      // S9 (O9): open, loot, lootmethod, use
+    std::string sneakSub;       // sneak: pets | drink | walk | quiet | end
+    uint32_t item = 0;          // sneak drink: the item entry
+    float radiusYd = 0.0f;      // sneak drink, walk: the arrival radius at x y z
 };
 
 inline bool IsGuidHex32(std::string const& token)
@@ -202,6 +206,11 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
     }
     if (verb == "walk")
     {
+        // Issue #1265: `walk <bot> <x> <y> <z> direct` is that one bot's own direct crossing (the exact hop's landing hold, DungeonRun::NotLandedArrivalHeld):
+        // a straight line to the point, judged for that bot alone. It takes no range.
+        bool const directWalk = plain.size() == 5 && plain.back() == "direct" && stayRangeYd <= 0.0f;
+        if (directWalk)
+            plain.pop_back();
         std::string rest;
         for (size_t i = 1; i < plain.size(); ++i)
             rest += (i > 1 ? " " : "") + plain[i];
@@ -210,6 +219,7 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
             return invalid("walk <bot> <x> <y> <z> [range <yd>]");
         out.stayRangeYd = stayRangeYd;
         out.verb = Verb::Walk;
+        out.direct = directWalk;
         out.bot = plain[0];
         out.x = point.x;
         out.y = point.y;
@@ -386,6 +396,49 @@ inline bool ParseOrder(std::string const& order, Parsed& out, std::string& code,
         out.bot = out.task.bot;
         return true;
     }
+    if (verb == "sneak")
+    {
+        // #1265 the sneak row's aggregate orders, the run's own (a `.tb cmd` is refused by the executor): every member gets the same act in one tick.
+        std::string const usage = "sneak pets away | drink <item> <x> <y> <z> <radius> | walk <x> <y> <z> <radius> [<bot>] | quiet off | end";
+        if (args.empty())
+            return invalid(usage);
+        out.verb = Verb::Sneak;
+        out.sneakSub = args[0];
+        if (args[0] == "pets" && args.size() == 2 && args[1] == "away")
+            return true;
+        if (args[0] == "quiet" && args.size() == 2 && args[1] == "off")
+            return true;
+        if (args[0] == "end" && args.size() == 1)
+            return true;
+        // drink <item> <x> <y> <z> <radius> and walk <x> <y> <z> <radius>: the end of the walk, so the executor leaves a bot already there alone.
+        bool const drink = args[0] == "drink" && args.size() == 6;
+        if (drink || (args[0] == "walk" && (args.size() == 5 || args.size() == 6)))
+        {
+            std::size_t const at = drink ? 2 : 1;
+            if (drink)
+            {
+                char* end = nullptr;
+                unsigned long const entry = std::strtoul(args[1].c_str(), &end, 10);
+                if (!end || *end != '\0' || entry == 0 || entry >= 0x7fffffffUL)
+                    return invalid(usage);
+                out.item = static_cast<uint32_t>(entry);
+            }
+            RemoteCommander::MovePoint point;
+            char* end = nullptr;
+            float const radius = std::strtof(args[at + 3].c_str(), &end);
+            if (!RemoteCommander::ParseMovePoint(args[at] + " " + args[at + 1] + " " + args[at + 2], point) || !end || *end != '\0' ||
+                !(radius > 0.0f) || !(radius <= 100.0f))
+                return invalid(usage);
+            out.x = point.x;
+            out.y = point.y;
+            out.z = point.z;
+            out.radiusYd = radius;
+            if (!drink && args.size() == 6)
+                out.bot = args[5];      // one walker only (the way back after it lost the invisibility)
+            return true;
+        }
+        return invalid(usage);
+    }
     if (verb == "ritual")
     {
         if (!RemoteCommander::ParseRitualOrder(args, out.ritual))
@@ -485,6 +538,7 @@ struct DirectFollower
 {
     std::string name;
     bool alive = true;
+    bool landed = false;                // already on the direct step's landing (within kArriveYd of its point): never crossed
     float horizontalToLead = 0.0f;      // 2D, the follower to the lead's spot
     float verticalToLead = 0.0f;
     bool seesLead = false;              // line of sight to the lead bot (both ends raised kDirectLosHeight)
@@ -518,6 +572,73 @@ inline DirectWalk FollowerWalk(RemoteCommander::DirectJoin join, float leadX, fl
         walk.launchZ = leadZ;
     }
     return walk;
+}
+
+// A follower already on a direct step's landing (within arriveYd horizontally of its point and on the destination's
+// verified resolved ground, groundZ) is held where it stands: it is never judged for a join and never walked back to
+// the lead bot's spot and across again (a landed member must never get an order that sends it back across). A follower
+// 2.5 yd under the destination ramp is not landed.
+inline bool DirectFollowerLanded(float fx, float fy, float fz, float x, float y, float z, float arriveYd,
+    float groundZ)
+{
+    return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ);
+}
+
+// Review r5 H2: the same landing test for a queued follower order whose x/y/z carry the verified landing point (z
+// its resolved floor). Used at execution, after the queue delay, before holding or building a crossing route.
+inline bool DirectFollowerOnLanding(float fx, float fy, float fz, float x, float y, float z, float arriveYd)
+{
+    return RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, z);
+}
+
+// What a queued follower order does now that it is executed: re-check its queue-time landing decision. A crossing
+// order whose follower has since landed is done (AlreadyLanded, never sent back); a hold whose follower has left the
+// landing is refused (RefusedHoldNotLanded, never freezes it short of the landing).
+enum class DirectFollowerExec : uint8_t
+{
+    Hold,
+    Cross,
+    AlreadyLanded,
+    RefusedHoldNotLanded,
+};
+
+inline DirectFollowerExec DirectFollowerExecution(bool hold, bool onLanding)
+{
+    if (hold)
+        return onLanding ? DirectFollowerExec::Hold : DirectFollowerExec::RefusedHoldNotLanded;
+    return onLanding ? DirectFollowerExec::AlreadyLanded : DirectFollowerExec::Cross;
+}
+
+// Review r7: a follower that landed while its crossing was queued (AlreadyLanded) is held on the landing exactly as one that had
+// landed at dispatch (Hold): movement stopped, a stay placed and recorded as the run's hold. It is never left under its old
+// follow or movement order, which could walk it off the landing while the lead bot still crosses.
+inline bool DirectFollowerPlacesHold(DirectFollowerExec exec)
+{
+    return exec == DirectFollowerExec::Hold || exec == DirectFollowerExec::AlreadyLanded;
+}
+
+// What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.
+struct DirectFollowerPlan
+{
+    bool hold = false;                  // already on the landing: stay there, no move-direct order
+    RemoteCommander::DirectJoin join = RemoteCommander::DirectJoin::None;
+    DirectWalk walk;
+};
+
+inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFollower const& f,
+    float leadX, float leadY, float leadZ, float x, float y, float z)
+{
+    DirectFollowerPlan plan;
+    if (!alive)
+        return plan;
+    if (landed)
+    {
+        plan.hold = true;
+        return plan;
+    }
+    plan.join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead, f.pathComplete, f.pathLength, f.ownLine);
+    plan.walk = FollowerWalk(plan.join, leadX, leadY, leadZ, x, y, z);
+    return plan;
 }
 
 // CommanderMoveDirect's checks for the LEAD (Commander.cpp:3810-3865) and the followers' joins (the lead bot's spot, then its line; TortoiseBots commit
@@ -554,6 +675,8 @@ inline Judged JudgeDirect(std::string const& leadName, float horizontal, float v
             }
             continue;
         }
+        if (f.landed)
+            continue; // already on the landing: it takes no crossing join (a denied join there never refuses the step)
         RemoteCommander::DirectJoin const join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
             f.pathComplete, f.pathLength, f.ownLine);
         if (join != RemoteCommander::DirectJoin::None)
@@ -623,6 +746,8 @@ inline std::string FailureOf(std::string const& result)
 {
     if (result == "fail:invalid-target")
         return RefusalText("invalid-target", "the order's unit is gone or no longer qualifies (" + result + ")");
+    if (result == "fail:not-landed")
+        return RefusalText("not-landed", "a follower is no longer on the landing the direct step's order held it on (" + result + ")");
     return RefusalText("failed", "the bot's engine could not carry the order out (" + result + ")");
 }
 
@@ -719,6 +844,37 @@ inline bool BodyWalkRoutePackVeto(std::vector<Point> const& route, std::vector<B
         }
     }
     return false;
+}
+
+// What one slot of a pending order reads, from the bot's newest order (`lastSeq`, `lastResult`) and, by number, from the outcome ring
+// (`own`). Once a newer order has taken the bot's record, the slot is read by its OWN word: superseded only when none is known any more
+// (never held, or dropped from the ring) or when the host withdrew the order unrun (fail:cancelled). `cancelCounts`: the stand hold's
+// walk, whose withdrawal the hold is told about.
+template <class Own>
+inline SlotResult ReadSlot(uint32_t seq, uint32_t lastSeq, std::string const& lastResult, Own own, bool cancelCounts)
+{
+    SlotResult r;
+    if (lastSeq > seq)
+    {
+        std::string word;
+        if (!own(seq, word) || word == "fail:evicted" || (word == "fail:cancelled" && !cancelCounts))
+            r.state = SlotState::Superseded;
+        else if (word == "ok")
+            r.state = SlotState::Ok;
+        else if (word.compare(0, 5, "fail:") == 0)
+        {
+            r.state = SlotState::Failed;
+            r.result = word;
+        }
+    }
+    else if (lastSeq == seq && lastResult == "ok")
+        r.state = SlotState::Ok;
+    else if (lastSeq == seq && lastResult.compare(0, 5, "fail:") == 0)
+    {
+        r.state = SlotState::Failed;
+        r.result = lastResult;
+    }
+    return r;
 }
 
 // One look at a pending order. Returns true when it is settled (drop it); `failure` is then non-empty exactly when the order failed: no decisive bot

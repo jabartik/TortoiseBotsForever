@@ -188,7 +188,8 @@ std::string EntryTravelDestination::GetShortName() const
 };
 
 std::string QuestTravelDestination::GetTitle() const {
-    return ChatHelper::formatQuest(GetQuestTemplate());
+    Quest const* quest = GetQuestTemplate();
+    return quest ? ChatHelper::formatQuest(quest) : "quest " + std::to_string(questId);
 }
 
 bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) const
@@ -206,6 +207,8 @@ bool QuestRelationTravelDestination::IsPossible(const PlayerTravelInfo& info) co
         return false;
 
     const Quest* quest = GetQuestTemplate();
+    if (!quest)
+        return false;
 
     if (GetRelation() == 0)
     {
@@ -410,6 +413,10 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
     if (forceThisQuest && !info.IsFocusQuest(GetQuestId()))
         return false;
 
+    Quest const* const objectiveQuest = GetQuestTemplate();
+    if (!objectiveQuest)
+        return false;
+
     bool skipShouldGrindCheck = false;
 
     //Check mob level
@@ -419,14 +426,13 @@ bool QuestObjectiveTravelDestination::IsPossible(const PlayerTravelInfo& info) c
 
     if (!forceThisQuest)
     {
-        if ((int32)GetQuestTemplate()->GetClassicQuestLevel() > (int32)info.GetLevel() + (int32)1)
+        if ((int32)objectiveQuest->GetClassicQuestLevel() > (int32)info.GetLevel() + (int32)1)
             return false;
 
-        if (!skipShouldGrindCheck && GetQuestTemplate()->GetClassicQuestLevel() + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
+        if (!skipShouldGrindCheck && objectiveQuest->GetClassicQuestLevel() + 5 > (int)info.GetLevel() && !info.GetBoolValue("can fight equal"))
             return false;
     }
 
-    Quest const* const objectiveQuest = GetQuestTemplate();
     bool const objectiveDungeon = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Dungeon;
     bool const objectiveRaid = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Raid;
     bool const objectivePvp = objectiveQuest && objectiveQuest->GetQuestTag() && *objectiveQuest->GetQuestTag() == QuestTagType::Pvp;
@@ -522,7 +528,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
 
     // #24: this pool bot came to the site past the quest spot cap and gave the objective up for GiveUpSeconds: no target
     // there until the book runs out (only a pool bot of the share is ever booked, so every other bot answers false).
-    if (tbhost::sharemobs::GivenUp(bot, GetQuestTemplate()->GetQuestId(), GetObjective()))
+    if (tbhost::sharemobs::GivenUp(bot, GetQuestId(), GetObjective()))
         return false;
 
     bool forceThisQuest = info.HasFocusQuest();
@@ -541,7 +547,7 @@ bool QuestObjectiveTravelDestination::IsActive(Player* bot, const PlayerTravelIn
         }
     }
 
-    std::vector<std::string> qualifier = { std::to_string(GetQuestTemplate()->GetQuestId()), std::to_string(GetObjective()) };
+    std::vector<std::string> qualifier = { std::to_string(GetQuestId()), std::to_string(GetObjective()) };
 
     if (!AI_VALUE2(bool, "group or", "following party,need quest objective::" + Qualified::MultiQualify(qualifier, ","))) //Noone needs the quest objective.
         return false;
@@ -1416,9 +1422,12 @@ void ai::ClearFlightPlanForBot(PlayerbotAI* playerBotAI)
     AiObjectContext* context = playerBotAI ? playerBotAI->GetAiObjectContext() : nullptr;
     if (!context)
         return;
-    context->GetValue<int32>("manual int", "flight from node")->Set(0);
-    context->GetValue<int32>("manual int", "flight to node")->Set(0);
-    context->GetValue<int32>("manual int", "flight board fail node")->Set(0);
+    if (auto* fromNode = context->GetValue<int32>("manual int", "flight from node"))
+        fromNode->Set(0);
+    if (auto* toNode = context->GetValue<int32>("manual int", "flight to node"))
+        toNode->Set(0);
+    if (auto* failNode = context->GetValue<int32>("manual int", "flight board fail node"))
+        failNode->Set(0);
 }
 
 void TravelTarget::FinishTbTravel(char const* status, char const* reason)
@@ -1971,6 +1980,11 @@ void TravelMgr::Clear()
 {
     for (auto const& entry : ObjectAccessor::GetPlayers())
         TravelMgr::SetNullTravelTarget(entry.second);
+    ClearData();
+}
+
+void TravelMgr::ClearData()
+{
     for (auto& [purpose, entries] : destinationMap)
         for (auto& [id, dests] : entries)
             for (auto& dest : dests)
@@ -2207,7 +2221,7 @@ void TravelMgr::RefreshQuestDestinations()
             Value<FutureDestinations*>* futureHolder = context->GetValue<FutureDestinations*>("future travel destinations");
             FutureDestinations* future = futureHolder ? futureHolder->Get() : nullptr;
             if (future)
-                *future = FutureDestinations();
+                future->InvalidateForReload();
         }
     }
     InvalidateTravelPickResumes();

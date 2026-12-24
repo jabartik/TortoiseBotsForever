@@ -7,6 +7,7 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "../../../../runtime/RemoteCommanderPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/LootObjectStack.h"
@@ -24,6 +25,9 @@ using namespace ai;
 
 namespace
 {
+    // Follow range plus this is the farthest a core follow of a formation spot reaches from its target.
+    constexpr float kExitFollowSlackYd = 6.0f;
+
     // The walk on the player's way is looked at this often: a jump is a second of air, a step a few yards.
     constexpr uint32 kOwnerStepsTickMs = 100;
 
@@ -44,6 +48,16 @@ namespace
 bool FollowAction::Execute(Event& event)
 {
     SetDuration(sPlayerbotAIConfig.reactDelay);
+    // A direct step's follower crosses on one spline across the hole: the
+    // follow that wakes after the order's sleep must not clear it before the
+    // follower lands (Follow() would clear the spline and plan a navmesh route).
+    LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
+    if (TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
+            bot->movespline && bot->movespline->Initialized(),
+            !bot->movespline || bot->movespline->Finalized(),
+            bot->movespline ? bot->movespline->GetId() : 0,
+            lastMove.directFollowerSplineId))
+        return true;
     bool moved = false;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -111,7 +125,20 @@ bool FollowAction::Execute(Event& event)
             WorldPosition loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
-                moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
+                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: behind the leader
+                // (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
+                FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+                if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
+                    moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                else
+                    moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
+            }
+            else if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
+            {
+                // No spot beside an exit: he stays where he is and no core follow goes on. Asked again each tick.
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                    ai->StopMoving();
+                moved = true;
             }
         }
     }
@@ -293,6 +320,12 @@ bool FollowAction::isUseful()
     if (formation && followTarget && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
         FormationStationOwns(AI_VALUE(LastMovement&, "last movement").formationStation, formation->GetSerial()))
         return false;
+    // #1265: nor off the spot that replaced a refused slot, while the leader stands.
+    if (formation && followTarget && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        FormationStationKeepsRefusedSpot(AI_VALUE(LastMovement&, "last movement").formationStation, formation->GetSerial(),
+            bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), followTarget->GetPositionX(),
+            followTarget->GetPositionY(), followTarget->GetOrientation()))
+        return false;
 
     if (followTarget && followTarget->IsPlayer())
     {
@@ -353,6 +386,9 @@ bool FollowAction::isUseful()
         sServerFacade.GetChaseTarget(bot) &&
         sServerFacade.GetChaseTarget(bot)->GetGUID() == followTarget->GetGUID())
     {
+        // Not beside an instance exit: Follow() replaces it there (the radius covers the widest formation spot).
+        if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
+            return true;
         // A running core follow is trusted, except where it can stand still
         // for good: inside a dungeon (partial path, DungeonFollowStallPolicy.h)
         // or in the open world on a navmesh gap (OpenFollowStepPolicy.h).
@@ -424,7 +460,9 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
         WorldPosition loc = formation->GetLocation();
-        if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
+        FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+        bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
@@ -682,7 +720,9 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
     if (Formation* formation = AI_VALUE(Formation*, "formation"))
     {
         WorldPosition loc = formation->GetLocation();
-        if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
+        FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
+        bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");

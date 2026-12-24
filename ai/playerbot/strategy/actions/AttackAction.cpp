@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
+#include "TbBotMgr.h"
 #include "AttackAction.h"
 #include "FankrissFocusActions.h"
 #include "MovementActions.h"
@@ -16,8 +17,10 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/GroupMembers.h"
+#include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "GenericActions.h"
 #include "../../../../runtime/AttackOrderPolicy.h"
@@ -123,6 +126,10 @@ bool AttackMyTargetAction::Execute(Event& event)
             Unit* tgt = ai->GetUnit(guid);
             // A whispered "attack" ends a stay like the .bot attack orders do
             // (those already ended it; a second call changes nothing).
+            TortoiseBots::BotMgr& host = TortoiseBots::BotMgr::Instance();
+            TortoiseBots::MovementOrder const told = host.MovementOrderOf(bot->GetGUID());
+            auto const onHold = [&] { return told.Holds() && !ai->RunHoldActive() && ai->HasStrategy(told.word, BotState::BOT_STATE_NON_COMBAT); };
+            bool const heldBefore = onHold();
             if (tgt)
                 ai->EndStayForOrder();
             SC_LOG("attack-cmd target bot=%s tgt=%s tgtMap=%d botMap=%u",
@@ -139,11 +146,16 @@ bool AttackMyTargetAction::Execute(Event& event)
             if (Attack(requester, tgt, orderDistance, true))
             {
                 CommitExplicitAttackTarget(ai, guid);
+                if (!host.IsBot(requester->GetGUID()))
+                    host.NoteMovementOrder(bot, "attack");
                 SC_LOG("attack-cmd OK bot=%s tgt=%s",
                        (bot ? bot->GetName() : "(null)").c_str(),
                        (tgt ? tgt->GetName() : "(null)").c_str());
                 return true;
             }
+            // Refused (a friendly unit, a dead one): what he was told before still holds.
+            if (TortoiseBots::GoesBackToHold(false, heldBefore, onHold(), true))
+                TortoiseBots::engine::HoldMovement(bot, told);
             SC_LOG("attack-cmd FAIL bot=%s — Attack() returned false", (bot ? bot->GetName() : "(null)").c_str());
         }
         else if (verbose)
@@ -292,6 +304,15 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     // dmn-r10: under a stand pull's leash the pet stays at its owner in the window and goes only for a unit within the chase edge of the
     // stand after it (the hunter's pet at Maraudon orange step 286 ran into the pack and became the healer's first out-of-range patient).
     if (StandLeashPetHeld(ai, bot, target))
+        return false;
+
+    // TortoiseBots.Run.RunnerGuard: no pet follows a runner into an idle pack.
+    if (ai::RunnerGuardBeside(ai, bot, target))
+        return false;
+
+    // #1265 ledge hold v3: on a ledge row the pet is not sent at a unit beyond the line, so no AttackStart goes out for it (its chase
+    // would cross before any later check). The key off or a row without a line: nothing changes.
+    if (ai::LedgeHoldBeyondFor(ai, bot, target, "pet"))
         return false;
 
     // Don't send the pet to attack if waiting for attack
@@ -452,7 +473,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 openerFacts.hasProwlSpell = ai->HasSpell("prowl");
                 openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 5215);
                 openerFacts.hasAura = ai->HasAura("prowl", bot) || stealthedStrategy;
-                openerFacts.inCombat = sServerFacade.IsInCombat(bot);
+                openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
                 openerFacts.hasFightTarget = target != nullptr;
                 // The same WSG-flag refusal CastProwlAction applies: holding the swing for a prowl the
                 // action will not cast would leave a flag carrier unable to defend itself.
@@ -469,7 +490,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
                 openerFacts.hasProwlSpell = ai->HasSpell("stealth");
                 openerFacts.spellReady = sServerFacade.IsSpellReady(bot, 1784);
                 openerFacts.hasAura = ai->HasAura("stealth", bot) || stealthedStrategy;
-                openerFacts.inCombat = sServerFacade.IsInCombat(bot);
+                openerFacts.inCombat = StealthOpenerInCombat(sServerFacade.IsInCombat(bot), ai->IsGroupMemberNearInCombat());
                 openerFacts.hasFightTarget = target != nullptr;
                 openerFacts.prowlBlocked = ai->HasAura(23333, bot) || ai->HasAura(23335, bot);
             }

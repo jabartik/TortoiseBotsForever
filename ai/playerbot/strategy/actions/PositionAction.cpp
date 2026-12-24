@@ -1,5 +1,7 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbAoeKeepLanding.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.HazardWalkOutFirm
 #include "playerbot/TravelMgr.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/PositionValue.h"
@@ -288,6 +290,17 @@ bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayP
         if (InsideAoeHazard(ring, point.x, point.y, point.z))
             return false;
     }
+    // #1265: nor back through one (after a step over a ledge line he waits there until the cloud is gone).
+    if (TortoiseBots::aoe::KeepLandingOn(bot) && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        AoeWalkCrosses(rings, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), point.x, point.y))
+        return false;
+
+    // #1265: a stay point in magma (or a liquid that names a damage spell) is no point to walk back to: the return would put the bot back into
+    // the fire the leave-the-magma rule just took it out of. Read once per stay point (StayWalkTrack starts the backoff over with a new point).
+    if (backoff.pointWet < 0)
+        backoff.pointWet = DamagingLiquidAtPoint(bot, point.x, point.y, point.z) ? 1 : 0;
+    if (backoff.pointWet == 1)
+        return false;
 
     float const dx = bot->GetPositionX() - point.x;
     float const dy = bot->GetPositionY() - point.y;

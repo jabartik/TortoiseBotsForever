@@ -85,8 +85,28 @@ FOREVER_DEFAULTS = {
     "AiPlayerbot.AhBot.Neutral.MaxItems": "300",
 }
 
+# Keys that mean something of their own without a config line: shipped commented out, so a copied template sets nothing.
+UNSET_DEFAULTS = {
+    "AiPlayerbot.DungeonRunAutoCc": "off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere",
+    "AiPlayerbot.AvoidAoeKeepLanding": "on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere",
+}
+
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.DungeonRunLowKillFirstPct":
+        "five-man runs only: a raid run keeps the plan's own kill order",
+    "AiPlayerbot.DungeonRunAuraTactics":
+        "1: the bots act on a boss's aura rules (holds, cleanse ranking, flee, freeze, taunt-after, tank swap) and its health gates. "
+        "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",
+    "AiPlayerbot.DungeonRunRaidAuraTactics":
+        "1 (with DungeonRunAuraTactics on): the aura rules act in raids too. Off by default: they are unproven there",
+    "AiPlayerbot.HunterSummonHawk":
+        "off until the core checks that the hawk's target is still in the world; it can stop the server",
+    "AiPlayerbot.HireBagsByLevel":
+        "1: a hire gets its bags once, when it is hired, into its empty bag slots, sized for its level then; they are not "
+        "upgraded later and no bag is ever replaced or taken away; the bags are bound to the bot (a hunter's fourth bag is his quiver or pouch). The key is read at the server start: a change needs a restart and counts for bots hired after it. 0: the old upkeep (bags filled and grown on login and level-up)",
+    "AiPlayerbot.IsolatedStartZones":
+        "read once at boot (the start-zone cache is built then); a change needs a server restart, `.reload config` does not apply it",
     "AiPlayerbot.DungeonRunResumeLiveGate":
         "1 (a safety fix): the first move after a `.tb run resume` or a wipe return reads the live hostiles at its point and pauses, naming the "
         "pack and the point, when a live pack not yet pulled holds it. 0: the old walk, no gate",
@@ -233,6 +253,9 @@ def collect(text):
             continue
         entries[key] = {"kind": kind, "lit": lit, "expr": default, "line": line, "notes": []}
         order.append(key)
+    for key, text in UNSET_DEFAULTS.items():
+        if key in entries:
+            entries[key].update(lit=None, expr=text, notes=[])
     for key, value in FOREVER_DEFAULTS.items():
         if key not in entries:
             sys.exit("FOREVER_DEFAULTS names %s, which PlayerbotAIConfig.cpp no longer reads" % key)

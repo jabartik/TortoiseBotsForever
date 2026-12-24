@@ -2,7 +2,7 @@
 id: play-dungeons-uldaman
 title: Uldaman Guide
 category: play
-summary: The proven Uldaman route for the run leader, with its fourteen legs, 63 pulls and the bosses' tactic rows, the level-44 full-run proof, its keys and its limits.
+summary: The proven Uldaman route for the run leader, with its fourteen legs, 63 pulls and the bosses' tactic rows, the level-47 full-run proof, its keys and its limits.
 tags: [guide, dungeon, uldaman, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -14,24 +14,28 @@ map: 70
 dungeon: Uldaman
 order: 2
 reference_order: 25
-level: 44
+level: 47
 proof: full run
-proof_date: 2026-12-10
-players_blurb: "The proven route, its fourteen legs, the bosses' rows and the level-44 proof's limits."
-guide_blurb: "the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 44"
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+players_blurb: "The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits."
+guide_blurb: "the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 47"
 reference_bosses: "Baelog (6906), Eric (6907), Olaf (6908), Revelosh (6910), Ironaya (7228), Obsidian Sentinel (7023), Ancient Stone Keeper (7206), Galgann Firehammer (7291), Grimlok (4854), Archaedas (2748, event hold)"
 ---
 
 # Uldaman Guide
 
 Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to end: a full self-driven run
-finished all 140 steps (plan done 140/140, the plan's last step index 139), cleared 63 of 63 pulls and killed
+finished all 140 steps of the plan as it was then (plan done 140/140, last step index 139), cleared 63 of 63 pulls and killed
 every boss the plan lists (Archaedas through his event), with 0 wipes, 2 member deaths, 1 pause and 1 resume, in
 4598 seconds (about 77 minutes).
 
-- **Recommended level:** 44 or higher. The proof ran a level-44 party.
+- **Recommended level:** 47 for bot groups, with healing and mana potions. 44 is possible but risky at the Stone
+  Keepers. The run on ForeverCore 0.1.44 was at 47; the full-run proof below ran a level-44 party on the older core.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
-- **Plan:** `uldaman` (14 legs, 140 steps, 63 pulls).
+- **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
+
+Played on ForeverCore 0.1.44 (2026-12-23, level 47): a full run of all 141 steps in 67 minutes, every boss of the plan dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -63,7 +67,7 @@ party, pulls each listed pack, and moves on when the pack is clear.
 | 7 | `galgann` | 14 | 6 | The forge hall to Galgann Firehammer; group 4 is pulled from a stand. |
 | 8 | `grimlok` | 15 | 7 | The tunnel to Grimlok. |
 | 9 | `keepers_door` | 15 | 6 | The Keeper's door packs; the last pack is pulled in two halves from a stand, then door 124368 opens. |
-| 10 | `keepers_altar` | 6 | 3 | Three packs to the altar and its ritual (object 130511). |
+| 10 | `keepers_altar` | 7 | 3 | Three packs to the altar, a full rest, then its ritual (object 130511). |
 | 11 | `keepers` | 2 | — | The hold that fights the summoned Stone Keepers (4857) on the spot until instance data 1 reads three, then door 124367. |
 | 12 | `descent` | 8 | 4 | Down the ramp: the lane Stone Steward, then three packs. |
 | 13 | `archaedas` | 6 | — | Door 141869, the altar ritual (object 133234), the Archaedas hold (instance data 2) and door 124369. |
@@ -94,9 +98,12 @@ note as a kill.
 
 ## Known limits
 
+- **The Stone Keepers empty the healer on the newer core.** The plan now rests the party to full before the ritual. With
+  that, one level-47 run from step 121 to the end had no death; a level-44 run from step 98 had four deaths, and in two
+  earlier tries at 44 the event cost the tank once and failed once. The run on ForeverCore 0.1.44 is the first full run with this change.
 - **The proof lost two members at step 50** (the Obsidian Sentinel): the tank and then the healer, with no wipe.
   The run carried on; a party below level 44 should expect more.
-- **The lane Stone Steward alone was not exercised.** Leg 12's step 130 pulls the Stone Steward at its lane node
+- **The lane Stone Steward alone was not exercised.** Leg 12's step 131 pulls the Stone Steward at its lane node
   before the next pack, but in this run it stayed 51 yd away and 13 yd below the lane, outside the pull's 20-yd
   band, and joined the next pack instead. The step is in the plan and was not what the fight proved.
 - **One pause:** before a direct step (step 42) the party did not gather within 30 s and the run paused; one
@@ -118,5 +125,5 @@ note as a kill.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the
 whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

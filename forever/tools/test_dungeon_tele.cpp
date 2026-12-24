@@ -168,6 +168,22 @@ int main()
         CHECK(d::Decide(f) == d::Refusal::None);
     }
 
+    // One member's role: what the player named, else his talents (a holy priest who ticked nothing heals), tank before
+    // healer before damage. Five members with one tank and one healer pass, and so do forty with four and ten.
+    // case: member_role_named_else_built
+    {
+        CHECK(d::MemberRoleBit(0, 2) == 2);
+        CHECK(d::MemberRoleBit(0, 1) == 1);
+        CHECK(d::MemberRoleBit(4, 2) == 4);
+        CHECK(d::MemberRoleBit(0, 6) == 2);
+        CHECK(d::MemberRoleBit(0, 0) == 4);
+        d::Facts f = Ready();
+        f.group = d::Composition{ 5, 1, 1, 3 };
+        CHECK(d::Decide(f) == d::Refusal::None);
+        f.group = d::Composition{ 40, 4, 10, 26 };
+        CHECK(d::Decide(f) == d::Refusal::None);
+    }
+
     // The group threshold and the role mix can each be turned off; zero members is allowed when both are off.
     // case: group_threshold_and_roles
     {

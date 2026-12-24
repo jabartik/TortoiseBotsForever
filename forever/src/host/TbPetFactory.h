@@ -26,7 +26,8 @@ enum class GiveResult : uint8
     NoEntry,          // no starter beast of the table is a tameable beast in this data
     CreateFailed,     // the core refused (no free active slot, no stats for that level)
     NoMap,            // the pet has no map (the owner is not placed)
-    NotSummoned       // the pet was made but is not out after the steps (read back)
+    NotSummoned,      // the pet was made but is not out after the steps (read back)
+    Held              // a `sneak` plan row holds the bot's pets: given after it
 };
 char const* GiveResultCode(GiveResult result);
 char const* GiveResultText(GiveResult result);

@@ -22,9 +22,9 @@ template <class ThreatEntry>
 inline float SpellFlatThreatCompat(ThreatEntry const& entry) { return static_cast<float>(entry.flatMod); }
 
 // A visual the `debug threat` strategy plays on the bot to show its threat band (high / medium). T `Unit::SendPlaySpellVisual(id)`
-// (Unit.cpp:11727: SMSG_PLAY_SPELL_VISUAL, the unit's guid + a SpellVisualKit.dbc index of the 1.12 client). F's
-// `SendPlaySpellVisual(target, ...)` (Unit.cpp:13408) names a spell visual id of the new client and a target;
-// `SendPlaySpellVisualKit(id, type, duration)` (Unit.cpp:13445) is the packet of the same shape, a kit id for this unit, so it takes
+// (Unit.cpp:11746: SMSG_PLAY_SPELL_VISUAL, the unit's guid + a SpellVisualKit.dbc index of the 1.12 client). F's
+// `SendPlaySpellVisual(target, ...)` (Unit.cpp:13427) names a spell visual id of the new client and a target;
+// `SendPlaySpellVisualKit(id, type, duration)` (Unit.cpp:13464) is the packet of the same shape, a kit id for this unit, so it takes
 // T's kit numbers. A number the 1.60 client does not know draws nothing, as before (a debug aid; the bot does less, never more).
 inline void DebugSpellVisualCompat(Unit* unit, uint32 kitId) { unit->SendPlaySpellVisualKit(kitId, 0, 0); }
 

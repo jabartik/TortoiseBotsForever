@@ -12,8 +12,12 @@
 #include "runtime/policy/provision/AmmoCheatPolicy.h"
 #include "BudgetValues.h"
 #include "host/TbHostGuildOrders.h"
+#include "host/run/TbRunHooks.h"
 #include "playerbot/RandomItemMgr.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/strategy/generic/PullStrategy.h"
+#include "runtime/PlayerGivenItemRegistry.h"
+#include "runtime/policy/class/HunterStarterAmmoPolicy.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "../../../../runtime/policy/provision/ClassConsumablePolicy.h"
 #include "../../../../runtime/policy/ah/AhReadModelPolicy.h"
@@ -835,6 +839,89 @@ static bool IsBestOwnedShield(Player* bot, Item* myself, ItemTemplate const* pro
     return !better;
 }
 
+namespace
+{
+static_assert(kRangedSubBow == ITEM_SUBCLASS_WEAPON_BOW && kRangedSubGun == ITEM_SUBCLASS_WEAPON_GUN &&
+    kRangedSubThrown == ITEM_SUBCLASS_WEAPON_THROWN && kRangedSubCrossbow == ITEM_SUBCLASS_WEAPON_CROSSBOW,
+    "ranged weapon subclass moved");
+
+// The item cheat's refill comes after the swap (EnsureHunterStarterAmmo stores a stack of 200): with no place for it the
+// bot would be left with no shot at all. The core says whether the stack could be stored now; where the worn weapon needs
+// a slot of its own as well, that one and the stack's are two.
+bool RefillFits(Player* bot, uint32 sub, bool fromBags)
+{
+    if (!RangedSubUsesArrows(sub) && !RangedSubUsesBullets(sub))
+        return true;
+    uint32 const ammoId = TortoiseBots::HunterStarterAmmoId(RangedSubUsesBullets(sub), bot->GetLevel());
+    ItemPosCountVec dest;
+    if (!ammoId || bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, ammoId, 200) != EQUIP_ERR_OK)
+        return false;
+    if (fromBags || !bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        return true;
+    uint32 free = 0;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        free += bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) ? 0 : 1;
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* container = bot->GetBagByPos(bag))
+            if (container->GetTemplate()->GetClass() == ITEM_CLASS_CONTAINER &&
+                container->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_CONTAINER)
+                for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+                    free += container->GetItemByPos(slot) ? 0 : 1;
+    return free >= 2;
+}
+
+RangedFacts ReadRangedFacts(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto, bool fromBags)
+{
+    RangedFacts facts;
+    facts.newSubClass = proto->GetSubClass();
+    Item* const worn = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    if (worn && worn->GetTemplate() && worn->GetTemplate()->GetClass() == ITEM_CLASS_WEAPON)
+        facts.wornSubClass = worn->GetTemplate()->GetSubClass();
+    if (ai)
+    {
+        PullRangedBlocker const blocker = PullStrategy::GetWeaponBlocker(ai, proto);
+        facts.trained = blocker != PullRangedBlocker::Untrained;
+        facts.canShoot = bot->GetClass() == CLASS_HUNTER || blocker != PullRangedBlocker::NoSpell;
+    }
+    // PlayerbotAI's item cheat refills a hunter's, warrior's or rogue's ammunition for whatever weapon he wears, after
+    // the swap. In a dungeon run it does not count: there the bot needs the rounds in the bags.
+    facts.ammoSupplied = ai && ai->HasCheat(BotCheatMask::item) &&
+        (bot->GetClass() == CLASS_HUNTER || bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_ROGUE) &&
+        !TortoiseBots::run::BotInLiveRun(bot) && RefillFits(bot, proto->GetSubClass(), fromBags);
+    auto count = [bot, &facts](Item* item)
+    {
+        ItemTemplate const* ammo = item ? item->GetTemplate() : nullptr;
+        if (!ammo || ammo->GetClass() != ITEM_CLASS_PROJECTILE || bot->CanUseItem(ammo) != EQUIP_ERR_OK)
+            return;
+        if (ammo->GetSubClass() == ITEM_SUBCLASS_ARROW)
+            facts.arrows += item->GetCount();
+        else if (ammo->GetSubClass() == ITEM_SUBCLASS_BULLET)
+            facts.bullets += item->GetCount();
+    };
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(bot); ++slot)
+        count(bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+    for (uint8 bag = INVENTORY_SLOT_BAG_START; bag < INVENTORY_SLOT_BAG_END; ++bag)
+        if (Bag* container = bot->GetBagByPos(bag))
+            for (uint32 slot = 0; slot < container->GetBagSize(); ++slot)
+                count(container->GetItemByPos(slot));
+    return facts;
+}
+}
+
+bool ItemUsageValue::ShootsAfterRangedSwap(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto, bool fromBags)
+{
+    // Most usage queries are not about a pull weapon: answer those without reading the bags.
+    if (!bot || !proto || proto->GetClass() != ITEM_CLASS_WEAPON || !IsShotWeaponSub(proto->GetSubClass()))
+        return true;
+    return ai::ShootsAfterRangedSwap(ReadRangedFacts(bot, ai, proto, fromBags));
+}
+
+bool ItemUsageValue::RangedShootsNow(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto)
+{
+    return bot && proto && proto->GetClass() == ITEM_CLASS_WEAPON && IsShotWeaponSub(proto->GetSubClass()) &&
+        ai::RangedShootsNow(ReadRangedFacts(bot, ai, proto, true));
+}
+
 ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, Player* bot, PlayerbotAI* facade)
 {
     PlayerbotAI* ai = facade ? facade : PlayerbotAIStorage::Instance().GetAI(bot);
@@ -846,6 +933,12 @@ ItemUsage ItemUsageValue::QueryItemUsageForEquip(ItemQualifier& itemQualifier, P
         return ItemUsage::ITEM_USAGE_NONE;
 
     if (itemProto->GetInventoryType() == INVTYPE_NON_EQUIP)
+        return ItemUsage::ITEM_USAGE_NONE;
+
+    // A weapon the bot could not open a pull with is no upgrade (a looted gun over the tank's bow, arrows only). What
+    // a player handed the bot is the player's order.
+    if (!ShootsAfterRangedSwap(bot, ai, itemProto, bot->HasItemCount(itemProto->GetId())) &&
+        !TortoiseBots::PlayerGivenItems::Has(uint32(bot->GetGUID().GetCounter()), itemProto->GetId(), 0))
         return ItemUsage::ITEM_USAGE_NONE;
 
     // Forever rows often store RequiredLevel 0 (or the 1 placeholder) up to high item levels, so the core says a

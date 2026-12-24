@@ -15,6 +15,7 @@
 #include "forever/src/host/run/TbRunFactsPure.h"
 #include "runtime/DecisionCaptureFields.gen.h"
 
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -983,7 +984,7 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
     }
     // boss search: alive, dead, own dead, not loaded grid, the pool cases (four spawn rows of the entry, one own), and the two orders
     // of a dead-and-gone spawn and a loaded corpse (the corpse must survive the dead-and-gone evidence in either order)
-    for (int variant = 0; variant < 10; ++variant)
+    for (int variant = 0; variant < 11; ++variant)
     {
         ScriptWorld w;
         Run r = Start(plan);
@@ -997,7 +998,7 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             int variant = 0;
             bool BossSpawns(ai::PlanStep const& s, std::vector<fx::BossSpawnObs>& out) override
             {
-                if (variant >= 8)
+                if (variant == 8 || variant == 9)
                 {
                     fx::BossSpawnObs gone;
                     gone.entry = s.entry; gone.loaded = false; gone.gridLoaded = true; gone.respawnPending = true;
@@ -1038,9 +1039,10 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
                     {
                         o.loaded = false; o.gridLoaded = true; o.respawnPending = i == 1;
                     }
-                    else if (variant == 6)                  // no spot ever spawned; row 0's grid is not loaded
+                    else if (variant == 6 || variant == 10) // no spot ever spawned; row 0's grid is not loaded
                     {
                         o.loaded = false; o.gridLoaded = i != 0; o.respawnPending = false;
+                        o.inactive = variant == 10 && i == 0;   // the pool did not spawn that row: nothing was missed
                     }
                     else                                    // the up spot (a non-own row) lives, at its point
                     {
@@ -1067,6 +1069,7 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (variant == 4) ok = ok && f.bossSearchDead && f.bossSearchOwnDead && f.bossSearchCorpseGuid == 0;
         if (variant == 5) ok = ok && f.bossSearchDead && !f.bossSearchOwnDead && !f.bossSearchAlive && !f.bossSearchUnloaded && f.bossSearchCorpseGuid == 0;
         if (variant == 6) ok = ok && !f.bossSearchDead && !f.bossSearchAlive && !f.bossSearchOwnDead && f.bossSearchUnloaded;
+        if (variant == 10) ok = ok && !f.bossSearchUnloaded && !f.bossSearchDead;
         if (variant == 7) ok = ok && f.bossSearchAlive && f.bossSearchAliveEntry == plan->steps[firstBoss].entry && f.bossAliveX == w.x + 40.0f;
         if (variant == 8 || variant == 9)
             ok = ok && f.bossSearchDead && !f.bossSearchOwnDead && f.bossSearchCorpseGuid == 9 && f.bossSearchCorpseX == w.x + 40.0f;
@@ -1611,6 +1614,58 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             failures.push_back("a phase-counter data hold reads its units out to 50 yd, an exact one keeps its radius");
         else
             std::printf("hold read radius: at-least data holds read 50 yd, others their radius: ok\n");
+    }
+    {
+        // #1265: a row that owns its pack through the run's binding (Dire Maul West leg 2 seq 44: own patrol 20300218, another patrol
+        // 20300213 passes 0.33 yd from its centre). A fresh target must be a bound spawn (or one of its formation, which the host
+        // sets on authoredSpawn); one already in the fight is handled as before; a row without a binding is unchanged.
+        fx::CreatureObs own, foreign, fighting, plain;
+        own.stepAuthoredSpawn = true; own.authoredSpawn = true; own.sharedStrict = true;
+        foreign.stepAuthoredSpawn = true; foreign.authoredSpawn = false; foreign.sharedStrict = true;
+        fighting = foreign;
+        fighting.engaged = true; fighting.inCombat = true;
+        plain = foreign;
+        plain.sharedStrict = false;
+        bool ok = !fx::SharedRowForeign(own, false) && fx::SharedRowForeign(foreign, false) &&
+            !fx::SharedRowForeign(foreign, true) && !fx::SharedRowForeign(fighting, false) && !fx::SharedRowForeign(plain, false);
+        // The bound pack as the pull read lists it: dead own spawn (the foreign patrol is not among them) reads dead; an alive
+        // patrol 186 yd away or an unread spawn is not dead and is named; an inactive pool slot is absent.
+        DungeonRun::PackSpawnFact dead, alive, unread, pooledOut;
+        dead.spawnId = 20300218; dead.entry = 11000;
+        alive.spawnId = 20300219; alive.entry = 11000; alive.alive = true;
+        unread.spawnId = 20300220; unread.entry = 11001; unread.unread = true;
+        pooledOut.spawnId = 20300221; pooledOut.poolInactive = true; pooledOut.unread = true;
+        ok = ok && fx::SharedPackReadsDead({ dead }) && fx::SharedPackReadsDead({ dead, pooledOut }) &&
+            !fx::SharedPackReadsDead({}) && !fx::SharedPackReadsDead({ dead, alive }) && !fx::SharedPackReadsDead({ dead, unread });
+        ok = ok && fx::SharedPackLeftText({ dead, pooledOut }).empty() &&
+            fx::SharedPackLeftText({ dead, alive }) == "11000 spawn 20300219 alive" &&
+            fx::SharedPackLeftText({ dead, unread }) == "11001 spawn 20300220 not read";
+        // The early finish of a dead shared pack (round 5): a wipe's recovery still to run holds it, as does a dead member.
+        ok = ok && fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(false, false, 0, 0, true, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 1, false, false, { dead }) && !fx::SharedPackEarlyDone(false, true, 0, 0, false, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 1, 0, false, false, { dead }) && !fx::SharedPackEarlyDone(true, false, 0, 0, false, false, { dead }) &&
+            !fx::SharedPackEarlyDone(false, false, 0, 0, false, false, { dead, alive });
+        if (fx::SharedPackEarlyDone(false, false, 0, 0, false, true, { dead }))   // a living escort of the entry stands in the row
+            failures.push_back("living escort: a dead bound pack with a living unit of the row open must not finish early");
+        // The row is strict as a whole (round 6): an entry of no bound spawn (B) has no authored spawn, so its idle patrol is foreign; the
+        // escort of a bound leader (authoredSpawn set by the host) is the pack's and may be fought.
+        fx::CreatureObs entryB, escort;
+        entryB.stepAuthoredSpawn = true; entryB.authoredSpawn = false; entryB.sharedStrict = true;
+        escort = entryB;
+        escort.authoredSpawn = true;
+        ok = ok && !fx::SharedRowForeign(escort, false);
+        if (!fx::SharedRowForeign(entryB, false))
+            failures.push_back("foreign B patrol: an entry of no bound spawn must be foreign on a binding row");
+        // The leader's body is gone (the core nulls its pointer, only its spawn id stays): the escort still follows a bound spawn.
+        struct Bound { std::uint32_t spawnId; };
+        std::vector<Bound> boundLeaders{ { 20300218 } };
+        ok = ok && !fx::LeaderIsBoundSpawn(20300213, boundLeaders) && !fx::LeaderIsBoundSpawn(0, boundLeaders);
+        if (!fx::LeaderIsBoundSpawn(20300218, boundLeaders))
+            failures.push_back("leader's body gone: a bound leader's spawn id must still bind its escort");
+        if (!ok)
+            failures.push_back("a binding row's fresh targets are its bound spawns, and its pack reads dead only when no bound spawn is alive or unread");
+        else
+            std::printf("binding row foreign target and dead pack: ok\n");
     }
     {
         // TBF #1055: a crew-guard hold (Zul'Farrak's pyramid, key NPC Weegli 7607). The glue's unit read keeps whom a unit is on and where
@@ -2423,6 +2478,59 @@ void StandPullFillChecks(std::vector<std::string>& failures)
             failures.push_back("#1265: FillStandPatrols must carry the next point onto the kept UnitFact, and leave it unread "
                                "when the obs has none");
     }
+    // #1265 TortoiseBots.Run.PatrolGateEndPull: a kept patrol brings its whole formation past the 16-patrol cut, and a
+    // read that still left a patrol out is never counted from (the hold ends as without the key).
+    {
+        world = {{9, Seen{true, true}}};
+        DungeonRun::RunTuning const saved = DungeonRun::Tuning();
+        DungeonRun::RunTuning tuned = saved;
+        tuned.patrolGateEndPull = true;
+        DungeonRun::SetTuning(tuned);
+        auto patrol = [&](std::uint64_t handle, float dist, std::uint64_t formation)
+        {
+            fx::StandPatrolObs o;
+            o.handle = handle;
+            o.entry = 10471;
+            o.x = stand.x - dist; // west of the lead bot: its distance from the pull's way too
+            o.y = stand.y;
+            o.z = stand.z;
+            o.distLead = dist;
+            o.hostile = true;
+            o.alive = true;
+            o.ownWaypoint = true;
+            o.formation = formation;
+            o.level = 60;
+            return o;
+        };
+        for (std::uint64_t const others : {15u, 16u})
+        {
+            // The blocker on the way, its mate far out, and nearer patrols of other formations that hold nothing.
+            std::vector<fx::StandPatrolObs> seen = {patrol(300, 15.0f, 500), patrol(301, 55.0f, 500)};
+            for (std::uint64_t i = 0; i < others; ++i)
+                seen.push_back(patrol(310 + i, 45.0f + static_cast<float>(i) * 0.1f, 600 + i));
+            Run r = Start(&pullPlan, 1);
+            Facts f = pullFacts(22.0f, true);
+            f.units.front().x = stand.x + 22.0f;
+            f.units.front().y = stand.y;
+            f.standPartyLevel = 60;
+            fx::FillStandPatrols(f, r, pull.z, seen);
+            std::size_t mates = 0;
+            for (UnitFact const& u : f.standPatrols)
+                mates += u.formation == 500 ? 1 : 0;
+            for (int i = 0; i < 400 && r.state == State::Running && r.pulls == 0; ++i)
+                Tick(r, f, kTickMs);
+            // 15 others: the read holds everything, the blocker's two count in and the shot goes out. 16: one is left out.
+            bool const ok = mates == 2 && (others == 15
+                ? r.state == State::Running && r.pulls == 1 && r.standPullCounted.size() == 2
+                : r.state == State::Paused && r.pulls == 0 && r.standPullCounted.empty() &&
+                    r.note.find("of the pull's way for 180 s") != std::string::npos);
+            if (!ok)
+                failures.push_back("#1265: the patrol read must keep a formation whole and count nothing from a cut read; " +
+                    std::to_string(others) + " others: mates " + std::to_string(mates) + ", counted " +
+                    std::to_string(r.standPullCounted.size()) + ", " + r.note);
+        }
+        DungeonRun::SetTuning(saved);
+    }
     // #942 r7: the row's own formations on Forever. (a) The read: a stand-pull row's units carry their formation, the pack
     // spawns' formations fill Facts::standPullOwnRead / standPullOwnAlive, the scope drops another formation walking
     // through the radius; a plain row's units carry none and nothing is read. (b) The DME seq 22 shape through the policy:
@@ -3199,6 +3307,43 @@ void StandPullAwayLocateChecks(std::vector<std::string>& failures)
 // The compiled ReadTaskFacts -> TaskStep probe: the task bag read's completeness, row, holder guids and remaining
 // lifetimes reach the policy; an omitted member retries before pausing; a dead holder keeps its distinct split note;
 // a fresh Open prefers the longest-lived available holder and a pinned order keeps its carrier.
+// Which unit rows assign a spawn to a later step (fx::LaterRowAssignsSpawn, behind OwnUnitFact::spawnOfLaterRow): only an
+// exact match, only after the current step, only for a step the party's faction plays.
+void LaterRowSpawnChecks(std::vector<std::string>& failures)
+{
+    ai::PlanStep current;
+    current.leg = 4;
+    current.seq = 4;
+    ai::PlanStep later;
+    later.leg = 4;
+    later.seq = 6;
+    ai::PlanStep earlier;
+    earlier.leg = 4;
+    earlier.seq = 2;
+    ai::PlanStep otherLeg;
+    otherLeg.leg = 5;
+    otherLeg.seq = 1;
+    ai::PlanStep horde = later;
+    horde.flags |= ai::kPlanFlagHorde;
+    ai::PlanStep alliance = later;
+    alliance.flags |= ai::kPlanFlagAlliance;
+    std::uint32_t const spawn = 24668345;
+    auto check = [&](bool got, bool want, char const* what)
+    {
+        if (got != want)
+            failures.push_back(std::string("later-row spawn assignment: ") + what);
+    };
+    check(fx::LaterRowAssignsSpawn(current, &later, true, spawn, ai::kPlanFlagAlliance), true, "an exact match in a later step");
+    check(fx::LaterRowAssignsSpawn(current, &later, false, spawn, ai::kPlanFlagAlliance), false, "a Near spawn is no assignment");
+    check(fx::LaterRowAssignsSpawn(current, &current, true, spawn, ai::kPlanFlagAlliance), false, "the current step");
+    check(fx::LaterRowAssignsSpawn(current, &earlier, true, spawn, ai::kPlanFlagAlliance), false, "an earlier step");
+    check(fx::LaterRowAssignsSpawn(current, &otherLeg, true, spawn, ai::kPlanFlagAlliance), true, "a later leg");
+    check(fx::LaterRowAssignsSpawn(current, &horde, true, spawn, ai::kPlanFlagAlliance), false, "the other faction's row");
+    check(fx::LaterRowAssignsSpawn(current, &alliance, true, spawn, ai::kPlanFlagAlliance), true, "the party's own faction's row");
+    check(fx::LaterRowAssignsSpawn(current, &later, true, 0, ai::kPlanFlagAlliance), false, "no spawn id");
+    check(fx::LaterRowAssignsSpawn(current, nullptr, true, spawn, ai::kPlanFlagAlliance), false, "no step for the row");
+}
+
 void TaskBagProbeChecks(std::vector<std::string>& failures)
 {
     ai::DungeonPlan plan;
@@ -3370,6 +3515,67 @@ int main(int argc, char** argv)
     }
     std::printf("plan %s: %zu steps\n", name.c_str(), plan->steps.size());
 
+    // TortoiseBots.Run.PatrolGateDirection: the spot of a walk the gate reads. Lead at (0, 0), the patrol east of it.
+    {
+        using P = fx::PatrolPoint;
+        auto const read = [](float at, std::vector<P> const& ahead, bool loops)
+        { return fx::PatrolWalkPoint(P{at, 0.0f, 0.0f}, ahead, loops, 0.0f, 0.0f).x; };
+        auto const is = [](float got, float want) { return std::fabs(got - want) < 0.01f; };
+        // One straight leg past the party to a point farther out than the patrol stands: 20 yd of it come nearer.
+        if (!is(read(50.0f, {P{-60.0f, 0.0f, 0.0f}}, false), 30.0f))
+            fail("patrol walk spot: a straight leg past the party is coming nearer, not leaving");
+        if (!is(read(50.0f, {P{90.0f, 0.0f, 0.0f}}, false), 90.0f))
+            fail("patrol walk spot: a patrol really leaving reads as its end");
+        if (!is(read(50.0f, {}, false), 50.0f) || !is(read(50.0f, {P{50.0f, 0.0f, 0.0f}}, false), 50.0f))
+            fail("patrol walk spot: a patrol standing at a point reads as where it stands");
+        if (!is(read(45.0f, {P{35.0f, 0.0f, 0.0f}, P{60.0f, 10.0f, 0.0f}}, false), 35.0f))
+            fail("patrol walk spot: a bend toward the party is read, not the farther end");
+        if (!is(read(45.0f, {P{50.0f, 0.0f, 0.0f}, P{52.0f, 0.0f, 0.0f}, P{35.0f, 0.0f, 0.0f}}, false), 39.0f))
+            fail("patrol walk spot: a later leg of a merged path coming nearer is read, as far as 20 yd of walk");
+        if (!is(read(45.0f, {P{55.0f, 0.0f, 0.0f}, P{70.0f, 0.0f, 0.0f}, P{30.0f, 0.0f, 0.0f}, P{90.0f, 0.0f, 0.0f}}, false), 90.0f))
+            fail("patrol walk spot: a point past the approach band's walk does not count; the end does");
+        if (!is(read(45.0f, {P{44.5f, 3.0f, 0.0f}, P{70.0f, 3.0f, 0.0f}}, false), 70.0f))
+            fail("patrol walk spot: under a yard nearer is a path's wobble, not coming nearer");
+        if (!is(read(45.0f, {P{70.0f, 0.0f, 0.0f}, P{75.0f, 0.0f, 0.0f}, P{5.0f, 0.0f, 0.0f}}, true), 65.0f))
+            fail("patrol walk spot: a looping walk is never judged by its end");
+    }
+
+    // A boss fought before his own row (Lower Blackrock Spire's Gizrul, killed with Halycon): only then is the instance asked.
+    {
+        auto const row = [](ai::PlanStepKind kind, std::uint32_t entry)
+        {
+            ai::PlanStep s;
+            s.kind = kind;
+            s.entry = entry;
+            return s;
+        };
+        ai::DungeonPlan two;
+        two.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Boss, 10268),
+            row(ai::PlanStepKind::Pull, 10268), row(ai::PlanStepKind::Boss, 10220) };
+        TortoiseBots::DungeonRun::Run r;
+        r.plan = &two;
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[1]))
+            fail("boss fought early: a boss this run never fought is not asked about");
+        r.bossFoughtEarly = { 10220, 10268 };
+        if (!fx::BossFoughtBeforeHisRow(r, two.steps[1]) || !fx::BossFoughtBeforeHisRow(r, two.steps[0]))
+            fail("boss fought early: his own row asks the instance");
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[2]))
+            fail("boss fought early: a pull row is not a boss row");
+        if (fx::BossFoughtBeforeHisRow(r, two.steps[3]))
+            fail("boss fought early: a second kill of one entry is not proven by the first");
+        ai::DungeonPlan looted;
+        looted.steps = { row(ai::PlanStepKind::Boss, 10220), row(ai::PlanStepKind::Loot, 10220),
+            row(ai::PlanStepKind::Loot, 10268), row(ai::PlanStepKind::Boss, 10268) };
+        r.plan = &looted;
+        if (fx::BossFoughtBeforeHisRow(r, looted.steps[0]))
+            fail("boss fought early: a later loot row of his keeps the body search");
+        if (!fx::BossFoughtBeforeHisRow(r, looted.steps[3]))
+            fail("boss fought early: an earlier loot row wants no body of this kill");
+    }
+
+    if (fx::LowKillFirstPct(35, false) != 35 || fx::LowKillFirstPct(35, true) != 0)
+        fail("kill-first threshold: a five-man run takes the setting, a raid run none");
+
     // ---- the scenarios ----
     for (char const* scn : { "happy", "rest", "death", "wipe", "pack", "hop", "critter" })
     {
@@ -3393,6 +3599,7 @@ int main(int argc, char** argv)
         ChaseRowOwnChecks(bad);
         LootCorpseChecks(bad);
         TaskBagProbeChecks(bad);
+        LaterRowSpawnChecks(bad);
         for (std::string const& b : bad)
             fail(b);
         std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");

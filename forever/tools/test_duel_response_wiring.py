@@ -66,6 +66,36 @@ class AnyChallenger(unittest.TestCase):
         self.assertNotIn("botIsFreeBot", body)
 
 
+class StrangersDoNotDuelAPlayersBot(unittest.TestCase):
+    """A real player's challenge to a bot that is somebody's is refused unless that player is its master, in its group or may order it."""
+
+    def respond(self):
+        text = read(ERRANDS)
+        return text[text.index("void RespondToDuel"):text.index("void ScanForBotDuel")]
+
+    def test_the_stranger_rule(self):
+        block = self.respond()
+        self.assertIn("bool const stranger = initiator && TortoiseBots::world::DuelChallengerIsStranger("
+                      "challengerIsBot, challengerIsMaster,", block)
+        self.assertIn("mgr.IsFreePoolBot(bot->GetGUID()), SameGroup(bot, initiator), "
+                      "!challengerIsBot && OwnerOrGm(bot, initiator));", block)
+        self.assertIn("return !challengerIsBot && !challengerIsMaster && !freePoolBot && !sameGroup && !ownerOrGm;",
+                      read(POLICY))
+        self.assertIn("&& !stranger && !TortoiseBots::run::BotInRunningRun(bot);", block)
+
+    def test_the_owner_is_the_battle_net_owner(self):
+        # PlayerbotSecurity compares game accounts and lets the other faction through with two-side groups on.
+        text = read(ERRANDS)
+        start = text.index("bool OwnerOrGm(Player* bot, Player* from)")
+        body = text[start:text.index("\n}", start)]
+        self.assertIn("IsBotOwnerOrGm(*from)", body)
+        self.assertNotIn("CheckLevelFor(", self.respond())
+
+    def test_the_stranger_is_told(self):
+        block = self.respond()
+        self.assertLess(block.index("HandleDuelResponseOpcode(resp);"), block.index('bot->Whisper("No duel, thank you'))
+
+
 class AcceptedDuelIsFought(unittest.TestCase):
     def test_the_in_progress_duel_is_attacked_and_logged_once(self):
         text = read(ERRANDS)

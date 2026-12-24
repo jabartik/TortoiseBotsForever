@@ -56,6 +56,7 @@ HEADERS = (
     "runtime/RemoteCommanderTasks.h",
     "runtime/RaidLayoutPolicy.h",
     "runtime/RezHoldPolicy.h",
+    "runtime/SneakRowPolicy.h",
     "ai/playerbot/CombatSpreadPolicy.h",
     "ai/playerbot/DungeonPlanPolicy.h",
     "ai/playerbot/BossTacticsPolicy.h",

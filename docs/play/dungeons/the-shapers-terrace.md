@@ -2,7 +2,7 @@
 id: play-dungeons-the-shapers-terrace
 title: The Shaper's Terrace Guide
 category: play
-summary: The proven Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full-run and segment proofs, the stops it hit and their fixes, and its limits.
+summary: "The Shaper's Terrace route for the run leader on map 3001, with its level-60 party, six legs, 172 pulls, six boss steps (seven boss rows), the tar-pit dry points, the run's config keys, the full run and its three stops."
 tags: [guide, dungeon, shapers-terrace, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,19 +16,17 @@ reference_name: The Shaper's Terrace
 order: 16
 reference_order: 13
 level: 60
-proof: full run
-proof_date: 2026-12-19
-proof_note: "three live fixes, 0 deaths; the last fix re-proved on 2026-12-20"
-players_blurb: "The proven route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the proof's three stops."
-guide_blurb: "the six legs, 172 pulls and six boss steps, proven at level 60"
+status: "Full run to the end on 2026-12-19 at level 60: 0 wipes, 3 pauses (steps 3, 95 and 96, each fixed during the run), 0 helps, 0 deaths. Only the fix at step 96 was tested again on its own."
+players_blurb: "The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops."
+guide_blurb: "the six legs, 172 pulls and six boss steps, run to the end at level 60"
 ---
 
 # The Shaper's Terrace Guide
 
 The Shaper's Terrace is a Forever-only five-man on map 3001, run at the level-60 cap (its bosses are level 61-62).
-The `the_shapers_terrace` plan has been run end to end: the full run `shaper-full6a-1219-2253` finished steps 0-192
+The `the_shapers_terrace` plan has been run end to end: the full run of 2026-12-19 finished steps 0-192
 (the plan then reads done at step 193) with 0 deaths, 0 wipes and 0 helps, using 3 live fixes. The one fix that changed
-a plan row was committed as the step-96 migration and re-proved by the segment run `shaper-seg96-1220-0407` (steps
+a plan row was committed as the step-96 migration and re-proved by the segment run of 2026-12-20 (steps
 94-100: 0 pauses, 0 deaths, no fix file).
 
 - **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
@@ -121,6 +119,13 @@ The full run paused three times. Each is quoted from the run notes.
 
 Fixes 1 and 2 changed no plan row; only fix 3 did.
 
+## The dry way before pull group 13
+
+Leg 1 now walks the two dry-way points and clears the packs at their end before pull group 13, and leg 5 takes pull
+group 11 before group 8. No count changes; the steps in between have new numbers. Run steps 90 to 101 and 178 to 190
+were played 2 times of 2 each at level 60 on core 0.1.43: 0 deaths, 0 wipes, 0 pauses. These were segment proofs. A later
+full run on core 0.1.44 passed all 197 steps with the default settings.
+
 ## Known limits
 
 - **Skipped packs join fights.** Pack 262684 joined the step-93 fight and pack 261779 joined the step-100 and step-118
@@ -133,7 +138,7 @@ Fixes 1 and 2 changed no plan row; only fix 3 did.
 - **The segment proof is partial.** It covered steps 94-100 on the committed plan; the 262027 packs were engaged during
   the step-96 approach, so the step-98 pull found them dead instead of walking a pull.
 - **The run is long.** The full run's last segment alone took 5487 s; `AiPlayerbot.DungeonRunMaxMinutes` was raised to
-  290 for the proof (shipped default 180).
+  290 for the proof; the default is 720 since 1.0, so there is nothing to raise.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out, `.tb run replan <leader> from step <n>`
   restarts the walk at a step after a plan change, and `.tb run stop <leader>` ends the run.
@@ -142,18 +147,18 @@ Fixes 1 and 2 changed no plan row; only fix 3 did.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
-| Full run `shaper-full6a-1219-2253`, 2026-12-19 | level 60 | Steps 0-192 done (plan done at step 193): 0 deaths, 0 wipes, 3 live fixes, 0 helps. Steps 83-92 (the dry points) passed with no pause. |
-| Segment `shaper-seg96-1220-0407`, 2026-12-20, steps 94-100 on the committed plan | level 60 | 0 pauses, 0 deaths, 0 wipes, no fix file, no help. The step-95 and step-96 moves ended without a liquid refusal; the run stopped at step 100 by design after 127 s. |
+| Full run, 2026-12-19 | level 60 | Steps 0-192 done (plan done at step 193): 0 deaths, 0 wipes, 3 live fixes, 0 helps. Steps 83-92 (the dry points) passed with no pause. |
+| Segment, 2026-12-20, steps 94-100 on the committed plan | level 60 | 0 pauses, 0 deaths, 0 wipes, no fix file, no help. The step-95 and step-96 moves ended without a liquid refusal; the run stopped at step 100 by design after 127 s. |
 
 ## The keys the proof used
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The run's time cap, raised from the shipped `180`. |
-| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | On, set in the proof's `tortoisebots.conf`: a stand pull of a walker shoots only when sight holds a moment ahead. This key is read by the live build the proof ran, which is newer than this tree. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | Set in this proof: a stand pull of a walker shoots only when sight holds a moment ahead. The full run on core 0.1.44 passed with the default `0`, so there is nothing to set. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

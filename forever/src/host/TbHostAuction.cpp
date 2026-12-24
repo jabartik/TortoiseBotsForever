@@ -1,4 +1,5 @@
 #include "host/TbHostAuction.h"
+#include "host/TbPoolBags.h"
 #include "playerbot/policy/ah/AhListingPolicy.h"
 #include "playerbot/policy/ah/AhSellPolicy.h"
 
@@ -329,6 +330,8 @@ bool PostItem(Player* bot, Creature* auctioneer, Item* item, uint64_t minBid, ui
 
     if (!bot || !bot->GetSession() || !item)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() > 1)
@@ -336,6 +339,8 @@ bool PostItem(Player* bot, Creature* auctioneer, Item* item, uint64_t minBid, ui
 
     uint32_t const itemId = item->GetEntry();
     uint64_t const deposit = GetDeposit(bot, auctioneer, item, 1, runTimeMinutes, false);
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, deposit))
+        return fail("kit-money");
     ObjectGuid const itemGuid = item->GetGUID();
     size_t const pendingBefore = sAuctionMgr->PendingAuctionCount(bot);
 
@@ -373,6 +378,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
 
     if (!bot || !bot->GetSession() || !item || count == 0)
         return fail("invalid");
+    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))   // stacks too: a hire sells only what it received (#1314)
+        return fail("kit-item");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
     if (item->GetTemplate()->GetMaxStackSize() <= 1)
@@ -383,6 +390,8 @@ bool PostCommodity(Player* bot, Creature* auctioneer, Item* item, uint32_t count
     uint32_t const itemId = item->GetEntry();
     uint32_t const countBefore = item->GetCount();
     uint64_t const deposit = GetDeposit(bot, auctioneer, item, count, runTimeMinutes, true);
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, deposit))
+        return fail("kit-money");
     ObjectGuid const itemGuid = item->GetGUID();
     size_t const pendingBefore = sAuctionMgr->PendingAuctionCount(bot);
 
@@ -421,6 +430,8 @@ bool BuyItem(Player* bot, Creature* auctioneer, uint32_t auctionId, uint64_t buy
         return fail("invalid");
     if (!NpcIfCanInteract(bot, auctioneer ? auctioneer->GetGUID() : ObjectGuid::Empty))
         return fail("no-auctioneer");
+    if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, buyoutPrice))
+        return fail("kit-money");
 
     AuctionHouseObject* house = FactionHouseOf(auctioneer);
     AuctionPosting* posting = house ? house->GetAuction(auctionId) : nullptr;
@@ -462,6 +473,15 @@ bool BuyCommodity(Player* bot, Creature* auctioneer, uint32_t itemId, uint32_t q
         return fail("no-auctioneer");
 
     uint64_t const moneyBefore = bot->GetMoney();
+    // The price first: a hire buys only with what is above its start money.
+    if (AuctionHouseObject* house = FactionHouseOf(auctioneer))
+        if (CommodityQuote const* quote = house->CreateCommodityQuote(bot, itemId, quantity))
+        {
+            uint64_t const price = quote->TotalPrice;
+            house->CancelCommodityQuote(bot->GetGUID());
+            if (!TortoiseBots::poolbags::HireMoneyMayLeave(bot, price))
+                return fail("kit-money");
+        }
 
     WorldPackets::AuctionHouse::AuctionGetCommodityQuote quotePkt{ WorldPacket(CMSG_AUCTION_GET_COMMODITY_QUOTE) };
     quotePkt.Auctioneer = auctioneer->GetGUID();

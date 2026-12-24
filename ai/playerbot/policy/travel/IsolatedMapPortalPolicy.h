@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <mutex>
+#include <tuple>
 #include <vector>
 
 // Leaving a map the travel graph cannot take a bot off (TravelNode.cpp: TravelNodeMap::IsMapIsolated and
@@ -70,13 +73,13 @@ namespace ai
             std::uint32_t destMapId = 0;
             float walkDistanceYd = 0.0f;
             bool destCapital = false;            // the destination area carries the capital chat flag
-            std::uint32_t destHostileLevel = 0;  // highest hostile creature level near the landing (0 = none)
+            std::uint32_t destHostiles = 0;      // creature spawns hostile to the bot's team near the landing (0 = none)
             bool destInstance = false;           // dungeon/raid destination, never a levelling exit
         };
 
         // Index of the portal to walk to, or -1. A destination that does not leave the bot's map and an instance
         // destination are refused. Rank, lexicographic: the least hostile landing (a bot is not dropped among the other
-        // side's guards; the level is the highest hostile creature within a capital's core), then a capital (services
+        // side's guards; counted as hostile spawns within a capital's core), then a capital (services
         // and the levelling network), then the shorter walk, then the lower entry so the pick is stable across ticks.
         inline int ChooseExitPortal(std::uint32_t botMapId, std::vector<PortalCandidate> const& candidates)
         {
@@ -95,8 +98,8 @@ namespace ai
 
                 PortalCandidate const& chosen = candidates[best];
                 bool better = false;
-                if (candidate.destHostileLevel != chosen.destHostileLevel)
-                    better = candidate.destHostileLevel < chosen.destHostileLevel;
+                if (candidate.destHostiles != chosen.destHostiles)
+                    better = candidate.destHostiles < chosen.destHostiles;
                 else if (candidate.destCapital != chosen.destCapital)
                     better = candidate.destCapital;
                 else if (candidate.walkDistanceYd != chosen.walkDistanceYd)
@@ -109,5 +112,78 @@ namespace ai
             }
             return best;
         }
+
+        // Whether the ranker looks at what a portal's landing is like at all: it refuses a portal that stays on the
+        // bot's map and an instance destination before that.
+        inline bool LandingMatters(std::uint32_t botMapId, std::uint32_t destMapId, bool destInstance)
+        {
+            return destMapId != botMapId && !destInstance;
+        }
+
+        // Index into `portals` (anything with a destMapId) of the portal to walk to, or -1. The gates see only what the
+        // map ids say; `readCandidates` returns the candidates in the order of `portals` and runs only for a bot that may
+        // use an exit, because it reads the destination maps.
+        template <class Portals, class ReadCandidates>
+        int PickExit(std::uint32_t botMapId, PortalExitFacts facts, Portals const& portals,
+            ReadCandidates&& readCandidates)
+        {
+            facts.portalCount = 0;
+            for (auto const& portal : portals)
+                if (portal.destMapId != botMapId)
+                    ++facts.portalCount;
+
+            if (!PortalExitApplies(facts))
+                return -1;
+
+            return ChooseExitPortal(botMapId, readCandidates());
+        }
+
+        // What the ground a portal lands on is like, for one team (see PortalCandidate).
+        struct Landing
+        {
+            bool capital = false;
+            std::uint32_t hostiles = 0;
+        };
+
+        struct LandingKey
+        {
+            std::uint32_t mapId = 0;
+            float x = 0.0f;
+            float y = 0.0f;
+            float z = 0.0f;
+            std::uint32_t team = 0;
+
+            bool operator<(LandingKey const& other) const
+            {
+                return std::tie(mapId, x, y, z, team) < std::tie(other.mapId, other.x, other.y, other.z, other.team);
+            }
+        };
+
+        // Each landing is read once and kept. Thread safe; `read` runs under the lock, so the module never reads two at
+        // once. Nothing is thrown away: the answer comes from the map files, the area table and the spawn index, which
+        // are built once per server run, as the portal list itself is.
+        class LandingCache
+        {
+        public:
+            template <class Read>
+            Landing Get(LandingKey const& key, Read&& read)
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                auto found = landings.find(key);
+                if (found == landings.end())
+                    found = landings.emplace(key, read()).first;
+                return found->second;
+            }
+
+            std::size_t Size() const
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                return landings.size();
+            }
+
+        private:
+            mutable std::mutex mutex;
+            std::map<LandingKey, Landing> landings;
+        };
     }
 }

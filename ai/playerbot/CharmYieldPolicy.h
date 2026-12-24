@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "policy/combat/CcAreaGuardPolicy.h"
+
 namespace ai
 {
     // The area radius a charmed group member keeps clear: Corrupted Blood 24328 splashes 10 yd, and one ally's blast
@@ -673,6 +675,23 @@ namespace ai
         if (cleave)
             return allyToBotYd <= kCharmedAllyAreaYd;
         return CharmedAllyInArea(allyToPointYd, allyToBotYd, selfCentred);
+    }
+
+    // The scripted ground areas (Blizzard, Volley, Rain of Fire, Hurricane) show no enemy-area effect in the spell data, so the
+    // data-driven shape never recognised them. A charmed member within the spell's radius plus the guard's margin of the point
+    // the cast lands on stands the cast down, on the same radius the crowd-control guard uses (AreaGuardRadius). 0 yd for any
+    // other spell, which keeps the rule above.
+    inline float CharmedAllyScriptedAreaYd(std::uint32_t spellId)
+    {
+        return ScriptedGroundAreaYd(spellId);
+    }
+
+    inline bool CharmedAllyScriptedAreaVeto(bool keyOn, bool damageBreakCharm, std::uint32_t spellId, float allyToPointYd)
+    {
+        float const radius = ScriptedGroundAreaYd(spellId);
+        if ((!keyOn && !damageBreakCharm) || radius <= 0.0f)
+            return false;
+        return allyToPointYd <= radius + kCcAreaGuardMarginYd;
     }
 
     // An already-active swing-copy buff (Sweeping Strikes, Blade Flurry) must be cancelled when a protected member

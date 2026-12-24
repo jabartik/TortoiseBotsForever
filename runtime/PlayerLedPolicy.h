@@ -304,6 +304,10 @@ struct State
     Held held = Held::None;
     std::uint32_t awayMs = 0;
     std::uint32_t awayMinutes = 10;
+    // #1265: he lies dead, not released, and the raise tick ran for him (bodyDown); it sent a walk (raiseWalk), so the
+    // bots are told to follow again once he is up.
+    bool bodyDown = false;
+    bool raiseWalk = false;
     std::uint32_t team = 0; // the party's team as last read (AllDone leaves the other team's steps out)
     // S6: the step done last (an event's chain goes on from it) and the steps the path check turned down, with the
     // time since (they are asked again after kPathRetryMs).
@@ -983,6 +987,14 @@ inline std::string NotReadyNote(const DungeonRun::Run& r, const State& pl, const
     return std::string();
 }
 
+constexpr float kFloorWordDz = 7.0f;          // a spot this far above or below him is said to be a floor up or down
+
+inline std::string FloorWord(const Anchor& a, float z)
+{
+    float const dz = z - a.z;
+    return std::fabs(dz) < kFloorWordDz ? std::string() : dz < 0.0f ? ", one floor down" : ", one floor up";
+}
+
 // The note while no step is picked: the next open pack or boss, how far and which way.
 inline std::string IdleNote(const DungeonRun::Run& r, const State& pl, const Anchor& a)
 {
@@ -1014,7 +1026,7 @@ inline std::string IdleNote(const DungeonRun::Run& r, const State& pl, const Anc
         return "waiting: no open step for your team";
     float x = 0.0f, y = 0.0f, z = 0.0f;
     StepSpot(r, best, x, y, z);
-    std::string note = "next: " + StepName(r, best) + ", " + DungeonRun::Num(bestYd) + " yd " + Compass(a, x, y) +
+    std::string note = "next: " + StepName(r, best) + ", " + DungeonRun::Num(bestYd) + " yd " + Compass(a, x, y) + FloorWord(a, z) +
         " (the run does it when you stand within " + DungeonRun::Num(pl.pullYd) + " yd of it)";
     // A door, lever or event between him and the packs: say so (the next packs may lie behind it).
     if (!IsFight(r.plan->steps[best]) && pack != kNone && pack > best)
@@ -1049,15 +1061,21 @@ inline bool Dropped(const std::string& order, const Anchor& a, const DungeonRun:
 }
 
 // S5: the player down (a ghost) or away (off the plan's dungeon). "-" when neither holds the tick (the tick goes
-// on), else the tick's order ("" or one `stay` / `follow`). A fight goes on as ever (the bots' fight, the run's
-// bounds while a step is picked); a body (dead, not released) is waited for without a stay, so a resurrector of
-// the party can reach it.
+// on), else the tick's order ("" or one `stay` / `follow`, or the walk to his body). A fight goes on as ever (the
+// bots' fight, the run's bounds while a step is picked); a body (dead, not released) is waited for without a stay,
+// and with nobody fighting the party walks back to it as to any dead player's (DungeonRun::PlayerRaiseTick).
 inline std::string DownOrAway(DungeonRun::Run& r, State& pl, const DungeonRun::Facts& f, const Anchor& a,
     std::uint32_t dt)
 {
     bool const fight = f.anyInCombat && pl.picked != kNone;
     if (!a.read)
         return pl.held == State::Held::None ? "-" : std::string();
+    if (pl.bodyDown && (a.alive || a.ghost))
+    {
+        pl.bodyDown = false;
+        r.corpseScanWanted = false; // no read outlives the body it was asked for
+        DungeonRun::ForgetPlayerRaise(r);
+    }
     // Down first (review round 1, owner rule "the party holds where the player fell"): dead or a ghost, in the
     // instance or out of it (a released ghost walks from a graveyard outside), he is down, not away. The away clock
     // does not run while he is dead.
@@ -1069,7 +1087,17 @@ inline std::string DownOrAway(DungeonRun::Run& r, State& pl, const DungeonRun::F
         if (!a.ghost)
         {
             r.note = "you are dead: waiting for a resurrection (a bot of the party may raise you)";
-            return std::string();
+            std::string order;
+            if (!f.anyInCombat)
+            {
+                pl.bodyDown = true;
+                r.corpseScanWanted = false; // asked again below while the walk needs it, as the bot-led tick does
+                DungeonRun::PlayerRaiseTick(r, f, dt, order);
+                if (pl.stay)
+                    order.clear(); // his own `stay`: nothing walks, the line still reaches him
+                pl.raiseWalk = pl.raiseWalk || !order.empty();
+            }
+            return order;
         }
         r.note = "you are a ghost: the party holds where you fell; come back to it";
         if (pl.held != State::Held::Down)
@@ -1107,6 +1135,16 @@ inline std::string DownOrAway(DungeonRun::Run& r, State& pl, const DungeonRun::F
         return std::string();
     }
     pl.awayMs = 0;
+    if (pl.raiseWalk)
+    {
+        // Up again after the walk to his body: the lead bot was sent to a point, so the party is told to follow.
+        pl.raiseWalk = false;
+        if (pl.held == State::Held::None && !pl.stay)
+        {
+            r.note = "you are back: the bots follow you again";
+            return "follow";
+        }
+    }
     if (pl.held == State::Held::None)
         return "-";
     // Back inside after a fall: the party follows him again only once he stands within kBotsNearYd of it (never

@@ -91,6 +91,18 @@ static void TestARowInsertedBeforeTheCurrentStepRefusesTheDefault()
     CHECK(std::strcmp(rp::DefaultRestartStep(replaced, before.size(), before[1]).code, "step-moved") == 0);
 }
 
+// The replan keeps the run's `until` limit unless the line types another one; a run without a limit keeps none.
+static void TestTheReplanKeepsTheRunsUntilLimit()
+{
+    std::size_t const none = static_cast<std::size_t>(-1);
+    CHECK(rp::KeptUntilClause(false, 14, "until boss") == "until boss");
+    CHECK(rp::KeptUntilClause(false, 14, "until step 20") == "until step 20");
+    CHECK(rp::KeptUntilClause(true, 14, "until boss").empty());   // typed on the line: the typed one wins
+    CHECK(rp::KeptUntilClause(false, none, "until boss").empty()); // the run had no limit
+    CHECK(rp::RowOf({{0, 1}, {0, 2}, {1, 1}}, {1, 1}) == 2);        // found by (leg, seq) ...
+    CHECK(rp::RowOf({{0, 1}, {0, 2}}, {1, 1}) == 2);                // ... a row that is gone gives the list's size
+}
+
 int main()
 {
     TestARunOutOfAFightMayReplan();
@@ -101,6 +113,7 @@ int main()
     TestTheFirstFailingStateIsTheCode();
     TestNoRunWinsOverEveryFlag();
     TestARowInsertedBeforeTheCurrentStepRefusesTheDefault();
+    TestTheReplanKeepsTheRunsUntilLimit();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

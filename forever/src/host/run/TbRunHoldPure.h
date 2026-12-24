@@ -84,6 +84,13 @@ inline bool RunHoldRestoresDefault(bool runActive, bool inFight)
     return !(runActive && inFight);
 }
 
+// Whether the bot's run still owns the party's fight: a run not yet done or stopped, or one that ended while something still attacks
+// the party (its end-fight, stoppolicy::DecideEndRelease). A held tank is freed for that fight and gets no `follow` to its commander.
+inline bool RunHoldRunLive(bool ended, bool stopped, bool done, bool endFight)
+{
+    return endFight || (!ended && !stopped && !done);
+}
+
 // Why a hold a fight lifted is or is not put back once the bot leaves the fight. The order of the answers is the order of the
 // questions: a run that is gone outranks a restart, a restart a pause or a stop, and those a step that moved on.
 enum class HoldFate : std::uint8_t
@@ -169,6 +176,14 @@ inline std::uint32_t LiftedHoldReplayToken(bool bodyRow, std::uint32_t token)
     return bodyRow ? token : 0;
 }
 
+// Review r6 (point 2): a lifted hold's replay is a plain stay where the follower stands. A direct step's landing check
+// (Order::directHold) belongs to the first order only: after a fight the follower may stand off the landing, and the replay
+// would answer fail:not-landed and leave it idle.
+inline bool LiftedHoldReplayDirectHold(bool)
+{
+    return false;
+}
+
 inline char const* HoldFateNote(HoldFate fate)
 {
     switch (fate)
@@ -232,6 +247,14 @@ std::size_t ForEachStillRegistered(Entries const& entries, FindFn&& find, Fn&& f
         ++ran;
     }
     return ran;
+}
+// What the run's party-wide `follow` sends one bot. A bot-led run's lead bot has nobody to follow: he holds where he stands
+// ("stay"), which also writes that spot as the point he returns to. "" : he is left out (`tankWalksBack`).
+inline char const* RunFollowVerb(bool botLedRun, bool isLead, bool tankWalksBack)
+{
+    if (!botLedRun || !isLead)
+        return "follow";
+    return tankWalksBack ? "" : "stay";
 }
 }  // namespace run
 }  // namespace TortoiseBots

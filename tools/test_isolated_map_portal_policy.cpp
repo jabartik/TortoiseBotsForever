@@ -1,6 +1,6 @@
 // Standalone test of ai/playerbot/policy/travel/IsolatedMapPortalPolicy.h: the gates of the exit trip off a map the
-// travel graph cannot take a bot off, and the portal ranking (leaves the map, not an instance, the least hostile
-// landing, capital, shorter walk).
+// travel graph cannot take a bot off, the portal ranking (leaves the map, not an instance, the least hostile
+// landing, capital, shorter walk), and that a landing is read only for a bot that may use an exit, and only once.
 //   g++ -std=c++17 -Wall -Wextra tools/test_isolated_map_portal_policy.cpp -o /tmp/test_isolated_map_portal_policy
 //   /tmp/test_isolated_map_portal_policy
 
@@ -111,8 +111,8 @@ void TestFactionChoice()
     CHECK(ChooseExitPortal(2991, candidates) == 0);
     CHECK(ChooseExitPortal(2991, candidates) == 0);                  // stable across calls
 
-    candidates[0].destHostileLevel = 60;
-    candidates[1].destHostileLevel = 0;
+    candidates[0].destHostiles = 60;
+    candidates[1].destHostiles = 0;
     CHECK(ChooseExitPortal(2991, candidates) == 1);
 }
 
@@ -176,6 +176,111 @@ void TestOrderMailBlockedExit()
     CHECK(!MailLegStuckOnIsolatedMap(true, false, false, false));
     CHECK(!MailLegStuckOnIsolatedMap(true, false, true, true));
 }
+
+// The pick as it was before the landings were read late: every landing first, then the count, the gates and the rank.
+int PickReadingEverything(std::uint32_t botMapId, PortalExitFacts facts, std::vector<PortalCandidate> const& all)
+{
+    std::size_t leaving = 0;
+    for (PortalCandidate const& candidate : all)
+        if (candidate.destMapId != botMapId)
+            ++leaving;
+    facts.portalCount = leaving;
+    return PortalExitApplies(facts) ? ChooseExitPortal(botMapId, all) : -1;
+}
+
+void TestLandingsReadOnlyWhenTheExitApplies()
+{
+    std::vector<std::vector<PortalCandidate>> const sets = {
+        {},
+        { { 1, 2991, 40.0f, true, 0, false } },                                          // stays on the map
+        { { 2, 33, 40.0f, false, 0, true } },                                            // a dungeon
+        { { 3, 0, 40.0f, true, 0, false } },
+        { { 1, 2991, 40.0f, true, 0, false }, { 2, 33, 40.0f, false, 0, true },
+          { 4, 1, 90.0f, false, 60, false }, { 3, 0, 40.0f, true, 0, false } },
+    };
+
+    // Every combination of the ten facts the core supplies, over every portal set.
+    for (unsigned bits = 0; bits < 1024; ++bits)
+    {
+        PortalExitFacts facts;
+        facts.enabled = (bits & 1) != 0;
+        facts.freeBot = (bits & 2) != 0;
+        facts.inGroup = (bits & 4) != 0;
+        facts.alive = (bits & 8) != 0;
+        facts.inWorld = (bits & 16) != 0;
+        facts.beingTeleported = (bits & 32) != 0;
+        facts.inInstance = (bits & 64) != 0;
+        facts.battleground = (bits & 128) != 0;
+        facts.mapIsolated = (bits & 256) != 0;
+        facts.leavingZone = (bits & 512) != 0;
+
+        for (std::vector<PortalCandidate> const& portals : sets)
+        {
+            int reads = 0;
+            int const picked = PickExit(2991, facts, portals, [&]() { ++reads; return portals; });
+            CHECK(picked == PickReadingEverything(2991, facts, portals));
+
+            std::size_t leaving = 0;
+            for (PortalCandidate const& portal : portals)
+                if (portal.destMapId != 2991)
+                    ++leaving;
+            PortalExitFacts counted = facts;
+            counted.portalCount = leaving;
+            CHECK(reads == (PortalExitApplies(counted) ? 1 : 0));
+        }
+    }
+}
+
+void TestUnrankedLandingsNeedNoRead()
+{
+    CHECK(LandingMatters(2991, 0, false));
+    CHECK(!LandingMatters(2991, 2991, false));      // stays on the map
+    CHECK(!LandingMatters(2991, 33, true));         // an instance
+
+    // Leaving those two unread gives the same pick, whatever their ground would have said.
+    std::vector<PortalCandidate> read = { { 1, 2991, 1.0f, true, 0, false }, { 2, 33, 1.0f, true, 0, true },
+        { 3, 0, 500.0f, false, 60, false } };
+    std::vector<PortalCandidate> unread = read;
+    for (PortalCandidate& candidate : unread)
+        if (!LandingMatters(2991, candidate.destMapId, candidate.destInstance))
+        {
+            candidate.destCapital = false;
+            candidate.destHostiles = 0;
+        }
+    CHECK(ChooseExitPortal(2991, read) == 2);
+    CHECK(ChooseExitPortal(2991, unread) == 2);
+}
+
+void TestLandingReadOncePerPlaceAndTeam()
+{
+    LandingCache cache;
+    int reads = 0;
+    auto capital = [&]() { ++reads; return Landing{ true, 60 }; };
+    auto open = [&]() { ++reads; return Landing{ false, 0 }; };
+
+    LandingKey const alliance{ 0, -8900.0f, 550.0f, 94.0f, 469 };
+    CHECK(cache.Get(alliance, capital).capital);
+    CHECK(cache.Get(alliance, open).capital);                   // kept: not read again
+    CHECK(cache.Get(alliance, open).hostiles == 60);
+    CHECK(reads == 1);
+
+    LandingKey horde = alliance;
+    horde.team = 67;                                            // the hostile level differs per team
+    CHECK(!cache.Get(horde, open).capital);
+    CHECK(reads == 2);
+
+    LandingKey other = alliance;
+    other.mapId = 1;                                            // the same point of another map is another place
+    cache.Get(other, open);
+    other = alliance;
+    other.x += 1.0f;
+    cache.Get(other, open);
+    other = alliance;
+    other.z += 1.0f;                                            // another floor
+    cache.Get(other, open);
+    CHECK(reads == 5);
+    CHECK(cache.Size() == 5);
+}
 }
 
 int main()
@@ -187,6 +292,9 @@ int main()
     TestCapitalBeatsWalk();
     TestWalkAndEntryTies();
     TestOrderMailBlockedExit();
+    TestLandingsReadOnlyWhenTheExitApplies();
+    TestUnrankedLandingsNeedNoRead();
+    TestLandingReadOncePerPlaceAndTeam();
 
     std::printf("test_isolated_map_portal_policy: %d checks passed\n", checks);
     return 0;

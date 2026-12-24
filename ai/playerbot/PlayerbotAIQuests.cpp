@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "PlayerbotAI.h"
+#include "host/TbRunLent.h"
 
 using namespace ai;
 
@@ -12,7 +13,7 @@ static uint32 GetQuestSlotQuestId(Player* player, uint16 slot)
 
 } // namespace
 
-void PlayerbotAI::DropQuest(uint32 questIdToDrop)
+bool PlayerbotAI::DropQuest(uint32 questIdToDrop)
 {
     for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
     {
@@ -22,15 +23,26 @@ void PlayerbotAI::DropQuest(uint32 questIdToDrop)
 
         if (questId == questIdToDrop)
         {
+            // Dropping the quest takes its items by entry: it waits while a dungeon run's loan is one of them.
+            if (TortoiseBots::HandsInLent(bot, sObjectMgr->GetQuestTemplate(questIdToDrop)))
+                return false;
+            RemoveQuestFromLogCompat(bot, questId);
+            // The core can refuse: true only when the quest really left the log.
+            if (bot->FindQuestSlot(questId) < MAX_QUEST_LOG_SIZE)
+                return false;
             if (Quest const* q = sObjectMgr->GetQuestTemplate(questIdToDrop))
                 sPlayerbotAIConfig.logEvent(this, "QuestDropped", QuestTitleCompat(q), std::to_string(questIdToDrop));
-
-            RemoveQuestFromLogCompat(bot, questId);
-
-
-            return;
+            return true;
         }
     }
+    return false;
+}
+
+char const* PlayerbotAI::WhyQuestKept(uint32 questId)
+{
+    if (TortoiseBots::HandsInLent(bot, sObjectMgr->GetQuestTemplate(questId)))
+        return "That quest stays in my log for now: it uses an item lent for the dungeon run.";
+    return "The game did not let me drop that quest (one of its items cannot be removed, a filled bag for example).";
 }
 
 std::vector<const Quest*> PlayerbotAI::GetAllCurrentQuests()

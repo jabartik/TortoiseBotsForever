@@ -68,7 +68,9 @@ int main()
     CHECK(Decide(BotActivity::Dungeon, false, true, false, true) == AutoRelease::Wait);
     CHECK(Decide(BotActivity::Dungeon, false, false, true, true) == AutoRelease::Wait);
     CHECK(Decide(BotActivity::Dungeon, false, false, false, true) == AutoRelease::Release);
-    CHECK(Decide(BotActivity::Dungeon, true, false, false, true) == AutoRelease::Release);
+    // #1265: a run that holds its dead keeps them on every dead-engine tick, with no rezzer and no fight left.
+    for (int tick = 0; tick < 5; ++tick)
+        CHECK(Decide(BotActivity::Dungeon, true, false, false, true) == AutoRelease::Wait);
 
     TestCrewReleaseOutsideInstances();
 

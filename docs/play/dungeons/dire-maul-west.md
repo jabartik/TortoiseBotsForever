@@ -1,150 +1,134 @@
 ---
-id: play-dungeons-dire-maul-west
-title: Dire Maul West Guide
-category: play
-summary: The cleared Dire Maul West route for the run leader, with its six legs, 112 pulls, five bosses, the pylon and crystal event holds, the level-60 full-run proof, its keys, its known spots and its limits.
+id: "play-dungeons-dire-maul-west"
+title: "Dire Maul West Guide"
+category: "play"
+summary: "How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits."
 tags: [guide, dungeon, dire-maul-west, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
   - play-dungeons-and-raids
   - play-dungeon-run-leader
   - play-known-limitations
-plan: dire_maul_west
+plan: "dire_maul_west"
 map: 429
-dungeon: Dire Maul West
-reference_name: Dire Maul (West)
+dungeon: "Dire Maul West"
+reference_name: "Dire Maul (West)"
 order: 13
 reference_order: 27
 level: 60
-proof: full run
-proof_date: 2026-12-15
-proof_note: "cleared; the tank died once at step 230"
-players_blurb: "The cleared route, its six legs, 112 pulls, five bosses, the pylon and crystal holds, the level-60 proof and the tank death at step 230."
-guide_blurb: "the six legs, 112 pulls and five bosses, cleared at level 60 (the tank died once at step 230)"
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
+players_blurb: "Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around."
+guide_blurb: "level 60, six parts, five bosses"
 ---
 
 # Dire Maul West Guide
 
-Status: cleared — a bot run finished the whole plan with every boss dead (level 60); the tank died once at one spot, being tuned.
+**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 464 steps, all 89 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help. The lowest health in the run was 20 %. The run used a resting limit of
+120 seconds (see Settings).
 
-Dire Maul West is a five-man wing of map 429. The `dire_maul_west` plan is cleared end to end: a full self-driven run
-finished all 594 steps and all 112 pulls, killed Tendris Warpwood, Illyanna Ravenoak, Magister Kalendris, Immol'thar
-and Prince Tortheldrin, with 0 wipes, 0 pauses, 0 helps and 0 assertions, and five member deaths, one of them the
-tank at step 230. The run needs the held-lead lift run fix (it ships with this release).
+Dire Maul West is one wing of Dire Maul. The run has six parts, 464 steps and 89 pulls. It goes around most of the
+big ghost hall on purpose and leaves those creatures alive.
 
-- **Recommended level:** 60 (the proof ran a level-60 party).
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
-  a mage, a rogue and a hunter.
-- **Plan:** `dire_maul_west` (6 legs, 594 steps, 112 pulls).
+## Level and party
 
-## Before you start
+- **Level:** 60.
+- **Party:** a warrior tank, a priest, a mage, a rogue and a hunter. All five are bots.
+- **You:** one Game Master character who starts the run and watches it.
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+## How to start the run
+
+The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+Master character, which gives the orders.
+
+1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
+2. Check that every bot has at least 12 free bag slots. The run will not start without them.
+3. Bring the party into the dungeon and wait until everybody has arrived.
+4. Let the bots finish their buffs, then type:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> dire_maul_west
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key, door or player hand: it walks, pulls,
-rests, waits at the pylon and crystal event holds and runs every boss step itself. It carries only move, pull, rest,
-hold and boss rows.
+To see where the run is, type `.tb run status <LeadBot>`.
 
-The full run needs the held-lead lift run fix, which ships with this release: when a mob is on a party member the run
-lifts its hold so the tank can move and taunt, and puts the hold back once the fight is over.
+## How long it takes
 
-## The route
+The full run took 2 hours and 23 minutes. Expect about two and a half hours.
 
-The plan is six legs, and the run plays them in order. Steps and pulls are the plan's own rows.
+## The bosses, in order
 
-| Leg | Name | Steps | Pulls | What it covers |
-| :---: | :--- | ---: | ---: | :--- |
-| 0 | `tendris_warpwood` | 201 | 54 | The south-corridor arrival stand, the eight Ironbark Protectors one at a time, the treant and guardian packs and the upper hall's Spectre camp, two pylon holds, then Tendris Warpwood. |
-| 1 | `revanchion` | 29 | 8 | The lower hall ring camp, the six Spectre stand pulls, group 0 and the walk back to the corridor; no boss step. |
-| 2 | `illyanna_ravenoak` | 152 | 24 | The ramp and lower hall, the pylon ring, the east gallery packs and Illyanna Ravenoak. |
-| 3 | `magister_kalendris` | 62 | 10 | The lower hall's Spirit packs and Magister Kalendris. |
-| 4 | `immol'thar` | 98 | 14 | The west pylon ring's guardian pulls, the crystal event hold and Immol'thar. |
-| 5 | `prince_tortheldrin` | 52 | 2 | The walk to Prince Tortheldrin and his boss step. |
+The party also has to clear the guards of the pylons (tall crystal pillars) before the fourth boss can be reached.
 
-Leg 0 opens on the arrival stand at -74.0 184.0 in the south corridor, 24.2 yd off the outer Protector lane. The
-eight Ironbark Protectors (11459) walk two rings round the courtyard; the run pulls the four outer Protectors one at
-a time from that stand, with a full rest before each, then the four inner ones from the stand at -60.0 196.0 once
-the outer ring is dead. The treants, the pylon guardians and the upper hall follow; the upper hall's eight Eldreth
-Spectres are killed first from one camp, before the gallery packs. Leg 1 clears the lower hall's ring of Spectres
-from the camp at group 0's spot. Leg 2 walks the ramp and lower hall, rebuilds the pylon ring's guardians as stand
-pulls, clears the east gallery packs and then takes Illyanna Ravenoak. Leg 3 clears the lower hall's Spirit packs
-and Magister Kalendris. Leg 4 takes the west pylon ring's guardians, waits for the crystal event and then pulls
-Immol'thar. Leg 5 walks to Prince Tortheldrin.
+| # | Boss | Good to know |
+| :---: | :--- | :--- |
+| 1 | Tendris Warpwood | The tree boss at the end of the first part. |
+| 2 | Illyanna Ravenoak | She walks with her wolf. |
+| 3 | Magister Kalendris | At the west side of the ghost hall. |
+| 4 | Immol'thar | Comes after the last pylon is dark. |
+| 5 | Prince Tortheldrin | Last boss. |
 
-## Bosses and the events
+## Hard spots
 
-The plan carries five boss steps; all five were killed. There are no per-boss tactic rows for map 429: a boss step
-gives the party its target, and the fight is the party's ordinary class AI. The plan's `kill_first` list does act:
-damage dealers switch to the listed unit when it joins a pull, in this order: entry 14303, then the Eldreth Spectre
-(11473), then the Eldreth Sorcerer (11470), then entry 11484.
+### The walking tree guards
 
-| Encounter | Leg | What the bots do | What to watch |
-| :--- | :---: | :--- | :--- |
-| Tendris Warpwood (11489) | 0 | Pulled as a boss step at the end of leg 0, after 54 pulls. The tank holds him and the party fights with class AI. | No per-boss tactic row; the fight is ordinary class AI. |
-| Illyanna Ravenoak (11488) | 2 | Pulled as a stand-pull boss step (flag 8192) after 24 pulls. Her boss row carries 14308 as its first unit, so it dies first. | No per-boss tactic row; the plan's kill-first list names 14308 first. |
-| Magister Kalendris (11487) | 3 | Pulled as a boss step at the end of leg 3, after 10 pulls. | No per-boss tactic row; the fight is ordinary class AI. |
-| Immol'thar (11496) | 4 | Pulled as a boss step at the end of leg 4, after 14 pulls and the crystal event hold. | The crystal event hold reads instance data 1 = 3 (flags 8); the crystal object's own state is not a gate. |
-| Prince Tortheldrin (11486) | 5 | Pulled as a boss step at the end of leg 5, after 2 pulls. | No per-boss tactic row; the fight is ordinary class AI. |
+Big tree guards walk in circles at the start. The bots wait for one, pull it alone and rest before the next.
 
-The plan carries five event holds. Four require the pylon object to be active after both guardian types are cleared:
-object 177259 (leg 0), object 177258 (leg 0), object 177257 (leg 2) and object 179504 (leg 4). The fifth is
-Immol'thar's crystal event: the row requires instance data 1 to read 3, because the script switches crystal 179505
-only by the guardians it bound at the instance's first guardian death.
+### Ghosts that you cannot see
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end note as
-a kill. This proof killed all five.
+Some ghosts are invisible until they attack. Now and then one joins a fight. The priest can run very low on mana.
 
-## Known gaps
+### Illyanna and her wolf
 
-- **The tank died once, at step 230.** Step 230 (leg 2) is the corridor Eldreth Spirit pack the walk passes; the run
-  finished the whole plan with every boss dead, but the tank was one of the five member deaths there. The spot is
-  being tuned. A tank death is allowed in CLEARED.
-- **The run needs the held-lead lift fix.** When a mob is on a party member the run lifts its hold so the tank can
-  move and taunt, and puts the hold back after the fight. The fix ships with this release; without it a held lead can
-  stay held while the pack hits the party.
+The bots wait for her to walk to one end of her path and pull her from there. If she walks into the party first, the fight is much harder and the party can wipe.
+
+### The first fight before Magister Kalendris
+
+If he or ghosts join this fight, the party can wipe.
+
+### The two guards at the last pylon
+
+Two guards stand at the door of the last pylon. The pylon does not switch off while they live. The bots pull them from a
+safe spot before they go on.
+
+### The pylons
+
+The run waits for a pylon to switch off before it goes on. This can take a short while.
+
+## What you should not do
+
+- Do not pull or attack anything yourself. The bots decide when to pull.
+- Do not give the bots other orders while the run goes on. It can break the plan.
+- Do not walk around in the ghost hall. You would wake the creatures the run leaves alone.
+
+## Settings
+
+The full run used one value that may differ from yours. In `tortoisebots.conf`, the bots rest for at most
+`TortoiseBots.Run.RestCapSec` seconds. Set it to 120 if your file says 60:
+
+```text
+TortoiseBots.Run.RestCapSec = 120
+```
+
+All other settings can stay as shipped. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
 ## Known limits
 
-- **Five member deaths.** The proof lost five members, one of them the tank at step 230; 0 wipes, 0 pauses, 0 helps
-  and 0 assertions.
-- **No boss tactic rows for this map.** Interrupts, add control, dispels and movement come from the general class AI.
-  No boss step carries a per-boss order from the boss-tactics tables.
-- **The kill-first list is the plan's own.** It runs in this order: entry 14303, then the Eldreth Spectre (11473),
-  then the Eldreth Sorcerer (11470), then entry 11484. It orders the focus inside a fight; it does not make a pack
-  hit the party at once.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The run
-  placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
-- **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
-  without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, shipped default `0`): when a pack's
-  ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The run's time cap was raised for the proof** (`AiPlayerbot.DungeonRunMaxMinutes = 290`, shipped default `180`).
-- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
-  step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
-  the run. A pause is not a wipe: the proof had none.
+- This is one run. Another run can go worse.
+- The bots do not clear the whole wing. Most of the ghost hall stays alive, including a rare creature.
+- A creature the run cannot reach may be left out. `.tb run status <LeadBot>` then says so. Do not count it as a kill.
+- Bot fights against these bosses use normal class play. There are no special orders for them.
 
-## The proof run
+## If the run stops
 
-| Run | Party | Result |
-| :--- | :--- | :--- |
-| Full run, 2026-12-15 | level 60 | CLEARED: plan done end to end: 594 of 594 steps, 112 of 112 pulls, Tendris Warpwood (11489), Illyanna Ravenoak (11488), Magister Kalendris (11487), Immol'thar (11496) and Prince Tortheldrin (11486) dead, 0 wipes, 0 pauses, 0 helps, 0 assertions, 5 member deaths (the tank at step 230). |
+The run pauses when it cannot go on safely. A pause is not a wipe. `.tb run status <LeadBot>` tells you the step and
+the reason.
 
-## The keys the proof used
+- `.tb run resume <LeadBot>` tries the same step again. This is the first thing to do.
+- `.tb run skip <LeadBot>` leaves the step out.
+- `.tb run stop <LeadBot>` ends the run.
 
-| Key | Value | What it does in the run |
-| :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The run's own time cap, from its shipped default of `180`. |
-
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
-command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
+The [run leader](../dungeon-run-leader.md) page lists all commands.

@@ -43,6 +43,22 @@ int main()
     CHECK(!ShouldBattleShout(9));    // below the rage cost
     CHECK(!ShouldBattleShout(0));
     std::cout << "  [PASS] battle shout gates on rage\n";
+    // Battle Shout for threat (Protection): 3+ enemies within 10 yd, 40+ rage, in combat, once per 10 s.
+    CHECK(ShouldBattleShoutForThreat(true, true, 3, 40, true));
+    CHECK(ShouldBattleShoutForThreat(true, true, 8, 100, true));
+    CHECK(!ShouldBattleShoutForThreat(false, true, 3, 40, true));  // not Protection
+    CHECK(!ShouldBattleShoutForThreat(true, false, 3, 40, true));  // out of combat
+    CHECK(!ShouldBattleShoutForThreat(true, true, 2, 40, true));   // two enemies
+    CHECK(!ShouldBattleShoutForThreat(true, true, 0, 100, true));
+    CHECK(!ShouldBattleShoutForThreat(true, true, 3, 39, true));   // below 40 rage
+    CHECK(!ShouldBattleShoutForThreat(true, true, 3, 40, false));  // 10 s gap running
+    CHECK(WARRIOR_BATTLE_SHOUT_THREAT_RANGE_YD == 10.0f);
+    CHECK(BattleShoutThreatGapElapsed(0, 5));                      // never cast
+    CHECK(!BattleShoutThreatGapElapsed(1000, 10999));
+    CHECK(BattleShoutThreatGapElapsed(1000, 11000));
+    CHECK(BattleShoutThreatGapElapsed(0xFFFFFF00u, 0xFFFFFF00u + 10000u)); // wraps past the 32-bit clock
+    CHECK(!BattleShoutThreatGapElapsed(0xFFFFFF00u, 0xFFFFFF00u + 9999u));
+    std::cout << "  [PASS] battle shout threat gates on spec, combat, pack, rage and the 10 s gap\n";
     // Rend is a 10-rage builder that must not eat the main strike's bar:
     // with Mortal Strike/Bloodthirst learned, only re-apply Rend when the
     // 30-rage main strike stays affordable afterwards.
@@ -118,6 +134,30 @@ int main()
     CHECK(!ShouldSkipThunderClapForArms(false, true, true, true)); // PvP/BG: allowed
     CHECK(!ShouldSkipThunderClapForArms(false, true, false, true)); // solo PvP: allowed
     std::cout << "  [PASS] thunder clap skips grouped pve arms only\n";
+
+    // Arms Slam: standing, target at 20 % or more, over before Mortal Strike is ready again, and with rage for both.
+    CHECK(ShouldSlam(false, 100, true, 6000, 1500, 45));
+    CHECK(ShouldSlam(false, 20, true, 1500, 1500, 100));
+    CHECK(!ShouldSlam(true, 100, true, 6000, 1500, 100)); // moving
+    CHECK(!ShouldSlam(false, 19, true, 6000, 1500, 100)); // Execute's range
+    CHECK(!ShouldSlam(false, 100, true, 1499, 1500, 100)); // would delay Mortal Strike
+    CHECK(!ShouldSlam(false, 100, true, 0, 1500, 100)); // Mortal Strike is ready
+    CHECK(!ShouldSlam(false, 100, true, 6000, 1500, 44)); // 15 for Slam would starve the 30 rage strike
+    CHECK(!ShouldSlam(false, 100, true, 2000, 1500, 20));
+    CHECK(ShouldSlam(false, 100, false, 0, 1500, 15)); // no Mortal Strike yet: Slam's own cost is the limit
+    std::cout << "  [PASS] slam fits between mortal strikes\n";
+
+    // Tank defensives. 49 %, Last Stand just used, still low: the low row holds Shield Wall back, then and later.
+    CHECK(!TankDefensiveAllowed(true, true, true, 1000));
+    CHECK(!TankDefensiveAllowed(true, true, true, 6000));
+    CHECK(!TankDefensiveAllowed(true, true, false, 0)); // Last Stand on cooldown: still kept for critical
+    // then critical: the Wall, once the few seconds after Last Stand are over
+    CHECK(!TankDefensiveAllowed(false, true, true, 4999));
+    CHECK(TankDefensiveAllowed(false, true, true, 5000));
+    CHECK(TankDefensiveAllowed(false, true, false, 0));
+    // A tank without Last Stand: the low row uses the Wall.
+    CHECK(TankDefensiveAllowed(true, false, false, 0));
+    std::cout << "  [PASS] shield wall kept for critical health\n";
 
     // Vanilla cost constants are pinned so a tuning change cannot silently
     // desync the trigger gates from the spell data.

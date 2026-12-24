@@ -135,6 +135,8 @@ namespace ai
                 WorldPackets::Movement::MoveTeleportAck ack{ WorldPacket(CMSG_MOVE_TELEPORT_ACK) };
                 ack.MoverGUID = bot->GetGUID();
                 bot->GetSession()->HandleMoveTeleportAck(ack);
+                if (EnemyScanForgetsAtDirectAck(sPlayerbotAIConfig.sharedEnemyScan))
+                    ai->NoteTeleportAcked();
             }
             float const dist = bot->GetDistance(loc->Loc);
             bool const relocate = dist >= 15.0f && !bot->IsBeingTeleported();
@@ -278,7 +280,7 @@ namespace ai
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 // A dead body with a stale corpse on its own map can release after the bones (BuildPlayerRepop refuses otherwise).
                 return !bot->IsAlive() && !bot->HasPlayerFlag(PLAYER_FLAGS_GHOST) && bot->HasCorpse() &&
-                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId();
+                    bot->GetCorpseLocation().GetMapId() == bot->GetMapId() && !TortoiseBots::RunReleaseHold::HeldByRun(bot);
             }
 
 

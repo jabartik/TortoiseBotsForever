@@ -90,8 +90,8 @@ namespace ai
         void updatePosition(uint32 m_instanceId) { WorldObject* wo = GetWorldObject(m_instanceId); if (wo) WorldPosition::set(wo); }
 
         // Penqle's CreatureInfo has npc_flags (lowercase + underscore); cmangos has npc_flags.
-        bool HasNpcFlag(NPCFlags flag) { return IsCreature() && GetCreatureTemplate()->npcflag & flag; }
-        bool isGoType(GameobjectTypes type) { return IsGameObject() && GetGameObjectTemplate()->type == type; }
+        bool HasNpcFlag(NPCFlags flag) { CreatureTemplate const* info = GetCreatureTemplate(); return info && (info->npcflag & flag); }
+        bool isGoType(GameobjectTypes type) { GameObjectTemplate const* info = GetGameObjectTemplate(); return info && info->type == type; }
 
         const FactionTemplateEntry* GetFactionTemplateEntry() const;
         const ReputationRank GetReactionTo(const GuidPosition& other, uint32 instanceId) const;

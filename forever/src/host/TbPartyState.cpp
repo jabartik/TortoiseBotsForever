@@ -578,7 +578,7 @@ bool HandleThreat(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         rec.S("victim", NameOf(CurrentThreatVictimCompat(mob))).S("target", NameOf(mob->GetVictim()));
         rec.N("size", list.size()).LP("top", top);
         // H4 (Q2): where the mob stands and whether it flees (the fear-state of a 15 % flee, or the walk to the nearest helper that DoFleeToGetAssistance
-        // starts: Creature.cpp:1051-1073). Read only.
+        // starts: Creature.cpp:1059-1081). Read only.
         bool const fleeing = mob->HasUnitState(UNIT_STATE_FLEEING) || mob->GetMotionMaster()->GetCurrentMovementGeneratorType() == ASSISTANCE_MOTION_TYPE;
         rec.Coord("pos", mob->GetPositionX(), mob->GetPositionY(), mob->GetPositionZ()).B("flee", fleeing);
         reply.Line(rec);
@@ -826,7 +826,8 @@ namespace h3
 // MemberKnowsOocResurrectionCompat (compat/TbCompat_D4.h), so the engine's hold and `relhold` agree.
 bool MemberKnowsOocResurrection(Player* member)
 {
-    if (!member)
+    // A Spirit of Redemption is dead already and raises nobody: the run's facts, the release hold and `.tb state` all ask here.
+    if (!member || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
         return false;
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(member);
     if (!ai)

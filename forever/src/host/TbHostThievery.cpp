@@ -3,7 +3,7 @@
 //
 // Pickpocket: Stealth 1784 then Pick Pocket 921 on a nearby humanoid whose
 // pickpocketing loot is still there (Creature::CanGeneratePickPocketLoot,
-// Creature.cpp:3953), then the loot window the core opened
+// Creature.cpp:3966), then the loot window the core opened
 // (Spell::EffectPickPocket, SpellEffects.cpp:2368). Lockbox: Pick Lock 1804
 // on a bag item (Spell::EffectOpenLock, SpellEffects.cpp:1746, clears
 // ITEM_FIELD_FLAG_UNLOCKED at :1793), then CMSG_OPEN_ITEM
@@ -259,7 +259,7 @@ struct LockFacts
 };
 
 // The lock's Lockpicking case, read the way Spell::CanOpenLock does
-// (Spell.cpp:9275-9292): the first LOCK_KEY_SKILL row whose
+// (Spell.cpp:9284-9301): the first LOCK_KEY_SKILL row whose
 // SkillByLockType is Lockpicking.
 LockFacts ReadLock(ItemTemplate const* proto)
 {

@@ -32,7 +32,7 @@ From the root of the ForeverCore checkout:
 ### 1. Put the module in the tree
 
 ```bash
-git clone https://gitlab.com/tortoisebots/TortoiseBots.git src/modules/TortoiseBots
+git clone https://gitlab.com/tortoisebots/TortoiseBotsForever.git src/modules/TortoiseBots
 ```
 
 The core discovers it through `trinity_add_module`; no core file is edited.
@@ -84,22 +84,24 @@ To install the program yourself instead, configure with `-DTORTOISEBOTS_DASHBOAR
 
 ## Database
 
-The module ships SQL in two folders, both idempotent and both delivered by the core's updater or by hand:
+The module ships SQL in three folders, all idempotent and all delivered by the core's updater or by hand:
 
 | Folder | Contents |
 | :--- | :--- |
 | `forever/sql/world/` | Dungeon plan tables and plan rows, boss rows, spec weight scales, travel-node tables, the zone-level cache, the named-location table with its fishing spots and Alterac Valley points, the bot text table and the help-topic table. |
 | `forever/sql/characters/` | Module tables: pool registry and reset state, commander bindings, guild orders and guild bot rank, disenchant queue, AI value store, custom strategies, per-character flags (the add-on hint's "told once" row), resist-gear holds. |
+| `forever/sql/hotfixes/` | Rows for the separate hotfixes database: the hire recruiters' greetings. |
 
 ### Delivering it through the core updater
 
-1. Copy `forever/sql/world/` to `<SourceDirectory>/sql/tortoisebots/world/` and `forever/sql/characters/` to `<SourceDirectory>/sql/tortoisebots/characters/`.
+1. Copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
 2. Once per database, add the include row:
    ```sql
    INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
    INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/characters', 'RELEASED');
+   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/hotfixes', 'RELEASED');
    ```
-   The first row goes into the world database, the second into the characters database.
+   The first row goes into the world database, the second into the characters database, the third into the hotfixes database.
 3. Restart the worldserver. The updater applies every file it has not seen (or whose hash changed) in file-name order.
 
 `forever/sql/world/2026_11_30_00_tortoisebots_named_locations.sql` must be applied: it creates `ai_playerbot_named_location` and loads the 52,766 fishing spots and the 17 Alterac Valley points. A bot decides where to fish from those rows. Without the file the travel manager finds no fish rows, logs `No persisted fish locations` and names this migration, and pool bots only fish the water around them.
@@ -111,9 +113,16 @@ On a server without the include rows, run the file against the right database, f
 ```bash
 mysql -u USER -p world < forever/sql/world/2026_11_20_00_tortoisebots_plans.sql
 mysql -u USER -p characters < forever/sql/characters/2026_11_20_01_tb_pool.sql
+mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
 ```
 
-Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world` or `characters`). Only the travel-node and zone-level files name `world` themselves.
+Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. If your world database has another name, remove the prefix from them. By hand:
+
+```bash
+sed 's/`world`\.//g' forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql | mysql "${WORLD_DB:?}"
+```
+
+and the same for the other two. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
 
 **Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. That path is for a server whose user may not. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
 
@@ -127,34 +136,209 @@ Most SQL files do not name their database in their statements, so always pipe ea
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
 | Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
-| `.bot version` | `TortoiseBots: version: forever-port (core <core version>)`, the addon line `TBM:VERSION|forever-port`, and the author line. |
+| `.bot version` | `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the addon line `TBM:VERSION|<version>`, and the author line. |
+| `.tb version` | The same first line, also from the server console. |
 | `.tb unported` | The closed list of unported features with the number of times the engine reached each. |
 
-There is no release semver in the module itself: the build identifies itself as `forever-port` plus the core revision the module was compiled against.
+The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
+
+- only a build of a release tag from a git checkout says the release alone, for example `0.4.1`;
+- any other commit, for example on `dev`, says the last release plus the short commit: `0.4.1+0123456789`, with `-modified` added when tracked files differ from that commit;
+- when no commit can be read (a source archive, also one of a release, a copy without `.git`, or a build machine without git) it says `0.4.1+unknown`.
+
+`core unknown` means that the core was built without git.
 
 ## Updating
 
-1. Pull the module:
+Do the steps in this order. Plan for the server to be down during all of them. The examples are for Linux.
+
+Set these names to your own paths and database names first, and set them again in every new terminal:
+
+```bash
+CORE=~/ForeverCore                 # the core checkout
+BIN=~/server/bin                   # worldserver and bnetserver
+CONF=~/server/etc                  # the folder with worldserver.conf
+SRC=~/ForeverCore                  # SourceDirectory in worldserver.conf (empty there: the core checkout)
+BACKUP=~/tortoisebots-backup-$(date +%Y-%m-%d)   # this update's own folder; in a new terminal write its name out
+AUTH_DB=auth                       # the four database names from your worldserver.conf
+CHARACTERS_DB=characters
+WORLD_DB=world
+HOTFIXES_DB=hotfixes
+```
+
+The database commands read the user, password and host from your MySQL option file (`~/.my.cnf`, `[client]` section, readable by you only). A block that starts with `( set -eu` stops at its first failing command, and an empty name stops it too. Its `echo` line prints only when everything before it worked: **do not go on without that line.**
+
+1. **Stop the server.** In the worldserver console type `server shutdown 10`, then stop bnetserver.
+2. **Back up the databases**, all four. Keep about 8 GB free for the whole backup. The block refuses a folder that already exists, so an older backup is never written over.
    ```bash
-   cd src/modules/TortoiseBots
-   git pull
+   ( set -eu
+     umask 077
+     mkdir "${BACKUP:?}"
+     mkdir "${BACKUP:?}/db"
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       mysqldump --single-transaction --routines --events --hex-blob --databases "$db" > "${BACKUP:?}/db/$db.part"
+       mv "${BACKUP:?}/db/$db.part" "${BACKUP:?}/db/$db.sql"
+     done
+     echo "Step 2 done: ${BACKUP:?}"
+   )
    ```
-2. Re-run configure, build and install from the core root:
+   If step 2 or step 3 fails half way, set `BACKUP` to a new name and run step 2 and step 3 again.
+3. **Back up the config files, the whole program folder and the SQL folder**, and write down the versions you run now. The program folder holds your certificate and key too.
    ```bash
-   cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
-   cmake --build build -j"$(nproc)"
-   cmake --install build
+   ( set -eu
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       test -s "${BACKUP:?}/db/$db.sql"
+     done
+     mkdir "${BACKUP:?}/bin" "${BACKUP:?}/conf" "${BACKUP:?}/sql"
+     cp -a "${BIN:?}/." "${BACKUP:?}/bin/"
+     cp -a "${CONF:?}/." "${BACKUP:?}/conf/"
+     cp -a "${SRC:?}/sql/." "${BACKUP:?}/sql/"
+     git -C "${CORE:?}" rev-parse HEAD > "${BACKUP:?}/core-version"
+     git -C "${CORE:?}/src/modules/TortoiseBots" rev-parse HEAD > "${BACKUP:?}/module-version"
+     touch "${BACKUP:?}/complete"
+     echo "Step 3 done: the backup is complete"
+   )
    ```
-3. Copy any new SQL. Your `worldserver.conf.d/tortoisebots.conf` and `aiplayerbot.conf` are kept; merge new keys from the `.dist` templates by hand.
-4. Before restarting a running world, check from the core root that it is safe:
+   Do not make another backup of this folder after step 4 has begun: it would hold the new version.
+4. **Get the new module version** (it names the core version it needs): check out the release tag. If you follow a branch instead, use `git pull` in place of the `git checkout` line.
    ```bash
-   python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world running --db-defaults ~/.my.cnf \
-     --source-dir <SourceDirectory> --worldserver-conf <folder of worldserver.conf>/worldserver.conf
+   ( set -eu
+     RELEASE=v1.0.0                 # the release you update to
+     test -f "${BACKUP:?}/complete"
+     cd "${CORE:?}/src/modules/TortoiseBots"
+     git fetch --tags
+     git checkout "${RELEASE:?}"
+     echo "Step 4 done"
+   )
    ```
-   It only reads the core updater's tables (`updates_include`, `updates`) in the world, characters and hotfixes databases, and applies the updater's own rules to work out which module SQL files it would run at the next start. It never changes a database or stops a service. `ALLOW` (exit 0): the updater would run no module file, so restart. `REFUSE` (exit 1): it names each file the updater would run (not applied yet, changed, or a copy of an applied file that is still there), or the database it could not read (no connection, or no `updates_include` row). Then stop the world and start it as an offline update, so the updater applies the files at start, or apply them by hand and run the check again.
-   - `--source-dir` is the worldserver's `SourceDirectory` as a path on this machine. The check then reads the copied files in `sql/tortoisebots/<database>`, which the updater really runs, and the other included folders. A running world requires this path because a stale or empty checkout could hide pending SQL. The old `--sql-dir` checkout override is no longer accepted. A stopped world needs no source path or database credentials.
-   - `--worldserver-conf` reads `Updates.Redundancy`, `Updates.AllowRehash` and `Updates.ArchivedRedundancy` from `worldserver.conf` and the `worldserver.conf.d` folder beside it, and no other key. Without it the core defaults (1, 1, 0) are assumed. A `TC_UPDATES_*` environment override set on the worldserver itself is not visible to the check.
-   - Each of the three databases needs its `updates_include` row from [Delivering it through the core updater](#delivering-it-through-the-core-updater), including `('$/sql/tortoisebots/hotfixes', 'RELEASED')` in the hotfixes database ([`forever/sql/README.md`](../../forever/sql/README.md)). Without the row the check refuses every time, because the updater never delivers those files; a server that applies the SQL by hand updates with the world stopped.
-   - Use a private MySQL option file (owner-only permissions) with the user, password and host in a `[client]` section. For interactive use, `--ask-pass` prompts once without echo. Automation can also supply `UPDATE_PREFLIGHT_DB_PASS`. An explicit password overrides the environment, which overrides the option file. The legacy `--db-pass` still works but warns because process listings can expose it.
-   - Use `--db-host` and `--db-user` to override connection settings. The database names default to `world`, `characters` and `hotfixes` (`--world-db` and so on). It needs the `pymysql` package.
-5. Check `.tb unported` if you want to know which engine services the new build still lacks.
+5. **Update the core to the pinned version**, with its database files. Keep your databases: never load the base database files over them. The block stops when your core is newer than the pinned version, or has commits of its own: going back to an older core on databases a newer one has changed can keep the server from starting. In that case stop here and keep your core, or go back.
+   ```bash
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     cd "${CORE:?}"
+     git fetch
+     pin="$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
+     if ! git merge-base --is-ancestor HEAD "${pin:?}"; then
+       echo "STOP: your core is not older than the pinned version ${pin:?}"
+       exit 1
+     fi
+     git checkout "${pin:?}"
+     if ! [ "${SRC:?}/sql" -ef "${CORE:?}/sql" ]; then
+       cp -a "${CORE:?}/sql/." "${SRC:?}/sql/"
+     fi
+     echo "Step 5 done"
+   )
+   ```
+6. **Build and install.** The old dashboard download is deleted first, or the old dashboard program is kept. The install writes the core's own `bnetserver.cert.pem` and `bnetserver.key.pem` into the program folder, so the block puts yours back afterwards.
+   ```bash
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     cd "${CORE:?}"
+     rm -rf "${CORE:?}/build/tortoise-observability"
+     cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+     cmake --build build -j"$(nproc)"
+     cmake --install build
+     for file in bnetserver.cert.pem bnetserver.key.pem; do
+       if [ -f "${BACKUP:?}/bin/$file" ]; then
+         cp -a "${BACKUP:?}/bin/$file" "${BIN:?}/$file"
+       fi
+     done
+     echo "Step 6 done"
+   )
+   ```
+7. **Copy the module's SQL** and make sure all three databases have their include row. Servers set up from an older page often have no row for `hotfixes`. The paths in the rows are the same whatever your databases are called.
+   ```bash
+   ( set -eu
+     module="${CORE:?}/src/modules/TortoiseBots/forever/sql"
+     mkdir -p "${SRC:?}/sql/tortoisebots"
+     cp -a "${module:?}/world" "${module:?}/characters" "${module:?}/hotfixes" "${SRC:?}/sql/tortoisebots/"
+     if [ "${WORLD_DB:?}" != world ]; then   # three files name the database `world`
+       sed -i 's/`world`\.//g' "${SRC:?}"/sql/tortoisebots/world/2026_11_23_00_tortoisebots_travelnodes.sql \
+         "${SRC:?}"/sql/tortoisebots/world/2026_11_24_00_tortoisebots_zonelevels.sql \
+         "${SRC:?}"/sql/tortoisebots/world/2026_12_03_00_tortoisebots_new_zone_levels.sql
+     fi
+     mysql "${WORLD_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/world', 'RELEASED')"
+     mysql "${CHARACTERS_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/characters', 'RELEASED')"
+     mysql "${HOTFIXES_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/hotfixes', 'RELEASED')"
+     echo "Step 7 done"
+   )
+   ```
+   If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
+8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
+9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
+   ```bash
+   python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
+     --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \
+     --world-db "${WORLD_DB:?}" --characters-db "${CHARACTERS_DB:?}" --hotfixes-db "${HOTFIXES_DB:?}"
+   ```
+   It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
+10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
+
+    | Log line | Meaning |
+    | :--- | :--- |
+    | `Updating World database...` (and the other databases) | The updater is at work. |
+    | `>> Applying update "..."` | A new file runs. |
+    | `>> Re-hashing update "..." (only comment lines changed)` | Normal: nothing is run. |
+    | `>> Reapplying update "..."` | The core runs a changed file again. Normal if the start goes on. |
+    | `Missing name ... in config file ...` | A setting your file does not have; the built-in default is used. Expect about 200 such lines. They name `worldserver.conf` also for keys that belong in `tortoisebots.conf`. |
+    | `Applying of file '...' to database '...' failed` or `Could not update the ... database` | **The update failed** and the server stops. Keep the log and go back (below). |
+    | `World initialized in ...` | The server is up. |
+
+11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 again: it must now say that the updater would run no module SQL file. Then log in and check one character and one bot.
+
+### Going back
+
+This returns the server to the moment of the backup: everything played since then is lost. Allow time: reloading the databases can take 20 minutes or more.
+
+1. Stop worldserver and bnetserver.
+2. Set the names from the start of [Updating](#updating) again. `BACKUP` is the folder step 2 made: write its name out, for example `BACKUP=~/tortoisebots-backup-2026-01-31`, with your date.
+3. Replace all four databases. They are dropped first: loading a backup over an updated database leaves the new tables behind. Nothing is dropped unless the backup is complete.
+   ```bash
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       test -s "${BACKUP:?}/db/$db.sql"
+     done
+     for db in "${AUTH_DB:?}" "${CHARACTERS_DB:?}" "${WORLD_DB:?}" "${HOTFIXES_DB:?}"; do
+       mysql -e "DROP DATABASE IF EXISTS \`$db\`"
+       mysql < "${BACKUP:?}/db/$db.sql"
+     done
+     echo "Databases are back"
+   )
+   ```
+4. Put back the programs, the config files and the SQL folder. The SQL folder of the update is kept beside it under a dated name.
+   ```bash
+   ( set -eu
+     test -f "${BACKUP:?}/complete"
+     cp -a "${BACKUP:?}/bin/." "${BIN:?}/"
+     cp -a "${BACKUP:?}/conf/." "${CONF:?}/"
+     core="$(cat "${BACKUP:?}/core-version")"
+     module="$(cat "${BACKUP:?}/module-version")"
+     git -C "${CORE:?}" checkout "${core:?}"
+     git -C "${CORE:?}/src/modules/TortoiseBots" checkout "${module:?}"
+     if [ -d "${SRC:?}/sql" ]; then
+       mv "${SRC:?}/sql" "${SRC:?}/sql.updated-$(date +%Y-%m-%d-%H%M%S)"
+     fi
+     cp -a "${BACKUP:?}/sql" "${SRC:?}/sql"
+     echo "Files are back"
+   )
+   ```
+5. Start the server. It must not apply any update. The realm can show as offline for a few minutes, until the bots have loaded; then log in.
+
+### Checking before a restart
+
+If you have copied new SQL under a world that is still running, check from the core root whether a restart would run it:
+
+```bash
+python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world running --db-defaults ~/.my.cnf \
+  --source-dir <SourceDirectory> --worldserver-conf <folder of worldserver.conf>/worldserver.conf
+```
+
+It only reads the core updater's tables (`updates_include`, `updates`) in the world, characters and hotfixes databases, and applies the updater's own rules to work out which module SQL files it would run at the next start. It never changes a database or stops a service. `ALLOW` (exit 0): the updater would run no module file, so restart. `REFUSE` (exit 1): it names each file the updater would run (not applied yet, changed, or a copy of an applied file that is still there), or the database it could not read (no connection, or no `updates_include` row). Then stop the world and start it as an offline update, so the updater applies the files at start, or apply them by hand and run the check again.
+- `--source-dir` is the worldserver's `SourceDirectory` as a path on this machine. The check then reads the copied files in `sql/tortoisebots/<database>`, which the updater really runs, and the other included folders. A running world requires this path because a stale or empty checkout could hide pending SQL. The old `--sql-dir` checkout override is no longer accepted. With `--world stopped` the same files are read when `--source-dir` is given: `CHECKED` (exit 0) lists what the next start will run. Without it, or when a database cannot be read, it says `NOT CHECKED` (exit 3): nothing is known about the SQL.
+- `--worldserver-conf` reads `Updates.Redundancy`, `Updates.AllowRehash` and `Updates.ArchivedRedundancy` from `worldserver.conf` and the `worldserver.conf.d` folder beside it, and no other key. Without it the core defaults (1, 1, 0) are assumed. A `TC_UPDATES_*` environment override set on the worldserver itself is not visible to the check.
+- Each of the three databases needs its `updates_include` row from [Delivering it through the core updater](#delivering-it-through-the-core-updater), including `('$/sql/tortoisebots/hotfixes', 'RELEASED')` in the hotfixes database ([`forever/sql/README.md`](../../forever/sql/README.md)). Without the row the check refuses every time, because the updater never delivers those files; a server that applies the SQL by hand has no such row and cannot use this check.
+- Use a private MySQL option file (owner-only permissions) with the user, password and host in a `[client]` section. For interactive use, `--ask-pass` prompts once without echo. Automation can also supply `UPDATE_PREFLIGHT_DB_PASS`. An explicit password overrides the environment, which overrides the option file. The legacy `--db-pass` still works but warns because process listings can expose it.
+- Use `--db-host` and `--db-user` to override connection settings. The database names default to `world`, `characters` and `hotfixes` (`--world-db` and so on). It needs the `pymysql` package.
+
+`.tb unported` lists the engine services the build still lacks.

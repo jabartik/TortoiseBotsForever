@@ -2,9 +2,14 @@
 #include "playerbot/strategy/Strategy.h"
 #include "playerbot/strategy/Multiplier.h"
 #include "playerbot/PullOpeningPolicy.h"
+#include "playerbot/policy/pull/DeadZonePullPolicy.h"
 
 namespace ai
 {
+    // Whether the step to (x, y) comes no nearer to another sleeping pack than its waking range and the margin
+    // (DeadZonePullPolicy.h; ReachTargetActions.cpp).
+    bool DeadZoneStepClear(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y);
+
     class PullStrategy : public Strategy
     {
     public:
@@ -15,6 +20,9 @@ namespace ai
 
         static PullStrategy* Get(PlayerbotAI* ai);
         static uint8 GetMaxPullTime() { return 15; }
+        // The weapon skill and the shoot spell for this weapon (Untrained, NoSpell or None): GetRangedBlocker's own read,
+        // also the ranged swap judgement's (RangedUpgradePolicy.h).
+        static PullRangedBlocker GetWeaponBlocker(PlayerbotAI* ai, ItemTemplate const* proto);
         const time_t& GetPullStartTime() const { return pullStartTime; }
 
         bool CanDoPullAction(Unit* target);
@@ -25,6 +33,8 @@ namespace ai
         virtual std::string GetPullActionName() const;
         std::string GetSpellName() const;
         float GetRange() const;
+        // A run's tank whose pull target stands inside the shot's dead zone (DeadZonePullPolicy.h).
+        DeadZonePull GetDeadZonePull(Unit* target) const;
         // The range of the ranged opening this bot would fire on a pull that opens from range (a pullback or a
         // `ranged` order), whatever command is active now: its pull spell, or for a "shoot" pull the equipped ranged
         // weapon's shot (bow/gun/crossbow/wand) when GetRangedBlocker passes. Read as GetRange reads it (the spell's
@@ -46,6 +56,11 @@ namespace ai
         // holds (the stand-pull leash, the ledge hold) exempt it while it is this pull's target.
         bool IsPullPlayerOrdered() const { return pullPlayerOrdered; }
         void NotePullPlayerOrdered(bool ordered) { pullPlayerOrdered = ordered; }
+        // How often this pull stopped the walking puller for his shot (PullShotStopReady); a new pull starts at 0.
+        uint32 GetPullShotStops() const { return pullShotStops; }
+        void NotePullShotStop() { ++pullShotStops; pullShotStopped = true; }
+        void ResetPullShotStops() { pullShotStops = 0; }        // a fight gives the pull its stops back
+        bool WasPullShotStopped() const { return pullShotStopped; }
         // Approach-headway clock (PullReachPolicy.h): NotePullApproach is fed
         // the tank-to-target distance while the pull has not landed; the pull
         // only times out after a full window without headway, or past the
@@ -91,6 +106,14 @@ namespace ai
         bool StationaryShotBlocked(Unit* target) const;
         // Ends the pull in place: the armed opener (an auto-repeat shot) is dropped too, so it cannot fire after the pull is gone.
         void CancelStationaryPull();
+        // A dead-zone pull dropped (DeadZonePull::Cancel): as above, and its target noted for the run, which takes it once.
+        void CancelDeadZonePull()
+        {
+            if (Unit* const target = GetTarget())
+                deadZoneCancelled = target->GetGUID();
+            CancelStationaryPull();
+        }
+        ObjectGuid TakeDeadZoneCancel() { ObjectGuid const was = deadZoneCancelled; deadZoneCancelled = ObjectGuid(); return was; }
         // How the commanded pull opens (decided on the first RequestPull):
         // wanted from range or not, and why. What the tank can actually do
         // about it is GetRangedBlocker / GetPullActionName.
@@ -161,6 +184,7 @@ namespace ai
     private:
         std::string pullActionName; //shoot
         std::string preActionName;
+        ObjectGuid deadZoneCancelled;
         bool pendingToStart;
         bool pullActionCompleted;
         bool reachPullAttempted;
@@ -177,6 +201,8 @@ namespace ai
         bool commandPullback;
         bool commandActive;
         bool pullPlayerOrdered;
+        uint32 pullShotStops;
+        bool pullShotStopped;
         // The order said `ranged`; and the opening decided from it, the
         // config and the mob (DecideOpening). Both live and die with the command.
         bool commandRangedOrder;

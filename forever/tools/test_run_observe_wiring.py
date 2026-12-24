@@ -50,14 +50,15 @@ class RunObserveWiring(unittest.TestCase):
     def test_tick_takes_the_cause_once_per_death(self):
         run = read("forever/src/host/run/TbRun.cpp")
         self.assertEqual(run.count("run::deathcause::Take(GuidKeyCompat(fallen->GetGUID()), nowMs, cause);"), 1)
-        self.assertEqual(run.count("NoteDeath(rec, nowMs, current, name);"), 1)
+        self.assertEqual(run.count("NoteDeath(rec, nowMs, current, name);"), 2)   # the tick, and the end's fight (an ended run has no tick)
         self.assertIn('NoteWithUnit(rec, nowMs, "death", step, unit,', run)
 
     def test_the_cause_table_is_guarded_for_map_threads(self):
         wrapper = read("forever/src/host/run/TbRunDeathCause.cpp")
         self.assertEqual(wrapper.count("std::mutex& TableMutex()"), 1)
-        # Both entries (the hook's record and the tick's take) hold the one lock.
-        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(TableMutex());"), 2)
+        # All entries (the hook's record, the tick's take and the policy tick's peek, #1265) hold the one lock.
+        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(TableMutex());"), 3)
+        self.assertIn("return PeekDeathCause(victim, nowMs, out);", wrapper)
         self.assertIn("RecordDeathCause(victim, std::move(cause));", wrapper)
         self.assertIn("return TakeDeathCause(victim, nowMs, out);", wrapper)
         # No production file reaches the unlocked primitives around the wrapper (the pure header defines them, the wrapper is the
@@ -81,7 +82,8 @@ class RunObserveWiring(unittest.TestCase):
     def test_absent_members_are_left_not_dead(self):
         run = read("forever/src/host/run/TbRun.cpp")
         self.assertIn('Note(rec, nowMs, "left", current, run::LeftWorldText(name));', run)
-        self.assertIn("if (!absent.count(name))\n            dead.insert(name);", run)
+        self.assertIn("run::DeadInWorld(f->deadNames, absent, spirit)", run)
+        self.assertIn("if (!absent.count(name))\n            dead.insert(name);", read("forever/src/host/run/TbRunObservePure.h"))
         self.assertIn("std::set<std::string> seenAbsent;", read("forever/src/host/run/TbRun.h"))
 
     def test_only_a_member_really_out_of_the_world_is_left(self):
@@ -112,7 +114,8 @@ class RunObserveWiring(unittest.TestCase):
         run = read("forever/src/host/run/TbRun.cpp")
         body = body_of(run, "void NoteMemberLeft(Player* member)")
         # The tick never reads this member again; its death is counted from the cause the kill hook recorded.
-        self.assertIn("if (!member->IsAlive() && !rec->seenDead.count(name))", body)
+        self.assertIn("if ((!member->IsAlive() || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION)) && !rec->seenDead.count(name))",
+                      body)
         self.assertIn("rec->seenDead.insert(name);", body)
         self.assertIn("++rec->deaths;", body)
         self.assertIn("NoteDeath(*rec, nowMs, current, name);", body)
@@ -140,8 +143,16 @@ class RunObserveWiring(unittest.TestCase):
 
     def test_wipe_uses_the_party_rule(self):
         run = read("forever/src/host/run/TbRun.cpp")
-        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));", run)
+        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), "
+                      "uint32(f->alive) - uint32(spirit.size()), playerAlive);", run)   # a Spirit of Redemption is dead
         self.assertNotIn("bool const wipe = f->total > 0 && f->alive == 0;", run)
+
+    def test_a_wipe_the_run_counted_reaches_the_report(self):
+        # #1265: a dungeon release revives at once, so the others are up again before the read that shows the last death.
+        run = read("forever/src/host/run/TbRun.cpp")
+        self.assertIn("++rec.wipesSeen;", run)
+        self.assertIn("run::ReportedWipes(rec.wipesSeen, run.wipes)", run)
+        self.assertNotIn("++rec.wipes;", run)
 
     def test_events_ring_holds_at_least_200_rows(self):
         header = read("forever/src/host/run/TbRun.h")

@@ -1104,6 +1104,7 @@
         deadSinceMs.clear();
       },
       host,
+      leftCol,
       bossCard,
       abilityStrip,
       partyList,
