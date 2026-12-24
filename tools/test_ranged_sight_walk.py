@@ -32,6 +32,7 @@ STUBS = r"""
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <list>
 #include <string>
 #include <vector>
@@ -233,6 +234,12 @@ static bool BossSeatVetoesReach(PlayerbotAI*, Player*) { return false; }
 static bool BossOwnerHoldsCasterReach(PlayerbotAI*, Player*, Unit*) { return false; }
 static bool LedgeHoldReachHeld(PlayerbotAI*, Player*, Unit*) { return false; }
 constexpr float ACTION_MOVE = 30.0f;
+}
+namespace G3D { struct Vector3 { float x = 0, y = 0, z = 0; }; }
+namespace ai
+{
+// No sleeping pack in these scenes: the healer walk's sleeper check (HealSightWalkWakes) lets every spot pass.
+static bool HealSightWalkWakes(PlayerbotAI*, Player*, WorldPosition const&, std::vector<G3D::Vector3> const*) { return false; }
 
 static bool gWalked = false;
 static float gToX = 0, gToY = 0;
@@ -246,6 +253,7 @@ public:
     Context* context;
     StandLeashSource leashSource = StandLeashSource();
     struct LeashSourceScope { LeashSourceScope(MovementAction&, StandLeashSource) {} };
+    std::function<bool(std::vector<G3D::Vector3> const&)> launchGuard;
     bool MoveTo(uint32, float x, float y, float, bool, bool, bool, bool, char const*)
     {
         gWalked = true;

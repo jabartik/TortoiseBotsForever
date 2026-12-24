@@ -549,12 +549,12 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
     // Members far off are said once: the run would otherwise start in silence and wait for them.
     if (Player* const spot = start.playerLed ? player : lead; spot && spot->GetGroup())
     {
-        std::vector<std::string> far;
+        std::vector<std::string> farOff;
         for (Group::MemberSlot const& slot : spot->GetGroup()->GetMemberSlots())
             if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && member != spot &&
                 (member->GetMap() != spot->GetMap() || member->GetExactDist(spot) > TortoiseBots::kEntrySummonYd))
-                far.push_back(member->GetName());
-        if (std::string const line = TortoiseBots::FarMembersLine(far); !line.empty())
+                farOff.push_back(member->GetName());
+        if (std::string const line = TortoiseBots::FarMembersLine(farOff); !line.empty())
             outcome.lines.push_back(PlayerWords("TortoiseBots: run start: " + line));
     }
     Emit(player, outcome);
