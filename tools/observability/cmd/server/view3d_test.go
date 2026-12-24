@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"tortoise-observability/internal/model"
+	"tortoise-observability/internal/plans"
 	"tortoise-observability/internal/ringbuf"
 	"tortoise-observability/internal/state"
 )
@@ -55,7 +57,7 @@ func view3DTestStore(t *testing.T) *state.Store {
 
 func TestView3DLiveHandler(t *testing.T) {
 	s := view3DTestStore(t)
-	h := view3DLiveHandler(s, nil)
+	h := view3DLiveHandler(s, nil, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/view3d/live?id=m70i5g2", nil)
 	rec := httptest.NewRecorder()
@@ -99,7 +101,7 @@ func TestView3DLiveHandler(t *testing.T) {
 
 func TestView3DLiveHandlerWaiting(t *testing.T) {
 	s := state.New(state.Config{BotTTL: 8 * time.Second}, ringbuf.New(16))
-	h := view3DLiveHandler(s, nil)
+	h := view3DLiveHandler(s, nil, nil)
 	rec := httptest.NewRecorder()
 	h(rec, httptest.NewRequest(http.MethodGet, "/api/view3d/live?id=m0i0", nil))
 	if rec.Code != http.StatusServiceUnavailable {
@@ -360,5 +362,67 @@ func TestApplyView3DCommanderDataWhyFacts(t *testing.T) {
 	}
 	if b.Attack != "c" || b.Target != "kept" || b.Why != "" || b.MC {
 		t.Errorf("rogue: %+v", b)
+	}
+}
+
+// planRows is a plan in memory: a move, a pull of two spawns of one creature and a later pull of another.
+type planRows struct{}
+
+func (planRows) Plan(context.Context, string) (plans.PlanRow, bool, error) {
+	return plans.PlanRow{Plan: "temple", Map: 70}, true, nil
+}
+func (planRows) Legs(context.Context, string) ([]plans.LegRow, error) { return nil, nil }
+func (planRows) Steps(context.Context, string) ([]plans.StepRow, error) {
+	return []plans.StepRow{
+		{Seq: 1, Kind: "move", X: 0},
+		{Seq: 2, Kind: "pull", X: 0, Entries: "10"},
+		{Seq: 3, Kind: "pull", X: 100, Entries: "20"},
+	}, nil
+}
+func (planRows) Templates(context.Context, []uint32) ([]plans.TemplateRow, error) {
+	return []plans.TemplateRow{{Entry: 10, Name: "Murk Worm"}, {Entry: 20, Name: "Whelp"}}, nil
+}
+func (planRows) Spawns(context.Context, uint32, []uint32) ([]plans.SpawnRow, error) {
+	return []plans.SpawnRow{{GUID: 501, ID: 10, X: 1}, {GUID: 502, ID: 10, X: 2}, {GUID: 601, ID: 20, X: 100}}, nil
+}
+
+// The frame of a run on a pull step names the spawns the plan expects there, and only there.
+func TestApplyView3DExpected(t *testing.T) {
+	svc := plans.NewService(planRows{})
+	frameAt := func(step uint32, kind string, mapID uint32) model.View3DFrame {
+		return model.View3DFrame{State: "live", MapID: mapID, Run: &model.View3DRun{Plan: "temple", Step: step, Kind: kind}}
+	}
+	frame := frameAt(2, "pull", 70)
+	applyView3DExpected(context.Background(), &frame, svc)
+	if len(frame.Run.Expected) != 2 || frame.Run.Expected[0].Spawn != 501 || frame.Run.Expected[1].Spawn != 502 ||
+		frame.Run.Expected[0].Name != "Murk Worm" || frame.Run.Expected[0].Entry != 10 || frame.Run.Expected[1].X != 2 {
+		t.Fatalf("expected pack: %+v", frame.Run.Expected)
+	}
+	for name, f := range map[string]model.View3DFrame{
+		"a move step": frameAt(1, "move", 70), "another map": frameAt(2, "pull", 71),
+		"a plan that changed under the run": frameAt(1, "pull", 70),
+	} {
+		applyView3DExpected(context.Background(), &f, svc)
+		if len(f.Run.Expected) != 0 {
+			t.Errorf("%s: %+v", name, f.Run.Expected)
+		}
+	}
+	frame = frameAt(2, "pull", 70)
+	applyView3DExpected(context.Background(), &frame, nil) // no world database: nothing is claimed
+	if len(frame.Run.Expected) != 0 {
+		t.Error("no plans, no pack")
+	}
+}
+
+// A mob's spawn id (module field sp) reaches its unit, the one key the expected pack is matched by.
+func TestApplyView3DCommanderDataSpawn(t *testing.T) {
+	frame := model.View3DFrame{State: "live", MapID: 70, Total: 1, Shown: 1, Units: []model.View3DUnit{{ID: "1", Name: "Tank"}}}
+	var binding model.CommanderBinding
+	if err := json.Unmarshal([]byte(`{"commander":"Lead","bots":[{"name":"Tank","guid":1}],"mobs":[{"id":"900001","name":"Murk Worm","sp":501}]}`), &binding); err != nil {
+		t.Fatal(err)
+	}
+	applyView3DCommanderData(&frame, model.CommandersView{Fresh: true, Commanders: []model.CommanderBinding{binding}})
+	if len(frame.Units) != 2 || frame.Units[1].Spawn != 501 {
+		t.Fatalf("units: %+v", frame.Units)
 	}
 }

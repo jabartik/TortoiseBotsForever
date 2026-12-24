@@ -336,6 +336,7 @@ void TestUnitInfo()
     boss.rank = 'b';
     boss.cc = 'f';
     boss.cast = "Chain Lightning";
+    boss.spawn = 40123;
     b.mobs.push_back(boss);
     MobInfo plain = Mob(6, "Rat");
     plain.rank = 'x';
@@ -353,6 +354,7 @@ void TestUnitInfo()
     Check(AttackKind(true, true, true) == 'r' && AttackKind(false, true, true) == 'm' && AttackKind(false, true, false) == 'c' &&
               AttackKind(false, false, true) == 0,
         "shooting, swinging, out of melee reach, or no attack");
+    Check(Count(json, "\"sp\":") == 1 && Has(json, "\"sp\":40123"), "a creature's spawn id, only where it has one");
     Check(Has(json, "\"lvl\":47") && Has(json, "\"rank\":\"b\"") && Has(json, "\"cast\":\"Chain Lightning\""), "a mob's level, rank and cast");
     Check(Count(json, "\"rank\":") == 1 && Count(json, "\"lvl\":") == 1, "an ordinary mob has no rank or level field");
     Check(Count(json, "\"cc\":") == 2, "unknown crowd-control letters are left out");
@@ -377,8 +379,6 @@ void TestUnitInfo()
         x.extra.targetName = std::string(90, 't');
         x.extra.attack = 'm';
         x.extra.why = std::string(90, 'w');
-        if (i == 0)
-            x.extra.trace = std::string(300, 'y'); // one trace runs per server, so one row in a binding carries it
         big.bots.push_back(x);
     }
     for (int i = 0; i < 8; ++i)
@@ -397,6 +397,7 @@ void TestUnitInfo()
         m.castLeftMs = 5000;
         m.castTotalMs = 5000;
         m.castTarget = 0xFFFFFFFFFFFFFFFFull;
+        m.spawn = 9999999; // spawn ids of the world database stay well under eight digits
         m.hasShape = true;
         m.shape.kind = TortoiseBots::SpellShape::Kind::Line;
         m.shape.length = 151.53f;
@@ -409,6 +410,7 @@ void TestUnitInfo()
         big.mobs.push_back(m);
     }
     std::vector<BindingInfo> many(kMaxBindings + 3, big);
+    many[0].bots[0].extra.trace = std::string(300, 'y'); // one trace runs per server, so one row of the report carries it
     std::string const worst = BuildPayload(9, 1, 1, 1, many);
     Check(!Has(worst, std::string(kMaxActionName + 1, 'a')) && !Has(worst, std::string(kMaxCastName + 1, 'c')) &&
               !Has(worst, std::string(kMaxTargetName + 1, 't')),

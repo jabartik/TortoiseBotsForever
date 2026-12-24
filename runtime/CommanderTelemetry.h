@@ -419,6 +419,7 @@ struct MobInfo
 {
     uint64_t id = 0;       // raw guid (a decimal string on the wire: 64 bits do not fit a JSON number)
     uint32_t entry = 0;
+    uint32_t spawn = 0;    // the creature's spawn id in the world database, 0 = none (a summoned unit)
     std::string name;
     uint32_t hpPct = 0;
     uint32_t hp = 0;       // current health
@@ -912,8 +913,10 @@ inline std::string CleanFlagLetters(std::string const& flags)
 // per-datagram cap).
 inline void AppendMobJson(std::ostringstream& ss, MobInfo const& m, bool overlay = true)
 {
-    ss << "{\"id\":\"" << m.id << "\",\"entry\":" << m.entry
-       << ",\"name\":\"" << JsonEscape(Clip(m.name, kMaxMobName)) << "\""
+    ss << "{\"id\":\"" << m.id << "\",\"entry\":" << m.entry;
+    if (m.spawn)
+        ss << ",\"sp\":" << m.spawn;
+    ss << ",\"name\":\"" << JsonEscape(Clip(m.name, kMaxMobName)) << "\""
        << ",\"hp\":" << m.hpPct;
     if (m.maxHp)
         ss << ",\"mhp\":" << m.maxHp << ",\"chp\":" << m.hp;

@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- 3D fight view: while a run stands on a pull or boss step, the creatures the plan expects are ringed, and the Run box says how many joined and which are missing, matched by spawn id ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - 3D fight view: a clicked bot says in its first line whether it attacks and, when it does not, why (crowd control, drinking, a refused cast, out of melee reach, the passive strategy, its AI off); where the feed has no reason it says so, and a running `.tb why` trace shows its newest tick there. The dashboard's bot rows carry the newest action and its verdict again ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - 3D fight view: the Run box and the marks list stay on screen while a unit's panel is open; on a phone held sideways the run's state and reason show at once, the header buttons stay reachable and everything is large enough to tap; marks on the same spot open one by one; a death seen after a break in watching reads `noticed at` ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)

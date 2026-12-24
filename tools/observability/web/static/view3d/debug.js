@@ -151,10 +151,43 @@
     let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
     let still = null, pull = null, switched = new Map();
     let heard = new Map(); // a member's death event -> when the page first saw it
+    let pack = null; // the expected pack of the step the run stands on
     let gap = null; // the row of the hole the feed is still in
 
     function reset() {
       prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map(); gap = null;
+      pack = null;
+    }
+    // The pack the plan expects on this step against the units in view, matched by spawn id only. A spawn that fought
+    // the party stays joined; one seen dead that never fought is dead; the rest are missing.
+    function trackPack(run, units, engaged, nowMs) {
+      const expected = run && Array.isArray(run.expected) ? run.expected : [];
+      if (!expected.length) { pack = null; return; }
+      const key = run.plan + "|" + run.step;
+      if (!pack || pack.key !== key) pack = { key, joined: new Set(), dead: new Set(), since: nowMs };
+      const bySpawn = new Map();
+      for (const u of units) {
+        if (!u.spawn) continue;
+        if (u.dead) pack.dead.add(u.spawn);
+        if (!bySpawn.has(u.spawn) || !u.dead) bySpawn.set(u.spawn, u);
+      }
+      for (const [mob] of engaged) if (mob.spawn) pack.joined.add(mob.spawn);
+      pack.cut = !!run.expected_cut;
+      pack.rows = expected.map((e) => {
+        const u = bySpawn.get(e.spawn);
+        const state = pack.joined.has(e.spawn) ? "joined" : pack.dead.has(e.spawn) ? "dead" : "missing";
+        return { spawn: e.spawn, name: clean(e.n || (u && u.name) || "unknown creature", 48), state, id: u ? String(u.id) : "",
+          x: e.x, y: e.y, z: e.z };
+      });
+    }
+    function packView() {
+      if (!pack) return null;
+      const count = (state) => pack.rows.filter((r) => r.state === state).length;
+      return {
+        expected: pack.rows.length, joined: count("joined"), dead: count("dead"), missing: count("missing"), cut: pack.cut,
+        rows: pack.rows,
+        late: marks.filter((m) => m.kind === "late" && m.at >= pack.since).map((m) => m.title.replace(/ joined late$/, "")),
+      };
     }
     function add(kind, at, pos, title, reason) {
       const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
@@ -305,6 +338,8 @@
         add("switch", nowMs, posOf(victim), clean(mob.name, 48) + " left " + clean(old.name, 48), "Now on " + clean(victim.name, 48));
       }
 
+      trackPack(run, units, engaged, nowMs);
+
       const next = new Map();
       for (const u of units) {
         const victim = u.target ? Core.resolveTarget(u, units, byId) : null;
@@ -315,10 +350,27 @@
 
     return {
       push,
+      pack: packView,
       marks: () => marks,
       version: () => version,
       clear() { marks = []; version++; reset(); },
     };
+  }
+
+  // The expected pack in words, under the run's reason.
+  function packLines(pack) {
+    if (!pack) return [];
+    const list = (rows) => {
+      const names = rows.slice(0, 6).map((r) => r.name + (r.id ? "" : " (not in view)"));
+      return names.join(", ") + (rows.length > 6 ? " and " + (rows.length - 6) + " more" : "");
+    };
+    const out = ["Pull: expected " + pack.expected + " · joined " + pack.joined + " · missing " + pack.missing +
+      (pack.dead ? " · dead before joining " + pack.dead : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
+    const missing = pack.rows.filter((r) => r.state === "missing");
+    if (missing.length) out.push("missing: " + list(missing));
+    if (pack.late.length) out.push("joined late: " + pack.late.slice(0, 6).join(", ") +
+      (pack.late.length > 6 ? " and " + (pack.late.length - 6) + " more" : ""));
+    return out;
   }
 
   // What the picture lacks, in words, so a guess is not read as a fact.
@@ -350,9 +402,10 @@
     runBox.hidden = marksBox.hidden = true;
     let runSig = "", marksSig = "", factsSig = "", openMark = 0, openRow = null, last = null;
 
-    function renderRun(run, notes) {
+    function renderRun(run, notes, pack) {
       const r = runLines(run);
-      const sig = JSON.stringify([r, notes]);
+      const packed = r ? packLines(pack) : [];
+      const sig = JSON.stringify([r, notes, packed]);
       if (sig === runSig) return;
       runSig = sig;
       runBox.hidden = !r && !notes.length;
@@ -364,6 +417,7 @@
         line(runBox, "v3d-run-where", r.where);
         if (r.current) line(runBox, "v3d-run-where", r.current);
         if (r.reason) line(runBox, "v3d-run-reason", r.reason);
+        for (const t of packed) line(runBox, "v3d-run-pack", t);
         for (const t of r.next) line(runBox, "v3d-run-next", "next " + t);
         if (!r.next.length) line(runBox, "v3d-run-next", "next steps unknown");
       }
@@ -424,7 +478,7 @@
       update(view) {
         last = view;
         const byId = new Map((view.units || []).map((u) => [String(u.id), u]));
-        renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing));
+        renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing), view.pack);
         renderMarks(view.marks, view.version);
         const unit = view.popoverId ? byId.get(String(view.popoverId)) || null : null;
         renderFacts(unit, byId, unit ? view.history(unit.id) : []);

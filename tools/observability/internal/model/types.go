@@ -715,6 +715,7 @@ type View3DUnit struct {
 	Moving bool   `json:"moving,omitempty"`
 	// Why a bot attacks or not: the engine's state letter (c n d r), its attack (m c r, see CommanderBot), the refusal
 	// code, the `.tb why` tick, charmed, why its AI does not run, and which strategy lists hold "passive" (co, nc).
+	Spawn   uint32 `json:"spawn,omitempty"` // a creature's spawn id, what the expected pack is matched by
 	State   string `json:"st,omitempty"`
 	Attack  string `json:"atk,omitempty"`
 	Why     string `json:"why,omitempty"`
@@ -1122,6 +1123,7 @@ type CommanderMob struct {
 	Rank     string   `json:"rank,omitempty"`   // b boss, e elite, r rare; empty: an ordinary unit
 	CC       string   `json:"cc,omitempty"`     // s stunned, c confused (polymorph, sleep), f fleeing, r rooted; empty: free
 	Cast     string   `json:"cast,omitempty"`   // the spell it is casting right now
+	Spawn    uint32   `json:"sp,omitempty"`     // its spawn id in the world database; absent for a summoned unit or an older module
 
 	// The boss overlay (fight debugger phase 2), from a module that reports it and only on boss and elite units: where the
 	// unit faces, the cast it runs and the area that spell covers.
@@ -1640,6 +1642,21 @@ type View3DRun struct {
 	Note      string          `json:"note,omitempty"`
 	Commander string          `json:"commander,omitempty"`
 	PlanSteps []View3DRunStep `json:"plan_steps,omitempty"`
+	// The spawns the plan expects in the pull or boss step the run is on (from the world database's plan rows, not from the
+	// module); ExpectedCut says the plan's lists were cut short, so the pack may hold more.
+	Expected    []View3DExpected `json:"expected,omitempty"`
+	ExpectedCut bool             `json:"expected_cut,omitempty"`
+}
+
+// View3DExpected is one creature spawn a pull step expects: the database spawn id (what a unit's spawn is compared with),
+// its entry and name, and where it spawns.
+type View3DExpected struct {
+	Spawn uint32  `json:"spawn"`
+	Entry uint32  `json:"e"`
+	Name  string  `json:"n,omitempty"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Z     float64 `json:"z"`
 }
 
 // View3DRunStep is one step of the plan: i is its 1-based index (compare with View3DRun.Step), k its kind

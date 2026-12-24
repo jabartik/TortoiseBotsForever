@@ -7005,11 +7005,13 @@ function updateDebugPanels(units) {
     popoverId: state.popoverUnitId,
     history: decisionLog.get,
     marks: watcher.marks(),
+    pack: watcher.pack(),
     hasGround: groundState(),
     artMissing: state.miniNone,
     version: watcher.version(),
   });
   syncMarkSprites();
+  syncPackRings(run && units && units.length ? watcher.pack() : null);
 }
 
 // False once a map has had time to load and no ground of any kind came; the demo draws its own floor.
@@ -7084,6 +7086,40 @@ function syncMarkSprites() {
     sp.renderOrder = m.id === open ? 6.6 : 6.5;
     sp.userData.mark = m.id;
     markGroup.add(sp);
+  }
+  invalidate();
+}
+
+// The expected pack's outlines: a ring under each spawn the plan expects on the running pull step, where the unit is, or at
+// its spawn place when it is not in view. Green joined, amber in view but not fighting, grey not in view.
+const packGroup = new THREE.Group();
+scene.add(packGroup);
+const packRingGeo = new THREE.RingGeometry(0.9, 1.15, 32).rotateX(-Math.PI / 2);
+const packMats = new Map([["joined", 0x4ade80], ["waiting", 0xf5b041], ["unseen", 0x94a3b8]].map(([k, color]) =>
+  [k, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false })]));
+let packSig = "";
+
+function syncPackRings(pack) {
+  const spots = [];
+  if (pack) {
+    const seen = new Map(sceneUnitsArr.map((m) => [String(m.id), m]));
+    for (const r of pack.rows) {
+      if (r.state === "dead") continue;
+      const m = r.id ? seen.get(r.id) : null;
+      const p = m || Core.worldPos(r.x, r.y, r.z);
+      spots.push([r.state === "joined" ? "joined" : m ? "waiting" : "unseen",
+        Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, Math.round(p.z * 2) / 2]);
+    }
+  }
+  const sig = JSON.stringify(spots);
+  if (sig === packSig) return;
+  packSig = sig;
+  for (const ring of packGroup.children.slice()) packGroup.remove(ring);
+  for (const [look, x, y, z] of spots) {
+    const ring = new THREE.Mesh(packRingGeo, packMats.get(look));
+    ring.position.set(x, y + 0.1, z);
+    ring.renderOrder = 4;
+    packGroup.add(ring);
   }
   invalidate();
 }

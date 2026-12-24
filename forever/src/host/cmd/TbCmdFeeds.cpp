@@ -634,6 +634,7 @@ bool FillMob(Player* lead, Unit* unit, CT::MobInfo& mob)
         mob.victim = RawOf(victim->GetGUID());
     mob.reaction = lead->IsHostileTo(unit) ? 'h' : lead->IsFriendlyTo(unit) ? 'f' : 'n';
     Creature* creature = unit->ToCreature();
+    mob.spawn = creature ? uint32(creature->GetSpawnId()) : 0;
     CreatureTemplate const* info = creature ? creature->GetCreatureTemplate() : nullptr;
     uint32 const rank = info ? uint32(info->Classification) : 0;
     bool const binds = info && (info->flags_extra & CREATURE_FLAG_EXTRA_INSTANCE_BIND);

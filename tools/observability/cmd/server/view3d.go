@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"tortoise-observability/internal/model"
+	"tortoise-observability/internal/plans"
 	"tortoise-observability/internal/scene3d"
 	"tortoise-observability/internal/state"
 )
@@ -105,7 +107,7 @@ func view3DStateHandler(store *state.Store) http.HandlerFunc {
 // The frame is a projection of the snapshot the world thread already built, so
 // a poll costs no world-thread work, no database read and no new datagram. The
 // component treats a non-live answer as "no serve" and clears its markers.
-func view3DLiveHandler(store *state.Store, live view3DLiveSource) http.HandlerFunc {
+func view3DLiveHandler(store *state.Store, live view3DLiveSource, planSvc *plans.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rawID := strings.TrimSpace(r.URL.Query().Get("id"))
 		var mapID, instance, focus uint32
@@ -129,6 +131,7 @@ func view3DLiveHandler(store *state.Store, live view3DLiveSource) http.HandlerFu
 		commanders := store.Commanders()
 		applyView3DCommanderData(&frame, commanders)
 		applyView3DCombat(&frame, commanders, live)
+		applyView3DExpected(r.Context(), &frame, planSvc)
 		resolveView3DTargets(&frame)
 		focusGuid, _ := strconv.ParseUint(frame.Focus, 10, 32)
 		frame.Agent = view3DLiveID(mapID, instance, uint32(focusGuid))
@@ -140,6 +143,38 @@ func view3DLiveHandler(store *state.Store, live view3DLiveSource) http.HandlerFu
 		}
 		writeJSON(w, frame)
 	}
+}
+
+// view3DMaxExpected caps the expected pack of one frame.
+const view3DMaxExpected = 40
+
+// applyView3DExpected names the spawns the plan expects while the run stands on a pull or boss step: the plan's mobs of
+// that step (plans.Build matched them by entry and spawn place). Without a world database, for another map, or when the
+// plan read now no longer has a pack at that step, nothing is named.
+func applyView3DExpected(ctx context.Context, frame *model.View3DFrame, svc *plans.Service) {
+	run := frame.Run
+	if svc == nil || run == nil || (run.Kind != "pull" && run.Kind != "boss") {
+		return
+	}
+	plan, err := svc.Get(ctx, run.Plan)
+	if err != nil || plan == nil || plan.Map != frame.MapID {
+		return
+	}
+	step := int(run.Step)
+	if plans.FightPack(plan, run.Step, 0, nil) != step {
+		return
+	}
+	for _, m := range plan.Mobs {
+		if m.Step != step {
+			continue
+		}
+		if len(run.Expected) >= view3DMaxExpected {
+			run.ExpectedCut = true
+			break
+		}
+		run.Expected = append(run.Expected, model.View3DExpected{Spawn: m.GUID, Entry: m.E, Name: m.N, X: m.X, Y: m.Y, Z: m.Z})
+	}
+	run.ExpectedCut = run.ExpectedCut || plan.Truncated
 }
 
 // view3DSceneHandler answers the scene request with no navigation mesh. This
@@ -488,7 +523,7 @@ func applyView3DCommanderData(frame *model.View3DFrame, view model.CommandersVie
 				ID: mob.ID, Name: mob.Name, Kind: kind, Level: mob.Level,
 				X: mob.X, Y: mob.Y, Z: z, HP: hp, MaxHP: maxHP,
 				Target: mob.Victim, Action: mob.Cast, Dead: strings.Contains(mob.Flags, "d"),
-				Rank: view3DRank(mob.Rank), Shape: mob.Shape, ZApprox: zApprox, CC: mob.CC,
+				Rank: view3DRank(mob.Rank), Shape: mob.Shape, ZApprox: zApprox, CC: mob.CC, Spawn: mob.Spawn,
 			}
 			for _, a := range mob.Auras {
 				unit.Auras = appendView3DAura(unit.Auras, view3DAura(a, false))

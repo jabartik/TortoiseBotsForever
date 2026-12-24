@@ -330,3 +330,52 @@ api.applyAnswer(frame([unit(), { ...healer, dead: true }, { ...mate, dead: true 
 assert.match(boxText("v3d-marks-panel"), /noticed at \d\d:\d\d:\d\d · Druid died/);
 console.log("PASS review round");
 assert.deepEqual(view.errors, []);
+
+// ---- the expected pack of a running pull step: matched by spawn, never by name (#1274 B)
+{
+  const expected = [
+    { spawn: 501, e: 10, n: "Murk Worm", x: 30, y: 0, z: 0 },
+    { spawn: 502, e: 10, n: "Murk Worm", x: 32, y: 0, z: 0 },
+    { spawn: 503, e: 11, n: "Whelp", x: 34, y: 0, z: 0 },
+  ];
+  const pullRun = { plan: "temple", state: "running", step: 156, steps: 400, kind: "pull", phase: "engage", expected };
+  const mob = (id, spawn, over) => ({ id, spawn, name: "Murk Worm", kind: "hostile", x: 6, y: 1, z: 0, hp: 50, max_hp: 100, ...over });
+  const kept = api.Core.normalizeRun(pullRun);
+  assert.equal(kept.expected.length, 3, "the run keeps the expected pack");
+  assert.equal(api.Core.normalizeRun(run).expected.length, 0);
+  const tank = unit();
+  const mage = unit({ id: "3", name: "Mage", role: "dps", kind: "party" });
+  const w2 = Debug.createWatcher(40);
+  w2.push({ units: [tank, mage, mob("901", 501), mob("955", 999, { target: "1" })], run: kept }, 1000);
+  let p = w2.pack();
+  assert.deepEqual([p.expected, p.joined, p.dead, p.missing], [3, 0, 0, 3], "a unit with the same name and another spawn is not it");
+  assert.deepEqual([...p.rows].map((r) => r.id), ["901", "", ""]);
+  w2.push({ units: [tank, mage, mob("901", 501, { target: "1" }), mob("902", 502, { dead: true }), mob("955", 999, { target: "1" })], run: kept }, 2000);
+  p = w2.pack();
+  assert.deepEqual([p.expected, p.joined, p.dead, p.missing], [3, 1, 1, 1]);
+  w2.push({ units: [tank, mage, mob("901", 501, { dead: true })], run: kept }, 3000);
+  assert.equal(w2.pack().joined, 1, "a mob that fought stays joined");
+  w2.push({ units: [tank, mage, mob("901", 501, { target: "1" }), mob("977", 888, { name: "Stray", target: "3" })], run: kept }, 9000);
+  w2.push({ units: [tank, mage, mob("901", 501, { target: "1" }), mob("978", 889, { name: "Roamer", target: "3" })], run: kept }, 10000);
+  assert.ok([...w2.pack().late].some((n) => n.includes("Roamer")), "the late adds of this pull stand beside the pack");
+  w2.push({ units: [tank, mage], run: api.Core.normalizeRun({ ...pullRun, step: 160, expected: [expected[2]] }) }, 11000);
+  p = w2.pack();
+  assert.deepEqual([p.expected, p.joined, [...p.late].length], [1, 0, 0], "another step starts afresh");
+  w2.push({ units: [tank, mage], run: api.Core.normalizeRun(run) }, 12000);
+  assert.equal(w2.pack(), null, "no expected pack, nothing is listed");
+
+  api.applyAnswer(frame([tank, mage, mob("901", 501, { target: "1" }), mob("902", 502)], { run: pullRun }));
+  assert.match(boxText("v3d-run-panel"), /Pull: expected 3 · joined 1 · missing 2/);
+  assert.match(boxText("v3d-run-panel"), /missing: Murk Worm, Whelp \(not in view\)/);
+  assert.equal(api.packGroup.children.length, 3, "one outline per expected spawn");
+  const places = api.packGroup.children.map((c) => Math.round(c.position.x));
+  assert.deepEqual([...places], [6, 6, 34], "a unit in view is outlined where it is, the others at their spawn");
+  const before = api.packGroup.children[0];
+  api.tick();
+  assert.equal(api.packGroup.children[0], before, "unchanged data is not redrawn");
+  api.applyAnswer(frame([tank, mage], { run }));
+  assert.equal(api.packGroup.children.length, 0);
+  assert.doesNotMatch(boxText("v3d-run-panel"), /Pull:/);
+  assert.deepEqual(view.errors, []);
+  console.log("PASS expected pack: by spawn, joined, dead, missing, late adds, outlines");
+}

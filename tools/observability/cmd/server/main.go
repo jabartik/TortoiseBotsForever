@@ -952,7 +952,7 @@ func main() {
 	// component's own slot picker. /api/state is that picker's contract in the agent's dashboard; a request adds no
 	// world-thread work and no database read.
 	mux.HandleFunc("GET /api/state", requireAuth(view3DStateHandler(store)))
-	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore)))
+	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore, planSvc)))
 	mux.HandleFunc("GET /api/view3d/scene", requireAuth(view3DSceneHandler(agentURL)))
 	mux.HandleFunc("GET /api/view3d/vmap", requireAuth(view3DVmapHandler(agentURL)))
 	mux.HandleFunc("GET /api/view3d/records", requireAuth(func(w http.ResponseWriter, r *http.Request) {
