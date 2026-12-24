@@ -849,5 +849,6 @@ namespace ai
         static bool IsNotMagmaSlime(const WorldPosition& dest, Unit* jumper);
 
         ai::JumpRetryPause retryPause; // this bot's wait after a failed try of this kind (follow, chase, position)
+        ai::JumpSearchResume directionResume; // where its last try stopped among the directions
     };
 }

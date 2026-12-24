@@ -8094,16 +8094,15 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         for (float const outYd : { 1.0f, 4.0f })
             ring(hazardCenter.getX(), hazardCenter.getY(), botPos.getZ(), radius + outYd);
         for (FollowTrailPoint const& point : ai->GetOwnTrail()) // the way he came
-            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, true });
+            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, true, true });
         spots.push_back(AoeLineExit{ anchorX, anchorY, anchorZ, 0.0f, true });
         for (float const yd : { 3.0f, 6.0f, 7.9f, 12.0f, 18.0f })
             ring(anchorX, anchorY, anchorZ, yd);
         std::vector<WorldPosition> way;
         bool overLine = false; // the ledge line serves against sleeping packs, not against life
         AoeQueryBudget reads;
-        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one try. A spot that failed
-        // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
-        auto const free = [&](std::size_t i)
+        // The cheap tests of a spot, with its floor.
+        auto const clear = [&](std::size_t i)
         {
             AoeLineExit& spot = spots[i];
             float z = 0.0f;
@@ -8114,10 +8113,37 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 AoeEndNearSleeper(sleepers, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() }, AoePoint{ spot.x, spot.y, z }))
                 return spot.free = false;
             spot.z = z;
-            WorldPosition const to(bot->GetMapId(), spot.x, spot.y, z);
-            if (!reads.Take())
+            return true;
+        };
+        // The way the bot came: its own few path reads, each path kept for this decision.
+        AoeTrailWalks trail{ botPos.getX(), botPos.getY(), botPos.getZ(), anchorX, anchorY, radius, PlayerbotAI::IsTank(bot) };
+        std::map<std::size_t, std::vector<WorldPosition>> trailWays;
+        auto const walk = [&](std::size_t i)
+        {
+            if (!clear(i))
+                return -1.0f;
+            return trail.Of(i, spots[i], [&]
+            {
+                WorldPosition const to(bot->GetMapId(), spots[i].x, spots[i].y, spots[i].z);
+                std::vector<WorldPosition>& route = trailWays[i];
+                route = botPos.getPathTo(to, bot);
+                return to.isPathTo(route) ? AoeWayLength(wayTo(route)) : -1.0f;
+            });
+        };
+        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one try. A spot that failed
+        // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
+        auto const free = [&](std::size_t i)
+        {
+            if (!clear(i))
+                return false;
+            AoeLineExit& spot = spots[i];
+            WorldPosition const to(bot->GetMapId(), spot.x, spot.y, spot.z);
+            if (spot.trail)
+                way = trailWays[i]; // read by walk
+            else if (!reads.Take())
                 return false; // not asked: the next try may
-            way = botPos.getPathTo(to, bot);
+            else
+                way = botPos.getPathTo(to, bot);
             if (!to.isPathTo(way) || (!overLine && stepOverLedge(to)) || wakesPack(wayTo(way)))
                 return spot.free = false;
             return true;
@@ -8145,7 +8171,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             }
             float const limit = attempt == 0 ? own : kAoeRangedAnchorYd;
             int pick = -1;
-            while ((pick = AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), limit, free, crosses)) >= 0)
+            while ((pick = AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), limit, free, crosses, walk)) >= 0)
             {
                 AoeLineExit const out = spots[static_cast<std::size_t>(pick)];
                 bool launched = false;
@@ -9262,6 +9288,7 @@ bool JumpAction::Execute(ai::Event &event)
     std::string param = event.GetParam();
     std::string qualify = getQualifier();
     std::string options = !param.empty() ? param : !qualify.empty() ? qualify : "";
+    std::string const asked = options;
     bool jumpInPlace = false;
     bool jumpBackward = false;
     bool showLanding = false;
@@ -9396,10 +9423,12 @@ bool JumpAction::Execute(ai::Event &event)
         if (automatic && retryPause.Waits(WorldTimer::getMSTime(), dest.getX(), dest.getY(), dest.getZ()))
             return false;
 
+        directionResume.Start(src.getX(), src.getY(), src.getZ(), dest.getX(), dest.getY(), dest.getZ());
         bool wasTry = false;
+        bool noTime = false;
         {
             // The search stops when the server turn's shared time for jump searches is used up.
-            ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(!automatic), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime);
+            ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime, !automatic);
             // try nearby random points
             if (!jumpPoint && ai->AllowActivity())
                 jumpPoint = GetPossibleJumpStartForInRange(meter, src, dest, possibleLanding, bot, requiredSpeed, distanceTo, distanceFrom);
@@ -9407,7 +9436,12 @@ bool JumpAction::Execute(ai::Event &event)
             if (!jumpPoint)
                 jumpPoint = GetPossibleJumpStartFor(meter, src, dest, possibleLanding, bot, requiredSpeed, distanceTo, distanceFrom);
             wasTry = meter.Tried();
+            noTime = meter.Short();
         }
+        // A player's order that found nothing for want of time is tried again on the next turns.
+        if (!automatic)
+            ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
+                WorldTimer::getMSTime());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
         {
@@ -10123,18 +10157,15 @@ bool JumpAction::CanJumpFromHere(ai::JumpSearchMeter& meter, const WorldPosition
 {
     float jumpAngle;
     float const speeds[] = { jumper->GetSpeed(MOVE_WALK), jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed };
-    for (int i = firstDirection; i < firstDirection + directions; ++i)
+    ai::JumpSearchResume straight; // the straight direction is always asked first
+    return ai::JumpDirectionsFrom(meter, firstDirection > 0 ? directionResume : straight, directions, [&](int direction, int gait)
     {
-        for (float const speed : speeds)
-        {
-            if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, speed, maxDistance, i, 1, true))
-            {
-                requiredSpeed = speed;
-                return true;
-            }
-        }
-    }
-    return false;
+        int const i = firstDirection + direction;
+        if (!CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, speeds[gait], maxDistance, i, 1, true))
+            return false;
+        requiredSpeed = speeds[gait];
+        return true;
+    });
 }
 
 WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possibleLanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom)
@@ -10151,6 +10182,10 @@ WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, co
     float jumpAngle;
     // try the jump straight at the destination from where at
     if (CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 0, 1))
+        return src;
+
+    // go on where the last try stopped, before the other searches use the time up
+    if (directionResume.stopped && CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 1, ai::kJumpDirections - 1))
         return src;
 
     // try find a closer point
@@ -10222,6 +10257,10 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(ai::JumpSearchMeter& me
         }
         return src;
     }
+
+    // go on where the last try stopped, before the other searches use the time up
+    if (directionResume.stopped && CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 1, ai::kJumpDirections - 1))
+        return src;
 
     // try find a point in range to jump from
 
