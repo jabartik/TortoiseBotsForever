@@ -71046,13 +71046,16 @@ static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
     CHECK(Has(r.note, "pack skipped, not cleared: "));
     CHECK(!r.passed.count(9) && !r.neverCame.count(9)); // still a pack to the next steps' idle checks
 
-    // A boss row waits as for any pull without a fight, and pauses as today.
-    plan.steps[1].kind = PlanStepKind::Boss;
-    Run boss = Start(&plan, 1);
-    boss.pullGuid = 9;
-    EnterPhase(boss, Phase::AwaitPull);
-    AwaitPull(boss, cancelled);
-    CHECK(boss.phase == Phase::AwaitPull && boss.pullGuid == 9 && boss.pullCancels == 0);
+    // Only pull rows and hop pulls act on it: a boss or hold row waits as for any pull without a fight.
+    for (PlanStepKind kind : { PlanStepKind::Boss, PlanStepKind::Hold })
+    {
+        plan.steps[1].kind = kind;
+        Run other = Start(&plan, 1);
+        other.pullGuid = 9;
+        EnterPhase(other, Phase::AwaitPull);
+        AwaitPull(other, cancelled);
+        CHECK(other.phase == Phase::AwaitPull && other.pullGuid == 9 && other.pullCancels == 0);
+    }
 }
 
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()

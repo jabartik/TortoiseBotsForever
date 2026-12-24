@@ -26591,12 +26591,12 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
 // A dead-zone pull the tank dropped (no way to hit the unit without leaving its point or waking another pack), said as
 // such. A trash row's first one counts as a try; its second ends the row as skipped, never as cleared, and leaves the
 // unit in no list, so the next steps' idle-pack reads still know it. A hop pull is left out of the hop picks as any that
-// drew no fight; a boss row waits and pauses as for any pull without a fight.
+// drew no fight; every other row kind waits as for any pull without a fight.
 inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
     if (!f.pullDeadZoneCancelled || f.anyInCombat || f.leadInCombat || r.phase != Phase::AwaitPull || r.pullGuid == 0 ||
-        !s || s->kind == PlanStepKind::Boss || r.pullGuid == r.waitWalkerOutGuid)
+        !s || (s->kind != PlanStepKind::Pull && !r.pullHop) || r.pullGuid == r.waitWalkerOutGuid)
         return false;
     std::string unit = "unit " + GuidArg(r.pullGuid);
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})

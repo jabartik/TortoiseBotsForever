@@ -106,9 +106,14 @@ namespace ai
         bool StationaryShotBlocked(Unit* target) const;
         // Ends the pull in place: the armed opener (an auto-repeat shot) is dropped too, so it cannot fire after the pull is gone.
         void CancelStationaryPull();
-        // A dead-zone pull dropped (DeadZonePull::Cancel): as above, and noted for the run, which takes it once.
-        void CancelDeadZonePull() { deadZoneCancelled = true; CancelStationaryPull(); }
-        bool TakeDeadZoneCancel() { bool const was = deadZoneCancelled; deadZoneCancelled = false; return was; }
+        // A dead-zone pull dropped (DeadZonePull::Cancel): as above, and its target noted for the run, which takes it once.
+        void CancelDeadZonePull()
+        {
+            if (Unit* const target = GetTarget())
+                deadZoneCancelled = target->GetGUID();
+            CancelStationaryPull();
+        }
+        ObjectGuid TakeDeadZoneCancel() { ObjectGuid const was = deadZoneCancelled; deadZoneCancelled = ObjectGuid(); return was; }
         // How the commanded pull opens (decided on the first RequestPull):
         // wanted from range or not, and why. What the tank can actually do
         // about it is GetRangedBlocker / GetPullActionName.
@@ -179,7 +184,7 @@ namespace ai
     private:
         std::string pullActionName; //shoot
         std::string preActionName;
-        bool deadZoneCancelled = false;
+        ObjectGuid deadZoneCancelled;
         bool pendingToStart;
         bool pullActionCompleted;
         bool reachPullAttempted;

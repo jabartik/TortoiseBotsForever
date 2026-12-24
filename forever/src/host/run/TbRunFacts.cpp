@@ -2828,12 +2828,15 @@ void ReadLead(Ctx& c, Facts& f)
                 c.state->castFailureRead = true;
             }
         }
-    // A dead-zone pull the lead bot dropped: taken once; outside a pull in flight the note is thrown away.
+    // A dead-zone pull the lead bot dropped: taken once, and only by the pull in flight at that very unit.
     if (PlayerbotAI* const pullAi = PlayerbotAIStorage::Instance().GetAI(lead))
         if (ai::PullStrategy* const pull = ai::PullStrategy::Get(pullAi))
-            if (pull->TakeDeadZoneCancel() && c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull &&
-                c.rec->run.pullGuid != 0)
+        {
+            ObjectGuid const dropped = pull->TakeDeadZoneCancel();
+            if (!dropped.IsEmpty() && c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull &&
+                c.H(dropped) == c.rec->run.pullGuid)
                 f.pullDeadZoneCancelled = true;
+        }
     // Terrain read: any point in or under liquid is refused; a map or terrain that cannot be found refuses the point too (do less).
     uint32 const mapId = lead->GetMapId();
     uint32 const instanceId = lead->GetInstanceId();
