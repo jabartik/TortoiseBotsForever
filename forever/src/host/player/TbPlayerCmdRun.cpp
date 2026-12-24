@@ -313,7 +313,8 @@ bool ReadFromWords(ai::DungeonPlan const& plan, std::vector<std::string> const& 
 }
 
 // The player-tank guide for this start (run::guide::Wanted): he leads his party and is its tank.
-bool WantsGuide(Player* player, std::vector<std::string> const& words, bool ownBinding = false)
+bool WantsGuide(Player* player, std::vector<std::string> const& words, bool ownBinding = false,
+    ObjectGuid lead = ObjectGuid::Empty)
 {
     bool namesOther = false;
     for (std::size_t i = 1; i + 1 < words.size(); ++i)
@@ -326,8 +327,23 @@ bool WantsGuide(Player* player, std::vector<std::string> const& words, bool ownB
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && BotMgr::Instance().IsBot(slot.guid))
                 botCanTank = botCanTank || (slice::hybrid::CanLeadRun(unsigned(member->GetClass())) && run::IsTankMember(member));
-    return run::guide::Wanted(run::PlayerTankGuideOn(), leads, ownBinding, NamesSelfAsTank(words, player->GetName()), namesOther,
-        botCanTank, slice::hybrid::CanLeadRun(unsigned(player->GetClass())), PlayerbotAI::IsTank(player));
+    // His last run on this lead was his guide: a plain start is that run again (the guide's end line says to type it).
+    run::RunRec const* const last = lead.IsEmpty() ? nullptr : run::Find(lead);
+    bool const again = last && last->pl.guide && last->commander == player->GetGUID();
+    return run::guide::Wanted(run::PlayerTankGuideOn(), leads, ownBinding && !again, NamesSelfAsTank(words, player->GetName()),
+        namesOther, botCanTank, slice::hybrid::CanLeadRun(unsigned(player->GetClass())), again || PlayerbotAI::IsTank(player));
+}
+
+// With the guide on, someone whose class can tank is not told that a player cannot: he is told how to.
+std::string NeedsTankText(Player* player)
+{
+    Group* const group = player->GetGroup();
+    if (!run::PlayerTankGuideOn() || (group && group->isRaidGroup()) ||
+        !slice::hybrid::CanLeadRun(unsigned(player->GetClass())))
+        return kRunNeedsBotTank;
+    return "This run has no tank yet. To tank it yourself, lead the party and type .bot run start [<plan>] tank " +
+        std::string(player->GetName()) + ". Or make a warrior, druid or paladin bot of your party the tank: "
+        ".bot run start [<plan>] tank <Bot>.";
 }
 
 // The bot a guide run is filed under: any bot of the party, a healer last.
@@ -368,12 +384,12 @@ bool StartGuide(Player* player, Player* keyBot, ai::DungeonPlan const* plan, Sta
     return true;
 }
 
-// `tank <own name>`: the starter is no bot, and a run's tank is one (kRunNeedsBotTank), except in the guide.
+// `tank <own name>`: the starter is no bot, and a run's tank is one (NeedsTankText), except in the guide.
 bool RefuseSelfAsTank(Player* player, std::vector<std::string> const& words)
 {
     if (!NamesSelfAsTank(words, player->GetName()) || WantsGuide(player, words))
         return false;
-    RefuseRun(player, "run start", "tank-not-bot", kRunNeedsBotTank);
+    RefuseRun(player, "run start", "tank-not-bot", NeedsTankText(player));
     return true;
 }
 
@@ -415,7 +431,7 @@ bool StartRun(Player* player, ObjectGuid leadGuid, std::vector<std::string> cons
 {
     if (RefuseSelfAsTank(player, words))
         return false;
-    bool const guided = WantsGuide(player, words, !autoBound);
+    bool const guided = WantsGuide(player, words, !autoBound, leadGuid);
     StartWords const start = ReadStartWords(words, autoBound || guided);
     if (!start.ok)
     {
@@ -792,7 +808,7 @@ bool HandleRunCommand(Player* player, std::string_view tail)
                 {
                     if (bound.code == "party-no-tank")
                     {
-                        RefuseRun(player, "run start", bound.code, kRunNeedsBotTank);
+                        RefuseRun(player, "run start", bound.code, NeedsTankText(player));
                         return false;
                     }
                     std::string text = bound.message;

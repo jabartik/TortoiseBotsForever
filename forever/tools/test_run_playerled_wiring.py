@@ -55,7 +55,25 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertIn("run::guide::Wanted(run::PlayerTankGuideOn()", cmd)
         wants = func(cmd, "bool WantsGuide(")
         self.assertIn("group && group->GetLeaderGUID() == player->GetGUID()", wants)    # only a party he leads and stands in
-        self.assertIn("WantsGuide(player, words, !autoBound)", cmd)                    # a binding he has: only his own name
+        self.assertIn("WantsGuide(player, words, !autoBound, leadGuid)", cmd)          # a binding he has: only his own name
+
+    def test_start_again_after_a_guide_run_is_the_guide_again(self):
+        # The end line says `.bot run start`: the binding the first start made must not turn that into a bot-led start.
+        cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
+        wants = func(cmd, "bool WantsGuide(")
+        self.assertIn("last && last->pl.guide && last->commander == player->GetGUID()", wants)
+        self.assertIn("ownBinding && !again", wants)
+        self.assertIn("again || PlayerbotAI::IsTank(player)", wants)
+
+    def test_with_the_key_on_a_tank_class_is_never_told_a_player_cannot_tank(self):
+        cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
+        text = func(cmd, "std::string NeedsTankText(")
+        self.assertIn("!run::PlayerTankGuideOn()", text)
+        self.assertIn("return kRunNeedsBotTank;", text)
+        self.assertIn("To tank it yourself, lead the party and type .bot run start [<plan>] tank ", text)
+        self.assertNotIn("cannot be its tank", text)
+        self.assertEqual(cmd.count("NeedsTankText(player)"), 2)        # both refusals go through it
+        self.assertEqual(cmd.count("kRunNeedsBotTank"), 1)             # ... and nothing says the old line beside it
 
     def test_the_guide_has_its_own_tick_before_any_order_of_the_run(self):
         tick = func(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
@@ -76,6 +94,8 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
         # ... nor in the run role: a guide's bots keep their own steps and catch-up
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "ai::OwnerRunRole RunRoleOf(Player* member)"))
+        # ... nor under the runner guard, which reads the run table itself
+        self.assertIn("!rec->pl.guide", func(RUN_CPP, "bool RunnerGuardOfMember(Player* member)"))
 
     def test_every_end_gives_both_roles_back_and_leaves_the_bots_alone(self):
         guide = func(RUN_CPP, "void GuideRunTick(")

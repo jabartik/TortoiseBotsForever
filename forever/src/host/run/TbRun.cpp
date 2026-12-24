@@ -5644,7 +5644,8 @@ bool RunnerGuardOfMember(Player* member)
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (rec && !Ended(*rec) && rec->run.state == State::Running && (rec->leader == guid || rec->bound.count(guid)))
+        if (rec && !Ended(*rec) && !rec->pl.guide && rec->run.state == State::Running &&
+            (rec->leader == guid || rec->bound.count(guid)))
             return true;
     }
     return false;

@@ -731,7 +731,8 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
 
 - **Start:** lead your own party and type `.bot run start [<plan>] tank <your name>` (or leave `tank` out when none of your
   bots can tank and you are a tank by role or talents). On a party you bound yourself before, only `tank <your name>` asks for
-  the guide. Your class must be a warrior, paladin or druid. No `from`, no `until`.
+  the guide, except after a guide run: then a plain `.bot run start` is the guide again. Your class must be a warrior,
+  paladin or druid. No `from`, no `until`.
 - **What changes:** for the run you count as the party's tank and bot tanks as damage dealers, and every end puts both back.
   The bots follow, assist and heal you as they do without a run, and your `.bot` orders reach them. Damage dealers hold back
   on an enemy you have no threat on. The run never pulls, never moves you or your bots and never targets for you.
