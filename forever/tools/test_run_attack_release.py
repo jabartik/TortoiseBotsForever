@@ -41,6 +41,8 @@ class AttackRelease(unittest.TestCase):
 #include <map>
 #include <sstream>
 #include <iostream>
+#include "MOVEMENT_ORDER_HEADER"
+using TortoiseBots::MovementOrder;
 using ObjectGuid = int;
 using uint32 = unsigned;
 namespace BotState { enum State { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_REACTION }; }
@@ -94,6 +96,8 @@ void MarkRunAttackTarget(PlayerbotAI*,bool,int){}
 bool AttackThroughMark(Player*,PlayerbotAI* ai,Player*,int unit,char const*, bool runIssued) {ai->selected=unit; return true;}
 ATTACK_TARGET
 struct Order {std::string verb="attack"; bool fromRun=true; int unit=2,who=0;};
+// The player's kept movement order: none here, the order under test is the stay the doubles set.
+struct BotMgr { static BotMgr& Instance(){static BotMgr m; return m;} MovementOrder MovementOrderOf(int){return {};} };
 bool ShouldHoldLead(bool following,bool inCombat,bool pullActive) SHOULD_HOLD
 void Park(Player* bot, PlayerbotAI* ai) { PARK }
 bool PlayerbotAI::HasActiveMovementStrategy() ACTIVE
@@ -170,6 +174,7 @@ int main(){
  return failures ? 1 : 0;
 }
 '''
+        code = code.replace('MOVEMENT_ORDER_HEADER', str(ROOT / 'forever/src/host/MovementOrderPure.h'))
         for key, value in [('SHOULD_HOLD',should_hold),('PARK',park),('ACTIVE',active),('RELEASE',release),('USEFUL',useful),('OWNERSHIP',ownership),('DISPATCH',dispatch),('ATTACK_TARGET',attack_target)]:
             code = code.replace(key, value)
         with tempfile.TemporaryDirectory(prefix='tb-attack-release-') as tmp:
