@@ -6,6 +6,10 @@ Bench 2026-12-23 (tank-paladin-hoj-caster): the only stun of a 3-minute fight we
 default target), so a walking paladin counts as a moving player target; and with the InterruptAllowStun key off
 (the default) no stun row ever answers a cast. Without a mana user among the enemies everything is as before.
 
+Bench 2026-12-24 (same trial): the interrupt row never fired at all. It asked the cast probe without letting a stun
+count, and Hammer of Justice is nothing but a stun. It now has its own pick ("paladin stun target"): the current
+target's cast, and for a tank also another enemy's cast at a party member, when no kick of the party can stop it.
+
     python3 forever/tools/test_paladin_stun_reserve_wiring.py
 """
 import pathlib
@@ -14,6 +18,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PALADIN = ROOT / "ai/playerbot/strategy/paladin"
 TRIGGERS = (PALADIN / "PaladinTriggers.cpp").read_text(encoding="utf-8")
+HEADER = (PALADIN / "PaladinTriggers.h").read_text(encoding="utf-8")
+ACTIONS = (PALADIN / "PaladinActions.h").read_text(encoding="utf-8")
+CONTEXT = (PALADIN / "PaladinAiObjectContext.cpp").read_text(encoding="utf-8")
+VALUES = ROOT / "ai/playerbot/strategy/values"
+KICKS = (VALUES / "InterruptTargetValue.cpp").read_text(encoding="utf-8")
 SPELLS = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text(encoding="utf-8")
 
 
@@ -30,14 +39,13 @@ class PaladinStunReserve(unittest.TestCase):
         self.assertIn("GetPowerType() == POWER_MANA", body)
         self.assertIn("GetMaxPower(POWER_MANA) > 0", body)
 
-    def test_the_stun_row_then_answers_only_a_cast_on_the_current_target(self):
+    def test_the_reserved_stun_row_keeps_only_the_emergency(self):
         body = function("bool HammerOfJusticeOnEnemyTrigger::IsActive()")
         gate = body.index("if (StunKeptForCast(ai))")
-        self.assertIn('ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", '
-                      'true, true),', body)
-        # The emergency stun at low health stays (PaladinStunPolicy.h).
-        self.assertIn("return TortoiseBots::PaladinKeptStunFires(", body)
+        # A cast is the interrupt row's; the emergency stun at low health stays (PaladinStunPolicy.h).
+        self.assertIn("return TortoiseBots::PaladinEmergencyStun(", body)
         self.assertIn('AI_VALUE2(uint8, "health", "self target"), AI_VALUE2(uint8, "mana", "self target"),', body)
+        self.assertNotIn("IsInterruptableSpellCasting", body)
         # Before the old rule, which stays as it was for a fight without casters.
         self.assertLess(gate, body.index("if (isMoving && target->IsPlayer())"))
 
@@ -47,6 +55,47 @@ class PaladinStunReserve(unittest.TestCase):
 
     def test_the_cast_probe_can_count_a_stun_with_the_key_off(self):
         self.assertIn("bool const allowStun = sPlayerbotAIConfig.interruptAllowStun || stunCounts;", SPELLS)
+
+
+class PaladinStunsACast(unittest.TestCase):
+    def test_every_spec_row_casts_at_the_picked_enemy(self):
+        for name in ("PaladinStrategy.cpp", "HolyPaladinStrategy.cpp"):
+            text = (PALADIN / name).read_text(encoding="utf-8")
+            row = text[text.index('"hammer of justice interrupt"'):]
+            row = row[:row.index(";")]
+            self.assertIn('new NextAction("hammer of justice on casting enemy", ACTION_INTERRUPT)', row, name)
+        self.assertIn('creators["hammer of justice on casting enemy"]', CONTEXT)
+        self.assertIn('creators["paladin stun target"]', CONTEXT)
+        for klass, source in (("class HammerOfJusticeInterruptSpellTrigger", HEADER),
+                              ("class CastHammerOfJusticeOnCastingEnemyAction", ACTIONS)):
+            body = source[source.index(klass):]
+            self.assertIn('"paladin stun target"', body[:body.index("\n    };")], klass)
+
+    def test_the_pick(self):
+        body = function("Unit* PaladinStunTargetValue::Calculate()")
+        # A stun counts whatever AiPlayerbot.InterruptAllowStun says; the probe refuses the immune and the bosses.
+        self.assertIn('ai->IsInterruptableSpellCasting(unit, "hammer of justice", true, true)', body)
+        self.assertIn("TortoiseBots::PaladinStunAffordable(", body)
+        self.assertIn("sPlayerbotAIConfig.lowMana", body)
+        self.assertIn("TortoiseBots::PaladinStunConsiders(", body)
+        self.assertIn("ai->IsTank(bot)", body)
+        self.assertIn("AttackersValue::CharmedAllyForbidsHarmful(unit, bot)", body)
+        self.assertIn("ai->CanCastSpell(spellId, unit, 0, true)", body)
+        # Never two bots on one cast, and none when a kick of the party can stop it.
+        self.assertIn("BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), InterruptClaimKey())", body)
+        self.assertIn("PartyKickReady(ai, unit)", body)
+        self.assertIn("BuffClaimRegistry::Claim(bot->GetGUID(), picked->GetGUID(), InterruptClaimKey())", body)
+
+    def test_a_kick_is_ready_only_when_it_stops_this_cast(self):
+        start = KICKS.index("bool ai::PartyKickReady(PlayerbotAI* ai, Unit* unit)")
+        body = KICKS[start:KICKS.index("\n}\n", start)]
+        self.assertIn('BuildKickers(ai->GetBot(), "", unit, false, true)', body)
+        self.assertIn("kicker.ready && kicker.inRange", body)
+        self.assertIn('if (mustStopCast && !memberAi->IsInterruptableSpellCasting(reference, name, true))', KICKS)
+
+    def test_the_stun_is_no_kick_of_the_rotation(self):
+        start = KICKS.index("char const* const kKickerSpells[]")
+        self.assertNotIn('"hammer of justice"', KICKS[start:KICKS.index("};", start)])
 
 
 if __name__ == "__main__":

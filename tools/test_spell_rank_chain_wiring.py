@@ -29,10 +29,10 @@ CLASSIC_ID_END = 100000
 
 # (class, spell name) -> why the bot does not cast the highest rank by name.
 PINNED = {
+    ('priest', 'dark sacrifice'): 'no action casts it; no trainer sells rank 1, so it is not taught (ranks 2 to 5 are)',
     ('mage', 'conjure food'): 'the conjure actions pick the rank by items per cast, not by name',
     ('mage', 'conjure water'): 'the conjure actions pick the rank by items per cast, not by name',
     ('hunter', 'lacerate'): 'the level-60 rank is sold by no trainer and is on no book list; not taught to bots',
-    ('priest', 'dark sacrifice'): 'no action casts it; its ranks carry no family flags, so none is taught',
     ('warlock', 'shadow cleave'): 'a rune spell; the module leaves those as they are',
     ('warrior', 'improved shield block'): 'talent ranks, passive: never cast by name',
 }
@@ -160,8 +160,9 @@ def unpicked(extras):
             for bot_level in sorted({level for level, _ in taught}):
                 ids = [i for level, i in taught if level <= bot_level]
                 best = max(ids, key=lambda i: (spells[i]['rank'], i))
-                # A retail-era spell in no chain is not taught (ShouldSkipRetailChainless).
-                known = [i for i in ids if i in ranks or i < CLASSIC_ID_END]
+                # A retail-era spell in no chain is not taught (ShouldSkipRetailChainless), unless the class's own
+                # trainer sells it (ShouldRemovePostTrain).
+                known = [i for i in ids if i in ranks or i < CLASSIC_ID_END or cls in spells[i]['trainers']]
                 ranked = [i for i in known if i in ranks]
                 pick = max(ranked, key=lambda i: (ranks[i], i)) if ranked else max(known, default=0)
                 if spells[best]['rank'] > (spells[pick]['rank'] if pick else 0):
