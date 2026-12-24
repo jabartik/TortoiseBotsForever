@@ -5248,6 +5248,12 @@ bool BotRunTankInInstance(Player* bot)
     return ai::InRunInstance(bot->GetMapId(), bot->GetInstanceId(), rec->run.plan->map, rec->instanceId) && IsTankMember(bot);
 }
 
+bool BotRunNoDrink(Player* bot, uint32_t manaPct)
+{
+    RunRec* rec = RunOfBot(bot);
+    return rec && DungeonRun::GatherNoDrink(rec->run, manaPct);
+}
+
 bool BotRunPullShotStop(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);
