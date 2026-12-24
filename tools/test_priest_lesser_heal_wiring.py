@@ -87,7 +87,7 @@ class PriestLesserHealWiringTest(unittest.TestCase):
         actions = (ROOT / "ai/playerbot/strategy/actions/GenericSpellActions.cpp").read_text()
         self.assertIn("ClearSpellIdOverride()", actions)
         spells = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()
-        self.assertIn("CanCastSpell(aiObjectContext->GetValue<uint32>(\"spell id\", name)->Get(), target", spells)
+        self.assertIn("CanCastSpell(PayableRank(aiObjectContext->GetValue<uint32>(\"spell id\", name)->Get()), target", spells)
 
     def test_wand_probe_uses_shared_helper(self):
         probe = body("PriestTriggers.cpp", "bestHeal = BetterWandSpellProbe")

@@ -123,8 +123,8 @@ Fixes 1 and 2 changed no plan row; only fix 3 did.
 
 Leg 1 now walks the two dry-way points and clears the packs at their end before pull group 13, and leg 5 takes pull
 group 11 before group 8. No count changes; the steps in between have new numbers. Run steps 90 to 101 and 178 to 190
-were played 2 times of 2 each at level 60 on core 0.1.43: 0 deaths, 0 wipes, 0 pauses. These are segment proofs; no full
-run has been played with these rows.
+were played 2 times of 2 each at level 60 on core 0.1.43: 0 deaths, 0 wipes, 0 pauses. These were segment proofs. A later
+full run on core 0.1.44 passed all 197 steps with the default settings.
 
 ## Known limits
 
@@ -158,7 +158,7 @@ run has been played with these rows.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
-| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | On, set in the proof's `tortoisebots.conf`: a stand pull of a walker shoots only when sight holds a moment ahead. This key is read by the live build the proof ran, which is newer than this tree. |
+| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | Set in this proof: a stand pull of a walker shoots only when sight holds a moment ahead. The full run on core 0.1.44 passed with the default `0`, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

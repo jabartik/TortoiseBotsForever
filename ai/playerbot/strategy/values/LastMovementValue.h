@@ -14,6 +14,7 @@
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "../../../../runtime/StayArrivalPolicy.h"
+#include "../../../../runtime/IdleClearPolicy.h"
 
 namespace ai
 {
@@ -143,6 +144,7 @@ namespace ai
             formationStation = other.formationStation;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
+            idleClear = other.idleClear;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             reachWalkSplineId = other.reachWalkSplineId;
@@ -366,6 +368,8 @@ namespace ai
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
         FormationPlayerStand formationStand;
+        // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
+        ai::IdleClearMemory idleClear;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

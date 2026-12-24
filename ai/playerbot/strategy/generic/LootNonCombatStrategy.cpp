@@ -32,9 +32,6 @@ void GatherStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 
 void RevealStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("reveal gathering item", 50.0f), NULL)));
 }
 
 void RollStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

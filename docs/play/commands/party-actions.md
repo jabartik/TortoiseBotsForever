@@ -21,7 +21,7 @@ You do not micromanage abilities: you give an order and the bots carry it out wi
 | `.bot action <intent>` chat and the addon buttons (`action <intent>` over the addon channel) | the same players | TB's party orders: the combat and upkeep buttons of the TortoiseBotsForeverManager party and actions panels, and the same intents typed in chat |
 | `.tb cmd ...`, `.tb cc ...`, `.tb strategy ...` | GameMaster (chat or console) | every party order, crowd control, strategies, object tasks (`.tb order` is also available to players for their own party or bots they master/command) |
 
-A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.tb run pause` first.
+A bot inside a running dungeon run refuses every `.bot` order, GameMasters included; use `.bot run pause` first (GameMasters can also use `.tb run pause <leader>`).
 
 ## Single-Bot Chat Orders
 

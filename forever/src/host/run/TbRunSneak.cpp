@@ -101,8 +101,8 @@ void Quiet(PlayerbotAI* ai, Lent& lent)
     }
 }
 
-// A bot in Stealth or Prowl leaves it: its stealth filter drops the walk order, and a stealthed walk is too slow for the
-// potion to last. The passive just lent keeps it from going back in.
+// A bot in Stealth or Prowl leaves it: a stealthed walk is too slow for the potion to last. The passive just lent keeps it
+// from going back in.
 void LeaveStealth(Player* bot, PlayerbotAI* ai)
 {
     bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);

@@ -16,6 +16,7 @@
 #include "playerbot/FourHorsemenRotationPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
+#include "playerbot/policy/combat/RunnerGuardPolicy.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/policy/combat/PackSafeKillPolicy.h"
 #include "Map.h"
@@ -611,6 +612,59 @@ namespace
             unit->GetPositionY(), unit->GetPositionZ(), packs, pulled);
     }
 
+    // Whether `bot` hits `unit` from where it stands.
+    bool HitsFromHere(PlayerbotAI* ai, Player* bot, Unit* unit)
+    {
+        return bot->IsWithinLOSInMap(unit) &&
+            (ai->IsRanged(bot) ? bot->GetDistance(unit) <= ai->GetRange("spell") : bot->IsWithinMeleeRange(unit));
+    }
+
+    // What the fight holds besides a runner (ai::RunnerGuardScene): mobs on healers, and mobs that are not nearly dead.
+    struct FightShape
+    {
+        unsigned onHealers = 0;
+        unsigned toKeep = 0;
+    };
+
+    bool OnHealer(Unit* mob)
+    {
+        Unit* const victim = mob->GetVictim();
+        Player* const player = victim ? victim->ToPlayer() : nullptr;
+        return player && PlayerbotAI::IsHeal(player);
+    }
+
+    FightShape ReadFightShape(PlayerbotAI* ai)
+    {
+        FightShape shape;
+        for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (!unit || !unit->IsAlive() || unit->IsPlayer() ||
+                PossibleAttackTargetsValue::HasBreakableCC(unit, ai->GetBot()))
+                continue;
+            if (OnHealer(unit))
+                ++shape.onHealers;
+            if (unit->GetHealthPct() >= ai::kRunnerFinishHealthPct)
+                ++shape.toKeep;
+        }
+        return shape;
+    }
+
+    // The guard's read of one attacker: what is seen, and whether the data says it will run.
+    ai::RunnerFacts GuardMobFacts(PlayerbotAI* ai, Player* bot, Unit* unit, GeneralDpsStrategy& ccProbe, bool& canFlee)
+    {
+        ai::RunnerFacts facts;
+        facts.alive = unit->IsAlive();
+        facts.inPartyFight = true;
+        facts.running = AttackersValue::IsRunningMob(unit);
+        facts.healthPct = unit->GetHealthPct();
+        facts.distance = bot->GetDistance(unit);
+        facts.feared = unit->HasAuraType(SPELL_AURA_MOD_FEAR);
+        facts.ccTarget = unit == ai->GetAiObjectContext()->GetValue<Unit*>("cc target")->Get() || ccProbe.IsCcTarget(unit);
+        canFlee = !facts.running && facts.healthPct < ai::kRunnerFinishHealthPct && TortoiseBots::run::UnitCanFlee(unit);
+        return facts;
+    }
+
     // A run leader's chase order on a runner that has run past the runner leash from where this step's fight started,
     // or that has a live unpulled pack by its way: the run's own chase is bounded the same way (DungeonRun::
     // FleeFinishTarget, FleeChaseIntoPack), so the order is let go there rather than walking the party into the pack
@@ -621,6 +675,9 @@ namespace
         float ax = 0.0f, ay = 0.0f, az = 0.0f;
         if (!target || !AttackersValue::IsRunningMob(target) || target->GetHealthPct() >= ai::kRunnerFinishHealthPct ||
             !TortoiseBots::run::FightAnchorOfMember(bot, ax, ay, az))
+            return false;
+        // TortoiseBots.Run.RunnerGuard: a shot from where the bot stands is no chase.
+        if (TortoiseBots::run::RunnerGuardOfMember(bot) && HitsFromHere(ai, bot, target))
             return false;
         if (RunPackBlocksRunner(ai, bot, target))
             return true;
@@ -652,6 +709,8 @@ namespace
         float ax = 0.0f, ay = 0.0f, az = 0.0f;
         bool const runBound = TortoiseBots::run::FightAnchorOfMember(bot, ax, ay, az);
 
+        bool const guard = bot != ai->GetMaster() && TortoiseBots::run::RunnerGuardOfMember(bot);
+        FightShape const shape = guard ? ReadFightShape(ai) : FightShape();
         Unit* const ccTarget = ai->GetAiObjectContext()->GetValue<Unit*>("cc target")->Get();
         Unit* best = nullptr;
         ai::RunnerFacts bestFacts;
@@ -682,15 +741,29 @@ namespace
                 facts.anchorDistance = std::sqrt(dx * dx + dy * dy + dz * dz);
             }
             facts.ccTarget = unit == ccTarget || ccProbe.IsCcTarget(unit);
-            if (!ai::IsFinishableRunner(facts))
+            // TortoiseBots.Run.RunnerGuard: a mob the data says will run is finished before it does.
+            bool const canFlee = guard && !facts.running && facts.healthPct < ai::kRunnerFinishHealthPct &&
+                TortoiseBots::run::UnitCanFlee(unit);
+            if (!ai::GuardedRunner(facts, canFlee))
                 continue;
             // A live unpulled pack by its way: no chase (the run's own flee guard, the same rule and the same read).
-            if (runBound)
+            if (runBound || guard)
                 facts.besidePack = RunPackBlocksRunner(ai, bot, unit);
             // #947 (liquid r2): no pick for a runner the reach action would not chase (RunnerNotPicked), asked only for one that
             // passed every other test.
             facts.chaseVetoed = RunnerNotPicked(ai, bot, unit);
-            if (!ai::ShouldFinishRunner(facts, chaser))
+            if (guard)
+            {
+                ai::RunnerGuardScene scene;
+                scene.besidePack = facts.besidePack;
+                scene.inReach = HitsFromHere(ai, bot, unit);
+                scene.healerHit = shape.onHealers > (OnHealer(unit) ? 1u : 0u);
+                scene.othersToKeep = shape.toKeep > 0;
+                scene.wakesPack = !scene.inReach && KillWakesPack(ai, bot, unit);
+                if (!ai::ShouldFinishGuardedRunner(facts, chaser, canFlee, scene))
+                    continue;
+            }
+            else if (!ai::ShouldFinishRunner(facts, chaser))
                 continue;
             if (IsWastedDpsTarget(ai, unit) || HeldDpsTarget(ai, bot, unit) ||
                 AttackersValue::IsKeepoutSetAside(unit, bot))
@@ -705,6 +778,79 @@ namespace
         }
         return best;
     }
+}
+
+namespace
+{
+    // The guard has a say on this bot's way to `target`: it runs, the guard is on, and no player ordered this attack.
+    bool GuardedChase(PlayerbotAI* ai, Player* bot, Unit* target)
+    {
+        if (!ai || !bot || !target || bot == ai->GetMaster() || !AttackersValue::IsRunningMob(target) ||
+            !TortoiseBots::run::RunnerGuardOfMember(bot))
+            return false;
+        ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+        return ordered != target->GetGUID() || !ai::TargetOrderedByPlayer(ai, bot);
+    }
+}
+
+bool ai::RunnerGuardBeside(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    return GuardedChase(ai, bot, target) && RunPackBlocksRunner(ai, bot, target);
+}
+
+bool ai::RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!GuardedChase(ai, bot, target) || HitsFromHere(ai, bot, target))
+        return false;
+    // The tank keeps the others and his stand: a nearly dead runner is the damage dealers'.
+    if (PlayerbotAI::IsTank(bot) && target->GetHealthPct() < ai::kRunnerFinishHealthPct && ReadFightShape(ai).toKeep)
+        return true;
+    return RunPackBlocksRunner(ai, bot, target);
+}
+
+Unit* ai::RunnerGuardSlowTarget(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !TortoiseBots::run::RunnerGuardOfMember(bot) || bot == ai->GetMaster() || PlayerbotAI::IsHeal(bot))
+        return nullptr;
+    // The tank keeps the others. A mob on a healer forbids no slow: a slow walks nowhere.
+    if (PlayerbotAI::IsTank(bot) && ReadFightShape(ai).toKeep)
+        return nullptr;
+    GeneralDpsStrategy ccProbe(ai, 0.0f);
+    Unit* best = nullptr;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (!unit || unit->IsPlayer() || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
+            unit->GetHealthPct() >= (best ? best->GetHealthPct() : ai::kRunnerFinishHealthPct))
+            continue;
+        bool canFlee = false;
+        ai::RunnerFacts const facts = GuardMobFacts(ai, bot, unit, ccProbe, canFlee);
+        if (!ai::GuardedRunner(facts, canFlee) || facts.distance > ai->GetRange("spell") ||
+            !bot->IsWithinLOSInMap(unit) || unit->HasAuraType(SPELL_AURA_MOD_DECREASE_SPEED) ||
+            unit->HasAuraType(SPELL_AURA_MOD_STUN) || unit->HasAuraType(SPELL_AURA_MOD_ROOT) ||
+            PossibleAttackTargetsValue::HasBreakableCC(unit, bot) || HeldDpsTarget(ai, bot, unit) ||
+            (TortoiseBots::i13::IsIgnored(bot, guid) && !PossibleAttackTargetsValue::IgnoredMobAttacksParty(unit, bot)))
+            continue;
+        best = unit;
+    }
+    return best;
+}
+
+bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
+{
+    // The raw cast has none of the AoE action's own checks: never over a sheep.
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && bot->GetDistance(unit) <= ai::kRunnerNovaRadiusYd + ai::kRunnerNovaMarginYd &&
+            PossibleAttackTargetsValue::HasBreakableCC(unit, bot))
+            return false;
+    }
+    std::vector<ai::RunnerPackReach> packs;
+    if (!TortoiseBots::run::RunnerPacksOfMember(bot, bot, packs))
+        return false; // unread: no nova
+    auto const pulled = [ai](std::uint64_t guid) { return InThisFight(ai, guid); };
+    return ai::RunnerNovaSafe(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), packs, pulled);
 }
 
 bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)

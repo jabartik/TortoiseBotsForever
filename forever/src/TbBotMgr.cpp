@@ -1528,7 +1528,7 @@ namespace
 // The one line a player reads for a bot of his that could not follow him through a portal: the entry's own refusal.
 void TellStaysOutside(Player* player, Player const* bot, std::string const& why)
 {
-    ChatHandler(player->GetSession()).SendSysMessage(("TortoiseBots: " + bot->GetName() + " stays outside: " + why).c_str());
+    ChatHandler(player->GetSession()).SendSysMessage(("TortoiseBots: " + bot->GetName() + " did not follow you in: " + why).c_str());
 }
 }
 

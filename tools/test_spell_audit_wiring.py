@@ -26,6 +26,17 @@ def names_of(source):
     return [name for name, _place in found], problems
 
 
+class HostNameTest(unittest.TestCase):
+    """The module renames Bane of Agony and Bane of Doom back (TbSpellHelpers.h SpellName): the audit reads the same names."""
+
+    def test_the_snapshot_is_read_with_the_module_names(self):
+        warlock = sa.load_snapshot()['warlock']
+        self.assertEqual(sorted(warlock['curse of agony']['ids']), [980, 1014, 6217, 11711, 11712, 11713])
+        self.assertEqual(warlock['curse of doom']['ids'], [603])
+        self.assertNotIn('bane of agony', warlock)
+        self.assertNotIn('bane of doom', warlock)
+
+
 class ParserTest(unittest.TestCase):
     def test_constructor_bases(self):
         names, problems = names_of('''

@@ -1044,6 +1044,26 @@ bool KeepAreaKey(ai::WorldPosition const* spawn, Map const* botMap, uint16_t& ke
 // is the tile's real area, WMO included, then released, and the released grids are freed every kBootFillCleanupEvery
 // grids, so at most that many stay in memory. The loaded-grid read on the bot's thread stays for any spawn still
 // missing a key.
+// Never destroyed: a start that fails after OnWorldInitialized calls no OnShutdown, and ~TerrainInfo at static
+// destruction would call vmap and mmap managers that may be gone.
+static std::vector<std::shared_ptr<TerrainInfo>>& HeldContinents()
+{
+    static std::vector<std::shared_ptr<TerrainInfo>>* const held = new std::vector<std::shared_ptr<TerrainInfo>>();
+    return *held;
+}
+
+void HoldContinentTerrain()
+{
+    for (uint32 mapId : { 0u, 1u })
+        if (std::shared_ptr<TerrainInfo> continent = TerrainMgr::Instance().LoadTerrain(mapId))
+            HeldContinents().push_back(std::move(continent));
+}
+
+void ReleaseContinentTerrain()
+{
+    HeldContinents().clear();
+}
+
 void FillGatherSpawnAreasAtBoot()
 {
     if (!GatherIndexOn())

@@ -23,6 +23,7 @@ namespace SpellChainSource
 constexpr uint8 Core = 1;
 constexpr uint8 SkillLine = 2;
 constexpr uint8 Trainer = 4;
+constexpr uint8 Module = 8; // TbSpellChainLinks.h
 }
 
 struct SpellChainList

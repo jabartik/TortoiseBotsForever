@@ -5,6 +5,8 @@ one (a data fix on the core's side makes it a no-op). Pins the three ids the bot
     python3 forever/tools/test_spell_name_wiring.py
 """
 import os
+import subprocess
+import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -35,6 +37,14 @@ class SpellNameWiringTest(unittest.TestCase):
                         'the 980/1014 name rule is gone')
         self.assertTrue(any('980' in b and 'Bane of Agony' in b and 'Curse of Agony' in b for b in self.blocks))
 
+    def test_all_six_ranks_of_curse_of_agony_are_renamed_back(self):
+        # The core's data names every rank "Bane of Agony". A rank left out is never found by the bot's "curse of agony":
+        # a warlock of level 28 or higher kept casting rank 2.
+        block = [b for b in self.blocks if 'Bane of Agony' in b]
+        self.assertEqual(len(block), 1)
+        for spell_id in (980, 1014, 6217, 11711, 11712, 11713):
+            self.assertRegex(block[0], r'info->Id == %d\b' % spell_id)
+
     def test_curse_of_doom_603_is_renamed_back(self):
         self.assertTrue(any('info->Id == 603' in b for b in self.blocks), 'no name rule for Curse of Doom 603')
         self.assertTrue(any('info->Id == 603' in b and 'Bane of Doom' in b and 'Curse of Doom' in b for b in self.blocks),
@@ -45,6 +55,21 @@ class SpellNameWiringTest(unittest.TestCase):
         # turns the rule into a no-op instead of overwriting the new name.
         for block in self.blocks:
             self.assertIn('std::strcmp(name, "Bane of', block)
+
+    def test_a_typed_new_name_finds_the_spell(self):
+        # The bot knows the spells by the Classic names, so "cast bane of agony" is read as "curse of agony" before the lookup.
+        value = read('ai/playerbot/strategy/values/SpellIdValue.cpp')
+        self.assertLess(value.index('TbSpellHelpers::ClassicSpellAlias(namepart)'), value.index('chat->SpellIds(namepart)'))
+        self.assertIn('#include "TbSpellAliasPure.h"', read(HELPERS))
+
+    def test_the_alias_check_builds_and_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, 'alias')
+            built = subprocess.run(['g++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-I', os.path.join(ROOT, 'forever/src'),
+                                    os.path.join(ROOT, 'forever/tools/test_spell_alias.cpp'), '-o', binary],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            self.assertEqual(subprocess.run([binary]).returncode, 0)
 
 
 if __name__ == '__main__':

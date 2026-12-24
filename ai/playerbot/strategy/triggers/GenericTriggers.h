@@ -629,6 +629,13 @@ namespace ai
         SelfDefenceNeededTrigger(PlayerbotAI* ai) : Trigger(ai, "self defence needed") {}
         virtual bool IsActive() override;
     };
+    // TortoiseBots.Run.RunnerGuard: a nearly dead runner this bot should slow or stun (DpsTargetValue.h).
+    class RunnerToSlowTrigger : public Trigger
+    {
+    public:
+        RunnerToSlowTrigger(PlayerbotAI* ai) : Trigger(ai, "runner to slow") {}
+        virtual bool IsActive() override;
+    };
     // A roaming elite the bot must not fight is coming close (out of combat).
     class DangerousEliteNearTrigger : public Trigger
     {

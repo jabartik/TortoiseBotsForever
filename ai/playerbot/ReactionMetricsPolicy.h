@@ -1,6 +1,6 @@
 #pragma once
 
-// #18 reaction metrics (AiPlayerbot.ReactionMetrics): per-role GCD gap tracking and 1-minute aggregation.
+// #18 reaction metrics (AiPlayerbot.ReactionMetrics): per-role GCD gap and interrupt latency tracking, 1-minute aggregation.
 //
 // Measures the reaction lag from the end of a bot's GCD (or cast/channel bar when longer than the GCD) to the next
 // on-GCD cast accepted by the core in combat. Out-of-combat transitions, combat AI turns where nothing on-GCD was
@@ -21,6 +21,8 @@ namespace ai { namespace reaction {
 constexpr std::uint32_t kGcdCategory = 133;
 constexpr std::uint32_t kDefaultMaxGcdGapMs = 5000;
 constexpr std::uint32_t kReportIntervalMs = 60000;
+// A cast bar whose start cannot be worked out (the same value as kInterruptNoAge).
+constexpr std::uint32_t kNoCastStart = 0xFFFFFFFFu;
 
 enum class Role : std::uint8_t
 {
@@ -95,6 +97,20 @@ struct BucketCounts
     }
 };
 
+// Interrupt latency of one role: `landed` is the time from a bot's first pick of a cast to its own kick ending it.
+struct KickCounts
+{
+    BucketCounts landed;
+    std::uint64_t missed = 0;    // picked casts that ended without this bot's kick
+    std::uint64_t seenN = 0;     // first picks of a cast whose start is known
+    std::uint64_t seenSumMs = 0; // cast start to that first pick
+
+    double SeenMeanMs() const
+    {
+        return seenN > 0 ? double(seenSumMs) / double(seenN) : 0.0;
+    }
+};
+
 class ReactionAggregator
 {
 public:
@@ -122,6 +138,33 @@ public:
         ++roles_[Index(role)].excludedLong;
     }
 
+    void RecordKickSample(Role role, std::uint32_t latencyMs)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        kicks_[Index(role)].landed.AddSample(latencyMs);
+    }
+
+    void RecordKickMissed(Role role)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ++kicks_[Index(role)].missed;
+    }
+
+    void RecordKickSeen(Role role, std::uint32_t sinceStartMs)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ++kicks_[Index(role)].seenN;
+        kicks_[Index(role)].seenSumMs += sinceStartMs;
+    }
+
+    std::array<KickCounts, 3> TakeKickSnapshot()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::array<KickCounts, 3> copy = kicks_;
+        kicks_ = {};
+        return copy;
+    }
+
     std::array<BucketCounts, 3> TakeSnapshot()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -134,6 +177,7 @@ public:
     {
         std::lock_guard<std::mutex> lock(mutex_);
         roles_ = {};
+        kicks_ = {};
     }
 
 private:
@@ -145,6 +189,7 @@ private:
 
     std::mutex mutex_;
     std::array<BucketCounts, 3> roles_{};
+    std::array<KickCounts, 3> kicks_{};
 };
 
 inline ReactionAggregator& GlobalReactionAggregator()
@@ -238,6 +283,144 @@ private:
     std::uint32_t readyAtMs_ = 0;
     bool castAcceptedThisTurn_ = false;
 };
+
+// The casts one bot has picked to interrupt and not yet seen end. A cast is its target and the core's cast id: the start
+// worked out from the countdown is no identity, since damage pushback moves it (500 ms a hit, no cap).
+template <class Id>
+class BotKickState
+{
+public:
+    static constexpr std::size_t kMaxPending = 4;
+
+    // The interrupt pick returned this cast. The same cast keeps its first time; `startMs` only feeds `seen=`.
+    void OnPick(std::uint32_t nowMs, Id const& target, Id const& cast, std::uint32_t startMs, Role role,
+        ReactionAggregator& agg)
+    {
+        if (Find(target, cast))
+            return;
+        Free() = Entry{ true, false, target, cast, nowMs };
+        std::int32_t const since = static_cast<std::int32_t>(nowMs - startMs);
+        if (startMs != kNoCastStart && since >= 0)
+            agg.RecordKickSeen(role, std::uint32_t(since));
+    }
+
+    // The core accepted the bot's interrupt of `cast`. `landed`: the cast bar is gone or changed. A kick that cannot be
+    // confirmed there is neither a sample nor a miss.
+    void OnKick(std::uint32_t nowMs, Id const& target, Id const& cast, bool landed, Role role, ReactionAggregator& agg)
+    {
+        Entry* entry = Find(target, cast);
+        if (!entry)
+            return;
+        if (!landed)
+        {
+            entry->kicked = true;
+            return;
+        }
+        std::int32_t const diff = static_cast<std::int32_t>(nowMs - entry->firstPickMs);
+        agg.RecordKickSample(role, diff > 0 ? std::uint32_t(diff) : 0u);
+        entry->used = false;
+    }
+
+    // `live(target, cast)` reads the id of the cast on the target's bar and returns false when there is none. Death or
+    // leaving combat drops what is pending without counting it.
+    template <class LiveCast>
+    void OnTurnEnd(bool inCombat, bool alive, Role role, ReactionAggregator& agg, LiveCast live)
+    {
+        if (!inCombat || !alive)
+        {
+            Reset();
+            return;
+        }
+        for (Entry& entry : entries_)
+        {
+            if (!entry.used)
+                continue;
+            Id cast{};
+            if (live(entry.target, cast) && cast == entry.cast)
+                continue;
+            if (!entry.kicked)
+                agg.RecordKickMissed(role);
+            entry.used = false;
+        }
+    }
+
+    void Reset() { entries_ = {}; }
+
+    std::size_t Pending() const
+    {
+        std::size_t n = 0;
+        for (Entry const& entry : entries_)
+            n += entry.used ? 1 : 0;
+        return n;
+    }
+
+private:
+    struct Entry
+    {
+        bool used = false;
+        bool kicked = false;
+        Id target{};
+        Id cast{};
+        std::uint32_t firstPickMs = 0;
+    };
+
+    Entry* Find(Id const& target, Id const& cast)
+    {
+        for (Entry& entry : entries_)
+            if (entry.used && entry.target == target && entry.cast == cast)
+                return &entry;
+        return nullptr;
+    }
+
+    // A free slot, else the one picked longest ago (dropped uncounted: whether it ended is not known).
+    Entry& Free()
+    {
+        Entry* oldest = &entries_[0];
+        for (Entry& entry : entries_)
+        {
+            if (!entry.used)
+                return entry;
+            if (static_cast<std::int32_t>(entry.firstPickMs - oldest->firstPickMs) < 0)
+                oldest = &entry;
+        }
+        return *oldest;
+    }
+
+    std::array<Entry, kMaxPending> entries_{};
+};
+
+inline std::string FormatKickLine(Role role, KickCounts const& c)
+{
+    char meanBuf[32];
+    char seenBuf[32];
+    std::snprintf(meanBuf, sizeof(meanBuf), "%.1f", c.landed.MeanMs());
+    std::snprintf(seenBuf, sizeof(seenBuf), "%.1f", c.SeenMeanMs());
+    return std::string("[REACTION] interrupt") +
+        " role=" + RoleName(role) +
+        " n=" + std::to_string(c.landed.n) +
+        " mean=" + meanBuf +
+        " max=" + std::to_string(c.landed.maxMs) +
+        " b50=" + std::to_string(c.landed.b50) +
+        " b100=" + std::to_string(c.landed.b100) +
+        " b150=" + std::to_string(c.landed.b150) +
+        " b250=" + std::to_string(c.landed.b250) +
+        " b500=" + std::to_string(c.landed.b500) +
+        " gt500=" + std::to_string(c.landed.gt500) +
+        " missed=" + std::to_string(c.missed) +
+        " seen=" + seenBuf;
+}
+
+inline std::vector<std::string> FormatKickWindowLines(std::array<KickCounts, 3> const& snap)
+{
+    std::vector<std::string> out;
+    for (Role role : { Role::Tank, Role::Healer, Role::Dps })
+    {
+        KickCounts const& c = snap[std::size_t(role)];
+        if (c.landed.n > 0 || c.missed > 0 || c.seenN > 0)
+            out.push_back(FormatKickLine(role, c));
+    }
+    return out;
+}
 
 inline std::string FormatRoleLine(Role role, BucketCounts const& c)
 {

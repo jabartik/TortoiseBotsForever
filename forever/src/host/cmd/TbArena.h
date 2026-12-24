@@ -21,7 +21,9 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 void Update(uint32 diff);
 // A non-triggered cast of a player; only a bot that is in an arena fight or dummy bench is counted.
 void OnSpellCast(Player* player, SpellInfo const* spellInfo);
-// Damage hooks for the dummy parity bench (UnitScript::OnDamageSpell and OnDamage in TbScripts.cpp).
+// Damage hooks for the dummy parity bench (UnitScript::OnHitOutcome, OnDamageSpell and OnDamage in TbScripts.cpp).
+// `outcome` is the core's HitOutcomeKind; spellId is 0 for a melee swing.
+void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome);
 void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo);
 void OnDamage(Unit* attacker, Unit* victim, uint32& damage);
 }

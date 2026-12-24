@@ -53,6 +53,13 @@ int main()
     CHECK(PickHealRank(ranks, State(200, 20)) == 25314);
     // Emergency below criticalHealth (15%): top rank.
     CHECK(PickHealRank(ranks, State(100, 15)) == 25314);
+    // A book rank above the old top (TbSpellChainLinks.h) joins the ladder: it is picked only where no smaller rank
+    // covers the need (4/5 of the missing health), and on an emergency.
+    std::vector<HealRankOption> const withBook = {{10964, 1300, 540}, {10965, 1782, 655}, {25314, 1960, 710}};
+    CHECK(PickHealRank(withBook, State(1200, 80)) == 10964);
+    CHECK(PickHealRank(withBook, State(2000, 60)) == 10965);
+    CHECK(PickHealRank(withBook, State(2300, 60)) == 25314);
+    CHECK(PickHealRank(withBook, State(200, 15)) == 25314);
     // Predicted emergency: a small wound on a 30% target whose next swing
     // (15% of max health) would push it into the critical band keeps the
     // top rank; without the swing it fits a cheap rank.

@@ -203,7 +203,7 @@ struct LeadCandidate
 // name the tank, named himself and was told he is not a bot): a player cannot be the tank of a run yet, and what to type.
 constexpr char const* kRunNeedsBotTank =
     "This run needs a bot as tank (a player cannot be its tank yet). Make a warrior, druid or paladin bot of your party the "
-    "tank with .bot run start [<plan>] tank <Bot>, or hire one at a companion recruiter with .bot hire warrior tank "
+    "tank with .bot run start [<plan>] tank <Bot> (to lead the run yourself: .bot run start [<plan>] lead=player tank <Bot>), or hire one at a companion recruiter with .bot hire warrior tank "
     "(a full party needs a free place first: /uninvite <Bot>).";
 
 inline bool NamesSelfAsTank(std::vector<std::string> const& words, std::string const& self)
