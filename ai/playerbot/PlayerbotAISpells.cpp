@@ -13,6 +13,7 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/TargetFacingPolicy.h"
 #include "playerbot/policy/combat/SpellReflectPolicy.h"
+#include "playerbot/policy/combat/ChannelCastDurationPolicy.h"
 #include "playerbot/SchoolSwitchCast.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/HunterHawkPolicy.h"
@@ -489,7 +490,9 @@ uint32 PlayerbotAI::GetSpellCastDuration(Spell* spell)
         spellDuration = spell->GetCastTime();
         if (pSpellInfo->IsChanneled())
         {
-            int32 duration = pSpellInfo->GetDuration();
+            // The spell instance carries the channel duration after modifiers (Missile Barrage shortens Arcane
+            // Missiles); the spell info duration is the unmodified base and would leave the bot idle after it.
+            int32 duration = ai::SpellChannelDurationMs(spell->GetChannelDuration(), pSpellInfo->GetDuration());
             if (duration > 0)
             {
                 spellDuration += duration;

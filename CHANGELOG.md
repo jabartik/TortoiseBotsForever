@@ -153,7 +153,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Balance druid bots now cast Starfire when Eclipse has stored a faster one, and Wrath otherwise, instead of Starfire every five seconds.
 - Warlock bots keep Bane of Agony up beside their own or an ordered Curse
 - Affliction warlock bots put Curse of the Elements on bosses for the party's casters
-- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up.
+- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up, and wait for its shortened channel instead of the base five seconds (no half-second idle gap after each channel).
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
 - Cat druid bots keep Rip ahead of Ferocious Bite at five points; the timed bite only fires when Rip is absent (a bleed-immune target), since a 12-second Rip leaves no window to build five points with four seconds left.
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
