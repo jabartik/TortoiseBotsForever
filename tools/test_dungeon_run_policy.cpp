@@ -121631,6 +121631,65 @@ static void TestKillOrderIsFiveManOnly()
     CHECK(PackFocusGuid(r, ten) == 1);
 }
 
+// A living boss that is first in the step's kill order binds the tank (KillFirstBossInFight): Cannon Master Willey.
+static void TestKillFirstBossInFight()
+{
+    DungeonPlan plan;
+    plan.map = 329;
+    plan.steps = {Step(PlanStepKind::Boss, 10, 0, 0)};
+    plan.steps[0].entry = 10997;
+    plan.steps[0].flags = kKillOrderRowFlag;
+    ai::NormalizePlanStep(plan.steps[0]);
+    DungeonPlan bare = plan;
+    bare.steps[0].flags = 0;
+    ai::BossTacticTable table;
+    CHECK(table.Add(KillRow(10997, 10997, 1)));
+    CHECK(table.Add(KillRow(10997, 11054, 2)));
+    table.Seal();
+    Facts f = Party(0); // 5 members, 1 tank, 1 healer
+    f.anyInCombat = true;
+    f.engagedUnits = {Engaged(Unit(1, 11054, 3)), Engaged(Unit(2, 10997, 8))};
+    Run r = Start(&plan);
+    r.liveTactics = &table;
+    CHECK(KillFirstBossInFight(r, f) == 2);
+    Run off = Start(&bare);
+    off.liveTactics = &table;
+    CHECK(KillFirstBossInFight(off, f) == 0); // no kill order: nothing changes
+    Facts gone = f;
+    gone.engagedUnits.resize(1);
+    CHECK(KillFirstBossInFight(r, gone) == 0); // the boss dead or out of the fight
+    Facts idle = f;
+    idle.engagedUnits[1].engaged = false;
+    CHECK(KillFirstBossInFight(r, idle) == 0);
+    Facts evade = f;
+    evade.engagedUnits[1].evading = true;
+    CHECK(KillFirstBossInFight(r, evade) == 0);
+    // A raid run (40 members, 4 tanks, 10 healers) and any party above five: off.
+    Facts raid = f;
+    raid.raid.on = true;
+    raid.total = 40;
+    raid.alive = 40;
+    CHECK(KillFirstBossInFight(r, raid) == 0);
+    Facts large = f;
+    large.total = 40;
+    large.alive = 40;
+    CHECK(KillFirstBossInFight(r, large) == 0);
+    // A unit the order puts before the boss: the boss is not first while it stands, unless it is held by crowd control.
+    ai::BossTacticTable addFirst;
+    CHECK(addFirst.Add(KillRow(10997, 11054, 1)));
+    CHECK(addFirst.Add(KillRow(10997, 10997, 2)));
+    addFirst.Seal();
+    Run later = Start(&plan);
+    later.liveTactics = &addFirst;
+    CHECK(KillFirstBossInFight(later, f) == 0);
+    Facts sheeped = f;
+    sheeped.engagedUnits[0].polymorphed = true;
+    CHECK(KillFirstBossInFight(later, sheeped) == 2);
+    Facts alone = f;
+    alone.engagedUnits.erase(alone.engagedUnits.begin());
+    CHECK(KillFirstBossInFight(later, alone) == 2);
+}
+
 // The tick sends the kill order's focus and says so once; without the flag there is no such line.
 static void TestKillOrderTickAndEventLine()
 {
@@ -125085,6 +125144,7 @@ int main()
     TestKillOrderBossBeforeHisReavers();
     TestKillOrderIgnoresGatedRows();
     TestKillOrderIsFiveManOnly();
+    TestKillFirstBossInFight();
     TestKillOrderTickAndEventLine();
     TestKillOrderTickMovesTheSkullToTheArrivingReaver();
     TestKillOrderLeavesTheUnflaggedWarlockPulls();

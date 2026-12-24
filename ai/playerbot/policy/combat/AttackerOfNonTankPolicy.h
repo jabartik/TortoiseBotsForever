@@ -27,7 +27,18 @@ namespace ai
         bool heldMarkTauntAllowed = false; // CcHeldMarkTauntAllowed: tank Taunt only, not
                                            // crowd-controlled yet, no CC cast bar, healer victim
         float distance = 0.0f;            // 2D distance to the tank, the closeness key
+        bool bossBound = false;     // a living kill-first boss binds the tank (TankBoundToKillFirstBoss), not this unit
+        bool victimIsCloth = false; // the victim is a mage, a priest or a warlock
     };
+
+    // Whether a living kill-first boss of the run's row binds this tank: it stays its target, and an add is taunted only
+    // off a healer or a cloth wearer. The run names the boss (DungeonRun::KillFirstBossInFight: a kill order step, a
+    // party of five or less, never a raid run). An attack order on another unit, another tank that holds the boss (this
+    // one then takes the adds) and a latched tank post win.
+    inline bool TankBoundToKillFirstBoss(bool bossInFight, bool orderedElsewhere, bool heldByOtherTank, bool postLatched)
+    {
+        return bossInFight && !orderedElsewhere && !heldByOtherTank && !postLatched;
+    }
 
     // Whether the scan leaves a unit out before it is a candidate at all: with the taunt gate on, a unit that needs an
     // aura to be damaged (requiredAura != 0, the Shade of Jin'do) is no pick for either user of the value, the tank's
@@ -46,7 +57,8 @@ namespace ai
     inline bool AttackerOfNonTankUsable(AttackerOfNonTankCandidate const& candidate)
     {
         bool const partyNeeds = candidate.victimIsGroupPlayer && !candidate.victimIsTank;
-        return (candidate.victimIsEscortNpc || partyNeeds) &&
+        bool const bossKeeps = candidate.bossBound && !candidate.victimIsHealer && !candidate.victimIsCloth;
+        return (candidate.victimIsEscortNpc || (partyNeeds && !bossKeeps)) &&
             (!candidate.heldCcMark || (candidate.heldMarkTauntAllowed && candidate.victimIsHealer));
     }
 

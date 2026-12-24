@@ -7,6 +7,10 @@
 
 namespace ai
 {
+    // The living kill-first boss of the run's row that binds this tank bot (TankBoundToKillFirstBoss), or null: what the
+    // tank's target and its taunt pick read, so both keep the same rule.
+    Unit* BoundKillFirstBoss(PlayerbotAI* ai, Player* bot);
+
     class TankTargetValue : public RtiTargetValue
 	{
 	public:

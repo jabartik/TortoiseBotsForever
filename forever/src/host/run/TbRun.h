@@ -86,6 +86,9 @@ struct RunRec
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;
+    // The living kill-first boss of the row in the fight (DungeonRun::KillFirstBossInFight on this tick's facts, the
+    // facts' handle; 0: none), read by the tank's target and taunt picks (BotCommands::RunKillFirstBoss). Set every tick.
+    std::uint64_t killFirstBossGuid = 0;
     // #1265: where the lead bot (the tank) stood when the fight under way began, the pull's arrival (TankFightAnchorOfMember).
     bool pullAtKnown = false;
     float pullAtX = 0.0f, pullAtY = 0.0f, pullAtZ = 0.0f;
