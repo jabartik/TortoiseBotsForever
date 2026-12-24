@@ -83339,8 +83339,8 @@ static void TestRaidHealerGuardDropsAPendingOrderWhenTheGateTurnsOff()
     CHECK(r.healerGuardDps.empty());
 }
 
-// Adds that die keep the hp watch losing, so a raid's flat boss runs past the 420 s ceiling; the boss row's absolute
-// cap (900 s from the pull) ends it, wound or flat: a whelp dying every 20 s and party deaths at 1250 s do not hold it.
+// Adds that die keep the hp watch losing, but only the plan boss's own loss holds a raid's boss fight through its
+// deaths: a flat boss with whelps dying every 20 s pauses on the first death past the 1200 s ceiling.
 static void TestRaidBossFightDeathsPauseWhenOnlyAddsLoseHp()
 {
     DungeonPlan plan;
@@ -83353,8 +83353,8 @@ static void TestRaidBossFightDeathsPauseWhenOnlyAddsLoseHp()
         Tick(r, f);
     }
     CHECK(r.state == State::Paused && r.ceilingPaused);
-    CHECK(r.fightMs == kBossFightAbsoluteCapMs + kTickMs);
-    CHECK(r.note.find("a fight lasted more than 900 s at this step, the absolute cap") == 0);
+    CHECK(r.fightMs == 1251000);
+    CHECK(r.note.find("a fight lasted more than 1200 s and a party member died in the last 60 s") == 0);
 }
 
 // The raid's wipe level in its boss fight regroups past the 420 s boss ceiling, not the raid's 1200 s one: that one is
@@ -102238,14 +102238,12 @@ static void TestFightCeilingWaitsForAMemberWalkingBack()
         Tick(r, WalkerFightFacts(false, 600000));
     CHECK(r.state == State::Paused && r.ceilingPaused && s >= 180 && s <= 185);
     CHECK(r.note.find("a fight lasted more than 180 s and no engaged unit lost hp in 60 s") == 0);
-    // A walker that never comes: the fight's absolute cap (600 s from the pull) ends it before the 600 s walker wait
-    // plus the 180 s progress ceiling; a fight is not held open past the cap for a member that does not come.
+    // A walker that never comes: the wait is bounded (fightWalkerWaitMs), then the fight's own ceiling pauses.
     Run b = Start(&plan);
     b.waitFor.insert("Healy");
     for (s = 0; s < 2000 && b.state == State::Running; ++s)
         Tick(b, WalkerFightFacts(true, 600000));
-    CHECK(b.state == State::Paused && b.ceilingPaused && s >= 600 && s <= 605);
-    CHECK(Has(b.note, "a fight lasted more than 600 s at this step, the absolute cap"));
+    CHECK(b.state == State::Paused && b.ceilingPaused && s >= 780 && s <= 785); // 600 s waited + 180 s of the ceiling
     // The key off (0): the ceiling counts the walker's time as before (the old pause at 180 s).
     Run c = Start(&plan);
     c.waitFor.insert("Healy");
