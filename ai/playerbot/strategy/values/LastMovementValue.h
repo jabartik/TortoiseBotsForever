@@ -142,6 +142,7 @@ namespace ai
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
             formationPacks = other.formationPacks;
+            formationStand = other.formationStand;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             reachWalkSplineId = other.reachWalkSplineId;
@@ -363,6 +364,8 @@ namespace ai
         FormationStationMemory formationStation;
         // A player's party's kept unit read for the slot (FormationPackRead); clear() leaves it alone too.
         FormationPackRead formationPacks;
+        // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
+        FormationPlayerStand formationStand;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

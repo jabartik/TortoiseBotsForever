@@ -40,9 +40,25 @@ class PlayerSlotWiringTest(unittest.TestCase):
         follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
         at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
         refused = follow[at:follow.index("formation->getOffset()", at)]
-        self.assertIn("ai::FormationPackReadLive(", refused)
+        self.assertIn("ai::FormationPackReadLive(", follow[at - 900:at])
         self.assertIn("ai::FormationAwaySpot(", refused)
-        self.assertIn("ai->StopMoving();", refused)
+        self.assertIn("ai::FormationPackSeen(bot, px, py, pz, pack)", refused)
+        self.assertNotIn("StopMoving", refused)  # never left standing: the old place behind him
+        self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', refused)
+        whole = follow[at:follow.index("moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());", at)
+                       + 600]
+        self.assertIn("sServerFacade.isMoving(followTarget)", follow[at - 900:at] + whole)
+        self.assertIn("ai->IsStateActive(BotState::BOT_STATE_COMBAT)", follow[at - 900:at] + whole)
+
+    def test_the_check_counts_only_for_a_player_who_stands(self):
+        station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+        due = station.index("if (FormationPlayerStandDue(ai, bot, followTarget))")
+        self.assertIn("memory.settled = false;", station[due:due + 200])
+        self.assertLess(due, station.index("FormationIdlePacksRead(ai, bot, followTarget, idle);"))
+        self.assertLess(due, station.index("leaderStillSinceSettle &&"))
+        read = read_body()
+        self.assertLess(read.index("formationStand.stands"), read.index("FormationPackReadDue("))
+        self.assertIn("formationStand = other.formationStand;", LAST_MOVE)
 
 
 if __name__ == "__main__":

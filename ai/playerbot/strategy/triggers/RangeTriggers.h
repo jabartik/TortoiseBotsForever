@@ -23,6 +23,7 @@ namespace ai
     // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies, server-led dungeon run
     // only; the sight of one; the spots other members took).
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
+    bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
@@ -574,6 +575,10 @@ namespace ai
                 memory.walking = false;
                 return false;
             }
+
+            // A real player has just come to a stand: his party's places are judged against the sleeping packs now.
+            if (FormationPlayerStandDue(ai, bot, followTarget))
+                memory.settled = false;
 
             float const botX = bot->GetPositionX();
             float const botY = bot->GetPositionY();

@@ -21,6 +21,12 @@
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
+namespace ai
+{
+    // ReachTargetActions.cpp.
+    bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
+}
+
 using namespace ai;
 
 namespace
@@ -128,24 +134,27 @@ bool FollowAction::Execute(Event& event)
                 // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: in a bot-led run
                 // behind the leader (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
-                if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
+                // A real player's party (its kept read holds a pack) minds a pack only while he stands and nobody fights:
+                // else it follows him as ever.
+                ai::FormationPackRead const& read = AI_VALUE(LastMovement&, "last movement").formationPacks;
+                bool const byPack = ai::FormationPackReadLive(read, bot->GetMapId(), bot->GetInstanceId()) && !read.packs.empty();
+                if (byPack && (sServerFacade.isMoving(followTarget) || ai->IsStateActive(BotState::BOT_STATE_COMBAT)))
+                    moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
+                else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
-                    // A real player need not face the next pack: his party takes the side of him away from the pack, and
-                    // with none clear the bot stays where it stands.
-                    ai::FormationPackRead const& read = AI_VALUE(LastMovement&, "last movement").formationPacks;
+                    // He need not face the next pack: his party takes the side of him away from it, else the old place
+                    // behind him; it is never left standing far off.
+                    auto const sees = [&](ai::StandPullIdlePack const& pack, float px, float py, float pz) {
+                        return ai::FormationPackSeen(bot, px, py, pz, pack);
+                    };
                     float x = 0.0f, y = 0.0f;
-                    if (!ai::FormationPackReadLive(read, bot->GetMapId(), bot->GetInstanceId()) || read.packs.empty())
-                        moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
-                    else if (ai::FormationAwaySpot(followTarget->GetPositionX(), followTarget->GetPositionY(),
-                            followTarget->GetPositionZ(), ai->GetRange("follow"), read.packs.data(), read.packs.size(), x, y))
+                    if (byPack && ai::FormationAwaySpot(followTarget->GetPositionX(), followTarget->GetPositionY(),
+                            followTarget->GetPositionZ(), ai->GetRange("follow"), read.packs.data(), read.packs.size(), x, y,
+                            sees))
                         moved = MoveTo(bot->GetMapId(), x, y, followTarget->GetPositionZ(), false, false, false, false,
                             "move_follow");
                     else
-                    {
-                        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-                            ai->StopMoving();
-                        moved = true;
-                    }
+                        moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
                 }
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());

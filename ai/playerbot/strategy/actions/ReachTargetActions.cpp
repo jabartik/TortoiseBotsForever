@@ -898,6 +898,23 @@ static Player* FormationPlayerLead(PlayerbotAI* ai, Player* bot, Unit* leader)
     return player && player != bot && player->IsInWorld() && player->FindMap() == bot->FindMap() ? player : nullptr;
 }
 
+// Clocks the stand of the real player who leads the member; true on the tick it comes due: a settled member is looked at again.
+bool ai::FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !ai->GetAiObjectContext())
+        return false;
+    ai::FormationPlayerStand& stand = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStand;
+    Player* const player = TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed
+        ? nullptr : FormationPlayerLead(ai, bot, leader);
+    if (!player)
+    {
+        stand = ai::FormationPlayerStand();
+        return false;
+    }
+    return ai::FormationPlayerStandTick(stand, player->GetPositionX(), player->GetPositionY(), sServerFacade.isMoving(player),
+        WorldTimer::getMSTime());
+}
+
 // #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot): the same units and waking ranges as
 // the leash's read, in a server-led dungeon run and for a real player's party (FormationPackRuleFor). Elsewhere nothing is
 // read and every slot stands.
@@ -916,6 +933,11 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std:
         read = ai::FormationPackRead(); // no player's party: the follow keeps its own way with a refused place
         if (rule == ai::FormationPackRule::BotLedRun)
             StandLeashIdlePacksOf(ai, bot, out);
+        return;
+    }
+    if (!ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStand.stands)
+    {
+        read = ai::FormationPackRead(); // he walks: his party follows him as ever
         return;
     }
     std::uint32_t const nowMs = WorldTimer::getMSTime();
