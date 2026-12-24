@@ -3,6 +3,9 @@
 
 1. The threat back-off holds damage only against an enemy a tank has or could take soon; Innervate is never held
    (trials priest-holy-low-mana-innervate and -innervate-ally).
+2. With Seal of Fury up a Judgement is Judgement of Fury (20183 20411-20414 1311650 1311655: a taunt, matched and extra
+   threat), so the plain "judgement" leaves an enemy another tank holds alone, except by a player's order
+   (trial tank-paladin-no-taunt-tank-player).
 
     python3 forever/tools/test_bench_class_faults_wiring.py
 """
@@ -59,6 +62,20 @@ class ThreatHoldNeedsATank(unittest.TestCase):
     def test_innervate_is_no_threat_event(self):
         text = class_text((STRATEGY / "druid/DruidActions.h").read_text(encoding="utf-8"), "CastInnervateAction")
         self.assertIn("return ActionThreatType::ACTION_THREAT_NONE;", text)
+
+
+class JudgementLeavesAnotherTanksEnemy(unittest.TestCase):
+    def test_the_plain_judgement_asks_who_holds_the_enemy(self):
+        body = function((STRATEGY / "paladin/PaladinActions.cpp").read_text(encoding="utf-8"),
+                        "bool CastJudgementAction::isUseful()")
+        self.assertIn('if (!playerOrder && ai->HasAura("seal of fury", bot) && TauntTargetHeldByOtherTank(bot, GetTarget()))',
+                      body)
+
+    def test_no_other_row_judges_under_fury(self):
+        # Swift Judgement's own trigger lists the seals it unleashes; Fury is not one of them.
+        body = function((STRATEGY / "paladin/PaladinTriggers.cpp").read_text(encoding="utf-8"),
+                        "bool SwiftJudgementTrigger::IsActive()")
+        self.assertNotIn("seal of fury", body)
 
 
 if __name__ == "__main__":
