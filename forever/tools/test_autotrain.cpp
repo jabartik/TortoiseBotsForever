@@ -47,13 +47,15 @@ static void TestPostTrainRemoval()
     char const* const c = "case 2 (post-train removal preserves pre-existing spells)";
     BeginCase(c);
     // Pre-existing spell (e.g. from questspells or talents) is NEVER removed, even if retail-era chainless.
-    CHECK(c, !A::ShouldRemovePostTrain(1309050, 0, /*knownBefore*/ true));
+    CHECK(c, !A::ShouldRemovePostTrain(1309050, 0, /*knownBefore*/ true, false));
     // Newly learned classic-era spell is kept.
-    CHECK(c, !A::ShouldRemovePostTrain(2050, 0, /*knownBefore*/ false));
+    CHECK(c, !A::ShouldRemovePostTrain(2050, 0, /*knownBefore*/ false, false));
     // Newly learned retail-era spell WITH rank chain is kept.
-    CHECK(c, !A::ShouldRemovePostTrain(130000, 2, /*knownBefore*/ false));
+    CHECK(c, !A::ShouldRemovePostTrain(130000, 2, /*knownBefore*/ false, false));
     // Newly learned retail-era spell WITHOUT rank chain is removed.
-    CHECK(c, A::ShouldRemovePostTrain(130000, 0, /*knownBefore*/ false));
+    CHECK(c, A::ShouldRemovePostTrain(130000, 0, /*knownBefore*/ false, false));
+    // Unless the class's own trainer sells it: Victory Rush.
+    CHECK(c, !A::ShouldRemovePostTrain(402927, 0, /*knownBefore*/ false, true));
 }
 
 static void TestClassLineSpellEligibility()

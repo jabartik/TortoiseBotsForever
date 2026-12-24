@@ -323,6 +323,8 @@ With this on, stun spells carrying a `MOD_STUN` aura effect (Bash, Hammer of Jus
 
 A stun is never picked for a stun-immune target, and a boss counts as unstunnable. Recommended on.
 
+A paladin's *Hammer of Justice* stops casts whatever this key says, on its own rules ([Paladin](../../classes/paladin.md#utility--interrupts)).
+
 </details>
 
 ### `AiPlayerbot.SpellFacingPrecheck`

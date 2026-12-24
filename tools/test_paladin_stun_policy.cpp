@@ -21,16 +21,22 @@ static int checks = 0;
 
 int main()
 {
-    // Tank at 15 % with one melee mob on him (no cast): stun.
-    CHECK(PaladinKeptStunFires(false, 15, 60, 50));
-    // Healthy and no cast: the stun is kept.
-    CHECK(!PaladinKeptStunFires(false, 80, 60, 50));
-    // A cast: stun, whatever the health.
-    CHECK(PaladinKeptStunFires(true, 100, 5, 50));
+    // Tank at 15 % with one melee mob on him: stun.
+    CHECK(PaladinEmergencyStun(15, 60, 50));
+    // Healthy: the stun is kept for a cast.
+    CHECK(!PaladinEmergencyStun(80, 60, 50));
     // Low health without the mana for it.
-    CHECK(!PaladinKeptStunFires(false, 15, 10, 50));
+    CHECK(!PaladinEmergencyStun(15, 10, 50));
     // The health line itself is not below it.
-    CHECK(!PaladinKeptStunFires(false, 50, 60, 50));
+    CHECK(!PaladinEmergencyStun(50, 60, 50));
+
+    // Every paladin: his own target. A tank: also another enemy casting at a party member.
+    CHECK(PaladinStunConsiders(true, false, false, true));
+    CHECK(PaladinStunConsiders(false, true, true, true));
+    CHECK(!PaladinStunConsiders(false, false, true, true));
+    CHECK(!PaladinStunConsiders(false, true, false, true));
+    // His target is an unpulled mob with an ambient channel: a stun would open the pull.
+    CHECK(!PaladinStunConsiders(true, true, false, false));
 
     std::printf("All %d paladin stun checks PASSED!\n", checks);
     return 0;

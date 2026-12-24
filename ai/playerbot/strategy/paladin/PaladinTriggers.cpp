@@ -6,6 +6,12 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/CcMarkHoldPolicy.h"
+#include "playerbot/strategy/values/InterruptTargetValue.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
@@ -483,6 +489,60 @@ bool StunKeptForCast(PlayerbotAI* ai)
 }
 }
 
+Unit* PaladinStunTargetValue::Calculate()
+{
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "hammer of justice");
+    if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
+        return nullptr;
+
+    Unit* const current = AI_VALUE(Unit*, "current target");
+    bool const isTank = ai->IsTank(bot);
+    Group* const group = bot->GetGroup();
+    auto castsAtMember = [&](Unit* unit)
+    {
+        Spell* cast = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!cast)
+            cast = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        if (!cast)
+            return false;
+        ObjectGuid const victim = cast->m_targets.GetUnitTargetGUID();
+        return victim == bot->GetGUID() || (group && group->IsMember(victim));
+    };
+
+    CcGuard ccGuard(ai);
+    auto takes = [&](Unit* unit)
+    {
+        if (!unit || !unit->IsAlive() || !TortoiseBots::PaladinStunConsiders(unit == current, isTank,
+                castsAtMember(unit), !unit->IsCreature() || unit->IsInCombat()))
+            return false;
+        // A stun counts here whatever AiPlayerbot.InterruptAllowStun says; the immune and every boss are refused.
+        if (!ai->IsInterruptableSpellCasting(unit, "hammer of justice", true, true))
+            return false;
+        if (!CcEnemyHealerPickAllowed(ccGuard.IsHeldCcMark(unit)) ||
+            AttackersValue::CharmedAllyForbidsHarmful(unit, bot) || !ai->CanCastSpell(spellId, unit, 0, true))
+            return false;
+        // One stopper a cast, and the party's kicks go first.
+        if (group && BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), InterruptClaimKey()))
+            return false;
+        return !PartyKickReady(ai, unit);
+    };
+
+    Unit* picked = takes(current) ? current : nullptr;
+    if (!picked && isTank)
+    {
+        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible attack targets"))
+        {
+            Unit* unit = ai->GetUnit(guid);
+            if (unit != current && takes(unit))
+            {
+                picked = unit;
+                break;
+            }
+        }
+    }
+    return picked;
+}
+
 bool HammerOfJusticeSnareTrigger::IsActive()
 {
     return !StunKeptForCast(ai) && SnareTargetTrigger::IsActive();
@@ -490,11 +550,10 @@ bool HammerOfJusticeSnareTrigger::IsActive()
 
 bool HammerOfJusticeOnEnemyTrigger::IsActive()
 {
-    // The action stuns the current target, so the cast is asked of it. The
+    // Kept for a cast, which the "hammer of justice interrupt" row answers. The
     // emergency stun at low health is not held back.
     if (StunKeptForCast(ai))
-        return TortoiseBots::PaladinKeptStunFires(
-            ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", true, true),
+        return TortoiseBots::PaladinEmergencyStun(
             AI_VALUE2(uint8, "health", "self target"), AI_VALUE2(uint8, "mana", "self target"),
             sPlayerbotAIConfig.lowHealth);
 

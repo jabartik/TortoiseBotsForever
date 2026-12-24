@@ -22,12 +22,13 @@ using namespace ai;
 namespace
 {
     // The interrupt spells a party member can rank with: every spell the
-    // engine's interrupt rows cast. A member is ranked by the best one it knows,
+    // engine's interrupt rows cast, except Hammer of Justice (the paladin
+    // stuns only when no kick is ready, PaladinStunTargetValue). A member is ranked by the best one it knows,
     // whichever class it is, so the party's rotation covers hunters, warlocks,
     // paladins and the racial interrupts too, not just the order-setter's own
     // spell.
     char const* const kKickerSpells[] = {"shield bash", "pummel", "kick", "counterspell", "earth shock",
-        "silence", "spell lock", "bash", "scatter shot", "death coil", "hammer of justice", "repentance",
+        "silence", "spell lock", "bash", "scatter shot", "death coil", "repentance",
         "arcane torrent", "intercept"};
 
     // Whether the member's active strategies carry the interrupt row for this
@@ -49,14 +50,18 @@ namespace
     // form), a silence or stun, a cast already in progress or a row the bot's
     // strategy does not hold all refuse the cast, and the picked member would
     // only hold the party's cast until its claim ran out.
-    bool InterruptKickerCanCast(PlayerbotAI* memberAi, uint32 spellId, char const* spellName, Unit* castUnit)
+    // `aboutToCount`: a global cooldown or a cast under way does not make him unready.
+    bool InterruptKickerCanCast(PlayerbotAI* memberAi, uint32 spellId, char const* spellName, Unit* castUnit,
+        bool aboutToCount)
     {
         if (!InterruptRowActive(memberAi, spellName))
             return false;
         // Range and facing are the reach check's business; this probe asks only
         // whether the cast itself would be refused.
         SpellCastResult check = SPELL_CAST_OK;
-        return memberAi->CanCastSpell(spellId, castUnit, 0, true, nullptr, true, false, false, &check);
+        if (memberAi->CanCastSpell(spellId, castUnit, 0, true, nullptr, true, false, false, &check))
+            return true;
+        return aboutToCount && (check == SPELL_FAILED_NOT_READY || check == SPELL_FAILED_SPELL_IN_PROGRESS);
     }
 
     // One member's best interrupt at the moment the order is latched: the
@@ -71,7 +76,9 @@ namespace
     }
 
     // `stunsCount` false: a stun-only spell is no interrupt of the member's (AiPlayerbot.InterruptAllowStun off).
-    InterruptKicker KickerOf(Player* member, Player* self, char const* ownSpell, Unit* reference, bool stunsCount)
+    // `mustStopCast`: only a spell that stops the cast `reference` has up now counts.
+    InterruptKicker KickerOf(Player* member, Player* self, char const* ownSpell, Unit* reference, bool stunsCount,
+        bool mustStopCast)
     {
         InterruptKicker kicker;
         kicker.guid = tbhost::GuidKey(member->GetGUID());
@@ -91,6 +98,11 @@ namespace
                 return;
             if (!stunsCount && !InterruptsWithoutStunSpell(id))
                 return;
+            if (mustStopCast && !memberAi->IsInterruptableSpellCasting(reference, name, true))
+                return;
+            // AiPlayerbot.InterruptKeepForListed: he will not spend it on this cast.
+            if (mustStopCast && InterruptKeptBack(memberAi, name, reference))
+                return;
             hasInterrupt = true;
             float spellRange = 0.0f;
             memberAi->GetSpellRange(name, &spellRange);
@@ -98,7 +110,7 @@ namespace
                 reach = spellRange;
             if (!sServerFacade.IsSpellReady(member, id))
                 return;
-            if (!InterruptKickerCanCast(memberAi, id, name, reference))
+            if (!InterruptKickerCanCast(memberAi, id, name, reference, mustStopCast))
                 return;
             kicker.ready = true;
             if (spellRange > readyReach)
@@ -124,7 +136,7 @@ namespace
     // two instances of one map are equal while their units live on different
     // update threads.
     std::vector<InterruptKicker> BuildKickers(Player* bot, char const* ownSpell, Unit* reference,
-        bool stunsCount = true)
+        bool stunsCount = true, bool mustStopCast = false)
     {
         std::vector<InterruptKicker> kickers;
         Group* group = bot->GetGroup();
@@ -134,7 +146,7 @@ namespace
         {
             if (!member || !member->IsInWorld() || !member->IsAlive() || member->GetMap() != bot->GetMap())
                 continue;
-            InterruptKicker const kicker = KickerOf(member, bot, ownSpell, reference, stunsCount);
+            InterruptKicker const kicker = KickerOf(member, bot, ownSpell, reference, stunsCount, mustStopCast);
             if (kicker.guid)
                 kickers.push_back(kicker);
         }
@@ -241,6 +253,14 @@ void PlayerbotAI::TickReactionKicks(reaction::Role role)
             uint32 startMs = reaction::kNoCastStart;
             return unit && unit->IsAlive() && ReadLiveCast(unit, nowMs, castId, startMs);
         });
+}
+
+bool ai::PartyKickReady(PlayerbotAI* ai, Unit* unit)
+{
+    for (InterruptKicker const& kicker : BuildKickers(ai->GetBot(), "", unit, false, true))
+        if (kicker.ready && kicker.inRange)
+            return true;
+    return false;
 }
 
 bool ai::InterruptKeptBack(PlayerbotAI* ai, std::string const& interruptSpell, Unit* unit)
