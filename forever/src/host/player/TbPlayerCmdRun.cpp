@@ -103,6 +103,9 @@ std::string RunText(run::RunRec const& rec)
     std::string const until = DungeonRun::UntilLabel(rec.run);
     if (!until.empty())
         line += "; " + until;
+    std::string const skips = DungeonRun::SkipCount(rec.run);
+    if (!skips.empty())
+        line += "; " + skips;
     std::string const why = RunStatusWhy(state, run::IsPlayerLed(rec), rec.stopReason, rec.run.note);
     if (!why.empty())
         line += " - " + PlayerStepNumbers(why);

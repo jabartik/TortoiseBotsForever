@@ -122513,6 +122513,121 @@ static void TestHoldStandsTakeTheirOwnFloor()
         CHECK(st.z == 132.4f);
 }
 
+// Every teleport of a rescue order is written as a run event, and a walk the run skipped is counted once however many bots it
+// moved (NoteRunMove): the status and the end line say "N skips". Here the hop cap, the partial-route stall and the pull skip,
+// for a party of five and a raid of forty.
+static void TestRunMoveEventsCountEverySkip()
+{
+    auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 1000, 0, 0), Step(PlanStepKind::Move, 2000, 0, 0)};
+    for (int const others : {4, 39})
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(0);
+        f.seen = false;
+        f.approachKnown = true;
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.members.clear();
+        for (int i = 0; i < others; ++i)
+        {
+            MemberFact m;
+            m.name = "Bot" + std::to_string(i);
+            m.x = 990.0f;
+            m.yd = 5.0f;
+            f.members.push_back(m);
+        }
+        for (int i = 0; i < 40 && !r.strandDue && r.state == State::Running; ++i)
+        {
+            f.approachX = 40;
+            Tick(r, f);
+            f.leadX = 40;
+            Tick(r, f);
+            f.leadX = 0;
+        }
+        CHECK(r.strandDue && r.strandApproach && r.moveSkips == 0);
+        CHECK(SkipCount(r).empty() && DoneNote(r) == "plan done");
+        RescueReadClear(f, r);
+        int moved = 0;
+        for (int i = 0; i < others + 4 && r.strandDue; ++i)
+        {
+            std::string order;
+            CHECK(StrandedTeleportTick(r, f, 0, order) && !order.empty());
+            // The glue's call, right after it moved the bot of this order.
+            RunMoveEvent const e = NoteRunMove(r, "Bot", 990.0f, 0.0f, 10.0f, 1020.0f, 40.0f, 0.0f);
+            CHECK(std::string(e.kind) == "move-skip");
+            CHECK(has(e.why, "Bot from 990.0 0.0 10.0 to 1020.0 40.0 0.0, 51.0 yd, height -10.0 yd, rule hop-cap: "));
+            CHECK(has(e.why, "approach hops did not bring the party"));
+            CHECK(r.moveSkips == 1);
+            ++moved;
+        }
+        CHECK(moved == others + 1); // one event a bot, one skip for them all
+        CHECK(SkipCount(r) == "1 skip");
+        CHECK(has(StatusLine(r), "|1 skip") && StatusParts(r).skips == "1 skip");
+        // The second walk given up: the partial-route stall of the next move row.
+        f.leadX = 1000.0f;
+        std::string settle;
+        StrandedTeleportTick(r, f, kStrandSettleMs, settle);
+        NextStep(r, "skipped to its point");
+        f.leadX = 1500.0f;
+        r.phase = Phase::Walk;
+        r.walkX = 2000.0f;
+        r.walkY = 0.0f;
+        r.walkZ = 0.0f;
+        std::string why = "stall:partial";
+        CHECK(PartialStallMoveSkip(r, f, 2000.0f, 0.0f, 0.0f, why));
+        RunMoveEvent const p = NoteRunMove(r, "Lead", 1500.0f, 0.0f, 0.0f, 2000.0f, 0.0f, 26.4f);
+        CHECK(std::string(p.kind) == "move-skip" && has(p.why, "height +26.4 yd, rule partial-stall: stall:partial"));
+        CHECK(r.moveSkips == 2 && SkipCount(r) == "2 skips");
+        r.wipes = 1;
+        r.leadDeaths = 1;
+        CHECK(DoneNote(r) == "plan done (1 wipe, 1 lead death, 2 skips)");
+    }
+    // A pull step's skip to a stand beside the pack.
+    DungeonPlan pull;
+    pull.steps = {PullStep(1000, {11318})};
+    Run r = Start(&pull);
+    r.restDue = false;
+    Facts f = Party(0);
+    f.members = {Mem("Priest", 3), Mem("Pally", 4), Mem("Mage", 5), Mem("Rogue", 6)};
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    CHECK(TryPullSkip(r, f, pull.steps[0], "no nearer to the pack"));
+    RunMoveEvent const e = NoteRunMove(r, "Mage", 0.0f, 0.0f, 0.0f, 975.0f, 0.0f, 0.0f);
+    CHECK(std::string(e.kind) == "move-skip" && has(e.why, "rule pull-skip: no nearer to the pack") && r.moveSkips == 1);
+}
+
+// The other teleports of a rescue order have their own kind and are no skip: the lead bot's rescues and the wipe return.
+static void TestRunMoveEventsRescueAndWipeReturnAreNoSkips()
+{
+    auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10), Step(PlanStepKind::Move, 50)};
+    Facts f = Party(30);
+    auto kindAfter = [&](bool offFloor, bool replay, bool otherPart, const char* rule)
+    {
+        Run r = Start(&plan, 1);
+        RescueDue(r, f, 0, offFloor);
+        r.strandReplay = replay;
+        r.strandFromOtherPart = otherPart;
+        RunMoveEvent const e = NoteRunMove(r, "Lead", 30.0f, 0.0f, 0.0f, 10.0f, 0.0f, 0.0f);
+        CHECK(std::string(e.kind) == "rescue-teleport" && has(e.why, rule));
+        CHECK(r.moveSkips == 0 && SkipCount(r).empty() && DoneNote(r) == "plan done" && !has(StatusLine(r), "skip"));
+    };
+    kindAfter(false, false, false, "rule stranded");
+    kindAfter(true, false, false, "rule off-floor");
+    kindAfter(false, true, false, "rule replay");
+    kindAfter(false, true, true, "rule other-part");
+
+    DungeonPlan stand = WipeReturnRestStandPlan();
+    Run w = Start(&stand, 3);
+    WipeReturnSent(w, 0.0f);
+    RunMoveEvent const e = NoteRunMove(w, "Ann", 0.0f, 0.0f, 0.0f, 90.0f, 0.0f, 0.0f);
+    CHECK(std::string(e.kind) == "wipe-return" && has(e.why, "rule wipe-return") && w.moveSkips == 0);
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
@@ -125096,6 +125211,8 @@ int main()
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
+    TestRunMoveEventsCountEverySkip();
+    TestRunMoveEventsRescueAndWipeReturnAreNoSkips();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

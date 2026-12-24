@@ -440,6 +440,14 @@ struct StatusFields
     std::size_t left = 0;
     std::string speed;
     std::string waived;
+    std::string skips; // "N skips" (Run::moveSkips), "" for none
+};
+
+// One teleport of a bot by the run, as its run event carries it (NoteRunMove).
+struct RunMoveEvent
+{
+    char const* kind = "";
+    std::string why;
 };
 
 // ---- loot-ahead: a later loot row's corpse remembered at the fight's end ----

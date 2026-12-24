@@ -1403,6 +1403,17 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
     return Accept(answer, "party", answer.bots);
 }
 
+// A rescue order's teleport just moved `bot` from (fx, fy, fz) to (tx, ty, tz): the run's event of it, and the skip's count
+// (DungeonRun::NoteRunMove).
+void NoteRescueMove(Party const& ctx, Player* bot, float fx, float fy, float fz, float tx, float ty, float tz, uint32 nowMs)
+{
+    if (!ctx.runRec)
+        return;
+    DungeonRun::RunMoveEvent const move =
+        DungeonRun::NoteRunMove(ctx.runRec->run, NameOf(bot), fx, fy, fz, tx, ty, tz);
+    NoteTaskEvent(*ctx.runRec, nowMs, move.kind, -1, move.why);
+}
+
 // One member's teleport of an approach skip (the policy sends "rescue <name> from ... to ... skip" for each other member, before the lead
 // bot's own): the member stands on its own landing beside the lead bot's, judged as the lead bot's is in DoRescue (alive, out of
 // combat, not moved since it was read, on the lead bot's map, its landing dry and on its floor), and is kept still there.
@@ -1457,7 +1468,9 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
     if (DungeonRun::RescueSpotJudge(floor > INVALID_HEIGHT, floor, p.z, wetPoint, wetLanding, swim, swimPoint, swimLanding) !=
         DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", NameOf(bot) + "'s landing is off its floor band or in liquid.");
+    float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
     bot->NearTeleportTo(p.x, p.y, ground + 0.5f, bot->GetOrientation());
+    NoteRescueMove(ctx, bot, fromX, fromY, fromZ, p.x, p.y, ground + 0.5f, nowMs);
     botAi->DropQueuedMovementOrders();
     botAi->Reset();
     botAi->SetMovementStrategy("stay");
@@ -1537,7 +1550,9 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
             landingZ) != DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", p.skip ? "The approach skip's landing is off its floor band or in liquid."
                                         : "The rescue's landing is in liquid.");
+    float const fromX = lead->GetPositionX(), fromY = lead->GetPositionY(), fromZ = lead->GetPositionZ();
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());
+    NoteRescueMove(ctx, lead, fromX, fromY, fromZ, p.x, p.y, ground + 0.5f, nowMs);
     ai->DropQueuedMovementOrders();
     ai->Reset();
     ai->SetMovementStrategy("stay");

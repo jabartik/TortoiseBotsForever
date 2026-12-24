@@ -269,6 +269,12 @@ void NoteRunAreaTriggerFired(Player* bot, uint32_t id)
     run::BotRunNoteTriggerFired(bot, id);
 }
 
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why)
+{
+    run::BotRunNoteMoved(bot, kind, fromX, fromY, fromZ, toX, toY, toZ, why);
+}
+
 // 0 = "no bound run plan".
 uint32_t BoundRunPlanMap(Player* bot)
 {

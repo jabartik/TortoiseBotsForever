@@ -586,6 +586,9 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
     // One total under two names: `deaths` is what existing readers count, `member_deaths` says what it counts (every
     // member death edge, bots and real players included; the done note's wipe and lead-death counters are narrower).
     out.N("deaths", rec.deaths).N("member_deaths", rec.deaths).N("wipes", rec.wipes).N("pauses", rec.pauses);
+    // The walks skipped by a teleport (DungeonRun::Run::moveSkips): no key for a run with none.
+    if (rec.run.moveSkips)
+        out.N("skips", rec.run.moveSkips);
     uint32 const until = rec.endedMs ? rec.endedMs : nowMs;
     out.N("elapsed", until >= rec.startedMs ? (until - rec.startedMs) / 1000u : 0u);
     // why= only when the run is paused (the run's own note says why) or stopped (the reason it was given), as addendum A5 does for `ready`.
@@ -5270,6 +5273,14 @@ ObjectGuid BotRunEscortNpc(Player* bot)
         return ObjectGuid::Empty;
     Unit* npc = ObjectAccessor::GetUnit(*bot, guid);
     return npc && npc->IsAlive() && npc->IsInWorld() ? guid : ObjectGuid::Empty;
+}
+
+void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why)
+{
+    if (RunRec* rec = RunOfBot(bot))
+        NoteTaskEvent(*rec, GameTime::GetGameTimeMS(), kind, -1,
+            DungeonRun::RunMoveText(bot->GetName(), fromX, fromY, fromZ, toX, toY, toZ, kind, why));
 }
 
 ObjectGuid BotLedRunLead(Player* bot)

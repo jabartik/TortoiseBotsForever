@@ -55,6 +55,10 @@ ObjectGuid RunEscortNpc(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
+// The bot AI teleported a bot (kind: place-unstick | ride-place | catch-up): a bot of a live run gets a run event of that
+// kind, so no move of a run goes unrecorded. Nothing for any other bot; it moves nobody. World thread only.
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why);
 
 // A real player's chat command (whisper, `.bot command`, party chat) reached
 // this bot and passed its authorization. While a run leader (`.bot run`) drives
