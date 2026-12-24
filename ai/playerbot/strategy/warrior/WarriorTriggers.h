@@ -286,6 +286,7 @@ namespace ai
     {
     public:
         SlamTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "slam") {}
+        bool IsActive() override;
     };
 
     class MasterStrikeTrigger : public SpellCanBeCastedTrigger

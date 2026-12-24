@@ -61,6 +61,8 @@ namespace ai
         {
             if (ai->CastSpell("stealth", bot))
             {
+                // A player's order carries its owner; only the bot's own Stealth is left for a party fight.
+                context->GetValue<int32>("manual int", "rogue own stealth")->Set(event.getOwner() ? 0 : 1);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_COMBAT);
                 ai->ChangeStrategy("+stealthed", BotState::BOT_STATE_NON_COMBAT);
                 ai::LogCastCancel(ai, "rogue_stealth", CURRENT_MELEE_SPELL);
@@ -449,6 +451,14 @@ namespace ai
         // dealt per combo point and pays it out after 6 s. The trigger
         // requires full CP plus a durable target.
         CastDeathMarkAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "death mark") {}
+    };
+
+    class CastShankAction : public CastMeleeSpellAction
+    {
+    public:
+        // Forever's off-hand strike (Shank, 1329283/1329549): generates energy
+        // and can trigger Venom and Boot Knife. Gated by RogueShankTrigger.
+        CastShankAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "shank") {}
     };
 
     class CastMarkForDeathAction : public CastMeleeSpellAction

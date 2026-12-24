@@ -211,6 +211,7 @@ namespace ai
                 creators["demoralizing shout"] = [](PlayerbotAI* ai) { return new CastDemoralizingShoutAction(ai); };
                 creators["challenging shout"] = [](PlayerbotAI* ai) { return new CastChallengingShoutAction(ai); };
                 creators["shield wall"] = [](PlayerbotAI* ai) { return new CastShieldWallAction(ai); };
+                creators["early shield wall"] = [](PlayerbotAI* ai) { return new CastEarlyShieldWallAction(ai); };
                 creators["battle shout"] = [](PlayerbotAI* ai) { return new CastBattleShoutAction(ai); };
                 creators["battle shout taunt"] = [](PlayerbotAI* ai) { return new CastBattleShoutTauntAction(ai); };
                 creators["thunder clap"] = [](PlayerbotAI* ai) { return new CastThunderClapAction(ai); };
@@ -221,6 +222,7 @@ namespace ai
                 creators["disarm"] = [](PlayerbotAI* ai) { return new CastDisarmAction(ai); };
                 creators["sunder armor"] = [](PlayerbotAI* ai) { return new CastSunderArmorAction(ai); };
                 creators["last stand"] = [](PlayerbotAI* ai) { return new CastLastStandAction(ai); };
+                creators["early last stand"] = [](PlayerbotAI* ai) { return new CastLastStandAction(ai); };
                 creators["cleave"] = [](PlayerbotAI* ai) { return new CastCleaveAction(ai); };
                 creators["concussion blow"] = [](PlayerbotAI* ai) { return new CastConcussionBlowAction(ai); };
                 creators["shield bash on enemy healer"] = [](PlayerbotAI* ai) { return new CastShieldBashOnEnemyHealerAction(ai); };

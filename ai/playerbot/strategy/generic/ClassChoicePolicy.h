@@ -242,9 +242,10 @@ inline bool IsChoiceWord(int kind, std::string const& word)
     return word == "auto" || ChoiceWordIndex(kind, word) >= 0;
 }
 
-// `no curse` only claims the target slot when no `.bot choice` curse is active.
+// The automatic Bane of Agony stands down only for a `.bot choice` order in the
+// Bane slot; a Curse order stands beside it.
 inline bool ShouldNoCurseTriggerFire(std::string const& orderedCurse)
 {
-    return orderedCurse.empty();
+    return orderedCurse != "curse of agony" && orderedCurse != "curse of doom";
 }
 }

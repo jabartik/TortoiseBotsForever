@@ -9,6 +9,7 @@
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "runtime/policy/class/PaladinStunPolicy.h"
 
 using namespace ai;
 
@@ -463,8 +464,40 @@ bool ChoiceAuraTrigger::IsActive()
     return target && !ai->HasMyAura(ordered, bot);
 }
 
+namespace
+{
+// A protection paladin with a mana user among the enemies keeps the stun for a
+// cast: its 60 s cooldown is otherwise gone before the first one.
+bool StunKeptForCast(PlayerbotAI* ai)
+{
+    if (!ai->HasStrategy("protection", BotState::BOT_STATE_COMBAT))
+        return false;
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && unit->IsCreature() && unit->GetPowerType() == POWER_MANA &&
+            unit->GetMaxPower(POWER_MANA) > 0)
+            return true;
+    }
+    return false;
+}
+}
+
+bool HammerOfJusticeSnareTrigger::IsActive()
+{
+    return !StunKeptForCast(ai) && SnareTargetTrigger::IsActive();
+}
+
 bool HammerOfJusticeOnEnemyTrigger::IsActive()
 {
+    // The action stuns the current target, so the cast is asked of it. The
+    // emergency stun at low health is not held back.
+    if (StunKeptForCast(ai))
+        return TortoiseBots::PaladinKeptStunFires(
+            ai->IsInterruptableSpellCasting(AI_VALUE(Unit*, "current target"), "hammer of justice", true, true),
+            AI_VALUE2(uint8, "health", "self target"), AI_VALUE2(uint8, "mana", "self target"),
+            sPlayerbotAIConfig.lowHealth);
+
     Unit* target = GetTarget();
     if (!target)
         return false;

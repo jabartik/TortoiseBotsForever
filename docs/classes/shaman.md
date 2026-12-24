@@ -36,14 +36,16 @@ The shaman tank spec is Not on ForeverCore yet.
 ### Enhancement (Melee DPS)
 - Fights in melee, keeping weapon imbues active.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
+- With five *Maelstrom Weapon* charges, casts the instant *Lightning Bolt* before *Earth Shock*.
+- Saves *Rage of the Farseer* (talent) for bosses, enemy players and strong fights.
 - Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Elemental (Ranged DPS)
-- Attacks from range with *Lightning Bolt* and casts *Chain Lightning* against enemy packs.
+- Attacks from range with *Lightning Bolt* and casts *Chain Lightning* against enemy packs, and against a single enemy while above 50% mana.
 - Keeps *Water Shield* active for mana regeneration (falling back to *Lightning Shield* before training it).
 - Saves *Earth Shock* as a finishing execute below 25% health and below 1500 absolute HP while reserving interrupts for casting targets.
-- Respects [party threat back-off](overview.md#shared-bot-behaviors) on *Chain Lightning* when holding 50% or more of tank threat.
+- Respects [party threat back-off](overview.md#shared-bot-behaviors) on *Chain Lightning* into packs when holding 50% or more of tank threat.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 <details>

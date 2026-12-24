@@ -4,6 +4,7 @@
 #include "playerbot/strategy/values/AoeValues.h"
 #include "host/TbSpellHelpers.h"
 #include "WarlockTriggers.h"
+#include "../../../../runtime/policy/class/WarlockElementsPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "WarlockActions.h"
 #include "WarlockCurseOrder.h"
@@ -417,30 +418,11 @@ bool NoCurseTrigger::IsActive()
 			return false;
 		if (!WarlockDotTargetAllowed(ai, target))
 			return false;
-		return !ai->HasAura("curse of agony", target, false, true) &&
-			   !ai->HasAura("curse of doom", target, false, true) &&
-			   !ai->HasAura("curse of recklessness", target, false, true) &&
-			   !ai->HasAura("curse of the elements", target, false, true) &&
-			   !ai->HasAura("curse of weakness", target, false, true) &&
-			   !ai->HasAura("curse of tongues", target, false, true) &&
-			   !ai->HasAura("curse of exhaustion", target, false, true);
+		// The Bane slot only: a Curse of ours stands beside Agony.
+		return !HasMyCurseInSlot(ai, target, "curse of agony");
 	}
     return false;
 }
-
-namespace
-{
-// The spread's "this attacker already wears my curse" test. It reads the same
-// slot as HasMyCurseOn, plus the Destruction Bane of Havoc: on Forever the Bane
-// is a curse there, so the Agony spread must not replace it.
-bool SpreadCurseOnAttacker(PlayerbotAI* ai, Unit* attacker)
-{
-    if (HasMyCurseOn(ai, attacker))
-        return true;
-    // Own aura only: another warlock's Bane does not occupy this bot's slot.
-    return ai->HasAura(HAVOC_AURA_ID, attacker, true);
-}
-}  // namespace
 
 bool CurseOfRecklessnessRaidTrigger::IsActive()
 {
@@ -454,10 +436,47 @@ bool CurseOfRecklessnessRaidTrigger::IsActive()
     return DebuffTrigger::IsActive() && !HasMyCurseOn(ai, GetTarget());
 }
 
+bool CurseOfTheElementsForCastersTrigger::IsActive()
+{
+    if (!DebuffTrigger::IsActive())
+        return false;
+    Unit* target = GetTarget();
+    Group* group = bot->GetGroup();
+    if (!target || !group)
+        return false;
+
+    TortoiseBots::WarlockElementsInputs inputs;
+    inputs.bossTarget = warlock::WarlockBossTarget(ai, target);
+    if (!inputs.bossTarget)
+        return false;
+    inputs.targetHealthPct = target->GetHealthPct();
+    inputs.ownManaPct = AI_VALUE2(uint8, "mana", "self target");
+    std::string const ordered = OrderedCurseFor(ai);
+    inputs.curseSlotChosen = !ordered.empty() && !TortoiseBots::WarlockCurseIsBane(ordered);
+    static char const* const curseSlot[] = { "curse of the elements", "curse of weakness",
+        "curse of tongues", "curse of recklessness", "curse of exhaustion" };
+    for (char const* curse : curseSlot)
+        inputs.curseSlotChosen = inputs.curseSlotChosen || CurseManualRowActive(ai, curse);
+    inputs.ownCurseOnTarget = HasMyCurseInSlot(ai, target, "curse of the elements");
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId() ||
+            member->GetDistance(target) > sPlayerbotAIConfig.sightDistance)
+            continue;
+        if (TortoiseBots::WarlockElementsProfits(member->GetClass(), ai->IsRanged(member), PlayerbotAI::IsHeal(member),
+                bot->GetLevel()))
+        {
+            inputs.casterInParty = true;
+            break;
+        }
+    }
+    return TortoiseBots::WarlockElementsByItself(inputs);
+}
+
 bool NoCurseOnAttackerTrigger::IsActive()
 {
-	// The spread stays on Agony unless Agony itself is the order.
-	if (!OrderedCurseFor(ai).empty() && OrderedCurseFor(ai) != "curse of agony")
+	// The spread casts Agony: only another Bane-slot order stops it.
+	if (OrderedCurseFor(ai) != "curse of agony" && !ShouldNoCurseTriggerFire(OrderedCurseFor(ai)))
 		return false;
 	if (!ai->HasSpell("curse of agony") &&
 		!ai->HasSpell("curse of doom") &&
@@ -481,7 +500,7 @@ bool NoCurseOnAttackerTrigger::IsActive()
     {
         Unit* attacker = ai->GetUnit(*i);
         if (attacker && attacker != currentTarget && WarlockDotTargetAllowed(ai, attacker, true) &&
-            !SpreadCurseOnAttacker(ai, attacker))
+            !HasMyCurseInSlot(ai, attacker, "curse of agony"))
             return true;
     }
 
