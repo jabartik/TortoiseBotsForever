@@ -3616,6 +3616,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
             {
                 TeleportRevivedRefused(rec, lead, order, answer.text, nowMs);
                 DungeonRun::OrderRefused(run, order, answer.text + legNote, &facts);
+                AnswerNoPathStepBack(rec);
             }
         }
         // Everything the executor queued above is the run's own: the baseline of the outside-order check moves past it.

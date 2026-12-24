@@ -80,6 +80,7 @@
 #include "RemoteCommanderTasks.h"
 #include "RaidLayoutPolicy.h"
 #include "RezHoldPolicy.h"
+#include "NoPathStepBackPolicy.h"
 #include "StayArrivalPolicy.h" // StayPointReached: the executor's own stay range
 #include "SneakRowPolicy.h" // #1265: the `sneak` row's state machine (plain data in, a verdict out)
 #include "../ai/playerbot/SwimPathPolicy.h" // kSwimSampleYd: the dry walk's water samples
@@ -1622,6 +1623,7 @@ static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines 
 static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.StandPullAdoptArrival default is on");
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
+static_assert(RunTuning{}.noPathStepBack == false, "TortoiseBots.Run.NoPathStepBack default is off");
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
 static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
@@ -5558,6 +5560,7 @@ struct Run
     // while the others won the fight deep inside (LeadRevivedAway).
     bool leadSeen = false;
     float leadLastX = 0.0f, leadLastY = 0.0f, leadLastZ = 0.0f; // the living lead bot's last spot
+    NoPathBack::Memory noPathBack;      // TortoiseBots.Run.NoPathStepBack: the one short step before a NOPATH pause
     bool leadDied = false;
     // The owner's rule of 2026-10-17, "Party should wait if a party member
     // dies until it is back": every bot seen dead since the party was last
@@ -8061,6 +8064,7 @@ inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
     r.adjustAsk = AdjustAsk{};
+    r.noPathBack.phase = NoPathBack::Phase::Idle; // a resume sends its own orders (the step's one try stays spent)
     r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
     r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
@@ -12176,6 +12180,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     // bots out of a later ritual's gather; the retry itself is not given back by a return (ritualRetryStep).
     r.ritualExclude.clear();
     r.unreachableSkips.clear(); // a step done (MoveRefusedUnreachable puts its own skips back)
+    r.noPathBack.phase = NoPathBack::Phase::Idle;
+    r.noPathBack.step = static_cast<std::size_t>(-1); // ... and the next step has its own step back
     r.unreachableMovePauses = 0; // a step done: a later return to it (a wipe go-back) starts its count over
     r.unreachableMovePaused = false;
     ClearApproachStand(r);
@@ -16692,12 +16698,102 @@ inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
 // #1265: a refused walk back to a dead player (PlayerRaiseTick) is tried again after this.
 constexpr std::uint32_t kPlayerRaiseRetryMs = 20000;
 
+// TortoiseBots.Run.NoPathStepBack (runtime/NoPathStepBackPolicy.h): the lead bot alive, on his feet and out of combat.
+inline bool LeadFreeToStepBack(const Run& r, const Facts& f)
+{
+    return f.leadAlive && !f.leadFalling && !f.leadOffFloor && !f.leadFloorUnread && !f.leadInWater && !f.leadOnTransport &&
+        !f.anyInCombat && !f.leadInCombat && !r.fighting && !InEvent(r);
+}
+
+// Whether a refusal that would pause the run gets the one step back first: a plain move refused with NOPATH, once a step.
+// `facts`: the tick's read the order was sent with (none: no step).
+inline bool NoPathStepBackWanted(const Run& r, const std::string& order, const std::string& answer, const Facts* facts)
+{
+    return Tuning().noPathStepBack && facts && r.state == State::Running && Current(r) && r.noPathBack.step != r.step &&
+        order.compare(0, 5, "move ") == 0 && order.find(" direct") == std::string::npos && UnreachableAnswer(answer) &&
+        answer.find(NoPathBack::kNoRouteMark) != std::string::npos && !LeadNoProgressRefusal(answer) &&
+        LeadFreeToStepBack(r, *facts);
+}
+
+// The pause of a refused order. The same unreachable own move at the same step for the third time: name it and keep the
+// run paused (a resume no longer sends the same order from the same spot unless the player moves the lead bot or skips
+// the step).
+inline void PauseRefusedOrder(Run& r, const std::string& order, const std::string& answer)
+{
+    bool const unreachableStop = MoveUnreachablePauseDue(r, order, answer);
+    Pause(r, unreachableStop ? UnreachableMoveStopNote(r)
+                             : "cmd " + order + " refused: " + answer + MissingHint(r));
+    r.unreachableMovePaused = unreachableStop;
+}
+
+// The host's answer to Phase::Read, given at once: the spot both paths were read for, or none (the pause, as before).
+TB_RUN_FN void NoPathStepBackRead(Run& r, bool found, float x, float y, float z)
+{
+    NoPathBack::Memory& step = r.noPathBack;
+    if (step.phase != NoPathBack::Phase::Read)
+        return;
+    if (!found)
+    {
+        step.phase = NoPathBack::Phase::Idle;
+        PauseRefusedOrder(r, WithoutStayRange(step.order), step.answer);
+        return;
+    }
+    step.phase = NoPathBack::Phase::Walk;
+    step.spot = NoPathBack::Spot{x, y, z};
+    step.sent = false;
+    step.ms = 0;
+    r.note = "cmd " + step.order + " refused: " + step.answer + ": one step to " + Num(x) + " " + Num(y) + " " + Num(z) +
+        " first, then the same order once more";
+}
+
+// One tick of the step back. True: it holds the tick (`order`: the step, and on the spot the refused order again). A
+// fight, a lead bot off his feet or another step drops it, and the run's own rules take the tick.
+inline bool NoPathStepBackTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    NoPathBack::Memory& step = r.noPathBack;
+    if (step.phase == NoPathBack::Phase::Idle || r.state != State::Running)
+        return false;
+    if (step.phase == NoPathBack::Phase::Read)
+    {
+        NoPathStepBackRead(r, false, 0.0f, 0.0f, 0.0f); // no host answered: never a run that stands for ever
+        return true;
+    }
+    if (r.step != step.step || !LeadFreeToStepBack(r, f))
+    {
+        step.phase = NoPathBack::Phase::Idle;
+        return false;
+    }
+    step.ms += dt;
+    if (!step.sent)
+    {
+        step.sent = true;
+        order = WithStayRange(MoveOrder(step.spot.x, step.spot.y, step.spot.z, false), NoPathBack::kRangeYd);
+    }
+    else if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, step.spot.x, step.spot.y, step.spot.z) <= NoPathBack::kArriveYd ||
+        step.ms >= NoPathBack::kWalkCapMs)
+    {
+        step.phase = NoPathBack::Phase::Idle;
+        order = step.order;
+        r.walkStillMs = 0;
+        r.note = "one step taken after a refused move: sending " + order + " once more";
+    }
+    return true;
+}
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
     std::uint32_t orderNo = 0)
 {
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
+    // TortoiseBots.Run.NoPathStepBack: the step's own order refused: the pause of the move it was taken for.
+    if (r.noPathBack.phase == NoPathBack::Phase::Walk && r.noPathBack.sent &&
+        order == MoveOrder(r.noPathBack.spot.x, r.noPathBack.spot.y, r.noPathBack.spot.z, false))
+    {
+        r.noPathBack.phase = NoPathBack::Phase::Idle;
+        PauseRefusedOrder(r, WithoutStayRange(r.noPathBack.order), r.noPathBack.answer);
+        return;
+    }
     // #1265: the walk back to the dead player refused: no step's move, the run's line says it.
     if (!r.playerRaiseOrder.empty() && order == r.playerRaiseOrder)
     {
@@ -17775,12 +17871,17 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             return;
         }
     }
-    // The same unreachable own move at the same step for the third time: name it and keep the run paused (a resume no
-    // longer sends the same order from the same spot unless the player moves the lead bot or skips the step).
-    bool const unreachableStop = MoveUnreachablePauseDue(r, order, answer);
-    Pause(r, unreachableStop ? UnreachableMoveStopNote(r)
-                             : "cmd " + order + " refused: " + answer + MissingHint(r));
-    r.unreachableMovePaused = unreachableStop;
+    // TortoiseBots.Run.NoPathStepBack: one short step and the same order once more, before the pause.
+    if (NoPathStepBackWanted(r, order, answer, facts))
+    {
+        r.noPathBack.phase = NoPathBack::Phase::Read;
+        r.noPathBack.step = r.step;
+        r.noPathBack.order = sent;
+        r.noPathBack.answer = answer;
+        r.note = "cmd " + order + " refused: " + answer + ": looking for a spot one step away";
+        return;
+    }
+    PauseRefusedOrder(r, order, answer);
 }
 
 inline bool NeedsRest(const Facts& f, const RestLines& l)
@@ -57123,6 +57224,10 @@ inline std::string HopStayFollow(Run& r, std::string out)
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
+    // TortoiseBots.Run.NoPathStepBack: the spots the lead bot really stood on, the first choice of its step.
+    if (Tuning().noPathStepBack && raw.leadAlive && !raw.leadFalling && !raw.leadOffFloor && !raw.leadFloorUnread &&
+        !raw.leadInWater && !raw.leadOnTransport)
+        NoPathBack::Note(r.noPathBack, NoPathBack::Spot{raw.leadX, raw.leadY, raw.leadZ});
     HopCrossingTick(r, raw); // issue #1265: the crossings noted per member (a fight on the landing never undoes them)
     if (raw.dead >= kWipeDead)
         r.gateHold = 0; // #1265: a wipe starts over
@@ -57384,7 +57489,12 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         }
     }
     if (!held)
-        order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
+    {
+        if (NoPathStepBackTick(r, f, dt, order))
+            r.runMs += dt; // the run's clock goes on while the step holds the tick
+        else
+            order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
+    }
     StandFightBackRangedFollowSync(r, f); // #1265: the post-release follow anchor state for the host's order and hold checks
     StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, ahead of the tank's (but for the tank's turn)
     StandHoldWalkCommit(r, order); // #1016: the stand hold's walk back, when nothing else of the tick sent an order

@@ -44,6 +44,7 @@ DEFAULTS = {
     "StandPullAdoptArrival": "1",
     "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
+    "NoPathStepBack": "0",
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
