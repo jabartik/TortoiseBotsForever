@@ -19093,6 +19093,24 @@ static void TestDoorHoldFlagOffHolds()
     CHECK(r.note.find("door to leg arena") != std::string::npos);
 }
 
+// With DungeonRunBotKeysForPlayers = 1 the party's own key or Lockpicking still opens the door before the bot carrying the key.
+static void TestBotKeysFlagPlayerKeyOrLockpickStillFirst()
+{
+    DungeonPlan plan = DoorPlan();
+    Run keyed = Start(&plan);
+    Facts key = DoorFacts("Hypeer", true, true);
+    key.doorNeedCarrier = "Tanky";
+    key.legNeedHolders = {{11000, "Hypeer"}};
+    CHECK(Tick(keyed, key) == "move 50.0 0.0 0.0");
+    CHECK(keyed.state == State::Running && keyed.legNeedDecided.count(1) == 1);
+    Run rogue = Start(&plan);
+    Facts lockpick = DoorFacts("Roguey", true, true);
+    lockpick.doorNeedCarrier = "Tanky";
+    lockpick.doorNeedLockpick = 250;
+    CHECK(Tick(rogue, lockpick) == "move 50.0 0.0 0.0");
+    CHECK(rogue.state == State::Running && rogue.legNeedDecided.count(1) == 1);
+}
+
 // `.bot run skip` from the door hold walks the party past the closed door by hand: the leg is decided.
 static void TestSkipPastClosedDoorDecidesLeg()
 {
@@ -124514,6 +124532,7 @@ int main()
     TestBotKeysFlagWithoutCarrierHolds();
     TestSkipPastClosedDoorDecidesLeg();
     TestDoorHoldFlagOffHolds();
+    TestBotKeysFlagPlayerKeyOrLockpickStillFirst();
     TestUseOnPausesNamingPlayerCarrier();
     TestUseOnWithoutTheItemPauses();
     TestUseOnResendsOnceThenPauses();

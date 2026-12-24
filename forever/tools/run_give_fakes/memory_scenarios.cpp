@@ -125,6 +125,16 @@ static void ALogoutAndLoginLeaveNoItem()
     EXPECT(bot->GetItemCount(kKey) == 0, "the item is there after a logout and a login");
 }
 
+// A clean server stop saves the characters, then starts a new process: the in-memory item is gone and none came back.
+static void AServerStopLeavesNoItem()
+{
+    World w;
+    w.Give();
+    w.bot->Save();
+    Restart();
+    EXPECT(Relog(w.bot)->GetItemCount(kKey) == 0, "the given item came back after a server stop");
+}
+
 // The crash came before a save: the item guid goes to a real item of the bot's after the start.
 static void ARealItemUnderTheSameGuidIsUntouched()
 {
@@ -327,6 +337,7 @@ int main()
     AStopDuringATeleportTakesOnArrival();
     TheTakeBackNeedsNoSecondTick();
     ALogoutAndLoginLeaveNoItem();
+    AServerStopLeavesNoItem();
     ARealItemUnderTheSameGuidIsUntouched();
     ContainersLootItemsAndTooManyAreRefused();
     FullBagsRefuseWithoutMerging();

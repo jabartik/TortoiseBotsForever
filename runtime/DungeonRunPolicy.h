@@ -59990,9 +59990,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // on the leg's FIRST step, before any move of that leg is ordered.
     if (LegNeedGate(r, f))
         return order;
-    if (DoorKeyOpen(r, f, dt, order))
-        return order;
     if (DoorNeedHold(r, f))
+        return order;
+    if (DoorKeyOpen(r, f, dt, order))
         return order;
     NoteWipes(r, f);
     // A wipe also ends the run's own fight below (the bots' all-dead: a dead player cannot be revived by the run).

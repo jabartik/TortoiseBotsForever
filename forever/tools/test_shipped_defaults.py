@@ -137,7 +137,7 @@ PROVEN = {
     'AiPlayerbot.DungeonRunBossProtectionPotion': '0',
     'AiPlayerbot.DungeonRunBossSpread': '0',
     'AiPlayerbot.DungeonRunBossSpreadSlots': '0',
-    'AiPlayerbot.DungeonRunBotKeysForPlayers': '0',
+    'AiPlayerbot.DungeonRunBotKeysForPlayers': '1',
     'AiPlayerbot.DungeonRunBurnMana': '0',
     'AiPlayerbot.DungeonRunCarrierHold': '0',
     'AiPlayerbot.DungeonRunCarrierScan': '0',
@@ -429,7 +429,6 @@ UNPROVEN = (
 )
 
 NEEDED_OFF = {
-    'AiPlayerbot.DungeonRunBotKeysForPlayers': "real player doors: the run stops at the lock",
 }
 
 OFF_ON_PURPOSE = {}

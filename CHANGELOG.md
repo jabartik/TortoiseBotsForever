@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs with a real player now carry the plan's needed items and open locked doors by default (`AiPlayerbot.DungeonRunBotKeysForPlayers`, now 1): a player's own key or Lockpicking still opens first, `0` gives a real player's party no plan items, and a player's tactical `.bot` order in a running run is obeyed while the bot-led run pauses itself. The given items are soulbound, held in memory only, and taken back at run end or when the bot leaves the party.
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
 - Dungeon runs: a pull target the tank cannot hit, or one that never fights back (the Plagued Insects of Stratholme), is passed after one try, a few seconds after his first swing, instead of after two waits of 25 s; a pack with nothing else left is reported as skipped, not cleared; a row the plan never defers pauses instead of skipping it
