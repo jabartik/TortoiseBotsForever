@@ -30,6 +30,17 @@ using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
 using int32 = std::int32_t;
 
+// The characters database's transaction, as the other fakes declare it: the item and player save calls only take it.
+class FakeTransaction {};
+using Transaction = FakeTransaction;
+using CharacterDatabaseTransaction = std::shared_ptr<FakeTransaction>;
+struct FakeCharacterDatabase
+{
+    CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(); }
+    void CommitTransaction(CharacterDatabaseTransaction const&) {}
+};
+inline FakeCharacterDatabase CharacterDatabase;
+
 enum class HighGuid { Player, Item };
 
 struct ObjectGuid
