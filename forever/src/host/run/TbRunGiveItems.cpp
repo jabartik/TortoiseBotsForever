@@ -91,6 +91,22 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
     return guid;
 }
+
+Item* GuardFreeAmmoStack(Player* bot, Item* item, RunGivenItems::Kind kind)
+{
+    if (!InWorldPlayer(bot) || !item)
+        return nullptr;
+    item->SetBinding(true);
+    item->m_lootGenerated = true;
+    // GiveRunItem's stacks are never saved. A stack the bot already carried keeps its row: its binding is marked changed so
+    // the core saves it; a fresh one loses its NEW state and leaves the save queue (memory only, as GiveRunItem).
+    if (item->GetState() == ITEM_NEW)
+        item->SetState(ITEM_UNCHANGED, bot);
+    else
+        item->SetState(ITEM_CHANGED, bot);
+    RunGivenItems::Add(item->GetGUID().GetCounter(), bot->GetGUID().GetCounter(), 0, kind, item->GetEntry(), item->GetCount());
+    return item;
+}
 }
 }
 
@@ -222,7 +238,9 @@ void SweepRunItems()
             continue;
         }
         Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first));
-        if (entry.kind == RunGivenItems::Kind::Ammo && !item)
+        bool const freeAmmo = entry.kind == RunGivenItems::Kind::Ammo ||
+            entry.kind == RunGivenItems::Kind::RunAmmo || entry.kind == RunGivenItems::Kind::CheatAmmo;
+        if (freeAmmo && !item)
         {
             it = entries.erase(it);     // free ammunition that was shot away needs no take-back
             continue;

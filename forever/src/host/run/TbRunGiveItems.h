@@ -52,6 +52,10 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos = 0,
     bool withLootMark = true);
 
+// Puts the same guard on a stack the bot already carries (bound, loot-marked, recorded as `kind`): the item cheat tops up its
+// own stack. A fresh stack stays memory only; a saved one is marked changed so the binding is written. Returns `item`.
+Item* GuardFreeAmmoStack(Player* bot, Item* item, RunGivenItems::Kind kind);
+
 // The stack of `item` the run lent `bot`, or nullptr: what is drunk or used before a stack of the bot's own.
 Item* LentItemOf(Player* bot, uint32 item);
 

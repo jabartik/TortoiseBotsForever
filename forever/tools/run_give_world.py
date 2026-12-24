@@ -13,7 +13,8 @@ STUBS = (
     "ObjectGuid.h", "ObjectMgr.h", "Player.h", "SharedDefines.h", "TbBotMgr.h", "host/TbBackpackSlots.h",
     "host/run/TbRun.h", "host/run/TbRunHooks.h", "playerbot/PlayerbotAI.h", "playerbot/PlayerbotAIConfig.h",
     "PlayerbotAIStorage.h", "Pet.h",
-    "playerbot/strategy/actions/LootRollAction.h", "runtime/DungeonRunPolicy.h", "runtime/DungeonRunTuning.h",
+    "playerbot/strategy/actions/LootRollAction.h", "playerbot/strategy/AiObjectContext.h",
+    "playerbot/strategy/values/ItemUsageValue.h", "runtime/DungeonRunPolicy.h", "runtime/DungeonRunTuning.h",
     "runtime/HireLifecycle.h", "runtime/RunItemNeedFacts.h", "SpellInfo.h", "SpellMgr.h", "QuestDef.h",
     "host/TbH3.h", "host/run/TbRunSneak.h",
 )

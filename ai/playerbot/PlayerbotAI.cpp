@@ -91,6 +91,7 @@
 // The portal walk's verdict (UpdatePortalFollow below).
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/UseMeetingStoneAction.h"
+#include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunPlan.h"
 #include "playerbot/PartyFlightPolicy.h"
 #include "playerbot/TaxiRouteGuard.h"
@@ -1043,6 +1044,11 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 }
             }
             uint32 itemId = bot->GetAmmoId();
+            if (!itemId || !bot->GetItemCount(itemId))
+            {
+                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
+                itemId = bot->GetAmmoId();
+            }
             if (itemId && bot->GetItemCount(itemId))
             {
                 std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", this->chatHelper.formatQItem(itemId));
@@ -1056,12 +1062,9 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                         break;
 
                     item->SetCount(tbhost::GetItemStackable(itemTpl));
+                    TortoiseBots::run::GuardFreeAmmoStack(bot, item, TortoiseBots::RunGivenItems::Kind::CheatAmmo);
                     break;
                 }
-            }
-            else
-            {
-                PlayerbotFactory(bot, bot->GetLevel(), 0).InitAmmo();
             }
             // The item cheat also hands a rogue or warrior the level's thrown
             // weapon; a bow/gun holder keeps its ammo instead.

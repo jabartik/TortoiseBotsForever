@@ -68,6 +68,7 @@ enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_WEAPON = 
 enum { INVTYPE_NON_EQUIP = 0, INVTYPE_BAG = 18 };
 enum { ITEM_SUBCLASS_CONTAINER = 0, ITEM_SUBCLASS_QUIVER = 2, ITEM_SUBCLASS_AMMO_POUCH = 3 };
 enum { ITEM_SUBCLASS_WEAPON_BOW = 2, ITEM_SUBCLASS_WEAPON_GUN = 3, ITEM_SUBCLASS_WEAPON_THROWN = 16, ITEM_SUBCLASS_WEAPON_CROSSBOW = 18 };
+enum { ITEM_SUBCLASS_ARROW = 2, ITEM_SUBCLASS_BULLET = 3 };
 enum { CLASS_WARRIOR = 1, CLASS_HUNTER = 3, CLASS_ROGUE = 4, CLASS_MAGE = 8 };
 enum { ITEM_FLAG_HAS_LOOT = 4 };
 enum Powers { POWER_MANA = 0 };
@@ -191,6 +192,8 @@ public:
     uint32 entry = 0;
     uint32 count = 1;
     bool bound = false;
+    ObjectGuid ownerGuid;
+    Player* creator = nullptr;
     bool m_lootGenerated = false;
     bool inWorld = false;                    // a stored item is in the world until it is destroyed
     ItemUpdateState uState = ITEM_NEW;
@@ -212,7 +215,8 @@ public:
     bool IsEquipped() const { return (pos >> 8) == INVENTORY_SLOT_BAG_0 && (pos & 255) < INVENTORY_SLOT_BAG_START; }
     // The core's first two refusals (the loot mark, a bound item); test_run_memory_items_core.py pins the first.
     bool CanBeTraded(bool /*mail*/ = false, bool /*trade*/ = false) const { return !m_lootGenerated && !bound; }
-    void SetOwnerGUID(ObjectGuid) {}
+    ObjectGuid GetOwnerGUID() const;
+    void SetOwnerGUID(ObjectGuid id) { ownerGuid = id; creator = nullptr; }
     void SetNotRefundable(Player*) {}
     void SaveToDB(std::shared_ptr<Transaction> const&) {}
     void DeleteFromInventoryDB(std::shared_ptr<Transaction> const&) {}
@@ -225,12 +229,13 @@ public:
     bool CanBeMergedPartlyWith(uint32 other, uint32 max) const { return !m_lootGenerated && entry == other && count < max; }
 
     static uint64& NextGuid() { static uint64 next = 1000; return next; }
-    static Item* CreateItem(uint32 entry, uint32 count, ItemContext, Player*)
+    static Item* CreateItem(uint32 entry, uint32 count, ItemContext, Player* bot)
     {
         Item* item = new Item;      // the test process is short lived: nothing is freed
         item->guid = ObjectGuid::Create<HighGuid::Item>(NextGuid()++);
         item->entry = entry;
         item->count = count;
+        item->creator = bot;
         return item;
     }
 };
@@ -337,6 +342,16 @@ public:
     uint32 GetAmmoId() const { return ammoId; }
     bool SetAmmo(uint32 id) { ammoId = id; return true; }
     bool CanEquipItem(uint8, uint16& dest, Item*, bool) const { dest = 0; return false; }
+    InventoryResult CanEquipNewItem(uint8 slot, uint16& dest, uint32, bool) const { dest = slot; return EQUIP_ERR_OK; }
+    Item* EquipNewItem(uint16 dest, uint32 entry, ItemContext, bool)
+    {
+        Item* item = Item::CreateItem(entry, 1, ItemContext::NONE, this);
+        item->pos = uint16((INVENTORY_SLOT_BAG_0 << 8) | (dest & 0xFF));
+        item->inWorld = true;
+        item->uState = ITEM_UNCHANGED;
+        slots[item->pos] = item;
+        return item;
+    }
     void SwapItem(uint16, uint16) {}
     bool IsBeingTeleported() const { return teleporting; }
     bool FindMap() const { return IsInWorld(); }
@@ -639,6 +654,8 @@ public:
     }
 };
 
+inline ObjectGuid Item::GetOwnerGUID() const { return creator ? creator->GetGUID() : ownerGuid; }
+
 inline void Item::SetState(ItemUpdateState state, Player* forPlayer)
 {
     if (uState == ITEM_NEW && state == ITEM_REMOVED)
@@ -753,10 +770,19 @@ struct FakeConfig
     bool dungeonRunGiveItems = true;
     bool dungeonRunBotKeysForPlayers = false;
     bool dungeonRunAmmoRefill = true;
+    bool hireBagsByLevel = false;
 };
 inline FakeConfig sPlayerbotAIConfig;
 
-struct AiObjectContext {};
+namespace ai
+{
+enum class ForceItemUsage : int { FORCE_USAGE_NONE = 0, FORCE_USAGE_BAG = 5 };
+struct AiObjectContext
+{
+    bool HasValue(char const*, int32) const { return false; }
+};
+}
+using ai::AiObjectContext;
 struct PlayerbotAI
 {
     Player* bot = nullptr;
@@ -822,6 +848,7 @@ public:
     std::set<uint64> hired;
     static HireLifecycle& Instance() { static HireLifecycle life; return life; }
     bool IsHired(ObjectGuid guid) const { return hired.count(guid.GetCounter()) != 0; }
+    uint32 BagsGiven(ObjectGuid) const { return 0; }
 };
 
 namespace DungeonRun
@@ -876,6 +903,7 @@ struct RunRec
     bool releasePending = false;
     ObjectGuid commander;          // a player-led run's player
     ObjectGuid bindingPlayer;      // a bot-led run started on a player's binding
+    bool bindingPlayerInParty = false;
 };
 inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
 
