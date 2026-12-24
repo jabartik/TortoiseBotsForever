@@ -51,7 +51,7 @@ Your own `.bot add` characters log out with you at once, and a run that they mad
 
 ### How do I get my bots back afterwards?
 
-Log in and type `.bot add <Name>` for each of them, then `.bot summon <Name>` if a bot is somewhere else. A server can set `TortoiseBots.Player.ReturnBotsMinutes` so that your own bots are added again by themselves after a lost connection; it is off by default and has not been tested in live play. A hired companion that was dismissed must be hired again.
+Log in and type `.bot add <Name>` for each of them, then `.bot summon <Name>` if a bot is somewhere else. After a lost connection (not after you log out) the server adds your own `.bot add` bots that were in your party again by itself, when you log back in on the same character within 10 minutes (`TortoiseBots.Player.ReturnBotsMinutes`; a server can change the time or set `0` to switch it off). A hired companion that was dismissed must be hired again.
 
 ### How do I start a dungeon?
 
