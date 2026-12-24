@@ -1171,7 +1171,8 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
-    // A healer whose hurt friend is in spell range but out of sight walks until he sees him (HealSightWalkPolicy.h).
+    // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
+    // (HealSightWalkPolicy.h). Outside a run nothing changes.
     bool healerSightWalk = true;
     // The airborne-boss wand row yields to the class nuke rows for damage-dealing wand casters (Onyxia P2: mage,
     // warlock and non-healer priest; their class rows already wand only when the nuke cannot go out). Hunters,

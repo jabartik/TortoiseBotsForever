@@ -2,6 +2,7 @@
 // does not take him back (Stratholme living step 32, 12-24: 43 s without a heal, the tank died).
 #include "../ai/playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "../ai/playerbot/HealingTriagePolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -35,6 +36,7 @@ static HealSightFacts Stuck()
 {
     HealSightFacts f;
     f.keyOn = true;
+    f.inRun = true;
     f.healer = true;
     f.friendNeeds = true;
     f.inRange = true;
@@ -42,6 +44,8 @@ static HealSightFacts Stuck()
     f.pullNotArrived = false;
     return f;
 }
+
+static bool AllSteps(ApproachPoint const&, ApproachPoint const&) { return true; }
 
 static void TestWanted()
 {
@@ -52,9 +56,53 @@ static void TestWanted()
     f = Stuck(); f.inRange = false;                      CHECK(!ai::HealSightWalkWanted(f));
     f = Stuck(); f.inSight = true;                       CHECK(!ai::HealSightWalkWanted(f)); // he stops and heals
     f = Stuck(); f.pullNotArrived = true;                CHECK(!ai::HealSightWalkWanted(f)); // the run holds him
+    f = Stuck(); f.inRun = false;                        CHECK(!ai::HealSightWalkWanted(f)); // outside a run as before
 }
 
-static bool AllSteps(ApproachPoint const&, ApproachPoint const&) { return true; }
+// A refused spot (a door, a ledge, a cloud, too far): he holds, he never takes the old walk.
+static void TestStep()
+{
+    CHECK(ai::HealSightStepFor(false, false) == ai::HealSightStep::Other);
+    CHECK(ai::HealSightStepFor(true, true) == ai::HealSightStep::Walk);
+    CHECK(ai::HealSightStepFor(true, false) == ai::HealSightStep::Hold);
+}
+
+// The route is capped: a friend a floor below can be 15 yd off and 120 yd by path.
+static void TestCap()
+{
+    std::vector<ApproachPoint> const path = { P(0, 0), P(30, 0), P(30, 30) };
+    auto const far = [](ApproachPoint const& p) { return p.y >= 15.0f; };   // 45 yd of walking
+    CHECK(!SelectHealSightPoint(path, far, AllSteps).valid);
+    auto const near = [](ApproachPoint const& p) { return p.y >= 5.0f; };   // 35 yd
+    CHECK(SelectHealSightPoint(path, near, AllSteps).valid);
+}
+
+static void TestEnds()
+{
+    CHECK(ai::HealSightWalkEnds(true, true, false, 10.0f));    // the heal pick moved on
+    CHECK(ai::HealSightWalkEnds(false, false, false, 10.0f));  // the friend needs nothing any more
+    CHECK(ai::HealSightWalkEnds(false, true, true, 10.0f));    // in view early
+    CHECK(!ai::HealSightWalkEnds(false, true, false, 10.0f));
+    CHECK(!ai::HealSightWalkEnds(false, true, true, 1.0f));    // the last step
+}
+
+// A hidden tank below 40 % goes before visible members who are all above 60 %.
+static void TestHiddenTank()
+{
+    auto const picks = [](std::uint32_t tankHp, std::uint32_t mateHp, bool first)
+    {
+        ai::HealingCandidate tank{ 1, tankHp, 100, 0, true, false, false, false };
+        ai::HealingCandidate mate{ 2, mateHp, 100, 0, false, false, false, true };
+        std::vector<ai::HealingCandidate> c = { tank, mate };
+        ai::FilterHealingLineOfSight(c, false, true, first);
+        return c.size();
+    };
+    CHECK(picks(30, 80, true) == 2);    // the tank stays a pick, and his band is the more urgent one
+    CHECK(picks(39, 61, true) == 2);
+    CHECK(picks(40, 80, true) == 1);
+    CHECK(picks(30, 60, true) == 1);    // a visible member who is hurt too comes first
+    CHECK(picks(30, 80, false) == 1);   // outside a run as before
+}
 
 static void TestPoint()
 {
@@ -103,6 +151,7 @@ static void TestLeash()
     CHECK(ai::HealSightKeepsOffLeash(Stuck(), false));
     CHECK(!ai::HealSightKeepsOffLeash(Stuck(), true));   // the walk back still sees him: it goes
     HealSightFacts f = Stuck(); f.inSight = true;        CHECK(ai::HealSightKeepsOffLeash(f, false)); // arrived: stays
+    f = Stuck(); f.inRun = false;                        CHECK(!ai::HealSightKeepsOffLeash(f, false));
     f = Stuck(); f.pullNotArrived = true;                CHECK(!ai::HealSightKeepsOffLeash(f, false));
     f = Stuck(); f.healer = false;                       CHECK(!ai::HealSightKeepsOffLeash(f, false));
     f = Stuck(); f.friendNeeds = false;                  CHECK(!ai::HealSightKeepsOffLeash(f, false));
@@ -156,6 +205,10 @@ static void TestGroups()
 int main()
 {
     TestWanted();
+    TestStep();
+    TestCap();
+    TestEnds();
+    TestHiddenTank();
     TestPoint();
     TestDrop();
     TestLeash();

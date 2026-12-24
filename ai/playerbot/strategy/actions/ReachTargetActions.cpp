@@ -250,6 +250,9 @@ bool ai::StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target)
 // Whether the run holds this member for a stand pull the enemy has not reached yet (the leash's window phase).
 static bool HealSightPullNotArrived(Player* bot)
 {
+    // A sight pull that moves or holds the party out of the shooters' view: he stays behind the corner with it.
+    if (TortoiseBots::run::SightPullOfMember(bot))
+        return true;
     ai::StandPullLeash leash;
     bool tankFighting = false;
     uint64_t tankTarget = 0;
@@ -266,10 +269,11 @@ ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* targ
     if (!f.keyOn || !target || target == bot || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
         !sServerFacade.IsFriendlyTo(bot, target))
         return f;
+    f.inRun = TortoiseBots::run::BotInLiveRun(bot);
     f.healer = PlayerbotAI::IsHeal(bot, true);
     f.friendNeeds = !target->IsAlive() || target->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
     f.inRange = bot->GetDistance(target) <= range;
-    if (!f.healer || !f.friendNeeds || !f.inRange)
+    if (!f.inRun || !f.healer || !f.friendNeeds || !f.inRange)
         return f;
     f.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
     f.pullNotArrived = HealSightPullNotArrived(bot);
@@ -1494,9 +1498,13 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
     if (lm.reachWalkSight)
     {
         float const left = bot->GetExactDist(lm.reachWalkEndX, lm.reachWalkEndY, lm.reachWalkEndZ);
-        // The sight ray only once everything else says stop.
-        if (HealSightWalkStops(true, left) && HealSightWalkStops(bot->GetDistance(target) <= lm.reachWalkRange &&
-                bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), left))
+        bool const pickChanged =
+            lm.reachWalkHealPick && ai->GetAiObjectContext()->GetValue<Unit*>("party member to heal")->Get() != target;
+        bool const needs = !target->IsAlive() || target->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
+        // The sight ray only with more than the last step left.
+        bool const inView = HealSightWalkStops(true, left) && bot->GetDistance(target) <= lm.reachWalkRange &&
+            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+        if (HealSightWalkEnds(pickChanged, needs, inView, left))
         {
             lm.reachWalkSplineId = 0;
             ai->StopMoving();
@@ -2455,6 +2463,11 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
         return false;
     if (!FightTetherWalkBack(tether, m, wx, wy, wz, FightTetherWalkDirect(walked)))
         return false; // a cast under way
+    // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.
+    FightTetherMember seeing = m;
+    seeing.seesTank = true;
+    if (!FightTetherOutside(tether, seeing) && HealSightBlindSpot(ai, bot, wx, wy, wz))
+        return false;
     // The hazard covering the walk point, if any: hazard avoidance comes first at the member's own feet, and one that covers only the
     // point the walk heads for shortens the walk below. The rejection is still counted, like a ring's: a point a hazard covers for
     // good (the bot's own spot in a damaging liquid, the escape action's to leave) must not freeze the walk-back on the same point.

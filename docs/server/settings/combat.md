@@ -33,7 +33,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
 | [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
-| [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | A healer out of sight of a hurt friend walks until he sees him. |
+| [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
@@ -201,15 +201,19 @@ The default engagement range for ranged casters and several reach checks (dispel
 </details>
 
 ### `AiPlayerbot.HealerSightWalk`
-A healer whose hurt or dead party member is in spell range but out of sight walks towards him until there is line of sight, then stops and casts.
+On a dungeon run, a healer whose hurt or dead party member is in spell range but out of sight walks towards him until there is line of sight, then stops and casts.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The healer follows the walking path and stops at the first spot that sees the member, a step further on. A member counts as hurt below `AiPlayerbot.AlmostFullHealth`. The walk is not made through a closed door, over a ledge or into a damaging ground effect. In a dungeon run's stand pull the healer stays at the stand while the pulled enemies are on their way; once they are there, the walk may leave the stand's edge and he is not walked back out of sight of the member who needs him. Damage dealers are not affected.
+It acts only during a dungeon run; everywhere else healers move as before. The healer follows the walking path, at most 40 yards of it, and stops at the first spot that sees the member, a step further on. A member counts as hurt below `AiPlayerbot.AlmostFullHealth`. The walk ends early when the healer's pick moves to somebody else or the member no longer needs him.
 
-With `0` the walk goes to a part of the distance, which can leave a healer behind a corner from a member a few yards away.
+When a closed door, a ledge or a damaging ground effect is in the way, or no spot within the 40 yards sees the member, the healer holds where he is and keeps casting what he can from there.
+
+He stays put while a stand pull's enemies are still on their way and while a sight pull holds the party out of the shooters' view. Once the enemies are at the stand, the walk may leave the stand's edge, and neither the stand nor the fight tether walks him back out of sight of the member who needs him.
+
+A tank out of sight below 40% health also goes before party members in view who are all above 60%. Damage dealers are not affected.
 
 </details>
 

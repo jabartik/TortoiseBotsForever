@@ -101,7 +101,7 @@ relates_to:
 | `AiPlayerbot.BossTacticsKeepsEngagedBoss` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunRangedOnly` | `0` | bool | yes | `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.RangedReachHoverTarget` | `0` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.h` |
-| `AiPlayerbot.HealerSightWalk` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp` |
+| `AiPlayerbot.HealerSightWalk` | `1` | bool | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
 | `AiPlayerbot.AirborneWandYieldsToNukes` | `0` | bool | yes | `ai/playerbot/strategy/actions/GenericSpellActions.cpp` |
 | `AiPlayerbot.HoverCastHoldsSpread` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunGateHold` | `0` | bool | yes | `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |

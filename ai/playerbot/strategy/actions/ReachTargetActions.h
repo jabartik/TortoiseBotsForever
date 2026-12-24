@@ -565,9 +565,11 @@ namespace ai
             if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance))
                 return true;
 
-            // A healer out of sight of a hurt friend walks until he sees him, not to a fraction of the distance.
-            if (MoveIntoHealSight(target))
-                return true;
+            // On a run a healer out of sight of a hurt friend walks until he sees him, or holds; never the walks below.
+            bool const wanted = HealSightWalkWanted(HealSightFactsOf(ai, bot, target, range));
+            HealSightStep const sight = HealSightStepFor(wanted, wanted && WalkIntoHealSight(target));
+            if (sight != HealSightStep::Other)
+                return sight == HealSightStep::Walk;
 
             if (MoveIntoRangeAlongPath(target, distance))
                 return true;
@@ -865,11 +867,12 @@ namespace ai
 
         // AiPlayerbot.HealerSightWalk (HealSightWalkPolicy.h): walk the navmesh path towards the friend up to the first spot
         // that sees him, never through a closed door, over a ledge or into a ground effect; RangedReachWalkSupervise ends
-        // the walk when he comes into view earlier. False: the reach moves as before.
-        bool MoveIntoHealSight(Unit* target)
+        // the walk when he comes into view earlier or the pick moves on. False: no walk at all, so he holds
+        // and instant heals go on.
+        bool WalkIntoHealSight(Unit* target)
         {
             Map* map = bot->GetMap();
-            if (!map || bot->GetTransport() || !HealSightWalkWanted(HealSightFactsOf(ai, bot, target, range)))
+            if (!map || bot->GetTransport())
                 return false;
 
             if (!bot->IsStopped() && !bot->movespline->Finalized())
@@ -947,6 +950,7 @@ namespace ai
                 lm.reachWalkRange = range;
                 lm.reachWalkTarget = target->GetGUID();
                 lm.reachWalkSight = true;
+                lm.reachWalkHealPick = AI_VALUE(Unit*, "party member to heal") == target;
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
                 lm.reachWalkEndZ = choice.point.z;

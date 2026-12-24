@@ -28,6 +28,7 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "host/TbGuidKey.h"
+#include "host/run/TbRunHooks.h"  // BotInLiveRun
 
 using namespace ai;
 
@@ -391,7 +392,8 @@ Unit* PartyMemberToHeal::Calculate()
 
     bool const canReach = ai->CanMove() && !ai->HasStrategy("stay", ai->GetState()) &&
         !bot->IsNonMeleeSpellCast(true, false, true);
-    FilterHealingLineOfSight(candidates, focused, canReach);
+    FilterHealingLineOfSight(candidates, focused, canReach,
+        sPlayerbotAIConfig.healerSightWalk && TortoiseBots::run::BotInLiveRun(bot));
 
     if (candidates.empty())
         return nullptr;

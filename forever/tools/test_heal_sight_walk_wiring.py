@@ -9,6 +9,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
+RUN_CPP = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+VALUE_CPP = (ROOT / "ai/playerbot/strategy/values/PartyMemberToHeal.cpp").read_text()
 
 
 def body(text, start, end="\n}"):
@@ -24,11 +26,14 @@ class HealSightWalkWiringTest(unittest.TestCase):
 
     def test_reach_asks_the_sight_walk_before_the_fraction_walk(self):
         move = body(REACH_H, "virtual bool MoveIntoRange(Unit* target, float distance)", "\n        }\n")
-        self.assertLess(move.index("if (MoveIntoHealSight(target))"), move.index("MoveIntoRangeAlongPath(target, distance)"))
+        self.assertIn("HealSightWalkWanted(HealSightFactsOf(ai, bot, target, range))", move)
+        # Wanted and no walk launched is a hold: nothing hands the reach back to the old walk (a door, ledge or cloud).
+        self.assertIn("HealSightStepFor(wanted, wanted && WalkIntoHealSight(target))", move)
+        self.assertIn("if (sight != HealSightStep::Other)\n                return sight == HealSightStep::Walk;", move)
+        self.assertLess(move.index("WalkIntoHealSight(target)"), move.index("MoveIntoRangeAlongPath(target, distance)"))
 
     def test_the_walk_follows_the_path_and_keeps_its_limits(self):
-        fn = body(REACH_H, "bool MoveIntoHealSight(Unit* target)", "\n        }\n")
-        self.assertIn("HealSightWalkWanted(HealSightFactsOf(ai, bot, target, range))", fn)
+        fn = body(REACH_H, "bool WalkIntoHealSight(Unit* target)", "\n        }\n")
         self.assertIn("targetPosition.getPathStepFrom(botPosition, bot)", fn)
         self.assertIn("SelectHealSightPoint(points, sees, stepOk)", fn)
         self.assertIn("HealSightDrop(from, to)", fn)                 # no ledge, no hop
@@ -38,10 +43,27 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);", fn)
         self.assertIn("lm.reachWalkSight = true;", fn)
 
+    def test_a_sight_pull_is_a_pull_not_arrived(self):
+        fn = body(REACH_CPP, "static bool HealSightPullNotArrived(Player* bot)")
+        self.assertIn("if (TortoiseBots::run::SightPullOfMember(bot))\n        return true;", fn)
+        run = body(RUN_CPP, "bool SightPullOfMember(Player* member)")
+        self.assertIn("DungeonRun::LosPullKeepsHold(rec->run)", run)
+
+    def test_only_on_a_dungeon_run(self):
+        fn = body(REACH_CPP, "ai::HealSightFacts ai::HealSightFactsOf(")
+        self.assertIn("f.inRun = TortoiseBots::run::BotInLiveRun(bot);", fn)
+        self.assertIn("sPlayerbotAIConfig.healerSightWalk && TortoiseBots::run::BotInLiveRun(bot)", VALUE_CPP)
+
+    def test_the_tether_walk_for_sight_asks_first(self):
+        fn = body(REACH_CPP, "bool ai::FightTetherSupervise(")
+        self.assertIn("seeing.seesTank = true;", fn)   # the distance bound still walks him
+        self.assertIn("if (!FightTetherOutside(tether, seeing) && HealSightBlindSpot(ai, bot, wx, wy, wz))", fn)
+
     def test_walk_is_checked_every_tick(self):
         fn = body(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("if (lm.reachWalkSight)", fn)
-        self.assertIn("HealSightWalkStops(", fn)
+        self.assertIn("HealSightWalkEnds(", fn)
+        self.assertIn('lm.reachWalkHealPick && ai->GetAiObjectContext()->GetValue<Unit*>("party member to heal")->Get() != target', fn)
 
     def test_both_walks_back_ask_first(self):
         back = body(REACH_CPP, "bool ai::StandPullLeashSupervise(")

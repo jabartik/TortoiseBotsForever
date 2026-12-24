@@ -147,6 +147,7 @@ namespace ai
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
             reachWalkSight = other.reachWalkSight;
+            reachWalkHealPick = other.reachWalkHealPick;
             reachWalkEndX = other.reachWalkEndX;
             reachWalkEndY = other.reachWalkEndY;
             reachWalkEndZ = other.reachWalkEndZ;
@@ -285,6 +286,7 @@ namespace ai
         ObjectGuid reachWalkTarget;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
+        bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
         float reachWalkEndX = 0.0f;
         float reachWalkEndY = 0.0f;
         float reachWalkEndZ = 0.0f;
