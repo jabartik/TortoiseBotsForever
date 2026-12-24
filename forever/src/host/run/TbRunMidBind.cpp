@@ -186,9 +186,13 @@ struct HostileAtSpot
     }
 };
 
-midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead)
+midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead, Group* group)
 {
-    if (!map || !lead || lead->FindMap() != map)
+    if (group && lead && lead->IsGameMaster())   // GM mode: nothing is hostile to him, so a member's view judges
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && !member->IsGameMaster() && member->FindMap() == map)
+                lead = member;
+    if (!map || !lead || lead->IsGameMaster() || lead->FindMap() != map)
         return midbind::WaitState(false, false);
     // Map::Visit skips an unloaded grid without a word: a scan that spans one is no read.
     for (float const dx : {-step.radius, step.radius})
@@ -325,7 +329,7 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                 break;
             }
             case PlanStepKind::WaitClear:
-                o.state = WaitRowState(map, step, lead);
+                o.state = WaitRowState(map, step, lead, group);
                 break;
             case PlanStepKind::Loot:
                 o.state = LootState(map, step, lead, group);
