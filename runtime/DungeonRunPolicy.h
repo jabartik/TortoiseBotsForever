@@ -3868,7 +3868,7 @@ struct Run
     bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove); tried again later
     std::string playerRaiseOrder;         // ... that walk, the one DoMove checks against the read packs
     std::string playerLine;               // what the player is to be told now (the glue says and clears it)
-    std::string playerRaiseScanFor;       // the dead player the pack read was last asked for: only his read judges his way
+    std::string playerRaiseFor;           // the dead player the wait, the line, a refusal and the last pack read belong to
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
     bool restDue = true;     // check the rest lines before the step
     std::size_t floorRestStep = static_cast<std::size_t>(-1); // the step whose walk-floor rest ran (once a step)
@@ -56020,7 +56020,7 @@ TB_RUN_FN void ForgetPlayerRaise(Run& r)
     r.playerRaiseMs = r.playerRaiseWalkMs = 0;
     r.playerRaiseSaid = r.playerRaiseBlocked = false;
     r.playerRaiseOrder.clear();
-    r.playerRaiseScanFor.clear();
+    r.playerRaiseFor.clear();
 }
 
 // #1265: a dead player of the party, nobody fighting. A bot that can resurrect is alive: the run reads the live units round his
@@ -56043,6 +56043,14 @@ TB_RUN_FN void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::st
         ForgetPlayerRaise(r);
         return;
     }
+    // Another body than last tick's: the wait, the walk clock, the line and a refused walk were the other one's.
+    bool const same = r.playerRaiseFor == dead->name;
+    if (!same)
+    {
+        r.playerRaiseMs = r.playerRaiseWalkMs = 0;
+        r.playerRaiseSaid = r.playerRaiseBlocked = false;
+        r.playerRaiseFor = dead->name;
+    }
     bool const otherCopy = dead->yd >= kOtherCopyYd;
     std::string why;
     if (otherCopy)
@@ -56054,13 +56062,11 @@ TB_RUN_FN void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::st
     else if (dead->yd > kPlayerRaiseReachYd)
     {
         // The read in these facts was asked for on the last tick: one made for another player's body says nothing here.
-        bool const scanned = r.playerRaiseScanFor == dead->name;
-        r.playerRaiseScanFor = dead->name;
         r.corpseScanWanted = true;
         r.corpseScanX = dead->x;
         r.corpseScanY = dead->y;
         r.corpseScanZ = dead->z;
-        if (f.corpseRead && scanned)
+        if (f.corpseRead && same)
         {
             r.corpseWayPacks.clear();
             for (const StandPackReach& pack : f.corpseReach)

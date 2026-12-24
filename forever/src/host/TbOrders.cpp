@@ -2597,7 +2597,7 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (GoesBackToHold(o.fromRun, heldBefore, onHold(), result.compare(0, 5, "fail:") == 0))
         engine::HoldMovement(bot, told);
     if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
-        BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : MovementEdits(o.arg,
+        BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : EditedMovement(o.arg,
             [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
     return result;
 }

@@ -1073,6 +1073,7 @@ inline std::string DownOrAway(DungeonRun::Run& r, State& pl, const DungeonRun::F
     if (pl.bodyDown && (a.alive || a.ghost))
     {
         pl.bodyDown = false;
+        r.corpseScanWanted = false; // no read outlives the body it was asked for
         DungeonRun::ForgetPlayerRaise(r);
     }
     // Down first (review round 1, owner rule "the party holds where the player fell"): dead or a ghost, in the

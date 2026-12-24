@@ -34,6 +34,12 @@ using int32 = std::int32_t;
 class FakeTransaction {};
 using Transaction = FakeTransaction;
 using CharacterDatabaseTransaction = std::shared_ptr<FakeTransaction>;
+struct FakeCharacterDatabase
+{
+    CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(); }
+    void CommitTransaction(CharacterDatabaseTransaction const&) {}
+};
+inline FakeCharacterDatabase CharacterDatabase;
 
 enum class HighGuid { Player, Item };
 

@@ -1120,6 +1120,18 @@ static void TestDeadLeaderIsGoneBackFor()
         CHECK(PL::Tick(r, pl, f, ghost) == "stay");
         CHECK(!r.playerRaiseSaid && r.playerRaiseMs == 0);
     }
+    // Released right after the read was asked for: it is not asked for again.
+    {
+        Run r = Start(&plan);
+        PL::State pl = Led();
+        Facts const f = dead(75);
+        CHECK(PL::Tick(r, pl, f, body).empty());
+        CHECK(r.corpseScanWanted);
+        PL::Anchor ghost = body;
+        ghost.ghost = true;
+        CHECK(PL::Tick(r, pl, f, ghost) == "stay");
+        CHECK(!r.corpseScanWanted);
+    }
     // A fight still on, or his own `stay`: nothing walks.
     for (bool const fight : {true, false})
     {
